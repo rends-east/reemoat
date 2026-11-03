@@ -2,6 +2,7 @@ import {
   Bell,
   ChevronRight,
   Folder as FolderIcon,
+  Layers,
   ListFilter,
   Menu as MenuIcon,
   Pin,
@@ -50,9 +51,11 @@ import {
   shortDuration,
 } from "./bits";
 import {
+  ALL_FOLDER,
+  ALL_MACHINES,
   BOARD,
   PINNED_FOLDER,
-  boardTab,
+  allRows,
   currentFilter,
   currentQuery,
   currentTaskFilter,
@@ -73,6 +76,7 @@ import {
   takeRows,
   toggleFolder,
   isFolderCollapsed,
+  leadTab,
   type BodyMachine,
   type Filter,
   type Folder,
@@ -114,11 +118,11 @@ export function SessionBrowser({
   const view = currentView(groups);
 
   const tabs = machineTabs(groups, view);
-  // The board leads the strip where All stood: every machine's tasks and the dispatcher, one page of the same pager (Q3.724).
-  const board = boardTab(view, useBoardWaiting(state));
+  // The board leads the strip where it is switched on, else All: one page of the same pager either way (Q3.724, Q3.749).
+  const lead = leadTab(groups, view, useBoardWaiting(state));
   const pill = useTabPill();
   const swipe = useMachineSwipe({
-    tabs: [board, ...tabs],
+    tabs: [lead, ...tabs],
     armed: drag.armed,
     pill,
     openMenu: onMenu,
@@ -159,7 +163,7 @@ export function SessionBrowser({
       {/* Below lg only; above it `MachineColumn` draws the machines as a column. */}
       {state.machines.length > 0 && (
         <div ref={swipe.stripRef} className="lg:hidden">
-          <MachineTabs tabs={tabs} board={board} canAdd={mayAddMachine(state.me)} pill={pill} />
+          <MachineTabs tabs={tabs} lead={lead} canAdd={mayAddMachine(state.me)} pill={pill} />
         </div>
       )}
 
@@ -214,7 +218,7 @@ export function SessionBrowser({
         <ConnectionPill
           state={state}
           openKey={activeKey}
-          machines={view.board ? "all" : view.machine === null ? [] : [view.machine]}
+          machines={view.board || view.all ? "all" : view.machine === null ? [] : [view.machine]}
           placement="bottom-3 left-3"
           silent={speaks}
         />
@@ -247,7 +251,10 @@ function BesidePanes({
   active: ActiveTask;
 }): ReactNode {
   const besides = useSyncExternalStore(swipe.subscribe, swipe.beside);
-  const pageView = (id: string): ListView => ({ ...view, board: id === BOARD, machine: id === BOARD ? null : (id as MachineId) });
+  const pageView = (id: string): ListView => {
+    const lead = id === BOARD || id === ALL_MACHINES;
+    return { ...view, board: id === BOARD, all: id === ALL_MACHINES, machine: lead ? null : (id as MachineId) };
+  };
   return besides.map((beside) => (
     <div
       key={beside.id}
@@ -292,6 +299,7 @@ function ListBody({
   const left = { rows: rows ?? Number.POSITIVE_INFINITY };
   // Through the helper and the needle, so the drawn rows are exactly the ones `keyboard.ts` steps through.
   const pinned = takeRows(matching(pinnedFor(groups, view), view.query), left);
+  const everything = takeRows(allRows(groups, view), left);
   const folders = foldersOf(groups, view).flatMap((folder) =>
     left.rows <= 0 ? [] : [{ ...folder, rows: takeRows(folder.rows, left, 1) }],
   );
@@ -299,16 +307,20 @@ function ListBody({
   const needle = currentQuery();
   // Rows the filter alone withholds, so the empty state can offer them.
   const hiddenHere =
-    folders.length > 0 ? 0 : foldersOf(groups, { ...view, filter: "all" }).reduce((sum, one) => sum + one.rows.length, 0);
+    folders.length > 0 || everything.length > 0
+      ? 0
+      : view.all
+        ? allRows(groups, { ...view, filter: "all" }).length
+        : foldersOf(groups, { ...view, filter: "all" }).reduce((sum, one) => sum + one.rows.length, 0);
   // A sentence names a machine by its own label, never by what this computer calls itself (Q7.139).
-  const selected = state.machines.find((candidate) => candidate.id === view.machine);
+  const selected = view.all ? undefined : state.machines.find((candidate) => candidate.id === view.machine);
   const body = listBody({
     device: state.device,
     server: state.server.state,
     registry: state.registry,
     fleet: state.machines.map((machine) => bodyMachine(state, machine)),
     selected: selected === undefined ? null : bodyMachine(state, selected),
-    rows: folders.length,
+    rows: folders.length + everything.length,
     needle: needle.trim().length > 0,
     hidden: hiddenHere,
     settingUp: settingUp(state.setup),
@@ -368,6 +380,31 @@ function ListBody({
             pressed={drag.pressing === row.key && drag.dragging !== row.key}
             sliding={drag.sliding}
             shift={drag.shiftFor(PINNED_FOLDER, index, row.key)}
+          />
+        ))}
+      </GroupSection>
+    )}
+
+    {everything.length > 0 && (
+      <GroupSection
+        icon={Layers}
+        name="All chats"
+        id={ALL_FOLDER}
+        space={drag.spaceFor(ALL_FOLDER)}
+        sliding={drag.sliding}
+      >
+        {everything.map((row, index) => (
+          <SessionLine
+            key={row.key}
+            row={row}
+            state={state}
+            selected={row.key === activeKey}
+            indented
+            drag={drag.bind(row, ALL_FOLDER)}
+            lifted={drag.dragging === row.key}
+            pressed={drag.pressing === row.key && drag.dragging !== row.key}
+            sliding={drag.sliding}
+            shift={drag.shiftFor(ALL_FOLDER, index, row.key)}
           />
         ))}
       </GroupSection>
@@ -557,12 +594,13 @@ function TabLabel({ tab }: { tab: MachineTab }): ReactNode {
 // Order is the store's, never activity or reachability, which flicker on the poll.
 function MachineTabs({
   tabs,
-  board,
+  lead,
   canAdd,
   pill,
 }: {
   tabs: MachineTab[];
-  board: MachineTab;
+  /** The board or All, whichever leads (Q3.749). */
+  lead: MachineTab;
   canAdd: boolean;
   pill: TabPill;
 }): ReactNode {
@@ -588,7 +626,7 @@ function MachineTabs({
     [pill.stripRef],
   );
   // Before paint: the new tab's own pill is hidden until the traveller reaches it, so a tap never teleports it.
-  const current = board.selected ? board.id : selected;
+  const current = lead.selected ? lead.id : selected;
   const shown = useRef(current);
   useLayoutEffect(() => {
     const previous = shown.current;
@@ -639,16 +677,16 @@ function MachineTabs({
         <span className="absolute top-0 left-0 h-8 w-8 rounded-full bg-raised" />
       </span>
 
-      {/* The board stays outside the scroller so it can never scroll away. */}
+      {/* The leading tab stays outside the scroller so it can never scroll away. */}
       <button
         type="button"
-        onClick={() => selectMachine(board.id)}
-        aria-pressed={board.selected}
+        onClick={() => selectMachine(lead.id)}
+        aria-pressed={lead.selected}
         className={`tap relative flex min-h-11 shrink-0 items-center px-1 text-xs whitespace-nowrap ${
-          board.selected ? "text-fg" : "text-muted hover:text-fg"
+          lead.selected ? "text-fg" : "text-muted hover:text-fg"
         }`}
       >
-        <TabLabel tab={board} />
+        <TabLabel tab={lead} />
       </button>
 
       {/* Outside the scroller: an absolute child of an overflow box travels with its content. */}

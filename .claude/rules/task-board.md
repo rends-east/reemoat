@@ -86,16 +86,16 @@ old `status` by the phase table for a client from before the board. Q2.258, Q2.2
 
 ## The client
 
-**The board is the pager's first page, where All stood** (Q3.724). `BOARD` is its tab
-(`boardTab`, a stored `all` reads as it); on it the scroller and a neighbour's page
+**The board is the pager's first page, where All stood, once a device switches it on**
+(`TaskBoardSetting`, off by default; Q3.724, Q3.749). Either stored id is that page
+(`leadSelected`). `BOARD` is its tab (`boardTab`); on it the scroller and a neighbour's page
 (`BesidePanes`) draw `TaskListBody`: every machine's tasks by the board's columns, on the session
 list's own row budget, every group once any task is drawn. A machine's page holds its
-conversations alone. There is no mode and no switch: `ListMode` and `ModeSwitch` are gone, and so is
-All's flat list. Nothing in `machineSwipe.ts` or `tabPill.ts` may learn of the board.
+conversations alone. Nothing in `machineSwipe.ts` or `tabPill.ts` may learn of the board.
 
 - **The board's tab counts tasks waiting** (`useBoardWaiting`). At lg its column entry
   goes home from any screen, and so does the chevron of a screen opened from the board,
-  drawn at lg too (`Header`'s `board`, `boardSelected`; Q3.734). A task's page opened from
+  drawn at lg too (`Header`'s `onBoard`, `boardSelected`; Q3.734). A task's page opened from
   a conversation leads back to it (`originFor`, `Header`'s `back`; Q3.736).
 - **A line opens the conversation doing it** (`leadRef`), else the task's page. The
   intake and the closing columns start folded (`foldedFirst`). A working task's mark breathes here and above a conversation, never on the

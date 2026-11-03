@@ -100,7 +100,7 @@ Shaped around **does anything anywhere need me**, answered on the rows:
   `touchstart`, never `pointerdown`; a mouse captures at `arm`, never the press. Only
   `target.index === origin.index` is a no-op. ⋮ on every row. Q3.574, Q3.576, Q3.577. An
   empty machine still gets a tab and create button; Pinned is cut to the selected machine,
-  none on the board (Q3.724). Q3.550.
+  all under All, none on the board (Q3.749). Q3.550.
 - **Paths**: `displayCwd` cuts the longest of the daemon's `REEMOAT_ROOTS` (`~/thing`,
   fetched once into `rootsByMachine`), else `shortPath`, never an invented prefix. A row
   shows its machine, no path (Q3.681). Q3.441.
@@ -112,7 +112,7 @@ Shaped around **does anything anywhere need me**, answered on the rows:
 - **Filter default `"active"`**, narrowed only while a control can widen it: the only route
   to an ended session is the live `Dropdown` on `setFilter`. Making it a placeholder reverts
   `groups.ts`'s initialiser and `webcheck` to `"all"` together. Q3.212.
-- **No back button**: leading controls go to a fixed URL destination, `useUnder` for ✕,
+- **No back button**: leading controls go to a fixed URL, `useUnder` for ✕,
   `upFrom` for ◀ (pure, `null` at root, also for `LegalScreen`; Q3.443, Q1.649). Never
   `history.back()`.
 - **The session header's kebab is at every width**: `Background tasks` is on no rail row and
@@ -162,7 +162,7 @@ inverts it (Q3.473). The `<h1>` holds one unconditional text node (`aria-labelle
 **Creating a session asks machine, agent, nickname, folder**, never worktree or first
 prompt. Q3.86, Q3.87, Q3.677. **Not built:** a machine-sharing UI (`cpctl share`); a changes
 screen (`GET /sessions/:id/changes` never called). It polls `GET /sessions` per machine and
-holds sockets for the three most recent sessions.
+holds sockets for the three newest sessions.
 
 **Every settings-row confirmation is `TwoStep`** (Q3.552): `grep -c '<TwoStep'` over
 `ui/settings/*.tsx` and `AgentBuilder.tsx` is nineteen, two each in `MachineLimitPanel` and

@@ -477,7 +477,9 @@ learn. (Whitespace-only is the same as empty.)
 ⚠ **A model is validated against the agent when it is used, not when you listed
 it.** Your cached list may be up to ten minutes old and a CLI update can retire a
 model in between, so `model_unknown` is a real outcome for a value that was valid
-when you drew the dropdown. Its message names what the agent offers now.
+when you drew the dropdown. Its message names what the agent offers now. An id from
+`model.list` is matched first; a value that is no id is matched as a board role's model is,
+by the words of an id or a name (`claude-opus-5` is claude's `opus`, "Opus 5").
 
 ⚠ **The choice does not survive anything.** It applies to the one throwaway
 session this call makes and nothing else — it is not a preference stored on the

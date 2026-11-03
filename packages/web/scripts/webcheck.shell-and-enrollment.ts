@@ -1152,7 +1152,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
     ["the phone's tab strip", browser],
     ["the desktop column", column],
   ] as const) {
-    check(`${what} is drawn from the tab list and the board's tab beside it`, [/machineTabs\(/.test(code), /boardTab\(/.test(code)], [true, true]);
+    check(`${what} is drawn from the tab list and the leading tab beside it, the board's or All's`, [/machineTabs\(/.test(code), /leadTab\(/.test(code)], [true, true]);
     check(`${what} selects through the store`, /selectMachine\(/.test(code), true);
     check(`${what} reveals the selection on a change rather than every render`, /\}, \[selected/.test(code), true);
   }
@@ -1477,13 +1477,19 @@ process.stdout.write("\nthe menu, the machines and the build\n");
     ],
     [false, true, 1],
   );
-  // Q3.724 took Q3.696's group away with All: no list draws every machine's conversations, so no drag spans two machines.
+  // Q3.749 brought All back where the board is off, and with it Q3.696's one group across machines, dragged as the others are.
   {
     const rowDrag = stripComments(readFileSync(new URL("../src/ui/rowDrag.ts", import.meta.url), "utf8"));
+    const allGroup = browser.slice(browser.indexOf('name="All chats"'), browser.indexOf("</GroupSection>", browser.indexOf('name="All chats"')));
     check(
-      "no group of conversations spans machines, and the drag measures a pin's group or a folder's",
-      [/name="All chats"/.test(browser), /ALL_FOLDER/.test(browser + rowDrag), /new Set<string>\(\[PINNED_FOLDER, folderId\(/.test(rowDrag)],
-      [false, false, true],
+      "All's flat list is one group across machines, and the drag measures it as it measures a pin's group or a folder's",
+      [
+        /drag=\{drag\.bind\(row, ALL_FOLDER\)\}/.test(allGroup),
+        /shift=\{drag\.shiftFor\(ALL_FOLDER, index, row\.key\)\}/.test(allGroup),
+        /space=\{drag\.spaceFor\(ALL_FOLDER\)\}/.test(allGroup),
+        /new Set<string>\(\[PINNED_FOLDER, ALL_FOLDER, folderId\(/.test(rowDrag),
+      ],
+      [true, true, true, true],
     );
   }
   // Q3.717: the header takes no selection, so Q3.696's third-click handler went with it; a scripted range there is drawn by nothing.

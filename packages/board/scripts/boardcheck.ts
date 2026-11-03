@@ -33,6 +33,7 @@ import {
   simulate,
   step,
   TEMPLATE_NAMES,
+  modelNamed,
   moveTask,
   wakeable,
   withReport,
@@ -162,6 +163,20 @@ const PINNED = parsed(REVIEW_LOOP_TEXT);
       choiceNamed([{ value: "xhigh", name: "Extra high" }], "high"),
     ],
     ["high", "high", "acceptEdits", null],
+  );
+  const CLAUDE_MODELS = [
+    { value: "default", name: "Default (recommended)" },
+    { value: "opus", name: "Opus 5.5" },
+    { value: "claude-haiku-4-5-20251001", name: "Haiku 4.5" },
+    { value: "claude-opus-5", name: "Opus 5" },
+    { value: "claude-opus-4-8", name: "Opus 4.8" },
+  ];
+  check(
+    "a model is the agent's by value, by the words of its value or name with a vendor's word aside, then inside one (Q2.281)",
+    ["opus", "claude-opus-5-5", "Opus 5.5", "claude-opus-5", "opus-5", "claude-haiku-4-5", "claude-opus", "opus-4", "gpt-9", "claude-opus-5-6"].map((wanted) =>
+      modelNamed(CLAUDE_MODELS, wanted),
+    ),
+    ["opus", "opus", "opus", "claude-opus-5", "claude-opus-5", "claude-haiku-4-5-20251001", "opus", "claude-opus-4-8", null, null],
   );
 }
 
@@ -702,6 +717,19 @@ process.stdout.write("\nthe message a run sends\n");
     check("a return into a new one sends the brief", runMessage(back, LOOP, build, false), "The login button does nothing.");
     check("and says where it came back from in the note", runNote(back, LOOP, build, false).includes("The task came back from Review (fix): two bugs"), true);
     check("a continued one's note does not repeat it", runNote(back, LOOP, build, true).includes("came back"), false);
+    const wrote = { ...back, notes: ["The header is still red.", "And the footer."] };
+    check("what the person wrote since is a continued run's message, in their words (Q2.280)", runMessage(wrote, LOOP, build, true), "The header is still red.\n\nAnd the footer.");
+    check(
+      "and the hint rides in its note, the comments not twice",
+      [runNote(wrote, LOOP, build, true).includes("The task came back from Review (fix): two bugs"), runNote(wrote, LOOP, build, true).includes("wrote on the task")],
+      [true, false],
+    );
+    check(
+      "a new conversation still gets the brief, the comments in its note",
+      [runMessage(wrote, LOOP, build, false), runNote(wrote, LOOP, build, false).includes("Your user wrote on the task since:\n- The header is still red.")],
+      ["The login button does nothing.", true],
+    );
+    check("and a skill its slash command", [runMessage(wrote, LOOP, review, true), runNote(wrote, LOOP, review, true).includes("- And the footer.")], ["/review", true]);
     check("a skill is sent as a slash command", runMessage(task(), LOOP, review, false), "/review");
     check("and the brief rides in its note", runNote(task(), LOOP, review, false).includes("The login button does nothing."), true);
     check("a column whose own agent picks lists its exits with what each means", runNote(task(), LOOP, review, false).includes("- fix: the review found problems that need code"), true);
@@ -852,7 +880,7 @@ process.stdout.write("\na comment on a task that waits: wake (Q2.279)\n");
   check("walked: a comment on Done goes back to Push by default", walk(OWNER), [
     "you write on it in Done",
     "Done → Push by your comment",
-    "Push runs in its conversation: The task came back from Done: a report",
+    "Push runs in its conversation: the header is still red",
   ]);
   check("and to Running under wake: running", walk(RUNNING).slice(1, 2), ["Done → Running by your comment"]);
   check(

@@ -115,7 +115,6 @@ import {
   LAST_SEEN_WRITE_INTERVAL_MS,
   MAX_SESSIONS_PER_USER,
   SESSION_IDLE_MS,
-  SESSION_TTL_MS,
   listSessions,
   mintSession,
   pruneSessions,
@@ -3891,33 +3890,42 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
   const listedAt = (userId: string, sessionId: string, at: number): boolean =>
     listSessions(db, userId, at).some((row) => row.id === sessionId);
   {
-    const absolute = mintSession(db, sleeper, anonymous, null, T0);
-    // last_seen_at moved forward so only the absolute arm can fire.
-    db.prepare("UPDATE user_sessions SET last_seen_at = ? WHERE id = ?").run(T0 + SESSION_TTL_MS, absolute.id);
-    check("a session resolves while it is live", resolveSession(db, absolute.token, T0), {
+    const used = mintSession(db, sleeper, anonymous, null, T0);
+    check("a session resolves while it is live", resolveSession(db, used.token, T0), {
       ok: true,
       // deviceId null rather than absent: callerAuth copies it onto Caller.
-      session: { id: absolute.id, userId: sleeper, deviceId: null },
+      session: { id: used.id, userId: sleeper, deviceId: null },
     });
-    check("and is expired past its absolute TTL", resolveSession(db, absolute.token, T0 + SESSION_TTL_MS + 1), {
-      ok: false,
-      reason: "expired",
-    });
-    check("the listing drops it too", [listedAt(sleeper, absolute.id, T0), listedAt(sleeper, absolute.id, T0 + SESSION_TTL_MS + 1)], [true, false]);
+    // Used every five months for two years: an age ends no session (Q1.663).
+    const step = 150 * 86_400_000;
+    const alive: boolean[] = [];
+    for (let at = T0 + step; at <= T0 + 5 * step; at += step) {
+      const resolved = resolveSession(db, used.token, at);
+      alive.push(resolved.ok);
+      if (resolved.ok) touchSession(db, used.id, at);
+    }
+    check("a session in use never ages out", alive, [true, true, true, true, true]);
+    check("and the listing keeps it", listedAt(sleeper, used.id, T0 + 5 * step), true);
+    check("its end moves with its use", resolveSession(db, used.token, T0 + 5 * step + SESSION_IDLE_MS + 1), { ok: false, reason: "expired" });
   }
   {
     const idle = mintSession(db, sleeper, anonymous, null, T0);
     // listSessions filters the idle window in JavaScript, not SQL.
-    check("and expired again for sitting unused", resolveSession(db, idle.token, T0 + SESSION_IDLE_MS + 1), {
-      ok: false,
-      reason: "expired",
-    });
+    check("one left unused ends at the idle window", [resolveSession(db, idle.token, T0 + SESSION_IDLE_MS - 1).ok, resolveSession(db, idle.token, T0 + SESSION_IDLE_MS)], [
+      true,
+      { ok: false, reason: "expired" },
+    ]);
     check("which the listing also drops", [listedAt(sleeper, idle.id, T0), listedAt(sleeper, idle.id, T0 + SESSION_IDLE_MS + 1)], [true, false]);
-    report(
-      "the idle window really is the shorter of the two",
-      SESSION_IDLE_MS < SESSION_TTL_MS,
-      `${SESSION_IDLE_MS / 86_400_000}d idle, ${SESSION_TTL_MS / 86_400_000}d absolute`,
-    );
+    check("the idle window is Telegram's default, six months", SESSION_IDLE_MS / 86_400_000, 180);
+  }
+  {
+    // A row minted before Q1.663 holds created_at plus the old thirty days; its first use moves it.
+    const old = mintSession(db, sleeper, anonymous, null, T0);
+    db.prepare("UPDATE user_sessions SET expires_at = ? WHERE id = ?").run(T0 + 30 * 86_400_000, old.id);
+    const at = T0 + 29 * 86_400_000;
+    check("an older session still resolves inside its old end", resolveSession(db, old.token, at).ok, true);
+    touchSession(db, old.id, at);
+    check("and its use carries it past that", resolveSession(db, old.token, T0 + 60 * 86_400_000).ok, true);
   }
 
   {
@@ -3928,7 +3936,7 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
   {
     const forgotten = mintSession(db, sleeper, anonymous, null);
     db.prepare("UPDATE user_sessions SET last_seen_at = ? WHERE id = ?").run(Date.now() - SESSION_IDLE_MS - 1, forgotten.id);
-    check("and so is one nobody has used for a fortnight", await outcome(await send("/v1/me", { headers: bearer(forgotten.token) })), [401, "session_expired"]);
+    check("and so is one nobody has used for six months", await outcome(await send("/v1/me", { headers: bearer(forgotten.token) })), [401, "session_expired"]);
   }
   check("a token this service never minted is not either of those", await outcome(await send("/v1/me", { headers: bearer("rs_" + "x".repeat(43)) })), [401, "invalid_api_key"]);
 
@@ -3963,6 +3971,11 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
     check("nor does one exactly at the interval", lastSeen(), T0);
     touchSession(db, touched.id, T0 + LAST_SEEN_WRITE_INTERVAL_MS + 1);
     check("and one past it does", lastSeen(), T0 + LAST_SEEN_WRITE_INTERVAL_MS + 1);
+    check(
+      "moving the session's end with it",
+      Number(db.prepare("SELECT expires_at FROM user_sessions WHERE id = ?").get(touched.id)?.["expires_at"] ?? -1),
+      T0 + LAST_SEEN_WRITE_INTERVAL_MS + 1 + SESSION_IDLE_MS,
+    );
   }
 
   {

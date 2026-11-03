@@ -1,7 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { navigate } from "../router";
-import { BOARD, selectMachine } from "./groups";
+import { BOARD, selectMachine, taskBoardOn } from "./groups";
 import { LAYER } from "./overlay";
 import { IconButton } from "./bits";
 
@@ -26,12 +26,14 @@ export function Header({
   backRef?: Ref<HTMLButtonElement>;
   children?: ReactNode;
 }): ReactNode {
+  // With the board switched off a task's screen is reached from its conversation, and the list is beside it at lg (Q3.749).
+  const onBoard = board && taskBoardOn();
   const toBoard = (): void => {
     selectMachine(BOARD);
     navigate("/");
   };
-  const leave = back !== null ? () => navigate(back.to) : board ? toBoard : () => navigate("/");
-  const label = back !== null ? back.label : board ? "Back to the board" : "Back to sessions";
+  const leave = back !== null ? () => navigate(back.to) : onBoard ? toBoard : () => navigate("/");
+  const label = back !== null ? back.label : onBoard ? "Back to the board" : "Back to sessions";
   return (
     <header
       // One `max()` for the top inset: unlayered `.pt-safe` would beat any `pt-*` here.
@@ -48,7 +50,7 @@ export function Header({
         />
       )}
       {/* A second chevron, at lg only: the first is the back swipe's gate, which a wide screen must not open. */}
-      {close && board && (
+      {close && onBoard && (
         <span className="-ml-1 hidden lg:flex">
           <IconButton icon={ChevronLeft} label={label} onClick={leave} size="bar" />
         </span>

@@ -49,7 +49,9 @@ moves a task lives here or nowhere; `boardcheck` drives it by table, with no dae
 - **A role's `effort` and `mode` are the agent's own choices (Q2.272)**: checked for length
   only, matched at use by `choiceNamed` (never by substring), set after the model at the
   start of **every** run of the role, a continued conversation's too; one not offered is a
-  history note. Its `instructions` ride every run's note and its judging question.
+  history note. Its `instructions` ride every run's note and its judging question. Its
+  `model` is matched by `modelNamed`, for a run and a judge alike: by the words of a value or
+  name too, before any substring (`claude-opus-5-5` is claude's `opus`, Q2.281).
 
 ## A task's flow (Q2.264)
 
@@ -83,9 +85,10 @@ moves a task lives here or nowhere; `boardcheck` drives it by table, with no dae
   fetched; it works in its task's folder under `codelessRoot`, makes no control commit, and
   continues only a conversation of its own kind (`columnCode`), as a run with code does.
 - **Its message**: `/<skill> <args>`, else the column's prompt, else **the brief where it
-  opens a conversation and the return hint where it continues one** — the spec says brief
-  on the task's first run; a new conversation knows nothing, so it gets the brief and the
-  hint rides in its note (`runMessage`, `runNote`).
+  opens a conversation; where it continues one, the person's comments since, else the return
+  hint** — the spec says brief on the task's first run; a new conversation knows nothing, so
+  it gets the brief, and the hint rides in the note wherever it is not the message
+  (`runMessage`, `runNote`, Q2.280). The note is not drawn: what the chat shows is the message.
 - **It ends on `turnsEnded` past the turns it began after, over a settled session**
   (`parkable` without its age, or parked, or a turn a restart cut): with a report
   (`done_when: report`) or the turn alone (`turn`). Without one it stops, once per turn
@@ -141,6 +144,12 @@ run's conversation as its person's message, else into the next run's note. On a 
 it also wakes it: the column's `wake` sends it on (`wakeStep`, Q2.279), by default to its last
 run's column, one no run worked to where a start goes (`lastRunColumn`, Q2.275), and from the
 intake nowhere. 200 kept.
+
+**A message typed in a waiting task's conversation is that comment** where the wake is set
+(`takesChat`, Q2.282): the prompt route hands it to `TaskDesk.chatMessage` before the agent,
+its files copied to the task (`TaskFiles.fromSession`). The run it wakes sends it, once, with
+the note; the answer's `taskComment.here` says whether this conversation got it. Never a
+slash command, never under `wake: false`: there it is the conversation's, as ever.
 
 ## The config agent (Q2.270, Q3.743)
 

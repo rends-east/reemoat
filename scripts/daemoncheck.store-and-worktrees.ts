@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -43,6 +43,8 @@ import { MACHINE_KEY_HEADER } from "../src/relay/protocol.js";
 import { ensureMachineKey, machineKeyRotation } from "../src/machinekey.js";
 import { jwkThumbprint, x25519Jwk } from "../src/token.js";
 import { createWorkspace, inspectRepo, listWorktrees, removeWorkspace, WorktreeError } from "../src/worktree.js";
+import { PathError } from "../src/browse.js";
+import { makeScratch, reviveScratch } from "../src/scratch.js";
 import { tmp } from "./tmp.js";
 import { check, report } from "./daemoncheck.env.js";
 import {
@@ -2448,4 +2450,103 @@ process.stdout.write("\nthe v6 migration\n");
     );
     raw.close();
   }
+}
+
+// Q2.283: under a base of its own, so the real /tmp is never written; the shapes are the same.
+process.stdout.write("\na chat with no folder\n");
+{
+  const uid = process.getuid?.() ?? "user";
+  const base = tmp("scratch-");
+  const parent = join(realpathSync(base), `reemoat-${uid}`);
+  const code = (made: Promise<string>): Promise<string> =>
+    made.then(
+      () => "made",
+      (error: unknown) => (error instanceof PathError ? error.code : String(error)),
+    );
+
+  const made = await makeScratch("s_aaaa0001", base);
+  check("it is a directory of its own, under one for this user", made, join(parent, "s_aaaa0001"));
+  check("and both are this user's alone", [statSync(parent).mode & 0o777, statSync(made).mode & 0o777], [0o700, 0o700]);
+  check("a second chat under the same id is refused rather than handed the directory", await code(makeScratch("s_aaaa0001", base)), "invalid_path");
+
+  chmodSync(parent, 0o755);
+  check("a parent anybody else may enter is refused", await code(makeScratch("s_aaaa0002", base)), "invalid_path");
+  chmodSync(parent, 0o700);
+  const linkBase = tmp("scratch-link-");
+  const elsewhere = tmp("scratch-elsewhere-");
+  symlinkSync(elsewhere, join(realpathSync(linkBase), `reemoat-${uid}`));
+  check("and so is one that is a link", await code(makeScratch("s_aaaa0003", linkBase)), "invalid_path");
+  check("which made nothing where it points", readdirSync(elsewhere), []);
+
+  const workspace: SessionWorkspace = {
+    mode: "plain",
+    root: made,
+    requestedCwd: made,
+    git: null,
+    plainReason: "not_requested",
+    createdAt: 0,
+    scratch: true,
+  };
+  writeFileSync(join(made, "note.txt"), "banana\n");
+  rmSync(parent, { recursive: true, force: true });
+  await reviveScratch(workspace);
+  check(
+    "tmp cleared, the directory comes back empty, parent and all, still this user's alone",
+    [existsSync(made), readdirSync(made), statSync(parent).mode & 0o777],
+    [true, [], 0o700],
+  );
+  await reviveScratch(workspace);
+  check("and putting back one that is there changes nothing", readdirSync(parent), ["s_aaaa0001"]);
+  rmSync(made, { recursive: true });
+  await reviveScratch({ ...workspace, scratch: undefined });
+  check("only a chat with no folder is put back", existsSync(made), false);
+  await reviveScratch({ ...workspace, root: join(realpathSync(linkBase), `reemoat-${uid}`, "s_x") });
+  check("and never through a parent that is a link", readdirSync(elsewhere), []);
+
+  class NoLaunch extends LocalRuntime {
+    launches = 0;
+    override async availability(): Promise<AgentAvailability[]> {
+      return [{ id: "claude", displayName: "claude", available: true, installable: false, loggedIn: true, hint: null, lastStartRefusal: null }];
+    }
+    override describe(agent: AgentId): AgentLaunchConfig {
+      return stubAgentConfig(agent);
+    }
+    override async launch(): Promise<never> {
+      this.launches += 1;
+      throw new Error("a start is not this section's subject");
+    }
+  }
+  const runtime = new NoLaunch();
+  // `require` everywhere: a directory just made is no repository, so a chat with no folder must not ask for a worktree.
+  const registry = new SessionRegistry(
+    new MemoryEventStore(),
+    storeOf([]),
+    { worktreeRoot: tmp("scratch-wt-"), branchPrefix: "dcheck/", defaultMode: "require" },
+    runtime,
+  );
+  registry.restore({ reapOrphans: false });
+  await registry.create({ agent: "claude", cwd: "/nowhere-in-particular", scratch: true, scratchBase: base }).catch(() => undefined);
+  const session = registry.list()[0];
+  check(
+    "a create makes one, plain where worktrees are required, ignoring the cwd it was handed",
+    [session?.workspace.scratch, session?.workspace.mode, session === undefined ? null : dirname(session.workspace.root), runtime.launches],
+    [true, "plain", parent, 1],
+  );
+  check("and a picker is never offered it as a recent folder", registry.recentCwds(), []);
+
+  const { app } = createApp({ registry, verifier, instanceId: "i_scratch", startedAt: now, credentials, roots: [users] });
+  const post = async (body: Record<string, unknown>) => {
+    const response = await app.fetch(
+      new Request("http://d/sessions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokenFor("u_alice")}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+    return [response.status, ((await response.json()) as { error?: { code?: string } }).error?.code];
+  };
+  check("over HTTP, scratch is true or absent", await post({ agent: "claude", scratch: "yes" }), [400, "bad_request"]);
+  check("and never beside a cwd", await post({ agent: "claude", scratch: true, cwd: users }), [400, "bad_request"]);
+  check("and neither refusal made a session or a directory", [registry.list().length, readdirSync(parent).length], [1, 1]);
+  await registry.shutdown();
 }

@@ -158,9 +158,11 @@ export function simulate(board: Board, script: readonly string[], title = "A tas
       drive();
     } else if (word === "comment") {
       task = humanActed(task, board);
+      const words = line.slice("comment".length).trim();
+      if (task.run?.state !== "working" && words.length > 0) task = { ...task, notes: [...task.notes, words] };
       if (wakeable(task, board)) {
         say(`you write on it in ${title_(task.column)}`);
-        task = withWake(task, { id: `c${at}`, text: line.slice("comment".length).trim() }, (at += 1));
+        task = withWake(task, { id: `c${at}`, text: words }, (at += 1));
         drive();
       } else say(`you write on it: ${task.run?.state === "working" ? "the comment goes into its run's conversation" : "the comment waits for the next run"}`);
     } else if (task.judging !== null && task.judging.judge === word) {

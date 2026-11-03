@@ -611,11 +611,29 @@ process.stdout.write("\nwhere the `@` menu and the Nickname field are drawn\n");
   check(
     "sent with the session, and an older daemon ignoring it is said out loud",
     [
-      /\{ agent: "", customAgent: picked\.id, cwd, nickname \}/.test(start),
-      /\{ agent: picked\.id, cwd, nickname \}/.test(start),
+      /\{ agent: "", customAgent: picked\.id, \.\.\.where, nickname \}/.test(start),
+      /\{ agent: picked\.id, \.\.\.where, nickname \}/.test(start),
       /typeof result\.session\.nickname !== "string"/.test(start),
     ],
     [true, true, true],
+  );
+  check(
+    "No folder sends scratch in place of a cwd, outlives the builder as the name does, and an older daemon's 400 is said (Q3.751)",
+    [
+      /const where = noFolder \? \{ scratch: true as const \} : cwd === null \? null : \{ cwd \};/.test(start),
+      /^let noFolderDraft = false;/m.test(start),
+      (start.match(/noFolderDraft = false;/g) ?? []).length,
+      /cause\.status === 400 && cause\.code === "bad_request"\) \{\s*setError\(NO_FOLDER_TOO_OLD\);/.test(start),
+    ],
+    [true, true, 3, true],
+  );
+  check(
+    "it is a switch above the picker, which it hides rather than unmounts, so switching it off finds the folder again",
+    [
+      /<SwitchRow\s+title="No folder"/.test(start),
+      /className=\{noFolder \? "hidden" : "flex min-h-0 flex-1 flex-col"\}>[\s\S]{0,200}<DirectoryPicker/.test(start),
+    ],
+    [true, true],
   );
 
   const client = stripComments(srcFile("daemon.ts"));

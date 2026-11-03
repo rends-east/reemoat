@@ -12,6 +12,7 @@ import {
 import { modelScopesControls, questionElicitation } from "./acp/cursor.js";
 import { BUILTIN_CATALOGUE, type MachineCatalogue, type SystemId } from "./acp/systems.js";
 import { resolveCwd } from "./browse.js";
+import { makeScratch, reviveScratch } from "./scratch.js";
 import {
   type BoardAppliedEvent,
   type BoardProposedEvent,
@@ -3367,6 +3368,10 @@ export interface CreateSessionOptions {
   origin?: string | null;
   /** Overrides the daemon-wide worktree root; the offline drivers use it. */
   worktreeRoot?: string;
+  /** A chat with no folder: `cwd` is ignored and the session gets a directory of its own under `/tmp` (Q2.283). */
+  scratch?: boolean;
+  /** Overrides `/tmp` for a chat with no folder; the offline drivers use it. */
+  scratchBase?: string;
   /** Absent or null picks a free one from NICKNAMES. */
   nickname?: string | null;
   /** Never read from a request body: only BoardAgents names one (Q2.270). */
@@ -3752,6 +3757,7 @@ export class SessionRegistry {
   ): Promise<"ready" | "workspace_missing" | "workspace_unresponsive"> {
     // A restart this daemon started is waited out, so everything below reads a settled session.
     await managed.whenRestarted();
+    await reviveScratch(managed.workspace);
     // Never a synchronous check: for a plain session the root is the caller's cwd and may be a stalled mount.
     const present = await probeExists(managed.workspace.root);
     if (present === null) return "workspace_unresponsive";
@@ -3887,8 +3893,8 @@ export class SessionRegistry {
       );
     }
 
-    // Both throw before anything is spawned or recorded, so a bad cwd or agent is a clean 4xx.
-    const cwd = await resolveCwd(options.cwd);
+    // Both throw before anything is spawned or recorded, so a bad cwd or agent is a clean 4xx; a chat with no folder has its own made below.
+    const cwd = options.scratch === true ? null : await resolveCwd(options.cwd);
     this.runtime.describe(options.agent);
 
     // Checked before the worktree exists: create leaves it behind on failure.
@@ -3915,13 +3921,15 @@ export class SessionRegistry {
     // Minted before the workspace, because the worktree path and branch name
     // embed it.
     const id = `s_${randomBytes(4).toString("hex")}`;
+    const root = cwd ?? (await makeScratch(id, options.scratchBase));
 
     // Created before the session is registered, so a WorktreeError is a clean 4xx
     // with nothing on disk and nothing in the map to clean up.
-    const { workspace, warnings } = await createWorkspace({
-      cwd,
+    const made = await createWorkspace({
+      cwd: root,
       sessionId: id,
-      policy: options.worktree ?? this.policy.defaultMode,
+      // A directory just made is no repository, so a worktree is never wanted, whatever the daemon's default.
+      policy: cwd === null ? "never" : (options.worktree ?? this.policy.defaultMode),
       worktreeRoot: options.worktreeRoot ?? this.policy.worktreeRoot,
       branchPrefix: this.policy.branchPrefix,
       branchHint: options.branch ?? null,
@@ -3929,6 +3937,8 @@ export class SessionRegistry {
       // Runs the repository's own hooks and filters, as this user.
       runner: this.runtime.git(),
     });
+    const workspace = cwd === null ? { ...made.workspace, scratch: true } : made.workspace;
+    const warnings = made.warnings;
 
     const managed = new ManagedSession(id, options.agent, workspace, this.store, {
       nickname,
@@ -4066,6 +4076,7 @@ export class SessionRegistry {
         }
 
         // Checked before resuming: false is settled and never retried, null is a mount that did not answer and is retried.
+        await reviveScratch(session.workspace);
         const present = await probeExists(session.workspace.root);
         if (present === false) {
           session.abandonResume("workspace_missing", "workspace_missing", `${session.workspace.root} is gone`);
@@ -4198,11 +4209,11 @@ export class SessionRegistry {
     return [...this.sessions.values()].sort((a, b) => a.createdAt - b.createdAt);
   }
 
-  /** Distinct requested cwds, most recent first, for the picker; never worktree paths, nor the config agent's own folder. */
+  /** Distinct requested cwds, most recent first, for the picker; never worktree paths, the config agent's own folder or a chat's tmp one. */
   recentCwds(limit = 10): string[] {
     const seen: string[] = [];
     for (const session of [...this.sessions.values()].sort((a, b) => b.createdAt - a.createdAt)) {
-      if (session.purpose !== null) continue;
+      if (session.purpose !== null || session.workspace.scratch === true) continue;
       if (!seen.includes(session.requestedCwd)) seen.push(session.requestedCwd);
       if (seen.length >= limit) break;
     }

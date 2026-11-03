@@ -3,10 +3,11 @@ import { deviceRevoked } from "./devices.js";
 import { credentialMatches, keyPrefix, newId, newSessionToken } from "./keys.js";
 import { MAX_ADDRESS_CHARS } from "./net.js";
 
-/** Long on purpose: disabling the user, a password change and signing out everywhere are all checked live on the next request. */
-export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-export const SESSION_IDLE_MS = 14 * 24 * 60 * 60 * 1000;
+/**
+ * Telegram's default: a session ends after this long unused and never at an age, so `expires_at` moves with `last_seen_at` (Q1.663).
+ * Disabling the user, a password change and signing out everywhere are all checked live on the next request.
+ */
+export const SESSION_IDLE_MS = 180 * 24 * 60 * 60 * 1000;
 
 /** last_seen_at is written at most this often, so authentication does not cost an fsync per request. */
 export const LAST_SEEN_WRITE_INTERVAL_MS = 15 * 60 * 1000;
@@ -30,7 +31,7 @@ function statements(db: DatabaseSync): AuthStatements {
       byPrefix: db.prepare(
         "SELECT id, user_id, token_hash, revoked_at, expires_at, last_seen_at, device_id FROM user_sessions WHERE prefix = ?",
       ),
-      touch: db.prepare("UPDATE user_sessions SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?"),
+      touch: db.prepare("UPDATE user_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ? AND last_seen_at < ?"),
     };
     authStatements.set(db, held);
   }
@@ -74,7 +75,7 @@ export function mintSession(
 ): MintedSession {
   const minted = newSessionToken();
   const id = newId("s");
-  const expiresAt = now + SESSION_TTL_MS;
+  const expiresAt = now + SESSION_IDLE_MS;
 
   db.exec("BEGIN");
   try {
@@ -148,7 +149,7 @@ export function resolveSession(
 
 export function touchSession(db: DatabaseSync, sessionId: string, now = Date.now()): void {
   try {
-    statements(db).touch.run(now, sessionId, now - LAST_SEEN_WRITE_INTERVAL_MS);
+    statements(db).touch.run(now, now + SESSION_IDLE_MS, sessionId, now - LAST_SEEN_WRITE_INTERVAL_MS);
   } catch {
     // Bookkeeping only. A busy database must not turn a valid request into a 500.
   }

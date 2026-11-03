@@ -1,7 +1,7 @@
 // One question to an agent on a bare Session that belongs to no session list, so no view has anything to subtract (Q7.27).
 // Its agent is reachable only by shutdown here; the exposure is bounded by MAX_CONCURRENT_ASKS and ASK_TIMEOUT_MS.
 
-import { choiceNamed } from "@reemoat/board";
+import { choiceNamed, modelNamed } from "@reemoat/board";
 import type { AgentId } from "./acp/agents.js";
 import type { AgentRouting } from "./acp/systems.js";
 import type { AgentConfigOption } from "./events.js";
@@ -306,7 +306,8 @@ export class AgentAskRuns {
     if (option === null) {
       throw new AgentAskError("model_not_selectable", `${agent} does not offer a choice of model on this machine`);
     }
-    if (!option.choices.some((one) => one.value === model)) {
+    const value = modelNamed(option.choices, model);
+    if (value === null) {
       const names = option.choices.map((one) => one.value);
       const shown = names.slice(0, MODEL_NAMES_IN_REFUSAL).join(", ");
       const rest = names.length > MODEL_NAMES_IN_REFUSAL ? `, and ${names.length - MODEL_NAMES_IN_REFUSAL} more` : "";
@@ -315,7 +316,7 @@ export class AgentAskRuns {
         `${agent} has no model called ${JSON.stringify(model)}${names.length === 0 ? "" : ` — it offers ${shown}${rest}`}`,
       );
     }
-    await session.setConfigOption(option.id, model);
+    await session.setConfigOption(option.id, value);
   }
 
   /** Unlike a model, an effort the agent does not offer is no refusal: the ask runs at the agent's own. */

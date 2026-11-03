@@ -6,7 +6,7 @@ import { onTheWire, serverTroubled, wantsServer, type Answer, type DeviceNetwork
 import type { MachineGroup, SessionGroups, SessionRow } from "../store";
 import { needsHuman, showsAsEnded } from "../wire";
 import { orderSessions } from "../sessionOrder";
-import { nicknameLine, sessionLabel, shortPath } from "./bits";
+import { NO_FOLDER, nicknameLine, sessionLabel, shortPath } from "./bits";
 
 // Module state rather than component state: the phone's list/detail navigation unmounts the sidebar.
 
@@ -16,8 +16,9 @@ const MACHINE_KEY = "reemoat.machineTab";
 declare const folderIdBrand: unique symbol;
 export type FolderId = string & { readonly [folderIdBrand]: "FolderId" };
 
-// Starts with the separator byte and names no machine, so it never collides with a real folder id.
+// Both start with the separator byte and name no machine, so they never collide with a real folder id.
 export const PINNED_FOLDER = "\u0000pinned" as FolderId;
+export const ALL_FOLDER = "\u0000all" as FolderId;
 
 export function folderId(machine: MachineId, path: string): FolderId {
   return `${machine}\u0000${path}` as FolderId;
@@ -90,21 +91,41 @@ export function setFilter(next: Filter): void {
   bump();
 }
 
-// Not null, which already means an empty fleet; never a valid MachineId.
+// Neither is null, which already means an empty fleet, nor ever a valid MachineId.
 export const BOARD = "board";
-export type MachineTabId = MachineId | typeof BOARD;
+export const ALL_MACHINES = "all";
+export type MachineTabId = MachineId | typeof BOARD | typeof ALL_MACHINES;
 
-/** The tab that led the strip before the board took its place stored `all`, and a reader who chose it chose the first tab (Q3.724). */
+/** `all` from before the board and `board` since both name the leading page, whichever it is now (Q3.724, Q3.749). */
 function storedTab(): MachineTabId | null {
-  const raw = readStored<string>(MACHINE_KEY)[0] ?? null;
-  return (raw === "all" ? BOARD : raw) as MachineTabId | null;
+  return (readStored<MachineTabId>(MACHINE_KEY)[0] ?? null) as MachineTabId | null;
 }
 
 let selected: MachineTabId | null = storedTab();
 
+const TASK_BOARD_KEY = "reemoat.taskBoard";
+let taskBoard = readStored<string>(TASK_BOARD_KEY)[0] === "on";
+
+/** Whether the strip leads with the board rather than All: this device's choice, off until it is made (Q3.749). */
+export function taskBoardOn(): boolean {
+  return taskBoard;
+}
+
+export function setTaskBoard(on: boolean): void {
+  if (taskBoard === on) return;
+  taskBoard = on;
+  write(TASK_BOARD_KEY, on ? ["on"] : []);
+  bump();
+}
+
+/** One page leads the strip, the board or All by that switch, and choosing either id chooses it, so a stored tab survives the switch. */
+function leadSelected(): boolean {
+  return selected === BOARD || selected === ALL_MACHINES;
+}
+
 /** Whether the board's page is the list's: every screen opened from it leads back to it (Q3.734). */
 export function boardSelected(): boolean {
-  return selected === BOARD;
+  return taskBoard && leadSelected();
 }
 
 const BOARD_LIST_KEY = "reemoat.boardList";
@@ -157,6 +178,8 @@ export function setQuery(next: string): void {
 
 /** The main repository root (never the per-session worktree), else the requested cwd; subdirectories share a folder. */
 export function folderPathOf(row: SessionRow): string {
+  // Every chat with no folder goes in the one "No folder" group, never one group per tmp directory (Q3.751).
+  if (row.snapshot.workspace.scratch === true) return "";
   const git = row.snapshot.workspace.git;
   if (git !== null && git.repoRoot.length > 0) return git.repoRoot;
   return row.snapshot.workspace.requestedCwd.trim();
@@ -230,12 +253,14 @@ export interface ListView {
   machine: MachineId | null;
   /** The board's page: every machine's tasks and the dispatcher, and no conversation (Q3.724). */
   board: boolean;
+  /** All's page, where the board is switched off: every machine's conversations as one list (Q3.749). */
+  all: boolean;
   query: string;
 }
 
 export function currentView(groups: SessionGroups): ListView {
-  const board = selected === BOARD;
-  return { filter, machine: board ? null : selectedMachineIn(groups), board, query };
+  const lead = leadSelected();
+  return { filter, machine: lead ? null : selectedMachineIn(groups), board: lead && taskBoard, all: lead && !taskBoard, query };
 }
 
 /** The remembered id is never overwritten by the fallback, which is the first tab in the reader's order. */
@@ -261,13 +286,29 @@ export function machineTabs(groups: SessionGroups, view: ListView): MachineTab[]
     reach: group.reach,
     blockedCount: group.blockedCount,
     liveCount: group.liveCount,
-    selected: !view.board && group.id === view.machine,
+    selected: !view.board && !view.all && group.id === view.machine,
   }));
 }
 
 /** Its count is what waits on its person there: a task, or the dispatcher's own request, never a conversation (Q3.724). */
 export function boardTab(view: ListView, waiting: number): MachineTab {
   return { id: BOARD, name: "Board", reach: "online", blockedCount: waiting, liveCount: 0, selected: view.board };
+}
+
+export function allTab(groups: SessionGroups, view: ListView): MachineTab {
+  return {
+    id: ALL_MACHINES,
+    name: "All",
+    reach: "online",
+    blockedCount: groups.groups.reduce((sum, group) => sum + group.blockedCount, 0),
+    liveCount: groups.groups.reduce((sum, group) => sum + group.liveCount, 0),
+    selected: view.all,
+  };
+}
+
+/** The strip's first tab: the board where it is switched on, else All (Q3.749). */
+export function leadTab(groups: SessionGroups, view: ListView, waiting: number): MachineTab {
+  return taskBoard ? boardTab(view, waiting) : allTab(groups, view);
 }
 
 export interface Folder {
@@ -284,7 +325,7 @@ export interface Folder {
 
 /** Ordered by name, never by activity; a folder whose rows all fail the needle disappears. */
 export function foldersOf(groups: SessionGroups, view: ListView): Folder[] {
-  if (view.board) return [];
+  if (view.board || view.all) return [];
   const group = groups.groups.find((candidate) => candidate.id === view.machine);
   if (group === undefined) return [];
 
@@ -307,7 +348,7 @@ export function foldersOf(groups: SessionGroups, view: ListView): Folder[] {
       id,
       machineId: group.id,
       path,
-      name: path.length === 0 ? "No folder" : (names[index] ?? path),
+      name: path.length === 0 ? NO_FOLDER : (names[index] ?? path),
       rows,
       blockedCount: rows.filter((row) => needsHuman(row.snapshot)).length,
       // A query overrides collapse, so a match is never hidden in a collapsed folder.
@@ -322,6 +363,22 @@ export function foldersOf(groups: SessionGroups, view: ListView): Folder[] {
   });
 }
 
+/** Pinned rows are excluded: with no folders, their second copy would be a duplicate in one flat list. */
+export function allRows(groups: SessionGroups, view: ListView): SessionRow[] {
+  if (!view.all) return [];
+  const pinned = new Set(pinnedFor(groups, view).map((row) => row.key));
+  const rows: SessionRow[] = [];
+  const seen = new Set<string>();
+  for (const group of groups.groups) {
+    for (const row of matching(rowsOf(group, view.filter), view.query)) {
+      if (pinned.has(row.key) || seen.has(row.key)) continue;
+      seen.add(row.key);
+      rows.push(row);
+    }
+  }
+  return orderSessions(rows);
+}
+
 /** The single source of render order, shared with keyboard.ts; each session once even when pinned; none on the board's page. */
 export function visibleRows(groups: SessionGroups, view: ListView): SessionRow[] {
   if (view.board) return [];
@@ -330,6 +387,9 @@ export function visibleRows(groups: SessionGroups, view: ListView): SessionRow[]
   const out: SessionRow[] = [];
   if (searching || !isFolderCollapsed(PINNED_FOLDER)) {
     out.push(...matching(pinnedFor(groups, view), view.query));
+  }
+  if (searching || !isFolderCollapsed(ALL_FOLDER)) {
+    out.push(...allRows(groups, view));
   }
   for (const folder of foldersOf(groups, view)) {
     if (folder.collapsed) continue;
@@ -353,7 +413,7 @@ export function pinnedFor(groups: SessionGroups, view: ListView): SessionRow[] {
 
 function pinnedHere(rows: readonly SessionRow[], groups: SessionGroups, view: ListView): SessionRow[] {
   if (view.board) return [];
-  if (view.machine === null) return [...rows];
+  if (view.all || view.machine === null) return [...rows];
   const known = new Set(groups.groups.map((group) => group.id));
   return rows.filter((row) => row.ref.machineId === view.machine || !known.has(row.ref.machineId));
 }
@@ -429,7 +489,7 @@ export interface ListBodyInput {
   registry: Registry;
   /** Every machine held; with none selected each of them is read. */
   fleet: readonly BodyMachine[];
-  /** The selected machine, or null where none is: an empty fleet. */
+  /** The selected machine, or null where none is: All, or an empty fleet. */
   selected: BodyMachine | null;
   /** Rows this tab draws below Pinned, after the filter and the needle. */
   rows: number;

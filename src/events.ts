@@ -531,6 +531,8 @@ export interface SessionWorkspace {
   } | null;
   plainReason: PlainReason | null;
   createdAt: number;
+  /** A chat with no folder: `root` was made for it under `/tmp`, and comes back empty when tmp is cleared (Q2.283). */
+  scratch?: boolean;
 }
 
 export interface StoredEvent {

@@ -56,20 +56,20 @@ bug in the file.
 
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
-| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 155 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 137 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 495 | `####` |
+| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 156 | `###` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 141 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 498 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 70 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 116 | `####` |
-| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 89 | `###` |
+| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1228** | |
+| | | **1237** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1228 rather than the 617
+dividers. So the count is over **both** depths, and it says 1237 rather than the 623
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -5039,6 +5039,34 @@ never in encryption. Driven by `authcheck` both ways, and through the shipped re
 
 **Status.** Current.
 
+### Q1.663 — How long does a sign-in last?
+
+**Question.** The owner, 2026-10-25: make the sign-in and sign-out periods longer, the way
+Telegram has them. Until now a session ended 30 days after it was made whatever its use, or
+after 14 days unused, so an app opened every day still landed on the sign-in screen once a
+month.
+
+**Decision. As long as it is used; six months unused ends it.** That is Telegram's
+default: an active session has no age limit, and "If inactive for" is six months. So
+`SESSION_IDLE_MS` is 180 days and there is no absolute lifetime. `expires_at` is now
+`last_seen_at` plus that window, written by the same `touchSession` statement at most every
+15 minutes, so the admin count, the listing and `pruneSessions` read one column and still
+agree with `resolveSession`. A row minted under the old rule keeps its old end until its
+first use, which moves it.
+
+**What the absolute end was buying.** Nothing that is a boundary: disabling the user, a
+password change, signing out everywhere, ending one sign-in and retiring a device are
+all read live on the next request. What it bounded was how long a token copied off a
+device stays good while it is used, and that is now as long as someone uses it. A copied
+token is ended from Settings, where its row shows when it was last used, or by retiring its
+device. Telegram makes the same trade.
+
+**Not copied.** Telegram's choice of window (a week to a year) per account. Nothing here
+offers it, and the window is one constant.
+
+**Status.** Current. Driven in `relaycheck`: a session used every five months for two
+years, one unused past the window, and an older row carried past its old end by one use.
+
 ## Session lifecycle, questions and attachments
 
 ### Q2.1 — What happens to a live session when the daemon restarts?
@@ -8809,7 +8837,8 @@ card's filled primary (Q3.594) there would stop claude with nothing continuing. 
 request was raised, and `planControls` given `true` drops the shape's `clearing`
 grant and fills the one left; the 0.63.0 shape has none and is drawn unchanged. An
 older daemon sends no field and gets today's card. Declining with a reason is still
-the message box, and a plan re-raised inside a turn gets both grants back.
+the message box, and a plan re-raised inside a turn gets both grants back. A plan raised
+in a turn the adapter holds open for its subagents took the same branch until Q6.130.
 
 **Status.** Current. Reverses the initial commit's out-of-turn refusal and the
 turn-end sweep. Amends Q3.594: between turns the plan card draws one grant.
@@ -10511,7 +10540,8 @@ moved while no app is open.
 - **A run opens a conversation with the brief and continues one with the return hint.** The
   spec says the brief on a task's first run; a new conversation on a later run knows nothing
   of the task, and Q2.258's driver held that a second start is handed the brief. The hint
-  rides in the note then (`runMessage`, `runNote`).
+  rides in the note then (`runMessage`, `runNote`). Where the person wrote since, a continued
+  conversation is sent their words instead, and the hint goes in the note (Q2.280).
 - **One worktree per task per machine**, on `reemoat/t-<id>`, made by the first run; every
   later run works in it. A run's end commits what it left as
   `board: <column> #<n> <executor>` and counts the diff for the rules.
@@ -10758,8 +10788,8 @@ default mode its runs start in, and a prompt added to all of its work, a lens fo
 - **Three fields on a role**: `effort`, `mode` and `instructions` (`BOARD_FIELDS`). Effort and
   mode are the agent's own choices, as a model is: bounded by length alone
   (`MAX_CHOICE_CHARS`) and matched at use against what that agent publishes, by value, else
-  by value or name in any case (`choiceNamed`). Never by substring, as `pickModel` matches a
-  model: `high` is inside `xhigh`. Instructions are plain text, not a template, up to
+  by value or name in any case (`choiceNamed`). Never by substring, as a model is matched last
+  (`modelNamed`, Q2.281): `high` is inside `xhigh`. Instructions are plain text, not a template, up to
   `MAX_ROLE_INSTRUCTIONS_CHARS`.
 - **Set at the start of every run of the role, a continued conversation's too** (`pickEffort`
   and `pickMode`, after `pickModel`, since a model can change which efforts there are). Two
@@ -11085,10 +11115,168 @@ and judges blind; one that sends none to a newer peer is judged as before.
 board with no work column, the ladder with keyed verdicts both ways, the question's words, and
 the owner's board walked on paper (Push by default, Running under `wake: running`).
 `daemoncheck.board`: `false` keeps a note, a wake into a waiting column leaves it unsent and does
-not wake again there, `build` starts the run with every waiting comment in its note, and a
-classifier then a harness judge a wake, asked with the comment.
+not wake again there, `build` starts the run with every waiting comment as its message
+(Q2.280), and a classifier then a harness judge a wake, asked with the comment.
 
 **Status.** Current. Amends Q2.275.
+
+### Q2.280 — What does a run that continues a conversation send when its person wrote on the task?
+
+**Question.** The owner, 2026-10-23, on a task their comment had sent from Review back to
+Running: why does the chat show a message they never wrote, when they wrote something else
+in the task's comments? It showed `The task came back from Review: <report>`, the report being
+that conversation's own last one. Their comment had reached the agent, as the last line of
+the note under it (`<board-task>`), which the transcript does not draw, and the agent worked
+on it. Measured on `mac`'s log: the `prompt` event held the hint alone.
+
+**Decision.** **A run that continues a conversation, sent no skill and no prompt, sends what
+its person wrote since the last run as its message**, each comment as written, a blank line
+between them (`runMessage`). The return hint then rides in the note, as it does for a new
+conversation, and the note does not list the comments a second time (`runNote`,
+`sendsNotes`). With no comment since, nothing changes: the hint is the message. A new
+conversation is still sent the brief, the comments in its note, since it knows nothing of the
+task; a skill or a prompt is still sent as written, the comments in its note.
+
+A comment usually is what moved the task (Q2.279), so it is what the person expects to see
+the agent answer, and in the transcript it reads as theirs, which it is. The hint told the
+conversation its own report back.
+
+**Rejected.** *Drawing the note in the transcript*: it carries the board's own words to the
+agent, the role's instructions and how to finish, and the transcript is the person's
+conversation. *Both, the comment and then the hint, as the message*: the hint is no one's
+words, and in the person's bubble it reads as theirs.
+
+**Measured.** `boardcheck`: the message and the note for a continued conversation with
+comments, a new one and a skill; the owner's board walked on paper, the comment as Push's
+message. `daemoncheck.board`: the comment as the message in the agent's prompt and in the
+logged `prompt` event, the hint in the note, three waiting comments as one message in order.
+
+**Status.** Current. Amends Q2.264 and Q2.279.
+
+### Q2.281 — How is a role's model matched to what its agent publishes?
+
+**Question.** The same task's history: `claude did not take the model claude-opus-5-5
+(invalid_value)`. The owner's roles name `model: claude-opus-5-5`, and claude publishes Opus
+5.5 as the value `opus`, named "Opus 5.5" (claude-agent-acp, measured on `mac` the same day,
+beside `claude-opus-5`, "Opus 5", and others). `pickModel` matched by value, then by a
+substring of a value or name, found none, and sent the word as written, which the session
+refuses as no choice it offers. The conversation was already on `opus`, so this run lost
+nothing; a conversation on another model would have stayed there, and a role that judges is
+refused the same word outright (`AgentAskRuns.choose`, `model_unknown`), so it abstains.
+
+**Decision.** **One matcher, `modelNamed`, for a run and for a judge**: by value, by value or
+name in any case (`choiceNamed`), then by the words of a value or name, letters and digits
+only, with one leading word set aside on either side (`claude-opus-5-5` is `claude` and
+"Opus 5.5"; `opus-5` is `claude-opus-5` without `claude`), then inside a value or name, as
+`pickModel` did. The words come before the substring so that a version is never matched by
+its prefix: `opus-5` is inside `claude-opus-5-5`'s spelling too. A model none of these finds is
+not sent: the history says `<agent> offers no model called <model>, so it was not set`, as for
+an effort. One the conversation already holds is not sent again, as for an effort and a mode
+(Q2.272).
+
+A plugin's `model.complete` goes through the same matcher: an id from its `model.list` is
+matched by value first, so nothing that worked changes; a word that was refused may now be
+taken.
+
+**Rejected.** *A table of model aliases*: a model is never validated against a table
+(`agent-systems.md`), and each harness spells its own. *Refusing the word when the board is parsed*: the
+parser knows no agent, and the choices are each build's (Q2.272).
+
+**Measured.** `boardcheck`: a table over claude's measured spellings, including what must not
+match (`claude-opus-5-6`, `gpt-9`). `daemoncheck.board`: `claude-opus-5-5` set as `opus` on a
+stub naming it "Opus 5.5", not sent again on the next run, and `gpt-9` noted and never sent.
+`daemoncheck.plugin-scopes-and-hooks`: a plugin's ask for `claude-opus-5` sets `opus`.
+
+**Status.** Current. Amends Q2.272.
+
+### Q2.282 — Is a message typed in a waiting task's conversation a comment on the task?
+
+**Question.** DQA-54 on `mac`, 2026-10-25: the task stood in Review, whose `wake: running`
+sends it back to work on a comment. The owner opened its conversation and wrote the changes
+there. The agent took them and worked, but the board only hears a task's comments, so the
+task stayed in Review, and once that turn ended nothing would have deployed it. The task
+had no comment at all; the message was one `prompt` event in the conversation.
+
+**Decision. Yes, where a comment would wake the task.** `POST /sessions/:id/prompt` asks the
+desk first (`TaskDesk.chatMessage`): if the conversation is a task's, and the task waits in a
+column whose `wake` is set, with no run at work and no move under way (`takesChat`), the
+message is that task's comment, as `addComment` takes one. Its files are copied to the
+task's own (`TaskFiles.fromSession`). The wake then moves the task, and a run that continues
+this conversation sends the message as its own, with the board's note, as Q2.280 has it.
+The message reaches the agent once, as the run's message, and the agent now knows to report.
+The route waits for that run to start (`chatComment`, at most `CHAT_START_WAIT_MS`) and
+answers 202 with `taskComment`: the task, the comment, the column, and `here`, whether this
+conversation was sent it, with `seq` its `prompt` event. Where it went to another
+conversation, or waits for a judge or in a column that runs nothing, `here` is false, `seq`
+is the log's newest, and the app says where the task is.
+
+**Where it is still the conversation's alone.** A column with `wake: false`, the intake's
+default, keeps a comment as a note, and a message there would wait unseen for a run that may
+never come. So there it goes to the agent as ever. So does a slash command, which is the
+harness's, and any message while a run is at work, which already reaches that run.
+
+**Rejected.** *Sending the message as typed and then waking the task from its `prompt`
+event*: the run that wakes continues the same conversation, so it either sends a second
+message, the hint quoting the agent's own report, or adopts a turn whose agent was never
+told it is a board run, so it never reports and the run stops on `no_report`. *A notice in
+the conversation telling the person to comment instead*: it is the same person writing to
+the same task, and the place they write should not decide whether the board hears it.
+
+**Measured.** `daemoncheck.board`: in Review with `wake: false` the message is the
+conversation's; in Shelf (`wake: build`) a command is the agent's, and a message moves the
+task to Build, its run continuing this conversation and sending it once with the note, at
+the seq the answer names, the feed holding it as a delivered comment; from Done
+(`wake: shelf`) it waits as a note and the answer says Shelf. `daemoncheck.board-files`: a
+message with a file in a Review task's conversation sends it back to Running, carrying the
+file, and the comment keeps the file as the task's own.
+
+**Status.** Current. Amends Q2.279.
+
+### Q2.283 — Where does a chat with no folder run?
+
+**Question.** The owner, 2026-11-02: "add a No folder option to creating a session; it means the
+chat will be in tmp (check how claude does it)". `POST /sessions` required a `cwd` that exists, so a
+quick question to an agent first meant choosing, or making, somewhere for it to run.
+
+**How claude does it, measured on this Mac.** Claude Code gives each of its own sessions a
+directory under `/tmp/claude-<uid>`, which is `0700`, below a directory per project and one per
+session. The desktop app's documentation offers no session without a folder; Cowork's folder is
+optional and its session runs somewhere made for it. macOS clears `/private/tmp` at a reboot and
+not before here: on a machine up since 2026-10-02 nothing older than the boot was left in it.
+
+**Decision. `POST /sessions` takes `scratch: true` in place of a `cwd`, and the session runs in a
+directory made for it, `/tmp/reemoat-<uid>/<session id>`** (`makeScratch`, `SCRATCH_BASE`), marked
+`scratch` on its workspace. The directory is `0700`, and so is its parent, which must be this uid's
+own and no link: `/tmp` is shared, and a parent somebody else made would hand them the chat's files.
+The id is new, so a directory already there is refused rather than taken.
+
+- **Plain, always.** A directory just made is no repository, so no worktree is asked for, whatever
+  the daemon's default.
+- **When tmp is cleared, the directory comes back empty** (`reviveScratch`), before every check that
+  the workspace is there: a message, a resume, the boot pass, and the routes behind
+  `workspaceReady`. claude keeps its conversation under `~/.claude/projects`, keyed by the path, so
+  the conversation goes on; what the agent wrote in the directory is gone, which is what tmp means.
+  Only under a parent that is still this uid's own.
+- **Not a project.** No picker offers it as a recent folder (`recentCwds`), and no task lists it
+  (`localProjects`).
+- **On this route only.** A task names the folder its starts launch in, so the task routes do not
+  take it, and `scratch` beside a `cwd` is refused `400`.
+- **Nothing removes it.** tmp is cleared by the system; a session pruned leaves its empty
+  directory there, and a fifth remover tree would have to be argued against Q5.74.
+
+**Rejected.** *One shared directory for every such chat*: two agents writing the same `notes.md`.
+*`os.tmpdir()`*: on macOS that is `/var/folders/…/T`, a per-user directory the reader would never
+look in, where the owner asked for tmp and claude uses `/tmp`. *A directory under `~/.reemoat`*:
+never cleared, so it is a folder after all.
+
+**Measured, 2026-11-02**, a throwaway daemon on port 7999 and claude: the chat ran in
+`/private/tmp/reemoat-501/s_8e6f360b` and wrote a file there; with all of `/tmp/reemoat-501`
+deleted, a resume put the directory back empty and claude answered from its own history what it
+had written, and that the file was gone. `daemoncheck.store-and-worktrees`: the modes, a second
+create under one id, a parent others may enter, a parent that is a link, the directory put back
+after its parent went, a create under `require`, and both refusals over HTTP.
+
+**Status.** Current.
 
 ## The web client
 
@@ -31489,7 +31677,8 @@ the board's page, the dispatcher opened beside the board at lg and its close ret
 to it, and no session list drew it. **Not seen in WKWebView.**
 
 **Status.** Amended by Q3.730: the dispatcher is drawn over the board as any conversation is.
-Its dispatcher half is parked by Q3.735.
+Its dispatcher half is parked by Q3.735. Amended by Q3.749: the board leads only where a device
+switched it on, and All leads otherwise.
 
 #### Q3.725 — What does a task's page look like, and who does a task?
 
@@ -31758,7 +31947,8 @@ while the board is the list's page (`boardSelected`). Two chevrons, the second a
 only: the first is the back swipe's gate, which a wide screen must not open. The crumb
 `Board / project` is gone.
 
-**Status.** Amended by Q3.736: a task's page opened from a conversation leads back to it.
+**Status.** Amended by Q3.736: a task's page opened from a conversation leads back to it. Amended by Q3.749:
+with the board switched off its screens lead back to the list.
 
 #### Q3.735 — Where is the dispatcher now?
 
@@ -32144,6 +32334,80 @@ focus only on a press. Escape, or leaving it empty, folds it away. The list's se
 and comments: a word in one matched most of the board.
 
 **Status.** Current. Amends Q3.721 and Q3.724.
+
+#### Q3.749 — Is the board always the list's first page?
+
+**Question.** The owner, 2026-10-31: "make the task board switchable in settings, a toggle 'I want a
+task board', and by default let the list of chats be in All". Since Q3.724 the board had stood where
+All stood for everybody, and nothing drew every machine's conversations as one list any more.
+
+**Decision. A switch, Settings → Account → This device → Task board, off until it is turned on**
+(`TaskBoardSetting`, `taskBoardOn`). Off, the strip and the desktop column lead with All again, as
+they did before Q3.724: every machine's conversations as one group (`allRows`, `ALL_FOLDER`), every
+pin drawn, dragged as Q3.696 had it, walked by `j`/`k`, New session asking for a machine, and the
+pane with nothing open says what it said before the board. On, everything is as Q3.724 and since.
+
+- **One leading page, under either id** (`leadSelected`): a stored `board` or `all` selects
+  whichever page leads, so turning the switch keeps the reader on the first page rather than
+  dropping them onto a machine. `currentView` settles which of the two it is (`ListView.all`
+  beside `board`), and `leadTab` draws its tab. `storedTab` no longer turns a stored `all` into
+  the board: either id is the leading page.
+- **This device's choice**, kept in `localStorage` beside the tab, as the order of the machines
+  (Q3.619) and the theme are: nothing on the control plane and nothing in a daemon, so a phone and
+  a desktop are switched apart.
+- **Nothing else of the board is switched off.** Tasks are still read, a task's conversation still
+  carries its band and leads to its page, and a message typed there is still its comment (Q2.282).
+  With the board off, a task's page leads back to the list, and at lg draws no second chevron, the
+  list being beside it (`Header`'s `onBoard`).
+
+**Why per device rather than per account.** Every view choice here is a device's, and one bit on
+the account would need a column, a route and a control-plane deploy. Not built; offered.
+
+**Status.** Current. Amends Q3.724 and Q3.734.
+
+#### Q3.750 — Why did a conversation wait for a subagent its agent had dropped?
+
+**Question.** The owner, 2026-11-01: "the agent in enzo still shows as working". The daemon had the
+session idle, with no background task and nothing queued; the conversation's foot said *waiting for
+1 agent* and a subagent card read running, an hour after its turn ended with `end_turn`.
+
+**Measured, the daemon's log beside claude's own transcript.** claude announced a subagent call,
+then a message sent mid-turn arrived four seconds later and claude dropped the response it was
+streaming: its transcript holds no trace of that call. The response that replaced it called a
+subagent again, which ran and completed. Nothing ever closed the first call, so it stayed
+`pending` and never `backgrounded`. `attachedEnd` read such a call as running for as long as the
+session was live, because a turn that ends normally deliberately ends no delegation: a
+backgrounded subagent used to look exactly like that on the wire.
+
+**Decision. An attached delegation is stopped once a turn ends after it with no step of its own at
+work and none begun since** (`attachedEnd`'s `outlived`), timed to that turn's end. A step still
+running, or one begun after the turn's end, keeps it running, which is the case the old rule was
+for. A backgrounded launch is `detachedEnd`'s and unchanged (Q6.119). Only the drawing changed; the
+log is left as written.
+
+**Measured, 2026-11-01**, the enzo log replayed through `buildTail` and `agentTasks`: one running
+before, none after, and the subagent that ran still reads completed.
+
+**Status.** Current. Amends Q3.699 and Q3.702.
+
+#### Q3.751 — How does New session start a chat with no folder?
+
+**Question.** Q2.283's daemon half takes `scratch`; the screen needed a way to ask for it, and the
+list a way to draw a session whose folder is a tmp directory nobody chose.
+
+**Decision. A switch, No folder, under Directory and above the picker**, a `SwitchRow` in a `Group`
+as every on-or-off question here is. On, the picker is hidden, never unmounted, so switching it off
+finds the folder walked to; Start needs no folder, and the create sends `scratch: true` in place of
+the `cwd`. Like the nickname it outlives the builder's round trip (`noFolderDraft`) and a start
+clears it. An older daemon refuses the create `400 bad_request`, wanting a cwd, which nothing else
+the screen sends is refused as, so it is said in words (`NO_FOLDER_TOO_OLD`).
+
+- **In the list, every such chat is in the one No folder group**, the group that already took a
+  session with no path (`folderPathOf` answers `""`), never one group per tmp directory.
+- **Named for what it is** (`workspaceLabel`, `NO_FOLDER`): an unnamed one is called No folder, and
+  the header's subtitle says No folder in sans, the path only on a hover.
+
+**Status.** Current.
 
 ## Deployment, packaging and code layout
 
@@ -36541,7 +36805,7 @@ a clock.
 | Mentions in a message | 8 distinct names resolved into the daemon's note; the rest stay text. Q2.246 |
 | Agent login | one run per agent (a second supersedes), 64 KiB of transcript, 10 minute TTL. Pasted credentials capped at 8 KiB, which is far above an OAuth token and far below an argv |
 | Passwords | scrypt N=2^15 r=8 p=1 — ~51ms on the machine this was measured on (Node 26, 2026-08-07), against ~25ms at 2^14 and ~103ms at 2^16 — holding `128·N·r` = 32 MiB for the duration of each. `maxmem` is passed explicitly at **128 MiB**, because Node's default ceiling is 32 MiB and OpenSSL refuses *at* the boundary: measured, N=2^15 r=8 throws `memory limit exceeded` while N=2^14 succeeds, and a KDF that throws for some parameter sets looks like a wrong password on one deployment rather than a configuration error. 12–256 characters, NFKC and never trimmed; the maximum is not about KDF cost (scrypt passes the input through one PBKDF2 iteration, so bcrypt's folklore does not apply) but about not storing a string somebody else sized. **4 concurrent hashes, at most 2 of them public** (Q1.39); wait lists per lane, 32 authenticated and 16 public, then `503 overloaded` with `Retry-After: 1` |
-| Sessions | 30 days absolute, 14 idle, `last_seen_at` written at most once per 15 minutes — the guard that makes idle expiry affordable at all, since the alternative is an fsync per request on a `synchronous = FULL` database in the process carrying every tunnel. 10 per user, the **oldest revoked** rather than the newest refused, evicted inside the mint's own transaction. Each records what it said about itself, clamped at ingest: 256 characters of `User-Agent`, 64 of address. A revoked row is kept **7 days** and swept at startup with its origin — short because no reader surfaces it (`listSessions` and the admin count both filter `revoked_at IS NULL`), non-zero because deleting on revoke would make the day something does read it unanswerable |
+| Sessions | No absolute lifetime; **180 days** unused ends one (Telegram's default, Q1.663), its end moved with `last_seen_at`, which is written at most once per 15 minutes — the guard that makes idle expiry affordable at all, since the alternative is an fsync per request on a `synchronous = FULL` database in the process carrying every tunnel. 10 per user, the **oldest revoked** rather than the newest refused, evicted inside the mint's own transaction. Each records what it said about itself, clamped at ingest: 256 characters of `User-Agent`, 64 of address. A revoked row is kept **7 days** and swept at startup with its origin — short because no reader surfaces it (`listSessions` and the admin count both filter `revoked_at IS NULL`), non-zero because deleting on revoke would make the day something does read it unanswerable |
 | Login throttle | **5 failures per 15 minutes per `<name, address>` pair** (Q1.37), then 30s doubling to a 15-minute ceiling, the *exponent* clamped at 30 so `Infinity` is unreachable. A second instance under `ADDRESS_THROTTLE` counts **30 per address** — looser because that key is shared by everybody who appears to be at one address, and 5 would make one person's bad afternoon an office lockout; a `429` reports the longer of the two blocks. A password change is `passwordChangeKey(userId)`, its own namespace. 10 000 keys per instance, and past it settled entries go first and then the map is cleared outright — which lets somebody buy one reset for ten thousand requests, stated rather than hidden, because an unbounded map keyed by a caller-chosen string is the worse failure. `MAX_KEY_CHARS` per composed key (325 today, derived from the builders' field caps so no built key is cut), 254 for a login identifier or a mail recipient, 120 for other name halves, 64 for an address. In memory: a restart clears it |
 | Machines per user | **50 is the ceiling, not the limit.** It is the anti-abuse bound — creating one is reachable by anybody with a password, and each is a row plus an enrollment code plus a tunnel credential, against a `synchronous = FULL` file in the process carrying every tunnel. The *limit* is `machines.per_user`, a setting (env-seeded, database-owned) overridable per person in `user_machine_limits`, refused above the ceiling on both write paths and clamped again on read. **Unset resolves to 50**, which is the behaviour before the setting existed and deliberately not 0 — nothing seeds `instance_settings`, so a 0 default would take the whole fleet offline on deploy. Over the limit is **derived** from rank among `machine_owners` ordered by `(created_at, machine_id)`, never stored, so lowering switches off the newest and raising switches them back on with no recompute (Q1.51). Still counted with no revoked filter, which is why a revoke has to `releaseOwner` (Q1.43); `PUT …/owner` counts rows for *other* machines, so re-labelling one you already own is never your fifty-first — and it preserves `created_at` when the owner is unchanged, or an admin re-label would move a machine to the back of its own queue |
 | Control-plane bodies | 64 KiB above THE LINE and 256 KiB below it. The two public routes are the only places in this service where somebody with **no credential** decides how many bytes it reads, and neither had ever bounded it; below the line there was no bound at all, on the reasoning that a caller past the gate has a credential — a statement about *who* is asking and not about *how much*, when every route calls `readJsonObject`, which buffers before it looks. Both answer `413 payload_too_large` in the envelope every client here parses, because `bodyLimit`'s default `onError` is `text/plain` and none of them can read it. `currentPassword`/`newPassword` are refused over 512 characters |
@@ -39581,7 +39845,7 @@ not the CLI's answer for Fable or Opus 4.7. The only way through ACP is the adap
 **Decision.**
 
 - **One request, in a pnpm patch.** `patches/@agentclientprotocol__claude-agent-acp@0.73.0.patch`
-  adds `_reemoat/effort` and nothing else. It reads `applied.effort` for a session.
+  adds `_reemoat/effort`, and since Q6.130 a backported fix. It reads `applied.effort` for a session.
 - **Asked only of claude.** The session asks it after a conversation opens, after a
   `/clear`, after every change it makes, and in the background after a change the
   agent makes itself. The answer lands on the effort option as `resolvedDefault`,
@@ -40133,6 +40397,47 @@ sign-in exists and not that a refresh will succeed now. And this error is not
 stops a daemon and every agent of it; signing out and in again was the way past it.
 
 **Status.** Current.
+
+### Q6.130 — Why did approving a plan with the context cleared stop the chat?
+
+**Symptom.** Reported by the owner on 2026-11-03 from session `s_c8466bcd` on the Mac
+mini: Approve Plan, and the chat stopped. Its log: `permission_resolved {optionId:
+"exit-plan-clear-auto"}` at 11:06:53.884 and `turn_end {end_turn}` 28 ms later, with no
+new conversation. claude's own transcript holds the denial and `[Request interrupted by
+user for tool use]`, so asked later it said the plan had been declined.
+
+**Cause.** claude-agent-acp 0.73.0. The prompt had started background subagents, its own
+cycle ended, and the adapter held the ACP turn open for them (`Turn.deferredSettle`).
+Their completion notification started a cycle of claude's own, and in it the agent asked a
+question, wrote the plan and called ExitPlanMode. A clearing grant answers `deny,
+interrupt: true`; the interrupted cycle's `result` carries the notification's origin, so
+it took the `isAutonomousResult` branch, which settled the held turn `end_turn` above the
+restart. Upstream issue #1167, fixed in 0.81.2.
+
+**Measured** on a throwaway daemon with claude 2.1.316: a plan-mode prompt that
+backgrounds a slow subagent and plans on its notification, the turn held (no `turn_end`
+before the request), answered Clear + auto. On 0.73.0, `turn_end end_turn` 8 ms after and
+no `[session/query]`; with the backport, a `[session/query]` on a fresh id, the plan
+carried out, and `turn_end` after the work. A plan in a turn with no background work
+continued before and after. 2.1.316's interrupted result, probed bare, is
+`error_during_execution` with `[ede_diagnostic] result_type=user … stop_reason=tool_use`,
+the shape both branches test.
+
+**Decision.** The 0.81.2 block is copied into
+`patches/@agentclientprotocol__claude-agent-acp@0.73.0.patch` rather than the pin bumped:
+0.81.2 is eight minor versions on, and every 0.73.0 shape measured here (the plan card's
+option ids, steering, background tasks) would be measured again. 0.81.2's helper for the test
+is inlined, 0.73.0 having no such export. "No, keep planning" in a held turn now ends
+`cancelled`, as it does in a prompt's own cycle. Between turns nothing changed: there is
+no turn to carry, and Q2.232's card still offers no clearing grant there. The hunk goes at
+any bump to 0.81.2 or later.
+
+**What it reached at once.** The adapter is spawned per session from the checkout's
+`node_modules`, so `pnpm patch-commit` in the checkout a daemon runs from reaches every
+claude agent that daemon starts afterwards, with no restart; agents already running keep
+the copy they loaded.
+
+**Status.** Current. Amends Q6.121: the patch carries two things.
 
 ## Open questions and deliberate non-goals
 

@@ -35,11 +35,14 @@ export const {
   unreduceSnapshot,
 } = await import("../src/store.js");
 export const {
+  allRows,
+  allTab,
   currentView,
   groupsVersion,
   folderNames,
   folderPathOf,
   foldersOf,
+  leadTab,
   machineSubline,
   machineTabs,
   matchesQuery,
@@ -47,8 +50,10 @@ export const {
   selectMachine,
   selectedMachineIn,
   setQuery,
+  setTaskBoard,
   siblingsOf,
   sublineWarns,
+  taskBoardOn,
   toggleFolder,
   visibleRows,
 } = await import("../src/ui/groups.js");

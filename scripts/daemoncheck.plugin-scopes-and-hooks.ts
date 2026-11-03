@@ -803,6 +803,9 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   check("a model this agent does not offer", await codeOfAsk("gpt-9"), "model_unknown");
   report("and says what it does offer", (await messageOf("gpt-9")).includes("opus"), await messageOf("gpt-9"));
   check("and nothing was sent for the one it refused", configured, []);
+  await runs.ask("claude" as never, "hi", "claude-opus-5");
+  check("a model named by the words of the agent's name for it is that one, as a board role's is (Q2.281)", configured, [{ configId: "model-picker", value: "opus" }]);
+  configured.length = 0;
 
   // Validated against the live agent, never the cache: a CLI update can retire a model inside `MODELS_TTL_MS`.
   models = [{ value: "opus", name: "Opus 5", description: "the big one" }];

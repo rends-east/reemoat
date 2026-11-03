@@ -34,6 +34,7 @@ import { toast } from "../Toast";
 import { MeUnread } from "../Unreachable";
 import { Field } from "../kit/Field";
 import { ActionRow, EmptyRow, Group, LinkRow, TABLE, TD, TWO_STEP_ROW, ValueRow } from "../kit/List";
+import { TaskBoardSetting } from "./TaskBoardSetting";
 
 /** Your own account as grouped rows; each form is its own leaf route that walks back here by replace (Q3.549). */
 export function AccountSection({
@@ -59,6 +60,9 @@ export function AccountSection({
           <SignIns />
         </>
       )}
+
+      {/* Asks nothing of the control plane, so it is drawn whether or not the account was read. */}
+      <TaskBoardSetting />
 
       {/* Outside the me === null branch: Sign out must stay drawn while the control plane is down. */}
       <Group footer={nativeBoot() !== null ? "Removes this account from this computer." : undefined}>

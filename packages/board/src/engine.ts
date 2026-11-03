@@ -517,15 +517,21 @@ export function templateValues(task: BoardTask, board: Board): TemplateValues {
 }
 
 /**
- * `/<skill> <args>`, else the column's prompt, else the brief where the run opens a conversation and the return hint
- * where it continues one: a new conversation knows nothing of the task, and one that worked on it knows the brief.
+ * `/<skill> <args>`, else the column's prompt, else the brief where the run opens a conversation, and where it continues
+ * one what its person wrote since, else the return hint: a new conversation knows nothing of the task (Q2.280).
  */
 export function runMessage(task: BoardTask, board: Board, column: WorkColumn, continues: boolean): string {
   const run = column.run;
   if (run.skill !== null) return run.args === null ? `/${run.skill}` : `/${run.skill} ${run.args}`;
   if (run.prompt !== null) return renderTemplate(run.prompt, templateValues(task, board));
   if (!continues || task.runs === 0) return task.brief;
+  if (sendsNotes(task, column, continues)) return task.notes.join("\n\n");
   return returnHint(task, board);
+}
+
+/** The person's comments are the run's message rather than its note: a continued conversation, sent no skill or prompt. */
+function sendsNotes(task: BoardTask, column: WorkColumn, continues: boolean): boolean {
+  return continues && task.runs > 0 && column.run.skill === null && column.run.prompt === null && task.notes.length > 0;
 }
 
 /** The return hint, without the exit's parentheses where a person sent it back by hand and named none. */
@@ -548,11 +554,12 @@ export function runNote(task: BoardTask, board: Board, column: WorkColumn, conti
         role.instructions.replace(/<(\/?board-task)/gi, "<\\$1"),
     );
   }
+  const notesSent = sendsNotes(task, column, continues);
   if (!continues) {
     const sentBrief = column.run.skill === null && column.run.prompt === null;
     if (!sentBrief) lines.push(`The task's brief:\n${task.brief}`);
-    if (task.runs > 0 && task.from !== null) lines.push(returnHint(task, board));
   }
+  if ((!continues || notesSent) && task.runs > 0 && task.from !== null) lines.push(returnHint(task, board));
   const chooses = column.exits.length >= 2 && column.decide.some((judge) => judge.kind === "self");
   if (chooses) {
     lines.push(
@@ -562,7 +569,7 @@ export function runNote(task: BoardTask, board: Board, column: WorkColumn, conti
   } else if (column.run.doneWhen === "report") {
     lines.push("When this column's work is done, call task_update with a short summary and status review; the task waits for that call.");
   }
-  if (task.notes.length > 0) lines.push(`Your user wrote on the task since:\n${task.notes.map((note) => `- ${note}`).join("\n")}`);
+  if (task.notes.length > 0 && !notesSent) lines.push(`Your user wrote on the task since:\n${task.notes.map((note) => `- ${note}`).join("\n")}`);
   lines.push(
     "If you need your user, ask with your question tool and wait for the answer: a question in prose ends your turn, and a turn that ends " +
       "without task_update stops the task until they come.",

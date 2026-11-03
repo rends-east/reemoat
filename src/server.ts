@@ -48,6 +48,7 @@ import type { LivePlugin, PluginHost } from "./plugins/host.js";
 import { PLUGIN_API_VERSION, type PluginResult } from "./plugins/protocol.js";
 import { isSourceRefusal, readConsent, readSource } from "./plugins/source.js";
 import { listDirs, makeDir, PathError, resolveCwd } from "./browse.js";
+import { reviveScratch } from "./scratch.js";
 import { DESCRIBE_TIMEOUT_MS, probeExists, probeFile, probeRealpath } from "./stall.js";
 import {
   cancelBody,
@@ -1359,9 +1360,11 @@ export function createApp(options: ServerOptions): AppBundle {
     worktree: WorktreePolicy | undefined;
     branch: string | null;
     nickname: string | null;
+    /** Set by POST /sessions alone, and `cwd` is then a placeholder (Q2.283). */
+    scratch?: boolean;
   }
 
-  const launchSpecOf = (c: Context<AppEnv>, body: Record<string, unknown>): LaunchSpec | Response => {
+  const launchSpecOf =(c: Context<AppEnv>, body: Record<string, unknown>): LaunchSpec | Response => {
     let customAgent: string | null = null;
     let agent: string | undefined;
     const namedPreset = body["customAgent"];
@@ -1488,9 +1491,17 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     const body = await requireJson(c);
     if (body instanceof Response) return body;
-    const spec = launchSpecOf(c, body);
+    // A chat with no folder (Q2.283): on this route only, since a task names the folder its starts launch in.
+    const scratch = body["scratch"];
+    if (scratch !== undefined && scratch !== true) {
+      return jsonError(c, 400, "bad_request", "scratch must be true when it is sent");
+    }
+    if (scratch === true && body["cwd"] !== undefined) {
+      return jsonError(c, 400, "bad_request", "a chat with no folder takes no cwd");
+    }
+    const spec = launchSpecOf(c, scratch === true ? { ...body, cwd: "." } : body);
     if (spec instanceof Response) return spec;
-    const managed = await launch(c, spec);
+    const managed = await launch(c, scratch === true ? { ...spec, scratch: true } : spec);
     if (managed instanceof Response) return managed;
     return c.json({ session: managed.snapshot() }, 201);
   });
@@ -2235,6 +2246,22 @@ export function createApp(options: ServerOptions): AppBundle {
             exit: cleared.exit,
           });
       }
+    }
+
+    // To a task that waits on a comment, the message is that comment: the run it wakes sends it, here or where it runs (Q2.282).
+    const taken = tasks === null ? null : await tasks.chatMessage(managed, text, staged);
+    if (taken !== null) {
+      if ("ok" in taken) return taskFilesRefused(c, taken);
+      // A seq either way, so a client that reads only seq settles its echo; `here` says whether this conversation got it.
+      return c.json(
+        {
+          accepted: true,
+          seq: taken.seq ?? managed.log.stats().lastSeq,
+          taskComment: { taskId: taken.taskId, commentId: taken.comment.id, column: taken.column, columnTitle: taken.columnTitle, here: taken.seq !== null },
+          session: managed.snapshot(),
+        },
+        202,
+      );
     }
 
     // Resolved from what this daemon already holds, so a machine that is slow to list never delays a message (Q2.246).
@@ -3691,6 +3718,7 @@ export function byteRange(header: string | undefined, size: number): { start: nu
 }
 
 async function workspaceReady(c: Context, managed: ManagedSession): Promise<Response | null> {
+  await reviveScratch(managed.workspace);
   // Never a synchronous check: for a plain session the root is the caller's cwd and may be a stalled mount.
   const present = await probeExists(managed.workspace.root);
   if (present === true) return null;

@@ -9,6 +9,7 @@ paths:
   - src/git.ts
   - scripts/gitfloor.ts
   - src/browse.ts
+  - src/scratch.ts
   - packages/web/src/paths.ts
   - packages/web/src/ui/download.ts
   - packages/web/src/ui/files.ts
@@ -69,6 +70,10 @@ paths:
   agreeing with `createWorkspace` about the root. Both sides in one namespace: resolve the
   deepest existing component and rebuild the uncreated leaves onto it, or a symlinked
   root makes every `POST /sessions` throw `outside_worktree_root`. Q5.36.
+- **A chat with no folder runs in `/tmp/reemoat-<uid>/<session id>`** (`makeScratch`): both `0700`, the
+  parent this uid's own and no link (`/tmp` is shared), an existing leaf refused, never taken.
+  `reviveScratch` puts a cleared one back, empty, before every presence probe; nothing removes
+  one, so it is no fifth remover tree. Q2.283.
 - **Remover trees must not nest** (`plugins.md` adds a third, a task's files a fourth);
   `daemon.ts` refuses to start on it. The upload sweep also `lstat`s each session directory, upload ids being
   guessable. Q5.74.

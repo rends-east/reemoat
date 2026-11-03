@@ -27,6 +27,12 @@ it — so a citation here would be the one kind nothing checks.
 
 ### Added
 
+- **A chat with no folder.** Turn on *No folder* in New session and the agent runs in an empty
+  directory of its own under `/tmp` (`/tmp/reemoat-<uid>/<session>`), as Claude Code does with its
+  own scratch folders; such chats share one *No folder* group in the list. When tmp is cleared,
+  at a reboot, the directory comes back empty and the conversation goes on. Needs the daemon
+  updated: an older one refuses the start, and the app says so.
+
 - **A column says where a comment sends its task.** `wake` on a waiting column is where a task
   goes when you write on it there: `wake: running` sends a task in Done back to Running, `false`
   keeps your words for its next run, and `{ next, decide }` lets rules, a role or a plugin's
@@ -167,6 +173,14 @@ it — so a citation here would be the one kind nothing checks.
 
 ### Changed
 
+- **The task board is a switch, and All is back.** *Settings → Account → Task board* puts the
+  board first in the list, where All was. Each device has its own, off until you turn it on,
+  and while it is off the first tab is All again: every machine's chats in one list. It hides
+  the board and nothing else: a task's conversation still leads to its page.
+- **A sign-in lasts as long as you use it.** It used to end 30 days after you signed in, or
+  after 14 days unused. Now only six months unused ends it, as in Telegram. Ending a
+  sign-in from Settings, changing your password and retiring a device still take effect
+  on the next request.
 - **A lone *Sign out*, *Retire* or *Remove the key* is a button as wide as its box.** The
   box no longer stretches across the screen around a small button; asked to confirm, it
   widens for the question, which starts where the button was.
@@ -241,6 +255,30 @@ it — so a citation here would be the one kind nothing checks.
   have a copy button instead.
 
 ### Fixed
+
+- **Approving a plan with the context cleared carries it out after background work too.**
+  When claude wrote the plan after a background subagent finished, *Yes, clear context* ended
+  the turn and claude was told the plan was declined. Now it starts the fresh conversation
+  with the plan and works on, as it does in an ordinary turn.
+- **A conversation no longer waits for a subagent its agent dropped.** A message sent while
+  claude was starting a subagent could make it start that subagent again, and the first one,
+  never run, read as working for the rest of the session. It now reads as stopped once its turn
+  ends.
+- **A comment that sends a task back is what its conversation shows.** The agent was sent
+  *The task came back from Review* with its own last report, and your words went in a note the
+  chat does not draw. Now your comments since the last run are the message, and where the task
+  came back from goes in the note.
+
+- **Writing in a waiting task's conversation moves the task.** A message typed there went to
+  the agent alone, so a task in Review stayed in Review, and nothing deployed what the agent
+  then did. Where a comment would send the task back to work, the message is now that comment:
+  the task moves, and the run it starts sends your message into the same conversation. Where
+  it goes somewhere else or waits, the app says which column the task is in.
+
+- **A role's model is found by its name.** `model: claude-opus-5-5` was refused by claude,
+  which calls that model `opus` ("Opus 5.5"), and a role that judges abstained over it. A model
+  is now matched by the words of the agent's own value or name too, is not sent again to a
+  conversation already on it, and one the agent does not offer is noted rather than sent.
 
 - **The list and the board stay where they were** when a task is opened and closed again,
   rather than going back to the top.

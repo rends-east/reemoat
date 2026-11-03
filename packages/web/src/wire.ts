@@ -652,6 +652,8 @@ export interface SessionWorkspace {
   } | null;
   plainReason: PlainReason | null;
   createdAt: number;
+  /** A chat with no folder, run in a directory under `/tmp` the daemon made for it; absent from an older daemon (Q2.283). */
+  scratch?: boolean;
 }
 
 export interface PendingPermissionSnapshot {

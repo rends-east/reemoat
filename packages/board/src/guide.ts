@@ -76,7 +76,7 @@ const FIELD_WORDS: { [L in Level]: Record<(typeof BOARD_FIELDS)[L][number], stri
       `any case), or a plugin's classifier, which can only judge. ${code("agent@machine")} pins the role to one machine: ` +
       `${code("claude@server")} is ${code("{ agent: claude, on: [server] }")}.`,
     model:
-      `A model, at most ${MAX_MODEL_CHARS} characters, picked from the agent's own model list by value or name, for its runs and ` +
+      `A model, at most ${MAX_MODEL_CHARS} characters, picked from the agent's own model list by value, name or their words, for its runs and ` +
       "its judging. One the agent does not offer leaves its default, and the task's history says so.",
     effort:
       `How hard the agent thinks: one of its own effort choices (such as ${code("high")}), by value or name in any case, at most ` +
@@ -253,9 +253,9 @@ The first that applies:
 1. ${code("skill")}: ${code("/<skill>")}, or ${code("/<skill> <args>")}.
 2. ${code("prompt")}: the prompt with its names filled in. It is sent on every run, the first and every return alike.
 3. A new conversation, or the task's first run: the task's brief.
-4. A continued conversation: the return hint, ${code(RETURN_HINT)}, without the exit where the person moved the task by hand.
+4. A continued conversation: the person's comments since the last run, else the return hint, ${code(RETURN_HINT)}, without the exit where the person moved the task by hand.
 
-With the message goes a note: the task and the column; the role's ${code("instructions")}, on every run; in a new conversation the brief, where the message was not it, and where the task came back from; how to finish (with two or more exits and ${code("self")} in ${code("decide")}, each exit and its ${code("means")}, to name one as ${code("task_update")}'s ${code("outcome")}; else, under ${code("done_when: report")}, to call ${code("task_update")} with ${code("status: review")}); and the person's comments since the last run.
+With the message goes a note: the task and the column; the role's ${code("instructions")}, on every run; in a new conversation the brief, where the message was not it; where the task came back from, where the message was not that; how to finish (with two or more exits and ${code("self")} in ${code("decide")}, each exit and its ${code("means")}, to name one as ${code("task_update")}'s ${code("outcome")}; else, under ${code("done_when: report")}, to call ${code("task_update")} with ${code("status: review")}); and the person's comments, where the message was not them.
 
 ### Prompt templates
 
@@ -338,7 +338,7 @@ ${code("match")} is a glob over the whole value: ${code("*")} and ${code("?")} s
 
 ## Wake: when the person writes
 
-A comment on a task whose run is at work goes into its conversation. On one that waits, its column's ${code("wake")} says where it goes:
+A comment on a task whose run is at work goes into its conversation. On one that waits, its column's ${code("wake")} says where it goes, and a message the person types in the task's conversation there counts as a comment, unless the wake is ${code("false")}:
 
 - ${code("wake: build")}: to that column, as the person's own move, spending no budget.
 - ${code(`wake: ${LAST_RUN}`)}: to the column its last run worked in, else the first work column. The default, but in the intake.

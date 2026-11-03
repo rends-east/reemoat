@@ -44,6 +44,21 @@ export class TaskFiles {
     return "missing" in moved ? { ok: false, code: "unknown_attachment", uploadId: moved.missing } : { ok: false, code: "upload_write_failed", detail: moved.failed };
   }
 
+  /** A message's files, copied to the task its conversation belongs to when the task takes the message as a comment (Q2.282). */
+  async fromSession(taskId: string, rows: readonly UploadRow[]): Promise<ClaimResult> {
+    if (rows.length === 0) return { ok: true, files: [] };
+    if (this.sessions === null) return { ok: false, code: "upload_write_failed", detail: "this daemon keeps no session files" };
+    const kept = [...this.store.rowsOf(taskId), ...rows];
+    if (kept.length > MAX_TASK_FILES || kept.reduce((sum, row) => sum + row.bytes, 0) > MAX_TASK_FILE_BYTES) return { ok: false, code: "task_files_full" };
+    const files: TaskFile[] = [];
+    for (const row of rows) {
+      const copy = await this.store.keepCopy(taskId, { path: this.sessions.pathFor(row), name: row.name, mime: row.mime, bytes: row.bytes });
+      if (copy === null) return { ok: false, code: "upload_write_failed", detail: `${row.name} could not be given to the task` };
+      files.push(fileOf(copy));
+    }
+    return { ok: true, files };
+  }
+
   /** One of a task's files as the download route serves it. */
   find(taskId: string, fileId: string): { path: string; name: string } | null {
     if (taskId === STAGED) return null;

@@ -17,7 +17,7 @@ import { drawnInNoList } from "../boardAgent";
 import { keyOf, type SessionRef } from "../ids";
 import { ApiError } from "../http";
 import { describe, missingRowReason } from "../machine";
-import { displayCwd, downloadablePath, folderLabel, INLINE_DOWNLOADS, relativeTo } from "../paths";
+import { displayCwd, downloadablePath, INLINE_DOWNLOADS, relativeTo } from "../paths";
 import { boardConfigPath, navigate } from "../router";
 import { settingsPath } from "../settings";
 import { elapsedSince, store, type AppState, type SessionRow } from "../store";
@@ -62,8 +62,10 @@ import {
   MachineLabel,
   TranscriptSkeleton,
   nicknameLine,
+  NO_FOLDER,
   sessionLabel,
   sessionNotice,
+  workspaceLabel,
 } from "./bits";
 
 // One identity: this feeds a context, and a fresh Set per render would re-render every bubble.
@@ -306,7 +308,7 @@ function SessionTitle({
   renaming: boolean;
   onRenaming: (next: boolean) => void;
 }): ReactNode {
-  const fallback = folderLabel(row.snapshot.workspace.requestedCwd, roots);
+  const fallback = workspaceLabel(row.snapshot.workspace, roots);
 
   if (renaming) {
     return (
@@ -397,7 +399,12 @@ function WorkspaceLine({
         <MachineLabel name={machineName} />
       </span>
       <span className="shrink-0 text-faint">·</span>
-      <span className="truncate font-mono" title={where}>{displayCwd(where, roots)}</span>
+      {workspace.scratch === true ? (
+        // Sans: a statement about where it runs, the tmp path only on a hover (Q3.751).
+        <span className="truncate" title={where}>{NO_FOLDER}</span>
+      ) : (
+        <span className="truncate font-mono" title={where}>{displayCwd(where, roots)}</span>
+      )}
       {workspace.mode === "worktree" && branch !== null && (
         <>
           <span className="text-faint">·</span>

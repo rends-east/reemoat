@@ -123,7 +123,7 @@ that opens a session). The scroller also carries `[touch-action:pan-y_pinch-zoom
 arbitrary value rather than two utilities, `pinch-zoom` kept. The platform's Back keeps a
 24 px band at each edge; `html { overscroll-behavior: none }` stops only the rubber-band.
 
-`[Board, …machines]`, clamped, never wrapping; toward no neighbour the list does not move
+`[Board or All, …machines]` (Q3.749), clamped, never wrapping; toward no neighbour the list does not move
 (`pageOffset`). The commit is `selectMachine` only: no route, no history entry, no view
 transition (`announce`/`data-nav` and `navMove` are for screens).
 

@@ -804,7 +804,10 @@ function agentTask(node: ToolNode, context: AgentContext): AgentTask {
 function attachedEnd(node: ToolNode, context: AgentContext): { state: AgentTaskState; endedAt: number | null } {
   if (node.status === "failed") return { state: "failed", endedAt: node.endedAt };
   if (node.status === "completed") return { state: "completed", endedAt: node.endedAt };
-  if (node.seq > context.floor && context.live) return { state: "running", endedAt: null };
+  // A turn ended after it with no step of its own at work or begun since: claude dropped it with the response it was in (Q3.750).
+  const since = Math.max(node.lastStepSeq, node.seq);
+  const outlived = node.runningStepSeq <= context.floor && context.edges.some((edge) => edge.seq > since);
+  if (node.seq > context.floor && context.live && !outlived) return { state: "running", endedAt: null };
   // Stranded: a restart or an abandoned turn below it, or a session that stopped.
   return { state: "stopped", endedAt: context.edges.find((edge) => edge.seq > node.seq)?.at ?? node.lastStepAt };
 }

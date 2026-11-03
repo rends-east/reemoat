@@ -629,6 +629,8 @@ export function Composer({
         // `promptLanded` also settles the echo, since the prompt event often beats this answer.
         store.promptLanded(sessionRef, echo, result.seq);
         store.applySnapshot(sessionRef, result.session);
+        // Taken by the task as a comment that went elsewhere or waits: nothing in this conversation says where it is.
+        if (result.taskComment !== undefined && !result.taskComment.here) toast("ok", `Added to the task as a comment. It is in ${result.taskComment.columnTitle} now.`);
       })
       .catch((cause: unknown) => {
         // Its prompt event is already in the conversation: the answer was lost, the message was not.

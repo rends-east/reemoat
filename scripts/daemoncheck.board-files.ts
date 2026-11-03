@@ -113,7 +113,7 @@ process.stdout.write("\na task's files: staged, given to a task or a comment, an
   // A clock that moves on every read, so a write after the create is told apart from it within one millisecond.
   let clock = Date.now();
   const desk = new TaskDesk({ registry, store, configs: new MemoryBoardConfigStore(), tickMs: 0, machineName: "mac", files: new TaskFiles(taskStore, sessionUploads), now: () => ++clock });
-  const { app } = createApp({ registry, instanceId: "i_files", startedAt: Date.now(), peers: null, tasks: desk, verifier });
+  const { app } = createApp({ registry, instanceId: "i_files", startedAt: Date.now(), peers: null, tasks: desk, verifier, uploads: sessionUploads });
   const auth = { authorization: `Bearer ${tokenFor("u_alice")}` };
   const call = async (method: string, path: string, body?: unknown) => {
     const response = await app.fetch(
@@ -216,6 +216,27 @@ process.stdout.write("\na task's files: staged, given to a task or a comment, an
   agent().send({ jsonrpc: "2.0", id: agent().held.shift(), result: { stopReason: "end_turn" } });
   await until(() => agent().prompts.length > 1);
   check("as its person's message, with the file", [agent().prompts[1]?.text, agent().prompts[1]?.files], ["here is the log", ["build.log"]]);
+
+  // Q2.282: a message in the conversation of a task that waits is a comment on it, and its files become the task's.
+  await call("POST", `/tasks/${id}/move`, { to: "review", stop: true });
+  await until(async () => store.get(id)?.flow.column === "review" && session.status === "idle");
+  const chatFile = await app.fetch(
+    new Request(`http://d/sessions/${session.id}/uploads?name=chat.png`, { method: "POST", headers: { ...auth, "content-type": "image/png" }, body: "chat png" }),
+  );
+  const chatUpload = ((await chatFile.json()) as any).upload;
+  const chatted = await call("POST", `/sessions/${session.id}/prompt`, { text: "Look at this one.", attachments: [chatUpload.uploadId] });
+  await until(() => agent().prompts.length > 2);
+  check(
+    "a message with a file, in the conversation of a task in Review, is the comment that sends it back and its run's message here (Q2.282)",
+    [chatted.status, chatted.body.taskComment?.here, chatted.body.taskComment?.column, agent().prompts[2]?.text.split("\n")[0], agent().prompts[2]?.files],
+    [202, true, "running", "Look at this one.", ["chat.png"]],
+  );
+  const chatComment = (await call("GET", `/tasks/${id}/comments`)).body.comments.find((one: any) => one.id === chatted.body.taskComment?.commentId);
+  check(
+    "the feed has it as your comment, with the file kept as the task's own",
+    [chatComment?.author, chatComment?.delivered, chatComment?.files.map((file: any) => file.name), taskStore.rowsOf(id).some((row) => row.name === "chat.png")],
+    ["you", true, ["chat.png"], true],
+  );
 
   const brief = await upload("spec.md", "# spec");
   const started = await call("POST", "/tasks", { ...base, brief: "Build the spec.", key: "started", start: true, attachments: [brief.body.upload.uploadId] });

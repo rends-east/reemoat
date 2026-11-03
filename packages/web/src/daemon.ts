@@ -324,7 +324,9 @@ export class DaemonClient {
     // Ignored when customAgent is given: the daemon fills it from the preset.
     agent: string;
     customAgent?: string | null;
-    cwd: string;
+    cwd?: string;
+    // A chat with no folder, in place of `cwd`; an older daemon refuses it `400 bad_request`, wanting a cwd (Q2.283).
+    scratch?: true;
     worktree?: boolean | "auto" | "require" | "never";
     branch?: string;
     // 409 `nickname_taken`, 400 `invalid_nickname`; an older daemon ignores it and answers a snapshot without one.
@@ -509,6 +511,8 @@ export class DaemonClient {
     queued?: boolean;
     id?: string;
     position?: number;
+    /** The conversation's task took it as a comment (Q2.282); `here` is whether the run it woke sent it into this one. */
+    taskComment?: { taskId: string; commentId: string; column: string; columnTitle: string; here: boolean };
     session: SessionSnapshot;
   }> {
     return this.machine.request(`/sessions/${encodeURIComponent(id)}/prompt`, {

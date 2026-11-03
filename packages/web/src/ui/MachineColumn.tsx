@@ -1,4 +1,4 @@
-import { Plus, SquareKanban } from "lucide-react";
+import { Layers, Plus, SquareKanban } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { mayAddMachine } from "../quota";
 import { navigate, usePathname } from "../router";
@@ -9,9 +9,9 @@ import { useMachineDrag, type MachineDrag } from "./machineDrag";
 import { useBoardWaiting } from "./board/TaskList";
 import {
   BOARD,
-  boardTab,
   currentView,
   groupsVersion,
+  leadTab,
   machineTabs,
   selectMachine,
   subscribeGroups,
@@ -24,8 +24,8 @@ export function MachineColumn({ state, onMenu }: { state: AppState; onMenu: () =
   const groups = sessionGroups(state);
   const view = currentView(groups);
   const tabs = machineTabs(groups, view);
-  const board = boardTab(view, useBoardWaiting(state));
-  const selected = view.board ? null : view.machine;
+  const lead = leadTab(groups, view, useBoardWaiting(state));
+  const selected = view.board || view.all ? null : view.machine;
   const path = usePathname();
   const scroller = useRef<HTMLDivElement | null>(null);
   const drag = useMachineDrag({ axis: "y", tabs });
@@ -63,14 +63,18 @@ export function MachineColumn({ state, onMenu }: { state: AppState; onMenu: () =
       </div>
       <div ref={hold} className="min-h-0 flex-1 overflow-y-auto">
         {/* The board, wherever the pane is: a conversation or a task's page is left for the board itself (Q3.724). */}
-        <MachineEntry
-          tab={board}
-          glyph={<Icon as={SquareKanban} size={16} />}
-          onSelect={() => {
-            selectMachine(BOARD);
-            if (path !== "/") navigate("/");
-          }}
-        />
+        {lead.id === BOARD ? (
+          <MachineEntry
+            tab={lead}
+            glyph={<Icon as={SquareKanban} size={16} />}
+            onSelect={() => {
+              selectMachine(BOARD);
+              if (path !== "/") navigate("/");
+            }}
+          />
+        ) : (
+          <MachineEntry tab={lead} glyph={<Icon as={Layers} size={16} />} />
+        )}
         {tabs.map((tab, index) => (
           <MachineEntry key={tab.id} tab={tab} index={index} drag={drag} />
         ))}
@@ -105,7 +109,7 @@ function MachineEntry({
 }: {
   tab: MachineTab;
   glyph?: ReactNode;
-  /** Absent on the board, which is not a machine and may not be reordered. */
+  /** Absent on the board and on All, neither a machine nor reorderable. */
   index?: number;
   drag?: MachineDrag;
   onSelect?: () => void;

@@ -1,5 +1,5 @@
 diff --git a/dist/acp-agent.js b/dist/acp-agent.js
-index 0214a509eb5e7b777a69e4e34637941c275d27b1..b98c6bc53f6d392e1a19d6358739440ca2934292 100644
+index 0214a509eb5e7b777a69e4e34637941c275d27b1..2dfaa166158566bdb6d2e590d4e3de98b7308bc8 100644
 --- a/dist/acp-agent.js
 +++ b/dist/acp-agent.js
 @@ -101,6 +101,15 @@ const TURN_NO_RESULT_MESSAGE = "The turn ended without a result: the agent went
@@ -37,7 +37,40 @@ index 0214a509eb5e7b777a69e4e34637941c275d27b1..b98c6bc53f6d392e1a19d6358739440c
      /** Steer the session per the ACP steering wire protocol: inject a follow-up
       *  message into the turn that is currently running. If that turn already
       *  settled, the established default starts a new detached turn; Hosts may opt
-@@ -7501,6 +7522,7 @@ export function runAcp(logger) {
+@@ -2953,6 +2974,32 @@ export class ClaudeAcpAgent {
+                             // failActive a live turn (the held one, or the user's next
+                             // prompt) whose own result recorded a different outcome.
+                             if (isAutonomousResult) {
++                                // Reemoat: upstream issue #1167, fixed in 0.81.2 and copied from it. A held turn's
++                                // followup can plan, and its interrupted cycle carries the followup's origin, so it
++                                // lands here rather than in the user lane below; settling the hold dropped the plan.
++                                const heldTurn = session.activeTurn;
++                                const heldDiagnostic = executionDiagnostic(message);
++                                if (isHeldOpen(heldTurn) &&
++                                    pendingExitPlanModeInterruption &&
++                                    pendingExitPlanModeInterruption.toolResultSeen &&
++                                    message.is_error &&
++                                    heldDiagnostic &&
++                                    /(?:^|\s)result_type=user(?:\s|$)/.test(heldDiagnostic) &&
++                                    /(?:^|\s)stop_reason=tool_use(?:\s|$)/.test(heldDiagnostic)) {
++                                    session.pendingExitPlanModeInterruption = undefined;
++                                    if (pendingExitPlanContextReset &&
++                                        pendingExitPlanContextReset.toolUseId ===
++                                            pendingExitPlanModeInterruption.toolUseId) {
++                                        // The fresh query has none of this one's background tasks, so the hold
++                                        // could never drain there: the continuation's own result settles the turn.
++                                        heldTurn.deferredSettle = undefined;
++                                        await this.exitPlan.restart(params.sessionId, session, pendingExitPlanContextReset);
++                                        return;
++                                    }
++                                    session.pendingExitPlanContextReset = undefined;
++                                    settleOrDefer({ ...heldTurn.deferredSettle, stopReason: "cancelled" });
++                                    break;
++                                }
+                                 settleDeferredIfDrained();
+                                 // With no turn in flight OR QUEUED (also after the settle
+                                 // above), the stretch holds only autonomous prose — close
+@@ -7501,6 +7548,7 @@ export function runAcp(logger) {
          .onRequest(methods.agent.session.prompt, (ctx) => runPromptWithCancellation(agent, ctx.params, ctx.signal))
          .onNotification(methods.agent.session.cancel, (ctx) => agent.cancel(ctx.params))
          .onRequest(STEER_METHOD, { parse: parseSteerRequest }, (ctx) => agent.steer(ctx.params))

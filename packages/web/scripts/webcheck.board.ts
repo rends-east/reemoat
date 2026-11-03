@@ -955,31 +955,50 @@ process.stdout.write("\nthe task board: gathered by this client, drawn in the co
   process.stdout.write("  the board's page, and the shell\n");
   const browser = stripComments(srcFile("ui/SessionBrowser.tsx"));
   check(
-    "the board is the pager's first page, where All stood, and its list is drawn on that page and on a neighbour's cut to the same rows",
+    "the board is the pager's first page where it is switched on, All where not, and its list is drawn on that page and on a neighbour's cut to the same rows",
     [
-      /const board = boardTab\(view, useBoardWaiting\(state\)\);/.test(browser),
-      /tabs: \[board, \.\.\.tabs\],/.test(browser),
+      /const lead = leadTab\(groups, view, useBoardWaiting\(state\)\);/.test(browser),
+      /tabs: \[lead, \.\.\.tabs\],/.test(browser),
       /\{view\.board \? \(\s*<TaskListBody state=\{state\} view=\{view\} active=\{active\} rows=\{rows\} \/>/.test(browser),
       /\{beside\.id === BOARD \? \(\s*<TaskListBody state=\{state\} view=\{pageView\(beside\.id\)\} active=\{active\} rows=\{beside\.rows\} \/>/.test(browser),
     ],
     [true, true, true, true],
   );
   check(
-    "and no switch says what the list holds: the page does, so nothing sits above the list and nothing leads the strip but the board",
-    [/setMode|ModeSwitch|ListMode|currentMode/.test(browser + stripComments(srcFile("ui/groups.ts"))), /<TabLabel tab=\{board\} \/>/.test(browser), /<TabLabel tab=\{all\} \/>|Tasks\s*<TasksWaiting/.test(browser)],
+    "and no switch on the list says what it holds: the page does, so nothing sits above the list and one tab leads the strip",
+    [/setMode|ModeSwitch|ListMode|currentMode/.test(browser + stripComments(srcFile("ui/groups.ts"))), /<TabLabel tab=\{lead\} \/>/.test(browser), /<TabLabel tab=\{(?:board|all)\} \/>|Tasks\s*<TasksWaiting/.test(browser)],
     [false, true, false],
   );
   const groupsSrc = stripComments(srcFile("ui/groups.ts"));
   check(
-    "a tab stored as All before the board took its place reads as the board, and the board walks no conversation",
-    [/return \(raw === "all" \? BOARD : raw\) as MachineTabId \| null;/.test(groupsSrc), /if \(view\.board\) return \[\];\s*const searching/.test(groupsSrc)],
+    "the switch is this device's and off until turned on, the leading tab is either id, and the board walks no conversation (Q3.749)",
+    [
+      /let taskBoard = readStored<string>\(TASK_BOARD_KEY\)\[0\] === "on";/.test(groupsSrc),
+      /return selected === BOARD \|\| selected === ALL_MACHINES;/.test(groupsSrc),
+      /board: lead && taskBoard, all: lead && !taskBoard,/.test(groupsSrc),
+      /if \(view\.board\) return \[\];\s*const searching/.test(groupsSrc),
+    ],
+    [true, true, true, true],
+  );
+  const setting = stripComments(srcFile("ui/settings/TaskBoardSetting.tsx"));
+  check(
+    "the switch is a row in Account's settings, drawn whether or not the account was read",
+    [
+      /<SwitchRow title="Task board" subline="[^"]+" on=\{on\} onToggle=\{\(\) => setTaskBoard\(!on\)\} \/>/.test(setting),
+      // After the branch on the account closes, past the comment `stripComments` leaves as `{}`.
+      /<SignIns \/>\s*<\/>\s*\)\}\s*(?:\{\}\s*)?<TaskBoardSetting \/>/.test(stripComments(srcFile("ui/settings/AccountSection.tsx"))),
+    ],
     [true, true],
   );
   const column = stripComments(srcFile("ui/MachineColumn.tsx"));
   check(
-    "at lg the board's entry leads the column and is the way back to the board from a conversation or a task's page",
-    [/const board = boardTab\(view, useBoardWaiting\(state\)\);/.test(column), /selectMachine\(BOARD\);\s*if \(path !== "\/"\) navigate\("\/"\);/.test(column)],
-    [true, true],
+    "at lg the leading entry heads the column, and the board's is the way back to the board from a conversation or a task's page",
+    [
+      /const lead = leadTab\(groups, view, useBoardWaiting\(state\)\);/.test(column),
+      /selectMachine\(BOARD\);\s*if \(path !== "\/"\) navigate\("\/"\);/.test(column),
+      /<MachineEntry tab=\{lead\} glyph=\{<Icon as=\{Layers\} size=\{16\} \/>\} \/>/.test(column),
+    ],
+    [true, true, true],
   );
   const taskList = stripComments(srcFile("ui/board/TaskList.tsx"));
   check(
@@ -1095,7 +1114,7 @@ process.stdout.write("\nthe task board: gathered by this client, drawn in the co
       /const board = boardSelected\(\);/.test(view),
       /close\s+board=\{board\}\s+backRef=\{back\.gate\}/.test(view),
       /<Header title=\{<span className="sr-only">Task<\/span>\} close board back=\{back\} \/>/.test(stripComments(srcFile("ui/board/TaskScreen.tsx"))),
-      /\{close && board && \(\s*<span className="-ml-1 hidden lg:flex">\s*<IconButton icon=\{ChevronLeft\} label=\{label\} onClick=\{leave\} size="bar" \/>/.test(header),
+      /\{close && onBoard && \(\s*<span className="-ml-1 hidden lg:flex">\s*<IconButton icon=\{ChevronLeft\} label=\{label\} onClick=\{leave\} size="bar" \/>/.test(header),
       /function Crumbs/.test(stripComments(srcFile("ui/board/TaskScreen.tsx"))),
     ],
     [true, true, true, true, false],
@@ -1106,10 +1125,15 @@ process.stdout.write("\nthe task board: gathered by this client, drawn in the co
       /const back = origin !== null && screenAt\(origin\) === "session" \? \{ to: origin, label: "Back to the conversation" \} : null;/.test(
         stripComments(srcFile("ui/board/TaskScreen.tsx")),
       ),
-      /const leave = back !== null \? \(\) => navigate\(back\.to\) : board \? toBoard : \(\) => navigate\("\/"\);/.test(header),
-      /const label = back !== null \? back\.label : board \? "Back to the board" : "Back to sessions";/.test(header),
+      /const leave = back !== null \? \(\) => navigate\(back\.to\) : onBoard \? toBoard : \(\) => navigate\("\/"\);/.test(header),
+      /const label = back !== null \? back\.label : onBoard \? "Back to the board" : "Back to sessions";/.test(header),
     ],
     [true, true, true],
+  );
+  check(
+    "and with the board switched off a screen of the board's leads back to the list, with no second chevron at lg (Q3.749)",
+    /const onBoard = board && taskBoardOn\(\);/.test(header),
+    true,
   );
   }
 

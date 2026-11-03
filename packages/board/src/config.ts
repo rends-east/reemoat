@@ -178,6 +178,33 @@ export function choiceNamed(choices: readonly { value: string; name: string }[],
   return found?.value ?? null;
 }
 
+/**
+ * A model as the agent publishes it: as `choiceNamed`, then by the words of its value or name with one leading word aside
+ * on either side, then inside a value or name. So `claude-opus-5-5` is claude's `opus`, named "Opus 5.5" (Q2.281).
+ */
+export function modelNamed(choices: readonly { value: string; name: string }[], wanted: string): string | null {
+  const named = choiceNamed(choices, wanted);
+  if (named !== null) return named;
+  const want = wordsOf(wanted);
+  const same = (a: string[], b: string[]): boolean => a.length > 0 && a.length === b.length && a.every((word, i) => word === b[i]);
+  const fits = (text: string): boolean => {
+    const have = wordsOf(text);
+    return same(have, want) || same(have, want.slice(1)) || same(have.slice(1), want);
+  };
+  const lower = wanted.toLowerCase();
+  const found =
+    choices.find((one) => fits(one.value) || fits(one.name)) ??
+    choices.find((one) => one.value.toLowerCase().includes(lower) || one.name.toLowerCase().includes(lower));
+  return found?.value ?? null;
+}
+
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+}
+
 /** Where a role's agent and its machines part: `claude@server` is `claude` on `server`. */
 export function splitAgentRef(value: string): { agent: string; machine: string | null } {
   const at = value.lastIndexOf("@");

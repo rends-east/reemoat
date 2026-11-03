@@ -436,10 +436,20 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   check("your comment there reaches its agent: the task goes back to the run's column", [redo.status, redo.body.comment.delivered, (await settled(orphan)).column], [201, true, "build"]);
   await until(() => agentOf(orphanRun).prompts.length === 2);
   check(
-    "into the same conversation, with the return hint and your words in the note",
-    [agentOf(orphanRun).prompts[1]?.split("\n")[0], agentOf(orphanRun).prompts[1]?.includes("- Do it again, please.")],
-    ["The task came back from Review: Nothing to change.", true],
+    "into the same conversation, your words its message and the return hint its note (Q2.280)",
+    [
+      agentOf(orphanRun).prompts[1]?.split("\n")[0],
+      agentOf(orphanRun).prompts[1]?.includes("The task came back from Review: Nothing to change."),
+      agentOf(orphanRun).prompts[1]?.includes("wrote on the task"),
+    ],
+    ["Do it again, please.", true, false],
   );
+  const loggedPrompts = (): string[] =>
+    orphanRun.log
+      .read(0, 100_000, 1 << 26)
+      .map((one) => one.event)
+      .flatMap((event) => (event.type === "prompt" ? [event.text] : []));
+  check("and the conversation shows them as what was sent", loggedPrompts().at(-1), "Do it again, please.");
   const commentHistory = (await call("GET", `/tasks/${orphan}/comments`)).body.events.filter((event: any) => event.kind === "moved").map((event: any) => event.text);
   check("and the history says you sent it back", commentHistory.at(-1), "Review → Build by you");
   await finish(orphanRun, { report: { status: "review" } });
@@ -451,9 +461,9 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   check("a comment on a closed task reaches its agent too: back to its last run's column", [reopened.status, reopened.body.comment.delivered, (await settled(orphan)).column], [201, true, "build"]);
   await until(() => agentOf(orphanRun).prompts.length === 3);
   check(
-    "into the same conversation, coming back from Done with your words in the note",
-    [agentOf(orphanRun).prompts[2]?.startsWith("The task came back from Done"), agentOf(orphanRun).prompts[2]?.includes("- One more thing.")],
-    [true, true],
+    "into the same conversation, your words first and coming back from Done in the note",
+    [agentOf(orphanRun).prompts[2]?.startsWith("One more thing.\n"), agentOf(orphanRun).prompts[2]?.includes("The task came back from Done"), loggedPrompts().at(-1)],
+    [true, true, "One more thing."],
   );
   await finish(orphanRun, { report: { status: "review" } });
   await settled(orphan);
@@ -462,7 +472,7 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   const shelved = await call("POST", `/tasks/${orphan}/comments`, { text: "Are you there?" });
   check("and so does one on a column that waits on nobody and closes nothing", [shelved.body.comment.delivered, (await settled(orphan)).column], [true, "build"]);
   await until(() => agentOf(orphanRun).prompts.length === 4);
-  check("its words reach the same conversation", agentOf(orphanRun).prompts[3]?.includes("- Are you there?"), true);
+  check("its words reach the same conversation", agentOf(orphanRun).prompts[3]?.startsWith("Are you there?\n"), true);
   await finish(orphanRun, { report: { status: "review" } });
   await settled(orphan);
   const closed =(await call("POST", "/tasks", { title: "Closed", brief: "Never run.", agent: "claude", cwd: work, status: "done" })).body.task.id;
@@ -497,13 +507,49 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   const toBuild = await call("POST", `/tasks/${orphan}/comments`, { text: "Now do it." });
   check("wake: build sends it to work at once", [toBuild.body.comment.delivered, (await settled(orphan)).column], [true, "build"]);
   await until(() => agentOf(orphanRun).prompts.length === 5);
-  check(
-    "and its run's note carries every comment it waited with",
-    ["Noted, no rush.", "Park it.", "Now do it."].map((words) => agentOf(orphanRun).prompts[4]?.includes(`- ${words}`)),
-    [true, true, true],
-  );
+  check("and its run's message is every comment it waited with, in order", loggedPrompts().at(-1), "Noted, no rush.\n\nPark it.\n\nNow do it.");
   await finish(orphanRun, { report: { status: "review" } });
   await settled(orphan);
+
+  // Q2.282: the owner wrote in a task's conversation while it waited in Review, and the board never heard of it.
+  const chat = (text: string) => call("POST", `/sessions/${orphanRun.id}/prompt`, { text });
+  const plainChat = await chat("Just a question.");
+  await until(() => agentOf(orphanRun).prompts.length === 6);
+  check(
+    "where a comment stays a note, a message in the task's conversation is the conversation's alone, as ever",
+    [plainChat.status, "taskComment" in plainChat.body, agentOf(orphanRun).prompts[5], (await settled(orphan)).column],
+    [202, false, "Just a question.", "review"],
+  );
+  await finish(orphanRun);
+  await call("POST", `/tasks/${orphan}/move`, { to: "shelf" });
+  const command = await chat("/compact");
+  await until(() => agentOf(orphanRun).prompts.length === 7);
+  check("where it would wake the task, a command is still the agent's", ["taskComment" in command.body, agentOf(orphanRun).prompts[6], (await settled(orphan)).column], [false, "/compact", "shelf"]);
+  await finish(orphanRun);
+  const woke = await chat("Fix the header too.");
+  check(
+    "and a message there is that comment: the task goes to work, its run in this conversation",
+    [woke.status, woke.body.taskComment?.here, woke.body.taskComment?.column, woke.body.taskComment?.columnTitle, (await taskOf(orphan)).run?.session === orphanRun.id],
+    [202, true, "build", "Build", true],
+  );
+  await until(() => agentOf(orphanRun).prompts.length === 8);
+  const wokeSeq = orphanRun.log.read(0, 100_000, 1 << 26).find((one) => one.event.type === "prompt" && one.event.text === "Fix the header too.")?.seq;
+  check(
+    "which sends it once, as its message, with the board's note, at the seq the answer named",
+    [agentOf(orphanRun).prompts[7]?.split("\n")[0], agentOf(orphanRun).prompts[7]?.includes("<board-task>"), loggedPrompts().filter((one) => one === "Fix the header too.").length, woke.body.seq === wokeSeq],
+    ["Fix the header too.", true, 1, true],
+  );
+  const wokeComment = (await call("GET", `/tasks/${orphan}/comments`)).body.comments.find((one: any) => one.id === woke.body.taskComment?.commentId);
+  check("and the feed has it as your comment, delivered", [wokeComment?.author, wokeComment?.text, wokeComment?.delivered], ["you", "Fix the header too.", true]);
+  await finish(orphanRun, { report: { status: "review" } });
+  await settled(orphan);
+  await call("POST", `/tasks/${orphan}/move`, { to: "done" });
+  const parkedChat = await chat("Park it once more.");
+  check(
+    "a wake into a column that runs nothing leaves it a note, and the answer says where the task is",
+    [parkedChat.body.taskComment?.here, parkedChat.body.taskComment?.column, (await settled(orphan)).column, agentOf(orphanRun).prompts.length, store.get(orphan)?.flow.notes],
+    [false, "shelf", "shelf", 8, ["Park it once more."]],
+  );
   await call("PUT", "/board", REVIEW_LOOP_LOCAL_TEXT.replace("limit: 3", "limit: 1"), { "content-type": "text/yaml" });
 
   process.stdout.write("  the board's own tools: read, check, walk on paper, and a card that changes nothing until Apply\n");
@@ -578,7 +624,7 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   process.stdout.write("  a role's model, effort and mode, set on its agent as each of its runs starts\n");
   {
     publish = () => [
-      { id: "model", name: "Model", category: "model", type: "select", currentValue: "sonnet", options: [{ value: "sonnet", name: "Sonnet" }, { value: "opus", name: "Opus" }] },
+      { id: "model", name: "Model", category: "model", type: "select", currentValue: "sonnet", options: [{ value: "sonnet", name: "Sonnet" }, { value: "opus", name: "Opus 5.5" }] },
       { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "medium", options: [{ value: "medium", name: "Medium" }, { value: "high", name: "High" }] },
       { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] },
     ];
@@ -587,7 +633,7 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     lensed.hub.setEndpoint(lensEndpoint.url);
     lensed.registry.setPeerMcpServers((sid, caps) => lensed.hub.mcpServersFor(sid, caps));
     const coderLine = "coder:    { agent: claude }";
-    lensed.desk.engine.putBoard(REVIEW_LOOP_LOCAL_TEXT.replace(coderLine, 'coder:    { agent: claude, model: opus, effort: High, mode: plan, instructions: "Test first." }'), 0);
+    lensed.desk.engine.putBoard(REVIEW_LOOP_LOCAL_TEXT.replace(coderLine, 'coder:    { agent: claude, model: claude-opus-5-5, effort: High, mode: plan, instructions: "Test first." }'), 0);
     const made = lensed.desk.create({ title: "Lens", brief: "Lens.", agent: "claude", customAgent: null, assignee: "agent", status: "ready", cwd: work, key: null, column: "build" });
     if (made === "full") throw new Error("daemoncheck: full");
     const lensId = made.task.id;
@@ -595,7 +641,7 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     const runOf = (): ManagedSession => lensed.registry.get(lensed.desk.get(lensId)!.flow.run!.session!)!;
     const coded = runOf();
     await until(() => agentOf(coded).prompts.length === 1);
-    check("the model, the effort matched by its name, then the mode", agentOf(coded).sets, ["model=opus", "effort=high", "mode=plan"]);
+    check("the model and the effort matched by their names (Q2.281), then the mode", agentOf(coded).sets, ["model=opus", "effort=high", "mode=plan"]);
     check("and the run's note carries the role's instructions", agentOf(coded).prompts[0]?.includes("Test first."), true);
 
     await coded.setMode("default");
@@ -606,12 +652,12 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     await finish(reviewed, { report: { summary: "One bug.", outcome: "fix" } });
     await until(() => agentOf(coded).prompts.length === 2);
     check(
-      "back in the coder's conversation the mode its person changed is the role's again, and an effort already held is not sent",
+      "back in the coder's conversation the mode its person changed is the role's again, and a model or an effort already held is not sent",
       agentOf(coded).sets,
-      ["model=opus", "effort=high", "mode=plan", "mode=default", "model=opus", "mode=plan"],
+      ["model=opus", "effort=high", "mode=plan", "mode=default", "mode=plan"],
     );
 
-    lensed.desk.engine.putBoard(REVIEW_LOOP_LOCAL_TEXT.replace(coderLine, "coder:    { agent: claude, effort: max, mode: yolo }"), lensed.desk.engine.current.revision);
+    lensed.desk.engine.putBoard(REVIEW_LOOP_LOCAL_TEXT.replace(coderLine, "coder:    { agent: claude, model: gpt-9, effort: max, mode: yolo }"), lensed.desk.engine.current.revision);
     const other = lensed.desk.create({ title: "Unknown", brief: "x", agent: "claude", customAgent: null, assignee: "agent", status: "ready", cwd: work, key: null, column: "build" });
     if (other === "full") throw new Error("daemoncheck: full");
     await lensed.desk.engine.kick(other.task.id);
@@ -620,7 +666,7 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
     check(
       "a choice the agent does not offer is left, the history says so, and the run goes on",
       [agentOf(unknown).sets, lensed.desk.history(other.task.id).filter((one) => one.kind === "note").map((one) => one.text)],
-      [[], ["claude offers no effort called max, so it was not set", "claude offers no mode called yolo, so it was not set"]],
+      [[], ["claude offers no model called gpt-9, so it was not set", "claude offers no effort called max, so it was not set", "claude offers no mode called yolo, so it was not set"]],
     );
     publish = null;
   }

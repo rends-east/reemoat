@@ -8,6 +8,7 @@ import { address, parseAddress } from "../peers/envelope.js";
 import { AgentUnavailableError } from "../acp/agents.js";
 import type { ManagedSession, SessionRegistry, WorktreePolicy } from "../registry.js";
 import type { PeerLink } from "../store/sqlite.js";
+import type { UploadRow } from "../uploads.js";
 import {
   isTaskAssignee,
   MAX_TASKS,
@@ -559,6 +560,31 @@ export class TaskDesk {
     return this.engine.addComment(this.store.get(id) ?? task, text, files);
   }
 
+  /**
+   * A person's message in a task's conversation, where the task waits on a comment to wake it: that comment, its files copied to
+   * the task (Q2.282). Null where it is none, or a command, and the message goes to its conversation as ever.
+   */
+  async chatMessage(
+    managed: ManagedSession,
+    text: string,
+    rows: readonly UploadRow[],
+  ): Promise<{ taskId: string; comment: TaskComment; seq: number | null; column: string; columnTitle: string } | Extract<ClaimResult, { ok: false }> | null> {
+    const words = text.trim();
+    if (words.startsWith("/")) return null;
+    const taskId = this.store.attachments().find((one) => one.sessionId === managed.id)?.taskId;
+    const record = taskId === undefined ? null : this.store.get(taskId);
+    if (record === null || !this.engine.takesChat(record)) return null;
+    let files: TaskFile[] = [];
+    if (rows.length > 0) {
+      if (this.files === null) return null;
+      const copied = await this.files.fromSession(record.id, rows);
+      if (!copied.ok) return copied;
+      files = copied.files;
+    }
+    const taken = await this.engine.chatComment(this.store.get(record.id) ?? record, managed, words, files);
+    return { taskId: record.id, ...taken, columnTitle: columnById(this.engine.current.board, taken.column)?.title ?? taken.column };
+  }
+
   /** Where a task's file is kept, for the download route. */
   file(id: string, fileId: string): { path: string; name: string } | null {
     return this.store.get(id) === null ? null : (this.files?.find(id, fileId) ?? null);
@@ -832,7 +858,8 @@ export class TaskDesk {
       if (projects.length < MAX_LISTED_PROJECTS && !projects.includes(folder)) projects.push(folder);
     };
     for (const session of [...this.registry.list()].sort((a, b) => b.createdAt - a.createdAt)) {
-      add(session.workspace.git?.repoRoot ?? session.requestedCwd);
+      // A chat with no folder ran in tmp, which is no project (Q2.283).
+      if (session.workspace.scratch !== true) add(session.workspace.git?.repoRoot ?? session.requestedCwd);
     }
     for (const task of [...this.store.list()].reverse()) add(task.cwd);
     const offered = this.registry.machineCatalogue;

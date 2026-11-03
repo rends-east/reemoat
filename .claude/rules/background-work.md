@@ -74,6 +74,9 @@ conversation's card reads the same answer through `TasksContext` (*Running in th
 background*); `callStates` merges the log's answer under the daemon's, a live daemon row
 outranking it.
 
+**An attached one** runs until its call ends, else is stopped by a turn end after it with no step
+at work or begun since: claude drops a call with the response a mid-turn message replaced (Q3.750).
+
 Known wrong (Q3.699): outside auto mode there is no closing step, so a finished subagent
 reads as running until its turn ends; one thinking long with the session idle reads as done
 until its next step.

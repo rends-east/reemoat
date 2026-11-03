@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   prefix       TEXT    NOT NULL,
   token_hash   TEXT    NOT NULL,
   created_at   INTEGER NOT NULL,
-  -- Absolute and never extended; nothing authenticates on last_seen_at.
+  -- last_seen_at plus SESSION_IDLE_MS, moved with it by touchSession: an age ends no session (Q1.663).
   expires_at   INTEGER NOT NULL,
   last_seen_at INTEGER NOT NULL,
   revoked_at   INTEGER,

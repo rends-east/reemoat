@@ -38,10 +38,12 @@ import {
   SHEET_FOOT,
   SHEET_SCREEN,
   Spinner,
+  SwitchRow,
   reachText,
 } from "./bits";
 import { registryUnread } from "./Unreachable";
 import { Field, FIELD_LABEL } from "./kit/Field";
+import { Group } from "./kit/List";
 import { toast } from "./Toast";
 import { VERBATIM_FIELD } from "./composing";
 import type { MachineState } from "../machine";
@@ -171,6 +173,8 @@ const AgentBuilder = lazy(async () => ({
 
 // Module state: the builder and the settings pop-up unmount this screen, and the name must outlive both. Q3.677.
 let nicknameDraft: { text: string; rolled: boolean } | null = null;
+// The same, for No folder; a start clears it, as it does the name (Q3.751).
+let noFolderDraft = false;
 
 /** Every name this client can see on any machine, so a roll avoids them all; ended sessions keep theirs. */
 function seenNicknames(state: AppState): Set<string> {
@@ -229,6 +233,11 @@ function NewSession({
     if (target === fromRoute && cwd === fromRouteCwd) return;
     navigate(newPath(target, cwd), true);
   }, [machine, cwd, fromRoute, fromRouteCwd]);
+  const [noFolder, setNoFolder] = useState(noFolderDraft);
+  const chooseNoFolder = (next: boolean): void => {
+    noFolderDraft = next;
+    setNoFolder(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [agentsEpoch, setAgentsEpoch] = useState(0);
@@ -356,7 +365,9 @@ function NewSession({
 
   const create = (): void => {
     if (busy) return;
-    if (selected === null || cwd === null) {
+    // The walked folder stays under No folder, so switching it off finds it again; it is not sent.
+    const where = noFolder ? { scratch: true as const } : cwd === null ? null : { cwd };
+    if (selected === null || where === null) {
       setError("Pick a machine and a folder first.");
       return;
     }
@@ -379,11 +390,12 @@ function NewSession({
       .createSession(
         picked.kind === "custom"
           ?
-            { agent: "", customAgent: picked.id, cwd, nickname }
-          : { agent: picked.id, cwd, nickname },
+            { agent: "", customAgent: picked.id, ...where, nickname }
+          : { agent: picked.id, ...where, nickname },
       )
       .then((result) => {
         nicknameDraft = null;
+        noFolderDraft = false;
         // An older daemon ignores the field and answers a snapshot without one.
         if (typeof result.session.nickname !== "string") {
           toast("error", "This machine's daemon is too old to keep a nickname, so the session started without one.");
@@ -398,9 +410,15 @@ function NewSession({
           const detail = cause.detail as { sessionId?: string } | null;
           if (typeof detail?.sessionId === "string") {
             nicknameDraft = null;
+            noFolderDraft = false;
             navigate(sessionPath(refOf(selected, sessionId(detail.sessionId))), true);
             return;
           }
+        }
+        // An older daemon wants a cwd and says so as a 400; nothing else this screen sends is refused that way.
+        if (noFolder && ApiError.isApiError(cause) && cause.status === 400 && cause.code === "bad_request") {
+          setError(NO_FOLDER_TOO_OLD);
+          return;
         }
         setError(errorText(cause));
       })
@@ -491,15 +509,30 @@ function NewSession({
           {selected === null ? (
             <p className="text-sm text-muted">Pick a machine first.</p>
           ) : (
-            // `key` on the machine: a remount is how the picker resets for another machine's tree.
-            <DirectoryPicker
-              key={selected}
-              machineId={selected}
-              initial={selected === fromRoute ? fromRouteCwd : null}
-              // Local by identity and the shell's declared `picksFolder`; not in `key`, since a remount would drop the walked folder.
-              osDialog={nativeBoot()?.picksFolder === true && state.localMachineId === selected}
-              onPick={setCwd}
-            />
+            <>
+              <div className="mb-3 shrink-0">
+                <Group>
+                  <SwitchRow
+                    title="No folder"
+                    subline="Runs in a temporary folder of its own."
+                    on={noFolder}
+                    onToggle={() => chooseNoFolder(!noFolder)}
+                  />
+                </Group>
+              </div>
+              {/* Hidden, never unmounted, under No folder: switching it off finds the folder walked to (Q3.751). */}
+              <div className={noFolder ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+                {/* `key` on the machine: a remount is how the picker resets for another machine's tree. */}
+                <DirectoryPicker
+                  key={selected}
+                  machineId={selected}
+                  initial={selected === fromRoute ? fromRouteCwd : null}
+                  // Local by identity and the shell's declared `picksFolder`; not in `key`, since a remount would drop the walked folder.
+                  osDialog={nativeBoot()?.picksFolder === true && state.localMachineId === selected}
+                  onPick={setCwd}
+                />
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -517,7 +550,7 @@ function NewSession({
             "this can take up to 45 seconds"
           ) : agents !== null && picked === null ? (
             agentsFailure !== null ? "" : empty !== null ? "no agent to start" : "choose an agent"
-          ) : cwd !== null || selected === null ? (
+          ) : cwd !== null || noFolder || selected === null ? (
             // With no machine there is no folder to be choosing.
             ""
           ) : (
@@ -527,7 +560,7 @@ function NewSession({
         <Button
           tone="primary"
           onClick={create}
-          disabled={busy || selected === null || cwd === null || picked === null || nickname === null}
+          disabled={busy || selected === null || (cwd === null && !noFolder) || picked === null || nickname === null}
         >
           {busy ? "Starting the agent…" : "Start"}
         </Button>
@@ -535,6 +568,8 @@ function NewSession({
     </div>
   );
 }
+
+export const NO_FOLDER_TOO_OLD = "This machine needs an update before it can start a chat with no folder.";
 
 /** Tagged: `POST /sessions` takes `agent` or `customAgent`, and a preset may share a harness's name. */
 export type Picked = { kind: "harness"; id: string } | { kind: "custom"; id: string };

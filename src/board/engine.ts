@@ -31,6 +31,7 @@ import {
   readVerdict,
   legacyStatus,
   MAX_STEPS_PER_EVENT,
+  modelNamed,
   moveTask,
   parseBoard,
   pendingRun,
@@ -91,6 +92,8 @@ export const MAX_LAST_MESSAGE_CHARS = 4_000;
 /** A person's comments a run's note carries at most. */
 const MAX_NOTES = 20;
 const LOG_READ_BYTES = 4 * 1024 * 1024;
+/** How long a message taken as a comment waits for the run it starts, so the answer can say it went into this conversation. */
+const CHAT_START_WAIT_MS = 30_000;
 
 export interface BoardState {
   board: Board;
@@ -991,24 +994,20 @@ export class BoardEngine {
     return rows;
   }
 
-  /** The role's model as the agent's own config option; a name it does not offer is its to refuse, and the run goes on. */
+  /** The role's model as the agent's own config option (`modelNamed`); one it does not offer is a history note, and the run goes on. */
   private async pickModel(record: TaskRecord, managed: ManagedSession, model: string): Promise<void> {
-    const options = (managed.snapshot().agentConfig?.options ?? []) as { id: string; category?: string | null; choices?: { value: string; name?: string }[] }[];
-    const option = options.find((one) => one.category === "model");
+    const option = managed.snapshot().agentConfig.options.find((one) => one.category === "model" && one.kind === "select");
     if (option === undefined) {
       this.event(record, "note", `${managed.agent} offers no model to pick, so ${model} was not set`);
       return;
     }
-    const lower = model.toLowerCase();
-    const choice =
-      option.choices?.find((one) => one.value === model) ??
-      option.choices?.find((one) => one.value.toLowerCase().includes(lower) || (one.name ?? "").toLowerCase().includes(lower));
-    try {
-      const result = await managed.setConfigOption(option.id, choice?.value ?? model);
-      if (result.kind !== "ok") this.event(record, "note", `${managed.agent} did not take the model ${model} (${result.kind})`);
-    } catch (error) {
-      this.event(record, "note", `${managed.agent} did not take the model ${model}: ${error instanceof Error ? error.message : String(error)}`);
+    const value = modelNamed(option.choices, model);
+    if (value === null) {
+      this.event(record, "note", `${managed.agent} offers no model called ${model}, so it was not set`);
+      return;
     }
+    if (option.value === value) return;
+    await this.picked(record, managed, `the model ${model}`, () => managed.setConfigOption(option.id, value));
   }
 
   /** The role's effort as the agent's own choice, on every run: the person may have changed it in the conversation since. */
@@ -1537,6 +1536,36 @@ export class BoardEngine {
     }
     void this.kick(record.id);
     return this.store.comments(record.id).find((one) => one.id === id) ?? comment;
+  }
+
+  /** Whether a person's message in this task's conversation is a comment on it: the task waits where a comment would wake it (Q2.282). */
+  takesChat(record: TaskRecord): boolean {
+    if (record.flow.handoff != null) return false;
+    const run = record.flow.run;
+    if (run !== null && run.n === record.flow.entry && (run.state === "pending" || run.state === "working")) return false;
+    const column = columnById(this.state.board, record.flow.column);
+    return column !== null && column.kind === "wait" && column.wake !== null;
+  }
+
+  /**
+   * That message, as the comment it is: its wake moves the task, and a run that continues this conversation sends it there as
+   * its message. `seq` is that message's prompt event, or null where it went elsewhere or waits.
+   */
+  async chatComment(record: TaskRecord, managed: ManagedSession, text: string, files: readonly TaskFile[]): Promise<{ comment: TaskComment; seq: number | null; column: string }> {
+    const before = managed.log.stats().lastSeq;
+    const comment = await this.addComment(record, text, files);
+    // The pass the comment kicked starts the run; a placement that takes longer leaves the message waiting, not lost.
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([this.kick(record.id), new Promise<void>((resolve) => (timer = setTimeout(resolve, CHAT_START_WAIT_MS)))]);
+    clearTimeout(timer);
+    const latest = this.store.get(record.id) ?? record;
+    const run = latest.flow.run;
+    let seq: number | null = null;
+    if (run !== null && run.n === latest.flow.entry && run.session === managed.id) {
+      const sent = managed.log.read(before, 1_000, LOG_READ_BYTES).find((stored) => stored.event.type === "prompt" && stored.event.from === null);
+      seq = sent?.seq ?? null;
+    }
+    return { comment, seq, column: latest.flow.column };
   }
 
   /** A comment the task's wake carried to a run: it is that run's to read now, not a note left for later. */

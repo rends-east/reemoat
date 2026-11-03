@@ -66,14 +66,22 @@ export { shortPath };
 
 /** The session's name, else its folder; plain text, never rendered through Markdown. */
 export function sessionLabel(
-  row: { snapshot: { title?: string | null; workspace: { requestedCwd: string } } },
+  row: { snapshot: { title?: string | null; workspace: { requestedCwd: string; scratch?: boolean } } },
   // folderLabel, not displayCwd: SessionLine compares this with its subline to avoid drawing one folder twice.
   roots: readonly string[] = [],
 ): string {
   const title = row.snapshot.title?.trim();
   if (title !== undefined && title.length > 0) return title;
-  return folderLabel(row.snapshot.workspace.requestedCwd, roots);
+  return workspaceLabel(row.snapshot.workspace, roots);
 }
+
+/** What a session's folder is called: a chat with no folder says so, never its tmp path (Q3.751). */
+export function workspaceLabel(workspace: { requestedCwd: string; scratch?: boolean }, roots: readonly string[] = []): string {
+  if (workspace.scratch === true) return NO_FOLDER;
+  return folderLabel(workspace.requestedCwd, roots);
+}
+
+export const NO_FOLDER = "No folder";
 
 /** A machine where a session line names it: the server mark, then the name, which is what truncates. Q3.681. */
 export function MachineLabel({ name, small = false, className = "" }: { name: string; small?: boolean; className?: string }): ReactNode {
