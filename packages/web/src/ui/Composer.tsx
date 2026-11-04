@@ -1,5 +1,6 @@
 import { Paperclip, RefreshCw, X } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -54,6 +55,7 @@ import {
   subscribeMentions,
 } from "../mentions";
 import { formatBytes } from "../paths";
+import { previewable } from "../preview";
 import { store, type AgentCommandList, type AppState } from "../store";
 import {
   acceptsMidTurn,
@@ -91,6 +93,7 @@ import {
   typedConfigCommand,
 } from "./commands";
 import { CommandMenu } from "./CommandMenu";
+import { ImagePreview } from "./ImagePreview";
 import { MentionMenu } from "./MentionMenu";
 import { SendSlot } from "./SendSlot";
 import { slotOccupant } from "./slotSwap";
@@ -189,6 +192,8 @@ export function Composer({
 
   useSyncExternalStore(subscribeAttachments, attachmentsVersion);
   const attachments = attachmentsFor(key);
+  const pictures = attachments.filter((item) => item.state !== "failed" && previewable(item.mimeType, item.size));
+  const others = attachments.filter((item) => !pictures.includes(item));
   useSyncExternalStore(subscribeEchoes, echoVersion);
   const echo = echoFor(key);
   const slotsFull =
@@ -710,10 +715,30 @@ export function Composer({
           dragging ? "bg-raised ring-1 ring-edge-strong ring-inset" : "bg-surface"
         }`}
       >
+      {/* A picture is a tile that opens the viewer, as it will in the conversation (Q3.752); a failed one is a chip, with its reason and Retry. */}
+      {pictures.length > 0 && (
+        <ul className="flex flex-wrap gap-2 pt-1 pb-2">
+          {pictures.map((item) => (
+            <li key={item.localId} className="relative">
+              <PendingPicture item={item} />
+              {item.state === "uploading" && (
+                <div aria-hidden={true} className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-surface/70 text-2xs text-muted">
+                  <Spinner />
+                  {item.progress > 0 && `${Math.round(item.progress * 100)}%`}
+                </div>
+              )}
+              {/* A wrapper places it: the button's own `relative` would win over an `absolute` beside it. */}
+              <span className="absolute top-1 right-1">
+                <IconButton icon={X} label={`Remove ${item.name}`} tone="plain" size="sm" onClick={() => removeAttachment(key, item.localId)} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {/* Row gap 12px so the grown tap targets of wrapped chips do not overlap. */}
-      {attachments.length > 0 && (
+      {others.length > 0 && (
         <ul className="flex flex-wrap gap-x-1.5 gap-y-3 pb-2">
-          {attachments.map((item) => (
+          {others.map((item) => (
             <li
               key={item.localId}
               className={`flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-2xs ${
@@ -900,5 +925,19 @@ export function Composer({
       </form>
       </div>
     </div>
+  );
+}
+
+/** A picture not yet sent, drawn from the file itself; once uploaded it is cached under the key the conversation reads it by. */
+function PendingPicture({ item }: { item: PendingAttachment }): ReactNode {
+  const fetcher = useCallback((): Promise<Blob> => Promise.resolve(item.file), [item.file]);
+  return (
+    <ImagePreview
+      look="tile"
+      cacheKey={item.uploadId === null ? `local:${item.localId}` : `u:${item.uploadId}`}
+      fetcher={fetcher}
+      name={item.name}
+      bytes={item.size}
+    />
   );
 }

@@ -693,7 +693,7 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
 
   // Only the inner content is selectable: WebKit paints a selectable block's padding, so select-text on the padded box does nothing.
   const bubble = strip(readFileSync(new URL("../src/ui/Bubble.tsx", import.meta.url), "utf8"));
-  const bubbleRow = /className="my-6 flex justify-end[^"]*"/.exec(bubble)?.[0] ?? "";
+  const bubbleRow = /className="my-6 flex flex-col items-end[^"]*"/.exec(bubble)?.[0] ?? "";
   const bubbleBox = /className="[^"]*\bml-auto w-fit[^"]*"/.exec(bubble)?.[0] ?? "";
   check("the user's bubble and the row it sits on were both found", [bubbleRow !== "", bubbleBox !== ""], [true, true]);
   check(

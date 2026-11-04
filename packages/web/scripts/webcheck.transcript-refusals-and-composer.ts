@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
+import { srcFile, stripComments } from "./webcheck.source.js";
 import {
   TRANSCRIPT_SILENT,
   acceptsMidTurn,
@@ -1057,9 +1058,117 @@ process.stdout.write("\nan image the session no longer keeps says so\n");
     /error\.code === "upload_not_found" \? GONE : null/.test(preview),
     true,
   );
-  check("and draws a line naming the file", /if \(gone\) return <p className="[^"]*">\{alt\} is no longer kept\.<\/p>;/.test(preview), true);
+  check("and draws a line naming the file", /if \(gone\) return <p className="[^"]*">\{name\} is no longer kept\.<\/p>;/.test(preview), true);
   const view = readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8");
   check("and a download of one says the same", /gone \? `\$\{name\} is no longer kept\.`/.test(view), true);
+}
+
+process.stdout.write("\na picture opens whole over the app, and its name and Download are there (Q3.752)\n");
+{
+  const preview = stripComments(srcFile("ui/ImagePreview.tsx"));
+  const viewer = stripComments(srcFile("ui/ImageViewer.tsx"));
+  const bubble = stripComments(srcFile("ui/Bubble.tsx"));
+  const taskFiles = stripComments(srcFile("ui/board/TaskFiles.tsx"));
+  const magnifier = "cursor" + "-zoom";
+  const composer = stripComments(srcFile("ui/Composer.tsx"));
+  check(
+    "the picture is a button that opens the viewer, named for the file",
+    [/aria-label=\{`Open \$\{name\}`\}/.test(preview), /onClick=\{\(event\) => setOpened\(/.test(preview), /<ImageViewer\b/.test(preview)],
+    [true, true, true],
+  );
+  check("and one that cannot be drawn gives the file's line back in its place", /if \(failed\) return fallback;/.test(preview), true);
+  check(
+    "the viewer is a sheet, so the app under it is inert, j and k stand down and Escape closes it",
+    [/useDismissible\("sheet", onClose, shown\)/.test(viewer), /useLeaving\(open, SHEET_MS\)/.test(viewer)],
+    [true, true],
+  );
+  check(
+    "it is portaled to the body above every sheet but a toast, on its own dark ground",
+    [/document\.body/.test(viewer), /\$\{LAYER\.overlay\}/.test(viewer), /\bbg-viewer\b/.test(viewer), /\bbg-scrim\b/.test(viewer)],
+    [true, true, true, false],
+  );
+  check(
+    "it names the file and offers Download and Close",
+    [/\{name\}<\/p>/.test(viewer), /formatBytes\(bytes\)/.test(viewer), /label=\{`Download \$\{name\}`\}/.test(viewer), /label="Close"/.test(viewer)],
+    [true, true, true, true],
+  );
+  check(
+    "a press beside the picture closes it, and one on the picture or a button does not, nor one that ends a drag",
+    [/if \(dragged\.current\) return;\s*if \(!\(event\.target as Element\)\.closest\("button, img"\)\) onClose\(\);/.test(viewer), /if \(!dragged\.current\) zoomAt\(/.test(viewer)],
+    [true, true],
+  );
+  check(
+    "neither the picture nor its thumbnail carries the file out, and a mouse drag pans it while a finger is left to the box",
+    [/draggable=\{false\}/.test(viewer), /draggable=\{false\}/.test(preview), /event\.pointerType !== "mouse"/.test(viewer), /scroller\.scrollLeft = held\.left - dx;/.test(viewer)],
+    [true, true, true, true],
+  );
+  check(
+    "the magnifier says which way a press goes, and only where it goes somewhere; the bar offers no zoom of its own",
+    // Assembled, never written out: the cursor sweep reads scripts/ too, since Tailwind's scanner does (Q3.627).
+    [new RegExp(`zoom !== null \\? "${magnifier}-out" : zoomable \\? "${magnifier}-in" : ""`).test(viewer), /Actual size|Fit to screen|ZoomIn|ZoomOut/.test(viewer)],
+    [true, false],
+  );
+  check(
+    "focus goes back to the thumbnail only after a keyboard open, so a closing key after a click rings nothing",
+    [
+      /onClick=\{\(event\) => setOpened\(event\.detail === 0 \? "keys" : "pointer"\)\}/.test(preview),
+      /keyed=\{opened === "keys"\}/.test(preview),
+      /opener\.current = keyed \? thumb : null;/.test(viewer),
+      /opener\.current\?\.focus\(\)/.test(viewer),
+      /origin\.current\?\.focus\(\)/.test(viewer),
+    ],
+    [true, true, true, true, false],
+  );
+  check(
+    "the picture grows out of its thumbnail and back into it, hidden meanwhile, and stands still for a reader who asked for that",
+    [
+      /placed\(at, from\)/.test(viewer),
+      /transform: placed\(img\.getBoundingClientRect\(\), to\)/.test(viewer),
+      /thumb\.style\.visibility = "hidden";/.test(viewer),
+      /if \(!leaving \|\| img === null \|\| still\(\)\) return;/.test(viewer),
+    ],
+    [true, true, true, true],
+  );
+  check(
+    "the exit ends on the ground's own fade, the element holding useLeaving's handler, so the picture never fades out of place",
+    [
+      /onAnimationEnd=\{onAnimationEnd\}\s*className=\{`\$\{leaving \? "animate-scrim-out" : "animate-scrim"\} absolute inset-0 bg-viewer`\}/.test(viewer),
+      // The ground and the bar, and not the dialog that holds the picture.
+      (viewer.match(/leaving \? "animate-scrim-out" : "animate-scrim"/g) ?? []).length,
+      /className=\{`\$\{leaving \? "pointer-events-none" : ""\} fixed inset-0/.test(viewer),
+    ],
+    [true, 2, true],
+  );
+  check(
+    "Download saves the bytes already drawn, and the viewer opens nothing in a tab",
+    [/saveBlob\(cache\.get\(cacheKey\)\?\.blob \?\? \(await fetcher\(\)\), name\)/.test(preview), /<a\b|window\.open|<iframe|href=/.test(viewer)],
+    [true, false],
+  );
+  check(
+    "a person's picture stands above the bubble, and the bubble lists only the other files",
+    [/const pictures = files === null \? \[\] : attachments\.filter\(\(ref\) => previewable\(ref\.mime, ref\.bytes\)\);/.test(bubble), /others\.map\(/.test(bubble), /attachments\.map\(/.test(bubble)],
+    [true, true, false],
+  );
+  check(
+    "a picture in the message box is a tile that opens the same viewer, and a failed one stays a chip with its reason",
+    [
+      /const pictures = attachments\.filter\(\(item\) => item\.state !== "failed" && previewable\(item\.mimeType, item\.size\)\);/.test(composer),
+      /others\.map\(/.test(composer),
+      /<ImagePreview\s+look="tile"/.test(composer),
+    ],
+    [true, true, true],
+  );
+  check(
+    "once uploaded it is cached under the key the conversation reads it by, so the sent picture is drawn without a fetch",
+    /cacheKey=\{item\.uploadId === null \? `local:\$\{item\.localId\}` : `u:\$\{item\.uploadId\}`\}/.test(composer),
+    true,
+  );
+  check(
+    "a tile's picture grows from where it is drawn inside the tile, not from the whole square",
+    /Math\.min\(box\.width \/ img\.naturalWidth, box\.height \/ img\.naturalHeight\)/.test(viewer),
+    true,
+  );
+  check("a task's picture is drawn alone too, its line the fallback", /previewable\(file\.mime, file\.bytes\) \? \(\s*<ImagePreview [^\n]*fallback=\{line\} \/>/.test(taskFiles), true);
 }
 
 // restoreAttachments must merge, not assign: a chip attached during the in-flight send would lose its upload and cancel.

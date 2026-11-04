@@ -305,7 +305,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   );
   check("caution is one word on one chip, and never a fill", spendsCaution, ["tasks.ts: text-caution"]);
 
-  // No module changes the mouse except PaneHandle (col-resize) and the session title; `files` includes .css, which srcFiles() does not.
+  // No module changes the mouse except the named ones below; `files` includes .css, which srcFiles() does not.
   // The declaration arm needs a cursor value, never a bare `cursor:`, because wire.ts declares `cursor: number`.
   const CURSOR_VALUES =
     "pointer|default|not-allowed|text|move|grab|grabbing|wait|help|crosshair|" +
@@ -315,8 +315,9 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
     `\\bcursor\\s*[:=]\\s*["'\`]?(?:${CURSOR_VALUES})\\b|\\bcursor-(?:${CURSOR_VALUES})\\b`,
   );
   // The session title is the second, on the owner's word: a name edited in place shows the text caret (Q3.665). The board's
-  // card drag holds the closed hand while it carries a card (Q3.728).
+  // card drag holds the closed hand while it carries a card (Q3.728). The image viewer's picture shows the magnifier (Q3.752).
   const CURSOR_ALLOWED: readonly string[] = [
+    "src/ui/ImageViewer.tsx",
     "src/ui/MentionLink.tsx",
     "src/ui/PaneHandle.tsx",
     "src/ui/SessionView.tsx",

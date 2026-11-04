@@ -713,11 +713,13 @@ const ICON_BUTTON_GLYPH: Record<keyof typeof ICON_BUTTON_SIZE, number> = {
   bar: 20,
 };
 
-const ICON_BUTTON_TONE: Record<ButtonTone, string> = {
+const ICON_BUTTON_TONE: Record<ButtonTone | "viewer", string> = {
   ghost: "text-muted hover:bg-raised hover:text-fg",
   primary: "bg-brand text-on-brand hover:bg-brand/90",
   plain: "border border-edge-strong bg-surface text-fg hover:bg-raised",
   destructive: "text-danger hover:bg-danger/10",
+  // On the image viewer's dark ground, in either palette.
+  viewer: "text-on-viewer hover:bg-on-viewer/15",
 };
 
 /** label and size are both required, so no call site ships without a name or below the 44px floor. */
@@ -740,7 +742,7 @@ export function IconButton({
   icon: ComponentType<{ size?: number | string; className?: string; "aria-hidden"?: boolean }>;
   label: string;
   onClick?: () => void;
-  tone?: ButtonTone;
+  tone?: keyof typeof ICON_BUTTON_TONE;
   size: keyof typeof ICON_BUTTON_SIZE;
   /** A prop rather than a className because radius utilities would race by emission order; only the composer's send slot is round. */
   shape?: "square" | "round";

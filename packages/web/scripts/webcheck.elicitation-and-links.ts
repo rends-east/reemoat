@@ -648,8 +648,14 @@ process.stdout.write("\nthe question an agent asked\n");
     );
     check(
       "and an image is previewed only through the allowlist every other image goes through",
-      /previewable\(file\.mime, file\.bytes\) && \(\s*<ImagePreview/.test(sentFile),
+      /previewable\(file\.mime, file\.bytes\) \? \(\s*<ImagePreview/.test(sentFile),
       true,
+    );
+    // Q3.752: a picture is the picture alone; the file's line comes back only where the picture cannot be drawn.
+    check(
+      "and a picture draws no line beside it, only in its place when it cannot be drawn",
+      [/fallback=\{<SentFileChip file=\{file\} files=\{files\} \/>\}/.test(sentFile), (sentFile.match(/<SentFileChip\b/g) ?? []).length],
+      [true, 2],
     );
     check(
       "the transcript draws it from its own arm, never the unknown-event fallthrough",

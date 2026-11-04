@@ -58,18 +58,18 @@ bug in the file.
 |---|---|---:|---|
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 156 | `###` |
 | [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 141 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 498 | `####` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 499 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 70 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 116 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1237** | |
+| | | **1238** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1237 rather than the 623
+dividers. So the count is over **both** depths, and it says 1238 rather than the 623
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -25985,7 +25985,7 @@ repair is loosening the pattern. A control asserts it does not match that line.
 the hand from every user-agent stylesheet, and reclaiming it would mean this app
 setting a cursor on the only elements whose shape is universally understood.
 
-**Status.** Current. Amended by Q3.665: the header's session name shows the text caret, the second named exception. Amended again by Q3.682: the pointer over a clickable `@name`, the third.
+**Status.** Current. Amended by Q3.665: the header's session name shows the text caret, the second named exception. Amended again by Q3.682: the pointer over a clickable `@name`, the third. And by Q3.752: the magnifier over a picture in the image viewer, the fifth after the card drag's closed hand (Q3.728).
 
 
 #### Q3.628 — the menu drawer loses its weight and its ✕, and the build line becomes a stamp
@@ -32408,6 +32408,100 @@ the screen sends is refused as, so it is said in words (`NO_FOLDER_TOO_OLD`).
   the header's subtitle says No folder in sans, the path only on a hover.
 
 **Status.** Current.
+
+#### Q3.752 — How is a picture shown in the conversation, and what opens when it is pressed?
+
+**Question.** The owner, 2026-11-03, over a screenshot of an agent's sent image with its file line
+under it: the line is not for a photo; a photo is shown as a picture, and a press brings it to the
+front over a darkened screen, where its name and Download are. Look at how Claude Code, Codex and the
+others do it.
+
+**What the others do** (read off Telegram Desktop's, Telegram iOS's, Telegram Web A's and Signal
+Desktop's sources, and the Claude Code and Codex issue trackers, 2026-11-03):
+
+- A picture is drawn alone, with no name or size; a name appears only for a file sent as a file.
+  Claude caps it at 360px tall with a hairline border, Telegram fits it in 430px with none.
+- The viewer is dark in either theme (Telegram `#222` at 92%, Web A black at 90%, Signal solid
+  black); Codex alone tints it to the theme. Who or what on the left, actions on the right, ✕ last;
+  Download always at the top level. Escape, ✕ and a press beside the picture all close it, and Codex
+  losing the last two was filed as a regression.
+- Zoom and pan are in every chat app; Claude has none and Codex's pan is broken, and those are the
+  most-filed complaints about either viewer.
+- Telegram and Signal walk every picture in the chat with ←/→; Claude and Codex walk nothing, and
+  Codex declined it.
+
+**Decision. A picture is the picture, and `ImageViewer` holds the rest.**
+
+- **Inline** (`ImagePreview`): a button around the image, 256px tall at most, hairline border, no
+  line. A pulse holds its place while the bytes arrive, since nothing else names the file now. One
+  that cannot be fetched gives the file's line back in its place (`fallback`: `SentFileChip`,
+  `AttachmentLine`, a task file's line), so the file stays reachable; one the session no longer
+  keeps still says so.
+- **A person's pictures stand above the bubble**, right-aligned, and the bubble lists only the other
+  files; a message that is only a picture draws no bubble. An agent's sent picture and a tool call's
+  image are the picture alone; so is a task's or a comment's.
+- **The viewer** is portaled to the body as a `sheet` (so `#root` is inert under it and `j`/`k`
+  stand down) at `LAYER.overlay`, below a toast. It leaves through `useLeaving` on the scrim's fade.
+  On top: the name in mono and the size; then Download and ✕. Focus starts on ✕ and goes
+  back to the thumbnail only after an open from the keyboard (`keyed`: the click's `detail` is 0).
+  Handed back after a pointer open, it was ringed whenever the viewer closed on Escape, since a
+  script's focus after a key press is focus-visible; the owner found the ring on the picture,
+  2026-11-04. Not read off `document.activeElement`: with macOS's keyboard navigation on, a click
+  focuses a button too. A press anywhere but the picture or a button closes it.
+- **Its ground is its own token pair**, `viewer` and `on-viewer`, dark in both palettes: `scrim` is a
+  quarter-strength dim in the light one, and a picture is looked at on a dark ground. The theme
+  driver weighs the ground over every paper and the ink and the size line on it.
+- **Download saves the bytes already drawn** from the preview cache, so a relayed file is not
+  fetched twice; only an entry the cache dropped is fetched again.
+- **Zoom is one step, to the picture's own pixels and back**, offered only where the fitted picture
+  is drawn smaller than them (`shrunk`): a press on the picture, the point pressed staying under the
+  pointer. Never scaled past its pixels, as Web A does not. **The magnifier says so**: over the
+  picture the mouse is a zoom-in glass, and a zoom-out one once zoomed; over a picture already at its
+  pixels it is left alone, since a press there does nothing. The fifth named exception to Q3.627, on
+  the owner's word, 2026-11-04, with the bar's Actual size button taken out in the same breath: it
+  was there only because nothing else said a press zooms.
+- **The picture never carries its file out.** WebKit drags an `<img>` as a file by default, and the
+  owner, pressing and moving in the viewer, found something being carried. It is `draggable={false}`, and
+  so is the thumbnail in the conversation, which carried it the same way;
+  a mouse press and a move pans a zoomed picture by hand (a finger is left to the box's own scroll),
+  and a press that moved more than `DRAG_SLOP` neither zooms nor closes when it is let go, wherever
+  that is.
+- **It grows out of the thumbnail and shrinks back into it**, on the owner's word, 2026-11-04: the
+  viewer's picture is laid out where it belongs and animated from a transform that draws it over the
+  thumbnail (`placed`, a top-left origin), on the sheet clock (`SHEET_MS`, `SHEET_EASE`), while the
+  thumbnail is hidden so the picture reads as one thing moving. Only the ground and the bar fade; a
+  picture that faded too would leave the thumbnail's place empty at the start. The exit ends on the
+  ground's `animationend`, which is why `useLeaving`'s handler sits on it. A thumbnail off screen
+  has nowhere to grow from, so the picture fades in; a zoomed picture fades out rather than crossing
+  the clipped box. Zoom in and out move the same way, from where the picture was drawn. Under
+  `prefers-reduced-motion` nothing moves. Measured in WebKit frame by frame: the first frame is the
+  thumbnail's box to the pixel and the last the fitted one, and the exit lands back on it.
+
+Measured in Playwright's WebKit against the real components and the built stylesheet, both palettes,
+1100×760 and 390×844: the dialog opens with `#root` inert and focus on ✕; Escape and a press beside
+the picture close it with focus back on the picture; Actual size draws a 1200px picture at 1200px
+with the pressed point kept (scrolled 166px on the phone, 168 computed).
+
+- **A picture in the message box is a tile too**, on the owner's word, 2026-11-04, over Claude's own
+  composer: `ImagePreview` with `look="tile"`, a 96px square the picture is fitted into, opening the
+  same viewer, drawn from the local file before and during the upload (a spinner and the percentage
+  over it) with Remove in its corner. Once uploaded it is cached under `u:<upload id>`, the key the
+  conversation reads it by, so the sent message draws it at once. A failed one goes back to a chip,
+  which carries the reason and Retry. Other files stay chips. The flight starts from the picture as
+  fitted inside the tile (`originBox`), or the square would stretch it on the way.
+- **What a copied picture brings with it** (measured in WKWebView, 2026-11-04, the owner asking
+  about "blob" text with a screenshot): a macOS screenshot pastes as one file, `image.png`, and no
+  text; a picture copied from a page also puts its address on the clipboard, `blob:https://…` for
+  Telegram's, which a plain field pastes as text. The message box drops the text whenever the
+  clipboard holds a file, so only the file arrives.
+
+**Not built, and why.** ←/→ through every picture in the conversation, which wants a gallery
+gathered from the transcript rather than one picture's viewer; a swipe down to close on a phone,
+which would have to share the touch stream with the pan; and pinch zoom.
+
+**Status.** Current. Amended 2026-11-04: the magnifier and a mouse pan replaced the Actual size
+button, the picture no longer drags out as a file, it grows out of its thumbnail, and a picture in
+the message box is a tile.
 
 ## Deployment, packaging and code layout
 

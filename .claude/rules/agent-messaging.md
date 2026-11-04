@@ -96,6 +96,8 @@ structured half too.
   `tail.ts` drops its row and the daemon's answer via `askedThrough`. Its own slot, never
   `unclaimedPosedCall`; oldest first by path; an unclaimed call is dropped at its turn's
   end and at a `/clear`.
+- **A picture is drawn alone** and opens in `ImageViewer`; its file line is the fallback for one
+  that cannot be fetched (Q3.752, `web-transcript.md`).
 - The app ships before the daemons: an older app draws nothing for `file_sent`.
 
 ## Every message is acted on (Q2.243)

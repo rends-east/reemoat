@@ -74,6 +74,10 @@
   /* Behind every sheet and the drawer; fg at a quarter here, never fg itself, since fg turns light in the dark palette. */
   --color-scrim: rgb(28 26 22 / 0.25);
 
+  /* Behind an image opened from the conversation: dark in both palettes, since a picture is looked at on a dark ground; on-viewer is its ink. */
+  --color-viewer: rgb(17 16 14 / 0.92);
+  --color-on-viewer: #f3f1ed;
+
   --text-2xs: 0.75rem;
   --text-2xs--line-height: 1.125rem;
   --text-xs: 0.8125rem;
@@ -300,6 +304,8 @@
   --color-syn-number: #86b8ff;
   --color-syn-type: #f2b46c;
   --color-scrim: rgb(0 0 0 / 0.55);
+  --color-viewer: rgb(0 0 0 / 0.9);
+  --color-on-viewer: #e9e6e1;
   /* A shadow on a dark ground has to be black and heavier to read at all; the edge still carries most of it. */
   --shade: 0 0 0;
   --shade-k: 3;

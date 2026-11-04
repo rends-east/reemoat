@@ -153,9 +153,8 @@ export function TaskFileList({ machineId, taskId, files }: { machineId: MachineI
   };
   return (
     <ul className="flex flex-col gap-1.5">
-      {files.map((file) => (
-        <li key={file.id} className="flex flex-col gap-1">
-          {previewable(file.mime, file.bytes) && <ImagePreview cacheKey={`t:${machineId}:${taskId}:${file.id}`} fetcher={() => fetch(file)} alt={file.name} />}
+      {files.map((file) => {
+        const line = (
           <div className="flex items-center gap-1.5 rounded-md border border-edge/60 px-2 py-1 text-2xs">
             <Icon as={Paperclip} size={11} className="shrink-0 text-faint" />
             <span className="min-w-0 flex-1 truncate font-mono">{file.name}</span>
@@ -170,8 +169,18 @@ export function TaskFileList({ machineId, taskId, files }: { machineId: MachineI
               <Icon as={Download} size={11} />
             </button>
           </div>
-        </li>
-      ))}
+        );
+        // A picture is drawn alone, as in the conversation; its name and Download are in the viewer it opens (Q3.752).
+        return (
+          <li key={file.id}>
+            {previewable(file.mime, file.bytes) ? (
+              <ImagePreview cacheKey={`t:${machineId}:${taskId}:${file.id}`} fetcher={() => fetch(file)} name={file.name} bytes={file.bytes} fallback={line} />
+            ) : (
+              line
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

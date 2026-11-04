@@ -927,7 +927,8 @@ function ToolCall({ node, files }: { node: ToolNode; files: FileAccess | null })
                 key={image.uploadId}
                 cacheKey={`u:${image.uploadId}`}
                 fetcher={() => files.fetchUpload(image.uploadId)}
-                alt={image.name}
+                name={image.name}
+                bytes={image.bytes}
               />
             ) : (
               <button

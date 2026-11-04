@@ -27,6 +27,16 @@ it — so a citation here would be the one kind nothing checks.
 
 ### Added
 
+- **Pictures open in a viewer.** An image in a conversation, whether you attached it, the agent sent
+  it or a tool read it, is drawn as the picture alone, without the file line under it (that line
+  comes back only if the picture cannot be loaded). Press it and it opens over the app on a dark
+  ground in either theme, growing out of the thumbnail and shrinking back into it, with its name,
+  its size, Download and ✕; Escape or a press beside it closes it. A picture larger than the screen
+  opens fitted; the mouse turns into a magnifier over it, and a press shows it at its own pixels, to
+  drag or scroll around, and a second press fits it again. A picture you attach shows as a tile in
+  the message box, which opens the same way, and stands above your message once sent rather than
+  inside it; a task's pictures are drawn the same way.
+
 - **A chat with no folder.** Turn on *No folder* in New session and the agent runs in an empty
   directory of its own under `/tmp` (`/tmp/reemoat-<uid>/<session>`), as Claude Code does with its
   own scratch folders; such chats share one *No folder* group in the list. When tmp is cleared,

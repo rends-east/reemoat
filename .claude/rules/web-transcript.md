@@ -82,6 +82,8 @@ are `background-work.md`'s.
   origin holding `reemoat.credential`. The alt text stays; workspace images come through
   `ImagePreview` from a `Blob`. The CSP is defence in depth: `connect-src` is built from
   `relayUrl`, listing the relay's `wss` and `https` origins. Q7.86.
+- **A picture is drawn alone and opens in `ImageViewer`**, a `sheet` dark in both palettes; its
+  file line is only the `fallback`. Q3.752.
 
 **What a row is**
 - **The working line means the agent is working, turn or not** (`unpromptedSince`, Q2.233,

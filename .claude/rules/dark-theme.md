@@ -14,7 +14,7 @@ paths:
 
 # Two palettes, one set of names
 
-**No component knows which palette is on.** Both are the same twenty-six `--color-*`
+**No component knows which palette is on.** Both are the same twenty-eight `--color-*`
 tokens: light in `index.css`'s `@theme` block, dark in the unlayered
 `:root[data-theme="dark"]` block after it. A component writes `bg-surface`. Q3.669, Q3.670.
 
@@ -45,7 +45,9 @@ twin copied unchanged.
 **Nothing outside the palette**: `webcheck.theme.ts` fails a hex or colour function in any
 `.ts`/`.tsx` under `src/` (`legal/` aside) and any utility naming a colour the palette lacks.
 
-- **`fg` is never a scrim**; it turns light in the dark. Every scrim is `bg-scrim`.
+- **`fg` is never a scrim**; it turns light in the dark. Every scrim is `bg-scrim`, except the
+  image viewer's ground, `bg-viewer`, which is dark in both palettes, with `on-viewer` its ink and
+  `IconButton`'s `viewer` tone; the driver weighs it over every paper (Q3.752).
 - **A shadow's colour cannot be themed through `--shadow-*`** (Tailwind v4 copies it into
   each utility at build time). Every shadow layer is
   `rgb(var(--shade) / calc(α * var(--shade-k)))`; the dark block changes those two.
