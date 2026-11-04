@@ -332,6 +332,17 @@ export const QUESTION_TOOL_HARNESSES: readonly string[] = ["cursor", "codex"];
 /** Of those, the harnesses whose model reaches for its own question tool first, so a person's message carries ASK_NOTE. */
 export const ASK_NOTE_HARNESSES: readonly string[] = ["codex"];
 
+/** A harness's own word for `/clear`: over ACP opencode answers `/new` with an empty turn and keeps the conversation (Q2.284). */
+export const CLEAR_ALIASES: Partial<Record<AgentId, readonly string[]>> = {
+  opencode: ["/new"],
+};
+
+/** `/clear` on every harness; an alias only while the harness publishes no command of that name, which it would run instead. */
+export function clearsContext(agent: AgentId, text: string, published: readonly { name: string }[]): boolean {
+  if (text === "/clear") return true;
+  return (CLEAR_ALIASES[agent] ?? []).includes(text) && !published.some((command) => `/${command.name}` === text);
+}
+
 /** Environment for the sign-in wizard alone: cursor's login opens a browser on this host unless told to print the URL. */
 export const LOGIN_SPAWN_ENV: Partial<Record<BuiltinAgentId, Readonly<Record<string, string>>>> = {
   cursor: Object.freeze({ NO_OPEN_BROWSER: "1" }),

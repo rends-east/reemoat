@@ -58,8 +58,9 @@ derived once at the mount site and passed down as one boolean.
   report, the two-writers defect `webcheck`'s ⭐ block guards.
 - The panel arm draws the folder through `displayCwd` (falling back to `shortPath`), never
   `pathCrumbs`, which would need the listing this arm does not issue.
-- **No folder hides `DirectoryPicker`, never unmounts it** (Q3.751): a remount resets `path`, so
-  switching it off would lose the folder walked to. Start then sends `scratch`, not `cwd`.
+- **No folder is drawn by `DirectoryPicker`, which it never unmounts** (Q3.751): a remount resets
+  `path`, so switching it off would lose the folder walked to. This arm keeps the switch row; the
+  tree's is a checkbox in its head (Q3.753). Start then sends `scratch`, not `cwd`.
 - **No "New folder here"**: every open panel has one, and a copy would `POST /fs/mkdir` against
   an unlisted parent. `.makeDir(` appears once in the file, asserted. **"Import code" stays.**
 - No file manager is named in any string; `NewSession.tsx` is not on `webcheck`'s five-file

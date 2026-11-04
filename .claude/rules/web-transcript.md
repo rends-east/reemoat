@@ -175,8 +175,8 @@ are `background-work.md`'s.
   Q3.419.
 - **The only cut is the agent's, and nothing offers to undo it**: `buildTail`'s third
   argument `cut` is the newest `context_cleared`, strictly below the marker, so the marker is
-  the top row and draws both the command (`UserBubble`) and a hairline *Context cleared*
-  (`clearContext` alone emits it; `server.ts` reaches it only on that exact string). No
+  the top row and draws both the command (`UserBubble`, its `command`) and a hairline *Context cleared*
+  (`clearContext` alone emits it; `server.ts` reaches it only on `clearsContext`, Q2.284). No
   reveal control or `revealedBeforeClear` (Q3.582): `loadStop` stops at `clearedAt`,
   `nextCut` answers one number, `transcriptNotice` is silent under a cut.
 - **A gap is only one the daemon reported**, never one the client invented. Retention loss

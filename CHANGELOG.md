@@ -37,11 +37,12 @@ it — so a citation here would be the one kind nothing checks.
   the message box, which opens the same way, and stands above your message once sent rather than
   inside it; a task's pictures are drawn the same way.
 
-- **A chat with no folder.** Turn on *No folder* in New session and the agent runs in an empty
-  directory of its own under `/tmp` (`/tmp/reemoat-<uid>/<session>`), as Claude Code does with its
-  own scratch folders; such chats share one *No folder* group in the list. When tmp is cleared,
-  at a reboot, the directory comes back empty and the conversation goes on. Needs the daemon
-  updated: an older one refuses the start, and the app says so.
+- **A chat with no folder.** Tick *No folder* in the head of New session's folder list (on this
+  computer, where the system's own window picks the folder, it is a switch above the button) and
+  the agent runs in an empty directory of its own under `/tmp` (`/tmp/reemoat-<uid>/<session>`), as
+  Claude Code does with its own scratch folders; such chats share one *No folder* group in the list.
+  When tmp is cleared, at a reboot, the directory comes back empty and the conversation goes on.
+  Needs the daemon updated: an older one refuses the start, and the app says so.
 
 - **A column says where a comment sends its task.** `wake` on a waiting column is where a task
   goes when you write on it there: `wake: running` sends a task in Done back to Running, `false`
@@ -183,6 +184,11 @@ it — so a citation here would be the one kind nothing checks.
 
 ### Changed
 
+- **A message for an agent that cannot be steered waits at the bottom.** Sent while such an agent
+  is still answering, it now stays under the conversation, with *Waiting for the agent to finish*,
+  instead of sitting where it was sent and being pushed up by the rest of the answer. Once the agent
+  takes it, it moves into place after that answer, and the answer is no longer cut in two around
+  it. Needs the daemon updated: an older one keeps the message where it was sent.
 - **The task board is a switch, and All is back.** *Settings → Account → Task board* puts the
   board first in the list, where All was. Each device has its own, off until you turn it on,
   and while it is off the first tab is All again: every machine's chats in one list. It hides
@@ -266,6 +272,11 @@ it — so a citation here would be the one kind nothing checks.
 
 ### Fixed
 
+- **`/new` in an opencode chat starts it afresh, as `/clear` does.** It is opencode's own word
+  for that, and opencode answered it with an empty turn and kept the conversation. Now the
+  agent forgets the conversation, the transcript above stays, and the line drawn is the `/new`
+  you typed; the `/` menu offers it. An opencode command of your own named `new` still runs as
+  before. Needs the daemon updated: an older one sends it on as it did.
 - **Approving a plan with the context cleared carries it out after background work too.**
   When claude wrote the plan after a background subagent finished, *Yes, clear context* ended
   the turn and claude was told the plan was declined. Now it starts the fresh conversation

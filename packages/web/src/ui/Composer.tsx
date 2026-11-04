@@ -86,6 +86,7 @@ import {
 import { COLUMN, IconButton, Spinner } from "./bits";
 import {
   buildCommands,
+  clearsContext,
   completion,
   configChoices,
   filterCommands,
@@ -155,7 +156,9 @@ function sendable(text: string, list: readonly PendingAttachment[], refused: boo
   return canSend(text, list, refused) && !stalled(list);
 }
 
-const CLEAR_REFUSAL = "/clear waits for the agent to finish — stop it, or send it after";
+function clearRefusal(command: string): string {
+  return `${command} waits for the agent to finish — stop it, or send it after`;
+}
 
 let uploadSeq = 0;
 
@@ -466,7 +469,7 @@ export function Composer({
     ? false
     : session.status === "stopping" || (!midTurnOk && (blocked || working));
   // The daemon refuses `/clear` while the agent works or waits, turn or not, so it is refused here too (Q2.232).
-  const clearRefused = !revising && canCancelTurn(session) && text.trim() === "/clear";
+  const clearRefused = !revising && canCancelTurn(session) && clearsContext(session.agent, text.trim(), commands);
   const sendRefused = sessionRefused || clearRefused;
   const slotSends = sendable(text, attachments, sendRefused);
   // A refusal about the draft keeps a disabled Send rather than putting Stop under a thumb aimed at Send.
@@ -478,7 +481,7 @@ export function Composer({
     ? session.status === "stopping"
       ? "This session is stopping — it cannot take a message"
       : clearRefused
-        ? CLEAR_REFUSAL
+        ? clearRefusal(text.trim())
         : "Wait for the agent — this machine's daemon cannot take a message yet"
     : stalled(attachments)
       ? "An attachment did not upload — retry it or remove it"
@@ -889,9 +892,7 @@ export function Composer({
           className="no-focus-ring block min-h-11 w-full resize-none overflow-hidden bg-transparent px-2 py-2.5 text-sm outline-none"
         />
 
-      {sendDrawn && sendRefusal === CLEAR_REFUSAL && (
-        <p className="px-2 pt-1 text-2xs text-muted">{CLEAR_REFUSAL}</p>
-      )}
+      {sendDrawn && clearRefused && <p className="px-2 pt-1 text-2xs text-muted">{sendRefusal}</p>}
 
       <div className="mt-1.5 flex items-center gap-2 sm:gap-3">
         <IconButton

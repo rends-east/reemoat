@@ -687,7 +687,8 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
   check("nothing offers the conversation from before a /clear", /from before \/clear/.test(eventList), false);
   check("and no view wires a reveal", [/onReveal/.test(eventList), /revealBeforeClear/.test(sessionView)], [false, false]);
   check("nor does the store hold a flag for one", /revealedBeforeClear/.test(storeSrc), false);
-  check("the marker draws the command that caused it", /<UserBubble text="\/clear" \/>/.test(eventList), true);
+  // An older daemon's marker carries no command, and every clear it carried out was a /clear.
+  check("the marker draws the command that caused it", /<UserBubble text=\{event\.command \?\? "\/clear"\} \/>/.test(eventList), true);
   check("and says the context was cleared", /Context cleared/.test(eventList), true);
   check("and no longer claims anything is above it", /forgotten everything above/.test(eventList), false);
 

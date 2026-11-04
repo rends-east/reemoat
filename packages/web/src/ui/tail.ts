@@ -973,6 +973,8 @@ export function buildTail(
   gaps: readonly Gap[],
   cut = 0,
   decisions: ReadonlyMap<string, PermissionOptionKind> = new Map(),
+  /** Prompt seqs drawn under the conversation while they wait (Q3.754); `splitWaiting` takes them out of the rows. */
+  waiting: ReadonlySet<number> = NO_SEQS,
 ): Tail {
   const collected: TailNode[] = [];
   let taskFloor = 0;
@@ -1003,6 +1005,8 @@ export function buildTail(
   const resolvedPermissions = new Set<string>();
   const resolvedElicitations = new Set<string>();
   const askedThrough = callsCardsStandFor(events, cut);
+  // A queued message's prompt seq → where it was handed over, which is newer, so read before the prompt on this walk (Q3.754).
+  const deliveredAt = new Map<number, number>();
 
   const flush = (): void => {
     if (run === null) return;
@@ -1125,9 +1129,12 @@ export function buildTail(
 
     if (event.type === "permission_resolved") resolvedPermissions.add(event.permissionId);
     if (event.type === "elicitation_resolved") resolvedElicitations.add(event.elicitationId);
+    if (event.type === "prompt_delivered") for (const seq of event.seqs) deliveredAt.set(seq, stored.seq);
 
+    // Drawn where it was handed over, or under the conversation while it waits (Q3.754), so it splits no answer either.
+    const moved = event.type === "prompt" && (deliveredAt.has(stored.seq) || waiting.has(stored.seq));
     // Silent events must not split a text run into two Markdown blocks; `turn_end` still does.
-    if (!TRANSCRIPT_SILENT.has(event.type)) flush();
+    if (!TRANSCRIPT_SILENT.has(event.type) && !moved) flush();
 
     const node = nodeFor(
       stored,
@@ -1139,6 +1146,9 @@ export function buildTail(
     );
     if (node !== null) {
       if (stored.event.type === "plan" && collected.length === planFloor) continue;
+      // Drawn where its turn began, after the answer it waited on; the key stays its own, and the sort below places it.
+      const delivered = event.type === "prompt" ? deliveredAt.get(stored.seq) : undefined;
+      if (delivered !== undefined) node.seq = delivered;
       collected.push(node);
       if (stored.event.type === "plan") planFloor = collected.length;
     }
@@ -1206,7 +1216,27 @@ export const TRANSCRIPT_SILENT: ReadonlySet<string> = new Set([
   "other",
   "status",
   "workspace",
+  "prompt_delivered",
 ]);
+
+const NONE_WAITING: readonly TailNode[] = [];
+
+const NO_SEQS: ReadonlySet<number> = new Set();
+
+/** The rows a message still waiting for the agent leaves in place, and those drawn under the conversation (Q3.754). */
+export function splitWaiting(
+  rows: readonly TailNode[],
+  queued: ReadonlySet<number>,
+): { drawn: readonly TailNode[]; waiting: readonly TailNode[] } {
+  if (queued.size === 0) return { drawn: rows, waiting: NONE_WAITING };
+  const drawn: TailNode[] = [];
+  const waiting: TailNode[] = [];
+  for (const node of rows) {
+    const held = node.kind === "event" && node.stored.event.type === "prompt" && queued.has(node.stored.seq);
+    (held ? waiting : drawn).push(node);
+  }
+  return waiting.length === 0 ? { drawn: rows, waiting: NONE_WAITING } : { drawn, waiting };
+}
 
 // agent_error is said by the row above it; abandoned by the working line stopping, and by nothing else (Q2.231).
 const UNDRAWN_STOPS: ReadonlySet<string> = new Set(["end_turn", "agent_error", "abandoned"]);

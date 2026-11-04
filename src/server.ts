@@ -12,7 +12,7 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { WSContext } from "hono/ws";
 import type { WebSocket as RawWebSocket } from "ws";
-import { AgentUnavailableError, claudeSettingsMode, isBuiltinAgentId, type AgentId } from "./acp/agents.js";
+import { AgentUnavailableError, claudeSettingsMode, clearsContext, isBuiltinAgentId, type AgentId } from "./acp/agents.js";
 import {
   hostable,
   hostedProtocols,
@@ -2225,7 +2225,7 @@ export function createApp(options: ServerOptions): AppBundle {
     if (readiness !== "ready") return workspaceRefused(c, managed, readiness);
 
     // /clear is carried out here, not forwarded: claude forks underneath ACP and never reports the new id. Exact match only.
-    if (text.trim() === "/clear" && staged.length === 0) {
+    if (staged.length === 0 && clearsContext(managed.agent, text.trim(), managed.agentCommands.commands)) {
       const cleared = await managed.clearContext(text.trim());
       switch (cleared.kind) {
         case "cleared":

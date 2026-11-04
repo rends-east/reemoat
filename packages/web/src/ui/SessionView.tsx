@@ -29,6 +29,7 @@ import {
   mayStillReport,
   backgroundTasksOf,
   queuedSeqs,
+  waitsBelow,
   showsWorking,
   deliversQueued,
   turnInFlight,
@@ -537,6 +538,7 @@ function Transcript({
                 files={files}
                 echoes={echoes}
                 queued={queued}
+                waitBelow={snapshot !== null && waitsBelow(snapshot)}
                 transcript={transcript}
                 askHeight={askHeight}
                 working={working}

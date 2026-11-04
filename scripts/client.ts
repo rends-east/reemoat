@@ -402,6 +402,8 @@ function describeEvent(event: SessionEvent): string {
     }
     case "prompt":
       return `prompt  ${clip(event.text)}`;
+    case "prompt_delivered":
+      return `delivered  the queued prompt${event.seqs.length === 1 ? "" : "s"} at ${event.seqs.join(", ")}`;
     case "status":
       return `status  ${event.status}${event.exit ? `  (${event.exit.reason})` : ""}`;
     case "workspace": {

@@ -457,6 +457,13 @@ process.stdout.write("\nmessages between agents\n");
     [agentOf(plain).prompts.length, [0, 1, 2, 3].every((i) => joined.includes(`part ${i}`))],
     [2, true],
   );
+  {
+    // Q2.285: one marker for the merged turn, naming every message in it, so a client draws all four where it began.
+    const stored = plain.log.read(0, 10_000, 1 << 24);
+    const parts = stored.filter((one) => one.event.type === "prompt" && /part [0-3]/.test(one.event.text)).map((one) => one.seq);
+    const marks = stored.flatMap((one) => (one.event.type === "prompt_delivered" ? [one.event.seqs] : []));
+    check("and are marked delivered together, by one marker naming each", marks.at(0), parts);
+  }
   agentOf(plain).finish();
   await settle();
   check("and the person's message as the turn after", agentOf(plain).prompts.at(-1), "my own follow-up");

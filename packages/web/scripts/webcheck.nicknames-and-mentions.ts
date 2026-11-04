@@ -627,14 +627,27 @@ process.stdout.write("\nwhere the `@` menu and the Nickname field are drawn\n");
     ],
     [true, true, 3, true],
   );
-  check(
-    "it is a switch above the picker, which it hides rather than unmounts, so switching it off finds the folder again",
-    [
-      /<SwitchRow\s+title="No folder"/.test(start),
-      /className=\{noFolder \? "hidden" : "flex min-h-0 flex-1 flex-col"\}>[\s\S]{0,200}<DirectoryPicker/.test(start),
-    ],
-    [true, true],
-  );
+  {
+    // Q3.753: the panel arm keeps the switch; the tree carries a checkbox in its own head, so the tree keeps its room.
+    const panelArm = start.indexOf("if (osDialog) {");
+    const switchAt = start.search(/<SwitchRow\s+title="No folder"/);
+    const treeArm = start.indexOf("return (", switchAt);
+    const boxAt = start.search(/<input type="checkbox" checked=\{noFolder\} onChange=\{\(\) => onNoFolder\(!noFolder\)\} className=\{CHECKBOX\} \/>/);
+    check(
+      "No folder is a switch on this computer's panel and a checkbox in the tree's head, each in its own arm (Q3.753)",
+      [panelArm >= 0, switchAt > panelArm, treeArm > switchAt, boxAt > treeArm],
+      [true, true, true, true],
+    );
+    check(
+      "the picker is mounted under No folder too, so switching it off finds the folder walked to (Q3.751)",
+      [
+        /noFolder=\{noFolder\}\s+onNoFolder=\{chooseNoFolder\}/.test(start),
+        /noFolder (\?|&&)[^\n]*\n[\s\S]{0,300}<DirectoryPicker/.test(start),
+        /\{!noFolder && \(\s*<>\s*\{error !== null/.test(start),
+      ],
+      [true, false, true],
+    );
+  }
 
   const client = stripComments(srcFile("daemon.ts"));
   check(

@@ -57,19 +57,19 @@ bug in the file.
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 156 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 141 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 499 | `####` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 143 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 501 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 70 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 116 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1238** | |
+| | | **1242** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1238 rather than the 623
+dividers. So the count is over **both** depths, and it says 1242 rather than the 625
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -11277,6 +11277,76 @@ create under one id, a parent others may enter, a parent that is a link, the dir
 after its parent went, a create under `require`, and both refusals over HTTP.
 
 **Status.** Current.
+
+### Q2.284 — What does `/new` do in an opencode chat?
+
+**Question.** The owner, 2026-11-04: "/new in opencode works as clear, and ours must work as clear".
+Typed into an opencode session it changed nothing.
+
+**Behaviour, read off opencode 1.19.5's ACP server and driven against it.** Its `prompt` handler
+takes a message starting with `/` as a command: one it publishes runs, `compact` summarises, and
+any other name ends the turn `end_turn` with nothing said and the conversation kept. `/new` is
+opencode's own word for a fresh conversation in its terminal, but its ACP server neither publishes
+it nor acts on it. `pnpm harness --agent opencode --prompt "/new"`: `session_started`, then
+`turn_end` and nothing between; none of the 87 commands it published was `new`.
+
+**Decision. A harness's own word for `/clear` is carried out as `/clear` is** (`CLEAR_ALIASES`,
+`clearsContext`, `src/acp/agents.ts`): the route calls `clearContext`, the agent opens a fresh
+conversation with `session/new`, and nothing is sent to it. opencode's `/new` is the one alias.
+
+- **Exactly the word alone**, like `/clear`: `/new please` is a message, sent as typed.
+- **Only where the harness has no command of that name.** A person's own opencode command called
+  `new` is published and is what opencode would run, so it is sent (`agentCommands`). The `/` menu
+  agrees: a restored entry loses to a published one of its name.
+- **The marker says what was typed.** `context_cleared` carries `command`, and the transcript draws
+  it where it drew `/clear` for every clear. An older daemon's marker has none, and every clear it
+  made was a `/clear`, so `/clear` stands in.
+- **The composer refuses it while the agent works**, as it does `/clear` (Q2.232), in the words of
+  the one typed. `packages/web/src/ui/commands.ts` mirrors the list and the rule, and `webcheck`
+  compares them.
+
+**Rejected.** *`/new` as a clear on every harness*: claude, codex and kimi each answer their own
+slash commands, and a word nobody measured there would be taken from them.
+
+**Measured, 2026-11-04**, a throwaway daemon on port 7999 and opencode 1.19.5: told a word, then
+`/new` (`202 cleared`, a new ACP session id, the marker `command: "/new"`), then asked for the
+word, it answered that there was no earlier conversation. `daemoncheck.permissions-and-turns`: a
+`/new` cleared and never sent, `/clear` beside it, `/new please`, `/new` on kimi, and an opencode
+publishing `new`.
+
+**Status.** Current. Ships daemon first: an older daemon sends `/new` on to opencode, which answers
+with an empty turn, as before.
+
+### Q2.285 — Where does the log say a queued message reached the agent?
+
+**Question.** The owner, 2026-11-04: on an agent that cannot be steered, a message sent while it
+works should wait at the bottom. It appeared in the conversation where it was sent and was pushed
+up by the rest of the answer it was waiting on. Drawing it at the bottom while it waits is the
+client's half (Q3.754); this is what it needs from the daemon. Once handed over, the message
+belongs after the answer it waited on, and the log had no record of when that happened: the
+`prompt` event is written at acceptance (Q2.226), and delivery writes nothing.
+
+**Decision. `deliverQueued` appends `prompt_delivered {seqs}` before it arms the turn**, naming the
+`prompt` events it hands over: one, or every consecutive peer message merged into that turn. The
+`prompt` event stays where it was accepted, so everything keyed on it holds: the echo it settles,
+the title, the uploads spent, and the unanswered row a daemon restart leaves. A steered message is
+never marked, since it went into the turn it was sent in. A failed append (seq 0) is left out.
+The snapshot says `marksDelivery: true`, so a client can tell this daemon from one that will never
+write the marker.
+
+**Rejected.** *Writing the `prompt` event at delivery instead*: the queue is in memory, so a daemon
+restart would lose the message's words, which today stay in the log unanswered; the echo would
+also have no seq to settle against until the turn ended. *Working the place out on the client*,
+by replaying the queue over `turn_end`s: a restart, a merge or a failed steer would put the message
+in the wrong place without anything showing it was wrong.
+
+**Measured.** `daemoncheck.mid-turn-messages`: nothing is marked while the message waits; it is
+marked once, after the `turn_end` it waited on, naming its own seq; a steered message and a turn
+with nothing queued mark nothing. `daemoncheck.peer-messages`: four merged peer messages share one
+marker naming all four.
+
+**Status.** Current. An older client draws nothing for the new event and keeps the message where
+it was sent.
 
 ## The web client
 
@@ -24729,7 +24799,7 @@ the life of a turn.
 which has none either. What ends a wait is the turn ending, and what discards it
 is stopping the session, which says so in the transcript (Q2.226).
 
-**Status.** Current. Amended by Q3.700.
+**Status.** Current. Amended by Q3.700 and Q3.754: the bubble and its line wait under the conversation.
 
 #### Q3.603 — Where is background work drawn, and what does this app refuse to draw about it?
 
@@ -32407,7 +32477,7 @@ the screen sends is refused as, so it is said in words (`NO_FOLDER_TOO_OLD`).
 - **Named for what it is** (`workspaceLabel`, `NO_FOLDER`): an unnamed one is called No folder, and
   the header's subtitle says No folder in sans, the path only on a hover.
 
-**Status.** Current.
+**Status.** Current, amended by Q3.753: on the tree it is a checkbox in the tree's head.
 
 #### Q3.752 — How is a picture shown in the conversation, and what opens when it is pressed?
 
@@ -32502,6 +32572,52 @@ which would have to share the touch stream with the pan; and pinch zoom.
 **Status.** Current. Amended 2026-11-04: the magnifier and a mouse pan replaced the Actual size
 button, the picture no longer drags out as a file, it grows out of its thumbnail, and a picture in
 the message box is a tile.
+
+#### Q3.753 — Why is No folder a checkbox in the folder tree's head?
+
+**Question.** The owner, 2026-11-04, over a screenshot of New session: Q3.751's switch row stood
+above the folder tree and took the room the tree needs. Put No folder in the tree's head as a
+checkbox, and leave it as it is on this computer.
+
+**Decision. On the tree, a checkbox at the trailing end of its head**, past a hairline, as the up
+control sits past one at the leading end. Checked, the head says what the chat runs in (the switch's
+subline), and the listing, its error row and its foot are not drawn, so the box shrinks to its head.
+The picker stays mounted, which keeps Q3.751's promise that unchecking finds the folder walked to:
+the walked folder was always the picker's own state.
+
+- **This computer's panel arm keeps the switch row** (`osDialog`, `native-panels.md`): there is no
+  tree there to make room for, only a line and a button.
+- **A checkbox answers an on-or-off question here, against `design-system.md`'s table**, on the
+  owner's word: a row costs the height of the list it heads. It carries `CHECKBOX`, and does not
+  change the mouse.
+- Both arms draw it inside `DirectoryPicker`, so the mount site passes `noFolder` and nothing hides
+  the picker from outside.
+
+**Status.** Current. Amends Q3.751.
+
+#### Q3.754 — Where does a message wait for an agent that cannot be steered?
+
+**Question.** The owner, 2026-11-04: on an agent that does not support steering, a new message
+should wait at the bottom. It appeared in the conversation where it was sent, and the answer to the
+previous message pushed it up.
+
+**Decision. Under the conversation while it waits, then where it was handed over.**
+
+- **Waiting**, its seq in `queuedPrompts`: `splitWaiting` takes its row out of place and
+  `EventList` draws it under the last row, above any echo still on its way, with Q3.601's line.
+  Nothing moves when the echo is claimed or when the message is handed over: each step lands in
+  the place the last one left.
+- **Handed over**: `buildTail` draws it at its `prompt_delivered` marker (Q2.285), after the answer
+  it waited on, under its own key.
+- **It no longer splits the answer**: a moved prompt does not end the text run around it, so an
+  answer that was streaming when the message arrived is drawn as one block, not two.
+- **Only where the daemon marks delivery** (`waitsBelow`, the snapshot's `marksDelivery`). Against
+  an older daemon the message stays where it was sent, as before: drawn at the bottom, it would
+  jump back up into that answer once handed over.
+
+A steered message stays where it was sent, since it went into that turn.
+
+**Status.** Current. Amends Q3.601.
 
 ## Deployment, packaging and code layout
 

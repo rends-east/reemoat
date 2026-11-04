@@ -341,6 +341,45 @@ process.stdout.write("\nthe composer's command menu\n");
     "context",
     "clear",
   ]);
+  // opencode answers its own /new over ACP with an empty turn, so the daemon carries it out as a clear (Q2.284).
+  const onOpencode = buildCommands([{ name: "init", description: "Create AGENTS.md", hint: null }] as never, undefined, undefined, "opencode");
+  check("opencode is offered its own word for a clear", onOpencode.map((e) => e.name), ["init", "new"]);
+  check(
+    "described as the clear it is",
+    onOpencode.find((e) => e.name === "new")?.description,
+    restored.find((e) => e.name === "clear")?.description,
+  );
+  check(
+    "and a command of its own named new wins the row",
+    buildCommands([{ name: "new", description: "Mine", hint: null }] as never, undefined, undefined, "opencode").map((e) => e.description),
+    ["Mine"],
+  );
+  {
+    const { clearsContext, CLEAR_ALIASES } = await import("../src/ui/commands.js");
+    const daemon = await import("../../../src/acp/agents.js");
+    check("the composer knows the daemon's aliases, harness for harness", CLEAR_ALIASES, daemon.CLEAR_ALIASES);
+    const cases: [string, string, { name: string }[]][] = [
+      ["opencode", "/new", []],
+      ["opencode", "/clear", []],
+      ["opencode", "/new", [{ name: "new" }]],
+      ["opencode", "/clear", [{ name: "clear" }]],
+      ["opencode", "/new please", []],
+      ["opencode", "new", []],
+      ["claude", "/new", []],
+      ["kimi", "/clear", []],
+      ["nobody", "/new", []],
+    ];
+    check(
+      "and decides every message as the daemon does",
+      cases.map(([agent, text, published]) => clearsContext(agent, text, published)),
+      cases.map(([agent, text, published]) => daemon.clearsContext(agent, text, published)),
+    );
+    check(
+      "which is a clear for /clear anywhere and /new on opencode only while opencode has no /new of its own",
+      cases.map(([agent, text, published]) => clearsContext(agent, text, published)),
+      [true, true, false, true, false, false, false, true, false],
+    );
+  }
   check("kimi is offered nothing it did not publish", buildCommands([] as never, undefined, undefined, "kimi"), []);
   check("and an unknown agent likewise", buildCommands([] as never, undefined, undefined, "nobody"), []);
   check(

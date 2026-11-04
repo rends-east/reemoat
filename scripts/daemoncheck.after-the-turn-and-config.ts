@@ -7,6 +7,7 @@ import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
 import { DEFAULT_MAX_EVENT_BYTES, MemoryEventStore, endedWithDaemon, truncateEvent } from "../src/events.js";
 import type { AgentConfig, AnswerResolvedBy, SessionEvent } from "../src/events.js";
 import {
+  MAX_QUEUED_PROMPTS,
   SessionRegistry,
   autoResumable,
   ULTRACODE_CHOICE,
@@ -1749,6 +1750,8 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
     agent_config: { type: "agent_config", ...wideConfig },
     status: { type: "status", status: "idle", exit: null },
     turn_end: { type: "turn_end", stopReason: "end_turn", usage: null },
+    // The most one delivery names: every message the queue can hold, merged into one turn.
+    prompt_delivered: { type: "prompt_delivered", seqs: Array.from({ length: MAX_QUEUED_PROMPTS }, (_, index) => 2 ** 40 + index) },
     // Agent session ids are bounded nowhere: they are the routing key in `AcpClient`, and a clipped one names no conversation.
     context_cleared: { type: "context_cleared", agentSessionId: "a".repeat(600_000), previousAgentSessionId: "b".repeat(600_000) },
     session_started: { type: "session_started", agent: "claude", sessionId: BIG, agentInfo: null, modes: null },

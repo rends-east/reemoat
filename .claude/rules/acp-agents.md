@@ -210,7 +210,7 @@ adapter versions exact, agreed and installed; CLI platform packages excluded in
   model with levels (Q3.518); its mode control is `Session Mode` with lower-case
   `build`/`plan`, so `choiceLabel` cases `mode` alone (Q3.516, Q3.517); its models are its
   provider keys — six OpenCode Zen signed out, `openrouter/…` with any
-  `OPENROUTER_API_KEY`; `/undo` and `/redo` are unsupported over ACP. Q6.105.
+  `OPENROUTER_API_KEY`; `/undo` and `/redo` are unsupported over ACP. Q6.105. `/new` clears (Q2.284).
 - cursor is `acp-extensions.md`'s: five requests, subagents on own session ids,
   `session/load` (Q2.248), a cwd it reads rules from, a model pin in the person's config
   (Q6.115).

@@ -114,8 +114,8 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     aimed += 1;
     if (!REACHES_44.test(classes)) shortStart.push(classes.slice(0, 60));
   }
-  // Exact on purpose: a lower count must be checked against where the act moved (Q3.640).
-  check("the new-session sweep actually found the screen's controls", aimed, 8);
+  // Exact on purpose: a lower count must be checked against where the act moved (Q3.640). Nine since No folder's checkbox (Q3.753).
+  check("the new-session sweep actually found the screen's controls", aimed, 9);
   check("and every one of them clears 44px", shortStart, []);
 
   {

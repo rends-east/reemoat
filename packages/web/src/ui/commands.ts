@@ -128,16 +128,25 @@ export function commandScope(description: string): "user" | "project" | null {
   return match === null ? null : (match[1] as "user" | "project");
 }
 
-/** Commands claude's getAvailableSlashCommands hides but that measurably work; add one only after driving it. */
+const CLEAR_DESCRIPTION = "Start fresh — the agent forgets this conversation, the transcript above stays";
+
+/** Commands an agent does not publish (claude's getAvailableSlashCommands hides `/clear`) but that measurably work, each clear
+ *  carried out by the daemon; add one only after driving it. */
 const RESTORED: Partial<Record<string, AgentCommand[]>> = {
-  claude: [
-    {
-      name: "clear",
-      description: "Start fresh — the agent forgets this conversation, the transcript above stays",
-      hint: null,
-    },
-  ],
+  claude: [{ name: "clear", description: CLEAR_DESCRIPTION, hint: null }],
+  opencode: [{ name: "new", description: CLEAR_DESCRIPTION, hint: null }],
 };
+
+/** The daemon's `CLEAR_ALIASES` (`src/acp/agents.ts`), mirrored; webcheck compares the two. */
+export const CLEAR_ALIASES: Partial<Record<string, readonly string[]>> = {
+  opencode: ["/new"],
+};
+
+/** Whether the daemon carries this message out as a clear rather than sending it: the daemon's `clearsContext`, mirrored. */
+export function clearsContext(agent: string, text: string, published: readonly { name: string }[]): boolean {
+  if (text === "/clear") return true;
+  return (CLEAR_ALIASES[agent] ?? []).includes(text) && !published.some((command) => `/${command.name}` === text);
+}
 
 interface Rankable {
   name: string;

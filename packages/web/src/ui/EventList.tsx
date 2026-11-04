@@ -56,6 +56,7 @@ import {
   toolSummary,
   agentTasks,
   streamedSinceTool,
+  splitWaiting,
   SUMMARY_CHARS,
   type AgentTask,
   type AnsweredQuestion,
@@ -86,6 +87,7 @@ export function EventList({
   stale,
   echoes,
   queued,
+  waitBelow,
   background,
   reportsTasks,
   tasksOpen,
@@ -114,6 +116,8 @@ export function EventList({
   echoes: readonly PendingEcho[];
   /** Identity matters: it feeds QueuedContext, so the caller memoises it. */
   queued: ReadonlySet<number>;
+  /** The daemon marks where it hands a waiting message over, so one can wait under the conversation (Q3.754). */
+  waitBelow: boolean;
   background: readonly BackgroundTask[];
   reportsTasks: BackgroundReporting;
   tasksOpen: boolean;
@@ -126,10 +130,12 @@ export function EventList({
   const cut = transcript.clearedAt ?? 0;
   // Over every loaded event, not only drawn rows: a request above the fold decides how its answer reads.
   const decisions = useMemo(() => permissionDecisions(transcript.events), [transcript.events]);
+  const held = waitBelow ? queued : NOTHING_QUEUED;
   const { rows, taskFloor, turnEdges } = useMemo(
-    () => buildTail(transcript.events, transcript.gaps, cut, decisions),
-    [transcript.events, transcript.gaps, cut, decisions],
+    () => buildTail(transcript.events, transcript.gaps, cut, decisions, held),
+    [transcript.events, transcript.gaps, cut, decisions, held],
   );
+  const { drawn, waiting } = useMemo(() => splitWaiting(rows, held), [rows, held]);
   // Needs the drawn row count: hundreds of held events can draw a single row.
   const notice = transcriptNotice({
     loadedFrom: transcript.loadedFrom,
@@ -208,7 +214,11 @@ export function EventList({
             <QueuedContext.Provider value={queued}>
               <TasksContext.Provider value={taskStates}>
                 <OpenTasksContext.Provider value={onOpenTasks}>
-                  {rows.map((node) => (
+                  {drawn.map((node) => (
+                    <TailRow key={node.key} node={node} files={files} />
+                  ))}
+                  {/* Under the answer it waits on, above what is still on its way: moved into place once handed over (Q3.754). */}
+                  {waiting.map((node) => (
                     <TailRow key={node.key} node={node} files={files} />
                   ))}
                 </OpenTasksContext.Provider>
@@ -233,7 +243,7 @@ export function EventList({
               onOpenTasks={onOpenTasks}
             />
           ) : (
-            keepsFootSlot(askHeight, rows.at(-1), echoes.length > 0) && <div aria-hidden={true} className="h-5" />
+            keepsFootSlot(askHeight, drawn.at(-1), echoes.length > 0 || waiting.length > 0) && <div aria-hidden={true} className="h-5" />
           )}
           <TaskPanel
             background={background}
@@ -266,6 +276,8 @@ const DecisionsContext = createContext<ReadonlyMap<string, PermissionOptionKind>
 
 /** Read only by PromptRow; the caller keeps its identity stable across tokens. */
 const QueuedContext = createContext<ReadonlySet<number>>(new Set());
+
+const NOTHING_QUEUED: ReadonlySet<number> = new Set();
 
 const NO_TASK_STATES: ReadonlyMap<string, AsyncTaskState> = new Map();
 
@@ -677,7 +689,7 @@ function renderEvent(node: EventNode, files: FileAccess | null): ReactNode {
     case "context_cleared":
       return (
         <>
-          <UserBubble text="/clear" />
+          <UserBubble text={event.command ?? "/clear"} />
           <div className="my-1 flex items-center gap-2">
             <span className="h-px flex-1 bg-edge" />
             <span className="shrink-0 text-2xs text-faint">Context cleared</span>

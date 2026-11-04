@@ -24,6 +24,7 @@ export type SessionEvent =
   | ElicitationResolvedEvent
   | PlanEvent
   | PromptEvent
+  | PromptDeliveredEvent
   | StatusEvent
   | WorkspaceEvent
   | TurnEndEvent
@@ -289,6 +290,13 @@ export interface PromptEvent {
   answers?: string;
 }
 
+/** A queued message handed to the agent, written where its turn starts; its `prompt` event stays where it was accepted (Q2.285). */
+export interface PromptDeliveredEvent {
+  type: "prompt_delivered";
+  /** The `prompt` events delivered as this turn: several only where consecutive peer messages go as one. */
+  seqs: number[];
+}
+
 export interface WorkspaceEvent {
   type: "workspace";
   mode: SessionWorkspace["mode"];
@@ -320,6 +328,8 @@ export interface ContextClearedEvent {
   type: "context_cleared";
   agentSessionId: string;
   previousAgentSessionId: string;
+  /** What was typed: `/clear` or a harness's alias. Absent before Q2.284, when it could only be `/clear`. */
+  command?: string;
 }
 
 /** A file the agent handed its person through send_file; `toolCallId` is the harness's own call when this daemon could tell (Q2.252). */
@@ -906,7 +916,7 @@ export function estimateBytes(event: SessionEvent): number {
     case "agent_log":
       return 64 + event.line.length;
     case "context_cleared":
-      return 64 + event.agentSessionId.length + event.previousAgentSessionId.length;
+      return 64 + event.agentSessionId.length + event.previousAgentSessionId.length + (event.command?.length ?? 0);
     case "file_sent":
       return 64 + refBytes([event.file]) + (event.toolCallId?.length ?? 0);
     case "tasks_proposed":
@@ -985,6 +995,8 @@ export function estimateBytes(event: SessionEvent): number {
           0,
         )
       );
+    case "prompt_delivered":
+      return 64 + 16 * event.seqs.length;
     case "session_started":
     case "status":
     case "turn_end":
@@ -1098,6 +1110,8 @@ export function truncateEvent(event: SessionEvent, maxBytes: number): SessionEve
     // Bounded where it is made (a board is at most 64 KiB, the reason a few hundred characters): a clipped board would be another.
     case "board_proposed":
     case "board_applied":
+    // At most MAX_QUEUED_PROMPTS seqs.
+    case "prompt_delivered":
     case "session_started":
     case "status":
     case "turn_end":

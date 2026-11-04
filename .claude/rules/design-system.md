@@ -18,7 +18,7 @@ local component.**
 | Type a value | a `Field` around an `<input className={FIELD}>`, on a leaf screen |
 | Choose one of N | `Dropdown` — `variant="field"` in a form, `"row"` in a settings group, `"icon"` in a toolbar |
 | Pick several | a native `<input type="checkbox" className={CHECKBOX}>`, in the palette's ink |
-| On or off | `SwitchRow` |
+| On or off | `SwitchRow`; No folder in the folder tree's head is a checkbox, on the owner's word (Q3.753) |
 | Go deeper | `LinkRow` |
 | Do one thing | `ActionRow` (`tone="danger"` for a one-tap act that ends something) |
 | Act on a record | `RowMenu` with `RowAction`s; a destructive act confirms through `TwoStep` |

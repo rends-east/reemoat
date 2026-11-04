@@ -215,6 +215,12 @@ export interface PromptEvent {
   answers?: string;
 }
 
+/** A queued message handed to the agent: the `prompt` events named are drawn here, where their turn starts (Q2.285). */
+export interface PromptDeliveredEvent {
+  type: "prompt_delivered";
+  seqs: number[];
+}
+
 export interface PromptMention {
   name: string;
   ref: string;
@@ -287,6 +293,8 @@ export interface ContextClearedEvent {
   type: "context_cleared";
   agentSessionId: string;
   previousAgentSessionId: string;
+  /** What was typed; an older daemon omits it, and its clears were all `/clear`. */
+  command?: string;
 }
 
 /** A file the agent sent through send_file; `toolCallId` names the harness's own call where the daemon could tell. */
@@ -370,6 +378,7 @@ export type SessionEvent =
   | ElicitationResolvedEvent
   | PlanEvent
   | PromptEvent
+  | PromptDeliveredEvent
   | StatusEvent
   | WorkspaceEvent
   | TurnEndEvent
@@ -779,6 +788,8 @@ export interface SessionSnapshot {
   backgroundTasks?: BackgroundTask[];
   reportsBackgroundTasks?: boolean;
   midTurnDelivery?: "steer" | "queue" | null;
+  /** Absent from a daemon that writes no `prompt_delivered`, whose waiting messages stay where they were sent (Q3.754). */
+  marksDelivery?: true;
   lastEventAt: number | null;
   createdAt: number;
   firstSeq: number;
@@ -891,6 +902,11 @@ export function acceptsMidTurn(session: SessionSnapshot): boolean {
 }
 
 const NOTHING_WAITING: ReadonlySet<number> = new Set();
+
+/** A waiting message is drawn under the conversation only where the daemon will say where it was delivered (Q3.754). */
+export function waitsBelow(session: SessionSnapshot): boolean {
+  return session.marksDelivery === true;
+}
 
 export function queuedSeqs(session: SessionSnapshot): ReadonlySet<number> {
   const waiting = session.queuedPrompts ?? [];

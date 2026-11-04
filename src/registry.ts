@@ -589,6 +589,8 @@ export interface SessionSnapshot {
   backgroundTasks: BackgroundTask[];
   reportsBackgroundTasks: boolean;
   midTurnDelivery: "steer" | "queue" | null;
+  /** Writes `prompt_delivered` as it hands a queued message over (Q2.285); an older daemon's snapshot has no such field. */
+  marksDelivery: true;
   lastEventAt: number | null;
   createdAt: number;
   agentConfig: AgentConfig;
@@ -1411,6 +1413,7 @@ export class ManagedSession {
           : [...this.backgroundTasksState],
       reportsBackgroundTasks: this.reportsBackgroundTasksState,
       midTurnDelivery: this.session === null ? null : this.session.supportsSteering ? "steer" : "queue",
+      marksDelivery: true,
       lastEventAt: this.lastEventAt,
       createdAt: this.createdAt,
       title: this.titleValue,
@@ -1500,6 +1503,7 @@ export class ManagedSession {
         type: "context_cleared",
         agentSessionId: moved.next,
         previousAgentSessionId: moved.previous,
+        command: text,
       });
       if (moved.abandonedTasks > 0) {
         this.safeAppend({
@@ -2553,9 +2557,15 @@ export class ManagedSession {
     if (entry === undefined) return;
     // Consecutive peer messages go as one turn: each already has its own prompt event, and none carries files or a note.
     let text = entry.text;
+    const seqs = [entry.seq];
     while (entry.peer && this.queuedPrompts[0]?.peer === true) {
-      text += `\n\n${this.queuedPrompts.shift()!.text}`;
+      const next = this.queuedPrompts.shift()!;
+      text += `\n\n${next.text}`;
+      seqs.push(next.seq);
     }
+    // Where the turn starts, so a client draws the message here rather than at its acceptance (Q2.285); 0 is a failed append.
+    const delivered = seqs.filter((seq) => seq > 0);
+    if (delivered.length > 0) this.safeAppend({ type: "prompt_delivered", seqs: delivered });
     const turn = this.armTurn();
     // No recordPrompt: logged, and its uploads spent, at acceptance.
     this.runTurn(session, text, entry.attachments, turn, entry.note);

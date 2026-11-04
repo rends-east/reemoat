@@ -55,7 +55,8 @@ stays synchronous by contract, its guard an assignment before any await.
 
 **A `prompt` event is written when the daemon accepts a message, never again on
 delivery** — the seq the client settles its echo against. Whether it is still waiting
-rides the snapshot (`queuedPrompts`), as `cancelRequestedAt` does.
+rides the snapshot (`queuedPrompts`), as `cancelRequestedAt` does. Delivery writes only
+`prompt_delivered {seqs}`, before the turn is armed, and never for a steer (Q2.285).
 
 **Delivery is the last statement in `pump`'s `finally`**, after `onAgentUnusable`, so a
 restart armed there takes the queue rather than a turn being armed on the agent being
@@ -136,7 +137,10 @@ otherwise. `slotOccupant` is that decision; the swap is `web-composer.md`'s. Q3.
 **The transcript says which happened.** A `prompt` row whose seq is in `queuedPrompts`
 draws `Waiting for the agent to finish`; a steered one draws nothing. Not the `pending`
 marker `Bubble.tsx` forbids: it is the daemon's fact about the agent, and the bubble is
-untouched. Q3.601.
+untouched. Q3.601. **Where it is drawn**: where the snapshot says `marksDelivery`
+(`waitsBelow`), under the conversation while it waits (`splitWaiting`), then at its
+marker (`buildTail`); a moved prompt ends no text run. An older daemon's stays where it
+was sent, or it would jump back up once delivered. Q3.754.
 
 **A message sent after Stop goes after the stop**: `send` waits on `stopsInFlight` (the
 mirror of `sendsInFlight`), then for `cancelInFlight` to clear, at most `STOP_HOLD_MS`; the

@@ -117,8 +117,9 @@ by `send`'s required `late` argument.
 - A completion replaces the whole token, never the text before the caret.
 - The highlight resets on the query, never the array (identities move on the 4s poll).
 - Built-ins above installed skills; scope is read off the description's end; an unknown
-  shape sorts with the built-ins. `/clear` is restored per agent and appended, never
-  outranking `/compact` for `c`. A control with nothing to choose between is not offered.
+  shape sorts with the built-ins. `/clear` (opencode: `/new`, Q2.284) is restored per agent and
+  appended, never outranking `/compact` for `c`. A control with nothing to choose between is not
+  offered.
 
 **Attachments.** The box never rewrites a keystroke (`VERBATIM_FIELD`,
 `web-transcript.md`). `onPaste` calls `preventDefault` only when there are files; a nameless

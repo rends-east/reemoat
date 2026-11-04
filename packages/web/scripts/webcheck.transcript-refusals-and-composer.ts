@@ -660,8 +660,13 @@ process.stdout.write("\nwho is working, and what the box says\n");
   );
   check(
     "and the one command the daemon still refuses while the agent works or waits is refused here too",
-    /const clearRefused = !revising && canCancelTurn\(session\) && text\.trim\(\) === "\/clear";/.test(composerSrc),
+    /const clearRefused = !revising && canCancelTurn\(session\) && clearsContext\(session\.agent, text\.trim\(\), commands\);/.test(composerSrc),
     true,
+  );
+  check(
+    "in the words of whichever clear was typed",
+    [/clearRefused\s*\?\s*clearRefusal\(text\.trim\(\)\)/.test(composerSrc), /\/clear waits for/.test(composerSrc)],
+    [true, false],
   );
   // The occupant is one pure function now (Q3.654); the composer only says which facts it is given.
   const { slotOccupant } = await import("../src/ui/slotSwap.js");
