@@ -42,6 +42,8 @@ const MAKE_FLAGS = [
   "NO_EXPAT=1",
   "NO_OPENSSL=1",
   "NO_INSTALL_HARDLINKS=1",
+  // An old git names a struct `thread_local`, a keyword in C23, which GCC 15 compiles by default (Ubuntu 26.04's runner).
+  "CFLAGS=-g -O2 -Wall -std=gnu17",
 ];
 
 /** Two places that publish the same tag, since either answers a 5xx now and then and a cold cache is the only time this runs. */
