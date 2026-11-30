@@ -119,6 +119,9 @@ refuses `WebviewBuilder::new`.
   re-running the hand checks.
 - **Elsewhere, or `MULTI_WEBVIEW` false:** one `WebviewWindow` rebound, `AccountMove.reload`
   `true`. Linux on purpose: tao ignores child bounds.
+- **A child webview types an arrow pressed at a field's edge into it** as U+001C–U+001F
+  (tauri#10194): `native.ts`'s `refuseStrayKeyText` cancels that `insertText` in the capture
+  phase (`strayKeyText`). Remove it only with a wry that fixes the child path. Q3.755.
 
 Nothing but `host_boot` is sent before the boot answers, and a closed seat's page is ended
 with WebKit's `_close` (`end_page`), as `Webview::close` leaves it running (Q7.149). The page

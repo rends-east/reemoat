@@ -57,19 +57,19 @@ bug in the file.
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 156 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 143 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 501 | `####` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 144 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 503 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 70 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 116 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1242** | |
+| | | **1245** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1242 rather than the 625
+dividers. So the count is over **both** depths, and it says 1245 rather than the 626
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -5731,7 +5731,7 @@ compares `=== true` rather than `!= null` because `sessionCapabilities.resume`
 beside it is an empty-object *marker* while this is a declared boolean — two
 capability shapes in one payload, read two ways on purpose.
 
-**Status.** Current, amended by Q2.247: a file dropped from its session's budget can no longer be re-read.
+**Status.** Current, amended by Q2.247: a file dropped from its session's budget can no longer be re-read. Narrowed by Q2.286: only six types are a link, and any other is its path in text.
 
 ### Q2.32 — Is a text fallback needed to make an agent read an attachment?
 
@@ -5747,7 +5747,8 @@ and named by a prompt asking for the codeword inside it; claude issued a
 `Read File` tool call and answered `TANGERINE-47`, kimi issued `Read` and
 answered the same.
 
-**Status.** Current
+**Status.** Amended by Q2.286: a type a harness could hand to the model whole, where the model
+cannot parse it, now goes as its path in text.
 
 ### Q2.33 — Why does claude ask permission to read an attachment?
 
@@ -11347,6 +11348,55 @@ marker naming all four.
 
 **Status.** Current. An older client draws nothing for the new event and keeps the message where
 it was sent.
+
+### Q2.286 — Which attached files does an agent get as a link, and which as a path?
+
+**Question.** The owner, 2026-11-07: in an opencode session on `z-ai/glm-5.3-flashx` through
+OpenRouter, a message with an `.xlsx` attached failed with `Internal error: [Z.AI] Failed to parse
+the file`. So did every message after it, including a plain "go on", until the three messages
+were deleted from opencode's own store by hand. The owner asked for a way to avoid that.
+
+**Cause.** opencode 1.19.5 turns a `file://` `resource_link` into a part it reads itself. It reads
+`text/plain` with its Read tool into text and lists a directory. Any other type it reads whole
+into the user message as a base64 file part with that type. Its own check then guards only
+images, PDF, audio and video: for a model without that input it puts `ERROR: Cannot read …
+(this model does not support … input)` in their place. A spreadsheet maps to none of those and
+goes to the provider unchanged. The part stays in the history, and opencode sends the whole
+history every turn, so one file the provider cannot parse fails every later turn of that
+conversation.
+
+**Decision.** `blocksFor` links only six types: PNG, JPEG, GIF, WebP, PDF and `text/plain`
+(`linksAttachment`). These are opencode's own list of supported attachments, plus the type its
+Read tool takes. Any other type, and a file with no declared type, goes as a text block, built by
+`attachedByPath`: `[Attached file: <path> (<type>, <n> bytes)]`. The agent opens it with its own
+tools, as it already did through the link (Q2.32). `inlinesImage` narrows to the same four images,
+since an image block in another type is the same failure arriving by the image door.
+
+**Amends Q2.32.** That entry declined to write a path into the text, so as not to put words in
+the operator's mouth. The bracketed line is the daemon's annotation and not the person's words.
+Without it, one file can end a conversation for good, which is the larger cost.
+
+**Rejected.**
+- *Doing it for opencode alone*: grok, cursor and a plugin's agent are unmeasured. For claude,
+  whose adapter already turns a link into text, a path in text changes nothing, so one rule for
+  every harness costs nothing measured.
+- *Linking every `text/*`*: opencode reads only `text/plain` as text and sends `text/markdown` or
+  `text/csv` as a file part, the same failure.
+- *Keeping the link and changing the declared type*: declaring a spreadsheet `text/plain` would
+  have opencode read binary into the context.
+
+**Measured.**
+- opencode 1.19.5 read off its binary: the `file:` arm of the code that reads a prompt's parts,
+  the supported set `["application/pdf","image/gif","image/jpeg","image/png","image/webp"]`, and
+  the per-model check that skips a type it does not map to a modality.
+- The failing session's store, read before the cleanup: the user message held a synthetic `Called
+  the Read tool` text part and a `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,…`
+  file part.
+- `daemoncheck.agent-output-and-uploads`: the six linked types, seven others sent as a path, the
+  text naming the stored path, and an SVG never inlined.
+
+**Status.** Current. Not measured live against a model: the agents that read the path are those
+that read the link in Q2.32's run.
 
 ## The web client
 
@@ -32618,6 +32668,89 @@ previous message pushed it up.
 A steered message stays where it was sent, since it went into that turn.
 
 **Status.** Current. Amends Q3.601.
+
+#### Q3.755 — Why did an arrow key type a box into the message field on macOS?
+
+**Question.** The owner, 2026-11-07, in the macOS app: Right Arrow typed a box into the message
+field instead of moving the caret.
+
+**Cause.** Tauri's [#10194](https://github.com/tauri-apps/tauri/issues/10194), still open against
+wry 0.55.1: under the `unstable` feature, an arrow pressed at a field's edge (Right at the end, Left
+at the start, Up and Down on the first and last line) types U+001C–U+001F into it. Only a child
+webview gets this, and `seats.rs` builds one per account on macOS (Q7.149); the lone
+`WebviewWindow` other platforms use, and this app used before multi-account, does not. WebKit
+leaves the key unhandled and passes it up to tao's view, whose `keyDown:` runs
+`interpretKeyEvents:`. The text system then sends the character to the field as typed text.
+
+**Measured** on the Mac mini (macOS 15.6), with the built app and a library loaded into it:
+
+- the key-equivalent pass declines a Right Arrow (wry answers NO for a child webview) and
+  `keyDown:` moves the caret, so a handled arrow is fine;
+- the whole path could not be driven: the screen is locked, so no window becomes key and AppKit
+  drops WebKit's re-sent event;
+- the last step was driven: `insertText:` with U+001D on the webview arrives as
+  `beforeinput` `insertText` with that `data` and lands in a textarea. With the fix it is
+  refused and `x` still lands.
+
+**Decision.** `native.ts` refuses it in the page. `refuseStrayKeyText` cancels, in the capture
+phase, an `insertText` whose data is only C0 controls (tab and line breaks aside), DEL, or AppKit's
+function-key codes U+F700–U+F7FF (`strayKeyText`). No keyboard types any of them as text. Paste,
+drop and composition are not touched, and U+F8FF, the Apple logo, is outside the range.
+
+**Not built.** A responder between each webview and tao's view in `seats.rs`, which would stop the
+key where it goes wrong. It changes the shell's responder chain, a hand check for `MEASURED_TAURI`,
+and it cannot be measured here until a window can become key. Dropping the per-account webviews
+would bring back the reload on every switch Q7.149 removed. The page guard comes out once wry fixes
+the child path.
+
+**Status.** Current.
+
+#### Q3.756 — How are the pictures in the message box put in order before sending?
+
+**Question.** The owner, 2026-11-09: the pictures attached to a message should be reorderable by
+dragging them while the message is being written.
+
+**Why the order matters.** The daemon resolves the upload ids in the order the send names them, and
+`blocksFor` hands the agent its blocks in that order, so the agent reads the pictures as they stand
+in the box. The bubble draws them in the same order.
+
+**Decision.** A tile is dragged the way a machine is in the column (`machineDrag`), by its own hook,
+`useTileDrag`:
+
+- **Mouse**: the drag starts after 4 px of travel (`MOUSE_SLOP`).
+- **Finger**: it starts after a 400 ms hold (`PRESS_MS`), so a tap still opens the picture and a
+  swipe still scrolls.
+- **The pointer is captured when the drag starts, never at the press** (Q3.576). The click a drop
+  leaves behind is eaten, so a drop opens no viewer. A native drag of the picture is refused,
+  because the box's own file drop would attach it a second time.
+- **Remove is never a handle.** A press on Remove (`data-tile-keep`) does not start a drag.
+- **Where it lands.** The tiles wrap, so a slot is a point: the carried tile lands in the slot
+  nearest where it is held (`nearestSlot`). Its neighbours slide into the places the drop will
+  leave them (`heldAt`, which agrees with `moveRow` for every pair). This works because every tile
+  is the same 96 px square.
+- **What is sent.** Only the pictures are moved, within the places they already hold among the
+  attachments (`reordered`). A file chip between them stays where it was. If a tile is added or
+  removed while one is carried, the drop is abandoned rather than guessed.
+- **Keyboard parity**, as with the machines: `Alt` with the arrows, `Home` and `End` moves the
+  focused tile. The button names those keys in `aria-keyshortcuts`, and each move is announced in
+  a live region.
+
+**Measured** in Playwright WebKit against the real `Composer`, with a mouse:
+
+- the first of three pictures dropped on the third was sent third, and the PDF between them kept
+  its place;
+- the drop opened no viewer, while a plain click still did;
+- `Alt+Left` and `Alt+Home` kept focus on the moved tile;
+- a press on Remove that wandered carried nothing;
+- in a box two tiles wide, a drop on the second row landed there.
+
+A finger's hold was not driven, since Playwright's WebKit makes no touch sequence. It is
+`machineDrag`'s path, unchanged.
+
+**Not built.** Reordering the file chips, which are drawn on a row of their own and sent in their own
+places.
+
+**Status.** Current.
 
 ## Deployment, packaging and code layout
 

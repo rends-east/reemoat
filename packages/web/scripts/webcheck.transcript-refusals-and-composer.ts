@@ -1225,6 +1225,59 @@ process.stdout.write("\na file attached while the send was in flight\n");
   check("and the fixture leaves nothing behind", attachmentsFor(key).length, 0);
 }
 
+// The pictures are dragged into the order they are sent in (Q3.756); a file chip between them keeps its place.
+
+process.stdout.write("\npictures put in order before sending\n");
+{
+  const { addAttachments, attachmentsFor, forgetAttachments, reordered, reorderAttachments } = await import("../src/attach.js");
+  const { heldAt, nearestSlot } = await import("../src/tileOrder.js");
+  const { moveRow } = await import("../src/agentStrip.js");
+
+  const chip = (localId: string): never => ({ localId, state: "ready", uploadId: `u_${localId}` }) as never;
+  const list = [chip("p1"), chip("pdf"), chip("p2"), chip("p3")];
+  const ids = (rows: readonly { localId: string }[]): string[] => rows.map((item) => item.localId);
+
+  check("the named chips take the places they held, the rest stay put", ids(reordered(list, ["p2", "p3", "p1"])), ["p2", "pdf", "p3", "p1"]);
+  check("the same order is the same list, so nothing re-renders", reordered(list, ["p1", "p2", "p3"]) === list, true);
+  check("an order naming a chip no longer held is refused whole", reordered(list, ["p2", "gone", "p1"]) === list, true);
+  check("and one naming a chip twice", reordered(list, ["p2", "p2", "p1"]) === list, true);
+  check("a chip the order does not name keeps its place", ids(reordered([...list, chip("late")], ["p3", "p1", "p2"])), ["p3", "pdf", "p1", "p2", "late"]);
+
+  const key = "m_1/s_order" as never;
+  forgetAttachments(key);
+  addAttachments(key, list);
+  reorderAttachments(key, ["p3", "p1", "p2"]);
+  check("the held list is what is sent, in the order arranged", ids(attachmentsFor(key)), ["p3", "pdf", "p1", "p2"]);
+  forgetAttachments(key);
+  check("and the fixture leaves nothing behind", attachmentsFor(key).length, 0);
+
+  const range = [0, 1, 2, 3, 4];
+  const misplaced: string[] = [];
+  for (const from of range) {
+    for (const to of range) {
+      const after = moveRow(range, from, to);
+      for (const index of range) if (heldAt(index, from, to) !== after.indexOf(index)) misplaced.push(`${String(index)} ${String(from)}→${String(to)}`);
+    }
+  }
+  check("while carried, every tile stands where the drop will leave it", misplaced, []);
+
+  const slots = [{ x: 0, y: 0 }, { x: 104, y: 0 }, { x: 0, y: 104 }];
+  check("a tile lands in the slot nearest where it is held", nearestSlot(slots, { x: 90, y: 10 }), 1);
+  check("on a wrapped row too, not by reading order", nearestSlot(slots, { x: 20, y: 80 }), 2);
+  check("halfway goes to the earlier slot", nearestSlot(slots, { x: 52, y: 0 }), 0);
+  check("and with no slots there is nowhere", nearestSlot([], { x: 0, y: 0 }), -1);
+
+  const composer = stripComments(srcFile("ui/Composer.tsx"));
+  const drag = stripComments(srcFile("ui/tileDrag.ts"));
+  check("the picture tiles mount the drag, and the drop writes the order", [/\{\.\.\.tileDrag\.bind\(item\.localId, index\)\}/.test(composer), /reorderAttachments\(key, order\)/.test(composer)], [true, true]);
+  check("a press on Remove is never a drag", [/<span data-tile-keep="" className="absolute top-1 right-1">/.test(composer), /closest\(`\[\$\{TILE_KEEP\}\]`\)/.test(drag)], [true, true]);
+  check("the pointer is taken at arm, never at the press", [/setPointerCapture/.test(drag.slice(0, drag.indexOf("const arm"))), /setPointerCapture/.test(drag.slice(drag.indexOf("const arm")))], [false, true]);
+  check("a drop opens no viewer, and a native drag cannot attach the picture twice", [/onClickCapture/.test(drag), /onDragStart: \(event\) => event\.preventDefault\(\)/.test(drag)], [true, true]);
+  check("the hold, the slop and the haptic are rowDrag's, by import", /import \{ HAPTIC_MS, MOUSE_SLOP, PRESS_MS, PRESS_SLOP, useTouchGesture \} from "\.\/rowDrag";/.test(drag), true);
+  check("a drop checks the tile is still where it armed", /settled\[going\.from\]\?\.id !== going\.id/.test(drag), true);
+  check("the keys are named on the button a keyboard reaches, and announced", [/aria-keyshortcuts=\{shortcuts\}/.test(stripComments(srcFile("ui/ImagePreview.tsx"))), /\{tileDrag\.announcement\}/.test(composer)], [true, true]);
+}
+
 // At lg a session switch does not remount Composer, so shared state written after an await must check onScreen.
 // Comments are stripped so the patterns match code, not prose.
 

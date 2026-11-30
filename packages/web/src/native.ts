@@ -451,4 +451,25 @@ function interceptExternalLinks(): void {
   );
 }
 
-if (inNativeShell()) interceptExternalLinks();
+/** A whole insertion of control characters or AppKit's function-key codes, which no keyboard types as text. */
+const STRAY_KEY_TEXT = /^[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-]+$/;
+
+/** A key a field leaves unhandled reaches tao's view beside an account's webview, which types it into the field (Q3.755). */
+export function strayKeyText(inputType: string, data: string | null): boolean {
+  return inputType === "insertText" && data !== null && STRAY_KEY_TEXT.test(data);
+}
+
+function refuseStrayKeyText(): void {
+  document.addEventListener(
+    "beforeinput",
+    (event) => {
+      if (strayKeyText(event.inputType, event.data)) event.preventDefault();
+    },
+    true,
+  );
+}
+
+if (inNativeShell()) {
+  interceptExternalLinks();
+  refuseStrayKeyText();
+}

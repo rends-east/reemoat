@@ -10,6 +10,8 @@ paths:
   - packages/web/src/ui/agentConfig.ts
   - packages/web/src/keys.ts
   - packages/web/src/attach.ts
+  - packages/web/src/ui/tileDrag.ts
+  - packages/web/src/tileOrder.ts
   - packages/web/src/choices.ts
   - packages/web/src/wire.ts
 ---
@@ -37,7 +39,7 @@ the `…` popover are its `bottom-full` children. No `focus-within` treatment (Q
 caret is the indicator. No rule above it, no blur (`SessionView` makes it a sibling of the
 conversation, so nothing passes under); `sticky bottom-0` stays for `<main>`'s backstop.
 
-**The paperclip is the composer's, not the strip's** (`configBarShows` is gone), so
+**The paperclip is the composer's, not the strip's**, so
 attaching never needs a live agent. `AgentConfigBar` takes no `leading` node and knows no
 agent id.
 
@@ -47,7 +49,7 @@ fill do not qualify. `border` stays in `CHIP`, colour at call sites, so `Toggle`
 border only while on) keeps its width. Borderless chips get `active:bg-raised`. Live:
 `text-muted`, glyph and chevron `text-faint`, `text-fg` under a pointer; Send is the one
 loud thing. Refused: dimmed by token, never `opacity`, uniformly faint, no hover or press
-fill. `.tap` transitions `color`, not `opacity`. `disabled` dims, `locked` does not; `stale`
+fill. `.tap` transitions `color`, not `opacity`, so dimming snaps. `disabled` dims, `locked` does not; `stale`
 is a session nothing revives.
 
 **Send** is a circle holding an arrow, one of two exceptions to the radius rule:
@@ -129,7 +131,8 @@ composer) or the store (60fps progress). `restoreAttachments` merges, never assi
 restored lead, live follow, deduplicated on `localId`; never truncate to
 `MAX_PROMPT_ATTACHMENTS` (`admitFiles` bounds adding; the daemon refuses, chips stay). The
 caret goes to the composer on desktop only, deferring via `focusWorthKeeping`, never after
-`j`/`k`.
+`j`/`k`. **Pictures are dragged into send order** (`useTileDrag`, Q3.756):
+`reordered` moves only pictures, in their places; Remove (`data-tile-keep`) is no handle.
 
 **Agent controls are drawn from ACP's `category`, never an id**; values are never
 hardcoded. `labelFor` reconciles names for a control (claude `Effort`/kimi `Thinking`,
@@ -140,11 +143,11 @@ a choice; its one liberty is capitalising a `mode` choice's first letter (openco
 demoted behind `…`. `ultracode` is the daemon's exception: `registry.ts` adds it to effort.
 
 **A caption shows exactly where no glyph does, at every width**: `showsCaption` is false for
-each category in `CATEGORY_ICON`. Q3.559 (reverses Q3.401, Q3.417). `CAPTION_SILENT` is
+each category in `CATEGORY_ICON`. Q3.559. `CAPTION_SILENT` is
 `CATEGORY_ICON`'s keys written twice (the icon table holds React components), so `webcheck`
 reads that table off disk; `model_config` is in it for that reason.
 
-**No context readout** (`ContextPie` is deleted; blank on kimi, Q7.26, `acp-agents.md`).
+**No context readout** (`ContextPie` is deleted; Q7.26).
 `contextUsage` stays on the wire and daemon (`pnpm client` prints `ctx N%`), held on the
 client mirror only by `webcheck.plugin-protocol.ts`.
 
@@ -171,9 +174,9 @@ host. A select published empty is `unavailable` too. Q3.518. grok never fills `m
 or sent. The live agent always wins, even publishing nothing (`hasLiveAgent`; `stopping` is
 outside it, since `doStop` snapshots before and after emptying). Q3.405. `configMemory.ts`
 persists it to `localStorage` through `rememberHeld`, read only where `holdConfig` answers
-`undefined`, selected choice only, cleared on sign-out. Usually unneeded: `doStop` keeps
-controls for every stop a message would undo and `agent_state_json` carries them across a
-restart, so `drawnControls` takes its live branch, never reading `status`.
+`undefined`, selected choice only, cleared on sign-out. Rarely read: `doStop` keeps
+them for any stop a message would undo, `agent_state_json` across a restart, so
+`drawnControls` takes its live branch, never reading `status`.
 
 **`wire.ts` is hand-mirrored**: `webcheck` compares `src/events.ts`'s `ExitReason` union and
 `DAEMON_EXIT_REASONS`; a missing member drops a session from `waitingForDaemon` into
@@ -189,8 +192,7 @@ refusal snaps the chip back beside a toast. No spinner. Q3.409. `effortFollowUp`
 for the new model's `default`, else its first choice, via `applyConfigChange`. Q3.551.
 
 **One tap locks the rest of the row** (`locked`: inert, undimmed); `disabled` (no agent, or a
-prompt in flight) alone fades. `opacity` is absent from `.tap`'s transitions, so dimming
-snaps. Q3.412.
+prompt in flight) alone fades. Q3.412.
 
 **The strip is the same shape on every agent, which outranks demotion**: a looked-at
 category gets a slot; codex's `collaboration_mode` is `nested`, a menu inside the mode
@@ -210,9 +212,8 @@ separator says the head is the model (`Opus 5 · Best for…`), and off `default
 the head's first word is the row name's (`familyWord`). Q3.410, Q3.641.
 
 **Files** (under `packages/web/src/`): `attach.ts`, `choices.ts` and `echo.ts` are module
-`Map`s with subscribers, at `src/` because `store.ts` imports them; `keys.ts` also holds
+`Map`s at `src/` (`store.ts` imports them); `keys.ts` also holds
 `answerKey`, the ask card's rule (Q3.652); `ui/commands.ts`, `ui/composing.ts` and
 `ui/agentConfig.ts` are pure; `Composer.tsx` writes the optimistic echo, never draws it;
-`CommandMenu.tsx` never takes focus. `installCommand` is not in the strip: `MachineLine`'s
-empty state links to Settings → Machines (`cp-machines.md`);
-`webcheck.shell-and-enrollment.ts` asserts the absence.
+`CommandMenu.tsx` never takes focus. `installCommand` is not in the strip (`MachineLine`'s
+empty state links to Settings → Machines; `webcheck` asserts the absence).

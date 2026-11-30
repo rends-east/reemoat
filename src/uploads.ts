@@ -271,10 +271,24 @@ function safeSegment(value: string): boolean {
   );
 }
 
+/** The images a model takes as bytes: the four `sniffImageMime` reads, and the four opencode attaches. */
+const MODEL_IMAGES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+/** A harness may hand a linked file to the model whole, and one it cannot parse then fails every later turn (Q2.286). */
+const LINKED_TYPES: ReadonlySet<string> = new Set([...MODEL_IMAGES, "application/pdf", "text/plain"]);
+
 export function inlinesImage(mime: string | null, bytes: number, caps: { image: boolean }): boolean {
   if (!caps.image) return false;
-  if (mime === null || !mime.startsWith("image/")) return false;
+  if (mime === null || !MODEL_IMAGES.has(mime)) return false;
   return bytes <= MAX_INLINE_IMAGE_BYTES;
+}
+
+export function linksAttachment(mime: string | null): boolean {
+  return mime !== null && LINKED_TYPES.has(mime);
+}
+
+export function attachedByPath(path: string, mime: string | null, bytes: number): string {
+  return `[Attached file: ${path} (${mime ?? "type unknown"}, ${bytes} bytes)]`;
 }
 
 /** `null` when none was declared, `undefined` when it is malformed. */
@@ -922,11 +936,15 @@ export class Uploads {
     }
   }
 
-  /** Every file gets a file:// resource_link; an image block is added on top when the agent takes images. */
+  /** A type a model reads gets a file:// resource_link, plus an image block when the agent takes images; any other is its path in text. */
   async blocksFor(rows: readonly UploadRow[], caps: { image: boolean }): Promise<acp.ContentBlock[]> {
     const blocks: acp.ContentBlock[] = [];
     for (const row of rows) {
       const full = this.pathFor(row);
+      if (!linksAttachment(row.mime)) {
+        blocks.push({ type: "text", text: attachedByPath(full, row.mime, row.bytes) });
+        continue;
+      }
       const uri = pathToFileURL(full).href;
       blocks.push({
         type: "resource_link",

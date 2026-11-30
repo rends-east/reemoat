@@ -5,9 +5,11 @@ import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
 import { forgetStalled } from "../src/browse.js";
 import { estimateBytes, truncateEvent } from "../src/events.js";
 import {
+  attachedByPath,
   contentDispositionFor,
   inlinesImage,
   isAgentImage,
+  linksAttachment,
   MAX_AGENT_IMAGES_PER_SESSION,
   MAX_SESSION_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
@@ -890,10 +892,10 @@ process.stdout.write("\nwhat an attachment becomes\n");
 
   // ACP requires every agent to support `resource_link`, which is why the paperclip needs no capability gate.
   const linksOnly = await uploads.blocksFor([small, text, unknown], { image: false });
-  check("with no image capability, every file is a link", linksOnly.map((b) => b.type), [
+  check("with no image capability, a file a model reads is a link and one of no declared type its path", linksOnly.map((b) => b.type), [
     "resource_link",
     "resource_link",
-    "resource_link",
+    "text",
   ]);
   check("carrying the stored name", (linksOnly[0] as { name: string }).name, "shot.png");
   check("its size", (linksOnly[0] as { size: number }).size, png.length);
@@ -912,8 +914,40 @@ process.stdout.write("\nwhat an attachment becomes\n");
     "resource_link",
   ]);
   check("nor is one with no declared type", (await uploads.blocksFor([unknown], { image: true })).map((b) => b.type), [
-    "resource_link",
+    "text",
   ]);
+
+  // opencode hands a linked file of any other type to the model whole, and Z.AI's refusal of an .xlsx then failed every later turn.
+  const sheet = stage("plan.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Buffer.from("PK\x03\x04"));
+  const svg = stage("logo.svg", "image/svg+xml", Buffer.from("<svg/>"));
+  const byPath = await uploads.blocksFor([sheet, svg], { image: true });
+  check("a type a model does not read is its path in text, never a link or bytes", byPath.map((b) => b.type), ["text", "text"]);
+  check(
+    "naming the stored file, its type and its size",
+    (byPath[0] as { text: string }).text,
+    attachedByPath(uploads.pathFor(sheet), sheet.mime, sheet.bytes),
+  );
+  check("and the path is the file's", (byPath[0] as { text: string }).text.includes(join(uploadRoot, "s_one", "u_plan.xlsx", "plan.xlsx")), true);
+  check("an image no model takes is not inlined either", inlinesImage(svg.mime, svg.bytes, { image: true }), false);
+  check(
+    "a link only for the six types every harness passes on safely",
+    [
+      "text/plain",
+      "application/pdf",
+      "image/png",
+      "image/jpeg",
+      "image/gif",
+      "image/webp",
+      "text/markdown",
+      "text/csv",
+      "application/json",
+      "application/zip",
+      "image/svg+xml",
+      "image/heic",
+      null,
+    ].map(linksAttachment),
+    [true, true, true, true, true, true, false, false, false, false, false, false, false],
+  );
   // 6 MiB raw is ~8 MiB of base64 in one JSON-RPC write to the agent's stdin.
   check("nor an image over the inline cap", (await uploads.blocksFor([huge], { image: true })).map((b) => b.type), [
     "resource_link",

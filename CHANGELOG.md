@@ -27,6 +27,11 @@ it — so a citation here would be the one kind nothing checks.
 
 ### Added
 
+- **Pictures in the message box can be put in order.** Drag a picture to another place among the
+  ones attached before sending: with a mouse it moves as soon as you drag it, with a finger after
+  a short hold. The others make room, and the agent gets them in the order you left them.
+  With a keyboard, Alt and the arrows move the picture under focus.
+
 - **Pictures open in a viewer.** An image in a conversation, whether you attached it, the agent sent
   it or a tool read it, is drawn as the picture alone, without the file line under it (that line
   comes back only if the picture cannot be loaded). Press it and it opens over the app on a dark
@@ -272,6 +277,14 @@ it — so a citation here would be the one kind nothing checks.
 
 ### Fixed
 
+- **An attached spreadsheet no longer breaks every later message in an opencode chat.** opencode
+  put the whole file into the conversation, and a provider that could not read it refused that
+  message and every one after it. An attachment that is not a picture, a PDF or plain text now
+  reaches the agent as its path, and the agent opens it with its own tools.
+- **An arrow key no longer types a box into a text field in the macOS app.** Right Arrow at the
+  end of the text, Left at the start, or Up and Down on the first and last line typed a control
+  character into the field, drawn as a box. It came from the desktop framework's per-account
+  webviews; the app now refuses such characters as typed text.
 - **`/new` in an opencode chat starts it afresh, as `/clear` does.** It is opencode's own word
   for that, and opencode answered it with an empty turn and kept the conversation. Now the
   agent forgets the conversation, the transcript above stays, and the line drawn is the `/new`

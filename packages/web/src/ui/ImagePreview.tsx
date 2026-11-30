@@ -83,6 +83,7 @@ export function ImagePreview({
   bytes,
   fallback = null,
   look = "inline",
+  shortcuts,
 }: {
   cacheKey: string;
   fetcher: () => Promise<Blob>;
@@ -91,6 +92,8 @@ export function ImagePreview({
   fallback?: ReactNode;
   /** `tile`: a fixed square the picture is fitted into, for a file not yet sent (the composer's). */
   look?: "inline" | "tile";
+  /** The keys that move a composer tile, named on the one element a keyboard reaches. */
+  shortcuts?: string | undefined;
 }): ReactNode {
   const [url, setUrl] = useState<string | null>(() => cache.get(cacheKey)?.url ?? null);
   const [failed, setFailed] = useState(false);
@@ -128,6 +131,7 @@ export function ImagePreview({
         type="button"
         aria-label={`Open ${name}`}
         aria-haspopup="dialog"
+        aria-keyshortcuts={shortcuts}
         title={name}
         onClick={(event) => setOpened(event.detail === 0 ? "keys" : "pointer")}
         className={`tap block hover:opacity-90 ${

@@ -24,9 +24,13 @@ paths:
   Q2.29.
 - **In: staged on select, then named by a prompt.** `POST /sessions/:id/uploads?name=`
   streams to `~/.reemoat/uploads/<sessionId>/<uploadId>/<name>`;
-  `POST /sessions/:id/prompt` takes `{text, attachments: [uploadId, …]}`. Each attachment is a
+  `POST /sessions/:id/prompt` takes `{text, attachments: [uploadId, …]}`. An attachment of
+  one of six types (`linksAttachment`: PNG, JPEG, GIF, WebP, PDF, `text/plain`) is a
   `resource_link` with a `file://` URI, so the paperclip needs no capability gate, plus an
-  `image` block on top where the agent advertised `promptCapabilities.image`. claude asks
+  `image` block on top for the four images where the agent advertised
+  `promptCapabilities.image`. Any other type is its path in a text block (`attachedByPath`):
+  opencode hands a linked file to the model whole, and one the provider cannot parse fails
+  every later turn (Q2.286). claude asks
   permission to read the upload root and nothing suppresses it. `acceptsImages` is not on
   `SessionSnapshot`; it is `inlined` on the attachment. Q2.30, Q2.31, Q2.33, Q2.34.
 - **A session keeps its newest files**: budgets roll, dropping the oldest already sent;

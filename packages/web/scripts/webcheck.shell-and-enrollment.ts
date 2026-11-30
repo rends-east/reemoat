@@ -1208,7 +1208,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   check(
     "every gesture reaches it through the one hook, and no screen that draws one mounts it",
     sweptFor(/useTouchGesture[(<]/),
-    ["ui/backSwipe.ts", "ui/machineDrag.ts", "ui/machineSwipe.ts", "ui/rowDrag.ts", "ui/sheetDrag.ts"].sort(),
+    ["ui/backSwipe.ts", "ui/machineDrag.ts", "ui/machineSwipe.ts", "ui/rowDrag.ts", "ui/sheetDrag.ts", "ui/tileDrag.ts"].sort(),
   );
   check(
     "which registers both halves non-passive, on the node, from the ref callback",

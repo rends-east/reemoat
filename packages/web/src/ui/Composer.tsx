@@ -19,6 +19,7 @@ import {
   echoAttachments,
   forgetAttachments,
   removeAttachment,
+  reorderAttachments,
   restoreAttachments,
   pastedName,
   sendableAttachments,
@@ -98,6 +99,7 @@ import { ImagePreview } from "./ImagePreview";
 import { MentionMenu } from "./MentionMenu";
 import { SendSlot } from "./SendSlot";
 import { slotOccupant } from "./slotSwap";
+import { TILE_SHORTCUTS, useTileDrag } from "./tileDrag";
 import { toast } from "./Toast";
 
 // Outside the store: a draft outlives an unmount without waking every subscriber per keystroke.
@@ -197,6 +199,10 @@ export function Composer({
   const attachments = attachmentsFor(key);
   const pictures = attachments.filter((item) => item.state !== "failed" && previewable(item.mimeType, item.size));
   const others = attachments.filter((item) => !pictures.includes(item));
+  const tileDrag = useTileDrag(
+    pictures.map((item) => ({ id: item.localId, name: item.name })),
+    (order) => reorderAttachments(key, order),
+  );
   useSyncExternalStore(subscribeEchoes, echoVersion);
   const echo = echoFor(key);
   const slotsFull =
@@ -719,25 +725,38 @@ export function Composer({
         }`}
       >
       {/* A picture is a tile that opens the viewer, as it will in the conversation (Q3.752); a failed one is a chip, with its reason and Retry. */}
+      {/* Dragged into the order they are sent in (Q3.756); the carried tile is never transitioned, its neighbours slide. */}
       {pictures.length > 0 && (
-        <ul className="flex flex-wrap gap-2 pt-1 pb-2">
-          {pictures.map((item) => (
-            <li key={item.localId} className="relative">
-              <PendingPicture item={item} />
-              {item.state === "uploading" && (
-                <div aria-hidden={true} className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-surface/70 text-2xs text-muted">
-                  <Spinner />
-                  {item.progress > 0 && `${Math.round(item.progress * 100)}%`}
-                </div>
-              )}
-              {/* A wrapper places it: the button's own `relative` would win over an `absolute` beside it. */}
-              <span className="absolute top-1 right-1">
-                <IconButton icon={X} label={`Remove ${item.name}`} tone="plain" size="sm" onClick={() => removeAttachment(key, item.localId)} />
-              </span>
-            </li>
-          ))}
+        <ul ref={tileDrag.listRef} className="flex flex-wrap gap-2 pt-1 pb-2">
+          {pictures.map((item, index) => {
+            const shift = tileDrag.shiftFor(index);
+            const lifted = tileDrag.dragging === item.localId;
+            return (
+              <li
+                key={item.localId}
+                {...tileDrag.bind(item.localId, index)}
+                style={shift === null ? undefined : { transform: `translate(${String(shift.x)}px, ${String(shift.y)}px)` }}
+                className={`relative rounded-lg ${tileDrag.sliding && !lifted ? "slides" : ""} ${lifted ? "z-10 shadow-lg" : ""}`}
+              >
+                <PendingPicture item={item} shortcuts={pictures.length > 1 ? TILE_SHORTCUTS : undefined} />
+                {item.state === "uploading" && (
+                  <div aria-hidden={true} className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-surface/70 text-2xs text-muted">
+                    <Spinner />
+                    {item.progress > 0 && `${Math.round(item.progress * 100)}%`}
+                  </div>
+                )}
+                {/* A wrapper places it: the button's own `relative` would win over an `absolute` beside it. A press on it never carries the tile. */}
+                <span data-tile-keep="" className="absolute top-1 right-1">
+                  <IconButton icon={X} label={`Remove ${item.name}`} tone="plain" size="sm" onClick={() => removeAttachment(key, item.localId)} />
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
+      <p role="status" aria-live="polite" className="sr-only">
+        {tileDrag.announcement}
+      </p>
       {/* Row gap 12px so the grown tap targets of wrapped chips do not overlap. */}
       {others.length > 0 && (
         <ul className="flex flex-wrap gap-x-1.5 gap-y-3 pb-2">
@@ -930,11 +949,12 @@ export function Composer({
 }
 
 /** A picture not yet sent, drawn from the file itself; once uploaded it is cached under the key the conversation reads it by. */
-function PendingPicture({ item }: { item: PendingAttachment }): ReactNode {
+function PendingPicture({ item, shortcuts }: { item: PendingAttachment; shortcuts: string | undefined }): ReactNode {
   const fetcher = useCallback((): Promise<Blob> => Promise.resolve(item.file), [item.file]);
   return (
     <ImagePreview
       look="tile"
+      shortcuts={shortcuts}
       cacheKey={item.uploadId === null ? `local:${item.localId}` : `u:${item.uploadId}`}
       fetcher={fetcher}
       name={item.name}
