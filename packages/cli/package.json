@@ -1,6 +1,6 @@
 {
   "name": "@reemoat/cli",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Create and move Reemoat tasks from your own scripts: an API key, a device key bound to it, and the same encrypted channel through the relay the app uses.",
   "license": "AGPL-3.0-only",
   "author": "rends-east",

@@ -25,6 +25,8 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-01
+
 ### Added
 
 - **Pictures in the message box can be put in order.** Drag a picture to another place among the

@@ -1,6 +1,6 @@
 {
   "name": "@reemoat/board",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "The configurable task board: the YAML a board is written in, and the pure rules both the daemons and the app run it by.",
   "license": "AGPL-3.0-only",
   "author": "rends-east",
