@@ -44,10 +44,15 @@ pnpm cpctl admin machinelimit <id> [<n>|default]  # lowering switches off the ne
 pnpm cpctl admin deluser <id> | disable <id>  # delete is irreversible; disable is undoable
 pnpm cpctl admin invite <id>         # resend an invitation, the only way back for one never received
 pnpm cpctl admin relay               # tunnels up, traffic, offline since (`machine_last_seen`). Q1.311
-pnpm cpctl admin signingkeys | rotatekey | retirekey <kid>
-                                     # rotate keeps **both** published (daemons never re-fetch); retire
-                                     #   after every daemon re-enrolled; the last active key is refused
-                                     #   (`ensureSigningKey` could not mint a replacement)
+pnpm cpctl admin signingkeys | rotatekey | retirekey <kid> [--force]
+                                     # the **oldest** active key signs: rotate publishes, retire is the
+                                     #   switch, refused while a dialled-in machine has not been offered
+                                     #   the statement (`machinesBehind`) unless forced, which is for a
+                                     #   leak. The last active key is refused, and so is a 17th
+pnpm cpctl admin root [adopt <jwk>] | admin keyset draft | install   # the root that vouches for the key set
+pnpm cpctl root new | sign --key <file> [--expect <kids>] | handover
+                                     # local, no server: an off-host root's own verbs. `sign` prints what
+                                     #   it signs to stderr
 ```
 
 **No route issues a credential for an account other than the caller's**: no
@@ -112,9 +117,11 @@ Q1.304, Q1.629; code-level rules in `cp-credentials.md`.
 transaction, every credential that authenticates as them — password, keys, sessions and
 origins, grants, **and their unredeemed enrollment codes** (`burnUserCodes`,
 `used_from = 'user_deleted'`) — frees the name (`users.name` is UNIQUE; a disabled row holds it for
-ever) and **revokes their machines** (`machinesRevoked`). `enrollment_codes.created_by`
-is left dangling on purpose. Deleting *yourself* is refused, so an enabled admin always
-remains. Q1.307. **`disable` does not revoke machines but burns their codes**:
+ever) and **revokes their machines** (`machinesRevoked`), each row's id written over its
+name. `enrollment_codes.created_by` is left dangling on purpose. Deleting *yourself*
+there is refused. **Your own account is `POST /v1/me/delete`** (Settings → Account): the
+same `removeUser`, behind the current password, refusing a server's last enabled admin
+(`409 last_admin`), so one always remains. Q1.307, Q1.660. **`disable` does not revoke machines but burns their codes**:
 `burnUserCodes(db, userId, "user_disabled", now)` beside `revokeAllSessions`, reporting
 `enrollmentCodesInvalidated`; `enable` does not restore them. The reason is a
 **required** `UserCodeBurnReason`, keeping the two apart in the only forensic column.

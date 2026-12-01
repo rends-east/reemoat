@@ -60,8 +60,8 @@ Shaped around **does anything anywhere need me**, answered on the rows:
   title, a count on its machine tab; subline stays (Q3.691), folder counts nothing (Q3.695),
   nothing lifts it (Q3.569), swept over filter × tab × query. `Sheet` draws no
   waiting count. Q3.674, Q3.200, Q3.434, Q3.201.
-- `machineSubline` ranks `blocked` above `offline`; only `ConnectionPill` says unreachable
-  (`relay.md`, Q3.659); `MachineTab.reach` has no caller outside `webcheck`. Q3.202.
+- `machineSubline` ranks `blocked` above `offline`; only `ConnectionPill` and an empty body
+  say unreachable (`reach.md`); `MachineTab.reach` has no caller outside `webcheck`. Q3.202.
 - **Nothing in a row mounts sideways into another control**: delete it, reserve its slot
   (the pin, the two spinners), or move it off the row.
 - `.scroll-stable` on the transcript only, never `*`, rail or pane (Q3.203). Pane
@@ -80,14 +80,14 @@ Shaped around **does anything anywhere need me**, answered on the rows:
   glyph-sized mark: bell dot, blocked count and dot, selected machine's 28px chip, switch
   knob (Q3.694). `raised` is state; a popover's chosen row gets a trailing check (Q3.684).
   Q3.209, Q3.624.
-- **One search control, the live one** (menu, field, filter, bell). Fleet-wide search will
-  be its scope under `All`. Reverses Q3.211.
+- **One search control, the live one** (menu, field, filter, bell); the board's searches
+  tasks (Q3.724). Reverses Q3.211.
 - **The menu is a left drawer, the only non-route**: `MenuDrawer`, portaled,
   `useDismissible("sheet")`, never `"menu"` (`j`/`k` would walk the list behind). Two
   triggers and a pull (Q3.657), state in `App`; `usePathname()` lets Android's Back close
   it. No ✕ (owner's call; VoiceOver on iOS has no exit), pinned. Q3.628.
 - **`visibleRows` in `groups.ts` is the single render order**, shared with `keyboard.ts`,
-  deduplicated by key; `orderSessions` applies in `rowsOf`, `underFilter`, `allRows`. The
+  deduplicated by key, empty on the board; `orderSessions` in `rowsOf`, `underFilter`. The
   JSX must call `pinnedFor` and `orphansFor` (asserted off `SessionBrowser.tsx`, mounted
   twice: `lg` aside and `lg:hidden` screen); a new group owes the same. Q3.101.
 - **Pinning moves**: `place` in `store.ts` pushes to `pinned`, returns `null`;
@@ -100,7 +100,7 @@ Shaped around **does anything anywhere need me**, answered on the rows:
   `touchstart`, never `pointerdown`; a mouse captures at `arm`, never the press. Only
   `target.index === origin.index` is a no-op. ⋮ on every row. Q3.574, Q3.576, Q3.577. An
   empty machine still gets a tab and create button; Pinned is cut to the selected machine,
-  all under All. Q3.550.
+  all under All, none on the board (Q3.749). Q3.550.
 - **Paths**: `displayCwd` cuts the longest of the daemon's `REEMOAT_ROOTS` (`~/thing`,
   fetched once into `rootsByMachine`), else `shortPath`, never an invented prefix. A row
   shows its machine, no path (Q3.681). Q3.441.
@@ -112,7 +112,7 @@ Shaped around **does anything anywhere need me**, answered on the rows:
 - **Filter default `"active"`**, narrowed only while a control can widen it: the only route
   to an ended session is the live `Dropdown` on `setFilter`. Making it a placeholder reverts
   `groups.ts`'s initialiser and `webcheck` to `"all"` together. Q3.212.
-- **No back button**: leading controls go to a fixed URL destination, `useUnder` for ✕,
+- **No back button**: leading controls go to a fixed URL, `useUnder` for ✕,
   `upFrom` for ◀ (pure, `null` at root, also for `LegalScreen`; Q3.443, Q1.649). Never
   `history.back()`.
 - **The session header's kebab is at every width**: `Background tasks` is on no rail row and
@@ -162,10 +162,10 @@ inverts it (Q3.473). The `<h1>` holds one unconditional text node (`aria-labelle
 **Creating a session asks machine, agent, nickname, folder**, never worktree or first
 prompt. Q3.86, Q3.87, Q3.677. **Not built:** a machine-sharing UI (`cpctl share`); a changes
 screen (`GET /sessions/:id/changes` never called). It polls `GET /sessions` per machine and
-holds sockets for the three most recent sessions.
+holds sockets for the three newest sessions.
 
 **Every settings-row confirmation is `TwoStep`** (Q3.552): `grep -c '<TwoStep'` over
-`ui/settings/*.tsx` and `AgentBuilder.tsx` is sixteen, two each in `MachineLimitPanel` and
+`ui/settings/*.tsx` and `AgentBuilder.tsx` is nineteen, two each in `MachineLimitPanel` and
 `AgentsPanel`, per file in `webcheck`. Revoking your own API key (`KeysSection`) is one
 tap, its one consequence the `this browser` row's (`thisBrowsersKey`), never under a
 session credential (Q3.219, Q3.545, Q3.546). Registration (`ServerSection`) is a
@@ -210,8 +210,8 @@ must stay assertable.
 
 **Bounds.** 3 live sockets (LRU); 16 MiB per session (`MAX_TRANSCRIPT_BYTES`); history pages
 of 5000, a failed page retried over 37.5s, then `attachWanted` re-drives. 60 sessions per
-machine per poll (why `listRank` puts pinned above live). 4s list poll, 15s
-re-probe when unreachable, 1.5s reachability probe; token refresh at `exp − 90s`, socket
+machine per poll (why `listRank` puts pinned above live). 4s list poll, re-probes
+paced by `reach.md`, 1.5s reachability probe; token refresh at `exp − 90s`, socket
 rotation at `exp − 60s`. 15s per request; process-spawning routes get daemon chain + 30s, at
 least 90s, `/prompt` always, never keyed on session state. `POST /sessions/:id/cancel` is
 not one, pinned absent. Change `docs/DECISIONS.md`'s Bounds table first. Q3.226

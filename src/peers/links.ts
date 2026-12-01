@@ -80,9 +80,11 @@ export function policyFromBody(body: unknown): PeerPolicyDelivery | null | strin
   const record = body as Record<string, unknown>;
   const messaging = record["messaging"];
   const isolated = record["isolated"];
-  if (messaging === undefined && isolated === undefined) return null;
+  const tasks = record["tasksMove"];
+  if (messaging === undefined && isolated === undefined && tasks === undefined) return null;
   if (messaging !== undefined && typeof messaging !== "boolean") return "messaging must be true or false";
   if (isolated !== undefined && typeof isolated !== "boolean") return "isolated must be true or false";
+  if (tasks !== undefined && typeof tasks !== "boolean") return "tasksMove must be true or false";
   const at = record["policyAt"];
   if (at !== undefined && (typeof at !== "number" || !Number.isFinite(at) || at < 0)) {
     return "policyAt must be a non-negative number";
@@ -90,8 +92,18 @@ export function policyFromBody(body: unknown): PeerPolicyDelivery | null | strin
   return {
     ...(messaging === undefined ? {} : { on: messaging }),
     ...(isolated === undefined ? {} : { isolated }),
+    ...(tasks === undefined ? {} : { tasks }),
     at: at ?? 0,
   };
+}
+
+/** The name the app gives this machine beside its links (`self.name`), null where it gives none, or what is wrong with it. */
+export function selfNameFromBody(body: unknown): { name: string } | null | string {
+  if (typeof body !== "object" || body === null) return null;
+  const self = (body as Record<string, unknown>)["self"];
+  if (self === undefined || self === null) return null;
+  if (typeof self !== "object" || !field((self as Record<string, unknown>)["name"])) return "self.name is this machine's name";
+  return { name: (self as Record<string, string>)["name"]!.trim() };
 }
 
 function field(value: unknown): value is string {

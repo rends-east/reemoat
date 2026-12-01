@@ -164,12 +164,14 @@ function migrate(db: DatabaseSync): void {
   const apiKeys = columnsOf("PRAGMA table_info(api_keys)");
   const userSessions = columnsOf("PRAGMA table_info(user_sessions)");
   const machinePermissions = columnsOf("PRAGMA table_info(machine_permissions)");
+  const accountPermissions = columnsOf("PRAGMA table_info(account_permissions)");
   const has = (name: string): boolean => machines.has(name);
 
   addColumn(db, has("daemon_version"), "ALTER TABLE machines ADD COLUMN daemon_version TEXT");
   addColumn(db, has("daemon_protocol"), "ALTER TABLE machines ADD COLUMN daemon_protocol INTEGER");
   addColumn(db, has("daemon_seen_at"), "ALTER TABLE machines ADD COLUMN daemon_seen_at INTEGER");
   addColumn(db, has("daemon_agents"), "ALTER TABLE machines ADD COLUMN daemon_agents TEXT");
+  addColumn(db, has("daemon_keyset"), "ALTER TABLE machines ADD COLUMN daemon_keyset INTEGER");
   // Who minted the redeemed enrollment code (a user or provisioning key id), not who redeemed it; NULL means unknown.
   addColumn(db, has("enrolled_by"), "ALTER TABLE machines ADD COLUMN enrolled_by TEXT");
   const deviceColumns = db.prepare("PRAGMA table_info(devices)").all();
@@ -180,12 +182,16 @@ function migrate(db: DatabaseSync): void {
   addColumn(db, has("machine_key_set_at"), "ALTER TABLE machines ADD COLUMN machine_key_set_at INTEGER");
   addColumn(db, users.has("password_changed_at"), "ALTER TABLE users ADD COLUMN password_changed_at INTEGER");
   addColumn(db, apiKeys.has("last_used_at"), "ALTER TABLE api_keys ADD COLUMN last_used_at INTEGER");
+  addColumn(db, apiKeys.has("public_key"), "ALTER TABLE api_keys ADD COLUMN public_key TEXT");
+  addColumn(db, apiKeys.has("key_set_at"), "ALTER TABLE api_keys ADD COLUMN key_set_at INTEGER");
   addColumn(db, userSessions.has("device_id"), "ALTER TABLE user_sessions ADD COLUMN device_id TEXT");
   addColumn(
     db,
     machinePermissions.has("isolated"),
     "ALTER TABLE machine_permissions ADD COLUMN isolated INTEGER NOT NULL DEFAULT 0",
   );
+  addColumn(db, machinePermissions.has("tasks_move_off"), "ALTER TABLE machine_permissions ADD COLUMN tasks_move_off INTEGER NOT NULL DEFAULT 0");
+  addColumn(db, accountPermissions.has("tasks_move_off"), "ALTER TABLE account_permissions ADD COLUMN tasks_move_off INTEGER NOT NULL DEFAULT 0");
   // Here rather than in schema.sql: that file runs before this function, so an index on an added column fails on every existing database.
   db.exec("CREATE INDEX IF NOT EXISTS idx_user_sessions_device ON user_sessions (device_id)");
 }

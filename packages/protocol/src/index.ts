@@ -15,12 +15,23 @@ export {
   frameLength,
   tryEncodeJsonFrame,
   type CloseFrame,
+  type DeviceDescription,
   type FrameType,
   type HelloFrame,
   type OpenFrame,
   type RequestFrame,
   type ResponseFrame,
 } from "./frames.js";
+export { approvalCode, keyFingerprint } from "./fingerprint.js";
+export {
+  ChannelExchange,
+  requestProblem,
+  type ChannelCarrier,
+  type ChannelExchangeOptions,
+  type ChannelOutcome,
+  type ChannelRequest,
+} from "./initiator.js";
+export { readMachineKey, weighOfferedKey, type OfferedKey } from "./pins.js";
 export {
   CipherState,
   generateStaticKey,

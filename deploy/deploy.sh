@@ -1,5 +1,5 @@
 #!/bin/sh
-# deploy/deploy.sh [--service daemon|control-plane|all] [--ref <git-ref>] [--force]
+# deploy/deploy.sh [--service daemon|control-plane|relay|all] [--ref <git-ref>] [--force]
 # Restarts only what the change touched; CI's deploy workflow runs exactly this script with --ref.
 set -eu
 
@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h | --help)
-      echo "usage: deploy/deploy.sh [--service daemon|control-plane|all] [--ref <git-ref>] [--force]"
+      echo "usage: deploy/deploy.sh [--service daemon|control-plane|relay|all] [--ref <git-ref>] [--force]"
       exit 0
       ;;
     *)
@@ -220,18 +220,19 @@ INSTALL_DEPS='^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^packages
 # Root manifest only: a packages/web or lockfile-only change must not restart the daemon and drop its live turns.
 RESTART_DEPS='^package\.json$'
 
-SHARED='^src/'
+# The workspace packages the daemon imports as source run in its process too.
+SHARED='^src/|^packages/(board|protocol)/src/'
 
 # Only this machine's init system's template: the other one is inert here and must not trigger a reload.
 UNITS="^deploy/$INIT_SYSTEM/"
 
 # Everything the image COPYs: a missed input means no rebuild, and a stale image reported as unchanged.
 # packages/protocol is here because the gate bundle imports it; tsconfig.json because tsx resolves it in the container.
-CP_IMAGE_INPUTS='^src/|^packages/control-plane/|^packages/protocol/|^packages/web/|^package\.json$|^tsconfig\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^deploy/docker/|^\.dockerignore$'
+CP_IMAGE_INPUTS='^src/|^packages/control-plane/|^packages/protocol/|^packages/board/|^packages/web/|^package\.json$|^tsconfig\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^deploy/docker/|^\.dockerignore$'
 
 # The relay's own inputs, ANDed with the image fingerprint below; deploycheck fails if the relay's import closure leaves this pattern.
 # schema.sql is here because the relay holds prepared statements against the migrated tables.
-RELAY_INPUTS='^src/relay/|^src/(token|auth|http|cors)\.ts$|^packages/control-plane/src/relay/|^packages/control-plane/src/(store|keys|quota|settings|machines|machinekeys)\.ts$|^packages/control-plane/src/mail/address\.ts$|^packages/control-plane/src/schema\.sql$|^package\.json$|^tsconfig\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^deploy/docker/|^\.dockerignore$'
+RELAY_INPUTS='^src/relay/|^src/(token|auth|http|cors)\.ts$|^packages/control-plane/src/relay/|^packages/control-plane/src/(store|keys|quota|settings|machines|machinekeys|trustroot)\.ts$|^packages/control-plane/src/mail/address\.ts$|^packages/control-plane/src/schema\.sql$|^package\.json$|^tsconfig\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^deploy/docker/|^\.dockerignore$'
 
 # Both tsx binaries, since packages/control-plane has its own node_modules; only for unit-backed services, as the control plane installs inside its image.
 _needs_workspace=0

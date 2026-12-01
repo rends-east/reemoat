@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { dirname } from "node:path";
@@ -8,10 +9,14 @@ import {
   isBuiltinSystemId,
   type AgentStripEntry,
   type CustomAgent,
+  type StoredSignIn,
   type SystemId,
+  type SystemSignInPort,
 } from "../acp/systems.js";
+import type { SignInTokens } from "../gateway/signin/types.js";
 import { isContributedId } from "../plugins/manifest.js";
 import type { UploadIndex, UploadRow } from "../uploads.js";
+import type { KnownDevice, KnownDeviceStore } from "../devices.js";
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_EVENTS,
@@ -38,6 +43,24 @@ import {
   type StoredEvent,
 } from "../events.js";
 import { describeError } from "../http.js";
+import {
+  flowOf,
+  MAX_BOARD_REVISIONS,
+  MAX_TASK_COMMENTS,
+  MAX_TASK_EVENTS,
+  STORED_TASK_STATUSES,
+  TASK_ASSIGNEES,
+  type BoardConfigStore,
+  type BoardRevision,
+  type StoredTaskStatus,
+  type TaskAttachment,
+  type TaskComment,
+  type TaskEvent,
+  type TaskFlow,
+  type TaskRecord,
+  type TaskStore,
+  type TaskTombstone,
+} from "../tasks/store.js";
 import { parseManifest } from "../plugins/manifest.js";
 import {
   checkPluginWrite,
@@ -92,23 +115,79 @@ export interface OpenStoresOptions {
   onPruned?: ((detail: string) => void) | undefined;
 }
 
+export class SqliteSystemSignInStore implements SystemSignInPort {
+  private readonly getStmt: StatementSync;
+  private readonly saveStmt: StatementSync;
+  private readonly deleteStmt: StatementSync;
+  private readonly hostStmt: StatementSync;
+  private readonly mintHostStmt: StatementSync;
+
+  constructor(db: DatabaseSync) {
+    this.getStmt = db.prepare(
+      "SELECT flow, client_id, access, refresh, expires_at, account, signed_in_by, updated_at FROM system_sign_ins WHERE system = ?",
+    );
+    this.saveStmt = db.prepare(
+      "INSERT INTO system_sign_ins (system, flow, client_id, access, refresh, expires_at, account, signed_in_by, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(system) DO UPDATE SET flow = excluded.flow, client_id = excluded.client_id, " +
+        "access = excluded.access, refresh = excluded.refresh, expires_at = excluded.expires_at, account = excluded.account, " +
+        "signed_in_by = excluded.signed_in_by, updated_at = excluded.updated_at",
+    );
+    this.deleteStmt = db.prepare("DELETE FROM system_sign_ins WHERE system = ?");
+    this.hostStmt = db.prepare("SELECT host_id FROM sign_in_hosts WHERE flow = ?");
+    this.mintHostStmt = db.prepare("INSERT INTO sign_in_hosts (flow, host_id) VALUES (?, ?) ON CONFLICT(flow) DO NOTHING");
+  }
+
+  get(system: SystemId): StoredSignIn | null {
+    const row = this.getStmt.get(system);
+    if (row === undefined) return null;
+    return {
+      flow: String(row["flow"]),
+      clientId: String(row["client_id"]),
+      access: String(row["access"]),
+      refresh: String(row["refresh"]),
+      expiresAt: Number(row["expires_at"]),
+      account: row["account"] == null ? null : String(row["account"]),
+      signedInBy: row["signed_in_by"] == null ? null : String(row["signed_in_by"]),
+      updatedAt: Number(row["updated_at"]),
+    };
+  }
+
+  save(system: SystemId, flow: string, tokens: SignInTokens, signedInBy: string | null): void {
+    this.saveStmt.run(system, flow, tokens.clientId, tokens.access, tokens.refresh, tokens.expiresAt, tokens.account, signedInBy, Date.now());
+  }
+
+  remove(system: SystemId): void {
+    this.deleteStmt.run(system);
+  }
+
+  hostId(flow: string): string {
+    this.mintHostStmt.run(flow, `urn:uuid:${randomUUID()}`);
+    return String(this.hostStmt.get(flow)?.["host_id"]);
+  }
+}
+
 export interface StoreBundle {
   db: DatabaseSync;
   events: SqliteEventStore;
   sessions: SqliteSessionStore;
   identity: SqliteIdentityStore;
   machineKeys: SqliteMachineKeyStore;
+  knownDevices: SqliteKnownDeviceStore;
   credentials: SqliteAgentCredentialStore;
   systemCredentials: SqliteSystemCredentialStore;
+  systemSignIns: SqliteSystemSignInStore;
   customAgents: SqliteCustomAgentStore;
   agentStrip: SqliteAgentStripStore;
   machineSettings: SqliteMachineSettingsStore;
   uploads: SqliteUploadStore;
+  taskFiles: SqliteUploadStore;
   plugins: SqlitePluginRecordStore;
   pluginData: SqlitePluginDataStore;
   peerLinks: SqlitePeerLinkStore;
   peerOutbox: SqlitePeerOutboxStore;
   peerSeen: SqlitePeerSeenStore;
+  tasks: SqliteTaskStore;
+  boards: SqliteBoardConfigStore;
   /** Ids the prune deleted: the caller removes their upload directories, which the prune runs too early to reach. */
   prunedSessions: string[];
   close(): void;
@@ -163,17 +242,22 @@ export function openStores(options: OpenStoresOptions): StoreBundle {
 
   const identity = new SqliteIdentityStore(db);
   const machineKeys = new SqliteMachineKeyStore(db);
+  const knownDevices = new SqliteKnownDeviceStore(db);
   const credentials = new SqliteAgentCredentialStore(db);
   const systemCredentials = new SqliteSystemCredentialStore(db, options.onDegraded);
+  const systemSignIns = new SqliteSystemSignInStore(db);
   const customAgents = new SqliteCustomAgentStore(db, options.onDegraded);
   const agentStrip = new SqliteAgentStripStore(db);
   const machineSettings = new SqliteMachineSettingsStore(db);
   const uploads = new SqliteUploadStore(db);
+  const taskFiles = new SqliteUploadStore(db, "task_files", "owner_id");
   const plugins = new SqlitePluginRecordStore(db, options.onDegraded);
   const pluginData = new SqlitePluginDataStore(db);
   const peerLinks = new SqlitePeerLinkStore(db);
   const peerOutbox = new SqlitePeerOutboxStore(db);
   const peerSeen = new SqlitePeerSeenStore(db);
+  const tasks = new SqliteTaskStore(db);
+  const boards = new SqliteBoardConfigStore(db);
 
   return {
     db,
@@ -181,17 +265,22 @@ export function openStores(options: OpenStoresOptions): StoreBundle {
     sessions,
     identity,
     machineKeys,
+    knownDevices,
     credentials,
     systemCredentials,
+    systemSignIns,
     customAgents,
     agentStrip,
     machineSettings,
     uploads,
+    taskFiles,
     plugins,
     pluginData,
     peerLinks,
     peerOutbox,
     peerSeen,
+    tasks,
+    boards,
     prunedSessions,
     close() {
       try {
@@ -267,11 +356,27 @@ function migrate(db: DatabaseSync): void {
 
   if (!hasSession("open_question_json")) db.exec("ALTER TABLE sessions ADD COLUMN open_question_json TEXT");
 
+  if (!hasSession("purpose")) db.exec("ALTER TABLE sessions ADD COLUMN purpose TEXT");
+
 
   const identityColumns = db.prepare("PRAGMA table_info(identity)").all();
   const has = (name: string): boolean => identityColumns.some((column) => column["name"] === name);
   if (!has("tunnel_key")) db.exec("ALTER TABLE identity ADD COLUMN tunnel_key TEXT");
   if (!has("relay_url")) db.exec("ALTER TABLE identity ADD COLUMN relay_url TEXT");
+  if (!has("root_kid")) db.exec("ALTER TABLE identity ADD COLUMN root_kid TEXT");
+  if (!has("root_jwk")) db.exec("ALTER TABLE identity ADD COLUMN root_jwk TEXT");
+  if (!has("keyset_version")) db.exec("ALTER TABLE identity ADD COLUMN keyset_version INTEGER");
+
+  // A task from before it reads as nobody's, which is how every task in the backlog was drawn then (Q2.261).
+  const taskColumns = db.prepare("PRAGMA table_info(tasks)").all();
+  if (!taskColumns.some((column) => column["name"] === "assigned")) db.exec("ALTER TABLE tasks ADD COLUMN assigned INTEGER NOT NULL DEFAULT 0");
+  // Where a task stands on its board; a row from before it reads as standing in its status's column, with no run (Q2.264).
+  if (!taskColumns.some((column) => column["name"] === "board_column")) db.exec("ALTER TABLE tasks ADD COLUMN board_column TEXT");
+  if (!taskColumns.some((column) => column["name"] === "epoch")) db.exec("ALTER TABLE tasks ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0");
+  if (!taskColumns.some((column) => column["name"] === "flow_json")) db.exec("ALTER TABLE tasks ADD COLUMN flow_json TEXT");
+  const stoneColumns = db.prepare("PRAGMA table_info(task_tombstones)").all();
+  if (!stoneColumns.some((column) => column["name"] === "workdir")) db.exec("ALTER TABLE task_tombstones ADD COLUMN workdir TEXT");
+  if (!stoneColumns.some((column) => column["name"] === "branch")) db.exec("ALTER TABLE task_tombstones ADD COLUMN branch TEXT");
 
   migrateCredentialsToV6(db);
   migrateMachineKeysToOneLive(db);
@@ -733,13 +838,13 @@ export class SqliteSessionStore implements SessionStore {
          id, agent, created_at, updated_at, agent_session_id, agent_pid, status, exit_json,
          container_id, agent_pgid, container_started_at,
          turn_counter, last_event_at, perm_seq, perm_salt, resume_gave_up, last_seq, dropped, title, nickname, pinned, rank,
-         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json,
+         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose,
          workspace_json, workspace_mode, workspace_root, workspace_branch, workspace_base
        ) VALUES (
          :id, :agent, :created_at, :updated_at, :agent_session_id, :agent_pid, :status, :exit_json,
          :container_id, :agent_pgid, :container_started_at,
          :turn_counter, :last_event_at, :perm_seq, :perm_salt, :resume_gave_up, :last_seq, :dropped, :title, :nickname, :pinned, :rank,
-         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json,
+         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose,
          :workspace_json, :workspace_mode, :workspace_root, :workspace_branch, :workspace_base
        )
        ON CONFLICT(id) DO UPDATE SET
@@ -750,6 +855,7 @@ export class SqliteSessionStore implements SessionStore {
          rank             = excluded.rank,
          peer_messages_off = excluded.peer_messages_off,
          open_question_json = excluded.open_question_json,
+         purpose          = excluded.purpose,
          ultracode        = excluded.ultracode,
          agent_state_json = excluded.agent_state_json,
          agent_session_id = excluded.agent_session_id,
@@ -922,21 +1028,26 @@ export class SqliteUploadStore implements UploadIndex {
   private readonly removeStmt: StatementSync;
   private readonly removeSessionStmt: StatementSync;
 
-  constructor(db: DatabaseSync) {
+  /** The same rows in either table: a session's uploads, or a task's files (`task_files`, keyed on `owner_id`). */
+  constructor(
+    db: DatabaseSync,
+    table: "uploads" | "task_files" = "uploads",
+    private readonly owner: "session_id" | "owner_id" = "session_id",
+  ) {
     this.insertStmt = db.prepare(
       // consumed_at is bound, not NULL: an image the agent returned is inserted already consumed.
-      "INSERT INTO uploads (session_id, upload_id, name, orig_name, mime, bytes, created_at, consumed_at) " +
+      `INSERT INTO ${table} (${owner}, upload_id, name, orig_name, mime, bytes, created_at, consumed_at) ` +
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
-    this.getStmt = db.prepare("SELECT * FROM uploads WHERE session_id = ? AND upload_id = ?");
+    this.getStmt = db.prepare(`SELECT * FROM ${table} WHERE ${owner} = ? AND upload_id = ?`);
     this.consumeStmt = db.prepare(
-      "UPDATE uploads SET consumed_at = ? WHERE session_id = ? AND upload_id = ? AND consumed_at IS NULL",
+      `UPDATE ${table} SET consumed_at = ? WHERE ${owner} = ? AND upload_id = ? AND consumed_at IS NULL`,
     );
-    this.listForStmt = db.prepare("SELECT * FROM uploads WHERE session_id = ? ORDER BY created_at");
-    this.sessionsStmt = db.prepare("SELECT DISTINCT session_id FROM uploads");
-    this.expiredStmt = db.prepare("SELECT * FROM uploads WHERE consumed_at IS NULL AND created_at < ?");
-    this.removeStmt = db.prepare("DELETE FROM uploads WHERE session_id = ? AND upload_id = ?");
-    this.removeSessionStmt = db.prepare("DELETE FROM uploads WHERE session_id = ?");
+    this.listForStmt = db.prepare(`SELECT * FROM ${table} WHERE ${owner} = ? ORDER BY created_at`);
+    this.sessionsStmt = db.prepare(`SELECT DISTINCT ${owner} FROM ${table}`);
+    this.expiredStmt = db.prepare(`SELECT * FROM ${table} WHERE consumed_at IS NULL AND created_at < ?`);
+    this.removeStmt = db.prepare(`DELETE FROM ${table} WHERE ${owner} = ? AND upload_id = ?`);
+    this.removeSessionStmt = db.prepare(`DELETE FROM ${table} WHERE ${owner} = ?`);
   }
 
   insert(row: UploadRow): void {
@@ -954,7 +1065,7 @@ export class SqliteUploadStore implements UploadIndex {
 
   get(sessionId: string, uploadId: string): UploadRow | null {
     const row = this.getStmt.get(sessionId, uploadId);
-    return row === undefined ? null : toUploadRow(row);
+    return row === undefined ? null : toUploadRow(row, this.owner);
   }
 
   /** Idempotent: an id named by a second prompt keeps the first timestamp. */
@@ -963,15 +1074,15 @@ export class SqliteUploadStore implements UploadIndex {
   }
 
   listFor(sessionId: string): UploadRow[] {
-    return this.listForStmt.all(sessionId).map(toUploadRow);
+    return this.listForStmt.all(sessionId).map((row) => toUploadRow(row, this.owner));
   }
 
   listSessions(): string[] {
-    return this.sessionsStmt.all().map((row) => String(row["session_id"]));
+    return this.sessionsStmt.all().map((row) => String(row[this.owner]));
   }
 
   expired(createdBefore: number): UploadRow[] {
-    return this.expiredStmt.all(createdBefore).map(toUploadRow);
+    return this.expiredStmt.all(createdBefore).map((row) => toUploadRow(row, this.owner));
   }
 
   remove(sessionId: string, uploadId: string): void {
@@ -983,10 +1094,10 @@ export class SqliteUploadStore implements UploadIndex {
   }
 }
 
-function toUploadRow(row: Record<string, unknown>): UploadRow {
+function toUploadRow(row: Record<string, unknown>, owner: "session_id" | "owner_id"): UploadRow {
   const consumed = row["consumed_at"];
   return {
-    sessionId: String(row["session_id"]),
+    sessionId: String(row[owner]),
     uploadId: String(row["upload_id"]),
     name: String(row["name"]),
     origName: String(row["orig_name"]),
@@ -1029,6 +1140,7 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
     agent_state_json: row.agentState === null ? null : JSON.stringify(row.agentState),
     peer_messages_off: row.peerMessagesOff ? 1 : 0,
     open_question_json: row.openQuestion == null ? null : JSON.stringify(row.openQuestion),
+    purpose: row.purpose ?? null,
     workspace_json: JSON.stringify(row.workspace),
     workspace_mode: row.workspace.mode,
     workspace_root: row.workspace.root,
@@ -1229,6 +1341,7 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
       agentState: toAgentState(row["agent_state_json"]),
       peerMessagesOff: Number(row["peer_messages_off"] ?? 0) !== 0,
       openQuestion: toOpenQuestion(row["open_question_json"]),
+      purpose: row["purpose"] == null ? null : String(row["purpose"]),
     };
   } catch {
     return null;
@@ -1498,6 +1611,10 @@ export interface StoredIdentity {
   tunnelKey: string | null;
   /** Where to dial for a tunnel, or `null` for a control plane running no relay. */
   relayUrl: string | null;
+  /** The key that vouches for `keys`, pinned at enrollment or introduced on a dial; `null` until either (src/keyset.ts). */
+  root: { kid: string; jwk: unknown } | null;
+  /** The newest key-set statement taken, or `null` while `keys` is still what enrollment answered. */
+  keysetVersion: number | null;
 }
 
 export class SqliteIdentityStore {
@@ -1508,12 +1625,13 @@ export class SqliteIdentityStore {
     this.loadStmt = db.prepare("SELECT * FROM identity WHERE id = 1");
     this.saveStmt = db.prepare(
       "INSERT INTO identity (id, machine_id, issuer, keys_json, control_plane, code_fp, enrolled_at, " +
-        "tunnel_key, relay_url) " +
-        "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "tunnel_key, relay_url, root_kid, root_jwk, keyset_version) " +
+        "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT(id) DO UPDATE SET machine_id = excluded.machine_id, issuer = excluded.issuer, " +
         "keys_json = excluded.keys_json, control_plane = excluded.control_plane, " +
         "code_fp = excluded.code_fp, enrolled_at = excluded.enrolled_at, " +
-        "tunnel_key = excluded.tunnel_key, relay_url = excluded.relay_url",
+        "tunnel_key = excluded.tunnel_key, relay_url = excluded.relay_url, " +
+        "root_kid = excluded.root_kid, root_jwk = excluded.root_jwk, keyset_version = excluded.keyset_version",
     );
   }
 
@@ -1533,7 +1651,19 @@ export class SqliteIdentityStore {
       enrolledAt: Number(row["enrolled_at"] ?? 0),
       tunnelKey: row["tunnel_key"] == null ? null : String(row["tunnel_key"]),
       relayUrl: row["relay_url"] == null ? null : String(row["relay_url"]),
+      root: SqliteIdentityStore.storedRoot(row["root_kid"], row["root_jwk"]),
+      keysetVersion: row["keyset_version"] == null ? null : Number(row["keyset_version"]),
     };
+  }
+
+  /** An unreadable root reads as none held, so a held signing key may introduce it again; the key set is untouched either way. */
+  private static storedRoot(kid: unknown, jwk: unknown): { kid: string; jwk: unknown } | null {
+    if (typeof kid !== "string" || typeof jwk !== "string") return null;
+    try {
+      return { kid, jwk: JSON.parse(jwk) as unknown };
+    } catch {
+      return null;
+    }
   }
 
   save(identity: StoredIdentity): void {
@@ -1546,6 +1676,9 @@ export class SqliteIdentityStore {
       identity.enrolledAt,
       identity.tunnelKey,
       identity.relayUrl,
+      identity.root?.kid ?? null,
+      identity.root === null ? null : JSON.stringify(identity.root.jwk),
+      identity.keysetVersion,
     );
   }
 }
@@ -1632,6 +1765,96 @@ export class SqliteMachineKeyStore {
   retire(kth: string, now = Date.now()): void {
     this.retireStmt.run(now, kth);
   }
+}
+
+/** The lock rides machine_settings under a key PATCH /settings cannot name, as the peer policy does. */
+const DEVICE_LOCK_KEY = "deviceLock";
+
+export class SqliteKnownDeviceStore implements KnownDeviceStore {
+  private readonly getStmt: StatementSync;
+  private readonly listStmt: StatementSync;
+  private readonly saveStmt: StatementSync;
+  private readonly removeStmt: StatementSync;
+  private readonly pendingStmt: StatementSync;
+  private readonly lockStmt: StatementSync;
+  private readonly setLockStmt: StatementSync;
+
+  constructor(db: DatabaseSync) {
+    const columns = "kth, public_key, kind, label, platform, subject, ref, state, first_seen, last_seen";
+    this.getStmt = db.prepare(`SELECT ${columns} FROM known_devices WHERE kth = ?`);
+    this.listStmt = db.prepare(`SELECT ${columns} FROM known_devices ORDER BY last_seen DESC, kth ASC`);
+    this.saveStmt = db.prepare(
+      `INSERT INTO known_devices (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ` +
+        "ON CONFLICT(kth) DO UPDATE SET public_key = excluded.public_key, kind = excluded.kind, label = excluded.label, " +
+        "platform = excluded.platform, subject = excluded.subject, ref = excluded.ref, state = excluded.state, " +
+        "last_seen = excluded.last_seen",
+    );
+    this.removeStmt = db.prepare("DELETE FROM known_devices WHERE kth = ?");
+    this.pendingStmt = db.prepare("SELECT COUNT(*) AS waiting FROM known_devices WHERE state <> 'known' AND last_seen > ?");
+    this.lockStmt = db.prepare("SELECT value FROM machine_settings WHERE key = ?");
+    this.setLockStmt = db.prepare(
+      "INSERT INTO machine_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    );
+  }
+
+  get(kth: string): KnownDevice | null {
+    const row = this.getStmt.get(kth);
+    return row === undefined ? null : rowToKnownDevice(row);
+  }
+
+  list(): KnownDevice[] {
+    return this.listStmt.all().map(rowToKnownDevice);
+  }
+
+  /** first_seen is written once: an update keeps the row's own. */
+  save(device: KnownDevice): void {
+    this.saveStmt.run(
+      device.kth,
+      device.publicKey,
+      device.kind,
+      device.label,
+      device.platform,
+      device.subject,
+      device.ref,
+      device.state,
+      device.firstSeenAt,
+      device.lastSeenAt,
+    );
+  }
+
+  remove(kth: string): boolean {
+    return Number(this.removeStmt.run(kth).changes) > 0;
+  }
+
+  /** Anything but known is waiting, which is how rowToKnownDevice reads a state too. */
+  countPending(seenAfter: number): number {
+    return Number(this.pendingStmt.get(seenAfter)?.["waiting"] ?? 0);
+  }
+
+  /** Anything but the one stored spelling of on is off, so a value this build cannot read never locks a machine. */
+  locked(): boolean {
+    return this.lockStmt.get(DEVICE_LOCK_KEY)?.["value"] === "1";
+  }
+
+  setLocked(on: boolean): void {
+    this.setLockStmt.run(DEVICE_LOCK_KEY, on ? "1" : "0");
+  }
+}
+
+function rowToKnownDevice(row: Record<string, unknown>): KnownDevice {
+  return {
+    kth: String(row["kth"]),
+    publicKey: String(row["public_key"]),
+    kind: row["kind"] === "machine" ? "machine" : "device",
+    label: row["label"] == null ? null : String(row["label"]),
+    platform: row["platform"] == null ? null : String(row["platform"]),
+    subject: String(row["subject"]),
+    ref: row["ref"] == null ? null : String(row["ref"]),
+    // Unreadable reads as waiting: a row this build cannot place must not be let in.
+    state: row["state"] === "known" ? "known" : "pending",
+    firstSeenAt: Number(row["first_seen"]),
+    lastSeenAt: Number(row["last_seen"]),
+  };
 }
 
 function rowToMachineKey(row: Record<string, unknown>): StoredMachineKey {
@@ -2084,5 +2307,276 @@ function outboxEntryOf(row: Record<string, unknown>): OutboxEntry {
     nextAt: Number(row["next_at"]),
     attempts: Number(row["attempts"]),
     lastError: row["last_error"] === null ? null : String(row["last_error"]),
+  };
+}
+
+/** A row whose status this build does not know reads as `running`, which the sessions then settle (Q2.258). */
+export class SqliteTaskStore implements TaskStore {
+  private readonly listStmt: StatementSync;
+  private readonly getStmt: StatementSync;
+  private readonly byKeyStmt: StatementSync;
+  private readonly saveStmt: StatementSync;
+  private readonly deleteStmt: StatementSync;
+  private readonly attachmentsStmt: StatementSync;
+  private readonly attachStmt: StatementSync;
+  private readonly detachStmt: StatementSync;
+  private readonly detachAllStmt: StatementSync;
+
+  private readonly eventsStmt: StatementSync;
+  private readonly addEventStmt: StatementSync;
+  private readonly trimEventsStmt: StatementSync;
+  private readonly nextEventStmt: StatementSync;
+  private readonly commentsStmt: StatementSync;
+  private readonly saveCommentStmt: StatementSync;
+  private readonly trimCommentsStmt: StatementSync;
+  private readonly stonesStmt: StatementSync;
+  private readonly stoneStmt: StatementSync;
+  private readonly forgetEventsStmt: StatementSync;
+  private readonly forgetStoneStmt: StatementSync;
+  private readonly forgetCommentsStmt: StatementSync;
+
+  constructor(private readonly db: DatabaseSync) {
+    const columns =
+      "id, title, brief, status, summary, summary_at, summary_by, agent, custom_agent, assigned, cwd, key, created_at, updated_at, board_column, epoch, flow_json";
+    this.listStmt = db.prepare(`SELECT ${columns} FROM tasks ORDER BY created_at, id`);
+    this.getStmt = db.prepare(`SELECT ${columns} FROM tasks WHERE id = ?`);
+    this.byKeyStmt = db.prepare(`SELECT ${columns} FROM tasks WHERE key = ? ORDER BY created_at, id LIMIT 1`);
+    this.saveStmt = db.prepare(
+      `INSERT INTO tasks (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ` +
+        "ON CONFLICT(id) DO UPDATE SET title = excluded.title, brief = excluded.brief, status = excluded.status, " +
+        "summary = excluded.summary, summary_at = excluded.summary_at, summary_by = excluded.summary_by, agent = excluded.agent, " +
+        "custom_agent = excluded.custom_agent, assigned = excluded.assigned, cwd = excluded.cwd, key = excluded.key, " +
+        "updated_at = excluded.updated_at, board_column = excluded.board_column, epoch = excluded.epoch, flow_json = excluded.flow_json",
+    );
+    this.eventsStmt = db.prepare("SELECT seq, payload FROM task_events WHERE task_id = ? ORDER BY seq");
+    this.nextEventStmt = db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM task_events WHERE task_id = ?");
+    this.addEventStmt = db.prepare("INSERT INTO task_events (task_id, seq, at, payload) VALUES (?, ?, ?, ?)");
+    this.trimEventsStmt = db.prepare("DELETE FROM task_events WHERE task_id = ? AND seq <= ?");
+    this.commentsStmt = db.prepare("SELECT payload FROM task_comments WHERE task_id = ? ORDER BY at, id");
+    this.saveCommentStmt = db.prepare(
+      "INSERT INTO task_comments (task_id, id, at, payload) VALUES (?, ?, ?, ?) ON CONFLICT(task_id, id) DO UPDATE SET payload = excluded.payload",
+    );
+    this.trimCommentsStmt = db.prepare(
+      "DELETE FROM task_comments WHERE task_id = ? AND id NOT IN (SELECT id FROM task_comments WHERE task_id = ? ORDER BY at DESC, id DESC LIMIT ?)",
+    );
+    this.stonesStmt = db.prepare("SELECT id, epoch, moved_to, at, workdir, branch FROM task_tombstones ORDER BY at, id");
+    this.stoneStmt = db.prepare(
+      "INSERT INTO task_tombstones (id, epoch, moved_to, at, workdir, branch) VALUES (?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(id) DO UPDATE SET epoch = excluded.epoch, moved_to = excluded.moved_to, at = excluded.at, " +
+        "workdir = excluded.workdir, branch = excluded.branch",
+    );
+    this.forgetStoneStmt = db.prepare("DELETE FROM task_tombstones WHERE id = ?");
+    this.forgetEventsStmt = db.prepare("DELETE FROM task_events WHERE task_id = ?");
+    this.forgetCommentsStmt = db.prepare("DELETE FROM task_comments WHERE task_id = ?");
+    this.deleteStmt = db.prepare("DELETE FROM tasks WHERE id = ?");
+    this.attachmentsStmt = db.prepare("SELECT session_id, task_id, attached_at FROM task_sessions ORDER BY attached_at, session_id");
+    this.attachStmt = db.prepare(
+      "INSERT INTO task_sessions (session_id, task_id, attached_at) VALUES (?, ?, ?) " +
+        "ON CONFLICT(session_id) DO UPDATE SET task_id = excluded.task_id, attached_at = excluded.attached_at",
+    );
+    this.detachStmt = db.prepare("DELETE FROM task_sessions WHERE session_id = ?");
+    this.detachAllStmt = db.prepare("DELETE FROM task_sessions WHERE task_id = ?");
+  }
+
+  list(): TaskRecord[] {
+    return this.listStmt.all().map(readTask);
+  }
+
+  get(id: string): TaskRecord | null {
+    const row = this.getStmt.get(id);
+    return row === undefined ? null : readTask(row);
+  }
+
+  byKey(key: string): TaskRecord | null {
+    const row = this.byKeyStmt.get(key);
+    return row === undefined ? null : readTask(row);
+  }
+
+  save(task: TaskRecord): void {
+    this.saveStmt.run(
+      task.id,
+      task.title,
+      task.brief,
+      task.status,
+      task.summary,
+      task.summaryAt,
+      task.summaryBy,
+      task.agent,
+      task.customAgent,
+      TASK_ASSIGNEES.indexOf(task.assignee),
+      task.cwd,
+      task.key,
+      task.createdAt,
+      task.updatedAt,
+      task.flow.column,
+      task.flow.epoch,
+      JSON.stringify(task.flow),
+    );
+  }
+
+  remove(id: string): void {
+    this.db.exec("BEGIN");
+    try {
+      this.detachAllStmt.run(id);
+      this.deleteStmt.run(id);
+      this.forgetEventsStmt.run(id);
+      this.forgetCommentsStmt.run(id);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  attachments(): TaskAttachment[] {
+    return this.attachmentsStmt.all().map((row) => ({
+      taskId: String(row["task_id"]),
+      sessionId: String(row["session_id"]),
+      attachedAt: Number(row["attached_at"]),
+    }));
+  }
+
+  attach(taskId: string, sessionId: string, at: number): void {
+    this.attachStmt.run(sessionId, taskId, at);
+  }
+
+  detach(sessionId: string): void {
+    this.detachStmt.run(sessionId);
+  }
+
+  events(taskId: string): TaskEvent[] {
+    return this.eventsStmt.all(taskId).flatMap((row) => {
+      const payload = readJson(row["payload"]);
+      return payload === null ? [] : [{ ...(payload as Omit<TaskEvent, "seq">), seq: Number(row["seq"]) }];
+    });
+  }
+
+  addEvent(taskId: string, event: Omit<TaskEvent, "seq">): TaskEvent {
+    const seq = Number(this.nextEventStmt.get(taskId)?.["next"] ?? 1);
+    this.addEventStmt.run(taskId, seq, event.at, JSON.stringify(event));
+    this.trimEventsStmt.run(taskId, seq - MAX_TASK_EVENTS);
+    return { ...event, seq };
+  }
+
+  comments(taskId: string): TaskComment[] {
+    return this.commentsStmt.all(taskId).flatMap((row) => {
+      const payload = readJson(row["payload"]);
+      return payload === null ? [] : [payload as TaskComment];
+    });
+  }
+
+  saveComment(taskId: string, comment: TaskComment): void {
+    this.saveCommentStmt.run(taskId, comment.id, comment.at, JSON.stringify(comment));
+    this.trimCommentsStmt.run(taskId, taskId, MAX_TASK_COMMENTS);
+  }
+
+  tombstones(): TaskTombstone[] {
+    return this.stonesStmt.all().map((row) => ({
+      id: String(row["id"]),
+      epoch: Number(row["epoch"]),
+      movedTo: String(row["moved_to"]),
+      at: Number(row["at"]),
+      workdir: row["workdir"] == null ? null : String(row["workdir"]),
+      branch: row["branch"] == null ? null : String(row["branch"]),
+    }));
+  }
+
+  tombstone(stone: TaskTombstone): void {
+    this.stoneStmt.run(stone.id, stone.epoch, stone.movedTo, stone.at, stone.workdir, stone.branch);
+  }
+
+  retire(id: string): void {
+    this.db.exec("BEGIN");
+    try {
+      this.deleteStmt.run(id);
+      this.forgetEventsStmt.run(id);
+      this.forgetCommentsStmt.run(id);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  forgetTombstone(id: string): void {
+    this.forgetStoneStmt.run(id);
+  }
+}
+
+export class SqliteBoardConfigStore implements BoardConfigStore {
+  private readonly listStmt: StatementSync;
+  private readonly saveStmt: StatementSync;
+  private readonly trimStmt: StatementSync;
+
+  constructor(db: DatabaseSync) {
+    this.listStmt = db.prepare("SELECT revision, hash, text, at FROM board_configs ORDER BY revision");
+    this.saveStmt = db.prepare(
+      "INSERT INTO board_configs (revision, hash, text, at) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT(revision) DO UPDATE SET hash = excluded.hash, text = excluded.text, at = excluded.at",
+    );
+    this.trimStmt = db.prepare("DELETE FROM board_configs WHERE revision NOT IN (SELECT revision FROM board_configs ORDER BY revision DESC LIMIT ?)");
+  }
+
+  current(): BoardRevision | null {
+    return this.list().at(-1) ?? null;
+  }
+
+  list(): BoardRevision[] {
+    return this.listStmt.all().map((row) => ({
+      revision: Number(row["revision"]),
+      hash: String(row["hash"]),
+      text: String(row["text"]),
+      at: Number(row["at"]),
+    }));
+  }
+
+  save(revision: BoardRevision): void {
+    this.saveStmt.run(revision.revision, revision.hash, revision.text, revision.at);
+    this.trimStmt.run(MAX_BOARD_REVISIONS);
+  }
+}
+
+function readJson(value: unknown): unknown {
+  if (typeof value !== "string") return null;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    // A row this build cannot read is skipped, never a reason to fail the listing.
+    return null;
+  }
+}
+
+/** A flow this build cannot read, or none at all, stands where the row's status says, with no run. */
+function readFlow(row: Record<string, unknown>, status: StoredTaskStatus, at: number): TaskFlow {
+  const base = flowOf(status, at);
+  const stored = readJson(row["flow_json"]);
+  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) {
+    return row["board_column"] == null ? base : { ...base, column: String(row["board_column"]) };
+  }
+  const flow = { ...base, ...(stored as Partial<TaskFlow>) };
+  if (typeof flow.column !== "string") flow.column = base.column;
+  return flow;
+}
+
+function readTask(row: Record<string, unknown>): TaskRecord {
+  const status = String(row["status"]);
+  const stored = (STORED_TASK_STATUSES as readonly string[]).includes(status) ? (status as StoredTaskStatus) : "running";
+  return {
+    id: String(row["id"]),
+    title: String(row["title"]),
+    brief: String(row["brief"]),
+    status: stored,
+    summary: row["summary"] == null ? null : String(row["summary"]),
+    summaryAt: row["summary_at"] == null ? null : Number(row["summary_at"]),
+    summaryBy: row["summary_by"] == null ? null : String(row["summary_by"]),
+    agent: String(row["agent"]),
+    customAgent: row["custom_agent"] == null ? null : String(row["custom_agent"]),
+    // A code from a newer build reads as nobody's, which claims nothing about who holds it.
+    assignee: TASK_ASSIGNEES[Number(row["assigned"])] ?? "nobody",
+    cwd: String(row["cwd"]),
+    key: row["key"] == null ? null : String(row["key"]),
+    createdAt: Number(row["created_at"]),
+    updatedAt: Number(row["updated_at"]),
+    flow: readFlow(row, stored, Number(row["updated_at"])),
   };
 }

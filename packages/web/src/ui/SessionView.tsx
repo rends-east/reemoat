@@ -6,20 +6,22 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type MouseEvent,
   type ReactNode,
 } from "react";
 import { backgroundReporting } from "../tasks";
-import { echoFor, echoVersion, subscribeEchoes } from "../echo";
+import { echoesFor, echoVersion, subscribeEchoes } from "../echo";
 import { hiddenFinished, hiddenFinishedVersion, hideFinished, subscribeHiddenFinished } from "../finishedTasks";
 import { permissionContext } from "../permission";
+import { RECONNECT_QUIET_MS } from "../reach";
+import { drawnInNoList } from "../boardAgent";
 import { keyOf, type SessionRef } from "../ids";
 import { ApiError } from "../http";
 import { describe, missingRowReason } from "../machine";
-import { displayCwd, downloadablePath, folderLabel, INLINE_DOWNLOADS, relativeTo } from "../paths";
-import { navigate } from "../router";
+import { displayCwd, downloadablePath, INLINE_DOWNLOADS, relativeTo } from "../paths";
+import { boardConfigPath, navigate } from "../router";
 import { settingsPath } from "../settings";
 import { elapsedSince, store, type AppState, type SessionRow } from "../store";
+import { monotonicNow } from "../wake";
 import { machineDisplayName } from "../machineOrder";
 import {
   humanRequests,
@@ -27,6 +29,7 @@ import {
   mayStillReport,
   backgroundTasksOf,
   queuedSeqs,
+  waitsBelow,
   showsWorking,
   deliversQueued,
   turnInFlight,
@@ -41,23 +44,29 @@ import { Composer } from "./Composer";
 import { ConnectionPill } from "./ConnectionPill";
 import { EventList } from "./EventList";
 import { useFollow } from "./follow";
+import { usePast } from "./past";
 import { FileAccessContext, type FileAccess } from "./files";
 import { saveBlob } from "./download";
+import { boardSelected, groupsVersion, subscribeGroups } from "./groups";
 import { Header } from "./Header";
 import { MentionScope } from "./MentionLink";
 import { ElicitationCard } from "./ElicitationCard";
 import { PermissionCard } from "./PermissionCard";
 import { RenameField, resumeSession, SessionMenu } from "./SessionMenu";
+import { TaskBand } from "./board/TaskBand";
 import { toast } from "./Toast";
 import { TASK_PANEL_GUTTER } from "./TaskPanel";
+import { Unreachable, unreadCause } from "./Unreachable";
 import {
   COLUMN,
   Icon,
   MachineLabel,
   TranscriptSkeleton,
   nicknameLine,
+  NO_FOLDER,
   sessionLabel,
   sessionNotice,
+  workspaceLabel,
 } from "./bits";
 
 // One identity: this feeds a context, and a fresh Set per render would re-render every bubble.
@@ -68,12 +77,37 @@ const EMPTY_TASKS: readonly BackgroundTask[] = [];
 /** The card frame's own 8px under the panel, and the pill's 12px off whatever it floats over. */
 const PILL_OVER_CARD_PX = 20;
 
-export function SessionView({ state, sessionRef }: { state: AppState; sessionRef: SessionRef }): ReactNode {
+/** A screen that draws a conversation under a header of its own: Edit board, around its config agent (Q3.743). */
+export interface SessionChrome {
+  title: ReactNode;
+  subtitle: ReactNode;
+  /** The header's trailing controls, handed the door to Background tasks, which this view owns. */
+  actions: (openTasks: () => void) => ReactNode;
+  /** The screen's own panel is docked where Background tasks docks: while it is, that one stays closed. */
+  docked: boolean;
+  /** Background tasks is opening, so the screen's own panel goes. */
+  onOpenTasks: () => void;
+  /** Said where the conversation has nothing in it yet. */
+  empty: ReactNode;
+}
+
+export function SessionView({
+  state,
+  sessionRef,
+  chrome = null,
+}: {
+  state: AppState;
+  sessionRef: SessionRef;
+  chrome?: SessionChrome | null;
+}): ReactNode {
   const key = keyOf(sessionRef);
   const row = state.rowsByKey.get(key);
   const transcript = state.transcripts.get(key);
   const machine = state.machines.find((candidate) => candidate.id === sessionRef.machineId);
   const [renaming, setRenaming] = useState(false);
+  // Opened from the board's page, it goes back to the board (Q3.734).
+  useSyncExternalStore(subscribeGroups, groupsVersion);
+  const board = boardSelected();
 
   // Bumped by the composer on every send so the transcript returns to its foot; a counter, since two sends are two requests.
   const [tailRequest, setTailRequest] = useState(0);
@@ -98,21 +132,39 @@ export function SessionView({ state, sessionRef }: { state: AppState; sessionRef
   // Held here because at xl the docked panel must move this whole column; reset on a switch, since this pane is not remounted.
   const [tasksOpen, setTasksOpen] = useState(false);
   useEffect(() => setTasksOpen(false), [key]);
-  const openTasks = useCallback(() => setTasksOpen(true), []);
+  const docked = chrome?.docked === true;
+  useEffect(() => {
+    if (docked) setTasksOpen(false);
+  }, [docked]);
+  const onChromeTasks = chrome?.onOpenTasks;
+  const openTasks = useCallback(() => {
+    onChromeTasks?.();
+    setTasksOpen(true);
+  }, [onChromeTasks]);
   const closeTasks = useCallback(() => setTasksOpen(false), []);
   // Opaque, because below lg a back swipe draws the list under it (Q3.663).
   const back = useBackSwipe();
   const mentionScope = useMemo(() => ({ here: sessionRef.machineId as string, mentions: [] }), [sessionRef.machineId]);
+  // A conversation just opened has no stream yet, and that wait is dated from the opening.
+  const opened = useMemo(() => monotonicNow(), [key]);
+  const stream = transcript?.stream ?? null;
+  // What was last drawn stands through a reconnect shorter than the quiet window; the trouble itself is the pill's to say (Q3.714).
+  const stale = usePast(stream === null ? opened : stream.downSince, RECONNECT_QUIET_MS);
 
   if (row === undefined) {
     const why = missingRowReason(machine?.reach ?? null, state.listed.has(sessionRef.machineId));
+    // A machine the list does not hold is gone only if the list was read: before that it is a wait, or what was not reached (Q3.709).
+    const unread = machine === undefined && state.registry !== "known";
+    const cause = unread ? unreadCause(state) : null;
     return (
       <div ref={back.ref} onPointerDownCapture={back.press} className="flex min-h-0 flex-1 flex-col bg-surface">
-        <Header title={<span className="text-base font-semibold">Session</span>} close backRef={back.gate} />
-        {why === "loading" ? (
+        <Header title={<span className="text-base font-semibold">Session</span>} close board={board} backRef={back.gate} />
+        {why === "loading" || (unread && cause === null) ? (
           <div className={`${COLUMN} px-4 py-2`}>
             <TranscriptSkeleton />
           </div>
+        ) : cause !== null ? (
+          <Unreachable cause={cause} />
         ) : (
           <p className="p-6 text-center text-sm text-muted">
             {why === "no_machine"
@@ -127,57 +179,62 @@ export function SessionView({ state, sessionRef }: { state: AppState; sessionRef
   }
 
   const session = row.snapshot;
-  const stream = transcript?.stream ?? null;
-  // Anything not live, since a handshake can sit in `connecting` indefinitely; the trouble itself is the pill's to say.
-  const stale = stream === null || stream.phase !== "live";
-
 
   return (
     // `min-h-0` so the transcript scrolls; the gutter pads this column because the fixed panel displaces nothing.
     <div
       ref={back.ref}
       onPointerDownCapture={back.press}
-      className={`flex min-h-0 flex-1 flex-col bg-surface ${tasksOpen ? TASK_PANEL_GUTTER : ""}`}
+      className={`flex min-h-0 flex-1 flex-col bg-surface ${tasksOpen || docked ? TASK_PANEL_GUTTER : ""}`}
     >
-      <Header
-        title={
-          <>
-            <SessionTitle
-              row={row}
+      {chrome !== null ? (
+        <Header title={chrome.title} subtitle={chrome.subtitle} close board backRef={back.gate}>
+          {chrome.actions(openTasks)}
+        </Header>
+      ) : (
+        <Header
+          title={
+            <>
+              <SessionTitle
+                row={row}
+                roots={state.rootsByMachine.get(sessionRef.machineId) ?? []}
+                renaming={renaming}
+                onRenaming={setRenaming}
+              />
+              {session.pinned === true && (
+                <span className="inline-flex w-3 shrink-0 justify-center text-muted" title="Pinned">
+                  <Icon as={Pin} size={12} />
+                  <span className="sr-only">Pinned</span>
+                </span>
+              )}
+            </>
+          }
+          subtitle={
+            <WorkspaceLine
+              nickname={nicknameLine(session)}
+              machineName={machineDisplayName({ id: sessionRef.machineId, name: row.machineName }, state.localMachineId)}
+              workspace={session.workspace}
               roots={state.rootsByMachine.get(sessionRef.machineId) ?? []}
-              renaming={renaming}
-              onRenaming={setRenaming}
             />
-            {session.pinned === true && (
-              <span className="inline-flex w-3 shrink-0 justify-center text-muted" title="Pinned">
-                <Icon as={Pin} size={12} />
-                <span className="sr-only">Pinned</span>
-              </span>
-            )}
-          </>
-        }
-        subtitle={
-          <WorkspaceLine
-            nickname={nicknameLine(session)}
-            machineName={machineDisplayName({ id: sessionRef.machineId, name: row.machineName }, state.localMachineId)}
-            workspace={session.workspace}
-            roots={state.rootsByMachine.get(sessionRef.machineId) ?? []}
+          }
+          close
+          board={board || drawnInNoList(session)}
+          back={drawnInNoList(session) ? { to: boardConfigPath(), label: "Back to Edit board" } : null}
+          backRef={back.gate}
+        >
+          {/* At every width: Background tasks has no other door once nothing is outstanding. Q3.631. */}
+          <SessionMenu
+            onOpenTasks={openTasks}
+            onRename={() => setRenaming(true)}
+            sessionRef={sessionRef}
+            state={state}
           />
-        }
-        close
-        backRef={back.gate}
-      >
-        {/* At every width: Background tasks has no other door once nothing is outstanding. Q3.631. */}
-        <SessionMenu
-          onOpenTasks={openTasks}
-          onRename={() => setRenaming(true)}
-          sessionRef={sessionRef}
-          state={state}
-        />
-      </Header>
+        </Header>
+      )}
 
       {/* Above the conversation region, so the absolute ask card cannot paint over it. */}
       <ExitNotice row={row} machineName={row.machineName} />
+      <TaskBand state={state} sessionRef={sessionRef} />
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Every `@name` drawn below resolves against this conversation's machine first (Q3.682). */}
@@ -185,6 +242,7 @@ export function SessionView({ state, sessionRef }: { state: AppState; sessionRef
           <Transcript
             sessionRef={sessionRef}
             state={state}
+            empty={chrome?.empty ?? null}
             tailRequest={tailRequest}
             stale={stale}
             askHeight={askHeight}
@@ -251,7 +309,7 @@ function SessionTitle({
   renaming: boolean;
   onRenaming: (next: boolean) => void;
 }): ReactNode {
-  const fallback = folderLabel(row.snapshot.workspace.requestedCwd, roots);
+  const fallback = workspaceLabel(row.snapshot.workspace, roots);
 
   if (renaming) {
     return (
@@ -331,24 +389,29 @@ function WorkspaceLine({
   const where = workspace.requestedCwd;
   const branch = workspace.git?.branch ?? null;
   return (
-    <span onMouseDown={selectUnit} className="flex min-w-0 items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-1.5">
       {nickname !== null && (
         <>
-          <span data-unit="" className="shrink-0">{nickname}</span>
+          <span className="shrink-0">{nickname}</span>
           <span className="shrink-0 text-faint">·</span>
         </>
       )}
-      <span data-unit="" className="flex shrink-0">
+      <span className="flex shrink-0">
         <MachineLabel name={machineName} />
       </span>
       <span className="shrink-0 text-faint">·</span>
-      <span data-unit="" className="truncate font-mono" title={where}>{displayCwd(where, roots)}</span>
+      {workspace.scratch === true ? (
+        // Sans: a statement about where it runs, the tmp path only on a hover (Q3.751).
+        <span className="truncate" title={where}>{NO_FOLDER}</span>
+      ) : (
+        <span className="truncate font-mono" title={where}>{displayCwd(where, roots)}</span>
+      )}
       {workspace.mode === "worktree" && branch !== null && (
         <>
           <span className="text-faint">·</span>
           <span className="flex min-w-0 items-center gap-1 text-muted">
             <Icon as={GitBranch} size={10} />
-            <span data-unit="" className="truncate">{branch}</span>
+            <span className="truncate">{branch}</span>
           </span>
         </>
       )}
@@ -356,25 +419,10 @@ function WorkspaceLine({
   );
 }
 
-/**
- * From the third click on, the header line selects the one item under the pointer — the folder, the branch — and nothing on a
- * separator, where WebKit's paragraph took the title too and painted the header's whole width (Q3.696).
- */
-function selectUnit(event: MouseEvent<HTMLElement>): void {
-  if (event.detail < 3 || event.button !== 0) return;
-  event.preventDefault();
-  const unit = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-unit]") : null;
-  const selection = window.getSelection();
-  if (unit === null || selection === null || !event.currentTarget.contains(unit)) return;
-  const range = document.createRange();
-  range.selectNodeContents(unit);
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
 function Transcript({
   sessionRef,
   state,
+  empty,
   tailRequest,
   stale,
   askHeight,
@@ -384,6 +432,7 @@ function Transcript({
 }: {
   sessionRef: SessionRef;
   state: AppState;
+  empty: ReactNode;
   tailRequest: number;
   stale: boolean;
   askHeight: number;
@@ -396,14 +445,14 @@ function Transcript({
   const snapshot = row?.snapshot ?? null;
   const root = snapshot?.workspace.root ?? null;
   useSyncExternalStore(subscribeEchoes, echoVersion);
-  const echo = echoFor(key);
+  const echoes = echoesFor(key);
 
   // Subscribed by version: a fresh Set per call would loop `useSyncExternalStore`.
   useSyncExternalStore(subscribeHiddenFinished, hiddenFinishedVersion);
   const hiddenFinishedIds = hiddenFinished(key);
 
   // Optimistic: an echo in flight counts as working, bounded by the echo's own lifetime; `showsWorking` itself stays pure.
-  const working = echo !== null || (snapshot !== null && (showsWorking(snapshot) || deliversQueued(snapshot)));
+  const working = echoes.length > 0 || (snapshot !== null && (showsWorking(snapshot) || deliversQueued(snapshot)));
   const reporting = snapshot !== null && mayStillReport(snapshot);
   const engaged = snapshot !== null && turnInFlight(snapshot);
   const startedAt = snapshot === null ? null : workStartedAt(snapshot);
@@ -485,9 +534,11 @@ function Transcript({
           {transcript !== undefined && (
             <FileAccessContext.Provider value={files}>
               <EventList
+                empty={empty}
                 files={files}
-                echo={echo}
+                echoes={echoes}
                 queued={queued}
+                waitBelow={snapshot !== null && waitsBelow(snapshot)}
                 transcript={transcript}
                 askHeight={askHeight}
                 working={working}

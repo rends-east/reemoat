@@ -1,3 +1,5 @@
+import { DEFAULT_BOARD } from "@reemoat/board";
+import { columnTitle } from "./board";
 import type { Route } from "./router";
 import { isOverlayPath } from "./ui/overlay";
 import { marketUpFrom } from "./market";
@@ -20,12 +22,16 @@ export function depthOf(route: Route): number {
     case "gate":
       return 0;
     case "session":
+    case "task":
       return 1;
+    case "boardConfig":
+      return route.pane === "chat" ? 1 : 2;
     case "legal":
       return 1;
     case "plugin":
       return 1;
     case "new":
+    case "newTask":
       return 1;
     case "agent":
       return route.step === null ? 2 : 3;
@@ -57,9 +63,13 @@ export function sheetKind(route: Route): string | null {
       return "plugins";
     case "plugin":
       return "plugin";
+    case "newTask":
+      return "task";
     case "home":
     case "gate":
     case "session":
+    case "task":
+    case "boardConfig":
     case "legal":
       return null;
   }
@@ -69,6 +79,7 @@ export function isSheet(route: Route): boolean {
   return (
     route.name === "settings" ||
     route.name === "new" ||
+    route.name === "newTask" ||
     route.name === "agent" ||
     route.name === "plugin" ||
     route.name === "plugins"
@@ -99,6 +110,12 @@ export function newSessionPath(machine?: string, cwd?: string): string {
   return cwd === undefined ? base : `${base}/${encodeURIComponent(cwd)}`;
 }
 
+/** Back to the New session a trip began at, folder included; a fresh one for that machine otherwise. */
+export function newSessionFor(machine: string, origin: string | null): string {
+  const base = newSessionPath(machine);
+  return origin !== null && (origin === base || origin.startsWith(`${base}/`)) ? origin : base;
+}
+
 /** The segment is an address kept for old links; sheetTitle carries the readable name. */
 export type AgentStep = "llm" | "harness";
 
@@ -108,8 +125,11 @@ export function isAgentStep(value: string): value is AgentStep {
   return (AGENT_STEPS as readonly string[]).includes(value);
 }
 
-/** Rail pop-ups name themselves, single-column ones name the screen; null only for a plugin view (Q3.427, Q3.432, Q3.473, Q3.484). */
-export function sheetTitle(route: Route): string | null {
+/**
+ * Rail pop-ups name themselves, single-column ones name the screen; null only for a plugin view (Q3.427, Q3.432, Q3.473, Q3.484).
+ * A column's + is named by the column's title on the account's board, handed in; the default preset's otherwise.
+ */
+export function sheetTitle(route: Route, titleOf: (column: string) => string = (column) => columnTitle(DEFAULT_BOARD, column)): string | null {
   switch (route.name) {
     case "settings":
       return "Settings";
@@ -119,6 +139,8 @@ export function sheetTitle(route: Route): string | null {
       return null;
     case "new":
       return "New session";
+    case "newTask":
+      return route.column === null ? "New task" : `New task in ${titleOf(route.column)}`;
     case "agent":
       switch (route.step) {
         case "llm":
@@ -132,6 +154,8 @@ export function sheetTitle(route: Route): string | null {
     case "home":
     case "gate":
     case "session":
+    case "task":
+    case "boardConfig":
     case "legal":
       return null;
   }
@@ -182,10 +206,14 @@ export function upFrom(route: Route, under: string, origin: string | null = null
     case "gate":
       return null;
     case "session":
+    case "task":
       return "/";
+    case "boardConfig":
+      return route.pane === "chat" ? "/" : "/board";
     case "legal":
       return "/";
     case "new":
+    case "newTask":
     case "plugin":
       return under;
     // Not under, which would close the whole stack; origin wins only when another pop-up opened the builder.
@@ -209,8 +237,17 @@ export function overlayKind(pathname: string): string {
   return pathname.split("/")[1] ?? "";
 }
 
-/** Set only when one overlay opens a different one; walking deeper inside one keeps held. */
+/** A conversation or a task's page, read off a path by the segments the router parses them by. */
+export function screenAt(pathname: string): "session" | "task" | null {
+  const parts = pathname.split("/").filter((part) => part.length > 0);
+  if (parts[0] !== "m" || parts[1] === undefined || parts[3] === undefined) return null;
+  return parts[2] === "s" ? "session" : parts[2] === "t" ? "task" : null;
+}
+
+/** Set only when one overlay opens a different one, or a conversation its task's page; walking deeper inside one keeps held. */
 export function originFor(here: string, target: string, held: string | null): string | null {
+  // A task's page leads back to the conversation it was opened from, through a move to another machine too (Q3.736).
+  if (screenAt(target) === "task") return screenAt(here) === "session" ? here : screenAt(here) === "task" ? held : null;
   if (!isOverlayPath(target)) return null;
   if (!isOverlayPath(here)) return null;
   return overlayKind(here) === overlayKind(target) ? held : here;

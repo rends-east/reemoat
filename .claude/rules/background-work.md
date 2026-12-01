@@ -12,10 +12,11 @@ paths:
 What `TaskPanel` shows and how somebody reaches it; its width, exit and drag are
 `docked-panels.md`'s.
 
-- **One surface, two doors.** `WaitingFoot` counts both sources and opens `TaskPanel` only
+- **One surface, three doors.** `WaitingFoot` counts both sources and opens `TaskPanel` only
   while something is outstanding: `outstanding > 0` decides alone, never `retained`
   (Q3.698). The other door is the session header's kebab, at every width (`web-shell.md`,
-  Q3.631). The foot holds no list and claims no region (`aria-haspopup="dialog"`, never
+  Q3.631). A third is the transcript's `N tasks stopped` row, always open (Q2.257). The
+  foot holds no list and claims no region (`aria-haspopup="dialog"`, never
   `aria-expanded`). The panel's decisions (section order and labels, the chip table over
   five states, duration and token formatters, the four-cell meter) are pure in `tasks.ts`
   for `webcheck`. Strings and rules are Claude Code's `background-tasks-dialog`; each
@@ -72,6 +73,9 @@ first step). A finished one is timed to its last step's end, never the turn's. T
 conversation's card reads the same answer through `TasksContext` (*Running in the
 background*); `callStates` merges the log's answer under the daemon's, a live daemon row
 outranking it.
+
+**An attached one** runs until its call ends, else is stopped by a turn end after it with no step
+at work or begun since: claude drops a call with the response a mid-turn message replaced (Q3.750).
 
 Known wrong (Q3.699): outside auto mode there is no closing step, so a finished subagent
 reads as running until its turn ends; one thinking long with the session idle reads as done

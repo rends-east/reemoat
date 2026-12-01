@@ -85,7 +85,8 @@ System Settings → Privacy & Security. On Windows, choose **More info → Run a
 1. **Open the app.** Its first screen offers the hosted control plane at
    `app.reemoat.com`; the pencil beside it points the app at your own instead.
 2. **Sign in**, or [create an account](https://app.reemoat.com/register). On a Mac,
-   the app then sets this computer up as your first machine.
+   the app then sets this computer up as your first machine. It is one while the app
+   is open; a daemon the installer below sets up comes back by itself after a restart.
 3. **Set up an agent.** Open Settings → Machines → your machine → Agents, and choose
    **Set up** from an agent's menu. The app installs it with the vendor's own
    installer, then walks you through signing in, with no terminal on the machine.
@@ -101,10 +102,12 @@ desk or a Mac without the app:
 curl -fsSL https://github.com/rends-east/reemoat/releases/latest/download/install.sh | sh
 ```
 
-It asks which control plane to join and who you are there (sign in, sign up, or
-paste a key), then installs the daemon, adds the machine and starts it. Nothing
-needs `sudo` or Docker, nothing is written to your shell profile, and no port is
-opened: the machine dials out to the relay. The daemon and its checkout live under
+It asks which control plane to join and who you are there (sign in, or paste a
+key), then installs the daemon, adds the machine and starts it, and the daemon
+comes back by itself after a reboot. Nothing needs Docker, nothing is written to
+your shell profile, and no port is opened: the machine dials out to the relay.
+The one thing that can need `sudo` is asked about first: on a Linux that will not
+start your services at boot without it, one command turns that on. The daemon and its checkout live under
 `~/.reemoat` and `~/srv/reemoat`. The command downloads from this repository and
 joins nothing until you name a control plane, with `--url https://your-control-plane`
 or the answer to its first question.
@@ -140,7 +143,8 @@ Three pieces, and you can run all of them yourself.
   endpoint to point one at — and it lands in the same lists. Every agent that takes
   MCP over HTTP is also handed a `reemoat` server with two tools, `list_agents` and
   `send_message`, which is how agents reach each other, on one machine or across
-  the relay.
+  the relay, and four for the task board, with which an agent proposes work and the
+  agent doing a task reports on it.
 - **The control plane** issues identity and relays requests. It holds the accounts,
   the machines and the grants, and it signs the short-lived capabilities the app
   spends. It runs in a container, on a box of its own.
@@ -187,11 +191,11 @@ has the prerequisites and what is not built.
 |---|---|
 | `CLAUDE.md` | The rules as they stand — what you need in order to *change* the code |
 | `.claude/rules/` | The same, per area, loaded when you open a file it covers |
-| `docs/API.md` | The HTTP surface of both services — 134 routes, what each is for, and the conventions every one of them answers in |
+| `docs/API.md` | The HTTP surface of both services — 172 routes, what each is for, and the conventions every one of them answers in |
 | `docs/PLUGINS.md` | Writing a plugin: the manifest, the host API, the drawing vocabulary, and what a plugin is trusted with |
 | `docs/NATIVE.md` | The native app: building it, the prerequisites per platform, what signing and notarization would take, and what is deliberately not built |
 | `docs/RELEASING.md` | Where the version is written down, when it moves, and what a tag does that a push does not |
-| `docs/DECISIONS.md` | **Why** any of it is that way. 1133 entries, question → decision, with the measurement behind each and the alternatives that were tried and taken back out |
+| `docs/DECISIONS.md` | **Why** any of it is that way. 1245 entries, question → decision, with the measurement behind each and the alternatives that were tried and taken back out |
 | `deploy/README.md` | The deployment surface in full |
 | `deploy/RELAYS.md` | Running more than one relay, and the order of operations |
 | `CHANGELOG.md` | What changed in each release, and what a 0.x minor is allowed to break |

@@ -8,12 +8,14 @@ import {
   MAX_SOCKET_MESSAGE_BYTES,
   MessageAssembler,
   NoiseHandshake,
+  approvalCode,
   decodeFrame,
   decodeJson,
   encodeFrame,
   encodeJsonFrame,
   encodeMessageFrames,
   frameLength,
+  keyFingerprint,
   localStaticKey,
   publicFromSecret,
   randomSecretKey,
@@ -518,6 +520,43 @@ process.stdout.write("\none socket message, in pieces\n");
 
   const next = assembler.push(new Uint8Array(4)) ? assembler.end() : null;
   report("while the same assembler is ready for the next message", next?.length === 4, `${next?.length ?? -1} bytes`);
+}
+
+{
+  process.stdout.write("\nwhat a person compares on two screens\n");
+  const device = Uint8Array.from({ length: 32 }, (_value, index) => index);
+  const machineKey = Uint8Array.from({ length: 32 }, (_value, index) => 32 + index);
+
+  // Pinned, because the two ends ship apart: a build that derives another code agrees with no daemon in the fleet.
+  check("an approval code is the one every earlier build derives", approvalCode(device), "P0EBX-PHYWE");
+  check("and a key's fingerprint likewise", keyFingerprint(device), "2YNE-ZV79-GKKR-W01V");
+  check("the code is of the asking key, so another key has another", approvalCode(machineKey), "0BSW9-VWZKD");
+  check("a fingerprint is of one key", keyFingerprint(machineKey), "F8BT-4P50-PC49-GM8E");
+
+  const flipped = device.slice();
+  flipped[31] = flipped[31]! ^ 1;
+  check("one bit of the asking key moves the code", approvalCode(flipped) === approvalCode(device), false);
+  // One input: a second key in the code is a second thing one party may choose, and equal codes then cost 2^25 (Q1.656).
+  check("and the asking key is all it takes", approvalCode.length, 1);
+  report(
+    "no letter in a code has a second reading",
+    !/[ILOU]/.test(`${approvalCode(device)}${keyFingerprint(device)}${keyFingerprint(machineKey)}`),
+    "Crockford's alphabet",
+  );
+  let refused = 0;
+  for (const bad of [new Uint8Array(31), new Uint8Array(33), new Uint8Array(0)]) {
+    try {
+      approvalCode(bad);
+    } catch {
+      refused += 1;
+    }
+    try {
+      keyFingerprint(bad);
+    } catch {
+      refused += 1;
+    }
+  }
+  check("a key of the wrong length throws rather than yielding a code for something else", refused, 6);
 }
 
 process.stdout.write(failures === 0 ? "\nall green\n" : `\n${failures} failure(s)\n`);

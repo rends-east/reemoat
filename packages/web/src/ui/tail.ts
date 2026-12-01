@@ -169,7 +169,16 @@ export interface GapNode {
   gap: Gap;
 }
 
-export type TailNode = TextNode | ToolNode | UpdateNode | ChangeNode | GroupNode | EventNode | GapNode;
+/** Background tasks stopped with nothing drawn between them: one row, a door into the panel (Q2.257). */
+export interface StoppedNode {
+  kind: "stopped";
+  key: string;
+  seq: number;
+  parentId: null;
+  count: number;
+}
+
+export type TailNode = TextNode | ToolNode | UpdateNode | ChangeNode | GroupNode | EventNode | GapNode | StoppedNode;
 
 /** Value equality for `React.memo`: `buildTail` rebuilds every node per token; members compare by `===` since stored events are never mutated. */
 export function sameNode(a: TailNode, b: TailNode): boolean {
@@ -230,6 +239,8 @@ export function sameNode(a: TailNode, b: TailNode): boolean {
       const other = b as GapNode;
       return a.gap.from === other.gap.from && a.gap.to === other.gap.to && a.gap.reason === other.gap.reason;
     }
+    case "stopped":
+      return a.count === (b as StoppedNode).count;
   }
 }
 
@@ -793,7 +804,10 @@ function agentTask(node: ToolNode, context: AgentContext): AgentTask {
 function attachedEnd(node: ToolNode, context: AgentContext): { state: AgentTaskState; endedAt: number | null } {
   if (node.status === "failed") return { state: "failed", endedAt: node.endedAt };
   if (node.status === "completed") return { state: "completed", endedAt: node.endedAt };
-  if (node.seq > context.floor && context.live) return { state: "running", endedAt: null };
+  // A turn ended after it with no step of its own at work or begun since: claude dropped it with the response it was in (Q3.750).
+  const since = Math.max(node.lastStepSeq, node.seq);
+  const outlived = node.runningStepSeq <= context.floor && context.edges.some((edge) => edge.seq > since);
+  if (node.seq > context.floor && context.live && !outlived) return { state: "running", endedAt: null };
   // Stranded: a restart or an abandoned turn below it, or a session that stopped.
   return { state: "stopped", endedAt: context.edges.find((edge) => edge.seq > node.seq)?.at ?? node.lastStepAt };
 }
@@ -941,11 +955,26 @@ export function foldRuns(
   return out;
 }
 
+const TASK_STOPPED_PREFIX = "**Task stopped by user:** ";
+const TASK_STOPPED_TEXT = "1 task stopped";
+
+/** The adapter's acknowledgement of a stopped task, as the daemon logs it now or as it was logged before that (Q2.257). */
+export function stopsTask(text: string, messageId: string | null): boolean {
+  const notice = messageId !== null && messageId.startsWith("~");
+  return notice && (text === TASK_STOPPED_TEXT || text.startsWith(TASK_STOPPED_PREFIX));
+}
+
+export function stoppedSays(count: number): string {
+  return `${count} task${count === 1 ? "" : "s"} stopped`;
+}
+
 export function buildTail(
   events: readonly StoredEvent[],
   gaps: readonly Gap[],
   cut = 0,
   decisions: ReadonlyMap<string, PermissionOptionKind> = new Map(),
+  /** Prompt seqs drawn under the conversation while they wait (Q3.754); `splitWaiting` takes them out of the rows. */
+  waiting: ReadonlySet<number> = NO_SEQS,
 ): Tail {
   const collected: TailNode[] = [];
   let taskFloor = 0;
@@ -975,21 +1004,36 @@ export function buildTail(
 
   const resolvedPermissions = new Set<string>();
   const resolvedElicitations = new Set<string>();
-  const askedThrough = new Set<string>();
+  const askedThrough = callsCardsStandFor(events, cut);
+  // A queued message's prompt seq → where it was handed over, which is newer, so read before the prompt on this walk (Q3.754).
+  const deliveredAt = new Map<number, number>();
 
   const flush = (): void => {
     if (run === null) return;
     const current = run;
+    run = null;
+    const text = current.parts.reverse().join("");
+    if (current.role === "agent" && stopsTask(text, current.messageId)) {
+      // Walking back, so the row ends keyed on its oldest notice and a later stop keeps the key.
+      const newer = collected.at(-1);
+      if (newer?.kind === "stopped") {
+        newer.count += 1;
+        newer.seq = current.seq;
+        newer.key = `t${current.seq}`;
+      } else {
+        collected.push({ kind: "stopped", key: `t${current.seq}`, seq: current.seq, parentId: null, count: 1 });
+      }
+      return;
+    }
     collected.push({
       kind: "text",
       key: `t${current.seq}`,
       seq: current.seq,
       role: current.role,
       thought: current.thought,
-      text: current.parts.reverse().join(""),
+      text,
       parentId: null,
     });
-    run = null;
   };
 
   let index = events.length - 1;
@@ -1085,17 +1129,12 @@ export function buildTail(
 
     if (event.type === "permission_resolved") resolvedPermissions.add(event.permissionId);
     if (event.type === "elicitation_resolved") resolvedElicitations.add(event.elicitationId);
-    if (
-      (event.type === "elicitation_request" || event.type === "elicitation_resolved") &&
-      event.toolCallId !== null
-    ) {
-      askedThrough.add(event.toolCallId);
-    }
-    // A sent file's card stands for the call that sent it, as a question's does (Q2.252).
-    if (event.type === "file_sent" && event.toolCallId !== null) askedThrough.add(event.toolCallId);
+    if (event.type === "prompt_delivered") for (const seq of event.seqs) deliveredAt.set(seq, stored.seq);
 
+    // Drawn where it was handed over, or under the conversation while it waits (Q3.754), so it splits no answer either.
+    const moved = event.type === "prompt" && (deliveredAt.has(stored.seq) || waiting.has(stored.seq));
     // Silent events must not split a text run into two Markdown blocks; `turn_end` still does.
-    if (!TRANSCRIPT_SILENT.has(event.type)) flush();
+    if (!TRANSCRIPT_SILENT.has(event.type) && !moved) flush();
 
     const node = nodeFor(
       stored,
@@ -1107,6 +1146,9 @@ export function buildTail(
     );
     if (node !== null) {
       if (stored.event.type === "plan" && collected.length === planFloor) continue;
+      // Drawn where its turn began, after the answer it waited on; the key stays its own, and the sort below places it.
+      const delivered = event.type === "prompt" ? deliveredAt.get(stored.seq) : undefined;
+      if (delivered !== undefined) node.seq = delivered;
       collected.push(node);
       if (stored.event.type === "plan") planFloor = collected.length;
     }
@@ -1148,6 +1190,24 @@ export function buildTail(
   return { rows: foldRuns(rows, decisions), hidden: index + 1, taskFloor, turnEdges: turnEdges.reverse() };
 }
 
+/** The calls a question's or a sent file's card stands for (Q2.251, Q2.252), read whole: codex may announce one after its card. */
+function callsCardsStandFor(events: readonly StoredEvent[], cut: number): Set<string> {
+  const calls = new Set<string>();
+  for (let at = events.length - 1; at >= 0; at -= 1) {
+    const stored = events[at];
+    if (stored === undefined) continue;
+    if (stored.seq < cut) break;
+    const event = stored.event;
+    if (
+      (event.type === "elicitation_request" || event.type === "elicitation_resolved" || event.type === "file_sent") &&
+      event.toolCallId !== null
+    ) {
+      calls.add(event.toolCallId);
+    }
+  }
+  return calls;
+}
+
 /** Event types that never draw a row; `workspace` warnings are deliberately drawn nowhere. */
 export const TRANSCRIPT_SILENT: ReadonlySet<string> = new Set([
   "agent_config",
@@ -1156,11 +1216,34 @@ export const TRANSCRIPT_SILENT: ReadonlySet<string> = new Set([
   "other",
   "status",
   "workspace",
+  "prompt_delivered",
 ]);
+
+const NONE_WAITING: readonly TailNode[] = [];
+
+const NO_SEQS: ReadonlySet<number> = new Set();
+
+/** The rows a message still waiting for the agent leaves in place, and those drawn under the conversation (Q3.754). */
+export function splitWaiting(
+  rows: readonly TailNode[],
+  queued: ReadonlySet<number>,
+): { drawn: readonly TailNode[]; waiting: readonly TailNode[] } {
+  if (queued.size === 0) return { drawn: rows, waiting: NONE_WAITING };
+  const drawn: TailNode[] = [];
+  const waiting: TailNode[] = [];
+  for (const node of rows) {
+    const held = node.kind === "event" && node.stored.event.type === "prompt" && queued.has(node.stored.seq);
+    (held ? waiting : drawn).push(node);
+  }
+  return waiting.length === 0 ? { drawn: rows, waiting: NONE_WAITING } : { drawn, waiting };
+}
+
+// agent_error is said by the row above it; abandoned by the working line stopping, and by nothing else (Q2.231).
+const UNDRAWN_STOPS: ReadonlySet<string> = new Set(["end_turn", "agent_error", "abandoned"]);
 
 export function showsInTranscript(event: SessionEvent): boolean {
   if (TRANSCRIPT_SILENT.has(event.type)) return false;
-  if (event.type === "turn_end") return event.stopReason !== "end_turn" && event.stopReason !== "agent_error";
+  if (event.type === "turn_end") return !UNDRAWN_STOPS.has(event.stopReason);
   if (event.type === "text") return !event.thought;
   return true;
 }
@@ -1207,8 +1290,6 @@ const STOP_REASON_TEXT: Record<string, string> = {
   max_tokens: "the agent ran out of room",
   max_turn_requests: "the agent hit its step limit",
   refusal: "the agent declined",
-  // Drawn because no row above accounts for the silence (Q2.231).
-  abandoned: "the agent stopped answering",
 };
 
 export function stopReasonText(stopReason: string): string {
@@ -1218,12 +1299,13 @@ export function stopReasonText(stopReason: string): string {
 /** Matched by option label, never field key; a label shared by two questions matches neither. */
 const AMBIGUOUS = Symbol("two questions offer this answer");
 
-/** ask_question's arguments as cursor wraps an MCP call, in AskUserQuestion's words, so its answers read as every other card's. */
+/** ask_question's arguments as cursor (`toolName`, `args`) or codex (`tool`, `arguments`) wraps an MCP call, in AskUserQuestion's words. */
 function askedInput(input: unknown): unknown {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return input;
   const wrapped = input as Record<string, unknown>;
-  const args = wrapped["args"];
-  if (wrapped["toolName"] !== "ask_question" || typeof args !== "object" || args === null) return input;
+  const args =
+    wrapped["toolName"] === "ask_question" ? wrapped["args"] : wrapped["tool"] === "ask_question" ? wrapped["arguments"] : null;
+  if (typeof args !== "object" || args === null) return input;
   const questions = (args as Record<string, unknown>)["questions"];
   if (!Array.isArray(questions)) return input;
   return {

@@ -3,16 +3,18 @@ import { decodeToken, jwkToPublicKey, looksLikeSignedToken, parseClaims, verifyS
 
 // Who is asking. No network access here: a daemon verifies with keys it already holds, so a control-plane outage cannot reach a session.
 
-export type Scope = "session:read" | "session:write" | "machine:admin" | "session:message";
+export type Scope = "session:read" | "session:write" | "machine:admin" | "session:message" | "task:handoff";
 
 /** Every scope a grant can hold. */
 export const ALL_SCOPES: readonly Scope[] = ["session:read", "session:write", "machine:admin"];
 
 /** Carried only by a link capability, never by a grant: another machine's agents talking to this one's (Q7.150). */
 export const LINK_SCOPE: Scope = "session:message";
+/** Also a link's alone: a task's run may move to the machine it names, and its code with it (Q2.269). */
+export const HANDOFF_SCOPE: Scope = "task:handoff";
 
 function isScope(value: string): value is Scope {
-  return value === LINK_SCOPE || (ALL_SCOPES as readonly string[]).includes(value);
+  return value === LINK_SCOPE || value === HANDOFF_SCOPE || (ALL_SCOPES as readonly string[]).includes(value);
 }
 
 export const AUTH_LEEWAY_MS = 60_000;
@@ -27,6 +29,8 @@ export interface Principal {
   tokenId: string | null;
   /** Advisory, for the audit trail only; cnf is the binding that decides. */
   deviceId: string | null;
+  /** The capability's cnf.jkt: which key it was minted for, whether or not a channel proved it. */
+  keyThumbprint: string | null;
   via: "shared_secret" | "signed";
   /** Set only for a link capability: which machine's daemon is asking, as its Authority named it. */
   link: { id: string; sourceMachineId: string; sourceLabel: string } | null;
@@ -71,9 +75,13 @@ export class SharedSecretVerifier implements TokenVerifier {
 
   constructor(private readonly secret: string) {}
 
-  verify(token: string | null): VerifyResult {
+  verify(token: string | null, _now?: number, channel: ChannelIdentity = NO_CHANNEL): VerifyResult {
     if (token === null || token.length === 0) {
       return { ok: false, code: "missing_token", message: "missing bearer token" };
+    }
+    // Before the match: the secret names no key, so it binds none, and a channel must not tell a right guess from a wrong one (Q1.662).
+    if (channel.peerKeyThumbprint !== null) {
+      return { ok: false, code: "unbound_capability", message: "the shared secret names no device key, so it opens no channel" };
     }
     if (!secretMatches(token, this.secret)) {
       return { ok: false, code: "bad_credential", message: "invalid bearer token" };
@@ -87,6 +95,7 @@ export class SharedSecretVerifier implements TokenVerifier {
         expiresAt: null,
         tokenId: null,
         deviceId: null,
+        keyThumbprint: null,
         via: "shared_secret",
         link: null,
       },
@@ -120,19 +129,22 @@ export interface SignedVerifierOptions {
 export class SignedTokenVerifier implements TokenVerifier {
   readonly mode = "signed";
 
-  private readonly keys: Map<string, KeyObject>;
+  private keys: Map<string, KeyObject>;
   private readonly leewayMs: number;
   private readonly onSuspectedClockSkew: ((detail: string) => void) | undefined;
 
   constructor(private readonly options: SignedVerifierOptions) {
-    this.keys = new Map();
-    for (const entry of options.identity.keys) {
-      const key = jwkToPublicKey(entry.jwk);
-      // An unparseable key is dropped: the set is plural so a rotation can be in flight.
-      if (key !== null) this.keys.set(entry.kid, key);
-    }
+    this.keys = usableKeys(options.identity.keys);
     this.leewayMs = options.leewayMs ?? AUTH_LEEWAY_MS;
     this.onSuspectedClockSkew = options.onSuspectedClockSkew;
+  }
+
+  /** The whole set at once, as a verified key-set statement replaces it; one with no usable key is refused and changes nothing. */
+  replaceKeys(keys: readonly { kid: string; jwk: unknown }[]): boolean {
+    const next = usableKeys(keys);
+    if (next.size === 0) return false;
+    this.keys = next;
+    return true;
   }
 
   get keyCount(): number {
@@ -223,6 +235,7 @@ export class SignedTokenVerifier implements TokenVerifier {
         expiresAt: expMs,
         tokenId: claims.jti,
         deviceId: claims.dev ?? null,
+        keyThumbprint: claims.cnf?.jkt ?? null,
         via: "signed",
         link:
           claims.lnk === undefined || claims.src === undefined || claims.srcl === undefined
@@ -243,6 +256,16 @@ export class SignedTokenVerifier implements TokenVerifier {
   }
 }
 
+function usableKeys(entries: readonly { kid: string; jwk: unknown }[]): Map<string, KeyObject> {
+  const keys = new Map<string, KeyObject>();
+  for (const entry of entries) {
+    const key = jwkToPublicKey(entry.jwk);
+    // An unparseable key is dropped: the set is plural so a rotation can be in flight.
+    if (key !== null) keys.set(entry.kid, key);
+  }
+  return keys;
+}
+
 /** Migration and break-glass: the shared secret bypasses every grant and scope check. */
 export class CompositeVerifier implements TokenVerifier {
   readonly mode = "both";
@@ -257,7 +280,7 @@ export class CompositeVerifier implements TokenVerifier {
       return { ok: false, code: "missing_token", message: "missing bearer token" };
     }
     // By shape, so a signed token can never fall through to the shared-secret arm and escape the device binding.
-    return looksLikeSignedToken(token) ? this.signed.verify(token, now, channel) : this.shared.verify(token);
+    return looksLikeSignedToken(token) ? this.signed.verify(token, now, channel) : this.shared.verify(token, now, channel);
   }
 }
 

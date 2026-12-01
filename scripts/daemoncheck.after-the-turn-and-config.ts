@@ -7,6 +7,7 @@ import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
 import { DEFAULT_MAX_EVENT_BYTES, MemoryEventStore, endedWithDaemon, truncateEvent } from "../src/events.js";
 import type { AgentConfig, AnswerResolvedBy, SessionEvent } from "../src/events.js";
 import {
+  MAX_QUEUED_PROMPTS,
   SessionRegistry,
   autoResumable,
   ULTRACODE_CHOICE,
@@ -25,6 +26,7 @@ import {
 } from "../src/acp/agents.js";
 import { PEER_SERVER_NAME } from "../src/peers/envelope.js";
 import { SEND_FILE_TOOL_NAME } from "../src/peers/files.js";
+import { MAX_APPLIED_BOARD_CHARS, MAX_BOARD_WHY_CHARS, MAX_PROPOSAL_CHARS_PER_CALL, MAX_PROPOSALS_PER_CALL, TASK_TOOL_NAMES } from "../src/tasks/tools.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 import type { AgentAvailability, AgentProcess } from "../src/runtime/types.js";
 import { createApp } from "../src/server.js";
@@ -593,6 +595,68 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
   check("stopping the session answers what is parked and ends the work", [((await blocking) as any)?.outcome?.outcome, managed.snapshot().unpromptedSince], ["cancelled", null]);
   check("and the old resolvers are unreachable", resolutions().filter((by) => by === "no_turn" || by === "turn_ended" || by === "pump_failed"), []);
 
+  // Q2.256, as filed: stopping a background task lit a working line nothing ended, and Stop left it standing.
+  const noticed = await registry.create({ agent: "kimi", cwd: dir });
+  const noticeRig = rigs[2]!;
+  const noticeLog = () => noticed.log.read(0, 10_000, 4 * 1024 * 1024).map((stored) => stored.event);
+  const numbered = (text: string, messageId: string) => ({ ...say(text), messageId });
+  const stopNotice = "**Task stopped by user:** pnpm build.";
+  noticed.prompt("go");
+  await settle();
+  noticeRig.emit(numbered("the build came back, reading it", "msg_1"));
+  await settle();
+  check("a message the agent numbered, with no turn held, is still the agent working", [noticed.status, typeof noticed.snapshot().unpromptedSince], ["running", "number"]);
+  noticeRig.emit(cycleEnd("task-notification"));
+  await settle();
+  noticeRig.emit(say(stopNotice));
+  await settle();
+  check("its adapter's own notice, left unnumbered, is no cycle: nothing would end it", [noticed.status, noticed.snapshot().unpromptedSince], ["idle", null]);
+  const lastSaid = () => (noticeLog().at(-1) as { text?: string } | undefined)?.text;
+  check("and is said in the transcript without the task's name, a shell task's being its whole command", lastSaid(), "1 task stopped");
+  noticeRig.emit(say("Compacting..."));
+  await settle();
+  check("while any other notice of the adapter's is carried as sent", lastSaid(), "Compacting...");
+  noticeRig.emit(numbered(stopNotice, "msg_quote"));
+  await settle();
+  check("and so is the same sentence when the model wrote it", lastSaid(), stopNotice);
+  noticeRig.emit(cycleEnd("task-notification"));
+  await settle();
+  const adapterTasks = await readFile(
+    new URL("../node_modules/@agentclientprotocol/claude-agent-acp/dist/async-tasks.js", import.meta.url),
+    "utf8",
+  );
+  const stopAcknowledged = /async taskStopped\(taskId\) \{[\s\S]*?\n    \}\n/.exec(adapterTasks)?.[0] ?? "";
+  check(
+    "which is the shape the installed claude adapter acknowledges a stopped task in",
+    [stopAcknowledged.includes('sessionUpdate: "agent_message_chunk"'), stopAcknowledged.includes("messageId")],
+    [true, false],
+  );
+  check(
+    "and the sentence it opens with, so a reworded one fails here rather than drawing the command again",
+    stopAcknowledged.includes("text: `**Task stopped by user:** ${task.name}.`"),
+    true,
+  );
+
+  registry.setSessionLimits({ wedgedCancelMs: 60 });
+  noticeRig.emit(numbered("a cycle the agent never marks the end of", "msg_2"));
+  await settle();
+  noticeRig.onCancel = () => {};
+  const launchesBefore = rigs.length;
+  const rowsBefore = noticeLog().length;
+  const unanswered = await post(`/sessions/${noticed.id}/cancel`);
+  check(
+    "a Stop the agent never answers ends the work nobody prompted at the wedged-cancel bound",
+    [unanswered.body?.cancelled, noticed.status, noticed.snapshot().unpromptedSince, noticed.snapshot().cancelRequestedAt],
+    [true, "idle", null, null],
+  );
+  check("writing nothing and replacing nobody, since no turn hung", [noticeLog().length - rowsBefore, rigs.length - launchesBefore], [0, 0]);
+  noticeRig.emit(numbered("the next cycle", "msg_3"));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  check("and the next cycle is its own: nobody cancelled it, so the bound does not end it", [noticed.status, noticed.snapshot().cancelRequestedAt], ["running", null]);
+  noticeRig.emit(cycleEnd("task-notification"));
+  await settle();
+  await noticed.stop();
+
   await registry.shutdown();
 }
 
@@ -680,8 +744,9 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
   // Read off claude 2.1.288's own alias table, the three MCP-resource names included.
   const ALIASES = ["Task", "KillShell", "KillBash", "RunWorkflow", "ListPeers", "Brief", "ListMcpResources", "ReadMcpResource", "ReadMcpResourceDir"];
   check("and no alias is listed, since one of them names a tool that stays", ALIASES.filter((tool) => CLAUDE_WITHDRAWN_TOOLS.includes(tool)), []);
-  check("send_file is allowed under the name claude gives an MCP tool", [...CLAUDE_ALLOWED_TOOLS], [
+  check("send_file and the task and board tools are allowed under the names claude gives an MCP tool", [...CLAUDE_ALLOWED_TOOLS], [
     `mcp__${PEER_SERVER_NAME}__${SEND_FILE_TOOL_NAME}`,
+    ...TASK_TOOL_NAMES.map((tool) => `mcp__${PEER_SERVER_NAME}__${tool}`),
   ]);
 
   // codex: one feature, measured 2026-10-02 on 0.160.0 to take request_plugin_install and nothing else off the list.
@@ -1685,11 +1750,38 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
     agent_config: { type: "agent_config", ...wideConfig },
     status: { type: "status", status: "idle", exit: null },
     turn_end: { type: "turn_end", stopReason: "end_turn", usage: null },
+    // The most one delivery names: every message the queue can hold, merged into one turn.
+    prompt_delivered: { type: "prompt_delivered", seqs: Array.from({ length: MAX_QUEUED_PROMPTS }, (_, index) => 2 ** 40 + index) },
     // Agent session ids are bounded nowhere: they are the routing key in `AcpClient`, and a clipped one names no conversation.
     context_cleared: { type: "context_cleared", agentSessionId: "a".repeat(600_000), previousAgentSessionId: "b".repeat(600_000) },
     session_started: { type: "session_started", agent: "claude", sessionId: BIG, agentInfo: null, modes: null },
     // A ref is made by this daemon alone: 200 bytes of name, a 64-character id, a sniffed type.
     file_sent: { type: "file_sent", file: { uploadId: "f_0123456789abcdef", name: "n".repeat(200), mime: "image/png", bytes: 1 }, toolCallId: "t".repeat(256) },
+    // The most propose_tasks lets one call carry: its own bound is on the characters of a whole card.
+    board_proposed: { type: "board_proposed", id: "bp_1", text: "version: 1\n", revision: 0, hash: "0".repeat(64), why: "x" },
+    // The most board_apply writes: the two boards together under MAX_APPLIED_BOARD_CHARS, else no previous one at all.
+    board_applied: {
+      type: "board_applied",
+      id: "ba_1",
+      text: "t".repeat(MAX_APPLIED_BOARD_CHARS / 2),
+      revision: 2,
+      hash: "0".repeat(64),
+      previousRevision: 1,
+      previousText: "p".repeat(MAX_APPLIED_BOARD_CHARS / 2),
+      why: "w".repeat(MAX_BOARD_WHY_CHARS),
+    },
+    tasks_proposed: {
+      type: "tasks_proposed",
+      proposals: Array.from({ length: MAX_PROPOSALS_PER_CALL }, (_, index) => ({
+        id: `tp_${index}`,
+        machineId: "m".repeat(64),
+        machine: "n".repeat(64),
+        project: "/".repeat(256),
+        agent: "claude",
+        title: "t".repeat(120),
+        brief: "b".repeat(Math.floor(MAX_PROPOSAL_CHARS_PER_CALL / MAX_PROPOSALS_PER_CALL) - 400),
+      })),
+    },
     // The per-item budget floors at 64 bytes, so the arm bounds an entry and never the count.
     plan: {
       type: "plan",

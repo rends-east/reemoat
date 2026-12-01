@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
-import { MemoryEventStore, type PersistedSession } from "../src/events.js";
+import { MemoryEventStore, type ContextClearedEvent, type PersistedSession } from "../src/events.js";
 import { SessionRegistry, awaitingHuman } from "../src/registry.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 import type { AgentAvailability, AgentProcess } from "../src/runtime/types.js";
@@ -1375,4 +1375,149 @@ process.stdout.write("\nwhat else may talk to the agent during a clear\n");
   check("with exactly two conversations opened in total", conversations, 2);
 
   await clearRegistry.shutdown();
+}
+
+// opencode answers its own /new over ACP with an empty turn and keeps the conversation, so the daemon carries it out (Q2.284).
+process.stdout.write("\na harness's own word for a clear\n");
+{
+  const acp = await import("@agentclientprotocol/sdk");
+
+  let conversations = 0;
+  const prompted: string[] = [];
+  // Published to the next session opened, as opencode publishes a command of the person's own.
+  let publish: { name: string; description: string }[] = [];
+
+  const spawn = (): AgentProcess => {
+    const toAgent = new PassThrough();
+    const toClient = new PassThrough();
+    const send = (message: unknown): void => void toClient.write(`${JSON.stringify(message)}\n`);
+    let buffer = "";
+    toAgent.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        if (line.trim().length === 0) continue;
+        const message = JSON.parse(line) as Record<string, any>;
+        const id = message["id"];
+        const params = (message["params"] ?? {}) as Record<string, any>;
+        switch (message["method"]) {
+          case acp.methods.agent.initialize:
+            send({
+              jsonrpc: "2.0",
+              id,
+              result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { sessionCapabilities: { close: {} } }, authMethods: [] },
+            });
+            break;
+          case acp.methods.agent.session.new: {
+            conversations += 1;
+            const sessionId = `conv_${conversations}`;
+            send({ jsonrpc: "2.0", id, result: { sessionId } });
+            const availableCommands = publish;
+            // After the answer, as opencode sends it; the delay stands in for the pipe, since an update before registration is dropped.
+            if (availableCommands.length > 0) {
+              setTimeout(() => {
+                send({
+                  jsonrpc: "2.0",
+                  method: acp.methods.client.session.update,
+                  params: { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands } },
+                });
+              }, 10);
+            }
+            break;
+          }
+          case acp.methods.agent.session.prompt:
+            prompted.push(`${String(params["sessionId"])}:${String(params["prompt"]?.[0]?.text ?? "")}`);
+            send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+            break;
+          default:
+            if (id !== undefined) send({ jsonrpc: "2.0", id, result: {} });
+        }
+      }
+    });
+    return {
+      stdin: toAgent,
+      stdout: toClient,
+      stderr: new PassThrough(),
+      handle: null,
+      onceStartError: () => () => {},
+      onceExit: () => () => {},
+      hasExited: false,
+      waitForExit: async () => true,
+      endStdin: () => toAgent.end(),
+      kill: async () => {},
+    } as unknown as AgentProcess;
+  };
+
+  class AliasRuntime extends LocalRuntime {
+    override async availability(): Promise<AgentAvailability[]> {
+      return (["opencode", "kimi"] as const).map((id) => ({
+        id,
+        displayName: "fake",
+        available: true,
+        installable: false,
+        loggedIn: true,
+        hint: null,
+        lastStartRefusal: null,
+      }));
+    }
+    override describe(agent: AgentId): AgentLaunchConfig {
+      return stubAgentConfig(agent);
+    }
+    override async launch(): Promise<AgentProcess> {
+      return spawn();
+    }
+  }
+
+  const aliasRegistry = new SessionRegistry(new MemoryEventStore(), null, undefined, new AliasRuntime());
+  const { app: aliasApp } = createApp({ registry: aliasRegistry, verifier, instanceId: "i_clearalias", startedAt: now, credentials, roots: [users] });
+  const sendTo = async (id: string, text: string): Promise<{ status: number; body: any }> => {
+    const response = await aliasApp.fetch(
+      new Request(`http://d/sessions/${id}/prompt`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokenFor("u_alice")}`, "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      }),
+    );
+    return { status: response.status, body: (await response.json()) as any };
+  };
+  const until = async (done: () => boolean): Promise<boolean> => {
+    for (let waited = 0; waited < 2_000 && !done(); waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
+    return done();
+  };
+  const marker = (managed: Awaited<ReturnType<typeof aliasRegistry.create>>): ContextClearedEvent[] =>
+    managed.log.read(0, 1_000, 1024 * 1024).flatMap((stored) => (stored.event.type === "context_cleared" ? [stored.event] : []));
+
+  const opencode = await aliasRegistry.create({ agent: "opencode", cwd: tmp("clearalias-") });
+  const started = opencode.agentSessionId;
+  const cleared = await sendTo(opencode.id, "/new");
+  check("on opencode a /new is a clear", [cleared.status, cleared.body?.cleared], [202, true]);
+  check("onto a conversation the agent opened for it", [opencode.agentSessionId !== started, conversations], [true, 2]);
+  check("and it never reached opencode, which would have answered an empty turn", prompted, []);
+  check(
+    "the marker says what was typed, so the transcript draws /new",
+    marker(opencode),
+    [{ type: "context_cleared", agentSessionId: opencode.agentSessionId, previousAgentSessionId: started, command: "/new" }],
+  );
+  const plain = await sendTo(opencode.id, "/clear");
+  check("and /clear still clears there, marked as itself", [plain.body?.cleared, marker(opencode).at(-1)?.command], [true, "/clear"]);
+  const worded = await sendTo(opencode.id, "/new please");
+  check("only the word alone: with more after it, it is a message", [worded.status, worded.body?.cleared], [202, undefined]);
+  check("and goes to opencode as typed", await until(() => prompted.includes(`${opencode.agentSessionId}:/new please`)), true);
+
+  const kimi = await aliasRegistry.create({ agent: "kimi", cwd: tmp("clearalias-") });
+  const kimiAt = kimi.agentSessionId;
+  const elsewhere = await sendTo(kimi.id, "/new");
+  check("on another harness /new is no clear", [elsewhere.status, elsewhere.body?.cleared, kimi.agentSessionId], [202, undefined, kimiAt]);
+  check("and reaches that agent as typed", await until(() => prompted.includes(`${kimiAt}:/new`)), true);
+
+  publish = [{ name: "new", description: "the person's own command" }];
+  const owned = await aliasRegistry.create({ agent: "opencode", cwd: tmp("clearalias-") });
+  check("an opencode that publishes a /new of its own says so", await until(() => owned.agentCommands.commands.some((c) => c.name === "new")), true);
+  const ownedAt = owned.agentSessionId;
+  const theirs = await sendTo(owned.id, "/new");
+  check("and its /new is its own: sent, not cleared", [theirs.status, theirs.body?.cleared, owned.agentSessionId], [202, undefined, ownedAt]);
+  check("so opencode runs it", await until(() => prompted.includes(`${ownedAt}:/new`)), true);
+
+  await aliasRegistry.shutdown();
 }

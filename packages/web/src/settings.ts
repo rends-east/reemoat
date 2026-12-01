@@ -19,6 +19,7 @@ export type SettingsGroup = "server";
 export type SettingsLeaf =
   | "password"
   | "email"
+  | "delete-account"
   | "new-key"
   | "machine-name"
   | "setup-code"
@@ -36,7 +37,7 @@ export type SettingsLeaf =
 export type MachineLeaf = Extract<SettingsLeaf, "machine-name" | "setup-code" | "plugin-install">;
 
 /** A machine's own lists, each a screen between the machine and the card it opens. */
-export type SettingsList = "systems" | "plugins";
+export type SettingsList = "systems" | "plugins" | "devices";
 
 /** Machine-level fields are set only under `machines`; `parseSettingsRoute` enforces that, not the type. */
 export interface SettingsRoute {
@@ -112,6 +113,8 @@ export function parseSettingsRoute(
       return { ...at, leaf: "machine-name" };
     case "setup-code":
       return { ...at, leaf: "setup-code" };
+    case "devices":
+      return { ...at, list: "devices" };
     // A plugin's own settings live under /plugins (Q3.459), so a stale `…/plugins/:id` falls to the machine's list.
     case "plugins":
       return segments[3] === "install" ? { ...at, leaf: "plugin-install" } : { ...at, list: "plugins" };
@@ -126,7 +129,7 @@ export function parseSettingsRoute(
 function leafOf(section: SettingsSection | null, segment: string | undefined): SettingsLeaf | null {
   switch (section) {
     case "account":
-      return segment === "password" ? "password" : segment === "email" ? "email" : null;
+      return segment === "password" ? "password" : segment === "email" ? "email" : segment === "delete" ? "delete-account" : null;
     case "keys":
       return segment === "new" ? "new-key" : null;
     case "server":
@@ -147,6 +150,8 @@ export function settingsLeafPath(leaf: SectionLeaf): string {
       return `${settingsPath("account")}/password`;
     case "email":
       return `${settingsPath("account")}/email`;
+    case "delete-account":
+      return `${settingsPath("account")}/delete`;
     case "new-key":
       return `${settingsPath("keys")}/new`;
     case "domains":
@@ -262,9 +267,10 @@ export function settingsUp(
 const LEAF_TITLES: Record<SettingsLeaf, string> = {
   password: "Password",
   email: "Your email",
+  "delete-account": "Delete account",
   "new-key": "New key",
   "machine-name": "Name",
-  "setup-code": "Setup code",
+  "setup-code": "Setup command",
   "plugin-install": "Install a plugin",
   domains: "Allowed domains",
   "machine-limit": "Machine limit",
@@ -285,6 +291,8 @@ export function settingsPaneTitle(route: SettingsRoute): string | null {
     if (route.system !== null || route.signin !== null) return "Sign-in";
     if (route.list === "systems") return "Sign-ins";
     if (route.list === "plugins") return "Plugins";
+    // Not "Devices": that is the account's own screen, one level up, and the two list different things.
+    if (route.list === "devices") return "Device access";
     return "Machine settings";
   }
   return SECTION_SPECS.find((spec) => spec.id === route.section)?.title ?? null;
@@ -315,7 +323,8 @@ export function sectionAllowed(section: SettingsSection, me: Me | null, canHostD
 /** Leaves the address alone, and speaks only for an admin section: a hidden Logs falls to the index without a sentence. */
 export function refusedSectionText(section: SettingsSection | null, me: Me | null): string | null {
   const spec = SECTION_SPECS.find((one) => one.id === section);
-  if (spec === undefined || !spec.adminOnly || me?.isAdmin === true) return null;
+  // An account not read yet has not been found wanting.
+  if (spec === undefined || !spec.adminOnly || me === null || me.isAdmin === true) return null;
   return `${spec.title} is for admins, and this account is not one.`;
 }
 

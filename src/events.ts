@@ -24,12 +24,16 @@ export type SessionEvent =
   | ElicitationResolvedEvent
   | PlanEvent
   | PromptEvent
+  | PromptDeliveredEvent
   | StatusEvent
   | WorkspaceEvent
   | TurnEndEvent
   | AgentLogEvent
   | ContextClearedEvent
   | FileSentEvent
+  | TasksProposedEvent
+  | BoardProposedEvent
+  | BoardAppliedEvent
   | OtherUpdateEvent
   | ErrorEvent;
 
@@ -286,6 +290,13 @@ export interface PromptEvent {
   answers?: string;
 }
 
+/** A queued message handed to the agent, written where its turn starts; its `prompt` event stays where it was accepted (Q2.285). */
+export interface PromptDeliveredEvent {
+  type: "prompt_delivered";
+  /** The `prompt` events delivered as this turn: several only where consecutive peer messages go as one. */
+  seqs: number[];
+}
+
 export interface WorkspaceEvent {
   type: "workspace";
   mode: SessionWorkspace["mode"];
@@ -317,6 +328,8 @@ export interface ContextClearedEvent {
   type: "context_cleared";
   agentSessionId: string;
   previousAgentSessionId: string;
+  /** What was typed: `/clear` or a harness's alias. Absent before Q2.284, when it could only be `/clear`. */
+  command?: string;
 }
 
 /** A file the agent handed its person through send_file; `toolCallId` is the harness's own call when this daemon could tell (Q2.252). */
@@ -324,6 +337,54 @@ export interface FileSentEvent {
   type: "file_sent";
   file: StoredFileRef;
   toolCallId: string | null;
+}
+
+/** One task an agent proposes through propose_tasks; `id` is what the task it becomes is keyed on (Q2.259). */
+export interface TaskProposal {
+  id: string;
+  /** null is the machine this log is on. */
+  machineId: string | null;
+  machine: string | null;
+  project: string;
+  /** The agent named, or the one the role named runs; null leaves it to the column the task goes in. */
+  agent: string | null;
+  title: string;
+  brief: string;
+  /** The board column it goes in; absent or null is the intake (Q2.268). */
+  column?: string | null;
+  role?: string | null;
+}
+
+/** Proposals shown to the session's own person; nothing is created until they press. */
+export interface TasksProposedEvent {
+  type: "tasks_proposed";
+  proposals: TaskProposal[];
+}
+
+/** A board an agent wrote for its person: nothing changes until they press Apply on the card (Q2.268). */
+export interface BoardProposedEvent {
+  type: "board_proposed";
+  id: string;
+  /** The YAML as the agent wrote it; parseBoard took it. */
+  text: string;
+  /** The revision and hash it was written against: the card draws its diff from that board, and Apply sends that revision. */
+  revision: number;
+  hash: string;
+  /** What the agent says it changes, one paragraph. */
+  why: string;
+}
+
+/** A board the config agent applied itself, with the one it replaced for the card's Undo (Q2.270). */
+export interface BoardAppliedEvent {
+  type: "board_applied";
+  id: string;
+  text: string;
+  revision: number;
+  hash: string;
+  previousRevision: number;
+  /** null where the two would not fit one event: the card then offers no Undo. */
+  previousText: string | null;
+  why: string;
 }
 
 export interface AgentLogEvent {
@@ -388,8 +449,11 @@ export function isMachineSettingKey(value: unknown): value is MachineSettingKey 
   return typeof value === "string" && Object.hasOwn(MACHINE_SETTING_MEMBERS, value);
 }
 
-/** Beside the settings in machine_settings, and written only by PUT /peers/links: PATCH /settings never names it (Q1.654). */
-export type PeerPolicyKey = "peerMessagesPolicy";
+/**
+ * Beside the settings in machine_settings, and written only by PUT /peers/links: PATCH /settings never names them (Q1.654).
+ * `machineName` is what its owner calls this machine, which a board's `on` names it by (Q2.274).
+ */
+export type PeerPolicyKey = "peerMessagesPolicy" | "machineName";
 
 /** Judged by `data.errorKind` only, never the message; never throws. */
 export function isAuthFailure(event: { type: string; data?: unknown }): boolean {
@@ -477,6 +541,8 @@ export interface SessionWorkspace {
   } | null;
   plainReason: PlainReason | null;
   createdAt: number;
+  /** A chat with no folder: `root` was made for it under `/tmp`, and comes back empty when tmp is cleared (Q2.283). */
+  scratch?: boolean;
 }
 
 export interface StoredEvent {
@@ -535,6 +601,16 @@ export interface PersistedSession {
   agentState: AgentStateMemory | null;
   /** Absent on a row an older build wrote, and on a test's hand-made one. */
   openQuestion?: OpenQuestionRow | null;
+  /** A plain string, since a newer build may write other values; read through isSessionPurpose. */
+  purpose?: string | null;
+}
+
+/** What a session is for when it is not an ordinary conversation: the board's config agent, current or replaced (Q2.270). */
+export const SESSION_PURPOSES = ["board", "board_retired"] as const;
+export type SessionPurpose = (typeof SESSION_PURPOSES)[number];
+
+export function isSessionPurpose(value: unknown): value is SessionPurpose {
+  return typeof value === "string" && (SESSION_PURPOSES as readonly string[]).includes(value);
 }
 
 /** An ask_question still waiting for its person, kept on the row so a restart draws the card again (Q2.250). */
@@ -814,6 +890,16 @@ function locationBytes(locations: readonly FileLocation[]): number {
   return total;
 }
 
+function proposalBytes(proposals: readonly TaskProposal[]): number {
+  let total = 0;
+  for (const one of proposals) {
+    total += 96 + one.id.length + (one.machineId?.length ?? 0) + (one.machine?.length ?? 0);
+    total += one.project.length + (one.agent?.length ?? 0) + one.title.length + one.brief.length;
+    total += (one.column?.length ?? 0) + (one.role?.length ?? 0);
+  }
+  return total;
+}
+
 export function estimateBytes(event: SessionEvent): number {
   switch (event.type) {
     case "text":
@@ -830,9 +916,15 @@ export function estimateBytes(event: SessionEvent): number {
     case "agent_log":
       return 64 + event.line.length;
     case "context_cleared":
-      return 64 + event.agentSessionId.length + event.previousAgentSessionId.length;
+      return 64 + event.agentSessionId.length + event.previousAgentSessionId.length + (event.command?.length ?? 0);
     case "file_sent":
       return 64 + refBytes([event.file]) + (event.toolCallId?.length ?? 0);
+    case "tasks_proposed":
+      return 64 + proposalBytes(event.proposals);
+    case "board_proposed":
+      return 128 + event.id.length + event.text.length + event.hash.length + event.why.length;
+    case "board_applied":
+      return 160 + event.id.length + event.text.length + event.hash.length + (event.previousText?.length ?? 0) + event.why.length;
     case "file_change":
       return 128 + event.path.length + event.newText.length + (event.oldText?.length ?? 0);
     case "tool_call":
@@ -903,6 +995,8 @@ export function estimateBytes(event: SessionEvent): number {
           0,
         )
       );
+    case "prompt_delivered":
+      return 64 + 16 * event.seqs.length;
     case "session_started":
     case "status":
     case "turn_end":
@@ -1011,6 +1105,13 @@ export function truncateEvent(event: SessionEvent, maxBytes: number): SessionEve
     case "context_cleared":
     // A ref is bounded where it is made (200 bytes of name), and a clipped one names no file.
     case "file_sent":
+    // Bounded where it is made (propose_tasks refuses past its own limits): a clipped proposal would start the wrong work.
+    case "tasks_proposed":
+    // Bounded where it is made (a board is at most 64 KiB, the reason a few hundred characters): a clipped board would be another.
+    case "board_proposed":
+    case "board_applied":
+    // At most MAX_QUEUED_PROMPTS seqs.
+    case "prompt_delivered":
     case "session_started":
     case "status":
     case "turn_end":

@@ -119,6 +119,9 @@ refuses `WebviewBuilder::new`.
   re-running the hand checks.
 - **Elsewhere, or `MULTI_WEBVIEW` false:** one `WebviewWindow` rebound, `AccountMove.reload`
   `true`. Linux on purpose: tao ignores child bounds.
+- **A child webview types an arrow pressed at a field's edge into it** as U+001C–U+001F
+  (tauri#10194): `native.ts`'s `refuseStrayKeyText` cancels that `insertText` in the capture
+  phase (`strayKeyText`). Remove it only with a wry that fixes the child path. Q3.755.
 
 Nothing but `host_boot` is sent before the boot answers, and a closed seat's page is ended
 with WebKit's `_close` (`end_page`), as `Webview::close` leaves it running (Q7.149). The page
@@ -149,7 +152,7 @@ sign-in cannot offer the stored device, which is an account's.
 - **Add** (`host_account_add`): a pending seat, shown; the server step opens locked on
   `defaultServer`. A **‹** naming the account before (`switchAccount(null)`) returns, nothing
   written. **No Cancel in this flow**: one chevron per screen naming where it goes, none on a
-  first run. `host_set_server` writes `server.json` only on a first run. Q3.643.
+  first run's welcome. `host_set_server` writes `server.json` only on a first run. Q3.643.
 - **Switch**: shown caller only; stops nothing; records `current` after the switch.
 - **Forget** (Sign out, *Remove account*), caller only, in order: erase its credential;
   `config::forget_account` under `daemon::lock_roots`, **keeping the device id, the key and
@@ -158,7 +161,8 @@ sign-in cannot offer the stored device, which is an account's.
   `Host::lists_root` under that lock); show the most recent other account (a hidden caller
   closes itself) or rebind to a pending seat on the same origin. A pending caller with no
   account anywhere is refused. `nativecheck` asserts the stop here and its absence in switch,
-  add, confirm and sign-in.
+  add, confirm and sign-in. **Deleting the account** (`store.deleteAccount`) ends here too,
+  once the server has answered: nothing more is removed from this computer (Q1.660).
 - **Signed out involuntarily**: still listed, `signed_in` false; SignIn offers **‹** (live
   `back`) and *Remove account*, never `‹ Server` (`signInExits` in `slot.ts`, beside `slotOf`,
   `confirmDue`, `serverLabel`).
@@ -179,7 +183,8 @@ sign-in cannot offer the stored device, which is an account's.
 
 ## The first launch after the update
 
-Nothing is written at startup (asserted, `seats.rs` included). `read_accounts` is pure: it
+Nothing about an account is written at startup (asserted, `seats.rs` included; the one
+write a launch may make takes an earlier build's login mark out, `native-login.md`). `read_accounts` is pure: it
 derives a pre-accounts list in memory (`server` only on evidence: a `devices` entry, a bare
 claim, or `credential#<server>` read once by `lib.rs`; else `Roster.pending`), materialized by
 the first changing act. A legacy page calls `host_account_confirm`: the host moves the bare
@@ -200,7 +205,8 @@ are waited for; `on_page_load` runs there and takes `seats`. `seats.rs` copies `
 ## What is not built
 
 Notifications or badges for off-screen accounts (Q7.149). Per-account `localStorage`: one
-sign-out's `forgetAllConfig` clears every account's controls. A multi-webview arm off macOS;
+sign-out's `forgetAllConfig` clears every account's controls (machine-key pins re-read
+and merge instead, `e2ee.md`). A multi-webview arm off macOS;
 several accounts in a browser. A proof that waits for the root's daemon: an unannounced
 `install.sh` root with no bare claim is bound a guest at the first confirm (Q7.149). A protected
 `release` environment for the default-server variable (Q4.127).

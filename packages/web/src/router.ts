@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { COLUMN_ID } from "@reemoat/board";
 import { parseGateScreen, type GateScreen } from "./gate";
 import { parseLegalDoc, type LegalDoc } from "./legal";
 import { parseMarketRoute, type MarketRoute } from "./market";
@@ -23,6 +24,12 @@ export type Route =
   | { name: "home" }
   | { name: "session"; ref: SessionRef }
   | { name: "new"; machineId: MachineId | null; cwd: string | null }
+  /** A task that has no conversation to open to, or whose own page was asked for; the id is its machine's (Q3.719). */
+  | { name: "task"; machineId: MachineId; taskId: string }
+  /** `column` is a column's own +, which makes the task there (Q3.737); null is New task, which an agent picked starts. */
+  | { name: "newTask"; machineId: MachineId | null; column: string | null }
+  /** Edit board: the config agent's conversation, its YAML docked beside it, or starting it over (Q3.743). */
+  | { name: "boardConfig"; pane: BoardPane }
   | {
       name: "agent";
       machineId: MachineId;
@@ -62,6 +69,13 @@ function parse(pathname: string): Route {
       cwd: parts[2] === undefined ? null : decodeSegment(parts[2]),
     };
   }
+  if (parts[0] === "task" && parts[1] === "new") {
+    if (parts[2] === "in") {
+      const id = parts[3] === undefined ? "" : decodeSegment(parts[3]);
+      return { name: "newTask", machineId: null, column: COLUMN_ID.test(id) ? id : null };
+    }
+    return { name: "newTask", machineId: parts[2] === undefined ? null : machineId(decodeSegment(parts[2])), column: null };
+  }
   if (parts[0] === "agent" && parts[1] !== undefined) {
     const marker = parts[2] === "edit" || parts[2] === "from" ? parts[2] : null;
     const named = marker !== null && parts[3] !== undefined ? decodeSegment(parts[3]) : null;
@@ -85,6 +99,10 @@ function parse(pathname: string): Route {
   if (parts[0] === "settings") {
     return { name: "settings", ...parseSettingsRoute(parts.slice(1), decodeSegment) };
   }
+  if (parts[0] === "board" && parts.length === 1) return { name: "boardConfig", pane: "chat" };
+  if (parts[0] === "board" && parts.length === 2 && (parts[1] === "yaml" || parts[1] === "start-over")) {
+    return { name: "boardConfig", pane: parts[1] };
+  }
   if (parts[0] === "plugins") {
     return { name: "plugins", ...parseMarketRoute(parts.slice(1), decodeSegment) };
   }
@@ -94,6 +112,9 @@ function parse(pathname: string): Route {
       machineId: machineId(decodeSegment(parts[1])),
       pluginId: decodeSegment(parts[2]),
     };
+  }
+  if (parts[0] === "m" && parts[1] !== undefined && parts[2] === "t" && parts[3] !== undefined) {
+    return { name: "task", machineId: machineId(decodeSegment(parts[1])), taskId: decodeSegment(parts[3]) };
   }
   if (parts[0] === "m" && parts[1] !== undefined && parts[2] === "s" && parts[3] !== undefined) {
     return {
@@ -150,7 +171,9 @@ function announce(alongside?: () => void, drawn = false): void {
     drawn ||
     move === null ||
     typeof document.startViewTransition !== "function" ||
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+    // At lg a push or a pop slides nothing (index.css), yet WebKit holds the old frame while it captures one: none is begun (Q3.729).
+    ((move === "push" || move === "pop") && window.matchMedia("(min-width: 64rem)").matches)
   ) {
     tell();
     alongside?.();
@@ -220,6 +243,25 @@ export function agentFromHarnessPath(
   cwd?: string | null,
 ): string {
   return fromPath(machine, harness, cwd);
+}
+
+export function taskPath(machine: MachineId, taskId: string): string {
+  return `/m/${encodeURIComponent(machine)}/t/${encodeURIComponent(taskId)}`;
+}
+
+export function newTaskPath(machine?: MachineId | null): string {
+  return machine === undefined || machine === null ? "/task/new" : `/task/new/${encodeURIComponent(machine)}`;
+}
+
+/** A column's own +: the task is made in that column (Q3.737). */
+export function newTaskInPath(column: string): string {
+  return `/task/new/in/${encodeURIComponent(column)}`;
+}
+
+export type BoardPane = "chat" | "yaml" | "start-over";
+
+export function boardConfigPath(pane: BoardPane = "chat"): string {
+  return pane === "chat" ? "/board" : `/board/${pane}`;
 }
 
 export function sessionPath(ref: SessionRef): string {

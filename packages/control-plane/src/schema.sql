@@ -21,7 +21,10 @@ CREATE TABLE IF NOT EXISTS api_keys (
   key_hash   TEXT    NOT NULL,
   created_at INTEGER NOT NULL,
   revoked_at INTEGER,
-  last_used_at INTEGER
+  last_used_at INTEGER,
+  -- The X25519 key a script holding this key dials with (Q1.661). Not unique: a refusal would say another account holds it.
+  public_key TEXT,
+  key_set_at INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys (prefix);
@@ -41,7 +44,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   prefix       TEXT    NOT NULL,
   token_hash   TEXT    NOT NULL,
   created_at   INTEGER NOT NULL,
-  -- Absolute and never extended; nothing authenticates on last_seen_at.
+  -- last_seen_at plus SESSION_IDLE_MS, moved with it by touchSession: an age ends no session (Q1.663).
   expires_at   INTEGER NOT NULL,
   last_seen_at INTEGER NOT NULL,
   revoked_at   INTEGER,
@@ -111,13 +114,41 @@ CREATE INDEX IF NOT EXISTS idx_grants_created_at ON grants (created_at);
 
 CREATE INDEX IF NOT EXISTS idx_grants_machine ON grants (machine_id, created_at);
 
--- Retired rather than deleted so a rotation can overlap: a daemon never re-fetches keys.
+-- Retired rather than deleted so a rotation can overlap: the oldest active key signs, and a daemon takes the newer set on its next dial.
 CREATE TABLE IF NOT EXISTS signing_keys (
   kid         TEXT PRIMARY KEY,          -- k_<hex>
-  private_pem TEXT    NOT NULL,
+  private_pem TEXT    NOT NULL,          -- a PEM, or wrapped under REEMOAT_CP_KEY_SECRET (keys.ts)
   public_jwk  TEXT    NOT NULL,
   created_at  INTEGER NOT NULL,
   retired_at  INTEGER
+);
+
+-- The key that vouches for signing_keys. private_pem is NULL for a root kept off this host; at most one row is live.
+CREATE TABLE IF NOT EXISTS trust_roots (
+  kid         TEXT PRIMARY KEY,          -- k_<hex>
+  public_jwk  TEXT    NOT NULL,
+  private_pem TEXT,
+  created_at  INTEGER NOT NULL,
+  retired_at  INTEGER
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_trust_roots_one_live ON trust_roots ((retired_at IS NULL)) WHERE retired_at IS NULL;
+
+-- What a root said the signing keys are. The relay hands the newest to every daemon that dials; a version is never reused.
+CREATE TABLE IF NOT EXISTS key_statements (
+  version    INTEGER PRIMARY KEY,
+  root_kid   TEXT    NOT NULL,
+  statement  TEXT    NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+-- A root named by a key a daemon already trusts: a signing key introduces one, the previous root hands over to one.
+CREATE TABLE IF NOT EXISTS root_endorsements (
+  root_kid    TEXT    NOT NULL,
+  signer_kid  TEXT    NOT NULL,
+  endorsement TEXT    NOT NULL,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (root_kid, signer_kid)
 );
 
 -- Single-use is enforced by the conditional UPDATE on used_at IS NULL.
@@ -296,7 +327,9 @@ CREATE TABLE IF NOT EXISTS account_permissions (
   user_id             TEXT PRIMARY KEY,
   agent_messaging_off INTEGER NOT NULL,
   -- A stamp above every earlier one in either permissions table, so a daemon can refuse a stale copy (Q1.654).
-  updated_at          INTEGER NOT NULL
+  updated_at          INTEGER NOT NULL,
+  -- Whether a task's run may move between its machines (Q2.269). Also added by migrate().
+  tasks_move_off      INTEGER NOT NULL DEFAULT 0
 );
 
 -- The same for one machine, beneath its owner's account row. No row means on.
@@ -305,7 +338,9 @@ CREATE TABLE IF NOT EXISTS machine_permissions (
   agent_messaging_off INTEGER NOT NULL,
   updated_at          INTEGER NOT NULL,
   -- Its sessions message only each other; kept while it is off. Also added by migrate() (Q2.244).
-  isolated            INTEGER NOT NULL DEFAULT 0
+  isolated            INTEGER NOT NULL DEFAULT 0,
+  -- Whether a task's run may move to or from it (Q2.269). Also added by migrate().
+  tasks_move_off      INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS machine_last_seen (

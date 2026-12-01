@@ -56,20 +56,20 @@ bug in the file.
 
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
-| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 147 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents | 113 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card | 453 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 69 | `###` |
+| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 156 | `###` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 144 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 503 | `####` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 70 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 116 | `####` |
-| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 81 | `###` |
-| [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 154 | `###` |
-| | | **1133** | |
+| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
+| [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
+| | | **1245** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1133 rather than the 564
+dividers. So the count is over **both** depths, and it says 1245 rather than the 626
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -212,9 +212,10 @@ picture at all; signing is what a fleet needs.
 
 ### Q1.9 — Why does the daemon never contact the control plane after enrollment?
 
-**Decision.** Under `signed` the daemon verifies Ed25519-signed tokens against a
-public key it obtained **once**, at enrollment, and **never contacts the control
-plane again**.
+**Decision.** Under `signed` the daemon verifies Ed25519-signed tokens against the
+key set it enrolled with, and **never asks the control plane anything again**. A
+later key set is announced to it on the tunnel it dials anyway (Q1.659); one that
+never arrives changes nothing.
 
 **Why.** That is the load-bearing property: a control-plane outage cannot stop a
 session, cannot stop a daemon starting, and cannot stop a token verifying.
@@ -1788,6 +1789,11 @@ rather than enforced: an audit row's job is to say what happened, so a code may 
 a user who is gone. Refusing to delete yourself is also what makes "there is always
 an enabled admin left" true by construction.
 
+**Amended 2026-10-13.** The refusal is this route's alone now: a person deletes their
+own account through `POST /v1/me/delete`, which keeps the same invariant by refusing
+the last enabled admin, and both routes run one `removeUser` (Q1.660). That function
+also writes a revoked machine's id over its name, which carried its owner's label.
+
 **Status.** Reversed an earlier decision
 
 ### Q1.308 — Does banning somebody reach the enrollment codes they minted?
@@ -2988,6 +2994,52 @@ outcome is swallowed — the *occasion* is the only observable thing about it.
 used in memory to mint one and then dropped; a session minted by signing in is
 revoked before the script exits, in the trap rather than on the happy path.
 
+**Amended 2026-10-11, the owner's decision: it asks for a sign-in or an API key and
+nothing else.** The installer no longer creates accounts — where the instance
+takes sign-ups it prints the control plane's own `/register`, so the fleet has one
+sign-up form — and the *Setup code* row is gone from the menu, because nothing a
+person could reach minted a code for a machine that did not exist yet.
+`--enroll-code` stays as a flag: `cpctl provision` prints a code, and the app now
+shows the whole command for a machine that was added and never set up (Q3.428).
+With it the installer holds no account credential at all, signs in to nothing and
+creates no machine. **On a host whose env file already names the same control plane
+it re-enrolls in place** (`reenroll`): nothing is asked, only the code line is
+rewritten, and the unit is reloaded. A start that did not enroll **puts the previous
+file back and restarts the daemon on it**, because a daemon handed a code it
+cannot redeem exits rather than starting on the identity it holds (`buildVerifier`)
+— without the restore, an expired code would take a healthy machine down. Another
+control plane's code is refused in one sentence, and a code the install already
+holds is said to be used, with nothing written or restarted: the daemon skips a
+code whose fingerprint it has, so there would be no line to verify by. The rule
+above is unchanged.
+
+**Measured 2026-10-12 on a real systemd host**, against a scratch control plane, and
+three things the stub-driven checks could not see were found there. The rollback
+never ran: re-enrolling went through `hand_off`, and `install.sh` failing on a
+daemon that did not come up ended the script before the old file was put back —
+`reenroll` now reloads the unit itself and lets neither step end the run. A second
+daemon on a port another one held was reported enrolled, because the health check
+was answered by the other and the log had not been written yet: `verify_running`
+takes only this daemon's own `enrolled as` line, from the newest attempt on, and
+waits a few seconds for it. And `~/.reemoat` was left open to every account by the
+toolchain step, then remarked on by the env step a minute later: `make_home` closes
+it when this script is what creates it.
+
+**Measured again the same day, on the dev stand over HTTPS, and a fourth.** A machine
+that had enrolled and was online on the relay was reported `enrolled NO`, and the
+install exited 2. The account was uid 501 — below the regular range, so journald
+keeps no journal of its own for it: `journalctl --user -u` printed `-- No entries --`
+while `journalctl --user-unit` had every line. The report predates this work and was
+only ever wrong; the rollback above is what made it dangerous, since the old file put
+back over a daemon that *did* enroll has it ask again with a spent code and exit. So
+`verify_running` has three answers rather than two: enrolled, not enrolled (a log that
+can be read and does not say so), and unread. Unread is a success when the daemon is
+up — said as *not confirmed*, with no claim about the relay — and a rollback when it
+is down, because a daemon given a code it cannot redeem exits and nothing else had
+changed. Enrolled and not up is never a rollback. It reads the system journal itself
+rather than through `svc_log_lines`, since the checkout it sources may be older than
+the script (Q4.106).
+
 **Why.** This is the same rule Q1.53 states for the provisioning key, arriving at
 the same host by a different door. A daemon host runs agents as its owner and
 `agentEnv`'s strip is hygiene rather than a fence — the agent has that uid and can
@@ -3013,6 +3065,10 @@ needs the current one). It prints the remedy and exits rather than looping.
 **Status.** Current
 
 ### Q1.626 — Waiting for a mailed confirmation, without locking somebody out of the account they just made
+
+**Superseded 2026-10-11** by Q1.625's amendment: the installer signs nobody up, so
+nothing waits on a mailed link. The throttle measurement below stands, and is why
+no script should ever poll `POST /v1/login`.
 
 **Rule.** The installer waits on **a keypress, not a timer**. It prints that the
 mail was sent, then spends exactly one `POST /v1/login` per Enter, capped at
@@ -3043,7 +3099,7 @@ cannot. `POST /v1/login` answers `401 invalid_login` for an unknown name, an
 unconfirmed address, a wrong password and an account with no password row, and
 that is deliberate — so the message says it cannot tell rather than guessing.
 
-**Status.** Current
+**Status.** Superseded by Q1.625
 
 ### Q1.627 — The installer's default origin behind a TLS-terminating proxy
 
@@ -4190,7 +4246,9 @@ bounds.
 the signing key, so it can name any device key it likes. This closes theft of a
 serialized capability, not a hostile issuer.
 
-**Status.** Current. `src/auth.ts` holds the check; Q7.37 is the phase.
+**Status.** Current. `src/auth.ts` holds the check; Q7.37 is the phase. Amended by Q1.661: an
+API key may hold a key pair of its own, and its capabilities then name it; the anti-downgrade
+rule is unchanged, and by Q1.662 it covers the shared secret too.
 
 
 ### Q1.649 — Deleting the browser branch of the app
@@ -4545,6 +4603,469 @@ reading the revoked row is the one boundary, and it covers only traffic between
 machines.
 
 **Status.** Current.
+
+### Q1.655 — May a machine decide for itself which devices reach it?
+
+**Question.** A daemon lets in any device whose key the Authority put in a
+capability's `cnf.jkt`. So whoever holds `signing_keys.private_pem` — the operator, or
+somebody who took the database — mints a capability naming a key of their own and is on
+the machine. Q1.648 and Q7.37 both say so and stop there. Can the machine hold a list of
+its own?
+
+**Decision. Yes: `known_devices`, in the daemon's database, and a lock over it that is
+off until somebody turns it on.** `DeviceGate.admit` runs once per channel, after the
+capability has verified against the handshake's key and never before.
+
+- **Unlocked it is a journal.** Every key that opens a channel is written `known`, with
+  the name the device gives for itself in the hello (`readDeviceDescription`), and the
+  channel is let in exactly as before. Nothing is asked of anybody.
+- **Locked it is the allowlist.** A key that is not `known` is refused the channel with
+  `DEVICE_NOT_APPROVED` and filed `pending`, whatever was signed for it. It is let in by
+  a caller already inside (`POST /devices/:id/approve`) or from the machine itself
+  (`pnpm client devices approve`), since loopback has no channel and is outside the list.
+- **Turning the lock on grandfathers the list**, which is why the screen draws the list
+  above the switch and names the switch after it. The caller's own key is taken with the
+  switch (`vouch`), checked against its capability, so a device that reached the machine
+  only over loopback is not locked out by its own press.
+- **A removed key loses its open channels at once** (`watch`), rather than at the
+  capability's expiry.
+
+**Why opt-in.** The owner's rule for this product is that a new device signs in and
+works. With the lock on, a new device needs an old one in reach or a terminal on the
+machine, and losing every device means walking to it. That is a cost somebody chooses.
+
+**Why the device names itself.** The Authority's name for a device is the Authority's
+claim, and the point of this list is to not depend on it. The hello travels inside the
+channel, so the relay and the Authority neither read nor write the name. It is drawn and
+never decided on: the key is the identity.
+
+**A linked machine is a row like any other** (kind `machine`, labelled by its link), so
+under the lock another machine's agents wait for the owner too. The sending daemon is
+told so in words rather than `link_refused`'s usual sentence, which promises a renewal
+that cures nothing here.
+
+**Why authorization after all.** Q1.648 calls the device binding authentication and says
+getting that backwards means per-device grants. It still does on the Authority: no grant
+names a device and `relay/authorize.ts` reads no device row. The list is the daemon's
+own, off by default, and decides one thing: whether a key may open a channel.
+
+**What it does not defend against.** Whoever is let in runs agents as the owner and can
+edit this table, so the journal catches the careless and the lock is only as good as the
+devices inside it. An unlocked machine is as open to the Authority as before. And the
+Authority still routes: it can refuse to carry anything.
+
+**Loopback is held to this computer by the daemon, not by the browser.** A request with
+no channel has no key, so the list cannot weigh it, and the listener answered every web
+origin: a page opened on that computer, carrying a token the Authority signed for
+itself, could switch the lock off or `vouch` a key of its own. Whether a browser lets an
+`https:` page reach `http://127.0.0.1` differs by browser and was nothing to rest on.
+Now the first thing the listener does is refuse a request whose `Origin` is a page other
+than the app's own (`pageOriginAllowed`: the shell's origins, and a page served from
+this computer, which is the shell in development), with no CORS header, its preflight
+included. A caller that sends no `Origin` is a program and passes. A page whose name
+was rebound to this address makes same-origin `GET`s that carry no `Origin`, so a
+loopback-bound daemon also refuses a `Host` that is not this computer
+(`hostIsLoopback`). A daemon bound beyond loopback (`bindIsLoopback`) refuses to take
+the lock (`409 lock_needs_loopback`) and warns at start if it already holds one. What
+is left outside is a program already on the computer, under any uid: that is not
+built, and a secret from the `0600` announcement file is the seam.
+
+**Bounds.** `MAX_PENDING_DEVICES` waiting at once, oldest out; a request nobody answers
+is dropped after `PENDING_DEVICE_TTL_MS`; `MAX_KNOWN_DEVICES` journal rows while
+unlocked, least recently seen out, and **never trimmed while locked**, where every row
+is somebody's way in.
+
+**Who is told a device is waiting.** The count rides `GET /sessions` as
+`devicesPending`, on the poll every app already makes, and only for a caller holding
+`machine:admin`: nobody else can answer the request, and their bell led to a refusal.
+A list that cannot be read costs the field, never the listing.
+
+**Status.** Current.
+
+### Q1.656 — What does somebody compare before letting a device in, and why ten characters?
+
+**Decision.** `approvalCode`: BLAKE2s over a label and **the asking key alone**, as ten
+characters of Crockford base32 in two groups. The waiting device derives it from its own
+key; the machine derives it from the key that asked. Equal codes mean the request the
+owner is looking at is the device in their hand.
+
+**Why one key, and not the machine's as well.** The first version hashed both, so that
+an Authority naming a key of its own to the new device would produce a different code on
+its screen. It bought the opposite. The Authority then chooses a key on *each* side of
+the comparison, its own asking key towards the machine and the machine key it names to
+the device, so equal codes are a search over two free inputs: about 2^25 key generations
+a side for fifty bits, where one free input needs 2^50. Measured 2026-10-09 with this
+function and real X25519 keys, 44 000 keys a second on one core: a 30-bit prefix agreed
+after 52 000 keys (1.2 s), a 40-bit prefix after 3.3 million (76 s), which puts ten
+characters at 25 to 50 minutes. With one key in the code the Authority has one input to
+choose.
+
+**What a substituted machine key looks like now.** A device told a key of the
+Authority's dials the Authority and never the machine, so no request under its code
+appears there: the owner has nothing to let in, and the Authority's own request shows
+another code. Which machine a device reached is `keyFingerprint`'s to say, eighty bits
+on both screens (Q1.657).
+
+**A name may not carry a code.** The asking device names itself, and its name is drawn
+by the request. An Authority that knows a waiting phone's key knows its code, and could
+dial with a key of its own named `Rends-iPhone 7K2M9-PQ4XA`. So `drawable`, which every
+claimed name, link label and platform passes through, removes what nobody sees (bidi
+controls, zero-width and other default-ignorable characters, after NFKC) and any token
+in the shape of a code or a fingerprint that `readsAsCode`: written in capitals as a
+code is drawn, or grouped with a digit in it. `Steve Adams` and `server2024` are names
+and stay. A name left empty is no name. And the screen draws the code on a line of its
+own that holds nothing the device chose.
+
+**Why not four or six.** Nothing in the exchange commits either side before the other
+speaks, so a short code can be ground: the Authority knows the device's key from
+registration and chooses its own. Thirty bits is hours of key generation on one core
+and fifty is on the order of 10^15. A commit-reveal exchange would let six digits do, at
+the cost of three more messages and a frame-table change between two artifacts that
+ship apart (`compatibility.md`'s open question).
+
+**Why one implementation.** It lives in `packages/protocol`, beside `keyFingerprint`,
+and `protocolcheck` pins a vector for each: two ends that derive a code two ways agree
+with nothing, and would go on disagreeing silently.
+
+**Status.** Current.
+
+### Q1.657 — Does the app believe the control plane about a machine's key every time?
+
+**Decision. Once.** The first key `POST /v1/tokens` names for a machine is kept on the
+device (`storedPins`), and `weighOfferedKey` decides what a later answer is worth: the
+same key is used, no key at all leaves the held one in use, and **a different key is
+never dialled**. The held key is. Only if it no longer answers does the machine read
+`machine_key_changed`, and trusting the new key is a confirmation somebody gives
+(`acceptOfferedKey`).
+
+**What is trusted is what was compared.** `acceptOfferedKey` takes the fingerprint that
+was on screen when the question was armed and refuses if another key is on offer by the
+press: every listing may replace the offer, and the server that names it writes the
+listing. The state is not raised from a probe that failed while this device is offline
+or the server itself is in trouble (`linkInDoubt`), since the server that names the
+new key also carries the relay and can make the held one stop answering. Its sentence
+says what is known, that the machine does not answer on the key held and the server
+names another, and the question says where the true value is: what the machine's own
+daemon prints at start.
+
+**Why dial the held key first.** A legitimate change and a substituted key look the same
+from the Authority's answer and differ in one observable: after a real reinstall the old
+key stops answering, and under a substitution it still does. So a lie about the key
+costs the reader nothing, and the question is asked only when it is real.
+
+**Loopback outranks the server.** `GET /health` carries the machine's own `machineKey`,
+and an app that proved a local daemon takes it (`learnLocalKey`). A daemon this app
+reinstalled on its own computer is therefore re-pinned without a question.
+
+**What it is worth alone, said plainly.** Little. It covers a control plane compromised
+*after* this device first reached this machine, and only against being read: an
+Authority that wants in mints a capability and connects, which is Q1.655's subject. A
+new device, or a new machine, believes the first answer; the lock's code closes that for
+whoever turns the lock on, and `keyFingerprint`, which the daemon prints at start and
+the machine's screen shows, closes it for whoever compares by eye. Pins are per device
+and not synced. On macOS every account's webview shares the one stored value, so a
+miss reads storage again and a write merges into what is there (`storedPins`): written
+whole from one webview's copy, a pin another had made was lost, and the next launch
+took whatever key the server named.
+
+**Rejected: the shell's config.** It would survive a wiped webview and cost a bridge
+command in each direction. A wiped store is a first use again, which is what a new
+device already is.
+
+**Status.** Current.
+
+### Q1.658 — Is the signing key in the database in the clear?
+
+**Decision. Not once `REEMOAT_CP_KEY_SECRET` is set.** `signing_keys.private_pem`, and an
+online root's, are then stored wrapped (`wrapPrivateKey`: AES-256-GCM under a key scrypt
+derives from the secret, with the row's kid as associated data, so a blob opens only on
+its own row). Unset, a row is the PEM it always was and nothing changes for anybody.
+
+- **The Authority's entry point alone reads the secret** (`configureKeySecret`). The
+  relay shares the database file, and `compose.yml` pins the variable empty on that
+  service, which `deploycheck` asserts beside the relay's import closure. So a
+  compromised relay host holds wrapped keys it cannot open, which E2EE alone never bought:
+  it took the payload away from the relay and left the signing key in a file it reads.
+- **A start that cannot open a key refuses to start** (`keySecretProblem`, exit 2),
+  for a missing secret and a wrong one alike. Minting a fresh key beside a wrapped one
+  would sign tokens no daemon in the fleet holds.
+- **The first start with the secret wraps what is there**, in one transaction
+  (`wrapStoredKeys`).
+- **And takes the old bytes out of the file** (`erasingKeys`). An `UPDATE` replaces a
+  value and leaves its bytes: measured 2026-10-09 on throwaway files, the PEM was still
+  in the main file until a checkpoint for one, two and three keys, and with two keys
+  one survived a `wal_checkpoint(TRUNCATE)` as well. With `secure_delete` on for the
+  write and a truncating checkpoint after it, none did. An adopted root's erased
+  private half goes the same way. `BEGIN IMMEDIATE`, since the relay commits on the
+  same file and a deferred transaction that reads, derives a key and then writes can
+  be refused its upgrade.
+- **There is a way back** (`REEMOAT_CP_KEY_UNWRAP`, `unwrapStoredKeys`), because
+  `compatibility.md`'s rule 3 says yesterday's image must start on today's database and
+  an older build cannot read a wrapped key.
+
+**What it covers.** The file as it stands from the first start with the secret, and
+every copy made after it: `deploy/backup.sh`'s output, a snapshot, a read-only
+injection, the relay's host. **What it does not**: a copy made **before** that start
+still holds the key in the clear, so a signing key that was never stored so comes only
+from a rotate and a retire after the secret is set. A host that can **write** the
+database can plant a key rather than read one; the wrap is confidentiality, not
+integrity. And whoever is on the Authority's host while it runs holds the secret and
+can sign, and can take the key away. Keeping the key where it cannot be taken is a
+signer outside this process, which is not built.
+
+**The cost.** The secret is now the thing to keep. Lost, the keys are gone and the fleet
+re-enrolls, exactly as a lost database always meant.
+
+**Status.** Current.
+
+### Q1.659 — How does a rotated signing key reach a daemon nobody visits?
+
+**Question.** Q1.9 and Q5.6 make the daemon ask the control plane nothing, and Q7.39
+drew the conclusion: rotation is re-enrolling every machine. So a leaked key stayed
+valid at each daemon until somebody got to it, and `rotatekey` darkened the fleet,
+because the newest key signed and no daemon held it.
+
+**Decision. A root key signs a statement of the active signing keys, and the relay
+announces it on the tunnel dial.** `weighAnnouncement` is the whole of the daemon's
+side, and it is pure.
+
+- **A statement replaces the key set whole**, and only if the held root signed it and
+  its `v` is higher than the one held. An older statement can never put a retired key
+  back.
+- **With no root held, only a signing key already held may introduce one**; a held root
+  is replaced by its own signature alone, along at most `MAX_ROOT_HANDOVERS`. So the
+  relay, which only carries these strings, can inject nothing: every one is checked
+  against something the daemon already trusts.
+- **Statement and endorsement each have their own `typ`** (`KEYSET_TYP`, `ROOT_TYP`),
+  compared exactly as a token's is, so neither verifies as a token nor a token as one.
+- **A live tunnel learns from the ping.** The relay's heartbeat carries the newest
+  version; a daemon holding less closes and redials, once per version
+  (`chasedKeysets`), so a statement that never verifies costs one dial. One that
+  verified and could not be **saved** is another matter (`createKeysetTaker` reports it
+  and leaves the verifier alone): it is chased again, at most every `KEYSET_RETRY_MS`,
+  since a redial cuts every stream on the tunnel.
+- **The oldest active key signs** (`tokenSigningKey`). Rotating publishes and darkens
+  nothing; retiring is the switch. `machinesBehind` counts the dialled-in machines not
+  yet offered the statement, and while it is above zero the retire is refused
+  (`409 machines_behind`) unless forced, which is for a leak.
+- **Every signing key endorses the root**: at the root's making, at an adoption, and
+  when the key is minted (`rotateSigningKey`), with `ensureTrustRoot` filling in any
+  that is missing. A key minted after the root would otherwise introduce it to nobody,
+  and a daemon that enrolled on an older build after a rotation holds only such keys.
+- **What is announced is ordered and bounded** (`announcedKeyset`,
+  `MAX_KEYSET_ENDORSEMENTS`): the handover into each root back along the chain, then
+  the live root's introductions by the active keys, oldest first, then those by keys
+  since retired, for a daemon that slept through a rotation. Cut from the end, so the
+  cap never takes a handover.
+- **No more keys than a statement may name**: a rotation past `MAX_STATEMENT_KEYS` is
+  refused before anything is written (`409 too_many_keys`).
+- **Enrollment hands over the root and the statement**, as two optional fields.
+
+**Why this keeps Q1.9.** The property was never "one request"; it was that an Authority
+outage cannot stop a verification. The announcement rides a connection the daemon opens
+anyway, and absent or refused it changes nothing: the keys held go on verifying. Nothing
+is asked for, and `src/` still holds three `fetch` calls.
+
+**The root may be kept off the host.** `ensureTrustRoot` makes one at start and keeps it
+in the database, wrapped under Q1.658's secret when there is one, so every instance gets
+rotation with no ceremony. `adoptRoot` hands over to a key whose private half was never
+there (`cpctl root new`, then `admin root adopt`): the leaving root signs the handover
+and its private half is erased. From then on a statement is drafted on the server,
+signed wherever the root is kept, and installed (`installStatement`, which refuses one
+that does not name exactly the active keys, by id and by key). The holder is shown what
+they sign: `cpctl root sign` prints the issuer, the version and every key id before it
+signs, refuses a key whose id is not its own, and takes `--expect` for the ids it must
+find. With the root off the host, taking the server yields a signing key until the next
+statement, and no way to make that last.
+
+**What a retire costs, beyond the daemons.** Every capability an app holds was signed
+by the key just retired. The relay stops verifying it within a second and the app mints
+again only near expiry, so each app reads its machines as unreachable for up to 210 s.
+A link's capability lasts ninety days and stays refused until its owner's app next
+opens.
+
+**What it does not cover.**
+
+- A daemon older than this takes no statement and is darkened by a retire.
+- `machinesBehind` counts what was **offered**. A daemon announces the version it holds
+  before it is handed the next, so one that dialled and refused looks like one that
+  took it.
+- A database restored from before a rotation issues versions the fleet already holds,
+  and a daemon drops those as `not_newer` without a word.
+- A daemon with **no root yet** is introduced to one by any signing key it holds, the
+  leaked one included. Whoever holds that key *and* can write the dial's headers can
+  give such a daemon a root of their own. The window closes at each daemon's first dial
+  after it updates.
+- The auto-made root exists in the database, and in older backups of it, until it is
+  handed over.
+
+**Rejected: the relay kicks stale tunnels.** It knows what it announced, not what a
+daemon took, and a daemon that refuses a statement would be kicked for ever. The daemon
+decides, and remembers what it has already chased.
+
+**Status.** Current. Reverses Q7.39.
+
+### Q1.660 — May somebody delete their own account, and what proves it is them?
+
+**Decision.** Yes: `POST /v1/me/delete`, reached from Settings → Account → *Delete
+account*, a leaf with one password field and one `DangerButton`. It runs `removeUser`,
+the same transaction `DELETE /v1/admin/users/:id` runs (Q1.307), so the two doors
+cannot drift apart: every credential, the address, the devices, the grants, and the
+person's machines revoked.
+
+**Why now.** Both app stores require that an app which signs people in can also delete
+the account from inside the app. Until this route the only delete was an admin's, about
+somebody else, and `docs/API.md` had nothing a person could do alone.
+
+**What proves it.** The current password, **whichever credential presents** — the rule
+of `POST /v1/me/password`, through the same `verifyCurrentPassword`, and for the same
+reason: a session token lifted off a device must not be able to end the account. An
+account with no password row is deleted on its key alone, as that key may already set
+its first password and take the account whole; the exception is written at the route.
+A wrong password answers `401 invalid_password`, which `authFailure` reads as being
+about the body, so the screen says so and nobody is signed out.
+
+**The last admin is refused, `409 last_admin`.** Q1.307 made "an enabled admin always
+remains" true by refusing every self-delete; that is now `soleAdmin`, read live. It is
+asked **before** the password, so the refusal costs no attempt, and **again after the
+`await`**, because two admins leaving at once both pass the first read.
+
+**A machine's row loses its name.** `machines.name` is `qualifiedName(label, id)` and so
+carries what its owner typed; `removeUser` writes the id over it in the statement that
+revokes the row. The row itself stays, revoked, as Q1.307 decided. This holds for the
+admin's delete too. ⚠ A machine somebody revoked **before** deleting the account keeps
+its name: `releaseOwner` already cut the link that would find it.
+
+**What is left on the server.** The revoked machine rows, by id; `enrollment_codes` and
+`machine_links` rows naming a user id that resolves to nobody, the first pruned by
+`pruneEnrollmentCodes`' own clock; mail already queued to the address, until the outbox
+sweeps it. Nothing else names the person.
+
+**What is not touched.** The daemon's own database and worktrees on the person's
+machines: they are that person's files on that person's computer, and the screen says
+so. A revoked machine's daemon keeps dialling and is refused, as after any revoke.
+
+**On the client.** `cp.deleteAccount` drops the credential only after the answer, and
+`store.deleteAccount` then runs `signOut`, whose `logout` has no credential left to
+send: in the shell that is `host_account_forget`, which stops this account's daemon
+and keeps its device id, key and root (`native-accounts.md`). Enter in the field
+deletes nothing; only the button does. A control plane from before the route answers
+404, said as *"This server cannot delete an account yet."*
+
+**Not built.** A page outside the app that deletes an account — Google Play asks for a
+web address as well as the in-app path, and the gate serves a closed list of nine. A
+`cpctl` verb. Removing the device key and the daemon root from the computer.
+
+**Measured 2026-10-13**, against a scratch control plane and the app in Chromium: a
+wrong password stayed on the leaf with its sentence; the right one answered 200, left
+no `users`, password, session, grant or owner row, left the machine revoked and named
+by its id, and the next sign-in answered `invalid_login`; the only admin got the
+refusal with the button back. Not rendered in WKWebView.
+
+**Status.** Current. Narrows Q1.307's "deleting yourself is refused" to the admin route.
+
+### Q1.661 — May an API key reach a machine over the relay?
+
+**Question.** The owner, 2026-10-18, after an orchestrator agent was planned and taken
+back out: *"leave only the option to send tasks in from outside and to act on the board by
+API key; let orchestration be the person's own work outside Reemoat"*, from anywhere,
+*"just by API to the authority or the relay"*. A key reached only a daemon on its own
+computer: the relay carries encrypted channels alone (Q7.143), a channel refuses a
+capability with no device key (Q1.648), and an API key has no device to bind one to.
+
+**Decision. A key holds one X25519 public key on its own row, and a capability minted
+under it names that key.** `PUT /v1/me/keys/current/binding` writes `api_keys.public_key`
+for the key asking, never one named in the request (`bindApiKey`, one conditional write
+over the key as read). `POST /v1/tokens` then mints `cnf.jkt` for it, and `dev` as the
+key's own id, so the machine's device list names the key a person can go and find. A key
+never bound mints as before, good on loopback alone. The client that holds the key pair is
+`packages/cli` (Q4.131); the Authority sees which machine and a public key, never a task.
+
+- **Write-once unless replaced.** The same key again changes nothing, its time included;
+  another key is `409 key_bound_elsewhere` with when the binding was made, and moves only
+  with `replace: true`. One API key per installation is the rule the sentence states.
+- **Not unique across rows**: a refusal would tell one account that another holds a key,
+  the linking Q1.651 keeps out of the devices table.
+- **It ends with the key.** A revoke ends the binding in the same row; there is no second
+  lifecycle to forget.
+
+**Rejected.**
+- *A device for an API key* (lifting `device_needs_session`): devices hang off sessions,
+  so the key would need a column into a table that shares `id` and `revoked_at` with
+  `user_sessions` (the join `cp-devices.md` refuses), a retirement would either kill the key
+  (a second writer of what a key is) or quietly stop the binding, script rows would spend
+  the 20 devices a person's phones need, and the Devices screen's *its sign-ins end* would
+  be false. The machine's lock never reads the Authority's row anyway (Q1.655).
+- *A public key on every mint*: the same authority with nothing stored or shown.
+- *Signing in with a password from the script*: sessions expire and the eleventh evicts the
+  oldest, which an unattended job cannot survive.
+- *The Authority, or the relay, taking a task in the clear*: a brief is a prompt, which may
+  not arrive there (`authority.md`), and the relay has no plaintext path to take it on.
+
+**What it costs, written down.** Before, a leaked key reached no machine quietly: it could
+mint no bound capability and register no device. Now it reaches every machine of the
+account that is not locked, over a channel. The lock (Q1.655) is the boundary — a new key
+waits as `pending` with the code it prints — and `docs/API.md` tells anyone pointing a script
+at a machine to turn it on. A rebind from elsewhere breaks the real installation
+(`wrong_device`, then `key_bound_elsewhere`), which is a tripwire, not a fence: the key can
+mint another key. Keys with scopes of their own are the real answer and are not built
+(Q7.166).
+
+**Driven.** `relaycheck`: every refusal of the route one at a time, the row never listing the
+key it holds, and `relaycheck.cli-e2e.ts` end to end through the shipped relay — the brief
+absent from every byte it carried, a token naming the key and the key's id, the lock's code
+equal to the script's own, an unbound key's channel refused, a revoked key signing nobody in.
+
+**Status.** Current. Amends Q1.648's "an API key mints unbound".
+
+### Q1.662 — Does the shared secret open a channel?
+
+**Question.** Found while planning Q1.661: under `REEMOAT_AUTH=both`, `CompositeVerifier`
+sent anything not shaped like a signed token to the shared-secret check, and that check
+ignored the channel. The relay authorizes a channel by one token and the daemon checks the
+capability in HELLO by another, so a holder of the machine's `REEMOAT_TOKEN` and any signed
+token for it that got past the relay could open a channel with a key of their own choosing.
+
+**Decision. No: the shared secret names no key, so a channel refuses it,** as it refuses a
+capability with no `cnf` (`unbound_capability`). `SharedSecretVerifier` asks before it
+compares, so a channel never tells a right guess from a wrong one; `CompositeVerifier`
+passes the channel through. Loopback is unchanged: no channel, the secret works.
+
+**How far it reached.** A locked machine still refused the unknown key (`DeviceGate.admit`
+runs on the shared-secret principal too); every installer writes `signed`, so only a daemon
+set to `both` by hand was open; and nothing was decrypted: it was a gap in authentication,
+never in encryption. Driven by `authcheck` both ways, and through the shipped relay in
+`relaycheck.cli-e2e.ts`.
+
+**Status.** Current.
+
+### Q1.663 — How long does a sign-in last?
+
+**Question.** The owner, 2026-10-25: make the sign-in and sign-out periods longer, the way
+Telegram has them. Until now a session ended 30 days after it was made whatever its use, or
+after 14 days unused, so an app opened every day still landed on the sign-in screen once a
+month.
+
+**Decision. As long as it is used; six months unused ends it.** That is Telegram's
+default: an active session has no age limit, and "If inactive for" is six months. So
+`SESSION_IDLE_MS` is 180 days and there is no absolute lifetime. `expires_at` is now
+`last_seen_at` plus that window, written by the same `touchSession` statement at most every
+15 minutes, so the admin count, the listing and `pruneSessions` read one column and still
+agree with `resolveSession`. A row minted under the old rule keeps its old end until its
+first use, which moves it.
+
+**What the absolute end was buying.** Nothing that is a boundary: disabling the user, a
+password change, signing out everywhere, ending one sign-in and retiring a device are
+all read live on the next request. What it bounded was how long a token copied off a
+device stays good while it is used, and that is now as long as someone uses it. A copied
+token is ended from Settings, where its row shows when it was last used, or by retiring its
+device. Telegram makes the same trade.
+
+**Not copied.** Telegram's choice of window (a week to a year) per account. Nothing here
+offers it, and the window is one constant.
+
+**Status.** Current. Driven in `relaycheck`: a session used every five months for two
+years, one unused past the window, and an older row carried past its old end by one use.
 
 ## Session lifecycle, questions and attachments
 
@@ -5210,7 +5731,7 @@ compares `=== true` rather than `!= null` because `sessionCapabilities.resume`
 beside it is an empty-object *marker* while this is a declared boolean — two
 capability shapes in one payload, read two ways on purpose.
 
-**Status.** Current, amended by Q2.247: a file dropped from its session's budget can no longer be re-read.
+**Status.** Current, amended by Q2.247: a file dropped from its session's budget can no longer be re-read. Narrowed by Q2.286: only six types are a link, and any other is its path in text.
 
 ### Q2.32 — Is a text fallback needed to make an agent read an attachment?
 
@@ -5226,7 +5747,8 @@ and named by a prompt asking for the codeword inside it; claude issued a
 `Read File` tool call and answered `TANGERINE-47`, kimi issued `Read` and
 answered the same.
 
-**Status.** Current
+**Status.** Amended by Q2.286: a type a harness could hand to the model whole, where the model
+cannot parse it, now goes as its path in text.
 
 ### Q2.33 — Why does claude ask permission to read an attachment?
 
@@ -8228,6 +8750,15 @@ change is one `TurnStopReason` member and the daemon ships first: `wire.ts` type
 `stopReason` as `string` and `stopReasonText` already falls through for a value it
 has never heard of.
 
+**The app draws nothing for it (the owner's call, 2026-10-10).** It drew a centred
+*"the agent stopped answering"*, on the argument that nothing else accounted for the
+gap. Read in a real conversation it was a status under an answer that was already
+whole, three hours late, and it named a fault where the reader saw none. So
+`showsInTranscript` refuses `abandoned` beside `agent_error`: the working line stops
+and that is the whole of it. Decided where a row is drawn, never where the daemon
+writes one, so conversations already in the log lose the line too, and the event is
+still written — `taskFloor` and the `turn.ended` hook read it.
+
 ### Q2.232 — a question the agent asks between turns is cancelled the instant it arrives
 
 **Symptom.** Reported by the owner from session `s_078b731c` on their own machine:
@@ -8307,7 +8838,8 @@ card's filled primary (Q3.594) there would stop claude with nothing continuing. 
 request was raised, and `planControls` given `true` drops the shape's `clearing`
 grant and fills the one left; the 0.63.0 shape has none and is drawn unchanged. An
 older daemon sends no field and gets today's card. Declining with a reason is still
-the message box, and a plan re-raised inside a turn gets both grants back.
+the message box, and a plan re-raised inside a turn gets both grants back. A plan raised
+in a turn the adapter holds open for its subagents took the same branch until Q6.130.
 
 **Status.** Current. Reverses the initial commit's out-of-turn refusal and the
 turn-end sweep. Amends Q3.594: between turns the plan card draws one grant.
@@ -8411,7 +8943,8 @@ against this daemon sees `status: "running"` with `turn: null`: a running dot in
 list and no working line — degraded, not broken.
 
 **Status.** Current. Narrows Q2.44 and closes the defect Q2.231 described from the
-other side.
+other side. Amended by Q2.256: an adapter's unnumbered notice lights nothing, and a Stop
+the agent never answers ends the work at `WEDGED_CANCEL_MS`.
 
 ### Q2.234 — Finished background work belonged to the process, and an effort change took it away
 
@@ -9024,7 +9557,8 @@ as part of the same message is read off claude-agent-acp 0.73.0 and codex-acp 1.
 each of which keeps separate text blocks separate; kimi, opencode and grok are
 unmeasured.
 
-**Status.** Current.
+**Status.** Current. Amended by Q2.263: on codex the note's block also carries `ASK_NOTE`, after the
+mention note.
 
 ### Q2.247 — What does a session keep of its files, and what happens when it is full?
 
@@ -9169,7 +9703,7 @@ neither `--allowed-tools` nor a custom header. So nothing this client sends can 
 for it, and whether the gate is the client type, the plan or Auto is unmeasured.
 
 **Decision. `ask_question`, served by the `reemoat` MCP server to the harnesses in
-`QUESTION_TOOL_HARNESSES` — cursor alone.** Its input is cursor's own AskQuestion
+`QUESTION_TOOL_HARNESSES` — cursor alone then, and codex since Q2.263.** Its input is cursor's own AskQuestion
 shape, parsed by the same `parseQuestionRequest`, drawn by the same form builder,
 so it is the card cursor's request would have drawn. Q2.14's rule stands: an agent
 with a question tool of its own is never given a second.
@@ -9213,7 +9747,8 @@ card above"*. The `rawInput` naming the tool arrived 6 ms before the permission,
 **Status.** Current, and **amended by Q2.251**: the call now waits for the answer,
 and the message is only what an answer later than that becomes. If cursor starts
 sending `cursor/ask_question`, the model has two ways to ask and both draw the same
-card.
+card. Amended by Q2.263: codex is served it too, and told so after its person's every
+message.
 
 ### Q2.251 — A Cursor question answered as every other harness's is
 
@@ -9253,7 +9788,8 @@ with the answer; it is told to write nothing, which it may not honour. Held long
 would need a client that passes a timeout, or a loop of calls each under 60 s, which
 spends a model request a minute on nobody answering — not built.
 
-**Status.** Current.
+**Status.** Current. Amended by Q2.263: on codex `claimPosedCall` takes the call the
+request names, the client folds a call logged after its card, and codex's cut is 300 s.
 
 ### Q2.252 — A file the agent hands over on purpose
 
@@ -9346,7 +9882,8 @@ app ships first, then the daemons. A daemon older than this cannot weigh a store
 **Not built.** A switch that withholds the tool; several files in one call; a
 folder; a bridge that would give an older app a button.
 
-**Status.** Current. Amended by Q2.253.
+**Status.** Current. Amended by Q2.253. Q2.263: codex's MCP approval reaches the client as
+a permission request naming only the call in Ask for approval, and in no other mode.
 
 ### Q2.253 — send_file, checked again: what a Stop, a stall, a closed folder and a typed tag could do
 
@@ -9500,7 +10037,1366 @@ may meet the same agent; a Stop then replaces it. `daemoncheck` drives a stub th
 answers a cancel, with a message sent while the cancel is pending: one `turn_end`, a
 second launch that resumes, and the message delivered to it.
 
+**Status.** Current. Q2.256 gives the same bound to a cancel of work no turn holds.
+
+### Q2.256 — Stopping a background task woke the session, and Stop then left it working
+
+**Reported 2026-10-07 by the owner**, translated: *stopped the session, pressed stop on
+the background task, the session woke up for some reason, I pressed Stop and everything
+hung.* Measured read-only on the development machine's store, session `s_09517342`
+(claude-agent-acp 0.73.0): `turn_end{cancelled}` at seq 4804, and five seconds later one
+`text` at seq 4805, `**Task stopped by user:** …`, after which the row read `running`
+with nothing further in the log.
+
+**The adapter, read (`dist/async-tasks.js`).** Its stop handler awaits the SDK's stop,
+then publishes that sentence as an `agent_message_chunk` of its own, and its comment says
+why: *the SDK injects nothing into the model's context for a stopped shell task*. So no
+cycle runs, no result follows and no `usage_update` carries `_claude/origin`. The daemon
+read the sentence as the agent's own text with no prompt in flight (Q2.233) and lit
+`unpromptedSince`, which nothing on Q2.233's list could end short of the three-hour
+clock. The Stop that followed set `cancelRequestedAt`, sent a cancel to an idle query and
+waited for a marker that was never coming: a working line and a spinner over an agent
+doing nothing.
+
+**What tells a notice from the model.** The adapter stamps a `messageId`, the API's
+message id, on every chunk that is the model's and on none of its own: the stop
+acknowledgement, `Compacting...`, a local command's output, the model-fallback and
+fast-mode notices. In the same store 22 436 claude `text` events carry an id of their own
+(15 419 said, 7 017 thought) and 7 do not: six `Compacting…` lines inside a turn, and seq
+4805.
+
+**Decision, in two halves.**
+1. *A notice is not a cycle.* `Session.onUpdate` no longer calls `noteAgentWork` for an
+   `agent_message_chunk` with no `messageId` from an agent that numbers its messages
+   (`agentNumbersMessages`, the latch `messageIdFor` already keeps). It is still logged
+   and drawn. Read off the agent's own output, as Q2.233's latch is: an agent that numbers
+   nothing is unchanged. A thought is not gated: none has arrived unnumbered, and a cycle
+   often opens with one.
+2. *A Stop that nothing answers still ends.* `cancelWithoutTurn` arms
+   `watchUnpromptedCancel` on the first cancel of unprompted work, at `WEDGED_CANCEL_MS`
+   like Q2.255's. If the work is still lit then, with no turn begun and the cancel still
+   standing, the daemon calls `endUnprompted`. It writes nothing and replaces nobody: no
+   turn of ours hung, so nothing says the agent is wedged, and clearing a flag kills no
+   process group, so unlike Q2.255 it does not hold back over live background work. The
+   work ending sooner, a stop or a new agent disarms it; a repeated Stop does not push it
+   out. The agent's next output lights the line again, as any cycle's does.
+
+**Rejected.**
+- *Matching the sentence.* A vendor's wording, and one notice of several.
+- *A window around the daemon's own stop request.* The acknowledgement precedes the
+  response on the wire, but the SDK hands a notification through one `await` per
+  registered handler (`acp-extensions.md` has that measurement), so which continuation
+  runs first is a count of microtasks.
+- *Ending at `CANCEL_SETTLE_MS`.* A cycle slow to die would read idle and light again on
+  its last output, and "a cancel nobody honours" would have two numbers.
+- *Replacing the agent, as Q2.255 does.* An interrupt that pre-empts the result leaves a
+  healthy agent. The next turn is the test, and a Stop on it is Q2.255's.
+
+**Known wrong.** A cycle that opens by compacting lights at the model's first output
+rather than at `Compacting...`.
+
+**Driver.** `daemoncheck`: a numbering stub's unnumbered notice lights nothing and is
+still logged; the installed adapter's stop acknowledgement is read as still a message
+chunk with no `messageId`, so a bump that numbers it fails there; and a stub that never
+answers a cancel reads as ended at the bound, with no row written and no second launch.
+All three failed before the change.
+
+**Compatibility.** The daemon only; nothing on the wire changed.
+
+**Status.** Current. Narrows what Q2.233 lights and gives its Stop Q2.255's bound.
+Q2.257 rewords the one notice that started it.
+
+### Q2.257 — What the transcript says when a background task is stopped
+
+**Asked 2026-10-08 by the owner**, of the same line Q2.256 was filed over, translated:
+*it should not be this gigantic; say impersonally that 1 task stopped.* The adapter's
+acknowledgement is `**Task stopped by user:** ${task.name}.`, and a shell task's name is
+its command: at seq 4805 of `s_09517342` that was a heredoc of a Python script, 1 351
+bytes of it, drawn as the agent's own prose. The log's ceiling for one event is 128 KiB,
+so that is what a longer script would have cost.
+
+**Decision.** `Session.onUpdate` logs `1 task stopped` (`TASK_STOPPED_TEXT`) in place of
+a notice that opens with the adapter's sentence (`TASK_STOPPED_PREFIX`). A notice is
+Q2.256's: a message chunk a numbering agent left unnumbered, so the same sentence in a
+message the model wrote, which is always numbered, is carried as sent. Nothing is lost
+with the name: the command is the tool call's own row above, and the task's row in the
+panel. One line per stop, each a message of its own (Q3.604), since the panel stops one
+task per press.
+
+**The app draws it as a row of its own, asked for the same day in two steps.** The owner
+opened a build carrying the daemon's half and found seq 4805 as long as before: a logged
+line is not rewritten, and that daemon had not been restarted either. Then, translated:
+*it must be the full counterpart of the background tasks line: the same type, the same
+format, and a click opens the background tasks window.* So `buildTail` emits a
+`StoppedNode` where `stopsTask` matches a run of the agent's under a `~` id, either the
+three words or the adapter's sentence, and `StoppedRow` draws it on `TASK_DOOR`, the class
+string the working line's button is drawn on, with a dot at rest and the same chevron. It
+is a third door into `TaskPanel` and always open, where the working line's closes with
+nothing outstanding (Q3.698): this row is about finished work by definition. Stops with
+nothing drawn between them are one row, `stoppedSays` counting them, keyed on the oldest
+so a later stop moves no key.
+
+**Why matching the sentence is right here and was refused in Q2.256.** There a miss lit
+work nothing ended, so the test had to be one a reworded notice could not slip past. Here
+a miss draws the long line again and costs nothing else, and the driver reads the
+installed adapter's source for the sentence, so a bump that rewords it fails
+`daemoncheck` before it ships.
+
+**Rejected.**
+- *Rewording it in the app alone.* A client cannot be pushed (`compatibility.md`), so the
+  command would stay on every app older than the change; the daemon is restarted where it
+  is fixed. First shipped as the daemon alone, which left the one line the owner was
+  looking at.
+- *Rewriting the rows already logged.* One row on one machine, and a migration that edits
+  a conversation is the wrong size for it; it would reach no other machine's log.
+- *An event of its own, with a count the app sums.* An app that predates it draws nothing
+  for an unknown event, and this line is the only acknowledgement a stop gets. Not worth
+  it for a line of three words.
+- *Dropping the line.* The adapter's own comment is right that the transcript is where
+  the acknowledgement has to land.
+
+**Known wrong.** The log holds one `1 task stopped` per stop, so an app older than the
+change draws each as a line of prose, and a line logged before the daemon's half whole.
+The notices of 2026-09-12 carry no id (they predate Q3.604), so they stay one joined
+paragraph of names. The panel opens with its finished band folded, so the stopped task is
+one more tap away, and a daemon that has since dropped the row shows a panel without it.
+
+**Driver.** `daemoncheck`: the unnumbered acknowledgement is logged as the short line,
+another notice (`Compacting...`) and the numbered sentence are carried as sent, and the
+installed adapter's `taskStopped` still builds the sentence the prefix matches.
+`webcheck`: both spellings through `buildTail`, what folds and what splits a count, the
+model's own and a person's left alone, both strings held to `src/session.ts`'s character
+for character, and off `EventList.tsx` that the row and the working line spend one class
+string and open one panel.
+
+**Compatibility.** The event is the `text` it always was, and the two halves ship in
+either order: a new line needs one of them, a line already logged needs the app's.
+
 **Status.** Current.
+
+### Q2.258 — Where does a task live, and who says what state it is in?
+
+**Question.** On 2026-10-14 the owner asked for a task board over the sessions: a task
+with a title, a brief, a status (ready, running, needs_you, review, done), a summary and
+the sessions working on it, created from a phone or a desktop alike and started by the
+machine it is for. Sessions were the only unit until then, so "what is this agent for
+and is it waiting on me" was answered one conversation at a time.
+
+**Decision. A task is a row on its own machine's daemon, and its status is read off its
+sessions rather than written by them.** Two tables, `tasks` and `task_sessions`, behind
+`TaskStore` (`SqliteTaskStore`, and `MemoryTaskStore` for the drivers); `TaskDesk` is
+every door to one. The record holds a status of four, never five: `needs_you` is not
+storable. What a reader is shown is `taskStatus(stored, sessions)`:
+
+| Shown | When |
+|---|---|
+| `done` | somebody wrote it: no session takes it back |
+| `needs_you` | a request waits in one of its sessions (`blocked`) |
+| `running` | one of them is working or starting |
+| `review` | it has a session and none is working: there is a conversation to read |
+| `ready` | no session has it yet, unless `review` was written |
+
+Amended by Q2.260: `ready` as written wins over sessions at rest, and a task with no
+session that is not `ready` reads `review`.
+
+**Why derived.** The owner's rule was that the daemon sets `needs_you` by itself. Written
+down, it has to be taken back by whatever settles the request, and a request is settled
+by an answer, a cancel, the agent withdrawing it, the agent going, or a restart, which
+drops every pending approval without an event (Q2.12). Read off `ManagedSession.status`
+it cannot be stale. `running` is the same argument from the other side: an agent that
+never reports would hold a card in Running for ever, on a board whose one question is
+which cards need a person.
+
+**Starting one is the daemon's.** `POST /tasks` with `start: true` reads its body with
+`launchSpecOf` and launches through `launch`, the two halves `POST /sessions` was split
+into for this, so a task starts with every refusal a session create has and no second
+copy of them. The row is written before the launch and removed when the launch is
+refused: the same request sent again is the retry. `TaskDesk.begin` then attaches the
+session, names it after the task where it has no title, and sends the brief as its first
+message with taskNote's block after it (`runNote` since Q2.264; the mention note's seam, Q2.246), so the
+transcript holds the brief as its person's own words and the agent is still told whose
+conversation this is. `POST /tasks/:id/start` is the same launch for a task that was
+ready, and for another attempt.
+
+**A create carries a key.** A `POST` is never replayed by the transport (Q5.18), so a
+lost answer leaves the person pressing again. `TASK_KEY` names the create: a second one
+under a key a task already holds answers that task with `existing: true` and launches
+nothing. A proposal's id is its key (Q2.259), which is also how two devices agree that a
+proposal was taken.
+
+**A session works on one task.** `task_sessions` is keyed on the session, so attaching
+it elsewhere moves it; a task that was ready and now has a session is no longer waiting
+to start. Deleting a task leaves its sessions, which were conversations of their own.
+`TaskDesk.sweep` drops, once at boot, the attachments of sessions the startup prune
+removed.
+
+**Bounds.** `MAX_TASKS` per machine; past it a create takes the place of the task done
+longest ago, and is refused `429 too_many_tasks` only where none is done. A brief is a
+first prompt and is held well under the prompt route's bound; a summary is a few lines.
+
+**Rejected.**
+- *Storing `needs_you` and moving it from the registry's events.* Four more callers of
+  the request lifecycle, and the restart case has no event to hang it on.
+- *A task column on `sessions`.* The attachment would ride every snapshot and the
+  hand mirror, and the registry would learn about tasks; a table of its own leaves
+  `registry.ts` with one new method, `proposeTasks`.
+- *A plugin.* `plugins/board` is the reference plugin and draws a board of sessions, but
+  a plugin adds no tool to an agent's server and draws nothing in a transcript (Q7.105),
+  and both are what the dispatcher is made of.
+- *A status the client computes.* It holds fresher session rows than a task poll, but a
+  second copy of the rule in a client nobody can push would disagree with the daemon's
+  for as long as that build is installed.
+
+**Measured, 2026-10-14**, claude 2.1.296 on a scratch daemon behind a scratch control
+plane: `POST /tasks` with `start: true` answered the task and its session in one
+request; the agent wrote the file its brief asked for, called `task_update` unprompted
+and with no permission request, and the task read `running`, then `review` at the poll
+after the turn ended.
+
+**Driver.** `daemoncheck`: `taskStatus` over every stored status and every pair of
+session statuses, as properties; both stores through one sequence of writes, compared;
+every malformed create one at a time with nothing created; the read-only grant; the
+key; the brief in the log and the note on the wire; `needs_you` over a parked
+permission and refused as a write; a refused start leaving nothing; attach, move and
+detach; the bound and what it evicts; the sweep.
+
+**Compatibility.** The daemons ship first (`compatibility.md`): a daemon older than this
+answers the bare 404 a route it has never heard of gets, which the app reads as "keeps
+no tasks" and draws nothing for (Q3.719). No `SCHEMA_VERSION` bump: two new tables, and
+`schema.sql`'s `CREATE TABLE IF NOT EXISTS` is the migration.
+
+**Status.** Current.
+
+### Q2.259 — What may an agent do to the board?
+
+**Question.** A dispatcher was asked for with the board: a session that turns what its
+person describes into tasks across their machines. And a session working on a task has
+to be able to say how it is going.
+
+**Decision. Four tools on the `reemoat` server, none of which creates or starts
+anything.**
+
+- `list_projects` and `list_tasks` read this machine and, by the path `list_agents`
+  takes, the owner's other machines.
+- `propose_tasks` appends one `TasksProposedEvent` to the caller's own log: a card, each
+  row a `TaskProposal` with an id. A task exists only once its person presses, and the
+  press is the client's `POST /tasks` to the machine the proposal names.
+- `task_update` writes a summary and a status onto the task the caller's session is
+  attached to, and no other. It may say running, review or done; `needs_you` is the
+  daemon's (Q2.258) and `ready` is what a task is before any agent has it.
+
+**They are served whatever the messaging switches say** (`PeerHub.serveTasks`), as
+`send_file` and `ask_question` are: the board is the session's own person's. Only what
+crosses to another machine answers to a switch. `linksFor` is `list_agents`' three
+gates read live (the machine's, its isolation, the conversation's), and the receiving
+routes, `GET /peer/tasks` and `GET /peer/projects`, refuse exactly as `GET /peer/agents`
+does.
+
+**What a link can now read, stated.** `list_agents` shows another machine a folder's
+name and never its path. A proposal for another machine has to carry the folder the
+agent will run in, since the press sends it as `cwd`, so `/peer/projects` answers
+absolute paths and `/peer/tasks` titles and summaries, to agents on the same owner's
+linked machines and to nobody else. A machine that should not show them is isolated or
+has agent messaging off, which already withholds its sessions.
+
+**The dispatcher is an ordinary session.** It is whichever session is nicknamed
+`DISPATCH_NICKNAME`; the server's instructions are per caller, so that one is also sent
+`DISPATCH_INSTRUCTIONS` when its agent connects. Nothing else about it is special: it
+can be stopped, renamed, cleared, or started by hand under that nickname with any agent
+in any folder. Every session holds the four tools, because any agent may be asked what
+is on the board.
+
+**claude runs them without a permission request** (`CLAUDE_ALLOWED_TOOLS`): two read
+the person's own board, one draws a card only a press acts on, one writes the caller's
+own task. The other harnesses ask as they do for any MCP tool; `Session.noteOwnCall`
+answers only the two calls it was measured to recognise.
+
+**A card is never clipped.** `truncateEvent` passes the event through, so
+`parseProposals` refuses a call past `MAX_PROPOSALS_PER_CALL` or
+`MAX_PROPOSAL_CHARS_PER_CALL`, whole and in words: a clipped brief would start the wrong
+work. A proposal naming a machine that did not answer, or an agent its machine does not
+offer, is refused the same way with what there is.
+
+**What `task_update` answers.** The first build said what the board now reads, which
+during the agent's own turn is `running` whatever it wrote. Measured on claude 2.1.296:
+it told its person the write had not taken. It now says the task reads running while
+the agent works and what it wrote once it stops.
+
+**Rejected.**
+- *A tool that creates a task.* An agent starting agents on other machines is the thing
+  Q7.151 leaves unbuilt permissions for; a card a person presses is the permission.
+- *A dispatcher kind of session*, with its own tool list or no workspace. Every special
+  case would be a second path through launch, resume and the list.
+- *Tying the card to its tool call*, as `file_sent` is (`toolCallId`), so the harness's
+  own row for the call is not drawn above it. It is a claim per harness, and each is a
+  measurement nobody has made for these tools.
+
+**Measured, 2026-10-14**, claude 2.1.296, a session nicknamed `dispatch` on a scratch
+daemon, asked in one message for two pieces of work and what was pending: it called
+`list_projects`, `list_tasks` and `propose_tasks` in that order, proposed two tasks with
+self-contained briefs, changed no file, and answered the pending question from the
+listing. cursor, codex, grok, kimi and opencode were not driven.
+
+**Driver.** `daemoncheck`: every malformed proposal and update refused in words; the
+tools listed for every session and with messaging off; the dispatcher's instructions by
+nickname alone; `task_update` reaching only its own task; a card that creates nothing;
+another machine's rows re-read one by one, an older daemon's bare 404 and an offline
+machine named as why; the listing cached and aged on an injected clock; `linksFor` over
+all four ways it answers nobody; the two peer routes under each refusal.
+
+**Status.** Amended by Q2.260: an agent says running or review; done is its person's.
+
+### Q2.260 — Who holds a task once an agent has been on it, and who says it is done?
+
+**Question.** The owner's review on the stand, 2026-10-14, third round: "ready это что,
+почему все таски туда падают?", and the columns they asked for instead: not assigned, the
+default; running; review, where "the assignee is the user by default, and tasks go there
+after running"; done.
+
+**Decision. The status says who holds a task, and only its person closes one.**
+
+- **`ready` is a task nobody holds**, and a stored `ready` stays `ready` whatever its
+  sessions did at rest, so a person can put a task back for nobody. `running` and
+  `needs_you` still come from the sessions; anything else an agent has been on reads
+  `review`, which with no session now includes a stored `running` whose conversations
+  are gone (`taskStatus`).
+- **An agent says `running` or `review`, never `done`** (`AGENT_TASK_STATUSES`): after its
+  turn a task is its person's to look at, and `task_update` refuses `done` in words that
+  say so and writes nothing. The tool's description and the note (`runNote` since Q2.264) say the same.
+- **A start that names an agent or a folder is an assignment**: `POST /tasks/:id/start`
+  writes them to the task, so the next Start and every reader take that agent.
+
+**Why no assignee column.** Who holds a task is already a function of its status and its
+sessions: nobody while it is ready, the agent working on it, else its person. A stored
+assignee would be a second answer that could disagree with the first, ready and held by
+somebody, and every database on the stand would need a migration for it.
+
+**Driver.** `daemoncheck`: the sweep over every stored status and every pair of session
+statuses, with ready and review at rest; `done` refused from an agent with nothing
+written; a second start's agent held by the task.
+
+**Status.** Current, but for "why no assignee column", reversed a day later by Q2.261.
+
+### Q2.261 — Who holds a task in the backlog, now that naming an agent does not start it?
+
+**Question.** The owner's fourth review, 2026-10-15: "rename not assigned to backlog … if a
+task is in the backlog, attaching an agent to it does not change where it is". That is
+the case Q2.260 called a disagreement: a task that is ready and held by somebody.
+
+**Decision. One stored flag, `assigned`, beside the agent the task already kept.**
+
+- **`assigned` says whether somebody named that agent** (`TaskRecord.assigned`); false is
+  nobody, and the agent stays what a start would launch. Only the backlog reads it: a
+  working task is held by the agent on it and any other by its person, as before.
+- **A create names an assignee unless it says `assigned: false`**, and one that starts is
+  assigned whatever it says. `PATCH` takes `assigned`, and naming an agent there assigns
+  it without moving the task. **Every start assigns the agent it launched.**
+- **The column is added by `migrate()` with `DEFAULT 0`**, so a task written before reads
+  as nobody's, which is how every task in the backlog was drawn then. No version bump:
+  `table_info` decides, as for the sessions table.
+- **`list_tasks` prints a task nobody holds as `not assigned`**, and another machine's row
+  that says nothing of it is read as nobody's (`remoteTasksOf`).
+
+**Why not an empty agent.** A task with no agent would need every reader of `agent`, the
+start route's fallback and `launchSpecOf` taught a value that names nothing, and the rows
+already on the owner's machine would still read as held by their placeholder agent.
+
+**Driver.** `daemoncheck`: both stores carry it; a file from before reads as nobody's; a
+create with and without it; `PATCH` naming an agent, saying nobody, and both; a start
+assigning; the refusals; the tool's line for a task nobody holds.
+
+**Status.** Amended by Q2.262: the flag holds one of three, `assignee`, and its person may
+hold a backlog task too.
+
+### Q2.262 — Who else may hold a task in the backlog, and where may a create put one?
+
+**Question.** The owner's fifth review, 2026-10-15: "a task can be put on the account's
+owner, it need not be on an agent", and "add a plus to every column, so a task can be made
+right there".
+
+**Decision. The flag holds one of three, and a create may name the column.**
+
+- **`TaskRecord.assignee` is `nobody`, `agent` or `you`** (`TASK_ASSIGNEES`), stored as
+  that list's index in the column Q2.261 added: 0 and 1 keep their meaning, so a file
+  either build wrote reads the same and nothing migrates. A code from a newer build reads
+  as nobody's, which claims nothing. Still read in the backlog alone: review and done are
+  their person's whatever it says.
+- **A create's assignee is `agent` unless it names another**, and one that starts is the
+  agent's whatever it says. `PATCH` takes `assignee`; naming an agent still assigns it.
+- **`POST /tasks` takes `status`**: `ready`, `review` or `done` (`CREATED_TASK_STATUSES`).
+  Running is a start's own, so `running` is refused, and so is any status beside `start`.
+- **`list_tasks` prints a backlog task its person holds as `your user`**, the words the
+  tools already use for them.
+
+**Why an index and not a column of words.** Two machines already run a database with the
+column, holding 0 and 1. A second column would leave the first meaning nothing, and one of
+words would need a migration for rows only a development build ever wrote.
+
+**Driver.** `daemoncheck`: both stores carry `you`, and an unknown code reads as nobody's;
+a create with each assignee, and in review and in done, starting nothing; the refusals
+(an assignee none of the three, a status a create may not take, a status beside a start);
+`PATCH` to `you`; the tool's line.
+
+**Status.** Current.
+
+### Q2.263 — Why did codex say it asked, and how does a codex session ask now?
+
+**Question.** On a codex session (2026-10-15) the owner wrote "no, ask properly, through
+the tool"; codex answered "the question was sent through the tool" and no card appeared.
+Q6.54 has codex's own question off by default. So what did it call?
+
+**What happened.** codex's own record of the thread holds a call to
+`request_user_input_async` with the owner's question and three options, answered
+`{"accepted":true}` at once. It is codex 0.162.1's own question tool, named in its base
+instructions and by no flag in `codex features list`; Q6.54's flag gates only the blocking
+`request_user_input`, which stays off. The question travels as one of codex's own
+agent-message items, marked `delivery: "async"`, whole, with no streamed text, and
+codex-acp makes agent text only from the stream, so it drops it: 1.8.0, the pin, and
+2.2.2, the newest stable.
+`tools.experimental_request_user_input.enabled = false` was measured not to withdraw it.
+And codex keeps MCP tools behind its tool search, so this server's instructions reach the
+model only in a search's result: it is shown its own tool first.
+
+**Decision.**
+
+- **`ask_question` is served to codex** as Q2.250 serves it to cursor
+  (`QUESTION_TOOL_HARNESSES`). Q2.14's rule is read as "a question tool whose question
+  reaches its person", and codex's does not.
+- **Every message its person sends says so** (`ASK_NOTE`, a `<question-tool>` block after
+  the words, `ASK_NOTE_HARNESSES`): its own tool does not reach them here, and
+  `ask_question` does. `noteFor` puts it after any mention note in one block, on the
+  prompt's door and the steer's, so a queued message, the board's brief and a late
+  answer carry it. Only where `takesPosedQuestions` and the launch holds this server
+  (`holdsPeerServer`); never on a peer's or a plugin's message, never in the log, and
+  `question-tool` is in `IMITATED_TAGS`.
+- **The card takes the call codex names.** In Full access the `tools/call` can beat the
+  call's announcement, once by 44 s, so on codex `claimPosedCall` takes the request's
+  `_meta.callId`, and the client folds a call into its card wherever the call lands in
+  the log (`callsCardsStandFor`).
+
+**How codex asks for an MCP call** (codex 0.162.1, codex-acp 1.8.0). Each is announced as
+a `tool_call` `exec-<uuid>` with `rawInput {server, tool, arguments}`. Ask for approval
+sends a `session/request_permission` 4 ms later naming only the call, which the daemon
+answers `allow_once`; Approve for me sends nothing and runs its own Guardian Review, about
+3 s; Full access asks nothing. codex's MCP client gives a call 300 s, so `ASK_WAIT_MS`
+stands; past it codex ended its turn writing nothing and the late answer went as a
+message.
+
+**Measured.** Before the note, the owner's words had codex call its own tool 4 times in 4
+and no card appear. With it: the owner's two messages, 4 runs in Approve for me, a card
+on 8 turns of 8; "ask me something" alone, 2 of 2; the pair in Ask for approval, 2 of 2.
+`request_user_input_async` was not called once, and every answer was the call's result.
+
+**What is still different.** codex asked its follow-up after an answer in prose, 7 first
+turns of 7: the note rides a person's message, never a tool's result. Approve for me draws
+the Guardian Review row above each card. A `readOnlyHint` on the tool removes the approval
+and the review, but codex then announced the call only once it returned: not taken.
+Withdrawing codex's own tool (no setting does) and codex-acp drawing its question are not
+built.
+
+**Driver.** `daemoncheck`: each mode's shapes as measured; the named call believed on
+codex alone; the note's reach and its absences (claude, cursor, questions off, a peer, a
+launch without the server); a peer cannot forge its tag. `webcheck`: codex's wrapper, and
+a call announced after its card or after its answer.
+
+**Status.** Current.
+
+### Q2.264 — Why does a board written in YAML replace the four columns, and where does it run?
+
+**Question.** The board of Q2.258 had four columns and moved nothing by itself: a task read
+running while an agent worked and review after. The owner's spec (2026-10-15) asks for a
+board somebody writes: which columns there are, what runs in each, where a task goes next,
+moved while no app is open.
+
+**Decision.**
+
+- **The engine runs in the daemons.** Every transition is one pure function,
+  `step(task, board, world)`, in `@reemoat/board`; `BoardEngine` asks it on every event of a
+  task's sessions, on every write to the task and on a 30 s tick for what waits, and applies
+  what it answers (`applyStep`), at most `MAX_STEPS_PER_EVENT` in a row, one pass at a time
+  per task. The control plane holds no task and no board.
+- **A task's place is a `TaskFlow`** in one `flow_json` column beside `board_column` and
+  `epoch`: the column, the entry number, the run, the verdicts, a question for its person,
+  what it waits for, the budget left. `migrate()` adds them; no `SCHEMA_VERSION`.
+- **A row from before stands where its status said, with no run** (`flowOf`,
+  `LEGACY_COLUMNS`), and `status` is still written as the default board's nearest
+  (`storedStatusOf`), so a rolled-back daemon reads something true.
+- **What a reader is shown is read**: `phase` from the sessions, then the run, then the
+  column, and the old `status` from it by the spec's table (`legacyStatus`), except that a
+  final column is done whatever its sessions do, which kept Q2.258's "done is its person's
+  word" true for older clients. The holder in a working column is the run's executor, and
+  before the run is placed the agent it is for (`runRole`), with no machine: it read
+  *nobody* there, and the owner saw an assigned task drawn as Not assigned (2026-10-15).
+  A daemon with no name of its own calls itself `local` there (`claude@local`).
+- **A run started on a task nobody was named on makes its agent the assignee**, so the task
+  put back in the intake still names who worked it: an assignee is there or not, and a move
+  does not take one away. Naming an agent on a task a working column stopped for want of
+  one starts its run where it stands, and a run that then waits clears that ask.
+- **The default board is today's**, written out (`DEFAULT_BOARD_TEXT`), at revision 0.
+- **A run ends on its report over a settled session.** `turnsEnded` past the turns the run
+  began after, the session idle and `parkable` but for its age, or parked: with a report it
+  ends, without one it stops, once per turn, and the agent's last message goes to the task's
+  feed. A turn a restart cut is ended too, so a run that had reported reaches its exit when
+  the daemon is back; one that had not stops.
+- **A run opens a conversation with the brief and continues one with the return hint.** The
+  spec says the brief on a task's first run; a new conversation on a later run knows nothing
+  of the task, and Q2.258's driver held that a second start is handed the brief. The hint
+  rides in the note then (`runMessage`, `runNote`). Where the person wrote since, a continued
+  conversation is sent their words instead, and the hint goes in the note (Q2.280).
+- **One worktree per task per machine**, on `reemoat/t-<id>`, made by the first run; every
+  later run works in it. A run's end commits what it left as
+  `board: <column> #<n> <executor>` and counts the diff for the rules.
+- **The old requests are moves.** A start is a person's move into the first work column and
+  waits for its run (`startNow`); a status is a move to its column (`columnForStatus`),
+  refused `409 task_working` while the agent works unless to a final column; an attach moves
+  a backlog task on with no run, so its conversation is sent nothing.
+
+**What changed for the default board, as the spec allowed.** A task in Review whose
+conversation comes alive stays in Review, working. A turn that ends with no report leaves
+the task in Running, needing its person, where it went to Review. `daemoncheck.tasks` says
+both, and reads the stored column where it read the stored status.
+
+**Driver.** `boardcheck`: `step`, `place`, `phase` and the old status by table, the reference
+loop walked by hand. `daemoncheck`: the loop on stub agents with fix and ship, a question
+that holds the run, a stop answered from the feed, the budget, the limit, a dropped column,
+and a restart mid-run that still reaches its exit with its commit.
+
+**Status.** Current.
+
+### Q2.265 — Where does a task's agent ask, and where does its person answer?
+
+**Decision.** A task has a feed: questions, stops, reports and its person's comments.
+
+- **A question is a window, never a copy.** A request appearing in one of the task's
+  sessions adds an entry naming the session and the request; its state is read off the
+  session each time (`TaskDesk.feed`), so the feed and the chat answer one request through
+  one route, and an answer, a withdrawal or the agent going closes the entry by itself.
+- **A stop holds the agent's last message** (`lastAgentMessage`); replying is commenting.
+- **A comment goes into a working run's conversation** as its person's message, mid-turn
+  too, and otherwise waits in the next run's note. Any of it gives the budget back.
+- **A comment on a task that waits on its person sends it back to work** (`lastRunColumn`, Q2.279):
+  from a column held by you that is neither the intake nor a closing one, to the column its
+  last run was in, by you, the comment in the new run's note and the hint with no exit's
+  parentheses. The owner wrote "Сделай заново" on a task in Review, saw *for the next run*
+  and nothing happen: a comment on a task an agent worked is that agent's to act on
+  (2026-10-15). The intake, a closing column and a parked one keep it as a note.
+- `GET` and `POST /tasks/:id/comments`; the history rides the same `GET`. 200 kept of each.
+
+**Status.** Current, amended by Q2.275: every waiting column but the intake sends a task back.
+
+### Q2.266 — How strict is the board's YAML, and how do the daemons agree on one?
+
+**Decision.**
+
+- **`yaml` 2.9.1, YAML 1.2 core**: `yes` is a word. A repeated key, any anchor or alias and
+  any tag are refused; the tag separately, because the core schema turns `!!binary` into
+  bytes by itself (measured on 2.9.1, and `boardcheck` holds it). `parseBoard` answers every
+  refusal at once with its line, column and path; an unknown field anywhere is one.
+- **A revision and a hash over the text, byte for byte.** `PUT /board` takes the YAML with
+  the revision it was read at in `If-Match` (`409 board_revision`, `400 board_invalid` with
+  every line); the same text again is no revision. 20 kept.
+- **Of two copies the higher revision wins, then the smaller hash** (`newerBoard`). Every
+  board answer between daemons carries `boardRevision` and `boardHash`, and one behind
+  reads `GET /peer/board` (`pullBoard`, `adopt`).
+- **A board this build cannot parse leaves it on the default**, never stopped.
+
+**Status.** Current. The spec's 16 columns were raised to 32 on the owner's word, 2026-10-15
+(`MAX_COLUMNS`).
+
+### Q2.267 — Who picks the exit, and what does a role that is asked see?
+
+**Decision.** There is no judge as a thing: `decide` is a ladder of `self` (the run's own
+`task_update` outcome), `{rules}`, roles and `human`, asked in order until one names an exit
+or `stay`. One exit after a run is taken with no ladder.
+
+- **A role is asked once, with one contract**: the exits and what each means, and the
+  answer as one JSON object (`judgePrompt`), read strictly (`parseVerdict`). An answer in
+  prose, an exit the column lacks, 120 s without one, or a confidence under the role's floor
+  is an abstention (`judged`); a confidence never given is not weighed. The context is the
+  column's `sees`, within the 8 KiB an ask carries, cut from the end of the list.
+- **A harness role is one `AgentAskRuns` ask**; a classifier is a plugin's new contribution
+  (`ClassifierContribution`, api 6) answering through its `ask` export in 10 s. A role whose
+  agent runs elsewhere is asked there (`POST /peer/judge`), with the context gathered here.
+- **A classifier only decides**: named to run a column it is `judge_only`.
+- **The budget**: every automatic move spends one; anything its person does gives all back.
+
+**Rejected.** A judge entity of its own, configured apart from roles: the spec's own word,
+and a role already says who, with which model and where.
+
+**Not built.** The reference classifier `plugins/jev` (TypeSafe's System One API, a
+`choice` question whose criteria are the exits): writing it was refused by this session's
+permission check, as a plugin that sends a task's brief and diff off the machine. Q7.163.
+
+**Status.** Current.
+
+### Q2.268 — How does an agent help write the board?
+
+**Decision.** Four tools beside the task tools: `board_get`, `board_check`,
+`board_simulate`, `board_propose`. The walk on paper is `simulate`, which applies `step`
+itself, so it cannot disagree with a daemon; the proposal is one `board_proposed` card
+against the revision it was written on, applied only by its person's press.
+`propose_tasks` takes a column and a role, and an agent and a machine are optional.
+
+**Status.** Current. No client drew the card until Q3.743; the config agent alone applies
+without a press (Q2.270).
+
+### Q2.269 — How does a task's run move to another machine, and its code with it?
+
+**Decision.** A task lives where its run is.
+
+- **A run goes where `place` puts it**: the conversation it continues, the first machine
+  a pinned role names, the machine holding the code, this one. The fleet is what each
+  machine's `/peer/projects` answers: what it runs, and its projects by identity (the
+  origin's name, `projectIdentity`), found among the folders its sessions and tasks used.
+- **The task goes as a handoff** at the next epoch, retried 30 s to 10 min apart for a day,
+  then its person's (`handoff_failed`); edits wait (`409 task_moving`). The receiver takes it
+  where nothing it holds is newer, after reading a newer board, and only where that board's
+  role allows it. The sender keeps a tombstone (`retire` leaves the sessions attached, so
+  a run can come back to its conversation), and `GET /tasks` lists the tombstones.
+- **The code is a branch and moves as commits**: `git bundle` since what the receiver has,
+  in 512 KiB pieces under one answer's 1 MiB, 64 MiB at most; a worktree moves forward only,
+  over a clean tree. A folder that is no repository does not move.
+- **Gates**: a link minted with `task:handoff`, only where both ends' `tasksMove` switch is
+  on, and the receiving machine's own policy (`movesTasks`). Links are still minted only
+  where messaging is on.
+
+**Measured.** Two daemons in one process, two clones of one origin (`daemoncheck`): the
+reviewer pinned to the server sees the coder's commit; its own commit comes back; the coder
+continues its own conversation on its worktree moved forward; a stale epoch and a link
+without the scope are refused; a move to a machine that is away waits, and goes once it is
+back. Not through a relay: the bundle's weight and time there are Q7.163's.
+
+**Status.** Current. What may cross, and a run that needs no code, are Q2.271.
+
+### Q2.270 — Who writes the board for its person, and what may reach that agent?
+
+**Question.** The owner, 2026-10-15: Edit board gains a chat with an agent that writes the
+config on request. It reads the board, has a skill for writing one, and applies it; it is one
+session, always there to come back to; the nickname `config` is reserved for it; it is reached
+from Edit board alone; and there is a simple way to recreate it, to move it to another
+machine. Asked, they chose: it applies a board itself, with an Undo on the card; a replaced
+one's conversation goes; and no other session talks to it, either way, for safety.
+
+**Decision.**
+
+- **A session with a purpose.** `purpose: "board"` on the row (`purpose`, added by
+  `migrate()`), set only by `BoardAgents.start` behind `POST /board/agent` and never read
+  from a request body. It runs in `$REEMOAT_HOME/board-agent` with no worktree, titled
+  `Board config`, one per machine: a second press finds it, `replace` retires it first and
+  puts it back if the new one is refused (`reinstateBoardAgent`). `GET` and `DELETE` on the
+  same route find and retire it.
+- **Its nickname is held.** `BOARD_AGENT_NICKNAME` is refused to any other create or rename
+  (`409 nickname_reserved`) and never picked; the agent keeps its own; a row that held it
+  before it was reserved is named afresh at `restore()`.
+- **Nothing reaches it and it reaches nothing.** Messaging is off on a session with a
+  purpose whatever its row says, and `/meta` refuses turning it on (`409
+  board_agent_isolated`). The existing gates do the rest: it is in no `list_agents` and no
+  `@` listing, takes no `send_message`, and holds no messaging tool. The reason is
+  `board_apply`: an agent that could message it could have it rewrite the board. A plugin's
+  `sessions.prompt` still reaches it, a plugin being installed by its person and acting for
+  them.
+- **The skill** is `BOARD_GUIDE` in `@reemoat/board`: every field named and every bound
+  interpolated from the parser's own constants, both held by `boardcheck`. It reaches the
+  agent three ways: `board_guide`, served to every session; `BOARD_AGENT_NOTE` after each of
+  its person's messages (`noteFor`), the one door all six harnesses read; and
+  `BOARD_AGENT_INSTRUCTIONS` on its MCP server.
+- **`board_apply` is its alone**, and the one exception to "no tool applies anything"
+  (Q2.259, Q2.268): listed to it, refused in words to any other caller. Before writing it
+  reads every linked machine's board (`pullNewestBoard`), so a draft on a revision another
+  machine moved is refused rather than written over. Written, it is `board_applied` in the
+  conversation, with the board it replaced while both fit `MAX_APPLIED_BOARD_CHARS`, for the
+  card's Undo. claude runs it without asking (`CLAUDE_ALLOWED_TOOLS`).
+- **A board now travels.** A change on a daemon, by `PUT /board` or `board_apply`, is sent
+  once to every linked machine (`spreadBoard`, `POST /peer/board`, `boardLinks`: the
+  machine's switches, never a conversation's), which keeps it only where it is the newer
+  (`adopt`). One that misses it still reads it the next time the two talk.
+
+**Rejected.** *A skill file in the agent's folder* (`.claude/skills`, `AGENTS.md`): which
+harness reads which is unmeasured, and the note reaches all six. *Knowing it by nickname
+alone*, as the dispatcher is: a person may have named a session `config` before, and a
+purpose on the row cannot be typed. *A press for every change*: the owner asked for an agent
+that applies; the card's Undo is the press afterwards. *Deleting a replaced one*: nothing
+removes a live row, and the inactive-row prune takes it in time.
+
+**Measured.** `daemoncheck`, two daemons in one process on stub agents: the nickname refused
+at create and at rename; messaging refused and its tools absent; the note on its person's
+message and on no other session's; an apply on a moved revision refused, one on the current
+one applied, sent, and kept by the other machine; a replacement that will not start putting
+the old one back; and a restart renaming a hand-named `config`.
+
+**Status.** Current.
+
+### Q2.271 — What crosses to another machine with a task, and what does a run that needs no code take?
+
+**Question.** The owner, 2026-10-16, reading Q2.269 back: a control commit a hook refused
+left the work out of the branch and the task moved anyway, so a reviewer elsewhere read code
+without the last change and a deploy shipped it; and a machine that does no code work (a
+deploy box with no checkout) could take no run at all, since `place` wanted the project
+there and the run fetched the branch first. Asked, they chose: the person sorts a refusal
+out, nothing retries on its own; uncommitted work stays on its machine only where code
+would cross; and a column may say it needs no code.
+
+**Decision.**
+
+- **`code: none` on a column's `run`** (`Run.code`, default `task`). Such a run works in an
+  empty folder of its task's (`codelessRoot`, `$REEMOAT_HOME/board-runs/<task id>`, kept for
+  its next such run), with no worktree; `place` asks no project of a machine for it and does
+  not draw it to the code's holder; `startStep` fetches nothing; its end makes no control
+  commit and leaves the holder where it was. A conversation is continued only by a run of the
+  same kind (`columnCode` over the task's links), or a run with code would continue in an
+  empty folder and one without in a worktree.
+- **Only what is on the task's branch crosses, and a move that would leave work behind does
+  not happen.** Before a handoff into a column that needs the code, the machine holding it
+  commits what is left (`codeLeaves`, `board: before the move to <machine>`) and then
+  requires a clean tree with HEAD on the task's branch (`TaskCodeOps.unsaved`). Otherwise the
+  task stays, asked with `code_dirty` and the hook's words or the files; the run is marked
+  failed, so the task's page offers Retry, and a Retry is a move into the same column. A
+  move into a `code: none` column is never held back.
+- **The holder refuses the same way** (`codePiece`, `409 code_dirty`), for a task that went
+  through a `code: none` column and then to a third machine: the receiver's person is told
+  which machine and which files.
+- **A receiver takes the holder's head as the task's** (`syncCode`): a commit made on the
+  holder after its run ended (the fix for a refusal, made by hand) moved the branch past
+  `code.head`, and the receiver asked for code it already had, answered "current", and asked
+  again, with no pause between.
+- **A folder that is no git repository still never moves once it has run**, `code: none` or
+  not: nothing names where its folder is, so a later run with code would start in the first
+  machine's path on another.
+
+**Rejected.** *An agent retry*, the run's own agent told the hook's words and given another
+turn: the owner's call was the person's. *`--no-verify` on the control commit*: it would
+always cross, past the hooks the person set, and a review and a deploy would get what failed
+them. *The check on every move*: a deploy of what is already pushed has nothing to wait for.
+
+**Measured.** `boardcheck`: the field and its refusal, placement without the project and
+away from the code, no fetch, continuation by kind, and `code_dirty` failing the run.
+`daemoncheck`, two daemons on stub agents and a refusing `pre-commit`: the task kept on the
+Mac with the hook's words and nothing on the server; retried with the hook gone, the leftover
+committed and the server holding it; a `code: none` run going with the work uncommitted, in
+its own folder with no branch fetched; the next column's fetch refused by the Mac, naming the
+file; and, committed by hand and retried, the run starting on the commit made by hand. With
+the head not taken from the holder, that last run never starts.
+
+**Status.** Current.
+
+### Q2.272 — What may a role set besides its agent and model, and where do its instructions go?
+
+**Question.** The owner, 2026-10-16: a role in the board's config may give a default effort, a
+default mode its runs start in, and a prompt added to all of its work, a lens for instance.
+
+**Decision.**
+
+- **Three fields on a role**: `effort`, `mode` and `instructions` (`BOARD_FIELDS`). Effort and
+  mode are the agent's own choices, as a model is: bounded by length alone
+  (`MAX_CHOICE_CHARS`) and matched at use against what that agent publishes, by value, else
+  by value or name in any case (`choiceNamed`). Never by substring, as a model is matched last
+  (`modelNamed`, Q2.281): `high` is inside `xhigh`. Instructions are plain text, not a template, up to
+  `MAX_ROLE_INSTRUCTIONS_CHARS`.
+- **Set at the start of every run of the role, a continued conversation's too** (`pickEffort`
+  and `pickMode`, after `pickModel`, since a model can change which efforts there are). Two
+  roles on one harness share a conversation under `conversation: continue`, so the mode is the
+  role's for its run, whatever the last role or the person set there. A choice already held is
+  not sent; one the agent does not offer is a note in the task's history, and the run goes on.
+- **Instructions ride every run's note** (`runNote`), named as the person's words for that
+  role, on a continued conversation too; a `board-task` tag inside them is broken, so they
+  cannot close the note. A role that judges is asked through them (`judgePrompt`), cut to
+  `MAX_JUDGE_INSTRUCTIONS_BYTES` so the 8 KiB question keeps room for what `sees` shows, and at
+  its effort (`chooseEffort`), where an effort the agent lacks is no refusal. A role asked on
+  another machine carries both in `POST /peer/judge`, and an older receiver ignores them.
+- **Mode is not a judge's**: a bare ask already refuses every permission.
+
+**Rejected.** *Setting them only when a conversation opens*: the conversation a run continues
+may be another role's, so its mode and effort would be that role's. *`prompt` as the field's
+name*: a run's `prompt` is the message it sends, and these words go with every message; one
+word for both would have the config agent write one where it meant the other. *Checking an
+effort or a mode when the board is parsed*: the choices are each harness's and each build's,
+and the parser knows no agent.
+
+**Compatibility.** A daemon older than this refuses such a board (an unknown field) and runs
+the default (Q2.266), so every daemon first, as for `code:` (Q2.271).
+
+**Measured.** `boardcheck`: each refusal, the match, the note on a new and on a continued
+conversation, and the judge's question inside 8 KiB with long instructions. `daemoncheck`, on a
+stub publishing a model, an effort and a mode control: the three sent in that order before the
+run's message; the mode its person changed put back on the role's next run in that
+conversation, an effort already held not sent again; a choice the agent lacks noted and never
+sent; a judge asked at its effort and through its instructions.
+
+**Status.** Current.
+
+### Q2.273 — How does a person give a task, or a comment on one, files?
+
+**Question.** The owner, 2026-10-16: why can files not be sent to a task or in a comment?
+Add it, urgently.
+
+**Decision.**
+
+- **A store of their own, never the session uploads table.** `task_files` beside `uploads`,
+  under `$REEMOAT_HOME/task-files`, kept by a second `Uploads` (`TaskFiles`). The uploads
+  table is pruned against the sessions at every start, which would take a task's files the
+  first time the daemon came up; the folder is a fourth remover tree in `daemon.ts`'s list.
+- **Staged, then taken by the request that names them.** `POST /tasks/uploads?name=` streams a
+  file into `STAGED`, as a session upload is; `POST /tasks` and `POST /tasks/:id/comments` take
+  `attachments` (as many as a message carries) and `claim` moves each to the task, kept as
+  sent, so the day-old sweep of unsent files never reaches it. A create checks every id before
+  it makes the task, and one that cannot take them removes the task, so the same request again
+  is the retry; the same create under a key a task holds answers that task, its files taken by
+  the first. A task keeps at most `MAX_TASK_FILES` and `MAX_TASK_FILE_BYTES`, its comments'
+  included, past which the request is refused.
+- **What the agent gets.** A run that opens a conversation sends the task's own files with its
+  message (`launch`); one continuing a conversation does not, since that conversation had
+  them. A comment's files go into a working run's conversation as its person's message, with
+  the words or alone; with no run at work they wait (`pendingFiles`) and go with the next
+  run's message whichever conversation it is, and its note says which comment they came with.
+- **Copied into the session as its own** (`keepCopy`, a clone where the filesystem makes one):
+  its transcript hands them back through the session's route, its budget counts them, and an
+  agent editing one edits its own copy, never the task's.
+- **Read back** by `GET /tasks/:id/files/:fileId`, served as every download is. The task's
+  snapshot names its files (`files`), a comment its own.
+- **Deleting a task deletes its files**; its conversations keep their copies. A task that went
+  to another machine keeps its files here while its tombstone stands, for when it comes back
+  (`sweep`).
+
+**Rejected.** *A session's uploads route*: a task has no session until a run, and a comment
+waiting for the next run has none at all. *A hard link into the session*: one inode, so an
+agent editing the file it was given would rewrite the task's.
+
+**Compatibility.** The daemons first: an app asking an older daemon to keep a file is refused,
+and says the machine is too old. An older client sends no `attachments`, and an older daemon's
+snapshot has no `files`, which reads as none.
+
+**Measured.** `daemoncheck.board-files`: a staged file, the refusals (an id nothing staged,
+eleven ids, a comment of nothing), a create taking a file and the same create again, the
+download, a comment of files alone waiting and its note, a run's first message carrying the
+task's and the comment's files, each kept as the session's own and named in its transcript, a
+comment with a file into a working run, a create that starts with its files, a handoff's files
+read field by field, and a delete.
+
+**Status.** Current, amended by Q2.277: an edit adds files too. Files do not cross to another machine with a task (Q7.163).
+
+### Q2.274 — How does a board name a machine, and what may a pinned role take?
+
+**Question.** The owner, 2026-10-16: the config agent could not set the board up — it did not
+know which machine was the Mac mini, did not work out where things go, and pinned the roles by
+an id it dug out of the daemon's files. Then a task moved into a column whose role the owner
+had pinned with `claude@mac` was never picked up, and its card named Claude on `local`.
+
+**What was measured.** The config agent's `list_projects` answered one machine, `machine:
+null`: a session with a purpose takes no messaging, and the list of other machines is read over
+the caller's messaging links, so it saw none and no name for its own. It read
+`~/.reemoat/daemon.json` and the database (one read refused as credential exploration) and
+wrote `on: m_ffeaf8c7`. Every daemon called itself `local` while its links named the others by
+their owner's labels: on the Mac mini (`mac`) `mac` named nothing and `local` named two
+machines. The task lived on the MacBook with the Mac mini's folder, from which the MacBook reads
+no project, so `place` saw the folder's path as the project, which no other machine lists, and
+the run waited for `claude@mac` with nothing said; `place` on revision 12 answered that.
+
+**Decision.**
+
+- **A daemon knows the name its owner gave its machine.** The app sends it beside the links,
+  `self.name` on `PUT /peers/links` (`selfNameFromBody`), from the listing; the hub keeps it in
+  `machine_settings` (`setMachineName`), and the board names this machine by it (`ownName`), so
+  `on: mac` means the Mac mini on the Mac mini too. A link record that names no name, or another,
+  hands the links over again (`name_changed`). Without one a daemon still calls itself `local`.
+- **The config agent sees the machines a board may name**, as placing would: `board_get` lists
+  this machine by its name and every machine a run may go to, with their agents
+  (`machineWords`), whatever messaging says; `board_check` warns of a pin to a machine called
+  nothing (`unknownMachines`). Its note says a machine is named as `board_get` lists it, never
+  found in the daemon's files.
+- **A pinned role takes a task that has never run**, whether or not the machine listed its
+  project: the person said where it goes, and with no code there is nothing to bring. It starts
+  there in the task's folder; where that machine has none the run fails saying so (`its folder …
+  is not on this machine`). A task with code still goes only where the project is.
+- **A run nobody takes says why** (`unplaced`): no machine of that name, away, not running the
+  agent, or no copy of the project. Its card names the agent at the machine it is pinned to
+  (`queuedFor`), not on the task's own.
+
+**Not done.** New task offering another machine's folder for this one, which is how the task
+was made: the owner's word was to leave it.
+
+**Compatibility.** The daemons first: an older daemon ignores `self`, and an older app sends
+none, so the name comes with the next app.
+
+**Measured.** `boardcheck`: a pinned role with no code against one with code elsewhere, and
+each reason. `daemoncheck.board-fleet`: a task made on one machine in a folder no machine listed
+runs on the machine its role is pinned to; one whose folder that machine lacks fails in words;
+an unknown pin waits saying why and its card names that machine; `board_get` and `board_check`;
+a daemon learning its name, refusing an empty one and keeping it across a restart.
+`webcheck.agent-links`: the name sent with the links and a renamed machine told again.
+
+**Status.** Current.
+
+### Q2.275 — What does a comment on a closed task do?
+
+**Question.** The owner, 2026-10-19: "if a task is in Done I cannot write in a comment to get
+the agent working". Q2.265 kept a comment in a closing column as a note for a next run that
+nothing would start, and drew it as *for the next run*.
+
+**Decision.** **Every column that waits sends a task back, the intake alone excepted**
+(`lastRunColumn`, `wake`'s default since Q2.279): to its last run's column, the comment in the note and the hint *The task came
+back from Done*. A task no run worked goes to the board's first work column, where a start puts
+it, so its agent opens a conversation with the brief and the comment in the note. The intake
+still keeps a comment as a note for the first start, and a task being judged or moved is still
+not sent anywhere.
+
+**Why not the final column alone.** The first cut of this entry sent a task back from a column
+held by its person or a `final` one, and the owner's comment on Done that afternoon still sat
+as a note: their board, written by the config agent, has `{ id: done, title: Done }` with no
+`final` and no holder, so that Done waits on nobody. What a column is called says nothing about
+what it is, and a comment on a task an agent worked is that agent's to act on wherever the task
+waits.
+
+**Compatibility.** The daemon alone; an older one keeps the comment as a note, as before.
+
+**Measured.** `daemoncheck.board`: a task moved to Done after a run comes back to Build in
+the same conversation with the hint and the words, and so does one in a column with no holder
+and no `final`; one made closed starts in Build with the brief; a backlog task's comment stays
+a note.
+
+**Status.** Current, amended by Q2.279: where a comment sends a task is the column's `wake`, and
+this entry's rule is its default. Amends Q2.265.
+
+### Q2.276 — Why did a task made with files show none?
+
+**Question.** The owner, 2026-10-21, after 80 tickets were loaded into a backlog with their
+screenshots: "you did not attach the pictures". The daemon held all 104 files and served each
+one; the task page drew none of them.
+
+**Decision.** **The board reads a task's files.** `readTask` re-reads every field a board
+draws, one by one, and `files` was never among them: Q2.273 added the field to the snapshot
+and `TaskFileList` to the page, but every task the page drew came through `readTask`, so no
+task's files were ever drawn. Comments kept theirs because the feed is not re-read that way.
+`readTask` now takes `files`, dropping a row that names no id or name.
+
+**And a claim is a change.** `POST /tasks` writes the row before it claims the files, so that
+a second copy of the request finds the first by its key. A read in between holds the task
+with no files, and the next read differed from it in nothing `boardSignature` looked at: the
+same `updatedAt`, since the claim left it alone. `boardStore.publish` returns early on an
+unchanged key, so the first copy would stay drawn. So `claimFiles` moves `updatedAt` and the
+signature carries the files' ids. Both halves are needed: the daemon's alone can land in the
+create's millisecond, and the client's alone leaves `updatedAt` saying nothing changed.
+
+**Why the first fix missed.** The race was found first and fixed, and re-saving every task
+moved its `updatedAt` on the owner's screen ("Updated 12m ago") while the page still drew no
+file. The parser was the cause. The race would have hidden the files even with it fixed.
+
+**Compatibility.** The app half is what the owner sees, and it reads any daemon that sends
+`files`; one that sends none draws none, as before.
+
+**Measured.** On the owner's board: 80 tasks and 104 files on the daemon, none drawn, before
+and after `updatedAt` moved. `webcheck.board`: `readTask` keeps a task's files, drops a row
+naming no id, and gives an older daemon's task no `files`; a copy that differs only in its
+files is a different board. `daemoncheck.board-files`: a create with files answers an
+`updatedAt` past its `createdAt`.
+
+**Status.** Current.
+
+### Q2.277 — How are files added to a task already made?
+
+**Question.** The owner, 2026-10-21: "Ctrl+V does not attach a file to the task's
+description". New task took a paste, a drop and a pick, and so did a comment; the task page's
+description editor took text alone, and `PATCH /tasks/:id` had no field for files, so a task
+kept only what it was made with.
+
+**Decision.** **`PATCH /tasks/:id` takes `attachments`**, staged upload ids as a create names
+them, and the description's editor takes a paste, a drop and a pick (`Brief`, `saveBrief`). The
+files are uploaded at Save and named with the words in one change; the daemon claims them first
+(`claimFiles`), so a refusal leaves the words as they were too, and the editor stays open with
+what was typed and picked. They join the task's own files, which a run sends with the brief
+when it opens a conversation; a run at work does not get them, as it does not get an edited
+brief. A file sent to the agent at once is a comment's.
+
+**Why a field and not a route.** A comment already carries files the same way, and a route
+of its own would make one Save two requests that can half succeed.
+
+**Compatibility.** An older daemon ignores a field it does not know and answers the change
+without the files. `changeTask` looks for every id in the answer's `files` and says the
+machine needs updating where one is missing (`FILES_NOT_KEPT`); the staged files expire on
+their own after a day.
+
+**Measured.** `daemoncheck.board-files`: an edit naming an unknown upload is refused with the
+brief unchanged; an edit adds its files after the ones the task held, with its words; files
+alone are a change. `webcheck.board`: the editor's paste, drop and pick, the upload before the
+change, and the refusal on an answer without the files.
+
+**Status.** Current. Amends Q2.273.
+
+### Q2.278 — Where does a task stand among its column's cards?
+
+**Question.** The owner, 2026-10-23: "let me swap tasks, drag them up and down". A column drew
+its tasks newest first and nothing a person did moved one, so 80 tickets loaded in one go stood
+in the order the import happened to make them.
+
+**Decision.** **A task keeps a place, `rank` in its flow**: a number, higher first, null for its
+age. A column orders by the place, else the task's age, then the newest, then the id
+(`columnOrder`, `taskRank`), so a task nobody moved stands where newest-first put it and one made
+later still leads. `PATCH /tasks/:id` takes `rank`, a finite number or null, and the snapshot
+carries it. It lives in the flow, so a handoff carries it to the next machine and no column was
+added. A change of place alone answers nothing the task waits on: it gives no budget back and
+steps nothing (`placing` in `TaskDesk.change`), and moves `updatedAt` as every change does
+(Q2.276).
+
+**The number** is the session list's (Q3.569, `rankBetween`): a card let go between two takes
+the middle of their places, above the first one more, under the last one less, and where the gap
+has no number left every card there is spaced again (`placeAmong`). Places are numbers on every
+machine alike, so a column of several machines' tasks orders as one, and a drop writes only the
+task that moved, on its own machine.
+
+**Why not on the device.** A tracker's order is the board's, the same on a phone and a desktop.
+`machineOrder` is per device because a desktop's strip is not a phone's; nothing like that holds
+of a column.
+
+**Compatibility.** An older daemon sends no `rank`: its tasks stand by their age and are not
+moved up and down (`placeable`), and between columns they move as before. An older client
+ignores the field and draws its old order.
+
+**Measured.** `daemoncheck.board-files`: a place is kept in the flow and answered on the
+snapshot, the budget is left alone, null puts it back, a non-number is refused.
+`webcheck.board`: the order across machines, the middle and both ends, the spacing again, a
+press drawn until answered, and the signature.
+
+**Status.** Current. Amends Q3.728.
+
+### Q2.279 — Where does a comment send a task that waits, and who decides?
+
+**Question.** The owner, 2026-10-23: "add a parameter to the config, on_awake or something like
+it: where a task goes if you write in it while it is idle. A task in Done should go to Running
+when I write in it. Like everything, it may be decided by a judge or jev: unify it." Q2.275 sent
+it to its last run's column, a rule written in the engine, and on the owner's board that is
+Push: their tasks reach Done through Running, Deploy and Push, so a word on a finished task asked
+for a second push of what it was about.
+
+**Decision.** **A waiting column says where a comment sends its task: `wake`.** It takes what a
+column's leaving takes, so nothing about it is a second vocabulary:
+
+- `wake: <column>` is one exit there, taken at once as the person's own move, so it spends no
+  budget and the hint is the hand-moved one, as Q2.275's was;
+- `wake: last_run` is the column its last run worked in, else where a start goes: Q2.275, now
+  the default for every waiting column but the intake. No column id holds an underscore, so the
+  word can never be a column's;
+- `wake: false` keeps the comment as the next run's note, the intake's default;
+- `wake: { next, decide }` is exits as `next` writes them, any `to` also `last_run`, and a ladder
+  as `decide` writes it, without `self`, since no run is at work. Rules, a harness role or a
+  plugin's classifier (jev) decide as they do anywhere; `stay`, `human` or the end of the ladder
+  leaves the task where it is.
+
+A judge on a wake is asked about **that comment**. The question says the person just wrote and
+carries the words first, before what `sees` allows (`judgePrompt`'s `comment`, 4 KiB); a
+classifier gets them as `context.comment`, and `/peer/judge` carries them as `comment`. Its verdict
+is kept under the comment's id (`Verdict.wake`), and so is its question (`judging.wake`), so a role
+that judges both the column and its wake never reads one answer as the other's. The comment the
+wake is about is `flow.woken`. Any move or stay clears it, and while it is there, or a judge
+decides, or the task moves to another machine, a further comment is a note and wakes nothing.
+`wakeStep` is the pure function, reached from `step`, so `board_simulate` walks a wake as the
+daemon takes it (`comment [words]`).
+
+**A wake that asks nobody is taken in the comment's own request**, as Q2.275's was, with nothing
+awaited between arming it and moving, so the answer says where the comment went. A judged one
+is taken by the next step. A comment reads as sent once its wake moves the task into a work
+column, whose run carries it, and as kept otherwise: a wake into a waiting column takes no agent
+the words.
+
+**Why not a field on the comment, or a button.** The owner asked for configuration and for
+judges, and the column is where a board already says what may move a task and who picks. A
+choice made per comment would be the person picking every time, which is what `human` already is.
+
+**Why not on a work column.** A comment on a run at work goes into its conversation (Q2.265);
+the cases left there (a run failed, or asking for an exit) are the person's to answer by a
+button. `wake` on a column with `run` is refused.
+
+**The guide grew past its check.** `board_guide` was 24,450 bytes against a 24 KiB assertion,
+and the section on `wake` is about 1.4 KiB at its shortest; the check is 26 KiB.
+
+**Compatibility.** A daemon from before this cannot parse a board with `wake` and runs the
+default board until updated (`compatibility.md` rule 2), so every daemon goes first. A board
+without `wake` behaves as before on both. An older peer asked to judge a wake ignores `comment`
+and judges blind; one that sends none to a newer peer is judged as before.
+
+**Measured.** `boardcheck`: every refusal, the defaults, `last_run` read for a task and for a
+board with no work column, the ladder with keyed verdicts both ways, the question's words, and
+the owner's board walked on paper (Push by default, Running under `wake: running`).
+`daemoncheck.board`: `false` keeps a note, a wake into a waiting column leaves it unsent and does
+not wake again there, `build` starts the run with every waiting comment as its message
+(Q2.280), and a classifier then a harness judge a wake, asked with the comment.
+
+**Status.** Current. Amends Q2.275.
+
+### Q2.280 — What does a run that continues a conversation send when its person wrote on the task?
+
+**Question.** The owner, 2026-10-23, on a task their comment had sent from Review back to
+Running: why does the chat show a message they never wrote, when they wrote something else
+in the task's comments? It showed `The task came back from Review: <report>`, the report being
+that conversation's own last one. Their comment had reached the agent, as the last line of
+the note under it (`<board-task>`), which the transcript does not draw, and the agent worked
+on it. Measured on `mac`'s log: the `prompt` event held the hint alone.
+
+**Decision.** **A run that continues a conversation, sent no skill and no prompt, sends what
+its person wrote since the last run as its message**, each comment as written, a blank line
+between them (`runMessage`). The return hint then rides in the note, as it does for a new
+conversation, and the note does not list the comments a second time (`runNote`,
+`sendsNotes`). With no comment since, nothing changes: the hint is the message. A new
+conversation is still sent the brief, the comments in its note, since it knows nothing of the
+task; a skill or a prompt is still sent as written, the comments in its note.
+
+A comment usually is what moved the task (Q2.279), so it is what the person expects to see
+the agent answer, and in the transcript it reads as theirs, which it is. The hint told the
+conversation its own report back.
+
+**Rejected.** *Drawing the note in the transcript*: it carries the board's own words to the
+agent, the role's instructions and how to finish, and the transcript is the person's
+conversation. *Both, the comment and then the hint, as the message*: the hint is no one's
+words, and in the person's bubble it reads as theirs.
+
+**Measured.** `boardcheck`: the message and the note for a continued conversation with
+comments, a new one and a skill; the owner's board walked on paper, the comment as Push's
+message. `daemoncheck.board`: the comment as the message in the agent's prompt and in the
+logged `prompt` event, the hint in the note, three waiting comments as one message in order.
+
+**Status.** Current. Amends Q2.264 and Q2.279.
+
+### Q2.281 — How is a role's model matched to what its agent publishes?
+
+**Question.** The same task's history: `claude did not take the model claude-opus-5-5
+(invalid_value)`. The owner's roles name `model: claude-opus-5-5`, and claude publishes Opus
+5.5 as the value `opus`, named "Opus 5.5" (claude-agent-acp, measured on `mac` the same day,
+beside `claude-opus-5`, "Opus 5", and others). `pickModel` matched by value, then by a
+substring of a value or name, found none, and sent the word as written, which the session
+refuses as no choice it offers. The conversation was already on `opus`, so this run lost
+nothing; a conversation on another model would have stayed there, and a role that judges is
+refused the same word outright (`AgentAskRuns.choose`, `model_unknown`), so it abstains.
+
+**Decision.** **One matcher, `modelNamed`, for a run and for a judge**: by value, by value or
+name in any case (`choiceNamed`), then by the words of a value or name, letters and digits
+only, with one leading word set aside on either side (`claude-opus-5-5` is `claude` and
+"Opus 5.5"; `opus-5` is `claude-opus-5` without `claude`), then inside a value or name, as
+`pickModel` did. The words come before the substring so that a version is never matched by
+its prefix: `opus-5` is inside `claude-opus-5-5`'s spelling too. A model none of these finds is
+not sent: the history says `<agent> offers no model called <model>, so it was not set`, as for
+an effort. One the conversation already holds is not sent again, as for an effort and a mode
+(Q2.272).
+
+A plugin's `model.complete` goes through the same matcher: an id from its `model.list` is
+matched by value first, so nothing that worked changes; a word that was refused may now be
+taken.
+
+**Rejected.** *A table of model aliases*: a model is never validated against a table
+(`agent-systems.md`), and each harness spells its own. *Refusing the word when the board is parsed*: the
+parser knows no agent, and the choices are each build's (Q2.272).
+
+**Measured.** `boardcheck`: a table over claude's measured spellings, including what must not
+match (`claude-opus-5-6`, `gpt-9`). `daemoncheck.board`: `claude-opus-5-5` set as `opus` on a
+stub naming it "Opus 5.5", not sent again on the next run, and `gpt-9` noted and never sent.
+`daemoncheck.plugin-scopes-and-hooks`: a plugin's ask for `claude-opus-5` sets `opus`.
+
+**Status.** Current. Amends Q2.272.
+
+### Q2.282 — Is a message typed in a waiting task's conversation a comment on the task?
+
+**Question.** DQA-54 on `mac`, 2026-10-25: the task stood in Review, whose `wake: running`
+sends it back to work on a comment. The owner opened its conversation and wrote the changes
+there. The agent took them and worked, but the board only hears a task's comments, so the
+task stayed in Review, and once that turn ended nothing would have deployed it. The task
+had no comment at all; the message was one `prompt` event in the conversation.
+
+**Decision. Yes, where a comment would wake the task.** `POST /sessions/:id/prompt` asks the
+desk first (`TaskDesk.chatMessage`): if the conversation is a task's, and the task waits in a
+column whose `wake` is set, with no run at work and no move under way (`takesChat`), the
+message is that task's comment, as `addComment` takes one. Its files are copied to the
+task's own (`TaskFiles.fromSession`). The wake then moves the task, and a run that continues
+this conversation sends the message as its own, with the board's note, as Q2.280 has it.
+The message reaches the agent once, as the run's message, and the agent now knows to report.
+The route waits for that run to start (`chatComment`, at most `CHAT_START_WAIT_MS`) and
+answers 202 with `taskComment`: the task, the comment, the column, and `here`, whether this
+conversation was sent it, with `seq` its `prompt` event. Where it went to another
+conversation, or waits for a judge or in a column that runs nothing, `here` is false, `seq`
+is the log's newest, and the app says where the task is.
+
+**Where it is still the conversation's alone.** A column with `wake: false`, the intake's
+default, keeps a comment as a note, and a message there would wait unseen for a run that may
+never come. So there it goes to the agent as ever. So does a slash command, which is the
+harness's, and any message while a run is at work, which already reaches that run.
+
+**Rejected.** *Sending the message as typed and then waking the task from its `prompt`
+event*: the run that wakes continues the same conversation, so it either sends a second
+message, the hint quoting the agent's own report, or adopts a turn whose agent was never
+told it is a board run, so it never reports and the run stops on `no_report`. *A notice in
+the conversation telling the person to comment instead*: it is the same person writing to
+the same task, and the place they write should not decide whether the board hears it.
+
+**Measured.** `daemoncheck.board`: in Review with `wake: false` the message is the
+conversation's; in Shelf (`wake: build`) a command is the agent's, and a message moves the
+task to Build, its run continuing this conversation and sending it once with the note, at
+the seq the answer names, the feed holding it as a delivered comment; from Done
+(`wake: shelf`) it waits as a note and the answer says Shelf. `daemoncheck.board-files`: a
+message with a file in a Review task's conversation sends it back to Running, carrying the
+file, and the comment keeps the file as the task's own.
+
+**Status.** Current. Amends Q2.279.
+
+### Q2.283 — Where does a chat with no folder run?
+
+**Question.** The owner, 2026-11-02: "add a No folder option to creating a session; it means the
+chat will be in tmp (check how claude does it)". `POST /sessions` required a `cwd` that exists, so a
+quick question to an agent first meant choosing, or making, somewhere for it to run.
+
+**How claude does it, measured on this Mac.** Claude Code gives each of its own sessions a
+directory under `/tmp/claude-<uid>`, which is `0700`, below a directory per project and one per
+session. The desktop app's documentation offers no session without a folder; Cowork's folder is
+optional and its session runs somewhere made for it. macOS clears `/private/tmp` at a reboot and
+not before here: on a machine up since 2026-10-02 nothing older than the boot was left in it.
+
+**Decision. `POST /sessions` takes `scratch: true` in place of a `cwd`, and the session runs in a
+directory made for it, `/tmp/reemoat-<uid>/<session id>`** (`makeScratch`, `SCRATCH_BASE`), marked
+`scratch` on its workspace. The directory is `0700`, and so is its parent, which must be this uid's
+own and no link: `/tmp` is shared, and a parent somebody else made would hand them the chat's files.
+The id is new, so a directory already there is refused rather than taken.
+
+- **Plain, always.** A directory just made is no repository, so no worktree is asked for, whatever
+  the daemon's default.
+- **When tmp is cleared, the directory comes back empty** (`reviveScratch`), before every check that
+  the workspace is there: a message, a resume, the boot pass, and the routes behind
+  `workspaceReady`. claude keeps its conversation under `~/.claude/projects`, keyed by the path, so
+  the conversation goes on; what the agent wrote in the directory is gone, which is what tmp means.
+  Only under a parent that is still this uid's own.
+- **Not a project.** No picker offers it as a recent folder (`recentCwds`), and no task lists it
+  (`localProjects`).
+- **On this route only.** A task names the folder its starts launch in, so the task routes do not
+  take it, and `scratch` beside a `cwd` is refused `400`.
+- **Nothing removes it.** tmp is cleared by the system; a session pruned leaves its empty
+  directory there, and a fifth remover tree would have to be argued against Q5.74.
+
+**Rejected.** *One shared directory for every such chat*: two agents writing the same `notes.md`.
+*`os.tmpdir()`*: on macOS that is `/var/folders/…/T`, a per-user directory the reader would never
+look in, where the owner asked for tmp and claude uses `/tmp`. *A directory under `~/.reemoat`*:
+never cleared, so it is a folder after all.
+
+**Measured, 2026-11-02**, a throwaway daemon on port 7999 and claude: the chat ran in
+`/private/tmp/reemoat-501/s_8e6f360b` and wrote a file there; with all of `/tmp/reemoat-501`
+deleted, a resume put the directory back empty and claude answered from its own history what it
+had written, and that the file was gone. `daemoncheck.store-and-worktrees`: the modes, a second
+create under one id, a parent others may enter, a parent that is a link, the directory put back
+after its parent went, a create under `require`, and both refusals over HTTP.
+
+**Status.** Current.
+
+### Q2.284 — What does `/new` do in an opencode chat?
+
+**Question.** The owner, 2026-11-04: "/new in opencode works as clear, and ours must work as clear".
+Typed into an opencode session it changed nothing.
+
+**Behaviour, read off opencode 1.19.5's ACP server and driven against it.** Its `prompt` handler
+takes a message starting with `/` as a command: one it publishes runs, `compact` summarises, and
+any other name ends the turn `end_turn` with nothing said and the conversation kept. `/new` is
+opencode's own word for a fresh conversation in its terminal, but its ACP server neither publishes
+it nor acts on it. `pnpm harness --agent opencode --prompt "/new"`: `session_started`, then
+`turn_end` and nothing between; none of the 87 commands it published was `new`.
+
+**Decision. A harness's own word for `/clear` is carried out as `/clear` is** (`CLEAR_ALIASES`,
+`clearsContext`, `src/acp/agents.ts`): the route calls `clearContext`, the agent opens a fresh
+conversation with `session/new`, and nothing is sent to it. opencode's `/new` is the one alias.
+
+- **Exactly the word alone**, like `/clear`: `/new please` is a message, sent as typed.
+- **Only where the harness has no command of that name.** A person's own opencode command called
+  `new` is published and is what opencode would run, so it is sent (`agentCommands`). The `/` menu
+  agrees: a restored entry loses to a published one of its name.
+- **The marker says what was typed.** `context_cleared` carries `command`, and the transcript draws
+  it where it drew `/clear` for every clear. An older daemon's marker has none, and every clear it
+  made was a `/clear`, so `/clear` stands in.
+- **The composer refuses it while the agent works**, as it does `/clear` (Q2.232), in the words of
+  the one typed. `packages/web/src/ui/commands.ts` mirrors the list and the rule, and `webcheck`
+  compares them.
+
+**Rejected.** *`/new` as a clear on every harness*: claude, codex and kimi each answer their own
+slash commands, and a word nobody measured there would be taken from them.
+
+**Measured, 2026-11-04**, a throwaway daemon on port 7999 and opencode 1.19.5: told a word, then
+`/new` (`202 cleared`, a new ACP session id, the marker `command: "/new"`), then asked for the
+word, it answered that there was no earlier conversation. `daemoncheck.permissions-and-turns`: a
+`/new` cleared and never sent, `/clear` beside it, `/new please`, `/new` on kimi, and an opencode
+publishing `new`.
+
+**Status.** Current. Ships daemon first: an older daemon sends `/new` on to opencode, which answers
+with an empty turn, as before.
+
+### Q2.285 — Where does the log say a queued message reached the agent?
+
+**Question.** The owner, 2026-11-04: on an agent that cannot be steered, a message sent while it
+works should wait at the bottom. It appeared in the conversation where it was sent and was pushed
+up by the rest of the answer it was waiting on. Drawing it at the bottom while it waits is the
+client's half (Q3.754); this is what it needs from the daemon. Once handed over, the message
+belongs after the answer it waited on, and the log had no record of when that happened: the
+`prompt` event is written at acceptance (Q2.226), and delivery writes nothing.
+
+**Decision. `deliverQueued` appends `prompt_delivered {seqs}` before it arms the turn**, naming the
+`prompt` events it hands over: one, or every consecutive peer message merged into that turn. The
+`prompt` event stays where it was accepted, so everything keyed on it holds: the echo it settles,
+the title, the uploads spent, and the unanswered row a daemon restart leaves. A steered message is
+never marked, since it went into the turn it was sent in. A failed append (seq 0) is left out.
+The snapshot says `marksDelivery: true`, so a client can tell this daemon from one that will never
+write the marker.
+
+**Rejected.** *Writing the `prompt` event at delivery instead*: the queue is in memory, so a daemon
+restart would lose the message's words, which today stay in the log unanswered; the echo would
+also have no seq to settle against until the turn ended. *Working the place out on the client*,
+by replaying the queue over `turn_end`s: a restart, a merge or a failed steer would put the message
+in the wrong place without anything showing it was wrong.
+
+**Measured.** `daemoncheck.mid-turn-messages`: nothing is marked while the message waits; it is
+marked once, after the `turn_end` it waited on, naming its own seq; a steered message and a turn
+with nothing queued mark nothing. `daemoncheck.peer-messages`: four merged peer messages share one
+marker naming all four.
+
+**Status.** Current. An older client draws nothing for the new event and keeps the message where
+it was sent.
+
+### Q2.286 — Which attached files does an agent get as a link, and which as a path?
+
+**Question.** The owner, 2026-11-07: in an opencode session on `z-ai/glm-5.3-flashx` through
+OpenRouter, a message with an `.xlsx` attached failed with `Internal error: [Z.AI] Failed to parse
+the file`. So did every message after it, including a plain "go on", until the three messages
+were deleted from opencode's own store by hand. The owner asked for a way to avoid that.
+
+**Cause.** opencode 1.19.5 turns a `file://` `resource_link` into a part it reads itself. It reads
+`text/plain` with its Read tool into text and lists a directory. Any other type it reads whole
+into the user message as a base64 file part with that type. Its own check then guards only
+images, PDF, audio and video: for a model without that input it puts `ERROR: Cannot read …
+(this model does not support … input)` in their place. A spreadsheet maps to none of those and
+goes to the provider unchanged. The part stays in the history, and opencode sends the whole
+history every turn, so one file the provider cannot parse fails every later turn of that
+conversation.
+
+**Decision.** `blocksFor` links only six types: PNG, JPEG, GIF, WebP, PDF and `text/plain`
+(`linksAttachment`). These are opencode's own list of supported attachments, plus the type its
+Read tool takes. Any other type, and a file with no declared type, goes as a text block, built by
+`attachedByPath`: `[Attached file: <path> (<type>, <n> bytes)]`. The agent opens it with its own
+tools, as it already did through the link (Q2.32). `inlinesImage` narrows to the same four images,
+since an image block in another type is the same failure arriving by the image door.
+
+**Amends Q2.32.** That entry declined to write a path into the text, so as not to put words in
+the operator's mouth. The bracketed line is the daemon's annotation and not the person's words.
+Without it, one file can end a conversation for good, which is the larger cost.
+
+**Rejected.**
+- *Doing it for opencode alone*: grok, cursor and a plugin's agent are unmeasured. For claude,
+  whose adapter already turns a link into text, a path in text changes nothing, so one rule for
+  every harness costs nothing measured.
+- *Linking every `text/*`*: opencode reads only `text/plain` as text and sends `text/markdown` or
+  `text/csv` as a file part, the same failure.
+- *Keeping the link and changing the declared type*: declaring a spreadsheet `text/plain` would
+  have opencode read binary into the context.
+
+**Measured.**
+- opencode 1.19.5 read off its binary: the `file:` arm of the code that reads a prompt's parts,
+  the supported set `["application/pdf","image/gif","image/jpeg","image/png","image/webp"]`, and
+  the per-model check that skips a type it does not map to a modality.
+- The failing session's store, read before the cleanup: the user message held a synthetic `Called
+  the Read tool` text part and a `data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,…`
+  file part.
+- `daemoncheck.agent-output-and-uploads`: the six linked types, seven others sent as a path, the
+  text naming the stored path, and an SVG never inlined.
+
+**Status.** Current. Not measured live against a model: the agents that read the path are those
+that read the link in Q2.32's run.
 
 ## The web client
 
@@ -13346,6 +15242,15 @@ the chrome the alternative above was rejected for. Open.
 and Retire. `POST /v1/machines/:id/enrollments` is untouched and still allows a
 re-mint — this is a decision about what the row offers, not about what the fleet
 permits.
+
+**Amended 2026-10-11: what the row hands over is a command, not three lines.** The
+leaf showed `export REEMOAT_AUTH…` to paste before starting a daemon by hand, which
+does nothing on a host whose daemon is a service reading its own env file — the
+state every interrupted install is in. The row is now **Setup command** and the leaf
+shows `installCommand` with the code: the one-line installer under `--enroll-code`,
+which signs in to nothing, creates no machine, and re-enrolls an install that is
+already there (Q1.625). When it is offered is unchanged. The `export` lines are
+`cpctl`'s alone now, still held to the app's quoting rule by `webcheck`.
 
 **Why.** "New setup code" on a host that is already running reads as a step you
 still owe, and a menu that offers one is a menu lying about what is left to do.
@@ -22944,7 +24849,7 @@ the life of a turn.
 which has none either. What ends a wait is the turn ending, and what discards it
 is stopping the session, which says so in the transcript (Q2.226).
 
-**Status.** Current. Amended by Q3.700.
+**Status.** Current. Amended by Q3.700 and Q3.754: the bubble and its line wait under the conversation.
 
 #### Q3.603 — Where is background work drawn, and what does this app refuse to draw about it?
 
@@ -23356,9 +25261,9 @@ than a loss.
 argues the shape — *"The `variant` prop is gone with the split: its only remaining
 job was row density, and the mount already knows the width, so a prop that could
 disagree with the CSS no longer exists."* Two presentations over one data source
-is that argument one level up. `machineTabs`, `allTab`, `currentView` and
-`selectMachine` are untouched, so the two cannot disagree about which machine is
-selected.
+is that argument one level up. `machineTabs`, All's tab (`boardTab` since Q3.724),
+`currentView` and `selectMachine` are untouched, so the two cannot disagree about which
+machine is selected.
 
 **How the selected machine is drawn, and it took two passes.** The band is
 **full-bleed** — `bg-raised` across the whole 72px, with the chip inside it
@@ -24200,7 +26105,7 @@ repair is loosening the pattern. A control asserts it does not match that line.
 the hand from every user-agent stylesheet, and reclaiming it would mean this app
 setting a cursor on the only elements whose shape is universally understood.
 
-**Status.** Current. Amended by Q3.665: the header's session name shows the text caret, the second named exception. Amended again by Q3.682: the pointer over a clickable `@name`, the third.
+**Status.** Current. Amended by Q3.665: the header's session name shows the text caret, the second named exception. Amended again by Q3.682: the pointer over a clickable `@name`, the third. And by Q3.752: the magnifier over a picture in the image viewer, the fifth after the card drag's closed hand (Q3.728).
 
 
 #### Q3.628 — the menu drawer loses its weight and its ✕, and the build line becomes a stamp
@@ -25145,6 +27050,21 @@ New session → Agents → Set up → ◀ → ◀ walk as a sequence of `originF
 Install and sign-in on the card, the two ◀ — is still to be made, and is what this
 paragraph owes next.
 
+**Amended 2026-10-11: the card leads on, and New session still does neither.** A
+finished install ended on *Close*, after which the sign-in row appeared; a finished
+sign-in ended on *Close* and two ◀. Fourteen presses stood between a machine coming
+online and a first message, and the two that named no next step were the ones
+people stopped at. The pane now offers the step itself, decided by two pure
+functions the driver walks over every cell: `afterInstall` answers *Sign in to X*
+only where this card can run a wizard — never macOS with Claude Code, where the
+old sentence sent people to a wizard that does not exist — and *New session* only
+where the strip already has the tile (`offersStripTile`); `afterLogin` answers
+*New session* once the probe confirms the sign-in or cannot judge it. *New session*
+keeps the pick and returns to the New session the trip began at, folder included
+(`newSessionFor`), or opens a fresh one for that machine. Nothing here reverses the
+decision above: New session installs nothing and signs in to nothing, which
+`webcheck` still asserts off its source.
+
 **Status.** Reversed an earlier decision
 
 #### Q3.641 — A model chip read "Newer version availa…": when is a description's head a model name?
@@ -25355,7 +27275,15 @@ and driven: `‹ Server` only on a pending window; Cancel, last, where the live
 `back` names an account; *Remove account* on a window that is an account on the
 list. [⚠ since 2026-09-24: `‹ Server` only on a pending window *with* an account to
 return to, and `back` — a **‹** at the top naming that account — where Cancel was;
-never both.] Every control is `disabled={busy}`. The two screens that never reach the
+never both.] [⚠ reversed 2026-10-11, the owner's call: **`‹ Server` is on every pending
+window again, a first run's included.** Somebody who pressed Continue on the wrong
+address had no way to another server short of deleting the app's settings, and the
+host never refused the change — a pending seat may take another origin, and
+`host_set_server` rewrites `server.json` while the list is empty (Q5.120) — so only
+`signInExits` moved: the control is drawn once the host has answered, whatever it
+answered. That reaches one more screen, the sign-in left by signing the last account
+out, which is the same seat. The picker reached this way still has no **‹** of its
+own: Continue on the address held returns to the form.] Every control is `disabled={busy}`. The two screens that never reach the
 drawer — the loading screen of a server that cannot be reached, and
 `ForcedPasswordChange` — offer *Use another account* on the same live condition
 (`UseAnotherAccount`), because on a desktop the account shown at launch is the one
@@ -26365,6 +28293,30 @@ working line stood, as it did before.
 `sendFloor`, `deliversQueued` and `keepsFootSlot` as tables. It pins as source that
 `onEvents` claims before it settles, that the composer's echo carries its floor,
 that the transcript reads `deliversQueued`, and the foot's `calc` and slot.
+
+**Amended 2026-10-12: every send still held is drawn, not only the newest.**
+Reported by the owner: *sent a message, then another, and the first disappeared;
+after restarting the app both were in the chat.* `echo.ts` held one echo per session
+and `setEcho` replaced it. A message sent while the last one's `prompt` event was not
+yet in this tab's transcript therefore took that one's place, and the earlier message
+was drawn by nothing until its event arrived — which is never, for as long as the
+stream delivers nothing. The daemon's log holds both throughout, which is what a
+restart reads. Not measured on the machine it happened on, at the owner's word: read
+off the code, and reproduced against the real store (`promptLanded` at seq 21, a
+second `setEcho`, then the two events).
+
+`echoes` is now a list per session in the order sent (`echoesFor`), and `EventList`
+draws each under `echoId`, so one settling leaves the bubble under it alone. A send
+leaves the list by its own event, its own seq or its own refusal, and by nothing
+another send does. One event claims one send, the oldest it could be, so the same
+words sent twice are taken one at a time. `landEcho` numbers the send in place, so the
+composer finds it again by identity. `echoFor` is the newest, which is all the
+composer asks: is anything on its way.
+
+**Left.** A stream that reports itself live and delivers nothing is redialled only by
+a wake or a suspected route (Q3.715). A send the daemon numbered whose event stays out
+is evidence of exactly that, and nothing reads it yet: the echo is drawn until the
+stream comes back.
 
 #### Q3.654 — Send and Stop swap rather than jump, and only the arriving one can be pressed
 
@@ -28244,7 +30196,8 @@ for certain — and grok reads a bogus key as signed in (`AGENT_LOGIN`).
 **Cost.** Moonshot says *cannot check* until kimi has written its credentials file,
 which is what its card already said.
 
-**Status.** Current.
+**Status.** Current. **Amended 2026-10-13** by Q3.718: an absent CLI no longer
+outranks the key on a system a key alone reaches.
 
 #### Q3.690 — A file an agent hands over, and the three ways the download failed
 
@@ -28513,11 +30466,12 @@ conversation header painted blue.
   off every answer row and answer button; Next, Submit and Skip keep it.
 - **The All tab's rows drag**, which Q3.570 had refused: *a rank is a per-machine
   order, and a cross-machine drop would mean nothing.* It meant something all
-  along — `allRows` is `orderSessions` over every machine's rows, one rank clock,
+  along — All's flat list was `orderSessions` over every machine's rows, one rank clock,
   and Pinned under All already dragged across machines through the same `respace`
   that tolerates a daemon storing no rank. So the All group is a zone like a
   folder's (`ALL_FOLDER` in `measure`'s wanted set), a drop lands between the two
-  rows it shows, and the rank is written to the dragged row's own machine.
+  rows it shows, and the rank is written to the dragged row's own machine. Gone with
+  All itself (Q3.724).
 - **Three clicks on the header's line take the item under the pointer.** The line is
   flex, every item a block of its own, and WebKit's third click took the item *with*
   its line break — `reemoat/s_078b731c\n`, measured — so the range ran into the next
@@ -28527,7 +30481,8 @@ conversation header painted blue.
   the same clicks now give `reemoat/s_078b731c`, `~/reemoat-prod` and `@rune`, with
   no line break.
 
-**Status.** Current. Amends Q3.570 and Q3.588.
+**Status.** Current, amended by Q3.717: the header's line takes no selection and its third
+click is gone. Amends Q3.570 and Q3.588.
 
 #### Q3.697 — The close button puts the app away on macOS and Windows
 
@@ -28822,6 +30777,1978 @@ the radius scale. Not `chip` (`#f3f1ed`), whose three tokens are held to the mar
 **What it amends.** Q3.682 drew an `@name` pill in `edge` because `raised` was the bubble;
 `edge` still reads on `bubble`. Q7.72's "the one you wrote louder than the one the agent
 ran" still holds: `bubble` sits above a tool card's `ink`.
+
+**Status.** Current.
+
+#### Q3.707 — What could not be reached is three facts, not one string
+
+**Reported 2026-10-06 by the owner**: "the mobile app cannot be entered if the active
+account does not load, though another account may be reachable." A design review of every
+loading and network-failure state followed, with the real client behind a stand-in host
+whose network fails on demand; its plan and screenshots are outside the repository.
+
+**What `cpError` stood for.** Three things, and one of them by its absence:
+
+- a listing that never arrived;
+- a listing that was answered with an error, since any failure that is not a sign-out
+  wrote it: a 500, a proxy's own error page;
+- nothing at all, for a server that died while rows were held. `tick` listed the registry
+  again only while `cpError` was already set or no machine was held, so the first evidence
+  was a token mint failing. The machine worked on its held token with nothing drawn
+  (`tokenDegraded`), and when that ran out each machine went offline as `cp_unreachable`,
+  which sat in `TRANSPORT_REASONS` and so was named unreachable itself, one tab at a time
+  and under All not at all. The machine was blamed for the server.
+
+**Decision.** `reach.ts`, pure and store-free, holds what could not be reached as separate
+facts, and `AppState` carries them beside `cpError`, which stays as the failure's own text.
+
+- **`device`**: offline only on a positive signal, `navigator.onLine === false` or an
+  `offline` event (`deviceNetwork`). `true` proves nothing. **It is a name for a failure
+  and never one by itself**: a server on this same computer answers with the network off,
+  which is this project's own dev stand, so offline alone draws nothing. Going offline
+  asks the listing at once (`noteDevice`), and what that answers decides.
+- **`server`**: `unknown`, `ok`, `unreachable`, `refusing`, and `since`, the monotonic
+  start of the trouble. Written only by a listing's own answer (`listingFailure`,
+  `serverAfter`), where `since` is when that attempt began, so a listing that timed out
+  has already spent its wait. Cleared only by a listing that succeeds.
+- **`registry`**: `unknown`, `failed`, `known` (`registryOf`), and `known` is sticky: a
+  list once read stays read while its server is down.
+- Beside them, a third answer wherever a read used to have two: `sessionsFailed` for a
+  session listing the daemon refused (it never entered `listed`, so it read as not asked
+  for ever), `pluginsRead`, `configRead` (an older server's 404 is an answer), `meRead`.
+
+**A failed mint asks; it does not write.** `serverEvidence` (a degraded token, or a machine
+offline for `cp_unreachable`) makes `tick` ask the listing at `OFFLINE_RETRY_MS`, and the
+listing says which it is. Writing the fact from the evidence was the alternative: it needs
+a time on each machine to know which is newer than the last good listing, and "only a
+listing clears it" stops being checkable. When the device comes back online a registry
+that failed is unasked again (`noteDevice`), since its answer was about the offline spell.
+
+**A machine that goes down on the wire is in doubt until the server answers.** A full
+outage takes the relay with the server, so the machine goes `no_route` minutes before any
+mint fails, and naming it at once blamed the machine again. `wireDownSince` remembers when
+each was first seen down and `doubtedOf` holds those newer than the last listing that
+succeeded; `tick` asks the listing for them at once, and until it answers neither the
+machine nor the server is named: the pill says "Connecting…" and an empty tab draws its
+skeleton. One listing per machine going down, and nothing while it stays down.
+
+**The sentences are written once**, in `reach.ts`: `NO_NETWORK`, `serverWords`,
+`machinesWords`. The owner's calls, 2026-10-06: the noun is "server", named by its host as
+the drawer names it (`serverLabel`), because with several accounts the host is the one fact
+that says which of them is in trouble; and three words for the connection where there was
+one. "Network", never "internet": a server on the LAN needs none.
+
+**Not measured, and it gates one word.** `navigator.onLine` in the Android shell. The
+manifest asks for `android.permission.INTERNET` alone, and a WebView that cannot ask the
+system is believed to answer online for ever, in which case "Waiting for network…" never
+shows there and the server's sentence stands in, which is still true. The owner's call
+(2026-10-07): measure it in airplane mode, and add the network-state permission if it never
+reads false. `WKWebView` is unmeasured too.
+
+**What it amends.** Q3.703: the listing is asked again on three kinds of evidence, not one.
+
+**Not built yet.** The rest of the vocabulary still says it the old way: ten uses of
+`CONTROL_PLANE_UNREACHABLE`, and about twenty sentences for a machine in the settings
+screens.
+
+**Status.** Current.
+
+#### Q3.708 — The shell is drawn at once, and the loading screen is gone
+
+**Measured**, with a host whose `host_cp` never answers: at 4 s the page held 0 characters
+of text and 0 buttons, a 12px spinner on an empty screen, and the app was drawn at 12 s,
+which is `CP_TIMEOUT_MS`. The menu drawer was not mounted on that branch, so the one thing
+the reader needed, another account, could not be reached; and on Android a switch reloads
+the page, so this was also what a switch looked like.
+
+**Decision.** `App.tsx` keeps a spinner for one wait only: the host has not answered its
+boot call, so not even the account is known (`state.host === null` in the shell). No
+request is out during it, only this device's credential store, and past
+`STARTING_WORDS_MS` it says so. Once a credential is held the shell is drawn, loading or
+not. `phase` keeps `loading`, which Settings reads; it has lost its screen.
+
+- **A boot call the host rejected is a failure** (`hostBootFailed`), with a reload, never
+  the sign-in form it used to fall through to. Not fixed here: the host still persists a
+  keyring read that failed as signed out.
+- **What claims nothing before the first answer**, since the shell is now on screen before
+  anything is known: the drawer's Settings and Plugins rows are drawn disabled (they used
+  to mount when `me` landed, under a finger that had already opened the drawer); the bell
+  reads "Not checked yet"; New session is disabled while no machine is held and the
+  registry is unread; the machine column's Add, drawn because `mayAddMachine` fails open,
+  is disabled until `meRead` is known; Account and API keys draw `MeUnread`, a wait until
+  the account has been asked for, where `me === null` alone drew the failed sentence; and
+  `refusedSectionText` refuses only an account it has read.
+
+**Accepted.** The forced password change and a sign-out by 401 now arrive over a drawn
+shell. Neither is a boundary: the control plane's second gate is.
+
+**Refused.** Keeping the screen and giving it the server's name and an account control
+after a second and a half. It decorates a state the shell already knows how to be in, and
+it still flashes on every Android switch. The owner's call.
+
+**Status.** Current.
+
+#### Q3.709 — A list with nothing to draw says why, and an unread list is never called empty
+
+**An unknown was drawn as a known empty**, in nine sentences with one cause:
+
+| Sentence | Drawn when the truth was |
+|---|---|
+| "No machines yet." with the install command, in the pane at `lg` | the listing failed |
+| "No machines yet." with "Add a machine", in New session | the listing failed |
+| "No sessions here yet." | the machine was unreachable, or not asked yet |
+| "That machine is no longer granted to you." | the listing failed |
+| "That machine is not in your list any more." on six screens | the listing failed |
+| "Nothing is installed on any of your machines yet." | a read failed, and was swallowed |
+| "This server has no plugin catalogue…" | the instance read failed |
+| "You have no machines yet, so there is nowhere to put a plugin." | the listing failed |
+| "Reemoat has not started a daemon for this server…" | the host did not answer |
+
+**Decision.** `listBody` in `ui/groups.ts` is the one answer to what a list with nothing to
+draw says: a total function, first match wins, driven over 177,600 states by `webcheck`.
+An empty-state sentence is reached only from a read that answered; an unread registry or
+machine is a skeleton with one spoken line; a failed one names what was not reached.
+
+- **With no machine held**: the skeleton, then `ui/Unreachable.tsx`'s block. The sentence
+  (Q3.707), a `Try again`, and for a server the other accounts on this device as rows, each
+  one tap away. The owner's choice of three rendered variants; the others said it without
+  the accounts, or put one line in the phone's header and left the list blank.
+- **The accounts are not offered when the device is offline**: they would not open either.
+  `host_accounts` reads no keyring and no network, so it answers through any outage.
+- **At `lg`** the block follows the "No machines yet." precedent: the sentence in the rail,
+  the control and the accounts in the pane, which was otherwise most of the window, blank.
+- **A machine's tab** is settled by that machine alone. The old skeleton asked whether any
+  machine in the fleet was still probing.
+- **`Try again` owns its attempt.** `store.retry` starts a pass or adopts the one already
+  out, and its mark is drawn for at least `RETRY_FLOOR_MS`. With nothing held the poll
+  used to ask every four seconds, so a press could not be told from it; a registry that
+  failed is now asked at `OFFLINE_RETRY_MS`, and the four seconds are kept for the case
+  they were written for, a registry that is known and holds no machine yet.
+- **Every other screen** asks through `registryUnread`, `configUnread` or `pluginsUnread`:
+  a wait until asked, what was not reached after, and null only from an answer.
+
+**What it amends.** Q3.659: nothing is drawn above conversations, as before; a body with no
+rows may say what is unreachable, and the pill beside it is then silent. Q3.202: an empty
+body says unreachable too; tabs still do not.
+
+**Not built yet.** The conversation's own states, a mark on the rows of a machine that
+cannot be asked, and a remembered list for a launch with no server. Until the last lands
+this block is what every such launch draws.
+
+**Amended 2026-10-11: a setup in flight is a wait.** On a first sign-in the app sets
+this computer up by itself, and while it did the list said *No machines yet.* over the
+installer's command, then *is unreachable: no token*, then *not enrolled* a poll later —
+three false sentences beside a notice saying the opposite. `listBody` takes
+`settingUp`: an empty known registry is a skeleton while a setup runs, and so is the
+row it just made, which counts before it is this computer's (`!machine.enrolled`)
+because the listing lands a moment before `weighLocalMachine`. The grid holds it as a
+property: no body but a wait for a machine being set up, and the flag moves nothing
+once a machine is held. `settleDaemon` now lists first and clears the notice after, in
+a `finally`. A token refused with `machine_not_enrolled` is that reason at once rather
+than `no_token` first, and the reason reads *not set up yet*. **A setup that failed
+can be asked for again**: `retrySetUp`, through the same single flight, on a *Try again*
+the notice had been owed since `settingUp` was written to be released for one.
+
+**Status.** Current.
+
+#### Q3.710 — The pill's words, and why it opens by itself under a finger
+
+**One word stood for four causes and never changed**: "Connecting…" for this device having
+no network, the server not answering, a first probe and a stream reattaching, for as long
+as any of them lasted. And on a phone the words were behind a tap on a spinner: the pill
+opens on hover, and Q3.659 was drawn from Telegram Desktop.
+
+**Decision.** `connectionTrouble` reads Q3.707's facts and a monotonic clock, first match
+wins:
+
+| Cause | Words |
+|---|---|
+| Any row below but the fourth, on a device that says it is offline | "Waiting for network…" |
+| The server is unreachable, for under `SERVER_NAMED_AFTER_MS` | "Connecting…" |
+| The server is unreachable, past it | "Can’t reach ‹host›" |
+| The server answered with an error | "‹host› answered with an error" |
+| A machine in scope is offline on the wire | "‹machine› is unreachable" |
+| A stream reattaching, a first probe, the first listing still out | "Connecting…" |
+
+- **A machine offline for want of the server is never named** (`wantsServer`): it is a
+  reconnect until the listing Q3.707 has just asked says which it is.
+- **Under a coarse pointer it opens by itself for every cause but a reconnect**
+  (`opensByItself`), the owner's call: a reconnect says nothing a spinner does not, and
+  opening it would flash text on every sub-second reattach. It is one class on the default
+  arm, and no `matchMedia`: what is open is the stylesheet's answer, so the tap reads
+  `offsetWidth` back rather than keeping a second copy, and folds or opens from there.
+- **A long host is cut with an ellipsis.** The words were `whitespace-nowrap` in a clipped
+  window 240px wide at the narrowest rail, so they were cut by its edge.
+- **The clock is the store's**, `server.since`: with the spell's start in each pill's own
+  state the ten seconds restarted on every change of screen.
+
+**What it amends.** Q3.659's "on hover it expands": a finger has no hover.
+
+**Status.** Current.
+
+#### Q3.711 — An answer that arrives late is not the newer one
+
+**Reported 2026-10-07 by the owner**, on a bad connection through the relay: a session
+just created appeared in the list, left it and came back; a message then sent appeared,
+vanished leaving an empty conversation, and was then drawn twice. The daemon's log for
+that session holds the message once. Nothing was sent twice; it was drawn twice.
+
+**What it was.** `refreshMachineSessions` took each listing as the newest truth in the
+order answers *arrived*. The poll asked every `POLL_INTERVAL_MS` whether or not the last
+one had answered, a listing is the heaviest regular answer there is (sixty snapshots),
+and on a slow link listings overtake each other and the small answer to `POST /sessions`.
+One taken before the session existed, landing after its row, pruned it. The prune is
+`forgetSession`: it closed the stream, dropped the transcript and the echo, and took the
+key out of `streamOrder`, so when the next listing brought the row back nothing opened
+the conversation again. It stayed blank for as long as the reader stayed on it, with the
+agent working behind it, and a message sent there drew nothing. Opened again it loaded
+cold and found the message in history, where nothing claimed the echo, so both were drawn.
+
+**Measured** on `webcheck.bad-network.ts`, which runs the real store, `MachineConnection`,
+`DaemonClient` and `SessionStream` on a virtual clock over a link that delays every answer
+on its own: 300 schedules of create, open, send on a slow link that loses nothing.
+
+| | Before | After |
+|---|---|---|
+| The row went back to an older snapshot | 215 | 0 |
+| A session the daemon holds left the list | 42 | 0 |
+| The conversation still dead two minutes after the link healed | 31 | 0 |
+| The sent message drawn twice, for a reader who opened it again | 12 | 0 |
+| Listings that overtook one asked after them | 881 in 120 | 0 |
+
+**Decision.**
+
+- **`supersedes` is the one rule for which snapshot stands.** An older log (`lastSeq`)
+  never replaces a later one, whatever brought it: a listing, a stream frame, the answer
+  to a POST. Between two reads of the same log, a listing replaces the row only if it was
+  *asked* after the row last moved (`readClock`, `rowAsOf`).
+- **Whatever names a session confirms it as it lands**, a listing's row and an answer too
+  stale to draw alike, and the stamp only moves forward. **A listing prunes only rows
+  nothing has confirmed since it was asked.** Stamping a listed row with the moment the
+  listing was asked was tried first and moved the stamp backwards: two listings read by
+  the daemon in the opposite order to the one asked then pruned a live session.
+- **A daemon that started again is its own order** (`instances`, the listing's
+  `instanceId`): its log may have lost its tail, and a row held to the old number would
+  stay frozen until the new log passed it. A listing from the process before it that
+  lands late, overtaken by one of the new process's, is dropped whole: its higher
+  numbers would otherwise put the old rows back, and nothing after could correct them.
+- **One listing per machine is out at a time** (`polling`), keyed on the epoch so a wake's
+  own pass is never held up by a poll's.
+- **The conversation on screen stays wanted when it is forgotten.** `forgetSession` keeps
+  the newest key in `streamOrder`, so `attachWanted` opens it again if its row comes
+  back. The view opens a session once per reference and has no other door. A sign-out
+  empties the list.
+- **History claims the echo too**: `claimEcho` in `loadAll` and `primeBlocked`, since a
+  conversation opened after its message was taken finds that message in a page. That
+  needed a floor an empty conversation has: `sendFloor` takes the row's `lastSeq` beside
+  the transcript's tail, or a page carrying the same words from earlier in the log takes
+  the echo of a send it has nothing to do with.
+
+**Not built.** `lastSeq` is the only order the daemon gives. State that moves with no
+event between two reads of one log falls to the client's own clock, which is right about
+a listing and can only guess about two POST answers. A revision on the snapshot would be
+exact, and is a daemon change.
+
+**Status.** Current.
+
+#### Q3.712 — One request's dead link ends no other request
+
+**What it was.** `forgetRoute` closed the machine's whole channel, every connection in
+use included; Q6.120 had seen it take a download. Any transport failure calls it: a
+listing's fifteen-second timeout, a stream's 1006. So on a bad link the poll's failure
+ended a `POST /sessions/:id/prompt` the daemon had already taken. A POST is not replayed,
+so the composer cleared the echo, gave the text back and said it could not tell whether
+the message had arrived, while that message's event came down the redialled stream.
+
+**Measured** on the same driver, a link that loses six legs in a hundred and whose sockets
+die: 95 of 300 sends ended by a failure that was not theirs, 72 of them with the message
+delivered and its text back in the box. After: none.
+
+**Decision.**
+
+- **`forgetRoute` drops what redials at no cost** (`MachineChannel.dropRedialable`): the
+  idle connections, which may have died with the one that failed, and the streams, which
+  resume from their cursor. A request in flight keeps its own answer or its own timeout.
+  A connection still dialling is left to whatever it is for.
+- **Only a wake ends a request, and only one dialled before its absence began**
+  (`AppStore.wake`, `absentSince`, `abandonRoute`, `closeDialledBefore`, on
+  `monotonicNow`): Q3.703's rule taken down to the connection. Every other `resume`, a
+  refused rename and a press on Try again among them, re-proves the route and redials the
+  streams as before, and ends nothing in flight; they all used to.
+- **`abandonRoute` forgets the route before it closes anything**: a stream it closes
+  reports a dead route at once, and would otherwise drop the streams dialled since.
+- An expired token still closes the channel whole: the daemon pins the capability a
+  connection opened with. A channel now outlives a forgotten route, so `dropRedialable`
+  also owes the `wrong_device` recovery again, as a rebuilt channel did.
+
+**The cost.** A request on a connection that died silently now waits out its own timeout,
+where the next poll's failure used to end it within fifteen seconds: up to 150 s for a
+prompt. Its stream is redialled at once and draws the message if it arrived. Nothing
+tells a dead connection from a slow one but time, and ending the slow one is the defect.
+
+**Rejected.** Leaving the streams up as well: a browser's socket has no liveness of its
+own, and a conversation on a dead one would stay drawn as live. Ending requests once the
+probe has failed too: the probe has 1.5 s, and on the slow link above, which loses
+nothing, it fails often enough to draw the machine unreachable 3.5% of the time.
+
+**Status.** Current.
+
+#### Q3.713 — A send whose request failed may have arrived
+
+A transport failure says nothing about whether the daemon acted, and the composer's
+sentence already says so. What it did next did not follow from that: it gave the text
+back as if the message were lost, and left it there when the message turned up.
+
+**Decision.**
+
+- **A send whose own prompt event has been seen has arrived** (`echoClaimed`), and a
+  failure of its request after that has lost only the answer: nothing is given back and
+  nothing is said. Before, the text returned to the box under an error while the message
+  sat in the conversation above it.
+- **A failure in transit is held in doubt** (`doubtSend`), never a refusal. The text and
+  the chips still go back with the same sentence. If a prompt event past the send's floor
+  with its text and files then arrives, on the socket or in a page, the copy leaves the
+  box, its chips with it, and one line says the message did arrive. A box the reader has
+  changed since is left alone.
+- **Sending again spends the doubt**: the next event is the new echo's.
+
+**Not built, and what would close it.** Exactly-once is the daemon's to give: a key the
+client mints per send, which `POST /sessions/:id/prompt` answers a second time with the
+first acceptance. A send could then be asked again instead of given back. Until then a
+reader who resends straight after the failure sentence can send a message twice, and the
+doubt only withdraws the invitation once the log has spoken.
+
+**Rejected.** Keeping the bubble through the doubt and returning the text only when a
+socket opened after the failure has caught up without the event. A request the client
+gave up on can still land after a newer socket has caught up, so that verdict is wrong on
+exactly the links it is for.
+
+**Status.** Current.
+
+#### Q3.714 — A link that drops and is back within five seconds is drawn nowhere
+
+The owner's report, 2026-10-07: on a bad connection the screen jumps back and forth. The
+working line turns to "last seen working", the pill comes up bottom-left, and seconds
+later both are gone again, over and over. Three things in the client drew a fact the
+moment it was inferred:
+
+- `stale` was `stream.phase !== "live"`, so every redial froze the line at once.
+- The pill waited one second (`TROUBLE_GRACE_MS`). That was Telegram Desktop's own
+  connecting-state delay, which in that client's code applies at launch only.
+- One failed probe, on a 1.5 s budget, published a machine as `offline`, and it was then
+  asked again every 15 s. So was one failed listing, for the server.
+
+**What other clients do**, read in their source on 2026-10-07 unless marked:
+
+| Client | Before anything is shown | Once shown | Recovery |
+|---|---|---|---|
+| Signal Desktop | 5 s after an offline event; a socket close alone never | | at once |
+| mosh | "Last contact" after 6.5 s without data | | next packet |
+| matrix-js-sdk, Element | 3 failed syncs in a row; a reconnect draws nothing | stays in its error state "rather than keep flip-flopping" | next good sync |
+| Mattermost web | more than 7 failed closes, about 21 to 35 s | | first success |
+| Zulip web | the 8th failed poll | countdown hidden under 5 s "to avoid constant flickering" | first success |
+| VS Code Remote | 40 s since the last incoming data | sticky for the retry cycle | at once |
+| TDLib, Telegram iOS | 0.3 s | | 0.05 s, at once |
+| AndroidX's content-loading progress bar | 500 ms | 500 ms floor | |
+| `spin-delay` | 500 ms | 200 ms floor | |
+| Rocket.Chat, Telegram Android | none | none | the counter-examples |
+
+First retries are near at once everywhere (Telegram Desktop 1, 2, 3 ms then 1 s doubling;
+Phoenix 10, 50, 100 ms; TanStack Query 1 s doubling to 30 s). Four things recur across
+independent clients: slow to call a link bad and instant to call it good; bad is counted
+in failed attempts or seconds of silence, never in socket closes; what is already on
+screen is left alone; and an indicator, once shown, has a floor.
+
+**Decision.**
+
+- **One quiet window, `RECONNECT_QUIET_MS`, 5 s.** Whatever is inferred from a failure is
+  drawn only once it has outlasted the window, counted from the cause's own start: the
+  pill (`Spell.since`, `troubleDue`), the working line (`StreamStatus.downSince`,
+  `usePast`), a machine's reach (`drawnReach`) and the server (`drawnServer`).
+- **A positive word waits only the grace**, 1 s: this device saying it is offline, or the
+  server answering with an error. Nothing is held on a device that says it is offline. A
+  machine never yet drawn as up is held only while the server says its daemon is dialled
+  in, so a machine that is off is said to be at once.
+- **Recovery is drawn at once**, and the pill then stays `TROUBLE_MIN_SHOWN_MS`, 1.5 s.
+- **A spell once drawn stays drawn until it ends.** A change of cause takes nothing back
+  (`troubleLive`), and a machine drawn as down is not drawn as up again while it is still
+  down (`drawnAs`). The device saying offline and then online inside one machine's hold
+  did both: the machine went down, up and down, and the pill with it.
+- **No spell is drawn on the render that first sees it** (`TROUBLE_SIGHT_MS`). A hold that
+  has just run out hands the pill a cause already past its wait, and the body beside it
+  reports that it speaks one commit late.
+- **A machine drawn as up whose sessions cannot be read is a reconnect**
+  (`listFailingSince`, dated from the first listing that failed in transit). A probe is
+  small and a listing is not, so on a thin link the first can pass for ever while the
+  second times out: such a machine is never down for long enough to be drawn as down, and
+  without this nothing said its list had stopped.
+- **The hold is what is drawn, never what is acted on.** `AppState.machines` and
+  `AppState.server` are the drawn ones. The poll, `doubted` and every retry read the fact
+  as the connections and the listings gave it (`connection.state()`, `serverRaw`).
+- **A first failure is asked again soon**: `retryDelay` is 1, 2, 4, 8 s and then the 15 s
+  an outage is asked at, for a probe and for the listing. `soon` sets an early pass,
+  `tick(true)`, which asks again about what is down and leaves what answers to the poll.
+  A machine that is up again, by whatever door, is owed a first retry the next time.
+- **A launch is one spell**: a first listing and a first probe carry no date, so they are
+  counted from when the screen first saw them.
+
+**Measured**, in `webcheck.bad-network.ts`'s model: 300 schedules per link, 150 s of bad
+link each. "Before" is the old pacing and the old rules, "after" is what is drawn now
+(this entry and Q3.715 together).
+
+| Link | Working line frozen | Pill raised | Machine drawn unreachable |
+|---|---|---|---|
+| slow: stalls, nothing lost | 20 → 1 | 274 → 161 | 177 → 43 |
+| lossy: 6 % of legs lost, a socket dies every 15 s | 748 → 363 | 1845 → 1049 | 1355 → 190 |
+| flapping: that, and the device going offline and back | 954 → 415 | 2017 → 1279 | 1564 → 391 |
+
+Nothing shorter than the window is drawn on any link (`early`, asserted at zero, and
+dated by the driver's own clock rather than the store's). What is left is real: on the
+lossy link a redial through 6 % loss takes more than 5 s about four times in ten. The
+pill's count includes the new cause above, which the old rules never drew.
+
+**The window is the one knob.** Same model, lossy link, at 3, 5 and 8 s: the working
+line frozen 439, 363 and 251 times; the pill raised 1188, 1049 and 834 times; the machine
+drawn unreachable 387, 190 and 102 times. On the slow link the pill's counts are 135, 161
+and 92: the model's own noise, which is about a tenth from one run to the next, hides the
+step from 3 to 5 s there. Five is Signal's number and close to mosh's; a longer window
+hides more and admits a real outage later.
+
+**Rejected.**
+
+- *A debounce in each screen.* Three clocks drift, and the list and the pill disagree
+  about one machine.
+- *A patient transport*, with `MachineConnection` withholding `offline`. The poll and
+  `doubted` need the fact at once: that is what asks the listing which of the two it is.
+- *A count of failures instead of a time.* Attempts here are not evenly spaced (a stream
+  redials at 0.1 to 8 s, the poll every 4 s, a probe when asked), and time since the first
+  failure is what a reader lives through.
+- *Holding the good news*, hiding the pill only after some seconds of health. Every client
+  read shows recovery at once and floors the indicator instead.
+- *A fourth sentence for an unstable link.* The owner fixed three (Q3.710).
+
+**Not measured.** Nothing was seen in WKWebView or on a phone. A hidden tab throttles
+timers; the waits are compared on the clock when the timer fires, so a late timer draws
+late and never wrongly. Whether the model's links are harsher than a real bad one is not
+known.
+
+**Status.** Current. Supersedes the one-second grace of Q3.659 and Q3.710 for everything
+but a positive word.
+
+#### Q3.715 — A stream is ended by its own silence, and its first redial rides the route it had
+
+On the model's slow link nothing is ever lost, and streams dropped all the same. Every
+one of those drops was the client's own:
+
+- `forgetRoute` runs when any request times out, and since Q3.712 it closed every stream
+  with the idle connections, because a browser socket gives no sign of a dead link.
+- Every transport close of a stream forgot the route, so its redial began with a probe: a
+  second round trip, on a 1.5 s budget that the lossy link fails about half the time, and
+  each failure published the machine as down and set off the backoff.
+
+**Decision.**
+
+- **A stream suspected with its route is on probation** (`STREAM_PROBATION_MS`, 4 s):
+  `dropRedialable` closes it only if nothing has arrived on it since (`heardAt`). A
+  conversation that is streaming proves itself in a moment and is never dropped for
+  another request's failure. One that says nothing is closed as before, 4 s later.
+- **That close carries this client's own code** (`CLOSE_REDIAL`, never on the wire). The
+  stream dials again at once and asks nothing of the route.
+- **A socket that dies after a while live is redialled at once on the route it rode**
+  (`REDIAL_NOW_MS`, for one live at least `REDIAL_NOW_AFTER_MS`, 5 s). `suspectRoute`
+  drops the idle connections, keeps the memo, and does nothing to a route already
+  forgotten. One that dies sooner, or before its hello, drops the memo and waits out the
+  backoff, which is the old path.
+- **A probe that brings a machine back redials its streams, bar one still live.** That one
+  outlived the failure and is its probation's to judge.
+
+**What it costs.** A link that died silently under a working conversation is noticed 4 s
+later. A route that really is gone costs one dial before the probe; a black hole holds
+that dial for `CHANNEL_READY_TIMEOUT_MS`, and the poll's own failure forgets the route
+sooner.
+
+**Measured.** Same model as Q3.714, lossy link: the machine found down by a probe or a
+failed request 1355 → 892 times in 300 schedules. Against the real channel and the real
+daemon session (`webcheck.e2ee.ts`): a silent stream is closed after its probation, one
+that goes on delivering is not.
+
+**Three ways the first version of this failed, found by a review before it was built
+into an app.**
+
+- *Idle conversations on one machine redialled each other for ever.* A probation close
+  reached its stream as a dead link (1006), so that stream suspected the route in turn
+  and put its siblings on probation: with three open and one socket dying once, one
+  healthy stream was torn down every 4 s for as long as the app ran. Hence the code of
+  its own. `webcheck.e2ee.ts` drives three real streams through one blip: each is dialled
+  once more and the route forgotten once, against three dials and five forgettings with
+  the code taken away.
+- *A daemon that greets and closes was dialled 27 times in 3 s*, the route never proved
+  again: a hello resets the attempt count, and the at-once redial read nothing else.
+  Hence the 5 s a socket must have been live.
+- *The poll's re-probe undid the probation*: a stream that had just proved itself was
+  reconnected a second later by the early pass.
+
+**A check that could not fail.** Q3.712's "a stream is closed as a dead link would close
+it" passed for the wrong reason: its block ran before the driver's stream server existed,
+so the stream had never opened. The block now sits below that server and first asserts
+that both streams are delivering.
+
+**Not built.**
+
+- *A heartbeat frame from the daemon on the stream.* Silence would then be a verdict for
+  an idle conversation too. Daemons ship first (`compatibility.md`).
+- *A longer budget for the relay probe.* Measured on the slow link at 1.5, 4, 6 and 8 s,
+  before the two changes above: the machine found down 55, 40, 29 and 18 times in 100
+  schedules, and drawn down 17, 13, 9 and 6 times once held. The owner's to decide.
+
+**Status.** Current. Narrows Q3.712: a stream is no longer among what a forgotten route
+closes at once.
+
+#### Q3.716 — How soon is a link that came back drawn as back?
+
+The owner turned Wi-Fi off and on under the build of Q3.714 and "Can’t reach ‹host›" stood
+for about thirty seconds after the network was back. The stand's edge log holds that test
+(UTC, 2026-10-07): the app's relay sockets closed at 15:21:51 and 15:21:57, a
+control-plane request arrived at 15:21:57 already cancelled, five relay requests arrived
+after it, and the next listing arrived at 15:22:14. For seventeen seconds the
+conversations were streaming under a pill that said the server could not be reached.
+
+**Three causes.**
+
+- *The pace.* Q3.714's retries climb to `OFFLINE_RETRY_MS`, and a listing nothing answers
+  takes `CP_TIMEOUT_MS` to fail: one ask every 25 s once an outage is half a minute old.
+  The streams redial on a ceiling of 8 s, which is why they were back first.
+- *Nothing says the link is back.* WebKit on macOS reads online while any interface but
+  `lo`, `vnic` or `vmnet` holds an address, a VPN's `utun` and ZeroTier's `feth` included
+  (`NetworkStateNotifierMac.cpp`); an Android WebView is told of a change only where the
+  app holds the permission to read the network's state, which this one does not ask for. And what did answer,
+  the streams, told nobody.
+- *The host's own connection*, which is Q6.122.
+
+**How fourteen other clients do it**, read from their sources the same day. Where a
+person is watching the ceiling is short: socket.io 5 s, Phoenix 5 s, matrix-js-sdk 5 to
+10 s, Telegram's two web clients 3 s and 1 s. A ceiling of minutes (Firebase, Mattermost,
+TDLib on a phone: 300 s) comes only with something that resets it. The `online` event
+cancels the wait in five of them and is trusted alone in none; matrix-js-sdk's own
+comment calls it generally unreliable.
+
+**Decision.** The retries are the detector.
+
+- **What nothing answered is asked again at 1 and 2 s, then every `DOWN_RETRY_MS`**
+  (4 s, the poll's own interval). An answer that is a refusal keeps `OFFLINE_RETRY_MS`:
+  a server that answers with an error is alive and under load, and one that answers
+  nothing is cost nothing by being asked.
+- **A listing still out holds nothing back** once it has been out `LISTING_HEDGE_MS`
+  (`listingFree`, `askListing`). It rode the link as it was; waited for, it costs its
+  whole timeout after the link is back. Answers stand in the order asked
+  (`listingAsked`, `listingLanded`), and a retry is paced from the newest ask, or each
+  late failure would push the next one out again. The same on the path with no machine
+  held, where the poll is a whole pass and passes wait for each other, and on `Try
+  again`, which adopted such a pass.
+- **The first to answer asks for the other, once.** A machine that answers again has a
+  server still held unreachable asked now and its count started over (`machinesBack`),
+  once for that spell (`serverNudged`). The server answering again has every machine
+  that is down probed now. A wake starts the counts over before it asks anything, bar
+  a refusing server's.
+- **A listing's failure is confirmed before it is drawn**: `SERVER_CONFIRM_MS` from when
+  it landed (`serverLearnedAt`, `serverDrawnAt`), beside Q3.714's window from when it was
+  asked. A request that timed out is known to have failed ten seconds after it was
+  asked, its window spent: one lost in an outage's last seconds landed after the link
+  was back and drew the server unreachable for the second its retry took.
+- **A machine is named only on a probe begun after the first listing to answer since it
+  went down** (`answeredFor`, `provedDown`, `probedSince`). A link that was down for both
+  comes back to the server first, and the machine found down in the outage was named as
+  its own trouble until its next probe. A probe that fails having begun before that
+  answer settles nothing and is asked again at once, so a machine down by itself is
+  still named inside the quiet window. `doubt` asks the listing only for a machine the
+  server has not answered since.
+- **A daemon the server says is not dialled in is asked after through the listing**
+  (`undialled`, `awayAsks`): a second after it is first missed, then at twice the wait
+  each time up to `AWAY_RETRY_MS`. Its probe asks nothing on the wire, so nothing but a
+  listing or a token says it is back; the listing that does has it probed at once.
+  That last clause was false as first built: `listMachines` tested `away` after
+  `update`, which publishes and had already weighed the machine as dialled in, so the
+  branch never ran, and the machine was picked up only because its empty probe was
+  counted as a wire failure and given the early passes of one, about fifteen a minute
+  for as long as a laptop slept. Now the membership is read first, an `undialled`
+  machine's probe counts no failure and waits `OFFLINE_RETRY_MS`, the listing sets its
+  own early pass (`weighAway`, `nextDue`), and its answer names the machine
+  (`provedDown`), so no probe is waited for. On a virtual clock, two machines away:
+  thirty probes and thirty-four publishes a minute before, eight and twelve after, and
+  the listing asked at 0, 1, 2, 4, 8 s where it had been 0, 1, 3, 5.7, 9.7.
+- **Passes that meet in one probe count its failure once** (`probe`): an early pass, the
+  poll and a wake met in one, and three failures set the next probe four seconds out.
+  The early pass sets itself again for what is due after it (`nextDue`), having been one
+  timer for the soonest thing with nothing left for the rest. It also reads sessions
+  that could not be read (`listFailing`), which otherwise held the pill for a poll.
+
+**Measured**, in the model (`webcheck.bad-network.ts`, `BAD_NETWORK_OUTAGE=60`): a link
+that passes nothing for a while and then heals, 60 schedules each, differing in where
+the outage falls in the client's own cycles. How long the pill stayed after the link was
+back, median and worst, before and after:
+
+| Outage | The device says | Before | After |
+|---|---|---|---|
+| 20 s | nothing | 9.1 s, 11.2 s | 0.0 s, 3.6 s |
+| 45 s | nothing | 11.5 s, 13.7 s | 1.2 s, 4.0 s |
+| 90 s | nothing | 15.1 s, 17.8 s | 1.8 s, 4.0 s |
+| 45 s | offline, then online as it heals | 0.2 s, 13.7 s | 0.2 s, 1.6 s |
+| 90 s | offline, then online as it heals | 0.2 s, 12.3 s | 0.2 s, 1.5 s |
+| 8 s | online four seconds before it heals | 7.1 s, 7.6 s | 0.0 s, 0.0 s |
+| 45 s | online six seconds before it heals | 15.9 s, 26.0 s | 1.4 s, 4.1 s |
+| 90 s | online six seconds before it heals | 21.4 s, 27.8 s | 2.5 s, 3.1 s |
+
+The 90 s row with a silent device is the owner's case, and its 17.8 s is the log's
+seventeen. A device that says online before the path is usable (a VPN still joining) was
+the worst: the wake's one listing was lost, and the outage's pace resumed. Before the
+change the machine was named in 44 to 60 of 60 schedules wherever the device reported
+the outage; after it, in none. Q3.714's counts on the slow, lossy and flapping links are
+within their run-to-run noise.
+
+**In Chromium**, the harness of Q3.709 with a server that goes silent for 31, 37 and 43 s
+and then answers, its unanswered requests left unanswered: the server was named 14 s
+after it went silent, and was gone 4.0, 2.7 and 4.1 s after it answered. That account
+held no machine, which is the path where a pass waits out its own listing; one run
+before the hedge on that path took 5.6 s, and by construction it could take ten.
+
+**What it costs.** A server that is really down is named 2.5 s later than before where
+its listings time out, and at the same moment where they fail at once. While something
+is down and the page is visible, one listing and one probe per machine go out every 4 s
+instead of every 15, and up to three listings are out at once. A machine down by itself
+costs one probe more before it is named. A daemon that is not dialled in, a laptop
+asleep for the night, costs a listing a minute where it cost nothing.
+
+**Four ways the first version of this failed, found by a review before it was built
+into an app**, each driven against the real store with more than one machine, which the
+model has not.
+
+- *A doubt never closed with two machines down.* The first rule held a probe to the
+  newest listing that had answered. Every listing asked for one machine put the other
+  back in doubt, and each doubt asked another listing: 90 listings in two minutes with
+  nothing changing, and a machine that had been named drawn as a reconnect for 116 of
+  those 120 s. `Try again` on a machine named down took its sentence away for 11 s.
+  Hence the first answer since it went down, which later ones do not move: 3 listings,
+  and no time in doubt.
+- *A daemon that dialled in after the client's first listing stayed unreachable until
+  its token was renewed*, 146 s in one run. This was so before, but a client that now
+  asks within seconds asks before the daemon is back: with the daemon 8 s behind the
+  link it happened at 12 of 12 outage lengths, against 7 of 12. Hence the asking after
+  an undialled daemon: 2.4 s.
+- *One machine coming and going removed every backoff.* Whatever answered asked for
+  everything else, a stream going live and the device's word included, and started the
+  counts over. Under a server that was really down, a machine whose probes passed and
+  whose listings failed had it asked every 0.5 s, ten listings out at once. Hence once
+  a spell, and only the two that are evidence of the other side: every 4 s, three out.
+- *A wake started a refusing server's count over*, and a press on `Try again` with no
+  pass out asked a listing whose answer the pass it then started threw away.
+
+**Checks that could not fail, found by breaking the rules.** "Two passes that meet in
+one probe ask the route once" passed with the single flight taken out: the first pass
+had not been due, so only one ever asked. "A listing still out is given a second"
+passed with the wait taken out, because the pace held that ask back anyway; it is now
+asked of a machine in doubt, whose ask ignores the pace.
+
+**Not built.**
+
+- *Jitter.* Seven of the fourteen have it. Each client's pace starts from its own
+  failure, so a fleet is spread already; a server restart is the case that is not.
+- *The network-state permission on Android*, and a path monitor in the macOS host. Either
+  would make the device's word worth more than it is; neither replaces the retries.
+- *A second token mint beside one still out.* A machine whose token ran out during the
+  outage waits for that mint's timeout after the server is back.
+- *A backoff for a machine whose health answers and whose listings fail at once.* Its
+  count starts over each time it is up (Q3.714), and in the review's driver it was asked
+  four times a second, before this change as after it.
+- *More than one machine in the model.* The review's findings all needed two; they are
+  held by checks on the store in `webcheck.accounts-and-credentials.ts` instead.
+
+**Amended 2026-10-11: the registry is read while nothing is wrong.** Every pace above
+is an outage's, so a fleet whose machines all answered was never listed again: a
+second machine added by the installer showed nothing until a wake, a pull or a
+relaunch, with the terminal saying it was done. `tick` now reads the registry every
+`FLEET_LISTING_MS` (15 s, the pace `OFFLINE_RETRY_MS` already gives a listing with no
+urgency) from whenever any listing was last asked (`listingAskedAt`), never on an
+early pass and never through `nextListingAt`. **That read's failure writes nothing**:
+it is looking for machines and is no evidence about the server, so what an outage
+looks like, and when, is unchanged — the alternative, taking it as any listing's
+failure, would draw *Connecting…* through every control-plane deploy. Its success is
+an answer like any other. A fleet that changed under a registry already read re-reads
+`me`, whose count and limit it moved, and a row whose daemon has enrolled since is
+probed at once rather than at the pace of one that had nothing to ask. Driven against
+the real store, and over the bad-network schedules with nothing drawn early.
+
+**Status.** Current. Narrows Q3.714: the server's hold is no longer the window alone, and
+the retries' ceiling is no longer the outage's.
+
+#### Q3.717 — Only the conversation and a text field take a selection
+
+**The owner, 2026-10-08**, three screenshots of the composer painted blue — the whole box
+with the band under it, the labels of two chips, the placeholder: *"none of these are areas
+that can be selected. The only space open to selection is the dialog and the input field."*
+
+**Decision.** The app's body is `user-select: none` (`body[data-app]` in `index.css`), and
+two things turn it back on: the conversation's column (`select-text` on `EventList`'s
+root) and what a card shows of the agent's, the plan, command or diff in `AskCard`'s
+context box. A text field needs nothing. The rail, the header, the composer's strip, every
+sheet, drawer and panel take none.
+
+**On body, and keyed on an attribute.** The drawer, the sheets, the task panel and the
+pickers are portals on body, so a rule on `#root` misses them. `gate.html` shares the
+stylesheet and its pages are documents in a browser, the legal ones above all, so the rule
+is keyed on `data-app`, which only `index.html`'s body carries.
+
+**Measured in a `WKWebView`, 2026-10-08**, real `NSEvent` drags over the built stylesheet,
+on a page carrying the shell's own class strings (rail, header, column, bubble, card,
+composer), 1100×760, the pixels diffed per element:
+
+| gesture | before | after |
+|---|---|---|
+| a drag from the box's padding across the placeholder | the placeholder painted, `Agent is working…` in the selection | nothing |
+| a drag from a paragraph down past the composer | one band, 900×578: the box, every chip, Send | the paragraphs' own lines, 662×83 |
+| Select All with the caret in no field | rail, header, conversation, composer | the conversation, and its text alone in the copy |
+| three clicks on the header's folder | the folder and its line break | nothing |
+| a drag along a row of the rail | the row's title | nothing |
+| a card, a drag from its title to Deny | title, command and `Deny` | the command |
+| a draft: a drag inside it, three clicks, typing | the field's own | the same: 2–14, 0–21, `hello` |
+
+**A field needs no rule and the placeholder none either.** Under a `none` body the
+textarea's computed `-webkit-user-select` is `text`: the engine's own sheet says so. The
+placeholder was painted only because a range begun outside the field ran over it, and
+nothing outside begins one now.
+
+**`selectUnit` is gone**, which amends Q3.696. Its third click made a range by script over
+the header's line, and over a block that takes no selection WebKit paints none of it and
+reads it back empty (measured), so the handler would have done nothing anybody could see.
+The paint it repaired cannot happen there any more.
+
+**What still turns selection on is a census in `webcheck`**: the column, the card's box, and
+inside the column the bubble, a sent file, a mention and a peer message. One file outside
+the conversation is on it, `OneTimeSecret`, whose `select-all` is what its own toast tells
+somebody to do when the clipboard refuses. A value needed elsewhere gets a `CopyButton`
+(the device code, the daemon's output, the installer line, and the three panes that
+were only ever copied by selecting them: a sign-in's terminal output, what the
+installer said, what a plugin printed); the header's folder and branch have none and
+can no longer be copied, which is the cost. A copy that fails says only that
+(`COPY_FAILED`): the old sentence told people to select the text by hand.
+
+**The engine's, left as it is.** A drag begun on chrome that reaches the column selects
+from the column's first line to the pointer: WebKit lets a selection begin inside a
+`none` block and anchors it at the first thing that can hold one.
+
+**A trap in the measuring.** `takeSnapshot(with: nil)` leaves selection highlighting out of
+the bitmap: before and after came back byte-identical while `getSelection()` held the
+range. A configuration object, even an empty one, paints it.
+
+**Unverified.** Not yet seen in the built app, nor in Android's WebView, where the engine
+is Chromium and a selection never begins in a `none` block.
+
+**Status.** Current. Amends Q3.696 and narrows Q3.638 to the column it was written for.
+Widened by Q3.746 to a task's description and comments.
+
+#### Q3.718 — A provider a key alone reaches said "not installed" and offered somebody else's CLI
+
+**Question.** Settings → Machines → Sign-ins → **OpenRouter**, on a machine without
+opencode, drew `OpenRouter` beside *not installed* over one button, *Install Opencode*,
+with the routing key box below the fold. On 2026-10-13 the owner asked why OpenRouter
+needs Opencode. It does not: `SYSTEMS.openrouter` names an endpoint, so any harness that
+can be pointed at it runs its models on a pasted key, and opencode is only the harness
+that also reaches it natively.
+
+**Decision.** Where a system has a CLI of its own, is routable, and that CLI is absent
+(`keyLeads`), the screen leads with the system's key box, the same `KeyOnly` card a
+system with no CLI gets, and the CLI's card follows under its own name: `Opencode`,
+*not installed*, *Install Opencode*. The Sign-ins row says *no key* or *key saved* for
+the same systems through the same predicate, so the row and its card still cannot
+disagree. Everything else is as it was: a system no key reaches alone (xAI, Cursor,
+OpenCode Zen) says *not installed* under its own name, and an installed CLI's card
+leads with the routing key after it.
+
+**Why an order and not a reworded badge.** The heading names what the reader has an
+account with (Q3.513), and *not installed* under it is a sentence about another
+program. What can be done on this screen at once is to paste a key; installing a CLI
+is the other way in, and it is drawn as that.
+
+**The order is read off the listing the screen already holds.** `SystemDetail` reads
+`GET /agent-auth` beside `GET /systems` (Q3.540), so it is known on the first paint.
+The card under the key box keeps its own read, reports every change upward, and is
+keyed, so a running install survives the listing moving the card back above the
+routing key.
+
+**What follows from the card naming its harness.** *X isn't installed on this machine*
+restates the badge above it and the button below it, so it is dropped there; the other
+arm, *Install it on the machine itself*, is said where no button is. A key the absent
+CLI still holds covers the system (`systemSecretFor`): the leading box then offers no
+Remove, the key being the card's below, whose chip reads `saved` rather than *nothing
+is reading it*, since a routed session is (`storedChip`).
+
+**Costs.** When an install finishes the screen changes order under the open pane: the
+key box above becomes the *Routing key* group below. And the two stores stay two: a key
+pasted into the leading box is the system's and signs routed requests, so once opencode
+is installed its own slot reads empty beside a saved routing key. That is the installed
+screen's shape, two key boxes and all, and this does not touch it.
+
+**Measured.** 2026-10-13, the real components over stand-in listings in Chromium, nine
+states: the CLI absent, absent with a key, absent with the CLI's own key, absent where
+nothing installs, and installed; Anthropic and xAI absent; the list with and without a
+key. Not seen in WKWebView or against a live daemon.
+
+**Status.** Current. Amends Q3.689.
+
+#### Q3.719 — Where is the task list, and how does it share a screen with the sessions?
+
+**Question.** The task board (Q2.258) needed a place in a client whose primary screen
+is shaped around one list and one question, and whose list is also a pager: a swipe
+between machines, a pull to refresh, a drawer pulled from the first page, a row drag.
+The owner's condition, 2026-10-14, translated: keep the spirit of the app and do not
+break the existing swipes or the layout.
+
+**Decision. One list, in two modes.** `currentMode` in `groups.ts` says whether the
+list under the machines holds conversations or tasks; it is module state, remembered
+like the machine tab. In task mode the scroller draws `TaskListBody` where it drew the
+session rows, and so does every neighbour page (`BesidePanes`), cut to the same row
+budget. Nothing about the pager knows: the swipe, the page turn, the pill, the pull and
+the drawer were written against the scroller and the tabs, and both are untouched.
+
+- **The switch is drawn twice, as the machines are.** Below `lg` it is a toggle at the
+  head of the strip, before `All`: no `data-machine`, no pill of the kind the traveller
+  measures, nothing a hold can drag. At `lg` it is `ModeSwitch`, two segments above the
+  list. CSS decides which, never a breakpoint in JavaScript.
+- **A machine's tab cuts both lists.** One search field, which names what it searches;
+  the filter beside it becomes `currentTaskFilter`, since a finished task is withheld
+  after a day (`DONE_RECENT_MS`) as an ended session is.
+- **`j` and `k` stand down** in task mode: they step through `visibleRows`, which are
+  conversations the list is not showing.
+- **Rows are a session row's shape**: the mark, the title, a subline of the nickname,
+  the harness, the project and the machine, and the age of the conversation doing it. A
+  waiting task says so in place with its weight and the blocked dot. Grouped by status,
+  each group folding like a folder.
+
+**The client gathers the tasks itself** (`boardStore.ts`, rules in `board.ts`): one
+`GET /tasks` per machine it can reach, at `BOARD_WATCH_MS` while a board is on screen
+and `BOARD_IDLE_MS` otherwise, since only a count and a summary line need it then.
+
+- **A daemon older than tasks is skipped without a word**: its bare 404
+  (`meansRouteAbsent`) files the machine as `absent`, nothing of it is drawn, and it is
+  asked again only when another instance answers its health (`boardDue`).
+- **A machine that is offline keeps its tasks**, marked `unavailable`, from memory and,
+  across a relaunch, from `localStorage` (`rememberBoards`, `recallBoards`: bounded,
+  each brief cut to enough to recognise it). Only the drawn reach marks a row; one
+  failed read greys nothing (`reach.md`'s quiet window).
+- **No task is asked for through the server, and no machine about another's.**
+
+**Rejected.**
+- *A route of its own for the task list.* The conversation's chevron goes to a fixed
+  address, the list, and would land on sessions; a second screen would also be a second
+  pager to keep in step with the first.
+- *Tasks as one more page of the pager*, left of `All`. The drawer is pulled from the
+  first page, and a page is a machine.
+- *Asking one daemon for the whole fleet's tasks.* Session data never routes through
+  anything but the machine it is on, and a phone would lose every board when that one
+  machine slept.
+
+**Measured, 2026-10-14**, the built client in Chromium behind a stand-in for the host,
+against two real daemons through a real relay: a sideways swipe turned
+All → machine → machine and back in both modes, the neighbour page drawing tasks in
+task mode; a rightward pull on the first page opened the drawer in task mode. **Not
+seen in WKWebView**, which is the engine the product ships: check it there before
+relying on any of the above for a touch defect.
+
+**Driver.** `webcheck.board.ts`: the gathering rules as pure functions (order, the
+unavailable mark, absent, the groups, the day's cut, the search, the paces, what is
+remembered and what is believed of a row), and off `SessionBrowser.tsx` that both the
+page and its neighbours draw the task list, that the toggle is no tab, and that the two
+switches are never on screen together. Three assertions in other sections changed with
+the code: the strip's inset is spelled three times, the search names what it searches,
+and the foot takes the mode.
+
+**Status.** Reversed by Q3.724, the same day: there is no mode, and the task list is the
+board's page of the pager, where All stood. What is gathered and how is unchanged.
+
+#### Q3.720 — Where is the dispatcher, and what does Settings choose?
+
+**Decision.** The dispatcher is the session nicknamed `DISPATCH_NICKNAME` (Q2.259), so
+the client finds it among the sessions it already lists (`dispatchSession`): on the
+chosen machine before any other, live before ended, newest before older. A phone and a
+desktop agree with nothing stored between them. It heads the task list as a row of its
+own; where none exists the row is the one press that starts it (`startDispatcher`): a
+session create under that nickname with the machine's default agent, by the call New
+session opens on (`defaultRow`), in its first folder, then pinned and titled.
+
+**Settings → Machines → Dispatch** (`DispatchSetting`) names the machine one is started
+on, and which one is preferred where two exist. It is this device's choice, in
+`localStorage`, as the order of the machines is; unset, a dispatcher is wherever one
+runs, and a new one starts on this computer's machine, else the first that can start
+anything (`dispatchHome`).
+
+**Rejected.** *A setting on the server or on a daemon.* The control plane holds none of
+an agent's work and would have to ship first; a per-machine flag cannot say "this one
+and not that one". *Asking for an agent and a folder first.* The owner asked for a
+dispatcher, not a session to configure; it is an ordinary session, so one started by
+hand under the nickname, with any agent in any folder, is the dispatcher too.
+
+**Status.** Amended by Q3.724: it is drawn on the board and in no list of conversations,
+and it is no longer pinned. Parked by Q3.735: nothing draws it, and Settings has no row.
+
+#### Q3.721 — Where is the board?
+
+**Decision.** At `lg`, in the pane a conversation would take, while the list holds
+tasks and nothing is open (`HomePane`): five columns, one per status, each card opening
+exactly what its row opens. It is the list's own view drawn a second time, the same
+tab, needle and filter read from the same module state, so there is no board state to
+disagree with the list. Below `lg` there is no board: a phone has one column, and the
+list is already grouped by status.
+
+**Why not a view switch.** The mockups carried a list/board toggle and a board that
+took the whole window. The rail is one `<aside>` on one stored width that `AppShell`
+alone lays out; a route that hid half of it would be a second layout, and the pane
+with nothing selected was the one empty rectangle in the app.
+
+**Not built.** Dragging a card between columns: a status is mostly not anybody's to
+set (Q2.258), and the two that are, done and reopened, are buttons on the task's page.
+
+**Status.** Amended by Q3.724: the board is the pane while the board is the list's page.
+Amended by Q3.727 (four columns of who holds a task) and Q3.728 (a card is dragged).
+
+#### Q3.722 — What does the form behind `+` ask?
+
+**Decision.** `NewTask`, a pop-up of its own at `/task/new`: the machine, a project on
+it, an agent it offers, and the text. Two buttons, **Add** and **Start**; the daemon
+names the task from its first line, by the rule that names a session.
+
+- **A project is a folder work has already run in**: the folders of that machine's
+  sessions and tasks, then the ones its daemon remembers, with *Another folder* opening
+  a path field for one that is none of those.
+- **The agent is a dropdown of what would start**, in the strip's order and opening on
+  the row New session opens on, through the same `orderStrip`, `startableHere` and
+  `defaultRow`.
+- **The draft outlives the sheet**, as New session's nickname does: module state.
+
+**Why not New session with a text box.** That screen carries the folder in its address
+across a trip into the agent builder and back (`newSessionFor`), and a second mode
+would need the same trip to keep a mode too. It also asks for a nickname and walks a
+directory tree, neither of which a task needs.
+
+**Status.** Current.
+
+#### Q3.723 — What is drawn of a task in a conversation?
+
+**Decision.** Three things, each small.
+
+- **`TaskBand`**, above the conversation and outside its scroller: the status, the
+  summary its agent last wrote, and the way to the task's page. A conversation attached
+  to no task draws nothing. Opening a task opens the conversation doing it
+  (`leadSession`: the one waiting, else working, else newest), so this band is the
+  whole of "the task" on that screen.
+- **`TaskScreen`**, the task's own page, for one with no conversation yet and for what
+  can be done to any: start or start another attempt, mark done or reopen, delete. The
+  actions sit above the brief, which may run to pages.
+- **`ProposalsCard`**, for `tasks_proposed`: a row per proposal with **Add** and
+  **Start**, and both for all that are left. A row is settled by the board
+  (`taskOfProposal`, the proposal's id being the task's key), never by this client's
+  memory, so a proposal taken on a phone reads as taken on a desktop. The card reaches
+  the router only on a press: the transcript is imported where there is no address bar.
+
+**Attach to task** is one row of the session menu, offered only where that machine's
+daemon keeps tasks; pressed, the same panel lists that machine's open tasks.
+
+**Compatibility.** An app older than this draws nothing for `tasks_proposed`
+(`compatibility.md` rule 2), and the dispatcher's own words still say what it proposed.
+
+**Status.** Amended by Q3.725: a task opens as its own page rather than as its
+conversation, and a proposal's assignee and folder can be changed before the press.
+
+#### Q3.724 — Where is the board, now that it is a page rather than a mode?
+
+**Question.** The owner tried Q3.719 to Q3.723 on the stand, 2026-10-14, and answered
+in five points, three of them about place: the dispatcher is not a session, it is only
+for tasks; once it was open there was no way back to the board; and, translated, "make
+the tasks common to every machine: instead of All make Board, where the whole board and
+the dispatcher are, and take the switch at the top away".
+
+**Decision. The board is the pager's first page, where All stood.** `BOARD` is its tab
+id (a stored `all` reads as it, `storedTab`); `boardTab` draws it at the head of the
+strip and of the desktop column, its count what waits on its person there: tasks, and
+the dispatcher's own request (`useBoardWaiting`). On that page the list is the
+dispatcher's row and every machine's tasks by status (`TaskListBody`, `boardView` naming
+no machine); a machine's page holds that machine's conversations and nothing else.
+`ListMode`, `ModeSwitch` and the strip's toggle are gone, and so is All's flat list of
+every machine's conversations: the bell, the machine tabs' counts and the board answer
+what it answered.
+
+- **The pager is unchanged.** The board is one more page the swipe, the pill, the pull
+  and the drawer already knew how to handle, since All was one; `machineSwipe.ts` and
+  `tabPill.ts` were not touched.
+- **At lg the board's entry is also the way back to the board**: pressed from a
+  conversation or a task's page it goes home, where the pane draws the board.
+- **The dispatcher is the board's.** `sessionGroups` files no session under the
+  nickname (`isDispatcher`), so no list of conversations holds it, pinned or not, and
+  `startDispatcher` no longer pins it. At lg its conversation opens beside the board,
+  which stays in view (`dispatch` on `SessionView`, a close at lg only); below lg it is a
+  conversation whose chevron lands on the board's page.
+
+**Rejected.** *Keeping All beside Board.* The owner named the board as All's
+replacement, and a flat list of every conversation was the one view that grew with the
+fleet without saying what needed anybody. *A dispatcher object of the daemon's.* It is
+an agent; an agent is a session, and only the client's drawing of it changed.
+
+**Measured, 2026-10-14**, Chromium, the built client against two real daemons through a
+real relay: the swipe turned Board → machine → machine and back, the drawer opened from
+the board's page, the dispatcher opened beside the board at lg and its close returned
+to it, and no session list drew it. **Not seen in WKWebView.**
+
+**Status.** Amended by Q3.730: the dispatcher is drawn over the board as any conversation is.
+Its dispatcher half is parked by Q3.735. Amended by Q3.749: the board leads only where a device
+switched it on, and All leads otherwise.
+
+#### Q3.725 — What does a task's page look like, and who does a task?
+
+**Question.** Point three of the same answer: copy the look of a ticket in Jira,
+Multica and the like, with particular attention to the assignee, since it was
+effectively impossible to choose either the machine or the agent.
+
+**Decision. A task opens as its own page, laid out as a tracker's ticket**
+(`TaskScreen`): the title, edited in place; the actions above everything that may run
+long; a description edited in place; the latest report with who wrote it and when; and
+an activity list of every conversation the task has had, each one press from its
+transcript, ending at when the task was made. Beside it at lg, and under the title on a
+phone, one box of properties in the settings kit's rows: **Status**, **Assignee**,
+**Project**, created and updated.
+
+- **The assignee is a machine and an agent in one choice** (`AssigneeDropdown`): every
+  machine that can take a task, each as a group of the agents New session would offer
+  there in that machine's order (`useRosters`, through `orderStrip` and
+  `startableHere`); a machine that cannot says why on its row. It is the same control in
+  the New task form, on the page and on each row of a proposals card, so a proposal's
+  assignee and folder are changed before its press (proposal editing was Q7.162's).
+- **A change on the same machine is `PATCH /tasks/:id`**, which now takes `agent`,
+  `customAgent` and `cwd`, weighed by the same `launchSpecOf` a start uses: it is who
+  the next start launches, and the conversations already on the task keep theirs.
+- **Another machine moves a task nobody has started** (`moveTask`): made there under
+  its own key, then deleted here, so the proposal it came from still finds it; the folder
+  is the same path where that machine uses it, else one of the same name, else its
+  newest (`folderOn`). A task with a conversation stays where its conversations are.
+- **The status is a choice among five**, two of them, needs you and running, listed and
+  refused with the reason, since its sessions say those.
+
+**Why not the mockups' conversation-first opening** (Q3.723): the owner asked for a
+ticket, and every conversation is one press from it. **Why not Multica's split of agent
+and runtime**: there an agent is bound to one machine when it is made; here an agent is a
+harness any machine may offer, so the machine is part of the choice.
+
+**Measured, 2026-10-14**, Chromium against the scratch daemons: Codex chosen for a task
+on one machine wrote `agent: codex` there; Claude Code on the other moved it, under its
+key, and the page followed; a proposal's assignee changed in the card made the task on
+the machine chosen and not the one proposed.
+
+**Status.** Amended by Q3.727: the assignee may also be nobody or its person, and picking an agent starts it.
+
+#### Q3.726 — Why did a task the agent had finished still read running?
+
+**Question.** Point four: the agent said the task was done, and the band above the
+conversation said running. The daemon was right: read on the stand, the task had
+`done` from the agent's `task_update` four seconds after its start. The client was
+behind it: the band never held the board at the list's pace, so it waited for the idle
+one (`BOARD_IDLE_MS`, 30 seconds), and its person pressed Start again inside that window,
+which is how the task got a second conversation.
+
+**Decision. A status is as fresh as the sessions it is read from.**
+
+- **`liveTaskStatus`** settles the daemon's status again by what this client last heard
+  of the task's own sessions, whose stream and list poll are fresher than the board's
+  read; `useLiveTasks` draws every list, card and band from it. Done is a person's or an
+  agent's word, and only the board says it.
+- **The board is asked again at once** when a task's session changes status
+  (`sessionsKey` in `boardStore.ts`) and when a conversation that is open finishes a
+  `task_update` call (`updatesTask`, in any harness's spelling of the name).
+- **The band holds the board at the list's pace** while it draws a task
+  (`useBoardWatch(entry !== null)`).
+
+**Measured, 2026-10-14**, against a real claude: the band read Running two seconds
+after Start and Done two seconds after that, the moment the agent's call returned.
+
+**Status.** Current.
+
+#### Q3.727 — What are the board's columns, and who is a task's assignee?
+
+**Question.** The same review (Q2.260), points two and six: what Ready is, and columns of
+not assigned, running, review and done, with Not assigned "the default, and an option
+everywhere".
+
+**Decision. Four columns, each who holds a task, and an assignee read off the task.**
+
+- **`BOARD_COLUMNS`**: Not assigned, Running, Review, Done. columnOf (gone since Q3.740) keeps a task that
+  waits on its person in Running, where its agent still is, marked Needs you on its card
+  and in bold in the list. The list's groups are the same four.
+- **`taskHolder`**: nobody while it is ready, the agent on it while one works, its person,
+  drawn as You, otherwise. Stored nowhere (Q2.260).
+- **Picking an agent starts it**, which is what assigning one means (`assignTask`):
+  nobody puts the task back, You takes it for review, an agent on another machine moves a
+  task nobody started there and starts it. While an agent works the assignee is not
+  changed and Status offers only Done: its conversation is where it is stopped.
+- **Not assigned is in every assignee control** and the default of both that create one:
+  New task and each proposal row, whose one press is named by it, Add or Start. You is
+  offered on the task's page only, since a new task for yourself would land in Review.
+- **A task nobody holds still lives on a machine** and keeps an agent for a later Start:
+  the one proposed, or that machine's first.
+
+**Why the columns are holders.** Each of the owner's four names who has the ball, and
+the trackers they pointed at draw the assignee on the card for the same reason. Ready
+meant "not started", which with assigning as starting is the same task as "nobody's".
+
+**Status.** Amended by Q3.732: the first column is Backlog, where naming an agent moves
+nothing, and Needs you is no longer drawn on a card.
+
+#### Q3.728 — How is a card dragged between columns?
+
+**Question.** Point three: tasks can be dragged; work out the drag's animations.
+
+**Decision.** `useCardDrag`, on the rail's row drag's terms where they apply:
+
+- **A mouse arms on movement** past `MOUSE_SLOP`, never on the press, and is followed on
+  window from then, since the card it left may unmount. A finger drags nothing: the board
+  is drawn at lg, beside a list a finger already scrolls.
+- **The card is lifted into a copy** above every scroller, tilted 1.5 degrees and raised
+  (`LIFTED`, `animate-lift`), following the pointer frame by frame through a ref.
+- **The column under the pointer**, by x and within `LANE_REACH` of its edges so a gap does
+  not flicker, takes the brand's tint and ring; a refused one fades (`dropRefused`: a card
+  an agent is on may only be marked done). Its slot opens where the board's own order will
+  put the card (`columnOrder`), drawn as the card will be there and faded; the place it was
+  lifted from closes once another column would take it.
+- **Let go**, the copy flies into the slot in `SETTLE_MS` and the card wears a ring that
+  fades (`animate-landed`). Its own column, none, a refused one, Escape through overlay.ts
+  or a lost pointer send it back the same way. A page hidden mid-flight pauses its
+  animations, so the card lands `SETTLE_MS` plus 250 ms late instead.
+- **The other cards slide** to where the next render puts them (`FlipBoundary`, measured
+  before the DOM changes and only when the order does); one arriving from another column
+  fades in, since a slide would pass behind its column's scroller. Nothing moves under
+  reduced motion.
+- **Into Running asks which agent starts it** (`AgentMenu`, since Q3.732: what New
+  session offers, grouped by machine, the task's own machine only once it has a
+  conversation); Escape or a press outside sends the card back.
+- **What a press asked for is drawn at once** and held until its answer
+  (`board.hold`, `liveBoard`'s `asked`), whatever a read in between says, as new as the
+  press so Done does not hide it as done long ago; a refusal slides it back and toasts.
+
+**Not built.** An order inside a column: nothing stores one, the newest leads, and a
+drop lands where that order puts it, which the slot shows before the release.
+
+**Measured, 2026-10-14.** Chromium, frame by frame: the lifted copy, the slot in the
+column under it, the flight, the ring. WKWebView, with real mouse events: the slot opened
+in the column under the pointer, the cursor was the closed hand, the drop was kept. Its
+animations were not seen: the stand's screen was locked, which occludes the window and
+pauses them, and that is how the late landing above was found.
+
+**Status.** Amended by Q3.732: into Running a card the backlog named an agent for starts
+it without asking, and a press that moves its own card carries nothing. Q3.733 drags the
+list's lines too.
+
+#### Q3.729 — Why did the board's entry fill late?
+
+**Question.** Point eight: going to Board from the menu, it "does not fill at once, as a
+folder does, as if waiting for something to load".
+
+**Measured, 2026-10-14.** In WKWebView, from a conversation, the board's heading was drawn
+315 ms after the press the first time and 5 to 12 ms after it every other time: the board
+was a lazy chunk, and React reveals a boundary that showed its fallback about 300 ms
+later. In Chromium every entry, a machine's as much as the board's, filled 40 ms after the
+press and then eased in over 150 ms (`transition-colors`).
+
+**Decision.** The board is imported with the shell, so the first switch draws it in 12 ms;
+the entry's fill has no transition; and at lg a push or a pop begins no view transition,
+since it slides nothing there and WebKit holds the old frame while it captures one. The
+last could not be measured: WebKit skips a transition in a hidden page, and the stand's
+was hidden.
+
+**Status.** Current.
+
+#### Q3.730 — How is the dispatcher drawn?
+
+**Question.** Point one: "dispatch is an ordinary session, drawn over the board like a
+chat; it can just be closed".
+
+**Decision.** An ordinary conversation in the pane, over the board as any is: titled
+Dispatch, its close returns to the board at lg, its chevron below. Q3.724's split is gone,
+and so is the board's pressed Dispatch button. It is still in no list of conversations
+(Q3.724): its row heads the board's list and the button opens it.
+
+**Status.** Superseded by Q3.735: the dispatcher is parked.
+
+#### Q3.731 — What does a card look like?
+
+**Question.** Points four, five and seven: separate the columns more plainly, drop the
+running animation, give every card one size, and draw the assignee as Multica, Jira and
+Plane do.
+
+**Read, 2026-10-14.** Multica: key and an agent badge on top, the title on two lines, the
+assignee's round mark and name at the bottom left, the time at the right; lanes tinted,
+rounded, borderless. Jira: a round avatar at the bottom right, a grey silhouette when
+nobody holds it, grey rounded lanes, agents as hexagons. Plane: one row of pills, an
+outlined people icon for nobody. Linear: the avatar top right, an outlined person for
+nobody.
+
+**Decision.** Multica's layout, the agent tracker among them, at one height (`h-30`):
+the project top left and Needs you top right; the title on two lines; at the bottom the
+holder's round mark and name (`HolderAvatar`: a dashed person for nobody, the person's
+initial for You, the harness's mark for an agent), then the machine and the age, its
+conversation's or since the task changed. Each column is a rounded lane of its own
+colour with room between, its header a mark, a name and a count. No mark moves: Running's
+is a still dot. `bg-chip` stays the code chip's own.
+
+**Status.** Amended by Q3.732: no project line and no Needs you; the age is the task's own,
+beside the title, and the machine is a small caption under the holder's name. Amended by
+Q3.737: the title is one line, the card one line lower, and the columns keep their width.
+Amended 2026-10-15 on the owner's word: a working task's mark blinks again, as a working
+session's dot does; a column's own mark stays still.
+
+#### Q3.732 — What does the backlog hold, and what does a card's assignee do?
+
+**Question.** The owner's fourth review, 2026-10-15: rename Not assigned to Backlog, where
+naming an agent moves nothing; a card's assignee is pressed to assign or reassign; the
+machine wears a machine's mark, only under an assignee, then "very small, right under the
+agent"; no creator on top, the time beside the title; no Needs you on a card; and a card
+taken back out of Running "flies in from the top left".
+
+**Decision.**
+
+- **Backlog is `ready`, holding nobody or the agent somebody named** (`taskHolder` reads
+  `assigned`, Q2.261). There, picking an agent names it and moves nothing (`assignTask`);
+  anywhere else picking one starts it, nobody puts the task back in the backlog, and You
+  takes it for review. A press is drawn at once as before, an assignee included
+  (`liveBoard`'s `asked` carries one).
+- **A card's assignee is its own control** over the card's press, opening `AgentMenu`, the
+  Dropdown's rows portaled out of the lane's scroller. Never while an agent works. You is
+  offered once an agent has been on it.
+- **Let go in Running**, a card the backlog named an agent for starts it (`startHere`); any
+  other asks who, waiting in Running as nobody's until picked (`useTaskDrop`).
+- **The card**: the title on two lines with the task's age beside it; the holder's mark and
+  name; under the name, in the smallest step and faint, the machine (`MachineLabel`'s
+  small one), only when somebody holds it. The top line was the project, which on a home
+  folder reads as the user's name: gone, with Needs you.
+- **The top left was a press on the card itself**: the agent menu's outside press cancels
+  the pick, the card slides back and remounts, and the drag that same press armed measured
+  the removed node, all zeros. `useCardDrag` now carries nothing whose node is gone.
+- **A landed card's ring is outside its border**, and the lane's scroller cut its top off
+  the first card: the scroller has the ring's room above it.
+
+**Status.** Amended by Q3.736 and Q3.737: You is offered in every column, a pick on another
+machine is drawn there at once, and the title is one line.
+
+#### Q3.733 — What does the list on the board's page do now?
+
+**Question.** Points three, seven and nine of the same review: drag tasks in the list too;
+the running mark was to stop only on the board; a task in the list opens straight into
+its conversation, with the backlog folded.
+
+**Decision.**
+
+- **A line opens the conversation doing it** (`leadRef`), and a task nobody started opens
+  its page.
+- **The backlog starts folded**: its id is held while it is open (openFolder (gone since Q3.740)), so the
+  folded-ids set needs no default.
+- **A working task's mark breathes as a session's does** (`animate-blink`), everywhere but
+  the board, which passes `still`.
+- **Lines are dragged between groups as cards are between columns**: `useCardDrag` on the
+  list's axis, the same drop (`useTaskDrop`), a folded group taking a line into its
+  heading. Every group is drawn once any task is, empty ones included: drawing them only
+  for the drag pushed the groups below down under the pointer.
+- **The agent menu opens by the card in the area that took the drop**: the list and the
+  board draw one task twice, and the document's first match was the list's line.
+
+**Status.** Amended by Q3.737: done starts folded too.
+
+#### Q3.734 — How does a screen opened from the board lead back to it?
+
+**Question.** Point ten: "from every state in the board folder you can go to the board:
+a back button top left. Remove board/."
+
+**Decision.** `Header`'s `board` draws the chevron at lg too, labelled for the board, and
+goes there (`selectMachine` then `/`). The page of a task always passes it, a conversation
+while the board is the list's page (`boardSelected`). Two chevrons, the second at lg
+only: the first is the back swipe's gate, which a wide screen must not open. The crumb
+`Board / project` is gone.
+
+**Status.** Amended by Q3.736: a task's page opened from a conversation leads back to it. Amended by Q3.749:
+with the board switched off its screens lead back to the list.
+
+#### Q3.735 — Where is the dispatcher now?
+
+**Question.** The owner, 2026-10-15: "remove dispatch altogether for now, keep only the MCP
+tool for creating tasks … let it hang, it is not needed now, we will do it later".
+
+**Decision. Parked: nothing draws it, and its code stays for later.**
+
+- No row in the board's list, no button on the board, no Settings row, and the board's tab
+  counts tasks alone. `SessionView` lost its `dispatch` arm.
+- **A session under the nickname is an ordinary conversation again**, listed and pinned as
+  any is (`sessionGroups` no longer files it away), so one already on a machine is not
+  lost.
+- **Kept**: `dispatch.ts`, `Dispatch.tsx` and `DispatchSetting.tsx`, unmounted; the
+  daemon's tools and its instructions for that nickname. An agent in any conversation
+  still proposes tasks, and the card's press creates them (Q2.259): reading "keep the tool"
+  as the propose tool unchanged is mine.
+
+**Status.** Current.
+
+#### Q3.736 — Who may hold a task, how is a pick on another machine drawn, and where does a task's page lead back to?
+
+**Question.** The owner's fifth review, 2026-10-15: "I pick claude code on mac, local is
+drawn first, then mac appears after a while, as if loading: write what I picked at once";
+"from a conversation I follow the link on top to the task, press back there, and land not
+in the conversation, where I logically should, but on the board"; "a task can be put on
+the account's owner, it need not be on an agent".
+
+**Decision.**
+
+- **You is in every assignee control**: the card's menu, the task's page, New task and a
+  proposal's row, in every column. In the backlog it names its person and moves nothing
+  (`assignee: you`, Q2.262), drawn with the person's mark and the machine under it. Start
+  stays an agent's, so Running in the page's status says "assign an agent first".
+- **A pick on another machine is drawn there at once.** "local" was the machine the task
+  still lived on: the press held the agent picked and drew the card where it was until the
+  copy over there was made. `Asked.machine` carries the drawn name of where it is going
+  (`drawnMoving`), and the backlog's move, which held nothing, is held too. Nothing the
+  task here says answers it, since it is deleted once made there.
+- **A task's page opened from a conversation leads back to it.** The entry keeps where it
+  came from, as `origin` does for a pop-up (`originFor`, `screenAt`), through a move to
+  another machine too; `Header`'s `back` names it, "Back to the conversation". From the
+  board or the list it still leads to the board. Never `history.back()`: a reload keeps
+  the entry, and a cold link has none.
+
+**Status.** Current.
+
+#### Q3.737 — What does the fifth review change on the board itself?
+
+**Question.** The same review: done folded in the list as the backlog is; a plus in every
+column, to make a task right there; "after a task is made the chat with the agent does not
+open, it just appears on the board"; cards one line lower, the title on one line "always
+written to the end, as in Plane", each column a little wider, the board running off to the
+right and scrolled there.
+
+**Decision.**
+
+- **Done starts folded in the list too** (FOLDED_FIRST (gone since Q3.740), each held by openFolder (gone since Q3.740) while
+  open).
+- **Each column has a +** opening New task for it (`newTaskInPath`, "New task in Review").
+  Running's offers agents alone, the machine's first already chosen, and starts it; every
+  other adds the task there whoever is picked, an agent only named, review's and done's
+  starting at You (`status`, Q2.262). Added, it lands back on the board.
+- **A start opens the conversation it made** wherever it is pressed: let go in Running,
+  picked on a card or in the agent menu, the page's status (`openStarted`), unless its
+  person went elsewhere while it started. New task's own Start already did, in Chromium and
+  in WKWebView; what left the board in place was a start from the board itself, and the
+  owner's two tasks were made on one machine and started on the other, two seconds apart.
+- **A card is one line lower**: the title on one line, cut where the line ends, the age
+  beside it (`truncate`, `h-25`). **The columns keep their width** (`w-76`), so the board
+  scrolls sideways past the pane, which a drag already rolls.
+
+**Measured, 2026-10-15.** Chromium and WKWebView on the scratch stack: four columns of
+304 px in a 1008 px pane scrolling to 1292, a card of 100 px with an ellipsis, a + in each,
+backlog and done folded; a named card let go in Running with real mouse events opened its
+conversation; Running's + started Claude Code and opened it; a pick on the other machine
+drew that machine from the first frame; a task's page opened from its conversation led
+back to it.
+
+**Status.** Current.
+
+#### Q3.738 — The board's bar, a second press on an assignee, and a lone destructive row's box
+
+**Question.** The owner's sixth review, 2026-10-15: "the slider at the bottom of the board
+should be wider and easier to see"; "a second press on the assignee closes the menu the
+first one opened"; and of a machine's Claude sign-in, "the Sign out button either as wide as
+its box, or the box as wide as the button".
+
+**Decision.**
+
+- **The board's sideways bar is drawn always, 14 px, in the palette's inks**
+  (`board-scroll`): the thin rule every scroller takes made a hairline, and on a Mac an
+  overlay one that hides until a scroll. Both standard properties go back to `auto` there,
+  since either one set turns off `::-webkit-scrollbar` styling.
+- **A second press on the assignee whose menu is open closes it**, and another card's moves
+  it there: the press stops at the button, so the menu's outside press never saw it, and
+  the menu, placed once on mount, stayed where the first card was.
+- **The box is as wide as the button** (`Group`'s `fit`, `DangerRow`'s `whole`), on all
+  three rows where a destructive act stands alone in its box: an agent's sign-out, a
+  machine's retirement, a provider's key. A button as wide as its box was the other offer,
+  and it is the one Q3.218 refuses: armed, the act lands right of the question, where a
+  double press on a wide rest would fall. At rest the button fills the box; armed, the box
+  widens for the question, which starts where the button was. 48 px tall, a one-line
+  question's armed row, so that moves nothing below it.
+
+**Measured, 2026-10-15.** WKWebView: the bar takes 14 px of the board where an overlay one
+takes none (its snapshot draws no scrollbar). Chromium with scrollbars drawn: the track and
+thumb in light and dark. The menu: open, closed, open, then over the other card. Sign out:
+the box 113 px at rest with the button 111 px in it; armed, the question begins at the
+button's left edge.
+
+**Status.** Current.
+
+#### Q3.739 — Does the list of sessions stay, and where is "For you"?
+
+**Question.** The spec (2026-10-15, stage 7) removes the left list of sessions and the
+machine pager as navigation: every chat with no task in a Chats column on the board,
+machines a filter, and a view of what waits on its person ("Me") in their place.
+
+**What happened.** It was built that way the same day: the `lg` aside held the Me view
+with *Needs you* and *Yours*, a phone paged the columns, and the board drew a Chats lane.
+**The owner reversed it on seeing it, 2026-10-15**: bring the panel with folders back, the
+board's screen keeps the list on its left as before, no Chats column on the board, no
+*Yours* for now, no bar under the columns, and the app had moved up and down.
+
+**Decision.**
+
+- **The shell is Q3.724's again**: the machine column and the list, the board as the
+  pager's first page drawing every task by the board's columns (`TaskListBody`, now on
+  `taskGroups` of the account's board), a machine's page its folders.
+- **The board draws no view of conversations** (`flowColumns`); they stay in the list.
+- **"For you" is a switch beside the board in its pane** (`MeBody`), one list of lines
+  (`meTasks`): every task that needs its person on every machine, then every open task they
+  hold (a column held by you, a backlog task assigned to you), each oldest first by
+  `waitingSince`. A line opens the task; no headings, no conversation that asks, nothing
+  answered in a row. The owner asked for the held ones the same evening (three tasks in
+  Review were theirs and For you was empty), then for the list to be just that.
+- **At `lg` the board's page folds the list away** (`boardListOpen`, closed until opened):
+  the board draws the same tasks. A narrow tab on the rail's edge (`BoardListToggle`),
+  taller than wide and barely rounded, as a sidebar's collapse handle is, slides it open
+  and shut; the machine column stays. A phone keeps the list as it is.
+- **The document under the shell never scrolls** (`data-shell`, `overflow: hidden` on
+  `html` and `body` while it is mounted) and `main` and the list end their scroll chains
+  (`overscroll-contain`). In the app the whole shell had moved up past the end of a task's
+  page, leaving the page's ground under it: a WKWebView does not hold `overscroll-behavior`
+  on the root alone. The gate's pages are documents and keep their scroll.
+- **No bar under the columns or in them** (`no-scrollbar`): the board and each column
+  scroll with none. Reverses Q3.738's always-drawn bar.
+
+**Measured.** In Chromium against a scratch control plane and daemon (the shell's Tauri
+stand-in), at 1440×900 and 390×844, on the board and on For you: the document is exactly
+the viewport's height, a wheel moves nothing, and no element outside a scroller reaches
+past the window's foot. A long task page in Playwright's WebKit as well, before and after
+the lock: the document is the window's height and does not move. In a WKWebView (a
+`swiftc` harness, a trackpad gesture sent past `main`'s end): without `overscroll-contain`
+`main` stays at its end and the gesture goes on to the root; with it `main` stretches
+itself (`scrollTop` 1960 of 1900) and nothing reaches the root. A snapshot does not hold
+the root's own stretch, so the lock on `html` is not measured there.
+
+**Status.** Current. Reverses the spec's stage 7 on the owner's word. Amended by Q3.745:
+the board's sideways bar is drawn again.
+
+#### Q3.740 — How does the app draw a board somebody wrote?
+
+**Decision.**
+
+- **One account board**: the newest any `board: 1` daemon holds (`accountBoard` by
+  `newerBoard`), its text read again with this build's own `parseBoard`; one this build
+  cannot read is no copy. Before any is read, the board this device last drew.
+- **A task stands where its daemon says** (`columnOn`); a column the drawn board lacks
+  sends it to the intake, and a daemon without `board: 1` is drawn by the column its old
+  status stands for (`columnForStatus`).
+- **Copies merge by `(id, epoch)`**, the higher epoch winning, and a tombstone hides its own
+  machine's copy (`boardTasks`, `followTombstone`).
+- **A card is one height**: its phase or the daemon's reason, who it names (`cardHolder`, by
+  its agent's name, never `agent@machine`, the machine drawn under it),
+  and at most two exits as buttons (`exitsOf`); the rest are on the task's page. It names
+  the task's own assignee in every column, and the run's agent (`claude@local`) only where
+  one works or is queued in a working column: an assignee is there or it is not, and a
+  move does not change it (the owner, 2026-10-15). The assignee is a control on every card
+  but one whose agent works, so a task stopped in Running for want of an agent is assigned
+  where it stands and its run starts. The card lifts on hover wherever it is, and the
+  assignee control draws no box of its own: a pointer rings its mark and underlines its
+  name.
+- **A drop is a move with `from`.** `409 task_working` opens *Stop and move* at the card,
+  `409 task_moved` reads the board again. Until it is answered the card is drawn as its
+  daemon will answer (`pressedInto`): in a working column queued for the agent its run is
+  for, in a waiting one held by that column's holder. It had read *Not assigned* there,
+  which was also the daemon's word while the run was unplaced (Q2.264).
+
+**Status.** Current. Amends Q3.727 and Q3.732: the columns are the board's.
+
+#### Q3.741 — What does a task's page add for the feed and the history?
+
+**Decision.** Under the description, the history and the activity, each a block of its own
+(`TaskBlock`): a box, its name and count on a tinted header, folded until opened. Then the
+comments, last and in no box: one reply box, which answers the newest open stop where there
+is one, and under it every comment, newest first, none hidden; a comment says whether it
+went to the agent or waits for the next run. A question is the session's own card while its
+session holds it and *Closed* after. A Holder row joins Assignee; *Reopen* goes to the
+intake; *Delete task* is the page's lone destructive row, under the properties, its box as
+wide as its button (Q3.738). Your comments carry a border, never `bg-bubble`, which is
+`Bubble.tsx`'s alone.
+
+**What changed, on the owner's word (2026-10-15).** The feed read oldest first with the box
+at its foot, and history and activity were plain text below it: the agent's question was
+reached by scrolling past both. A first answer boxed the comments too, showed three and
+folded the rest; the owner wanted them out of the box, at the foot, all of them. *Latest
+report* went (every report is in the feed), and so did *Mark done*: a column is the way to
+close a task.
+
+**Status.** Current.
+
+#### Q3.742 — How is the board edited?
+
+**Decision.** On its own screen (`/board`), never in place, **as its YAML and nothing
+else**: pasted or typed, every `parseBoard` refusal listed on its line with the caret put
+there. A save writes `PUT /board` to every reachable `board: 1` machine, each with its own
+revision in `If-Match` (`savePlan`), and a conflict offers its board or saving over it.
+With no `board: 1` machine the screen says so in one line and edits nothing.
+
+**What was taken out.** A form beside the text, each control an edit of the YAML through
+the `yaml` package's Document API so comments survived, and two presets to start from.
+The owner removed it on seeing it, 2026-10-15: the YAML alone, and a skill that writes and
+changes a board comes later.
+
+**Status.** Current, except where: since 2026-10-16 the YAML is Edit board's second surface,
+docked beside the config agent's conversation at `/board/yaml` rather than the screen itself
+(Q3.743). The editor is unchanged.
+
+#### Q3.743 — Where is the config agent, and how is it started over?
+
+**Question.** The same request as Q2.270: a couple of sentences on Edit board about how a
+board works, with a link to documentation not written yet, and the agent's chat reached from
+there alone. Then the owner, 2026-10-16, on the first build: the group it was drawn as looked
+bad and worked worse, and the screen was to be redone for UX.
+
+**Decision.** **Edit board is the config agent's conversation** (`BoardChat`, the owner's
+pick of four directions drawn as mockups, then three of their calls on it):
+
+- **The conversation, under a header of its own.** `SessionView` draws it with a
+  `SessionChrome`: `Edit board`, `@config · <agent> on <machine>`, a `YAML` button and a menu
+  of *Read the guide*, *Background tasks* and *Start over…*. History scrolls up as in any
+  conversation; a change is a `BoardChangeCard` in it (*Changed the board*, the diff, Undo).
+  There is no group, no second box and no column preview (the owner: Columns out).
+- **No conversation yet**: a heading, the two sentences with `BOARD_DOCS_URL` (Q7.165), and the
+  composer with the agent as a chip (`AssigneeDropdown`'s `chip` shape, a `Dropdown` variant).
+  The first message starts the agent (`startConfigAgent`) and then goes as any message does; a
+  refused start leaves the text in the box, a send refused after the start hands it to the
+  conversation's own box (`holdDraft`). No example prompts (the owner's call).
+- **Nothing is sent before every machine has answered once** (`useBoardAgent`'s `settled`):
+  typed into the first second, a message would start a second agent, the newer, and the real
+  one would be retired as superseded. The screen says *Finding @config…* meanwhile.
+- **Its machine away**: the composer is off, the screen names the machine, and *Start over
+  here…* leads to the confirmation. A message typed on a phone never replaces the agent (the
+  owner's call over a live box).
+- **The YAML is a panel**, `/board/yaml`: docked where Background tasks docks from `md`, with
+  its gutter, width and handle (`TASK_PANEL_GUTTER`, `taskPane`), the whole screen below.
+  One of the two is open at a time. The editor is Q3.742's.
+- **Starting over is a screen of its own**, `/board/start-over`: the agent row and a
+  `DangerButton`, the consequence said there. Picking an agent arms nothing; the earlier
+  build's picker armed the question by itself.
+- **Found by asking, not by the list.** While the screen is open every machine running the
+  board is asked `GET /board/agent` at `BOARD_WATCH_MS`; the newest wins (`boardAgentOf`), and
+  an older one on another machine is retired once that machine answers (`supersededAgents`).
+  A phone and a desktop agree with nothing stored; only where its machine is away does this
+  device's memory say where it was.
+- **Drawn in no list.** `sessionLists` skips a session with either purpose (`drawnInNoList`);
+  opened by its own address its conversation still leads back to Edit board, and a question
+  from it puts a dot on the board's Edit board.
+- **Starting over is the recreation model.** A new one starts where it is picked, and the one
+  it replaces is retired at once where its machine is reachable, else when it answers. **The
+  memory is the board**: the guide has the agent keep the reason for each choice as a YAML
+  comment, so a new agent anywhere picks up where the last left off. The conversation does
+  not move.
+- **The board card** (`BoardChangeCard`) draws `board_applied` with an Undo and
+  `board_proposed` with an Apply. Either press writes every machine as Save does
+  (`writeEverywhere`), and only while the account's board is the one the card was written
+  against.
+
+**What was taken out.** The first build's **Config agent** group above the YAML: a
+*Conversation* row, an *Agent* row, and *Start over* as a standing danger row. It named the
+agent twice in two adjacent rows, put the rarest destructive act on screen at every visit,
+let a picker arm it, and sent the person to another screen to ask and back again to see the
+result. The mockups' column strip went too, and the phone's way in is still not built
+(Q7.165).
+
+**Status.** Current. Not seen in WKWebView.
+
+#### Q3.744 — Where does a person attach a file to a task or a comment?
+
+**Question.** As Q2.273: files on a task and on a comment.
+
+**Decision.**
+
+- **Picked, then sent with the press** (`PickedFile`, `usePickedFiles`), not uploaded on pick
+  as the composer's are: the machine a new task goes to is the assignee's, and may change
+  while the form is open. `uploadPicked` stages each on that machine one after another, then
+  the create or comment names them; a refusal leaves the files picked and says why.
+- **New task**: *Attach files* under the description, a drop anywhere on the form, a paste
+  into the description. The picked files outlive the sheet as the words do.
+- **A comment**: the paperclip beside its button, a drop on the box, a paste; files may go
+  with no words.
+- **Drawn as the transcript draws a message's**: an image shown, every file a download, under
+  the description for the task's own and under each comment for its.
+- **A task an agent on another machine is given carries its files** (`carryFiles`): the app
+  fetches each from the old machine and stages it on the new before the copy is made there,
+  since the daemons never move them.
+
+**Status.** Current. Not seen in WKWebView.
+
+#### Q3.745 — Does the board draw its sideways bar again?
+
+**Question.** The owner, 2026-10-18: "the slider at the bottom is gone, I can't see the
+columns past the screen's edge (done, say)". Q3.739 had taken the bar away, and with a
+mouse that has no sideways wheel nothing else reaches a column past the pane's edge
+except a drag, which rolls the board only while a card is carried.
+
+**Decision.** **The board's sideways bar is Q3.738's again**: drawn always, 14 px, in the
+palette's inks (`board-scroll`), both standard properties back to `auto` so the
+`::-webkit-scrollbar` styling applies. The columns keep scrolling down with no bar of their
+own (`no-scrollbar`), which Q3.739 decided and nothing here asked about.
+
+**Status.** Current. Amends Q3.739. Not seen in WKWebView this time; Q3.738 measured the
+same rule there.
+
+#### Q3.746 — Can a task's words be copied?
+
+**Question.** The owner, 2026-10-19: "I cannot copy the text of any comment; it is text".
+Q3.717 left selection to the conversation, and a task's page is not in it, so its comments
+and its description could be neither selected nor copied.
+
+**Decision.** **A task's written words take a selection**: the description, a comment, a
+report, a closed question and a stop's words, each block with `select-text` and `sel-root`
+on the element holding the text, never on its bordered box, as the bubble's (Q3.636, Q3.638).
+The headings, the captions, the history, the properties and the buttons still take none.
+`webcheck` adds `Feed.tsx` and `TaskScreen.tsx` to the census and pins each block.
+
+**Status.** Current. Widens Q3.717. Not seen in WKWebView.
+
+#### Q3.747 — How is a card moved up and down, and what keeps the list where it was?
+
+**Question.** The owner, 2026-10-23, three asks at once: drag tasks up and down; "if I open a
+task and come back, my scroll stays rather than going back to the top"; and "on a long hover
+over a task's name, show its whole name". They had looked for DQA-117 among 79 backlog cards and
+not found it: each task opened sent the list back to its top, and a cut title said nothing more.
+
+**Decision.**
+
+- **A card's slot follows the pointer, in its own column too** (`placesAt`, `Slot`): past a
+  card's middle it is below it, measured where that card rests once a slide ends
+  (`restingMiddle`), so the slot does not chase the cards its opening moves. Let go where it was
+  lifted it goes back; elsewhere in its column it writes its place (`placeTask`, Q2.278); in
+  another column it moves as before and writes its place beside the move. A card its daemon
+  keeps no place for opens its slot where the order puts it, as before. The list's lines drag
+  the same way.
+- **The place is held apart from a move's press** (`placed` in the board store, merged into
+  `asked`), so neither request's answer takes the other's drawing back.
+- **A scroller keeps its place by name** (`keptScroll`): the list, the board sideways, each
+  column and For you, put back when they mount and followed while they scroll, in memory only.
+  The list a back swipe draws under a conversation is a picture cut to one screen and neither
+  takes nor writes a place (`data-back-under`); a page turn still starts its page at the top
+  (Q3.655).
+- **A task's card and line carry its whole title in `title`**, which the platform shows on a
+  long hover: the board's card, the list's line, For you, and the band above its conversation.
+
+**Status.** Current. Amends Q3.728 and Q3.733.
+
+#### Q3.748 — Does the board have a search of its own?
+
+**Question.** The owner, 2026-10-23: "add a search button left of Edit board; pressed, it opens a
+field, and as I type only the tasks with that text in their title stay on the board". The board
+drew the list's needle (Q3.721, Q3.724), whose field is in the list, which the owner keeps folded
+at lg; and that needle matches a task's brief, labels and folder as well as its title.
+
+**Decision.** **A press left of Edit board opens a field** (`BoardSearch`), on the Board tab
+alone; what is typed keeps the tasks whose title holds it, case aside (`titleHas`), on top of
+the list's needle and filter, which still apply. What it holds and whether it is open are kept
+in memory, so a task opened over the board and closed again finds it as it was (Q3.747); it takes
+focus only on a press. Escape, or leaving it empty, folds it away. The list's search is as it was.
+
+**Why the title alone.** The owner's words, and the briefs here are Plane tickets with their link
+and comments: a word in one matched most of the board.
+
+**Status.** Current. Amends Q3.721 and Q3.724.
+
+#### Q3.749 — Is the board always the list's first page?
+
+**Question.** The owner, 2026-10-31: "make the task board switchable in settings, a toggle 'I want a
+task board', and by default let the list of chats be in All". Since Q3.724 the board had stood where
+All stood for everybody, and nothing drew every machine's conversations as one list any more.
+
+**Decision. A switch, Settings → Account → This device → Task board, off until it is turned on**
+(`TaskBoardSetting`, `taskBoardOn`). Off, the strip and the desktop column lead with All again, as
+they did before Q3.724: every machine's conversations as one group (`allRows`, `ALL_FOLDER`), every
+pin drawn, dragged as Q3.696 had it, walked by `j`/`k`, New session asking for a machine, and the
+pane with nothing open says what it said before the board. On, everything is as Q3.724 and since.
+
+- **One leading page, under either id** (`leadSelected`): a stored `board` or `all` selects
+  whichever page leads, so turning the switch keeps the reader on the first page rather than
+  dropping them onto a machine. `currentView` settles which of the two it is (`ListView.all`
+  beside `board`), and `leadTab` draws its tab. `storedTab` no longer turns a stored `all` into
+  the board: either id is the leading page.
+- **This device's choice**, kept in `localStorage` beside the tab, as the order of the machines
+  (Q3.619) and the theme are: nothing on the control plane and nothing in a daemon, so a phone and
+  a desktop are switched apart.
+- **Nothing else of the board is switched off.** Tasks are still read, a task's conversation still
+  carries its band and leads to its page, and a message typed there is still its comment (Q2.282).
+  With the board off, a task's page leads back to the list, and at lg draws no second chevron, the
+  list being beside it (`Header`'s `onBoard`).
+
+**Why per device rather than per account.** Every view choice here is a device's, and one bit on
+the account would need a column, a route and a control-plane deploy. Not built; offered.
+
+**Status.** Current. Amends Q3.724 and Q3.734.
+
+#### Q3.750 — Why did a conversation wait for a subagent its agent had dropped?
+
+**Question.** The owner, 2026-11-01: "the agent in enzo still shows as working". The daemon had the
+session idle, with no background task and nothing queued; the conversation's foot said *waiting for
+1 agent* and a subagent card read running, an hour after its turn ended with `end_turn`.
+
+**Measured, the daemon's log beside claude's own transcript.** claude announced a subagent call,
+then a message sent mid-turn arrived four seconds later and claude dropped the response it was
+streaming: its transcript holds no trace of that call. The response that replaced it called a
+subagent again, which ran and completed. Nothing ever closed the first call, so it stayed
+`pending` and never `backgrounded`. `attachedEnd` read such a call as running for as long as the
+session was live, because a turn that ends normally deliberately ends no delegation: a
+backgrounded subagent used to look exactly like that on the wire.
+
+**Decision. An attached delegation is stopped once a turn ends after it with no step of its own at
+work and none begun since** (`attachedEnd`'s `outlived`), timed to that turn's end. A step still
+running, or one begun after the turn's end, keeps it running, which is the case the old rule was
+for. A backgrounded launch is `detachedEnd`'s and unchanged (Q6.119). Only the drawing changed; the
+log is left as written.
+
+**Measured, 2026-11-01**, the enzo log replayed through `buildTail` and `agentTasks`: one running
+before, none after, and the subagent that ran still reads completed.
+
+**Status.** Current. Amends Q3.699 and Q3.702.
+
+#### Q3.751 — How does New session start a chat with no folder?
+
+**Question.** Q2.283's daemon half takes `scratch`; the screen needed a way to ask for it, and the
+list a way to draw a session whose folder is a tmp directory nobody chose.
+
+**Decision. A switch, No folder, under Directory and above the picker**, a `SwitchRow` in a `Group`
+as every on-or-off question here is. On, the picker is hidden, never unmounted, so switching it off
+finds the folder walked to; Start needs no folder, and the create sends `scratch: true` in place of
+the `cwd`. Like the nickname it outlives the builder's round trip (`noFolderDraft`) and a start
+clears it. An older daemon refuses the create `400 bad_request`, wanting a cwd, which nothing else
+the screen sends is refused as, so it is said in words (`NO_FOLDER_TOO_OLD`).
+
+- **In the list, every such chat is in the one No folder group**, the group that already took a
+  session with no path (`folderPathOf` answers `""`), never one group per tmp directory.
+- **Named for what it is** (`workspaceLabel`, `NO_FOLDER`): an unnamed one is called No folder, and
+  the header's subtitle says No folder in sans, the path only on a hover.
+
+**Status.** Current, amended by Q3.753: on the tree it is a checkbox in the tree's head.
+
+#### Q3.752 — How is a picture shown in the conversation, and what opens when it is pressed?
+
+**Question.** The owner, 2026-11-03, over a screenshot of an agent's sent image with its file line
+under it: the line is not for a photo; a photo is shown as a picture, and a press brings it to the
+front over a darkened screen, where its name and Download are. Look at how Claude Code, Codex and the
+others do it.
+
+**What the others do** (read off Telegram Desktop's, Telegram iOS's, Telegram Web A's and Signal
+Desktop's sources, and the Claude Code and Codex issue trackers, 2026-11-03):
+
+- A picture is drawn alone, with no name or size; a name appears only for a file sent as a file.
+  Claude caps it at 360px tall with a hairline border, Telegram fits it in 430px with none.
+- The viewer is dark in either theme (Telegram `#222` at 92%, Web A black at 90%, Signal solid
+  black); Codex alone tints it to the theme. Who or what on the left, actions on the right, ✕ last;
+  Download always at the top level. Escape, ✕ and a press beside the picture all close it, and Codex
+  losing the last two was filed as a regression.
+- Zoom and pan are in every chat app; Claude has none and Codex's pan is broken, and those are the
+  most-filed complaints about either viewer.
+- Telegram and Signal walk every picture in the chat with ←/→; Claude and Codex walk nothing, and
+  Codex declined it.
+
+**Decision. A picture is the picture, and `ImageViewer` holds the rest.**
+
+- **Inline** (`ImagePreview`): a button around the image, 256px tall at most, hairline border, no
+  line. A pulse holds its place while the bytes arrive, since nothing else names the file now. One
+  that cannot be fetched gives the file's line back in its place (`fallback`: `SentFileChip`,
+  `AttachmentLine`, a task file's line), so the file stays reachable; one the session no longer
+  keeps still says so.
+- **A person's pictures stand above the bubble**, right-aligned, and the bubble lists only the other
+  files; a message that is only a picture draws no bubble. An agent's sent picture and a tool call's
+  image are the picture alone; so is a task's or a comment's.
+- **The viewer** is portaled to the body as a `sheet` (so `#root` is inert under it and `j`/`k`
+  stand down) at `LAYER.overlay`, below a toast. It leaves through `useLeaving` on the scrim's fade.
+  On top: the name in mono and the size; then Download and ✕. Focus starts on ✕ and goes
+  back to the thumbnail only after an open from the keyboard (`keyed`: the click's `detail` is 0).
+  Handed back after a pointer open, it was ringed whenever the viewer closed on Escape, since a
+  script's focus after a key press is focus-visible; the owner found the ring on the picture,
+  2026-11-04. Not read off `document.activeElement`: with macOS's keyboard navigation on, a click
+  focuses a button too. A press anywhere but the picture or a button closes it.
+- **Its ground is its own token pair**, `viewer` and `on-viewer`, dark in both palettes: `scrim` is a
+  quarter-strength dim in the light one, and a picture is looked at on a dark ground. The theme
+  driver weighs the ground over every paper and the ink and the size line on it.
+- **Download saves the bytes already drawn** from the preview cache, so a relayed file is not
+  fetched twice; only an entry the cache dropped is fetched again.
+- **Zoom is one step, to the picture's own pixels and back**, offered only where the fitted picture
+  is drawn smaller than them (`shrunk`): a press on the picture, the point pressed staying under the
+  pointer. Never scaled past its pixels, as Web A does not. **The magnifier says so**: over the
+  picture the mouse is a zoom-in glass, and a zoom-out one once zoomed; over a picture already at its
+  pixels it is left alone, since a press there does nothing. The fifth named exception to Q3.627, on
+  the owner's word, 2026-11-04, with the bar's Actual size button taken out in the same breath: it
+  was there only because nothing else said a press zooms.
+- **The picture never carries its file out.** WebKit drags an `<img>` as a file by default, and the
+  owner, pressing and moving in the viewer, found something being carried. It is `draggable={false}`, and
+  so is the thumbnail in the conversation, which carried it the same way;
+  a mouse press and a move pans a zoomed picture by hand (a finger is left to the box's own scroll),
+  and a press that moved more than `DRAG_SLOP` neither zooms nor closes when it is let go, wherever
+  that is.
+- **It grows out of the thumbnail and shrinks back into it**, on the owner's word, 2026-11-04: the
+  viewer's picture is laid out where it belongs and animated from a transform that draws it over the
+  thumbnail (`placed`, a top-left origin), on the sheet clock (`SHEET_MS`, `SHEET_EASE`), while the
+  thumbnail is hidden so the picture reads as one thing moving. Only the ground and the bar fade; a
+  picture that faded too would leave the thumbnail's place empty at the start. The exit ends on the
+  ground's `animationend`, which is why `useLeaving`'s handler sits on it. A thumbnail off screen
+  has nowhere to grow from, so the picture fades in; a zoomed picture fades out rather than crossing
+  the clipped box. Zoom in and out move the same way, from where the picture was drawn. Under
+  `prefers-reduced-motion` nothing moves. Measured in WebKit frame by frame: the first frame is the
+  thumbnail's box to the pixel and the last the fitted one, and the exit lands back on it.
+
+Measured in Playwright's WebKit against the real components and the built stylesheet, both palettes,
+1100×760 and 390×844: the dialog opens with `#root` inert and focus on ✕; Escape and a press beside
+the picture close it with focus back on the picture; Actual size draws a 1200px picture at 1200px
+with the pressed point kept (scrolled 166px on the phone, 168 computed).
+
+- **A picture in the message box is a tile too**, on the owner's word, 2026-11-04, over Claude's own
+  composer: `ImagePreview` with `look="tile"`, a 96px square the picture is fitted into, opening the
+  same viewer, drawn from the local file before and during the upload (a spinner and the percentage
+  over it) with Remove in its corner. Once uploaded it is cached under `u:<upload id>`, the key the
+  conversation reads it by, so the sent message draws it at once. A failed one goes back to a chip,
+  which carries the reason and Retry. Other files stay chips. The flight starts from the picture as
+  fitted inside the tile (`originBox`), or the square would stretch it on the way.
+- **What a copied picture brings with it** (measured in WKWebView, 2026-11-04, the owner asking
+  about "blob" text with a screenshot): a macOS screenshot pastes as one file, `image.png`, and no
+  text; a picture copied from a page also puts its address on the clipboard, `blob:https://…` for
+  Telegram's, which a plain field pastes as text. The message box drops the text whenever the
+  clipboard holds a file, so only the file arrives.
+
+**Not built, and why.** ←/→ through every picture in the conversation, which wants a gallery
+gathered from the transcript rather than one picture's viewer; a swipe down to close on a phone,
+which would have to share the touch stream with the pan; and pinch zoom.
+
+**Status.** Current. Amended 2026-11-04: the magnifier and a mouse pan replaced the Actual size
+button, the picture no longer drags out as a file, it grows out of its thumbnail, and a picture in
+the message box is a tile.
+
+#### Q3.753 — Why is No folder a checkbox in the folder tree's head?
+
+**Question.** The owner, 2026-11-04, over a screenshot of New session: Q3.751's switch row stood
+above the folder tree and took the room the tree needs. Put No folder in the tree's head as a
+checkbox, and leave it as it is on this computer.
+
+**Decision. On the tree, a checkbox at the trailing end of its head**, past a hairline, as the up
+control sits past one at the leading end. Checked, the head says what the chat runs in (the switch's
+subline), and the listing, its error row and its foot are not drawn, so the box shrinks to its head.
+The picker stays mounted, which keeps Q3.751's promise that unchecking finds the folder walked to:
+the walked folder was always the picker's own state.
+
+- **This computer's panel arm keeps the switch row** (`osDialog`, `native-panels.md`): there is no
+  tree there to make room for, only a line and a button.
+- **A checkbox answers an on-or-off question here, against `design-system.md`'s table**, on the
+  owner's word: a row costs the height of the list it heads. It carries `CHECKBOX`, and does not
+  change the mouse.
+- Both arms draw it inside `DirectoryPicker`, so the mount site passes `noFolder` and nothing hides
+  the picker from outside.
+
+**Status.** Current. Amends Q3.751.
+
+#### Q3.754 — Where does a message wait for an agent that cannot be steered?
+
+**Question.** The owner, 2026-11-04: on an agent that does not support steering, a new message
+should wait at the bottom. It appeared in the conversation where it was sent, and the answer to the
+previous message pushed it up.
+
+**Decision. Under the conversation while it waits, then where it was handed over.**
+
+- **Waiting**, its seq in `queuedPrompts`: `splitWaiting` takes its row out of place and
+  `EventList` draws it under the last row, above any echo still on its way, with Q3.601's line.
+  Nothing moves when the echo is claimed or when the message is handed over: each step lands in
+  the place the last one left.
+- **Handed over**: `buildTail` draws it at its `prompt_delivered` marker (Q2.285), after the answer
+  it waited on, under its own key.
+- **It no longer splits the answer**: a moved prompt does not end the text run around it, so an
+  answer that was streaming when the message arrived is drawn as one block, not two.
+- **Only where the daemon marks delivery** (`waitsBelow`, the snapshot's `marksDelivery`). Against
+  an older daemon the message stays where it was sent, as before: drawn at the bottom, it would
+  jump back up into that answer once handed over.
+
+A steered message stays where it was sent, since it went into that turn.
+
+**Status.** Current. Amends Q3.601.
+
+#### Q3.755 — Why did an arrow key type a box into the message field on macOS?
+
+**Question.** The owner, 2026-11-07, in the macOS app: Right Arrow typed a box into the message
+field instead of moving the caret.
+
+**Cause.** Tauri's [#10194](https://github.com/tauri-apps/tauri/issues/10194), still open against
+wry 0.55.1: under the `unstable` feature, an arrow pressed at a field's edge (Right at the end, Left
+at the start, Up and Down on the first and last line) types U+001C–U+001F into it. Only a child
+webview gets this, and `seats.rs` builds one per account on macOS (Q7.149); the lone
+`WebviewWindow` other platforms use, and this app used before multi-account, does not. WebKit
+leaves the key unhandled and passes it up to tao's view, whose `keyDown:` runs
+`interpretKeyEvents:`. The text system then sends the character to the field as typed text.
+
+**Measured** on the Mac mini (macOS 15.6), with the built app and a library loaded into it:
+
+- the key-equivalent pass declines a Right Arrow (wry answers NO for a child webview) and
+  `keyDown:` moves the caret, so a handled arrow is fine;
+- the whole path could not be driven: the screen is locked, so no window becomes key and AppKit
+  drops WebKit's re-sent event;
+- the last step was driven: `insertText:` with U+001D on the webview arrives as
+  `beforeinput` `insertText` with that `data` and lands in a textarea. With the fix it is
+  refused and `x` still lands.
+
+**Decision.** `native.ts` refuses it in the page. `refuseStrayKeyText` cancels, in the capture
+phase, an `insertText` whose data is only C0 controls (tab and line breaks aside), DEL, or AppKit's
+function-key codes U+F700–U+F7FF (`strayKeyText`). No keyboard types any of them as text. Paste,
+drop and composition are not touched, and U+F8FF, the Apple logo, is outside the range.
+
+**Not built.** A responder between each webview and tao's view in `seats.rs`, which would stop the
+key where it goes wrong. It changes the shell's responder chain, a hand check for `MEASURED_TAURI`,
+and it cannot be measured here until a window can become key. Dropping the per-account webviews
+would bring back the reload on every switch Q7.149 removed. The page guard comes out once wry fixes
+the child path.
+
+**Status.** Current.
+
+#### Q3.756 — How are the pictures in the message box put in order before sending?
+
+**Question.** The owner, 2026-11-09: the pictures attached to a message should be reorderable by
+dragging them while the message is being written.
+
+**Why the order matters.** The daemon resolves the upload ids in the order the send names them, and
+`blocksFor` hands the agent its blocks in that order, so the agent reads the pictures as they stand
+in the box. The bubble draws them in the same order.
+
+**Decision.** A tile is dragged the way a machine is in the column (`machineDrag`), by its own hook,
+`useTileDrag`:
+
+- **Mouse**: the drag starts after 4 px of travel (`MOUSE_SLOP`).
+- **Finger**: it starts after a 400 ms hold (`PRESS_MS`), so a tap still opens the picture and a
+  swipe still scrolls.
+- **The pointer is captured when the drag starts, never at the press** (Q3.576). The click a drop
+  leaves behind is eaten, so a drop opens no viewer. A native drag of the picture is refused,
+  because the box's own file drop would attach it a second time.
+- **Remove is never a handle.** A press on Remove (`data-tile-keep`) does not start a drag.
+- **Where it lands.** The tiles wrap, so a slot is a point: the carried tile lands in the slot
+  nearest where it is held (`nearestSlot`). Its neighbours slide into the places the drop will
+  leave them (`heldAt`, which agrees with `moveRow` for every pair). This works because every tile
+  is the same 96 px square.
+- **What is sent.** Only the pictures are moved, within the places they already hold among the
+  attachments (`reordered`). A file chip between them stays where it was. If a tile is added or
+  removed while one is carried, the drop is abandoned rather than guessed.
+- **Keyboard parity**, as with the machines: `Alt` with the arrows, `Home` and `End` moves the
+  focused tile. The button names those keys in `aria-keyshortcuts`, and each move is announced in
+  a live region.
+
+**Measured** in Playwright WebKit against the real `Composer`, with a mouse:
+
+- the first of three pictures dropped on the third was sent third, and the PDF between them kept
+  its place;
+- the drop opened no viewer, while a plain click still did;
+- `Alt+Left` and `Alt+Home` kept focus on the moved tile;
+- a press on Remove that wandered carried nothing;
+- in a box two tiles wide, a drop on the second row landed there.
+
+A finger's hold was not driven, since Playwright's WebKit makes no touch sequence. It is
+`machineDrag`'s path, unchanged.
+
+**Not built.** Reordering the file chips, which are drawn on a row of their own and sent in their own
+places.
 
 **Status.** Current.
 
@@ -29933,6 +33860,26 @@ mirrors has found that nobody planted.
 nothing to enrolled. It may not use `sudo`, may not touch a shell profile, and may
 not write outside `~/.reemoat` and the checkout it is told to make.
 
+**Amended 2026-10-11, the owner's decision: one command as root, asked for first.**
+`sudo loginctl enable-linger <user>`, and nothing else. The unit is a systemd
+`--user` unit, which starts at boot only for a user with lingering on, so an
+installer that may not ask left every headless Linux machine one reboot from
+offline, behind a warning printed mid-scroll after the service had already
+started. `linger_step` tries the verb unprivileged first and reads the answer off
+`/var/lib/systemd/linger/<user>` — the file logind reads at boot — never an exit
+status. Only when that leaves it off does it escalate: one question on `/dev/tty`
+naming the command, `sudo -n` alone under `--yes`, and nothing at all with no
+terminal and no `--yes`. It runs **before the machine is created**, beside two
+refusals that used to arrive after a slot was spent: a Linux that does not run
+systemd (`require_supervisor`), and a shell with no user manager to start a unit in
+(`user_manager_up`, which is what `su` and `sudo -iu` leave). The run's last lines
+say whether the daemon starts by itself after a reboot, with the command where it
+does not. `deploycheck` drives every mode against stubs, holds the executed `sudo`
+to that one function, and compares its two copies — the served script and the
+checkout's `lib.sh` can be different versions. The other two constraints stand.
+macOS is unchanged and deliberately so: a `gui/` agent starts at login, which is
+when the keychain holding the agents' sign-ins unlocks.
+
 **Why anything.** Adding a machine meant: find the repository, have Node ≥ 24 and
 pnpm 11.17.0, `pnpm install --frozen-lockfile`, run `deploy/install.sh daemon`,
 then go back to a browser for a code and paste three `export` lines. Every one of
@@ -30031,6 +33978,12 @@ function and exits having done nothing. `deploycheck` asserts the shape — it i
 fact about the file rather than about any function in it — and asserts the call is
 `/^main /` rather than `/^main\b/`, because the declaration is `main() {` at
 column 0 and a word boundary matches that too.
+
+**The one question that is not about who you are** (amended 2026-10-11): turning
+lingering on under `sudo` (Q4.106) is asked by the bootstrap on `/dev/tty`, never
+by `install.sh`, which runs `--non-interactive` under it and so only tries the
+unprivileged verb. Given `--enroll-code` there is no menu at all, on a fresh host
+or a joined one.
 
 **Two pins with no other witness.** `PNPM_VERSION` and `NODE_MAJOR` are written in
 the script and tied to the root manifest by `deploycheck`. Nothing else in this
@@ -31580,6 +35533,30 @@ to Opus 5.5 on 2026-09-22) and 25–33% in reading code piecemeal in the main co
 
 **Status.** Current.
 
+### Q4.131 — Where does the external client live, and why is it not published?
+
+**Decision. `packages/cli`, `@reemoat/cli`, a workspace member consumed as source and
+`private`,** run as `pnpm reemoat` and imported as a library (`reemoat()`). It imports nothing
+from `src/` or `packages/web`, so it can be published later without a rewrite, and only
+`bin.ts` prints.
+
+- **One initiator, not a second.** The channel a daemon's link opens and the one this client
+  opens are one `ChannelExchange` in `@reemoat/protocol`, with no transport inside it;
+  `peerRequest` keeps its signature over it. `weighOfferedKey` moved there too, so the app and
+  a script hold a machine's key by the same rule (Q1.657).
+- **Written down twice for the image**, as every member is: `.dockerignore` and the
+  Dockerfile's manifest line, since `--frozen-lockfile` checks every importer. Nothing in the
+  image runs it. `pincheck` holds its version and its dependencies to the root's.
+- **`ws`, not Node's own `WebSocket`**: only `ws` hands over a refused upgrade's status line,
+  which is where the relay says `no_tunnel` and a 421's relay.
+- **`pnpm client` stays loopback.** It imports the daemon's own modules and is the machine's
+  way back in after every device is lost (`e2ee.md`); its sentence now names `pnpm reemoat`.
+
+**Not published** until the owner says so: an npm package means a bundle (the protocol and
+`@noble` inside it), a `bin`, and a release site `pincheck` would have to know. Q7.166.
+
+**Status.** Current.
+
 ## Invariants — rules that were defects first
 
 These are load-bearing. Each was a real defect before it was a rule, and none of
@@ -31654,9 +35631,10 @@ allow.
 
 **Rule.** The daemon makes exactly one control-plane *request*, ever: at
 enrollment, in `enroll.ts`. Nothing refreshes a key, polls a revocation list, or
-renews anything. Key rotation costs a re-enrollment instead, which is why the
-key set is plural. The relay tunnel is a **connection, not a request** — no key
-is fetched over it, no revocation list is polled, no token is validated by it;
+renews anything. A rotated key set is **announced** on the tunnel dial and taken
+or not (Q1.659); nothing waits for it. The relay tunnel is a **connection, not a
+request** — no key is fetched over it, no revocation list is polled, no token is
+validated by it;
 it carries traffic in the other direction, inbound requests to this daemon.
 What must never appear is code that *reads something it needs* from the control
 plane, over the tunnel or otherwise.
@@ -33170,12 +37148,12 @@ a clock.
 | Mentions in a message | 8 distinct names resolved into the daemon's note; the rest stay text. Q2.246 |
 | Agent login | one run per agent (a second supersedes), 64 KiB of transcript, 10 minute TTL. Pasted credentials capped at 8 KiB, which is far above an OAuth token and far below an argv |
 | Passwords | scrypt N=2^15 r=8 p=1 — ~51ms on the machine this was measured on (Node 26, 2026-08-07), against ~25ms at 2^14 and ~103ms at 2^16 — holding `128·N·r` = 32 MiB for the duration of each. `maxmem` is passed explicitly at **128 MiB**, because Node's default ceiling is 32 MiB and OpenSSL refuses *at* the boundary: measured, N=2^15 r=8 throws `memory limit exceeded` while N=2^14 succeeds, and a KDF that throws for some parameter sets looks like a wrong password on one deployment rather than a configuration error. 12–256 characters, NFKC and never trimmed; the maximum is not about KDF cost (scrypt passes the input through one PBKDF2 iteration, so bcrypt's folklore does not apply) but about not storing a string somebody else sized. **4 concurrent hashes, at most 2 of them public** (Q1.39); wait lists per lane, 32 authenticated and 16 public, then `503 overloaded` with `Retry-After: 1` |
-| Sessions | 30 days absolute, 14 idle, `last_seen_at` written at most once per 15 minutes — the guard that makes idle expiry affordable at all, since the alternative is an fsync per request on a `synchronous = FULL` database in the process carrying every tunnel. 10 per user, the **oldest revoked** rather than the newest refused, evicted inside the mint's own transaction. Each records what it said about itself, clamped at ingest: 256 characters of `User-Agent`, 64 of address. A revoked row is kept **7 days** and swept at startup with its origin — short because no reader surfaces it (`listSessions` and the admin count both filter `revoked_at IS NULL`), non-zero because deleting on revoke would make the day something does read it unanswerable |
+| Sessions | No absolute lifetime; **180 days** unused ends one (Telegram's default, Q1.663), its end moved with `last_seen_at`, which is written at most once per 15 minutes — the guard that makes idle expiry affordable at all, since the alternative is an fsync per request on a `synchronous = FULL` database in the process carrying every tunnel. 10 per user, the **oldest revoked** rather than the newest refused, evicted inside the mint's own transaction. Each records what it said about itself, clamped at ingest: 256 characters of `User-Agent`, 64 of address. A revoked row is kept **7 days** and swept at startup with its origin — short because no reader surfaces it (`listSessions` and the admin count both filter `revoked_at IS NULL`), non-zero because deleting on revoke would make the day something does read it unanswerable |
 | Login throttle | **5 failures per 15 minutes per `<name, address>` pair** (Q1.37), then 30s doubling to a 15-minute ceiling, the *exponent* clamped at 30 so `Infinity` is unreachable. A second instance under `ADDRESS_THROTTLE` counts **30 per address** — looser because that key is shared by everybody who appears to be at one address, and 5 would make one person's bad afternoon an office lockout; a `429` reports the longer of the two blocks. A password change is `passwordChangeKey(userId)`, its own namespace. 10 000 keys per instance, and past it settled entries go first and then the map is cleared outright — which lets somebody buy one reset for ten thousand requests, stated rather than hidden, because an unbounded map keyed by a caller-chosen string is the worse failure. `MAX_KEY_CHARS` per composed key (325 today, derived from the builders' field caps so no built key is cut), 254 for a login identifier or a mail recipient, 120 for other name halves, 64 for an address. In memory: a restart clears it |
 | Machines per user | **50 is the ceiling, not the limit.** It is the anti-abuse bound — creating one is reachable by anybody with a password, and each is a row plus an enrollment code plus a tunnel credential, against a `synchronous = FULL` file in the process carrying every tunnel. The *limit* is `machines.per_user`, a setting (env-seeded, database-owned) overridable per person in `user_machine_limits`, refused above the ceiling on both write paths and clamped again on read. **Unset resolves to 50**, which is the behaviour before the setting existed and deliberately not 0 — nothing seeds `instance_settings`, so a 0 default would take the whole fleet offline on deploy. Over the limit is **derived** from rank among `machine_owners` ordered by `(created_at, machine_id)`, never stored, so lowering switches off the newest and raising switches them back on with no recompute (Q1.51). Still counted with no revoked filter, which is why a revoke has to `releaseOwner` (Q1.43); `PUT …/owner` counts rows for *other* machines, so re-labelling one you already own is never your fifty-first — and it preserves `created_at` when the owner is unchanged, or an admin re-label would move a machine to the back of its own queue |
 | Control-plane bodies | 64 KiB above THE LINE and 256 KiB below it. The two public routes are the only places in this service where somebody with **no credential** decides how many bytes it reads, and neither had ever bounded it; below the line there was no bound at all, on the reasoning that a caller past the gate has a credential — a statement about *who* is asking and not about *how much*, when every route calls `readJsonObject`, which buffers before it looks. Both answer `413 payload_too_large` in the envelope every client here parses, because `bodyLimit`'s default `onError` is `text/plain` and none of them can read it. `currentPassword`/`newPassword` are refused over 512 characters |
 | Agent commands | 256 per session; 64 characters of name, 200 of description, 100 of hint — clamped at **ingest** in `session.ts`, like `MAX_PARENT_ID_CHARS`: the agent chooses the strings, the list rides no event so `truncateEvent` never sees it, and "bounded by what the agent sent" is not a bound. Measured 2026-08-03, claude publishes **100 commands / 18.7 KiB**, longest name 24, longest hint exactly 64, descriptions median 68 and max 1135. So 256 is for an MCP server publishing hundreds of prompts rather than for trimming a real list; the hint cap sits *above* the longest real one; the description cap is the only one that bites. **The name cap is a refusal and the other two are truncations** — `clip` appends `…[truncated N bytes]`, right for prose and wrong for a name, since a command is invoked by *sending* `/<name>`; dedup running on the unclipped name while the clipped one was stored made two long names collide with `dropped` reporting none. What is cut is *counted* into `dropped`, and the menu draws that count. Off the snapshot entirely; only `commandsRevision`, a number, rides the poll |
-| Web client | 3 live sockets (LRU by most recently viewed), **16 MiB held per session and every event of it drawn** (`MAX_TRANSCRIPT_BYTES`, the **only** ceiling — the event count beside it is deleted, see Q3.114) — there is no render window under it, and the only cut is the newest `context_cleared`. History pages backwards at **5000** (`EVENTS_PAGE_LIMIT`) and **does not stop until it reaches the log's start, that cut, or those bytes** — there is no per-run budget and no control that offers to fetch more; `MAX_AUTO_HISTORY` (5000) is only where the loop yields the main thread. A page that fails is retried at 500ms and 2s, transport failures only, and `attachWanted` re-drives a run that gave up on the next poll a session list survives. What pays for it is `sameNode`. **60 sessions per machine per poll** — a pinned row that falls out of that window is invisible until the daemon's `listRank` keeps it, which is why pinned outranks live there. 4s list poll while visible, 15s re-probe for an unreachable machine, 1.5s reachability probe, token refreshed at `exp − 90s`, socket rotated at `exp − 60s`. 15s per request, except those that spawn a process — `POST /sessions`, `POST /sessions/:id/resume`, `POST /sessions/:id/config`, `GET /agents`, `/agent-auth/*` **and `POST /sessions/:id/prompt`** — each of which gets its own budget, its daemon chain plus `SLOW_ROUTE_MARGIN_MS` (30s) and never below `SLOW_ROUTE_FLOOR_MS` (90s): `POST /sessions` 215s, `/prompt` 150s, `GET /agents/capabilities` and the `/custom-agents` writes 290s, the rest 90s, each held above its chain by webcheck; the prompt is on that list unconditionally, because `request` is handed a method and a path and a deadline that depended on session state would be state leaking into the transport. A login transcript is polled every 700ms while its wizard is open, and one `GET /sessions/:id/commands` per session per revision change — for the open session only |
+| Web client | 3 live sockets (LRU by most recently viewed), **16 MiB held per session and every event of it drawn** (`MAX_TRANSCRIPT_BYTES`, the **only** ceiling — the event count beside it is deleted, see Q3.114) — there is no render window under it, and the only cut is the newest `context_cleared`. History pages backwards at **5000** (`EVENTS_PAGE_LIMIT`) and **does not stop until it reaches the log's start, that cut, or those bytes** — there is no per-run budget and no control that offers to fetch more; `MAX_AUTO_HISTORY` (5000) is only where the loop yields the main thread. A page that fails is retried at 500ms and 2s, transport failures only, and `attachWanted` re-drives a run that gave up on the next poll a session list survives. What pays for it is `sameNode`. **60 sessions per machine per poll** — a pinned row that falls out of that window is invisible until the daemon's `listRank` keeps it, which is why pinned outranks live there. 4s list poll while visible; a probe or a listing nothing answered is asked again at 1 and 2s and then every 4s, one that was refused every 15s (`retryDelay`, Q3.716); with machines held and nothing wrong the registry is read every 15s (`FLEET_LISTING_MS`), and that read's failure writes nothing; 1.5s reachability probe; a drop shorter than 5s is drawn nowhere (`RECONNECT_QUIET_MS`), and a stream suspected with its route has 4s to deliver something (`STREAM_PROBATION_MS`, Q3.715); token refreshed at `exp − 90s`, socket rotated at `exp − 60s`. 15s per request, except those that spawn a process — `POST /sessions`, `POST /sessions/:id/resume`, `POST /sessions/:id/config`, `GET /agents`, `/agent-auth/*` **and `POST /sessions/:id/prompt`** — each of which gets its own budget, its daemon chain plus `SLOW_ROUTE_MARGIN_MS` (30s) and never below `SLOW_ROUTE_FLOOR_MS` (90s): `POST /sessions` 215s, `/prompt` 150s, `GET /agents/capabilities` and the `/custom-agents` writes 290s, the rest 90s, each held above its chain by webcheck; the prompt is on that list unconditionally, because `request` is handed a method and a path and a deadline that depended on session state would be state leaking into the transport. A login transcript is polled every 700ms while its wizard is open, and one `GET /sessions/:id/commands` per session per revision change — for the open session only |
 | Elicitation form | 24 fields, 24 options per field, **32 KiB** on the projected total, and an option value of 512 — all four **refusals**, because `clampBlob`'s `{truncated: true, bytes}` is fine above an Approve button and useless above a form. **Prose is carried whole** — the three character caps on `message`, a field title and a description were removed in Q2.214, because with several questions on one form the *question itself* is the field's description and a 300-character cap was a cap on it. Structure is refused; the byte total is the only bound left, and it is asserted against one enormous string as well as a thousand small ones. 32 KiB rather than a permission's 8 because the form does **not** ride the snapshot. An answer over 2048 characters is refused on the route and never cut, while the *log's* rendering of it is clipped, visibly. Measured 2026-08-06 against live claude: a two-question `AskUserQuestion` is 4 fields, 4 options each, longest value 19 characters, ~2.5 KiB, and the tool's own schema caps it at 4 questions — so every one of these bounds the pathological case rather than a real form |
 | Auto-resume | 3 attempts per session per **daemon life** — in memory, so a restart tries again, deliberately: a restart is new information and refusing to retry would make the deploy that fixes the bug fix nothing. 2 agents starting at once, because each is a node subprocess with a `claude` grandchild. Backoff 2s→60s with **full** jitter, since the attempts start together and a narrow band keeps them synchronised. The failure on the snapshot is capped at 64 characters of code and 512 of message — an order tighter than a pending permission's 8 KiB, because unlike a permission nothing here has to be *acted on* from the list, only recognised |
 | Shutdown | 20s for the graceful stops, then a **bounded** 3s parallel SIGKILL sweep, inside `daemon.ts`'s 25s hard exit. The sweep is a syscall per session rather than an exec, so the bound costs nothing — and it stays, because the reason a teardown is bounded does not depend on what it costs |
@@ -34890,8 +38868,13 @@ The model-initiated question is nevertheless **off by default**, behind codex's 
 this mode" and asks in prose instead. `codex features enable
 default_mode_request_user_input` turns it on and nothing in this daemon does —
 flipping a vendor's development flag would be deciding on their behalf about a
-feature they have not shipped. `tool_call_mcp_elicitation` *is* stable and on, so
-MCP tool approvals arrive as elicitations with no flag at all.
+feature they have not shipped. `tool_call_mcp_elicitation` *is* stable and on, and
+codex-acp hands its MCP tool approvals to the client as a `session/request_permission`
+naming only the call (Q2.263).
+
+**Status.** Amended by Q2.263: 0.162.1 has a second tool of its own,
+`request_user_input_async`, on with no flag, whose question codex-acp drops; a codex
+session is served `ask_question` and told to use it.
 
 ### Q6.55 — What does a codex permission request look like?
 
@@ -34911,6 +38894,9 @@ is no target, so the card reads "Allow Codex to run this command?" and the uuid
 never reaches a heading — asserted in `webcheck`, negatively as well as positively.
 The quotes are drawn as sent: trimming them would be this client editing a command
 somebody is about to approve.
+
+**Status.** Amended by Q2.263: an MCP tool's approval names only the call, with no
+`rawInput` either.
 
 ### Q6.56 — Does codex have an equivalent of `CLAUDE_CODE_EXECUTABLE`?
 
@@ -36077,7 +40063,9 @@ the harness's tools, and are left as they are.
 tool that belongs here can arrive unannounced. The measurement is two commands and
 is worth repeating at a release; nothing automates it, a census needing a login.
 
-**Status.** Current.
+**Status.** Current. Amended by Q2.263: codex 0.162.1 also hands its model
+`request_user_input_async`, which no setting found withdraws and whose question codex-acp
+drops, so the person's every message points it at `ask_question` instead.
 
 ### Q6.119 — How a backgrounded subagent looks on claude's wire, and where it ends
 
@@ -36200,7 +40188,7 @@ not the CLI's answer for Fable or Opus 4.7. The only way through ACP is the adap
 **Decision.**
 
 - **One request, in a pnpm patch.** `patches/@agentclientprotocol__claude-agent-acp@0.73.0.patch`
-  adds `_reemoat/effort` and nothing else. It reads `applied.effort` for a session.
+  adds `_reemoat/effort`, and since Q6.130 a backported fix. It reads `applied.effort` for a session.
 - **Asked only of claude.** The session asks it after a conversation opens, after a
   `/clear`, after every change it makes, and in the background after a change the
   agent makes itself. The answer lands on the effort option as `resolvedDefault`,
@@ -36236,6 +40224,563 @@ came back `high` in one `agent_config` event, and every change wrote one event t
 already carried its level.
 
 **Status.** Current. Reverses Q3.67's label.
+
+### Q6.122 — What does reqwest do with a pooled connection the network dropped?
+
+It rides it for ever. The app's host sends every control-plane request through one
+`reqwest::Client`, so they share a pooled HTTP/2 connection, and a network that goes away
+reports nothing on a socket.
+
+**Measured** 2026-10-07 on reqwest 0.13.5 with this build's features, against the dev
+stand through a forwarder that can stop relaying without closing anything: one request
+every 4 s, each abandoned by its caller after 10 s and left to run as the page leaves a
+host call, 12 s of relaying, 40 s of none, then relaying again for connections made from
+then on. In the first 12 s every run made one connection and spoke HTTP/2 on it.
+
+| Client | First request begun after the link was back |
+|---|---|
+| As built: a 30 s timeout and nothing else | never answered, to 99 s; with the old connection thawed 20 s later, at that thaw |
+| With `connect_timeout` alone | the same |
+| With keep-alive pings, 5 s and 5 s, idle or not, and a 10 s connect timeout | answered in 11 to 14 ms |
+| Pings only while a request is out, nothing asked during the outage | two requests failed on the old connection; the first answer came 9 s after the link was back |
+
+Every request's bytes went onto the old connection and no other was opened. The pool's
+idle timeout, 90 s, is its only way out, and a retry loop defeats it: hyper-util stamps
+the connection as used at every HTTP/2 checkout. After 76 s without a request the next
+one still rode it; after 92 s it was dropped. On a real path the kernel's retransmit
+timer ends the wait, minutes later at worst; the forwarder acknowledges on loopback, so
+that was not measured.
+
+**Decision.** `proxy.rs`'s `client()` pings a connection silent for `PING` and closes it
+unanswered for as long again, idle included, so the request that finds it dead dials.
+`CONNECT` bounds a dial at what the page waits for an answer: without it the dials made
+during the outage were never closed, and one request hung to the backstop.
+`nativecheck` holds the four calls and both numbers.
+
+**What it costs.** A ping every 5 s for the 90 s a connection stays pooled after its
+last request. A stall of more than 10 s on a link that would have recovered now ends
+the connection, at the moment the page gives up on the request anyway.
+
+**Status.** Current.
+
+### Q6.123 — What reaches the wire when Claude Code is routed, and what it does with the answer
+
+**Behaviour.** A header named `authorization` in `providers/set` never reaches the
+endpoint, and the key is on a command line. Both were read off the wire rather than off
+the adapter.
+
+**Measured** 2026-10-11 with `pnpm doorprobe` — a loopback recorder standing where the
+endpoint would, answering canned Messages streams — against `claude-agent-acp` 0.73.0
+and `claude` 2.1.296, through the door production uses: `providers/set`, with
+`ROUTED_MODEL_ENV` naming the model.
+
+- **The credential.** The adapter sets the CLI's auth token to the literal `acp-proxy`
+  beside the custom headers it was given, and the CLI sends one `authorization` line,
+  `Bearer acp-proxy`. The header this daemon put there is gone. `x-api-key` arrives, and
+  so does a header no SDK sets, each beside that constant. Every built-in routed row
+  names `authorization: Bearer` as its `authHeader`, so all four have been signing their
+  traffic with a constant; none had been driven with a real key (Q7.115), which is how
+  it stood.
+- **The process table.** The adapter passes the CLI `--settings` holding the address and
+  the custom-headers string, so `ps` shows the key to every user of the machine. Q7.114's
+  "never touches the process table" is true of this daemon's spawn and of nothing below
+  it.
+- **Every call names the pinned model**: the turn, the title call (a JSON-schema
+  `output_config`, no tools) and `/compact`. A subagent's was not measured; the recorder
+  answers no tool call.
+- **Paths.** `HEAD /api/hello` once per process, `POST /v1/messages?beta=true`, and
+  after a compaction seventeen `POST /v1/messages/count_tokens?beta=true`. A 404 there
+  changed nothing a turn showed.
+- **The body.** Adaptive thinking for an id it does not know, `cache_control` on system
+  and message blocks, a `context_management` key, and **`system` as a role inside
+  `messages`** — a translator that maps messages by role meets a third one.
+- **An opaque signature comes back whole.** A 16 KiB blob on a thinking block returned
+  byte-identical on the next turn, and again after the process was ended and the
+  conversation resumed in a new one.
+
+What the endpoint's answer does to the turn. `session/prompt` fails `-32603`, and
+`data.errorKind` is in brackets:
+
+| The endpoint answers | The turn |
+|---|---|
+| 400 | fails at once [`unknown`], the endpoint's own message in the transcript |
+| 404 | fails at once [`model_not_found`], a sentence naming the model |
+| 403 | fails at once [`authentication_failed`] |
+| 401 | retried for 185 s, then [`authentication_failed`] |
+| 429 | retried for 174 s, then [`rate_limit`]; two 429s and then an answer cost 0.8 s |
+| 500, 529 | retried for about 180 s, then [`server_error`], naming "your inference gateway" and its address |
+| a stream cut mid-answer | retried for 185 s, then answered: the last attempt asked without `stream` |
+| 75 s of silence before the first event | waited, with pings and without |
+
+**Which header the four vendors read**, asked the same day with no key and with a bogus
+one. OpenRouter, Moonshot and Z.ai each answer one 401 to no credential and another to a
+bad one, the same in either header, so each reads `x-api-key` as well as
+`authorization`. MiniMax answers one sentence to all three, and that sentence names
+`X-Api-Key`. Where both headers are present only OpenRouter could be told apart without
+a key: `Bearer acp-proxy` beside a well-formed bogus `x-api-key` answers *User not
+found*, where `Bearer acp-proxy` alone answers *Missing Authentication header*. So
+OpenRouter falls through to `x-api-key`. Z.ai does the opposite, and that could be told
+too: it answers a malformed bearer *token expired or incorrect* and a well-formed
+bogus key *Authentication Failed*, and with `Bearer acp-proxy` beside a well-formed
+`x-api-key` it answers the first. `authorization` wins there and the key beside it is
+never read. Moonshot and MiniMax answer one sentence to every bad credential and cannot
+be told apart without a key.
+
+**Why it matters past the defect.** `authentication_failed` is what `onAuthFailure`
+replaces the agent on, and no restart repairs a credential the agent never held. A
+refusal that will not clear by itself costs three minutes when it is answered in a
+status this CLI retries. So whatever stands in front of this harness answers what is
+terminal as a 400 carrying its own sentence, and never a 401, 403 or 429.
+
+**Decision.** No row changes. A row could move its key to `x-api-key`, which is
+measured to reach one vendor of four and measured not to reach another. What reaches
+all four is a request this daemon sends itself, with `authorization` as each vendor
+documents it, so the harness is pointed at the daemon: Q7.157.
+
+**Status.** Fixed by Q7.157.
+
+### Q6.124 — How codex is pointed at another endpoint, and what leaves by the other door
+
+**Behaviour.** `providers/set` moves the turn and `CODEX_CONFIG` names its model, which
+is the measurement Q7.147 said nobody had taken. Three things leave by another door
+while that one is set: the title call, a guardian review, and a thread reopened without
+it.
+
+**Measured** 2026-10-11 with `pnpm doorprobe` against `codex-acp` 1.8.0 and `codex`
+0.162.1, on this machine's ChatGPT-signed-in home and on an empty `CODEX_HOME`; where a
+second endpoint had to be watched, the built-in provider was moved with
+`openai_base_url` in a scratch home's `config.toml` holding a fake key.
+
+- **The door.** `providers/list` answers `providerId` `openai`, `supported` `openai`.
+  `providers/set` with `apiType` `openai` is accepted, and codex appends `/responses` to
+  whatever address it is given, so the address ends at `/v1`. Under the door it called
+  nothing else: no `/models`, no `/responses/compact`, no websocket. Compaction is the
+  same `POST`.
+- **The pin is `CODEX_CONFIG`'s `model`, and nothing else is.** With it the control
+  reads the id, lists it, and the first request names it. Without it the request names
+  codex's own default. `session/set_config_option` with an id codex does not ship
+  answers `-32602`. It is read at each launch, built through `codexConfigEnv`.
+- **Headers pass untouched**: `authorization: Bearer`, `x-api-key` and a header no SDK
+  sets all arrived as sent, and with nothing in `authorization` codex put nothing there.
+  No request under the door carried the home's own credential or account id. Neither
+  the key nor the address was on a command line or in a file under the home.
+- **An empty home opens** once a provider is set; with none it refuses `-32000`.
+- **The body** for an id codex has no metadata for: `store: false`, `stream: true`,
+  `include` asking for the encrypted reasoning, a `prompt_cache_key`, no `instructions`
+  (the prompt is `developer` items in `input`), no `previous_response_id`, no output
+  limit. Tools are functions, one `namespace` holding five more, and a `web_search`
+  server tool. Every item carries an id, the ones the client minted included. An id
+  codex does ship switches the body to a second dialect with no `tools` key.
+- **The opaque reasoning blob comes back whole** on the next turn, after a resume and
+  into the compaction request; after a compaction it is gone.
+- **What a thread keeps** is a provider name and the model, never the address or a
+  header: reopened through a door at a new address it called only the new one.
+
+What leaves by the other door:
+
+- **The title.** After the first turn the adapter runs a second thread on codex's
+  built-in provider, on an OpenAI model, carrying the person's first message and the
+  home's own credential. Seen on the scratch home as a request to the moved built-in
+  address, and on the real home as a title that came back while the routed endpoint
+  answered only canned text. A first prompt of `/rename` made it not happen. The
+  `OPENAI_BASE_URL` variable did not move it.
+- **A guardian review** (Q6.55) goes to the routed endpoint, but under an OpenAI model
+  id and in the second dialect; three answers it could not use failed the command with
+  no permission request. In mode `read-only` the escalation arrives as
+  `session/request_permission` and no such call is made.
+- **A routed thread reopened with no provider set** resumes on codex's own default and
+  sends the whole history to the built-in provider. Driven on the scratch home only.
+
+Also measured: the model control lists codex's own ids beside the pinned one, and
+choosing one sends that id to the routed endpoint, after which the foreign id is
+refused. A signed-in home advertised the person's ChatGPT connectors as tools (24 of
+them, a 323 KB body) until `features.apps` was false and `web_search` disabled, which
+left 8. A header and a body key carry an installation id and, in a git checkout, the
+absolute path and the remote's address. Every turn on a foreign id begins with a line
+of agent text warning that the model's metadata was not found.
+
+| The endpoint answers | The turn |
+|---|---|
+| 400 | ends at once, the endpoint's body as agent text |
+| 401 | six requests over 6 s, then an error naming the address |
+| 402, 403, 404, 422 | six requests, then `end_turn` with the status and the endpoint's message |
+| 429 | one request, `end_turn`, "exceeded retry limit" |
+| 429 typed `usage_limit_reached` | an error, codex's own sentence in place of the endpoint's |
+| 500 | thirty requests over 25 s, then codex's "high demand" sentence |
+| 503, 529 | thirty requests, then the status and the endpoint's message |
+| a stream cut mid-answer | six requests, then "stream disconnected" |
+| 330 s of silence | waited |
+
+Most failures end the turn as text and not as an ACP error, and the address is in that
+text.
+
+**Why it matters.** Pointing codex elsewhere is one call and one variable, but a
+session that only does that still sends a first message to OpenAI under the person's
+own login, and loses the thread to OpenAI's default if it is ever reopened bare. So a
+`codex` row is not routable on the strength of the door alone; Q7.155 carries what it
+owes first.
+
+**Status.** Current as a measurement. Not measured: an idle limit past 330 s, a 429
+with `Retry-After`, an error after partial output, and whether a real third-party
+endpoint accepts a `namespace` tool or a client-minted item id. The probes on the real
+home left five threads in codex's own session store, written by codex.
+
+### Q6.125 — How kimi is pointed at another endpoint, and what it does when the pointing is wrong
+
+**Behaviour.** The door is four environment variables, it needs no login, and when any
+part of it is invalid kimi ignores all of it and runs on the home's own provider with
+the home's own credential.
+
+**Measured** 2026-10-11 with `pnpm doorprobe` against Kimi Code CLI 0.29.2 (`kimi acp`,
+which declares no `providers`), on this machine's signed-in home and on relocated ones;
+what left for other hosts was read off a proxy logging each `CONNECT`, which kimi
+honours.
+
+| `KIMI_MODEL_PROVIDER_TYPE` | Request | Credential |
+|---|---|---|
+| `anthropic` | `POST /v1/messages?beta=true`; the address carries no `/v1` | `x-api-key` |
+| `openai` | `POST <address>/chat/completions`; the address carries `/v1` | `authorization: Bearer` |
+| `kimi`, or unset | the same path, with the machine's hostname and a device id in headers | `authorization: Bearer` |
+| `openai_responses` | nothing: refused as a type, and the whole door with it | — |
+
+With it go `KIMI_MODEL_BASE_URL`, `KIMI_MODEL_API_KEY` and `KIMI_MODEL_NAME`. Responses
+is reachable only as a provider in a home's `config.toml`.
+
+- **The model arrives as named** on the first request. The control publishes it under
+  the value `__kimi_env_model__`, the id being that choice's name, and already current
+  on a new session. Setting the control to the id is refused `-32603`; to the alias,
+  accepted.
+- **No login is needed**: an empty relocated `KIMI_CODE_HOME` opens a session. On the
+  person's own home the door wins over their configured provider, and their
+  `config.toml` was unchanged afterwards.
+- **An invalid door is ignored whole.** A type it does not know, or a missing key, logs
+  that the overrides are ignored and the session runs on the home's default: the
+  request was seen at that provider with its credential. With the address missing, the
+  token went to the type's vendor default.
+- **A session can leave the door.** With a second provider in the home, setting the
+  model control to it was accepted and the next turn went there with the routed
+  conversation. On the own home the control offers the subscription's models beside
+  the alias.
+- **Resume.** Through the door: reopens on the alias and reaches the endpoint. A
+  session born on the home's provider and reopened through the door stays on its stored
+  model until the alias is set, which then survives the next resume. A session born
+  through the door and reopened without it continues on the home's default with the
+  whole history; on an empty home it is refused `-32000`.
+- **What else leaves.** A session and one prompt on the own home made no other
+  connection in 40 s. A search or fetch tool call refreshed the Kimi login and went to
+  Kimi's own service, with no permission asked; with `KIMI_WEB_SEARCH_BASE_URL` and
+  `KIMI_WEB_FETCH_BASE_URL` set, or on an empty home, neither did.
+- **The opaque blob comes back whole** on the next turn and after a resume, on
+  `anthropic` and on Responses. The chat types have no opaque field; the reasoning text
+  is echoed.
+- **Exposure.** Nothing on a command line and nothing in a file under the home, across
+  82 of them. The shell tool's environment holds the key and the address.
+- `KIMI_CODE_CUSTOM_HEADERS` is inherited from the spawning environment: on the chat
+  types an `authorization` there replaces the door's, on `anthropic` it is added beside
+  it. An empty string switches it off.
+
+| The endpoint answers | The turn |
+|---|---|
+| 400, 402, 403, 404, 413, 422 | `end_turn`, nothing said, one request |
+| 401 | `-32000` authentication required, one request |
+| 429, 500, 529 | `end_turn`, nothing said, 30 requests over about 155 s |
+| a stream cut mid-answer | `end_turn`; the chat types emitted the partial text on each of ten attempts |
+| 60 s of silence | waited |
+
+**No failure reaches ACP in words.** The sentence exists only in kimi's own log under
+the home, so nothing an endpoint says in an error can be drawn, and the one error that
+does arrive reads as a sign-in failure. `KIMI_LOOP_MAX_RETRIES_PER_STEP` at 1 cut the
+30 requests to 3.
+
+**Why it matters.** Every failure of the door is silent and falls towards the person's
+own account. Routed on a home this daemon owns, each of those becomes a refusal: no
+default to fall to, no login for a tool to spend, no other model on the control.
+
+**Status.** Current as a measurement. Not measured: a session longer than 40 s, the
+subagent and media tools. The runs on the own home left four sessions in kimi's own
+store, and kimi refreshed its own login once.
+
+### Q6.126 — How opencode is pointed at another endpoint, and which of its calls a provider alone does not move
+
+**Behaviour.** An inline config in `OPENCODE_CONFIG_CONTENT` adds a provider in any of
+three protocols with nothing downloaded. Naming the provider is not enough: the title
+call, a compaction and a reopened session each go elsewhere unless the same config
+closes five more keys.
+
+**Measured** 2026-10-11 with `pnpm doorprobe` against opencode 1.18.35, in isolated XDG
+homes with a person's config planted where one was needed, a second recorder standing
+for their provider, and a proxy refusing and logging every other `CONNECT`.
+
+| `provider.<id>.npm` | Request | Credential |
+|---|---|---|
+| `@ai-sdk/openai-compatible` | `POST /v1/chat/completions` | `authorization: Bearer` |
+| `@ai-sdk/openai` | `POST /v1/responses`, `store: false`, the prompt as the first input item | `authorization: Bearer` |
+| `@ai-sdk/anthropic` | `POST /v1/messages`, no `count_tokens` | `x-api-key` |
+
+All three are in the binary: a first turn took under a second and nothing asked the
+registry. A package it does not bundle is accepted at the pin and fails the first
+prompt, after trying to fetch it.
+
+- **The model** is published as `<id>/<model>`, set through
+  `session/set_config_option`, and arrives as named, slashes, dots and colons
+  included. One the config did not declare is refused `-32602`. `limit.context` is what
+  usage reports; with no `limit` there is no usage at all.
+- **A session nobody pinned runs on Zen.** With only the provider in the config it
+  opens on `opencode/big-pickle`, and a prompt there went to `opencode.ai`. The control
+  reading the routed model at `session/new` proved nothing: it read so with no choices
+  published.
+- **The auxiliary calls** are a title, on the first message, and a compaction. Each
+  follows the person's own config before the provider:
+
+| The person's config holds | The inline config holds | Title | Compaction |
+|---|---|---|---|
+| nothing | the provider, pinned | routed | routed |
+| a `small_model` of theirs | the provider, pinned | **theirs** | routed |
+| `small_model` on Zen | the provider, pinned | **to `opencode.ai`**, and the turn still ends normally | — |
+| their own `agent.title.model` and `agent.compaction.model` | plus `model` and `small_model` | **theirs** | **theirs** |
+| the same | plus `agent.title.model`, `agent.summary.model`, `agent.compaction.model` | routed | routed |
+| the same, and the routed provider disabled | all of it, with `enabled_providers` | routed | routed |
+
+- **It merges per key, the inline config winning**, and arrays replace. So a person's
+  providers stay on the model control until `enabled_providers` names only the routed
+  one. A person's `share: "auto"` produced a connection to opencode's share host, and
+  the inline `share: "disabled"` removed it.
+- **Resume.** The session stores the provider id and the model, never the address:
+  reopened through a door on another port it called only the new one. Reopened with the
+  door gone it resumes, reads `opencode/big-pickle`, and sends the routed history
+  towards Zen with no refusal. A changed provider id does the same.
+- **The opaque blob comes back whole** on Responses and Messages, on the next turn and
+  after a resume; a compaction carries none. Chat replays the reasoning text.
+- **A key the config omits is taken from the environment**: the Anthropic package sent
+  the ambient Anthropic key and the OpenAI one the ambient OpenAI key. The key may be
+  written as `{env:NAME}` or `{file:/path}`, and the text is JSONC.
+- **Invalid JSON ends the start and prints the whole inline text on stderr**, the key
+  with it, and with `{env:NAME}` the substituted value. A config that parses and fails
+  the schema does not.
+- **Exposure.** Nothing on a command line; in the home, the provider id and the
+  conversation, never the key or the address.
+
+| The endpoint answers | The turn |
+|---|---|
+| 400, 401, 403 | fails `-32603` within a second, the endpoint's message its only content |
+| 429, 500, 529 | nothing said while it retries; six requests over 75 s, then `-32603` |
+| a stream cut mid-answer | retried the same way; Chat emitted the partial text on every attempt |
+| 60 s of silence | waited |
+
+`data` carries no status and no code, so the message string is all an endpoint can say.
+
+**Why it matters.** Each gap sends conversation text to a party nobody chose and
+reports nothing, so the door is the whole config or it is not a door: `model`,
+`small_model`, the three `agent` models, `enabled_providers`, `share`, and a pin that
+is read back. A person's own `OPENCODE_CONFIG_CONTENT` cannot be merged under it the
+way `codexConfigEnv` merges, since it may be JSONC with tokens `JSON.parse` refuses.
+
+**Status.** Current as a measurement. Not measured: which model a subagent takes, a
+compaction opencode starts by itself, a `retry-after`, silence past 60 s. One run on
+the person's own home left one session row in opencode's database.
+
+### Q6.127 — How grok is pointed at another endpoint, with no login and no key of xAI's
+
+**Behaviour.** A `[model.<key>]` block in the `config.toml` of a relocated `GROK_HOME`
+opens a session with no login, no xAI key and no `authenticate`, in any of three
+protocols. The overlay variables Q6.118 measured do not carry such a block, so the door
+cannot sit beside a person's own login without writing their config.
+
+**Measured** 2026-10-11 with `pnpm doorprobe` against grok 1.0.40, in relocated homes,
+with a proxy refusing and logging every other connection (grok honours it) and grok's
+own debug log, which agreed.
+
+| `api_backend` | Request | Notes |
+|---|---|---|
+| `chat_completions` | `POST /v1/chat/completions` | earlier assistant messages carry the reasoning text |
+| `responses` | `POST /v1/responses` | `store: false`, the prompt as an input item, the encrypted reasoning asked for |
+| `messages` | `POST /v1/messages` | no `x-api-key` and no `anthropic-version` header |
+
+`base_url` carries `/v1`. On all three the credential is `authorization: Bearer`,
+from the block's `api_key` or the variable its `env_key` names. An `authorization`
+among `extra_headers` replaces it; other headers there pass.
+
+- **What opens a session.** A block holding any non-empty key, one character included:
+  `authMethods` then lists `xai.api_key` and `session/new` answers. A block with only
+  headers, an `env_key` naming an empty variable, or the block handed over in
+  `GROK_CONFIG` or `GROK_CONFIG_PATH`, is refused `-32000`: the overlay keeps the
+  `models` and `features` sections and drops every `[model.*]`.
+- **The model control lists the block's key, not the id on the wire.** With
+  `allowed_models` it lists that one; without, xAI's own beside it. `[models].default`
+  selects it with no pin, and a pin through `session/set_config_option` is accepted.
+- **Nothing left for xAI** on that door, in about forty runs up to seventeen minutes:
+  no catalogue fetch, no telemetry. What is auxiliary lands on the same endpoint: a
+  `GET /` with no credential, a title request, and for every turn a second request with
+  the whole context, for a summary. Two turns were seven requests.
+- **Without `session_summary`** the title request names an xAI model, and on a session
+  that was pinned and not defaulted it went to xAI's own host.
+- **With `XAI_API_KEY` in the environment** grok checks that key at `initialize`
+  against xAI's API, and a block with no key of its own is sent that one.
+- **The opaque blob comes back whole** on Responses and Messages, on the next turn and
+  after a resume; Chat echoes the reasoning text.
+- **Resume** reopens on the block's model, and through a door at a new address with a
+  new token reached only the new one.
+- **Exposure.** Nothing on a command line. The home holds the address in `config.toml`
+  and the token only when it is written inline; grok appends a section of its own to
+  that file. A header carries the person's real agent id out of a relocated home.
+  grok's debug log prints the key.
+- A relocated home leaves the person's login, config and sessions behind, and still
+  reads `CLAUDE.md`, skills and permission settings from under their `~/.claude`.
+
+| The endpoint answers | The turn |
+|---|---|
+| 400, 403 | fails `-32603` at once, the status and the endpoint's message in `data` |
+| 401 | fails at once, `data` a string naming the address, the model and the build |
+| 429 | one retry after 2 s, then `-32003`; two in a row end the turn |
+| 500, 529 | **45 requests over 1041 s**, nothing said meanwhile, then `-32603` |
+| a stream cut mid-answer | the same 45; Chat emitted the partial text on each |
+| 60 s of silence | waited |
+
+`max_retries` in the block bounds it: at 2, eight requests over 50 s.
+
+**Why it matters.** grok is routable after all, which the plan had left open, and the
+door is a file. It is one this daemon owns, under its own state root, so "no settings
+file under somebody's home" (Q7.114) stands. What it owes: every key of the block that
+names a model, a retry bound, and an endpoint that answers what is final as a 4xx,
+since a 5xx holds a turn silently for seventeen minutes.
+
+**Status.** Current as a measurement. Not measured: `session/load`, where the image and
+feedback tools send, and a block beside a signed-in home, which only writing that home
+could show. Reading the real home's configuration made grok rewrite its own model
+cache there.
+
+### Q6.128 — Which git does the daemon need, and what does an older one do with what it is sent?
+
+**Behaviour.** Two options this daemon passes are newer than the git a distribution
+still in support ships, a third thing it reads is as new, and an older git answers
+each differently. Measured on builds from git's own source (2.17.0, 2.25.1, 2.30.2,
+2.31.0, 2.34.1, 2.35.8, 2.36.0) and on the Ubuntu 22.04 and 20.04 images:
+
+| What | Since | What an older git does |
+|---|---|---|
+| `worktree list --porcelain -z` | 2.36.0 | exit 129, `error: unknown switch` and the letter, usage on stderr |
+| `rev-parse --path-format=absolute` | 2.31.0 | exit **0**: the option printed back as the first line, relative answers after it |
+| `locked` and `prunable` in that listing | 2.31.0 | neither is printed, so a locked worktree reads as unlocked |
+
+The second is the dangerous one, since nothing fails: `rev-parse` echoes what it does
+not know, and the daemon would have read the option as the git directory. It was
+hidden only because the first came straight after it.
+
+**How it was found.** From a phone, as git's own usage error beside Start, on a
+machine nobody had measured. The line is the first commit's. Every run of every
+driver had been on a new git: 2.39.5 on the laptop, a recent one on CI's runner, 2.43
+on the boxes this fleet provisions. `daemoncheck`'s worktree sections do run a real
+git, which is the git of whatever machine runs them.
+
+**Decision.**
+
+- **The floor is `GIT_MIN_VERSION`, 2.31**: the lowest git at which everything but
+  `-z` is native. Below it a session in a repository is refused, `git_too_old` and 503,
+  in a sentence holding both versions. It is not started in the folder itself instead:
+  `auto` would then put the agent in the checkout with nothing saying isolation was
+  lost. A folder that is no repository is never asked how old its git is, and a
+  session that asked for no worktree still starts.
+- **From 2.31 to 2.35 the listing is asked by NUL first and by line on that one
+  refusal** (`listWorktrees`), keyed on git's answer rather than on its version. By
+  line, a path holding a line break is refused: the listing has seven words of its own
+  in that range (read off `show_worktree_porcelain` in 2.17, 2.25 and 2.34), so any
+  other line is the rest of a path, and a path cut at the break names another
+  directory. A lock's reason is C-quoted there where it holds special characters;
+  nothing reads the reason.
+- **A version that cannot be read is let through**, and a git that prints the option
+  back is refused on that answer (`refuseOldGit`, `tooOldGit`).
+- **`pnpm gitfloor` builds git at the floor from source and runs `daemoncheck` on
+  it**, and a CI job runs that. Built rather than taken from an older image so that
+  git is the only thing that differs from the `check` job: a container also changes
+  who the driver runs as, and it asserts on what a user may not write. The driver
+  checks that the git it ran on is the one the run asked for.
+- **The number is written in three files**, `src/git.ts`, `deploy/lib.sh` and
+  `deploy/bootstrap.sh`, the last because it is served alone. `deploycheck` holds them
+  equal, and both installers refuse below it before anything is cloned or enabled.
+
+**Alternatives taken back out.**
+
+- *A fallback below 2.31*, resolving the relative answers in the daemon. The worktree
+  directory's name hashes `commonDir` (`repoKey`), so the fallback has to reproduce
+  git's own realpath byte for byte or one repository gets a second directory the day
+  its git is updated; and the lock annotation is missing there too, so a removal would
+  pass a lock it cannot see. Three fallbacks, exercised only by the floor job, for
+  systems out of support (Ubuntu 20.04 ships 2.25.1, Debian 11 2.30.2), against one
+  sentence.
+- *A floor of 2.36 and no fallback.* Ubuntu 22.04 ships 2.34.1 and is supported into
+  2027.
+- *Saying it in the app before Start.* The New session screen sends no `worktree` and
+  nothing inspects the folder before the start, so it does not know whether the folder
+  is a repository, which is the only case the floor matters in. The sentence at Start
+  is exact, and it is drawn where the usage error was.
+- *A table of every switch against the version it arrived in*, checked offline. A
+  person fills that table in; the floor run needs nobody to remember.
+
+**Status.** Current. The whole of `daemoncheck` passes on 2.31.0 and on 2.34.1 on
+macOS, and on 2.31.0 on Linux in a container. Not measured: the CI job itself, which
+was written on a laptop and has never run, including whether the runner image carries
+zlib's headers (the job installs them where it does not). Nothing below 2.31 is
+measured past the refusal.
+
+### Q6.129 — "Failed to refresh OAuth token: another Claude Code process is refreshing it": whose process?
+
+**Behaviour.** Claude Code's own, on the same computer. Every `claude` a user runs there
+shares one sign-in and one lock, `.oauth_refresh.lock` in its config folder, taken with
+`proper-lockfile` (stale after 60 s, refreshed every 5 s) before the token is refreshed. A
+process that cannot take it, because another holds it or one died holding it, ends its turn
+with this sentence; read off 2.1.300's binary, which also says "usually transient; retry in a
+minute". The agents a daemon runs are such processes, and so are the person's own in a
+terminal: the daemon inherits the sign-in (`agent-login.md`) and keeps no copy of it.
+
+**Consequence.** It says nothing about the token being used elsewhere: the lock is a file
+on that computer. The settings screen's "signed in" is `claude auth status`, which says a
+sign-in exists and not that a refresh will succeed now. And this error is not
+`authentication_failed`, so `isAuthFailure` does not replace the agent. Met by the owner on
+2026-10-15 on another machine than the Mac mini, after the app had been replaced, which
+stops a daemon and every agent of it; signing out and in again was the way past it.
+
+**Status.** Current.
+
+### Q6.130 — Why did approving a plan with the context cleared stop the chat?
+
+**Symptom.** Reported by the owner on 2026-11-03 from session `s_c8466bcd` on the Mac
+mini: Approve Plan, and the chat stopped. Its log: `permission_resolved {optionId:
+"exit-plan-clear-auto"}` at 11:06:53.884 and `turn_end {end_turn}` 28 ms later, with no
+new conversation. claude's own transcript holds the denial and `[Request interrupted by
+user for tool use]`, so asked later it said the plan had been declined.
+
+**Cause.** claude-agent-acp 0.73.0. The prompt had started background subagents, its own
+cycle ended, and the adapter held the ACP turn open for them (`Turn.deferredSettle`).
+Their completion notification started a cycle of claude's own, and in it the agent asked a
+question, wrote the plan and called ExitPlanMode. A clearing grant answers `deny,
+interrupt: true`; the interrupted cycle's `result` carries the notification's origin, so
+it took the `isAutonomousResult` branch, which settled the held turn `end_turn` above the
+restart. Upstream issue #1167, fixed in 0.81.2.
+
+**Measured** on a throwaway daemon with claude 2.1.316: a plan-mode prompt that
+backgrounds a slow subagent and plans on its notification, the turn held (no `turn_end`
+before the request), answered Clear + auto. On 0.73.0, `turn_end end_turn` 8 ms after and
+no `[session/query]`; with the backport, a `[session/query]` on a fresh id, the plan
+carried out, and `turn_end` after the work. A plan in a turn with no background work
+continued before and after. 2.1.316's interrupted result, probed bare, is
+`error_during_execution` with `[ede_diagnostic] result_type=user … stop_reason=tool_use`,
+the shape both branches test.
+
+**Decision.** The 0.81.2 block is copied into
+`patches/@agentclientprotocol__claude-agent-acp@0.73.0.patch` rather than the pin bumped:
+0.81.2 is eight minor versions on, and every 0.73.0 shape measured here (the plan card's
+option ids, steering, background tasks) would be measured again. 0.81.2's helper for the test
+is inlined, 0.73.0 having no such export. "No, keep planning" in a held turn now ends
+`cancelled`, as it does in a prompt's own cycle. Between turns nothing changed: there is
+no turn to carry, and Q2.232's card still offers no clearing grant there. The hunk goes at
+any bump to 0.81.2 or later.
+
+**What it reached at once.** The adapter is spawned per session from the checkout's
+`node_modules`, so `pnpm patch-commit` in the checkout a daemon runs from reaches every
+claude agent that daemon starts afterwards, with no restart; agents already running keep
+the copy they loaded.
+
+**Status.** Current. Amends Q6.121: the patch carries two things.
 
 ## Open questions and deliberate non-goals
 
@@ -37018,14 +41563,16 @@ deciding when a stream ends, and they would eventually disagree.
 
 ### Q7.39 — How is a signing key rotated?
 
-**Position.** By re-enrolling every daemon, because a daemon never re-fetches.
-The key set is plural so old and new can be trusted at once: add the new key,
-re-enroll each daemon with a fresh code, retire the old one.
+**Position.** `rotatekey`, wait for the fleet to be offered the statement, `retirekey`.
+A daemon takes the new key set off its tunnel dial; nobody visits it. Q1.659.
 
-**Why not yet.** Polling `/v1/jwks` would make this automatic and is exactly what
-must not happen — it would put the control plane back in the runtime path.
+**What this entry said.** *"By re-enrolling every daemon, because a daemon never
+re-fetches… Polling `/v1/jwks` would make this automatic and is exactly what must not
+happen — it would put the control plane back in the runtime path."* The second half
+still holds, and is why the key set is **announced** rather than polled for: a daemon
+that hears nothing keeps verifying with what it holds.
 
-**Status.** Deliberate non-goal.
+**Status.** Reversed an earlier decision.
 
 ### Q7.40 — What is human authentication?
 
@@ -41174,7 +45721,9 @@ client. Does the answer hold?
 app reaches a daemon on the **same computer** over loopback. `probeRoute` returns
 two answers again; `Route` carries a `kind`, read by `settleAnswer` and by nothing
 else. A browser cannot take this path at all — `localBaseFor` answers `null` outside
-the shell, because a page served over `https:` cannot reach `http://127.0.0.1`.
+the shell, because a page served over `https:` cannot reach `http://127.0.0.1`. That
+last clause is a browser's policy and varies by browser; since Q1.655 the daemon
+refuses such a page itself, by its `Origin`.
 
 **Why, and it is one fact Q7.135 did not weigh: who can take this path.** That entry
 priced the loss correctly — the relay reads live user, machine and grant rows before
@@ -41614,7 +46163,9 @@ than discovered later:**
   The CLI refuses with a sentence naming the remedy — the app for a remote
   machine, `REEMOAT_URL` for a local one — rather than degrading. Adding a
   plaintext path back for one CLI would put the fleet's traffic in the clear again
-  for whoever holds a token.
+  for whoever holds a token. [⚠ amended by Q1.661: a remote client exists again, `pnpm
+  reemoat`, on the app's own channel with a key pair bound to an API key; still no
+  plaintext path, and by Q1.662 `REEMOAT_TOKEN` opens no channel.]
 - **The relay's CORS surface is gone**, and `CORS_ALLOW_METHODS` had its only
   relay-side driver there. A WebSocket handshake is not preflighted, so there is
   no browser question left for that process to answer. `src/cors.ts` is still the
@@ -42614,3 +47165,600 @@ browser login has since been finished on this machine and carried a session unde
 the launchd daemon; whether through the wizard is not recorded.
 
 **Status.** Known limitation.
+
+### Q7.155 — Why does a system name its endpoints by protocol, and what is still owed before a second harness is routed?
+
+**Decision.** A system lists `endpoints` keyed by `WireProtocol` — Anthropic Messages,
+OpenAI Responses, OpenAI Chat Completions — where it had one address and ACP's coarse
+`apiType`. `routeFor` is the single answer to whether and how a harness reaches a
+system: `hostable` reports its refusal and `applySystem` sends its route, so the two
+can no longer be about different pairings. Nothing that was allowed or refused has
+changed: the matrix is the same 54 cells in the same four sentences, and the daemon's
+answer to `GET /systems` is the same bytes.
+
+**Why.** Q7.114 found the matrix "smaller than it looks" and it stayed at four routed
+cells, all of them Claude Code at an Anthropic-shaped address, because the pair was the
+unit: one address, one type, one harness that could be told. The protocol is the unit
+that generalises. A harness speaks some of the three, an endpoint answers some of the
+three, and a pairing is their intersection — which is how one account at a provider
+serving all three reaches every harness with a door, with nobody translating.
+
+**What a manifest's row becomes.** `declaredEndpoints` files a rung-5 `anthropic` under
+Messages and an `openai` under Chat Completions. A manifest does not say which OpenAI
+dialect it means and nothing distinguishes the two yet: ACP's `supported` says only
+`openai`, and `ACP_API_TYPE` reads that as either. `apiType` stays on the row as the
+label an app from before this reads, and nothing routes on it.
+
+**What the doors turned out to be.** Measured 2026-10-11, one entry each: Q6.123
+(claude), Q6.124 (codex), Q6.125 (kimi), Q6.126 (opencode), Q6.127 (grok). Five of six
+harnesses can be pointed elsewhere; cursor declares nothing and documents nothing, and
+stays a refusal.
+
+| Harness | Speaks | The door | What it owes beyond an address |
+|---|---|---|---|
+| claude | Messages | `providers/set` and the model variables | the key in a header other than `authorization` |
+| codex | Responses | `providers/set` and `CODEX_CONFIG`'s `model` | the title call, guardian reviews and a bare reopen kept off OpenAI; the connector tools off |
+| kimi | Messages, Chat | four `KIMI_MODEL_*` variables | a home of this daemon's, or every mistake falls to the person's own account |
+| opencode | all three | an inline config | the whole config: both models, the three `agent` models, the provider list, a pin read back |
+| grok | all three | a `config.toml` in a relocated `GROK_HOME` | every key that names a model, and a retry bound |
+
+**A door is not an address.** Each of the five, set as its documentation suggests,
+sends something to a party nobody chose: a first message to OpenAI under the person's
+login, a title to OpenCode Zen, a search to Kimi's service, a title to xAI. None of
+them reports it, and three of them reopen a routed conversation on their vendor's
+default when the door is missing. So a row is routable when its door has been measured
+*closed*, which is more than reaching the endpoint, and why `ROUTED_MODEL_ENV` still
+holds one harness.
+
+**What is owed, in order.**
+
+- **A listener of this daemon's between the harness and the endpoint.** Three of the
+  doors are an environment or a file, where Q3.515 forbids a vendor's key; a loopback
+  address and a credential good for one launch may ride them. It also sends each
+  vendor the header that vendor reads, which is what Q6.123 found broken.
+- **Refusals in a status the harness ends on.** A 400 with a sentence ends a turn at
+  once on claude, codex, opencode and grok. A 5xx holds one for three minutes on
+  claude and seventeen on grok, and a 401 reads as a sign-in failure everywhere. kimi
+  shows nothing an endpoint says, so its sentence has to reach the transcript another
+  way.
+- **Translation only where the intersection is empty**: Messages to Responses, then
+  the reverse. Every harness returned an opaque reasoning blob byte-identical across
+  turns and a resume, so what a translator must carry can ride the conversation and
+  none of it need live in the daemon.
+
+**Rejected.** *A second direct path with the vendor's key in the door.* It is what
+three of the doors would take with no listener, and it is the one thing Q3.515 rules
+out. *Routing on the label.* `openai` would have paired codex, which speaks only
+Responses, with every Chat-only endpoint a plugin names.
+
+**Status.** The table and `routeFor` are built, the listener with the doors of
+claude, opencode and grok (Q7.157, Q7.158), and Messages into Responses (Q7.159).
+kimi's and codex's doors and the reverse translation are not built.
+
+### Q7.156 — Can a subscription be spent in a harness other than its vendor's?
+
+**Position.** Only where the vendor says so, which is a different answer for each of
+them and a fact about a contract, not about a protocol. An API key is sold to be used
+from anywhere, so reaching every harness with one is engineering (Q7.155). A
+subscription is a sign-in to the vendor's own client, and what else may hold that
+sign-in is the vendor's to say.
+
+**Read** 2026-10-10 and 2026-10-11, from the vendors' own pages and the tools' own
+sources; none of it driven here.
+
+| Subscription | Outside its own CLI |
+|---|---|
+| ChatGPT | OpenAI's "Sign in with ChatGPT" programme, launched 2026-09-29: a client issued to one person, the public Responses endpoint, no hosted tools. Its documentation is for "open-source and locally hosted apps"; a paid or remotely hosted one fills in a form |
+| Claude Free, Pro, Max | prohibited: Anthropic's terms allow those credentials in its unmodified CLI and forbid any other program to hold or relay them |
+| Gemini CLI, Antigravity | prohibited in third-party software, with account suspensions on record |
+| GitHub Copilot, SuperGrok | partnerships with named clients; opencode is one, this product is not |
+| Kimi Code, Z.ai's coding plan | a key, in tools the vendor lists, for interactive use |
+
+**What opencode does** is two things. Since 2026-01 it has signed in with the Codex
+CLI's own client id and called ChatGPT's backend address, which OpenAI's staff
+encourage and its programme's documentation says not to do. Since its 2.0 line it also
+implements the programme.
+
+**What a router that "turns subscriptions into one API" does** was read off one, at
+its release tag: it signs in with each vendor CLI's client id and makes its requests
+look like that CLI — a forged billing header and client hash for Claude, a pinned
+client version and TLS profile for ChatGPT, the same for six more. Its own screen says
+the session "is not authorized for proxy/router use" and that the account may be
+restricted, and its tracker holds the bans. Its protocol translation is real, and is
+bound to its own database and provider registry.
+
+**Decision.** Nothing here presents itself as another vendor's client, for any vendor.
+The ChatGPT plan is to be reached through OpenAI's programme and no other way, as a
+system of its own beside `openai`, whose key and whose sign-in are two products the
+way Moonshot's are (Q3.488). A Claude or Gemini sign-in is never a system credential:
+whatever spends system credentials takes a system and no harness, so it has nothing to
+read one from. Somebody who runs such a router on their own machine reaches it as they
+reach any local endpoint, and nothing in this repository names it.
+
+**What it would take.** OpenAI's answer on whether a product with a hosted control
+plane and a paid tier is one of the clients its programme is open to. And a decision
+this daemon has not had to make: a grant on a machine lets another person start
+sessions there, and a plan signed in on that machine would then be theirs to spend.
+The documentation binds each issued client to "the authenticated user", and the terms
+page it points to could not be read, so what it says of that is unknown. It would be a
+check on who is asking, on a daemon that "stops asking who the subject is".
+
+**Status.** Not built.
+
+### Q7.157 — What stands between a routed agent and its vendor?
+
+**Decision.** A listener of this daemon's, on loopback. A harness with a door in
+`HARNESS_DOORS` is handed that address and a credential good for its own agent
+process, in `providers/set`; the gateway adds the vendor's key and sends the request on.
+`routeFor` says which way a pairing goes, `SessionRuntime.openRoute` hands out the
+grant, and `applySystem` closes it with the agent. Claude's door is the first.
+
+**Why.** Q6.123: the four built-in routed rows had never signed a request. Claude Code
+overwrites the one header they all used, and no header it leaves alone reaches every
+vendor. A request sent from here carries `authorization` as each vendor documents it.
+The same listener is what Q7.155 found the other harnesses owe, since three of their
+doors are an environment or a file, where Q3.515 forbids a vendor's key.
+
+**Measured** 2026-10-11, the real `claude` 2.1.296 driven through the real gateway with
+`pnpm doorprobe --gateway messages`, the recorder standing where the vendor would:
+
+- Every request arrived signed with the vendor's key in `authorization`, and carried
+  six headers: the content type, `accept`, the user agent and the two Anthropic ones.
+  The harness's credential, its session id and its client headers stopped at the
+  gateway. Its `HEAD /api/hello` was answered there and reached nobody.
+- A turn, a title call, a compaction with its seventeen token counts and a resume in a
+  new process all passed; the opaque reasoning blob came back identical through it.
+- A vendor answering 401 ended the turn in 0.1 s with *refused the key saved on this
+  machine* and the vendor's words, where the same answer unmediated cost 185 s and read
+  as the agent's own sign-in failing. A 403 the same.
+- A launch that named another model than its grant's was refused in 0.3 s with both
+  names, and nothing reached the vendor.
+
+**What it reverses.** Q1.620 counted this daemon's `fetch` calls at three with none on
+a session's path; there are four and this one is. The property was never the number: it
+is that each is named, which `gatewaycheck` now asserts as a list. Q7.114's "never an
+environment variable" narrows to what it was protecting — no vendor's key — and what
+an agent holds is a loopback address and a credential that opens nothing once its
+process is gone.
+
+**What it does not change.** The credential is still on the `claude` command line,
+where the adapter puts everything `providers/set` gives it; it is the gateway's now and
+not the vendor's. An agent runs as this uid and can read the database the key is in,
+so this is hygiene of the kind `agentEnv` is, and no fence.
+
+**Rejected.** *Moving each row's key to `x-api-key`*: reaches OpenRouter, measured not
+to reach Z.ai. *Rewriting a request's model to the grant's*: the session would run a
+model its own control does not show. *A fallback to the vendor's address when the
+gateway is off*: the path Q6.123 measured broken, kept alive as the one nobody tests.
+*A route on the daemon's own HTTP surface*: that one is reachable through the relay,
+gated on a token an agent must never hold, and buffers what it answers.
+
+**Status.** Current. A plugin's harness is still handed the vendor's address and key:
+nothing is known about what its adapter does with a header. Not measured: the model a
+claude subagent names, which the gateway refuses if it is another.
+
+### Q7.158 — How is a harness that answers nothing about routing pointed at the gateway?
+
+**Decision.** At its spawn. `HARNESS_DOORS` holds two kinds of row: claude's, told
+through `providers/set` after the handshake, and a door `via: "spawn"`, whose
+`prepare` is given the gateway's address, the launch's credential, the model and a
+home of this daemon's, and answers the environment the process starts with.
+`launchThroughDoor` opens the grant before the spawn and ends it with the process.
+opencode and grok have one each.
+
+**Why at the spawn.** Neither declares `providers` (Q6.126, Q6.127), so there is
+nothing to tell them afterwards, and `routeFor` reads the door and never the agent for
+them. What can be read back is the agent's own model control, as on a native pairing:
+`held(model)` is what it must show, `pinNativeModel` sets it and reads it again, and a
+start that cannot get there refuses where a resume demotes (Q2.216).
+
+**opencode.** The whole inline config Q6.126 found it needs: the model under `model`,
+`small_model` and the three `agent` entries, the one provider under
+`enabled_providers`, `share` off, and the provider itself in the protocol the route
+chose. Its XDG directories are a home per harness under this daemon's state root, so
+no config of the person's is merged under it. The provider's id is a constant, since a
+session reopened under another falls back to opencode's own models.
+
+**grok.** A `config.toml` rewritten at every launch in a home per session: `default`,
+`session_summary` and `allowed_models` all naming one block, the block naming the
+model, the gateway, the protocol, a retry bound and the variable the credential is in.
+Per session because the file holds one default; with only a pin, Q6.127 saw the title
+go to xAI. The block's key is the model's id with everything but letters, digits and
+dashes replaced, and is what grok's control shows. An xAI key in the daemon's own
+environment is withheld, or grok checks it against xAI at the handshake.
+
+**Measured** 2026-10-11, the production doors of the real opencode 1.18.35 and grok
+1.0.40 driven with `pnpm doorprobe --door <harness>:door --gateway <protocol>`, and
+then through a daemon of their own against the vendors with a key that is not one.
+
+- In each of the three protocols, both: a session opened, the control read the held
+  value as its only choice, two turns and a resume in a new process reached the
+  recorder signed with the vendor's key, and the gateway refused nothing — no request
+  named another model, the title calls included. The opaque reasoning blob came back
+  identical on Messages and Responses. Nothing was on a command line.
+- grok carried a model id holding a slash and a dot: `vendor-some-model-4-5` on the
+  control, the id itself on the wire. Three turns were eight requests: it asks for a
+  summary of every turn.
+- Through a daemon: opencode on Moonshot answered *Moonshot refused the key saved on
+  this machine* in 2 s; both sessions came back by themselves after the daemon was
+  restarted and reached their vendors again through new credentials.
+- grok on OpenRouter answered **`Internal error`** and nothing else: it puts what an
+  endpoint says in the error's `data`. `describeTurnError` now carries a `data` that
+  is a string, or holds a `message`, into the sentence, for every harness.
+
+**What the app is told.** `hostedProtocols` per harness, as `AgentRouting.hosts`, and
+`SystemInfo.protocols`; it allows a pairing where the two meet. A harness pointed at
+its spawn answers nothing about routing, so every field an older app reads is sent
+empty, and that app refuses a row it has no way to draw. The matrix went from eleven
+allowed cells to eighteen with no endpoint added.
+
+**Not built.**
+
+- **kimi's door.** It is measured and takes four variables, but kimi shows nothing an
+  endpoint says (Q6.125): a refusal there ends the turn in silence. It owes a way for
+  the gateway's sentence into the transcript that is not the answer's body.
+  `GrantSpec.onFault` is the seam; an `error` event ends a turn in `Session.prompt`,
+  so what carries it must not be one while kimi's own turn is still open.
+- **codex's door.** `providers/set` and `CODEX_CONFIG` reach the endpoint (Q6.124),
+  and three things leave by another way. It owes the built-in provider pointed
+  somewhere that sends nothing to OpenAI, and escalations that arrive as permission
+  requests in every mode.
+- **Removing a grok session's home** with the session. Each is about 1 MB of grok's
+  own documentation.
+- **A context size.** opencode reports no usage without a limit in its config, and
+  nothing here knows a routed model's.
+- **The name on the control.** opencode's reads `reemoat/<model>` and grok's a
+  respelling; the app draws what the agent published.
+
+**Rejected.** *One grok home for every session*: one file, one default. *The person's
+own opencode config merged under the door*: it may be JSONC, and each key it holds is
+a way out. *Pinning in the gateway what the harness would not hold*: Q7.157.
+
+**Status.** Current.
+
+### Q7.159 — How does a harness that speaks one protocol reach an endpoint that speaks another?
+
+**Decision.** The gateway translates, for the pairs `TRANSLATIONS` lists, and
+`routeFor` ends a route in another protocol only where the two sides share none. One
+pair exists: Anthropic Messages in, OpenAI Responses out. With it `SYSTEMS.openai`
+names OpenAI's API endpoint and claude reaches it, which is the cell Q7.114 said
+"cannot be without a translating proxy this product does not run".
+
+**Two rows it makes real.** `openai` and `anthropic` each name their vendor's API
+endpoint, for an API key saved as that system's. Both are another product than the
+sign-in their native harness holds, as Moonshot's two are (Q3.488): the key is a system
+credential, the sign-in is the harness's, and nothing reads one for the other.
+`PUT /systems/:system` refuses a Claude subscription token by its prefix, for every
+system, since it is a key to none (Q7.156).
+
+**Where the state is.** In the conversation. A Responses reasoning item must be sent
+back on the next request or the model loses its own reasoning, and its
+`encrypted_content` means nothing to anybody else. The translator packs the item into
+the Messages thinking block's `signature`, marked `rmr1.`, and unpacks it in place
+when the harness sends the block back. Nothing is kept in the daemon, so a restart, a
+resume and a second daemon all see the same thing.
+
+**Measured** 2026-10-11, the real `claude` 2.1.296 through the gateway with
+`pnpm doorprobe --gateway messages --upstream responses`, the recorder answering as a
+Responses endpoint, and then through a daemon against the vendors with keys that are
+not keys.
+
+- The recorder was sent Responses requests: the prompt as `instructions`, the turn as
+  input items, a `system` message mid-conversation as a `developer` item, 25 function
+  tools, `store: false`, the title call's JSON schema under `text`. Claude drew the
+  answer and the reasoning summary as its own.
+- **The packed reasoning came back identical** on the next turn and after the process
+  was ended and the conversation resumed: the recorder's blob went out in a
+  `signature`, through the real CLI, and arrived as `encrypted_content` again.
+- Through a daemon, claude on `openai` reached OpenAI's Responses endpoint and drew
+  *OpenAI refused the key saved on this machine* with OpenAI's words; opencode on
+  `anthropic` drew Anthropic's *invalid x-api-key*; grok on `openai` the same as
+  claude. kimi on `openai` and codex on `anthropic` were refused when the pairing was
+  saved.
+
+**What is refused and what is left behind.** A content block the other protocol has
+no place for refuses the turn in a sentence naming it. A top-level request option the
+translator does not read is dropped, which is the opposite call and deliberate: a
+harness adds one in an update, and refusing it ends every turn of every session until
+a release learns its name. A hosted tool of the harness's own vendor is dropped from
+the tool list. A token count is a 404.
+
+**Not carried, and it costs something.** OpenAI's `phase` on an assistant message has
+no place in a text block. The title call asks for the reasoning effort the turn does.
+A `document` block is refused though a counterpart exists. An error inside a stream
+that is fatal still rides as one a harness retries.
+
+**Not driven.** No real key: every row here reached its vendor and was refused for the
+key, so the path and the header are measured and a model's answer through it is not.
+Whether a model of one family does good work in a harness written for another is not
+something this measures at all, and Anthropic says of its own that it does not support
+it.
+
+**Rejected.** *A hub format every protocol passes through*: what one read off a router
+that has one (Q7.156) loses is the signature, the reasoning item and the cache marks,
+which is the part that matters. *Keeping the reasoning in the daemon, keyed by a
+call*: gone at a restart, silently. *Refusing an option it does not know*: above.
+
+**Status.** Current. The reverse pair, and either into Chat Completions, are not
+built: nothing routes to them, since opencode and grok speak all three themselves.
+
+### Q7.160 — How is a ChatGPT plan signed in to, and what does the daemon hold of it?
+
+**Position.** Built on the daemon's side and switched off: `REEMOAT_CHATGPT_PLAN=on`
+is what lists `chatgpt` as a provider. It was written against the documentation of
+OpenAI's "Sign in with ChatGPT — ChatGPT plan usage" programme and has never been
+driven with a real account, and whether this product is one the programme is open to
+is OpenAI's to say (Q7.156).
+
+**What the documentation says**, read 2026-10-11 in full from its own pages, with one
+reference implementation beside it.
+
+- **The client is issued at the first sign-in.** The authorize request names
+  `dynamic_agent_client`; after the person names and authorises the agent, the
+  callback carries the client id to save, "bound to the authenticated user". There is
+  no secret and no separate registration call.
+- **The page hands back to this computer.** "Use an HTTP loopback callback on
+  `127.0.0.1`… only the port may vary." No device code and no pasted code is
+  documented. For a client on another computer the documentation's one answer is to
+  sign in locally and carry the credential file across.
+- **Tokens.** An access token good for an hour and a refresh token good for thirty
+  days, replaced at each use. A list of errors that mean signed out; anything else on
+  a refresh is a fault to fix, not a sign-out.
+- **Inference** is the public Responses endpoint with the access token as a bearer.
+  A request must not be stored, must stream, may hold no `system` message item, and
+  must omit a list of fields, the output limit and the temperature among them. Hosted
+  tools are not offered. One model is named.
+- **Refusals** carry their own codes: a plan at its limit is a 429, an account that
+  may not use its plan here a 403.
+- **Who it is for.** "Open-source and locally hosted apps. If you're interested in
+  offering it in a paid or remotely hosted app, complete the interest form." The terms
+  page it points to could not be read.
+
+**Decision.** `chatgpt` is a system of its own beside `openai`: the same address,
+another product, as Moonshot's two are (Q3.488). Its row names a sign-in flow where
+the others name nothing, and a system that names one takes no key.
+
+- **`openaiSignIn`** is the flow, every call through `IdentityTransport`: the
+  authorize address, the exchange, the identity token's signature checked against the
+  provider's keys with nothing but `node:crypto`, the refresh.
+- **`SystemSignInRuns`** holds an attempt: a listener on `127.0.0.1` at a port of its
+  own, on the path the documentation names, open for ten minutes. A second attempt for
+  a system ends the first.
+- **`system_sign_ins`** holds what a sign-in left, and who finished it. This machine's
+  own name to the provider is minted once and kept through a sign-out.
+- **`SystemCredentials`** is what the gateway asks on every request: a key, or the
+  access token, renewed a minute before it would stop working. Five requests that find
+  it stale make one call, since a refresh token is spent by its first use, and the new
+  one is stored before the new access token is.
+- **`shapeForChatgptPlan`** puts a request in the shape the programme takes after any
+  translation: forces what is required, drops what is rejected, turns a `system`
+  message into a `developer` one, and refuses what names state kept at OpenAI.
+- A plan's 429 becomes a refusal that ends the turn, with OpenAI's words: every
+  harness measured spends minutes retrying one (Q6.123–Q6.127).
+
+**From another computer.** A browser on a phone is sent back to `127.0.0.1` there,
+where nothing listens. `POST /systems/sign-in/:id/redirect` takes the address it could
+not load. Only the code and the state are read from it, and only where it is this
+attempt's own address; the code is useless without the verifier, which never left the
+daemon. **This is not in OpenAI's documentation.** It is the same redirect, carried by
+hand.
+
+**Not built.**
+
+- **Anything in the app.** No card signs in, and an app that does not know the
+  listing's `signIn` field draws a key box that is refused in words. The routes are
+  the whole of it until a real sign-in has shown the flow works.
+- **A second sign-in that reuses the issued client**, which the documentation asks
+  for, and **revoking at sign-out**, which it also asks for. Signing out here forgets
+  the tokens and tells nobody.
+- **A whole answer for a harness that asked for one.** The programme only streams, and
+  nothing here assembles a stream; such a request is refused in a sentence. claude asks
+  for one after a stream has been cut on it repeatedly.
+- **Who may spend it.** A grant on a machine lets another person start a session
+  there, on whatever is signed in. `signed_in_by` is recorded and nothing reads it.
+- **The models an account lists.** The row names the one the documentation does.
+
+**What only a real sign-in can show.** Whether this product is eligible at all; the
+identity token's actual algorithm and claims, which the documentation does not state
+and the flow takes from the reference implementation; the shape of the token
+endpoint's errors; whether function tools sent flat are accepted, where the
+documentation says to group them.
+
+**Status.** Not driven. Switched off.
+
+### Q7.161 — How does a Mac the app set up as a machine come back after a reboot?
+
+**Question.** The first-run path on a Mac is the app: sign in, and the app makes this
+computer a machine and runs its daemon as a child (Q7.139, Q7.148). The close button
+puts the app away and the daemons run on (Q3.697), but a reboot or a Quit ends them,
+and nothing starts them again until somebody opens the app. From a phone the machine
+is simply offline. A daemon installed by `install.sh` has a unit that starts at login;
+this one has nothing.
+
+**Decision. It does not, and nothing puts the app in the login items.** A daemon the
+app runs is the app's child: it starts with the app and stops when the app quits, so a
+Mac the app set up is a machine while the app is open and offline otherwise. **Only a
+daemon `install.sh` set up starts by itself**, from its own unit; somebody who wants
+the computer there after a restart runs the installer, and the app adopts that daemon
+as it always has. The owner's decision, 2026-10-14.
+
+**What was built first, and taken back out.** On 2026-10-11 the answer was the
+opposite: the app opened at login with its window put away and started its daemons.
+It was built on 2026-10-12 as the system's own login item (`SMAppService`), switched
+on by itself the first time the app's supervisor started a daemon, with a switch on
+the machine's screen to turn it off and a launch the system made opening hidden. Two
+days of development builds carried it and no release did. The owner met it as an app
+that had put itself in the login items and ruled it out whole: an app nobody opened
+should not be running, and a daemon that cannot outlive the app has no business in
+the login items either. Not kept as a switch that starts off: the rule is that one
+thing starts by itself, and it is the installer's daemon.
+
+**What is left is one removal.** Those builds registered the app without asking, so
+this one takes the registration back rather than leave it for System Settings.
+
+- **Where the earlier build left its mark, and only there.** It wrote `login_item`
+  into `server.json` before it registered. No build writes that key now, so it is read
+  out of the keys kept for other builds (`holds_login_item`), and it is the trigger:
+  an item registered any other way is never touched.
+- **`retire`, from the launch thread alone**, before any daemon is started, sends the
+  unregistration and reads the system's answer back. The mark is removed only once the
+  system no longer says *enabled* (`taken_back`, `forget_login_item`), so a removal
+  that failed is tried at the next launch and one that worked is never repeated. An
+  item somebody already removed by hand refuses the removal and still reads as gone.
+- **Never from a debug build or outside the bundle that was registered** (`bundled`):
+  asked from anywhere else the system answers about another item, and the mark would
+  go for nothing.
+- **It is a write at launch, the only one.** "Nothing is written at startup" was about
+  accounts and still holds for them; taking the key out leaves a pre-accounts file one.
+- `nativecheck` pins that the one file naming `SMAppService` never sends a
+  registration, that no command and no window names a login item, and `retire`'s one
+  caller; `webcheck` that no bridge call and no screen does.
+
+**Measured, 2026-10-12, macOS 15.6**, for the decision that was taken back, and still
+what the removal rests on. Releases are unsigned and a default build is
+`adhoc,linker-signed` with no bundle seal. From such a bundle, in a temporary directory
+outside `/Applications`: never registered reads *not found*, register answers and
+reads *enabled*, unregister reads *not registered*. A registration survives the binary
+being rebuilt (a new code hash) and the bundle being moved, which is why a later build
+can take it back. Nothing appeared in `~/Library/LaunchAgents`.
+
+**Rejected.**
+
+- **A switch that starts off.** It keeps a second thing that can start by itself, for
+  a daemon that stops the moment the app is quit.
+- **Keeping the daemon alive outside the app**, as a unit of its own, so it alone
+  starts at login. That is `install.sh`'s shape and a second supervisor for the same
+  roots: the app's daemons are per account (Q7.149), it reads their exit codes to
+  finish a setup, and a unit has neither. Somebody who wants that runs the installer.
+- **A LaunchAgent plist written by the app.** It trips `managed_unit` at both call
+  sites, which globs that directory for any `*reemoat*.plist` to stop two daemons
+  racing for one enrollment code, and it bakes a path that moves with the app.
+- **Unregistering whenever the system says the item is on.** It would undo an item
+  somebody added themselves, at every launch. The mark names exactly what this app did.
+- **Leaving the earlier registration to be removed by hand.** The build added it
+  without asking; the one that stops doing so is the one that can undo it.
+
+**Costs.** A Mac the app set up is offline after every restart until the app is
+opened, which is what this entry's question was about and is now the answer. The
+removal is code with an end: `login.rs`, the two `config.rs` functions and
+`.claude/rules/native-login.md` go once no computer still runs a build of those two
+days.
+
+**Not measured.** The removal on a Mac that holds the item: the two messages are the
+ones measured above, sent from a later build of the same bundle.
+
+**Status.** Current. The decision of 2026-10-11 was built and is taken out; the
+removal is not driven on a real Mac.
+
+### Q7.162 — What about tasks is knowingly not built?
+
+**Position.** The board (Q2.258 to Q2.261, Q3.719 to Q3.735) is a first cut, and these
+are its edges, each left on purpose or on the owner's word.
+
+- **Teams and executors**: named agents per project, and who may be handed what. Out of
+  scope by the owner's word, 2026-10-14; a proposal names a harness.
+- **Jobs and task ids** as the mockups and the trackers draw them (`MUL-12`). A task is
+  named by its title and found by search; its address is its session's nickname.
+- **The bell as a queue to work through**, and **Hand off**. The bell still opens the
+  longest-waiting session.
+- **A proposal's title and brief** are taken as written; its assignee and folder can be
+  changed first (Q3.725).
+- **Moving a task that has a conversation** to another machine: its conversations live
+  where it is (Q3.725).
+- **An order inside a column**, and **a finger dragging a card** or a line (Q3.728,
+  Q3.733).
+- **The dispatcher**, parked on the owner's word, 2026-10-15 (Q3.735).
+- **A person other than this account's as a task's holder.** You is whoever is looking.
+- **How long a task has waited.** The age on a card and a line is the task's own (Q3.732);
+  nothing records when a task began to need its person.
+- **The other five harnesses.** claude was driven end to end; the rest ask permission
+  for each of the four tools as for any MCP tool, and none was measured.
+- **`pnpm client` verbs** for tasks. [Built instead as `pnpm reemoat task`, from anywhere with an
+  API key (Q1.661, Q4.131).]
+- **WKWebView's animations.** The board, its drag and its timings were driven there; its
+  animations were not seen, the stand's screen being locked (Q3.728, Q3.729).
+
+**Status.** Not built. Amended by Q2.264 to Q2.269: the columns are the board's own, and a
+task's run moves between machines with its conversations' code (Q7.163 is that work's edges).
+
+### Q7.163 — What about the configurable board is knowingly not built or not measured?
+
+**Position.** The board of Q2.264 to Q2.269 is built and driven on stub agents; these are
+its edges.
+
+- **The reference classifier `plugins/jev`.** The contribution, the host's `classify` and
+  the engine's use of it are built and driven with an in-process stand-in; the plugin that
+  calls TypeSafe was refused by this session's permission check, as code that sends a
+  task's context off the machine, and is the owner's to approve (Q2.267).
+- **Whether a note after a slash command reaches claude** (`/review` and the block after
+  it). Read, not run: claude-agent-acp 0.73.0 hands both blocks to the CLI as one message;
+  whether the CLI then runs the command and keeps the block is not measured: without it, `self` abstains on a skill's run and the next judge
+  decides, which is the ladder working rather than failing.
+- **A bundle's weight and time through a relay.** The 64 MiB bound and the 512 KiB pieces
+  are measured only in one process (Q2.269).
+- **Two copies settling by listings.** A higher epoch wins on a handoff; a copy read off
+  another machine's `/peer/tasks` does not yet retire an older one here.
+- **The switch to move tasks in the app's settings.** The control plane and the daemon
+  carry `tasksMove`; nothing in the app sets it yet, and its default is on, as messaging's is.
+- **A first run on another machine starts in the first machine's path.** A task that has
+  never run carries no code, so `launch` opens its first run in `cwd` as the task names it,
+  and on a machine whose clone sits elsewhere that run fails, now in words (Q2.274). Driven
+  only where the folder is the same path on both.
+- **A `code: none` folder is never removed.** One per task under `board-runs`, kept for the
+  task's next such run; a deleted or moved task leaves it, as it leaves its sessions.
+- **A task's files do not cross to another machine with it** (Q2.273). A handoff names them
+  and the receiver holds none, so a run there says in the history that they could not be
+  sent; the files stay where they were given, while its tombstone stands. Only the app's own
+  move of a task nobody started carries them (`carryFiles`).
+- **What a reviewer is told of the change.** A prompt can name the task and the last report,
+  not the branch or the commits a run went from and to.
+- **Out of the spec's scope**: a limit across the fleet, copies of tasks in waiting
+  columns, machine tags, several boards, an order inside a column, a finger dragging a
+  card, timers in columns.
+
+**Status.** Not built.
+
+### Q7.164 — What of the spec's stage 7 is not built?
+
+**Position.** Reversed on the owner's word (Q3.739), so these are not built: a Chats
+column, a chat dragged into a column becoming a task (*Attach to task* in a conversation's
+menu stays the way), machines as a filter in place of pages, and For you as a phone's
+first screen. **Yours**, cards a column holds for its person, is computed and not drawn.
+Nothing of Q3.740 to Q3.742 was seen in WKWebView; Chromium and `webcheck` are the
+evidence. `@reemoat/board`, and with it `yaml`, is in the app's main bundle.
+
+**Status.** Not built.
+
+### Q7.165 — What of the config agent is not built?
+
+**Position.** The documentation page `BOARD_DOCS_URL` names: the owner wanted the link
+before the page, and `BOARD_GUIDE` is its draft. The conversation moving with the agent: a
+new one starts with the board alone. A way in on a phone: Edit board is reached from the
+board's bar, drawn at lg. `board_simulate` cannot walk past a role pinned with `on`, so the
+guide tells the agent to walk a copy without the pin.
+
+**Status.** Not built.
+
+### Q7.166 — What of driving the board from outside is not built?
+
+**Position.** The owner, 2026-10-18, on an orchestrator agent that had been planned in full (a
+session with a purpose, tools of its own to create, start, move and comment on tasks, and the
+daemon waking it as they changed): *"remove the central agent; leave only sending tasks in from
+outside and acting on the board by API key; let orchestration be the person's own work, outside
+Reemoat."* So no session gains a tool for it, and the nine task and board tools stay as they were
+for every session. What drives the board from outside is Q1.661's key and Q4.131's client; these
+are its edges.
+
+- **No orchestrator agent**, by the owner's word. Not to be proposed again unasked.
+- **Polling, not notifications.** `tasks.wait` and `reemoat task wait` ask `GET /tasks` every few
+  seconds, following a task the board hands to another machine by its tombstone; the daemon tells
+  nobody outside it when a task moves.
+- **Keys with scopes of their own**, so a script's key could reach tasks and no session: the real
+  answer to Q1.661's cost. A grant's scopes would be met with the key's.
+- **Publishing to npm**, other languages (the Noise vectors in `packages/protocol/vectors` are the
+  conformance kit), a key pair in the OS keyring, and more than one key pair per API key.
+- **Files.** A task's attachments need `POST /tasks/uploads` with a streamed body; downloads need
+  the pieces the app fetches (Q6.120). Sockets, and so `attach`, are not carried either.
+- **`GET /tasks/:id`.** The client reads one task off the listing.
+
+**Status.** Not built.

@@ -4,6 +4,7 @@ import type { ContentValue } from "./elicitation";
 import type { SessionId } from "./ids";
 import type { MachineConnection } from "./machine";
 import type {
+  DevicesAnswer,
   MachineSettingsView,
   AgentAuthListing,
   AgentCapabilities,
@@ -28,6 +29,14 @@ import type {
   RootListing,
   SessionList,
   SessionSnapshot,
+  BoardDocument,
+  BoardWritten,
+  TaskAssignee,
+  TaskCommentView,
+  TaskFeed,
+  TaskList,
+  TaskSnapshot,
+  TaskStatus,
   ImportAccepted,
   PluginInstalled,
   PluginListing,
@@ -37,6 +46,23 @@ import type {
 } from "./wire";
 
 /** Bound to one machine, so a session id can never reach the wrong daemon. */
+/** What `PATCH /tasks/:id` takes; an agent or a folder alone keeps the other. */
+export interface TaskChangeBody {
+  title?: string;
+  brief?: string;
+  summary?: string;
+  status?: Exclude<TaskStatus, "needs_you">;
+  agent?: string;
+  customAgent?: string | null;
+  /** Nobody or its person; naming an agent assigns it (Q2.261, Q2.262). */
+  assignee?: TaskAssignee;
+  cwd?: string;
+  /** Files staged by `uploadTaskFile`, added to the task's own; an older daemon drops them without a word (Q2.277). */
+  attachments?: string[];
+  /** Its place among its column's cards (Q2.278). */
+  rank?: number | null;
+}
+
 export class DaemonClient {
   constructor(private readonly machine: MachineConnection) {}
 
@@ -114,6 +140,29 @@ export class DaemonClient {
     return this.machine.request(`/custom-agents/${encodeURIComponent(id)}`, { method: "DELETE" });
   }
 
+  /** An older daemon answers the bare 404 `meansRouteAbsent` reads. */
+  devices(): Promise<DevicesAnswer> {
+    return this.machine.request("/devices");
+  }
+
+  /** `device` is this installation's own key and name, so whoever turns the lock on is let in beside it. */
+  setDeviceLock(on: boolean, device: { publicKey: string; name: string; platform: string } | null): Promise<DevicesAnswer> {
+    return this.machine.request("/devices/lock", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(on && device !== null ? { on, device } : { on }),
+    });
+  }
+
+  approveDevice(id: string): Promise<DevicesAnswer & { approved: true; id: string }> {
+    return this.machine.request(`/devices/${encodeURIComponent(id)}/approve`, { method: "POST" });
+  }
+
+  /** removed is false on a replayed delete whose first answer was lost. */
+  removeDevice(id: string): Promise<DevicesAnswer & { removed: boolean; id: string }> {
+    return this.machine.request(`/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
   machineSettings(): Promise<{ settings: MachineSettingsView }> {
     return this.machine.request("/settings");
   }
@@ -137,11 +186,13 @@ export class DaemonClient {
   putPeerLinks(
     links: readonly MachineLinkGrant[],
     policy: { messaging: boolean; isolated?: boolean; policyAt?: number } | null = null,
+    /** What its owner calls this machine, which a board's `on` names it by; an older daemon ignores it (Q2.274). */
+    name: string | null = null,
   ): Promise<{
     links: { id: string; target: { id: string; name: string }; expiresAt: number }[];
     messaging?: PeerMessagingState;
   }> {
-    const body = policy === null ? { links } : { links, ...policy };
+    const body = { links, ...(policy ?? {}), ...(name === null ? {} : { self: { name } }) };
     return this.machine.request("/peers/links", { method: "PUT", body: JSON.stringify(body) });
   }
 
@@ -273,7 +324,9 @@ export class DaemonClient {
     // Ignored when customAgent is given: the daemon fills it from the preset.
     agent: string;
     customAgent?: string | null;
-    cwd: string;
+    cwd?: string;
+    // A chat with no folder, in place of `cwd`; an older daemon refuses it `400 bad_request`, wanting a cwd (Q2.283).
+    scratch?: true;
     worktree?: boolean | "auto" | "require" | "never";
     branch?: string;
     // 409 `nickname_taken`, 400 `invalid_nickname`; an older daemon ignores it and answers a snapshot without one.
@@ -283,6 +336,130 @@ export class DaemonClient {
       method: "POST",
       body: JSON.stringify(body),
     });
+  }
+
+  /** An older daemon has no such route and answers the bare 404 `meansRouteAbsent` reads (Q2.258). */
+  listTasks(): Promise<TaskList> {
+    return this.machine.request<TaskList>("/tasks");
+  }
+
+  /** `key` makes a create that is sent twice one task; with `start` the daemon launches the agent and hands it the brief. */
+  createTask(body: {
+    title?: string;
+    brief: string;
+    agent: string;
+    customAgent?: string | null;
+    /** Nobody or its person; the agent named is still what a start would launch. */
+    assignee?: TaskAssignee;
+    /** The column a person made it in; never beside `start`. */
+    status?: "ready" | "review" | "done";
+    /** A column of the board, on a daemon that runs one; never beside `start` or `status`. Into a work column its run starts. */
+    column?: string;
+    labels?: string[];
+    cwd: string;
+    key: string;
+    start: boolean;
+    /** Files staged by `uploadTaskFile`, which the first message of every new conversation on it carries (Q2.273). */
+    attachments?: string[];
+  }): Promise<{ task: TaskSnapshot; session?: SessionSnapshot; sent?: boolean; existing?: boolean }> {
+    return this.machine.request("/tasks", { method: "POST", body: JSON.stringify(body) });
+  }
+
+  /** A file for a task or a comment not sent yet, staged on this machine until the create or comment names it. */
+  uploadTaskFile(
+    file: File,
+    name: string,
+    onProgress: (fraction: number) => void,
+    signal: AbortSignal,
+  ): Promise<{ upload: { uploadId: string; name: string; mime: string | null; bytes: number } }> {
+    return this.machine.upload(`/tasks/uploads?name=${encodeURIComponent(name)}`, file, onProgress, signal);
+  }
+
+  downloadTaskFile(id: string, fileId: string): Promise<Blob> {
+    return this.machine.download(`/tasks/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`);
+  }
+
+  /**
+   * A person's move, by column or by exit, from the column they saw it in: `409 task_moved` when it is no longer there,
+   * `409 task_working` while its agent works and the column is not final, which `stop` answers by stopping the turn first.
+   */
+  moveTask(
+    id: string,
+    body: ({ to: string } | { exit: string }) & { from?: string | null; stop?: boolean },
+  ): Promise<{ task: TaskSnapshot }> {
+    return this.machine.request(`/tasks/${encodeURIComponent(id)}/move`, { method: "POST", body: JSON.stringify(body) });
+  }
+
+  /** The feed and the history; an older daemon answers the bare 404 `meansRouteAbsent` reads. */
+  taskFeed(id: string): Promise<TaskFeed> {
+    return this.machine.request(`/tasks/${encodeURIComponent(id)}/comments`);
+  }
+
+  /** Into the run's conversation while one works, else into the next run's note. */
+  addTaskComment(id: string, text: string, attachments: readonly string[] = []): Promise<{ comment: TaskCommentView }> {
+    return this.machine.request(`/tasks/${encodeURIComponent(id)}/comments`, {
+      method: "POST",
+      // Omit the key when empty, so an older daemon sees the body it always saw.
+      body: JSON.stringify(attachments.length === 0 ? { text } : { text, attachments }),
+    });
+  }
+
+  /** The account's board as this daemon holds it; an older daemon answers the bare 404 `meansRouteAbsent` reads. */
+  board(): Promise<BoardDocument> {
+    return this.machine.request("/board");
+  }
+
+  /**
+   * The YAML whole, written against the revision this daemon was read at: `409 board_revision` carries the one it holds now,
+   * `400 board_invalid` every refusal.
+   */
+  putBoard(text: string, revision: number): Promise<BoardWritten> {
+    return this.machine.request("/board", {
+      method: "PUT",
+      headers: { "if-match": String(revision) },
+      body: new Blob([text], { type: "text/yaml" }),
+    });
+  }
+
+  /** This machine's config agent, or null; an older daemon answers the bare 404 `meansRouteAbsent` reads (Q2.270). */
+  boardAgent(): Promise<{ session: SessionSnapshot | null }> {
+    return this.machine.request("/board/agent");
+  }
+
+  /** The one there is, else a new one; `replace` retires the one there is first. Answers launch refusals as createSession does. */
+  startBoardAgent(body: { agent: string; customAgent?: string | null; replace?: boolean }): Promise<{ session: SessionSnapshot }> {
+    return this.machine.request("/board/agent", { method: "POST", body: JSON.stringify(body) });
+  }
+
+  /** Another machine's config agent replaced this one's. */
+  retireBoardAgent(): Promise<{ retired: boolean }> {
+    return this.machine.request("/board/agent", { method: "DELETE" });
+  }
+
+  /** A first start or another attempt; an empty body launches what the task was created with. */
+  /** Naming an agent or a folder assigns it: the task holds them for the next start too. */
+  startTask(
+    id: string,
+    body: { agent?: string; customAgent?: string | null; cwd?: string } = {},
+  ): Promise<{ task: TaskSnapshot; session: SessionSnapshot; sent: boolean }> {
+    return this.machine.request(`/tasks/${encodeURIComponent(id)}/start`, { method: "POST", body: JSON.stringify(body) });
+  }
+
+  /** `needs_you` is refused: the daemon alone says it. An assignee or a folder is weighed as a start weighs one. */
+  changeTask(id: string, change: TaskChangeBody): Promise<{ task: TaskSnapshot }> {
+    return this.machine.request(`/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) });
+  }
+
+  deleteTask(id: string): Promise<{ deleted: boolean }> {
+    return this.machine.request(`/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  attachSession(taskId: string, sessionId: SessionId): Promise<{ task: TaskSnapshot }> {
+    return this.machine.request(`/tasks/${encodeURIComponent(taskId)}/sessions/${encodeURIComponent(sessionId)}`, { method: "PUT" });
+  }
+
+  detachSession(taskId: string, sessionId: SessionId): Promise<{ task: TaskSnapshot }> {
+    return this.machine.request(`/tasks/${encodeURIComponent(taskId)}/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
   }
 
   /** The only read carrying complete model lists; the polled list truncates them. */
@@ -334,6 +511,8 @@ export class DaemonClient {
     queued?: boolean;
     id?: string;
     position?: number;
+    /** The conversation's task took it as a comment (Q2.282); `here` is whether the run it woke sent it into this one. */
+    taskComment?: { taskId: string; commentId: string; column: string; columnTitle: string; here: boolean };
     session: SessionSnapshot;
   }> {
     return this.machine.request(`/sessions/${encodeURIComponent(id)}/prompt`, {

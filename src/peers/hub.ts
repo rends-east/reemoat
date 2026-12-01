@@ -1,3 +1,4 @@
+import { HANDOFF_SCOPE } from "../auth.js";
 import { createHash, randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
@@ -5,6 +6,7 @@ import type { PeerOrigin, PeerPolicyKey, PromptMention } from "../events.js";
 import type { ManagedSession, MentionNote, PeerMidTurnResult, SessionRegistry, SessionSnapshot } from "../registry.js";
 import type { McpLaunch } from "../session.js";
 import type { OutboxEntry, PeerLink, SqliteMachineSettingsStore, SqlitePeerOutboxStore, SqlitePeerSeenStore } from "../store/sqlite.js";
+import { DEVICE_NOT_APPROVED } from "../e2ee.js";
 import { ASK_WAIT_MS, parseAskArguments, type PoseResult } from "./ask.js";
 import type { SendFileResult } from "./files.js";
 import type { PeerAnswer } from "./channel.js";
@@ -68,6 +70,7 @@ const REMOTE_MESSAGING_OFF = "Agent messaging is off on that machine.";
 export const MACHINE_ISOLATED = "This machine's sessions are isolated: they can message only each other.";
 export const REMOTE_ISOLATED = "Agent messaging on that machine is limited to its own sessions.";
 const POLICY_KEY: PeerPolicyKey = "peerMessagesPolicy";
+const NAME_KEY: PeerPolicyKey = "machineName";
 
 export type PeerStatus = "working" | "idle" | "waiting_for_user" | "asleep" | "starting";
 
@@ -193,12 +196,15 @@ export interface PeerPolicy {
   /** Its sessions message each other and nothing on another machine (Q2.244). */
   isolated: boolean;
   at: number;
+  /** Whether a task's run may move to or from another machine over these links (Q2.269). */
+  tasks: boolean;
 }
 
 /** One delivery: a flag it leaves out is left as it is, which is how an older app says nothing about it. */
 export interface PeerPolicyDelivery {
   on?: boolean;
   isolated?: boolean;
+  tasks?: boolean;
   at: number;
 }
 
@@ -207,6 +213,8 @@ export interface PeerMessagingState {
   isolated: boolean;
   env: boolean;
   policyAt: number;
+  /** Tasks move between machines: an older daemon omits it. */
+  tasks: boolean;
 }
 
 export type PeerPolicyStore = Pick<SqliteMachineSettingsStore, "readPolicy" | "writePolicy">;
@@ -234,8 +242,9 @@ export class PeerHub {
   readonly enabled: boolean;
   private readonly policyStore: PeerPolicyStore | null;
   private policy: PeerPolicy;
+  private name: string | null;
   private readonly network: PeerNetwork | null;
-  private readonly machineId: string | null;
+  readonly machineId: string | null;
   private readonly outbox: PeerOutbox | null;
   private outboxTimer: NodeJS.Timeout | null = null;
   private pumping: Promise<void> | null = null;
@@ -243,6 +252,7 @@ export class PeerHub {
   private readonly warn: ((detail: string) => void) | null;
   private readonly askWaitMs: number;
   private endpoint: string | null = null;
+  private tasksServed = false;
   // One per launch: a bearer stops naming the session when its process ends or a new one is handed out.
   private readonly tokenBySession = new Map<string, string>();
   private readonly sessionByToken = new Map<string, string>();
@@ -267,6 +277,7 @@ export class PeerHub {
     this.seen = options.seen ?? memorySeen();
     this.policyStore = options.policy ?? null;
     this.policy = storedPolicy(this.policyStore?.readPolicy(POLICY_KEY) ?? null);
+    this.name = this.policyStore?.readPolicy(NAME_KEY) ?? null;
     this.now = options.now ?? Date.now;
     this.warn = options.onWarning ?? null;
     this.askWaitMs = options.askWaitMs ?? ASK_WAIT_MS;
@@ -282,15 +293,31 @@ export class PeerHub {
     return this.allowed && !this.policy.isolated;
   }
 
+  /** Whether a task's run may come here from another machine or go from here to one: the links, and its own switch (Q2.269). */
+  get movesTasks(): boolean {
+    return this.reachesOthers && this.policy.tasks;
+  }
+
   messagingState(): PeerMessagingState {
-    return { policy: this.policy.on, isolated: this.policy.isolated, env: this.enabled, policyAt: this.policy.at };
+    return { policy: this.policy.on, isolated: this.policy.isolated, env: this.enabled, policyAt: this.policy.at, tasks: this.policy.tasks };
   }
 
   /** A delivery older than the one applied changes nothing; answers whether this one did (Q1.654). */
+  /** What its owner calls this machine, as the app last said with its links; null until one has. Other machines know it by the same name. */
+  get machineName(): string | null {
+    return this.name;
+  }
+
+  setMachineName(name: string): void {
+    if (name === this.name) return;
+    this.name = name;
+    this.policyStore?.writePolicy(NAME_KEY, name);
+  }
+
   setPolicy(next: PeerPolicyDelivery): boolean {
     if (next.at < this.policy.at) return false;
     const was = this.policy;
-    this.policy = { on: next.on ?? was.on, isolated: next.isolated ?? was.isolated, at: next.at };
+    this.policy = { on: next.on ?? was.on, isolated: next.isolated ?? was.isolated, tasks: next.tasks ?? was.tasks, at: next.at };
     this.policyStore?.writePolicy(POLICY_KEY, JSON.stringify(this.policy));
     if (was.on && !this.policy.on) this.switchedOff();
     else if (this.policy.on && !was.isolated && this.policy.isolated) this.isolatedFromOthers();
@@ -347,7 +374,7 @@ export class PeerHub {
     const session = this.registry.get(sessionId);
     const messaging = this.allowed && session?.peerMessages !== false;
     // Also served with messaging off: a question or a file is for the session's own person, which no messaging switch is about (Q2.250, Q2.252).
-    if (!messaging && session?.takesPosedQuestions !== true && session?.sendsFiles !== true) return [];
+    if (!messaging && session?.takesPosedQuestions !== true && session?.sendsFiles !== true && !this.tasksServed) return [];
     const bearer = launch?.bearer ?? null;
     const token = bearer?.token ?? randomBytes(32).toString("base64url");
     this.tokenBySession.set(sessionId, token);
@@ -395,6 +422,42 @@ export class PeerHub {
     return this.registry.get(callerId)?.sendsFiles === true;
   }
 
+  /** Once a task desk is open: its tools are for the session's own person, so the server is injected whatever messaging says (Q2.259). */
+  serveTasks(): void {
+    this.tasksServed = true;
+  }
+
+  /** The linked machines a caller's agent may read a board from: list_agents' own switches, read live (Q2.244). */
+  linksFor(callerId: string): PeerLink[] {
+    if (this.network === null || !this.reachesOthers || this.callRefusal(callerId) !== null) return [];
+    const at = this.now();
+    return this.network.links().filter((link) => link.expiresAt > at);
+  }
+
+  /** Links the account's board travels over: the machine's switches alone, never a conversation's (Q2.270). */
+  boardLinks(): PeerLink[] {
+    if (this.network === null || !this.reachesOthers) return [];
+    const at = this.now();
+    return this.network.links().filter((link) => link.expiresAt > at);
+  }
+
+  /** Links a task's run may cross: tasks move here, and the link's own capability says so (Q2.269). */
+  handoffLinks(): PeerLink[] {
+    if (this.network === null || !this.movesTasks) return [];
+    const at = this.now();
+    return this.network.links().filter((link) => link.expiresAt > at && carriesScope(link.token, HANDOFF_SCOPE));
+  }
+
+  request(link: PeerLink, request: { method: "GET" | "POST"; path: string; body?: unknown }, timeoutMs?: number): Promise<PeerAnswer> {
+    if (this.network === null) return Promise.resolve({ ok: false, status: 0, code: "no_network", relayUrl: null });
+    return this.network.request(link, request, timeoutMs);
+  }
+
+  askLink(link: PeerLink, path: string, timeoutMs: number): Promise<PeerAnswer> {
+    if (this.network === null) return Promise.resolve({ ok: false, status: 0, code: "no_network", relayUrl: null });
+    return this.network.request(link, { method: "GET", path }, timeoutMs);
+  }
+
   /** send_file: a file from this machine, put in the caller's own transcript (Q2.252). */
   async sendFile(callerId: string, args: Record<string, unknown>, signal: AbortSignal | null = null): Promise<SendFileResult> {
     const session = this.registry.get(callerId);
@@ -403,12 +466,17 @@ export class PeerHub {
   }
 
   /** ask_question: shown to the caller's own person as a card, answered in the call or later as their message (Q2.250, Q2.251). */
-  async pose(callerId: string, args: Record<string, unknown>, signal: AbortSignal | null = null): Promise<PoseResult> {
+  async pose(
+    callerId: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal | null = null,
+    named: string | null = null,
+  ): Promise<PoseResult> {
     const session = this.registry.get(callerId);
     if (session === undefined) return { ok: false, message: "this session no longer exists" };
     const posed = parseAskArguments(args);
     if (typeof posed === "string") return { ok: false, message: posed };
-    return await session.poseQuestion(posed, this.askWaitMs, signal);
+    return await session.poseQuestion(posed, this.askWaitMs, signal, named);
   }
 
   /** Why a caller holding a valid bearer may not use the tools now; a tool error, never a 401, which an MCP client reads as a sign-in. */
@@ -813,6 +881,13 @@ export class PeerHub {
     if (!answer.ok) {
       if (UNREACHABLE_STATUSES.has(answer.status) || UNREACHABLE_CODES.has(answer.code)) return offline(answer.code);
       if (answer.status === 429) return refuse("rate_limited", `${link.targetName}'s relay is refusing messages this fast; wait and retry`);
+      // Not the link's fault and no renewal cures it: the target is locked to the keys its owner approved (Q1.655).
+      if (answer.code === DEVICE_NOT_APPROVED) {
+        return refuse(
+          "link_refused",
+          `${link.targetName} lets in only what its owner approved, and this machine is waiting there; its owner approves it under that machine's devices`,
+        );
+      }
       const code = theirWords(answer.code, MAX_REMOTE_CODE_CHARS);
       return refuse("link_refused", `${link.targetName} refused this machine's link (${code}); its owner's app renews links when it next opens`);
     }
@@ -1215,20 +1290,34 @@ function refuse(code: PeerRefusal, message: string): { ok: false; code: PeerRefu
  * Anything unreadable is the default, on and not isolated at 0: the state before this feature, and what a machine nobody
  * has set is. A value written before isolation existed has no `isolated`, and reads as not isolated.
  */
+/** Whether a link's capability names a scope, read off its own claims: the relay and the target hold the same token. */
+function carriesScope(token: string, scope: string): boolean {
+  try {
+    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { scp?: unknown };
+    return Array.isArray(claims.scp) && claims.scp.includes(scope);
+  } catch {
+    // Unreadable claims grant nothing.
+    return false;
+  }
+}
+
 function storedPolicy(raw: string | null): PeerPolicy {
-  const unset: PeerPolicy = { on: true, isolated: false, at: 0 };
+  const unset: PeerPolicy = { on: true, isolated: false, at: 0, tasks: true };
   if (raw === null) return unset;
   try {
-    const parsed = JSON.parse(raw) as { on?: unknown; isolated?: unknown; at?: unknown };
+    const parsed = JSON.parse(raw) as { on?: unknown; isolated?: unknown; at?: unknown; tasks?: unknown };
     const isolated = parsed.isolated ?? false;
+    // A policy written before the switch existed says nothing of it, and nothing said is on, as with messaging (Q2.244).
+    const tasks = parsed.tasks ?? true;
     if (
       typeof parsed.on === "boolean" &&
       typeof isolated === "boolean" &&
+      typeof tasks === "boolean" &&
       typeof parsed.at === "number" &&
       Number.isFinite(parsed.at) &&
       parsed.at >= 0
     ) {
-      return { on: parsed.on, isolated, at: parsed.at };
+      return { on: parsed.on, isolated, at: parsed.at, tasks };
     }
   } catch {
     // Unreadable is unset.

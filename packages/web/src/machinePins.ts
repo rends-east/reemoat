@@ -1,0 +1,82 @@
+import { readMachineKey } from "@reemoat/protocol";
+import { controlPlaneOrigin } from "./native";
+
+// The key each machine was first reached with, kept on this device; the rule is the protocol package's (Q1.657). Not synced,
+// so a new device starts again.
+export { readMachineKey, weighOfferedKey, type OfferedKey } from "@reemoat/protocol";
+
+const STORAGE_KEY = "reemoat.machinePins";
+
+type Stored = Record<string, Record<string, string>>;
+
+export interface MachinePins {
+  get(machineId: string): string | null;
+  set(machineId: string, key: string): void;
+}
+
+// Seeded lazily, as localRoute.ts is, so webcheck can stub storage after import.
+let held: Stored | null = null;
+/** Set here and refused by storage: laid over whatever storage says, so it still governs this session. */
+let unsaved: Stored = {};
+let watching = false;
+
+function stored(): Stored {
+  const out: Stored = {};
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}");
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return out;
+    for (const [server, machines] of Object.entries(parsed)) {
+      if (typeof machines !== "object" || machines === null || Array.isArray(machines)) continue;
+      const kept: Record<string, string> = {};
+      for (const [id, key] of Object.entries(machines)) {
+        const usable = readMachineKey(key);
+        if (usable !== null) kept[id] = usable;
+      }
+      out[server] = kept;
+    }
+  } catch {
+    // Private mode or a hand-edited value: nothing held, so each machine is a first use again.
+  }
+  return out;
+}
+
+/** Storage laid over what is held: every account's webview on this computer writes the one value. */
+function reread(): Stored {
+  const next: Stored = { ...held };
+  for (const layer of [stored(), unsaved]) {
+    for (const [server, machines] of Object.entries(layer)) next[server] = { ...next[server], ...machines };
+  }
+  held = next;
+  watch();
+  return next;
+}
+
+function watch(): void {
+  if (watching || typeof window.addEventListener !== "function") return;
+  watching = true;
+  window.addEventListener("storage", (event) => {
+    if (event.key === null || event.key === STORAGE_KEY) held = null;
+  });
+}
+
+/** Scoped by server: a machine id is only a name within the control plane that minted it. */
+export function storedPins(server: () => string = controlPlaneOrigin): MachinePins {
+  return {
+    get(machineId) {
+      const origin = server();
+      // A miss asks storage before it is one: another document may have pinned since this one last read.
+      return held?.[origin]?.[machineId] ?? reread()[origin]?.[machineId] ?? null;
+    },
+    set(machineId, key) {
+      const origin = server();
+      const all = reread();
+      all[origin] = { ...all[origin], [machineId]: key };
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+        unsaved = {};
+      } catch {
+        unsaved[origin] = { ...unsaved[origin], [machineId]: key };
+      }
+    },
+  };
+}

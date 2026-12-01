@@ -38,14 +38,17 @@ import {
   SHEET_FOOT,
   SHEET_SCREEN,
   Spinner,
+  SwitchRow,
   reachText,
 } from "./bits";
-import { Field, FIELD_LABEL } from "./kit/Field";
+import { registryUnread } from "./Unreachable";
+import { CHECKBOX, Field, FIELD_LABEL } from "./kit/Field";
+import { Group } from "./kit/List";
 import { toast } from "./Toast";
 import { VERBATIM_FIELD } from "./composing";
 import type { MachineState } from "../machine";
 
-function canStartOn(machine: MachineState): boolean {
+export function canStartOn(machine: MachineState): boolean {
   return machine.reach === "online" && machine.scopes.includes("session:write");
 }
 
@@ -54,7 +57,7 @@ function unusableReason(machine: MachineState): string | null {
   return machine.reach === "online" ? "read-only" : reachText(machine.reach, machine.offlineReason);
 }
 
-function MachinePicker({
+export function MachinePicker({
   machines,
   value,
   onChange,
@@ -170,6 +173,8 @@ const AgentBuilder = lazy(async () => ({
 
 // Module state: the builder and the settings pop-up unmount this screen, and the name must outlive both. Q3.677.
 let nicknameDraft: { text: string; rolled: boolean } | null = null;
+// The same, for No folder; a start clears it, as it does the name (Q3.751).
+let noFolderDraft = false;
 
 /** Every name this client can see on any machine, so a roll avoids them all; ended sessions keep theirs. */
 function seenNicknames(state: AppState): Set<string> {
@@ -228,6 +233,11 @@ function NewSession({
     if (target === fromRoute && cwd === fromRouteCwd) return;
     navigate(newPath(target, cwd), true);
   }, [machine, cwd, fromRoute, fromRouteCwd]);
+  const [noFolder, setNoFolder] = useState(noFolderDraft);
+  const chooseNoFolder = (next: boolean): void => {
+    noFolderDraft = next;
+    setNoFolder(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [agentsEpoch, setAgentsEpoch] = useState(0);
@@ -355,7 +365,9 @@ function NewSession({
 
   const create = (): void => {
     if (busy) return;
-    if (selected === null || cwd === null) {
+    // The walked folder stays under No folder, so switching it off finds it again; it is not sent.
+    const where = noFolder ? { scratch: true as const } : cwd === null ? null : { cwd };
+    if (selected === null || where === null) {
       setError("Pick a machine and a folder first.");
       return;
     }
@@ -378,11 +390,12 @@ function NewSession({
       .createSession(
         picked.kind === "custom"
           ?
-            { agent: "", customAgent: picked.id, cwd, nickname }
-          : { agent: picked.id, cwd, nickname },
+            { agent: "", customAgent: picked.id, ...where, nickname }
+          : { agent: picked.id, ...where, nickname },
       )
       .then((result) => {
         nicknameDraft = null;
+        noFolderDraft = false;
         // An older daemon ignores the field and answers a snapshot without one.
         if (typeof result.session.nickname !== "string") {
           toast("error", "This machine's daemon is too old to keep a nickname, so the session started without one.");
@@ -397,9 +410,15 @@ function NewSession({
           const detail = cause.detail as { sessionId?: string } | null;
           if (typeof detail?.sessionId === "string") {
             nicknameDraft = null;
+            noFolderDraft = false;
             navigate(sessionPath(refOf(selected, sessionId(detail.sessionId))), true);
             return;
           }
+        }
+        // An older daemon wants a cwd and says so as a 400; nothing else this screen sends is refused that way.
+        if (noFolder && ApiError.isApiError(cause) && cause.status === 400 && cause.code === "bad_request") {
+          setError(NO_FOLDER_TOO_OLD);
+          return;
         }
         setError(errorText(cause));
       })
@@ -417,6 +436,7 @@ function NewSession({
             value={selected}
             fromRoute={fromRoute}
             me={state.me}
+            unread={registryUnread(state)}
             onChange={setMachine}
           />
         </div>
@@ -489,6 +509,7 @@ function NewSession({
           {selected === null ? (
             <p className="text-sm text-muted">Pick a machine first.</p>
           ) : (
+            // Mounted under No folder too, which it draws itself: switching it off finds the folder walked to (Q3.751).
             // `key` on the machine: a remount is how the picker resets for another machine's tree.
             <DirectoryPicker
               key={selected}
@@ -496,6 +517,8 @@ function NewSession({
               initial={selected === fromRoute ? fromRouteCwd : null}
               // Local by identity and the shell's declared `picksFolder`; not in `key`, since a remount would drop the walked folder.
               osDialog={nativeBoot()?.picksFolder === true && state.localMachineId === selected}
+              noFolder={noFolder}
+              onNoFolder={chooseNoFolder}
               onPick={setCwd}
             />
           )}
@@ -515,7 +538,8 @@ function NewSession({
             "this can take up to 45 seconds"
           ) : agents !== null && picked === null ? (
             agentsFailure !== null ? "" : empty !== null ? "no agent to start" : "choose an agent"
-          ) : cwd !== null ? (
+          ) : cwd !== null || noFolder || selected === null ? (
+            // With no machine there is no folder to be choosing.
             ""
           ) : (
             "choosing a folder…"
@@ -524,7 +548,7 @@ function NewSession({
         <Button
           tone="primary"
           onClick={create}
-          disabled={busy || selected === null || cwd === null || picked === null || nickname === null}
+          disabled={busy || selected === null || (cwd === null && !noFolder) || picked === null || nickname === null}
         >
           {busy ? "Starting the agent…" : "Start"}
         </Button>
@@ -532,6 +556,9 @@ function NewSession({
     </div>
   );
 }
+
+export const NO_FOLDER_TOO_OLD = "This machine needs an update before it can start a chat with no folder.";
+const NO_FOLDER_LINE = "Runs in a temporary folder of its own.";
 
 /** Tagged: `POST /sessions` takes `agent` or `customAgent`, and a preset may share a harness's name. */
 export type Picked = { kind: "harness"; id: string } | { kind: "custom"; id: string };
@@ -853,6 +880,7 @@ function MachineLine({
   value,
   fromRoute,
   me,
+  unread,
   onChange,
 }: {
   machines: readonly DrawnMachine[];
@@ -861,11 +889,22 @@ function MachineLine({
   fromRoute: MachineId | null;
   // Passed whole so this file calls `mayAddMachine` itself, which `webcheck` asserts.
   me: Me | null;
+  /** Drawn in place of "No machines yet." while the list has not been read; null once it has (Q3.709). */
+  unread: ReactNode | null;
   onChange: (id: MachineId) => void;
 }): ReactNode {
   const settled = fromRoute !== null || reachable.length === 1;
   const [open, setOpen] = useState(!settled);
   const current = machines.find((candidate) => candidate.machine.id === value) ?? null;
+
+  if (machines.length === 0 && unread !== null) {
+    return (
+      <div>
+        <FieldLabel>Machine</FieldLabel>
+        {unread}
+      </div>
+    );
+  }
 
   if (machines.length === 0) {
     return (
@@ -916,12 +955,17 @@ function DirectoryPicker({
   machineId: id,
   initial,
   osDialog,
+  noFolder,
+  onNoFolder,
   onPick,
 }: {
   machineId: MachineId;
   initial: string | null;
   /** Chooses the OS panel or the tree; state and the one-writer rule are shared by both. */
   osDialog: boolean;
+  /** A switch above the panel's button, a checkbox in the tree's head so the tree keeps its room (Q3.753). */
+  noFolder: boolean;
+  onNoFolder: (next: boolean) => void;
   onPick: (path: string | null) => void;
 }): ReactNode {
   const [roots, setRoots] = useState<readonly string[]>([]);
@@ -1013,158 +1057,194 @@ function DirectoryPicker({
 
   if (osDialog) {
     return (
-      <div className="flex shrink-0 flex-col items-start gap-2">
-        <div className="flex min-h-5 w-full min-w-0 items-center gap-2">
-          {path === null ? (
-            <span className="text-xs text-muted">No folder chosen yet.</span>
-          ) : (
-            <>
-              <span className="shrink-0 text-faint">
-                <Icon as={Folder} size={13} />
-              </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-xs" title={path}>
-                {displayCwd(path, roots)}
-              </span>
-            </>
-          )}
-        </div>
-        <Button onClick={choose} disabled={busy}>
-          Choose directory
-        </Button>
+      <div className="flex shrink-0 flex-col gap-3">
+        <Group>
+          <SwitchRow
+            title="No folder"
+            subline={NO_FOLDER_LINE}
+            on={noFolder}
+            onToggle={() => onNoFolder(!noFolder)}
+          />
+        </Group>
+        {!noFolder && (
+          <div className="flex flex-col items-start gap-2">
+            <div className="flex min-h-5 w-full min-w-0 items-center gap-2">
+              {path === null ? (
+                <span className="text-xs text-muted">No folder chosen yet.</span>
+              ) : (
+                <>
+                  <span className="shrink-0 text-faint">
+                    <Icon as={Folder} size={13} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs" title={path}>
+                    {displayCwd(path, roots)}
+                  </span>
+                </>
+              )}
+            </div>
+            <Button onClick={choose} disabled={busy}>
+              Choose directory
+            </Button>
+          </div>
+        )}
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-edge-strong bg-surface">
-      <div className="flex flex-wrap items-center gap-y-0.5 border-b border-edge bg-raised px-2.5 py-2">
-        {/* Walks the remote filesystem, not app history, so it must not look like the back control. */}
-        <button
-          type="button"
-          onClick={() => {
-            if (parent !== null) setPath(parent);
-          }}
-          disabled={parent === null}
-          aria-label="Up one folder"
-          title={parent === null ? "Already at the top" : `Up to ${crumbs[crumbs.length - 2]?.label ?? ""}`}
-          className="tap -my-2 mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border-r border-edge text-muted hover:bg-surface hover:text-fg disabled:pointer-events-none disabled:border-transparent disabled:text-faint"
-        >
-          <Icon as={CornerLeftUp} size={17} />
-        </button>
-        <span className="mr-1.5 text-faint">
-          <Icon as={Folder} size={12} />
-        </span>
-        {crumbs.length === 0 ? (
-          error === null ? (
-            <span className="font-mono text-2xs text-muted">loading…</span>
+    <div
+      className={`flex flex-col overflow-hidden rounded-md border border-edge-strong bg-surface ${
+        noFolder ? "shrink-0" : "min-h-0 flex-1"
+      }`}
+    >
+      <div className={`flex items-center gap-2 bg-raised px-2.5 py-2 ${noFolder ? "" : "border-b border-edge"}`}>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-y-0.5">
+          {noFolder ? (
+            <span className="text-xs text-muted">{NO_FOLDER_LINE}</span>
           ) : (
-            <span className="text-2xs text-muted">could not be read</span>
-          )
-        ) : (
-          crumbs.map((crumb, index) => {
-            const leaf = index === crumbs.length - 1;
-            return (
+            <>
+              {/* Walks the remote filesystem, not app history, so it must not look like the back control. */}
               <button
-                key={crumb.path}
-                onClick={() => setPath(crumb.path)}
-                disabled={leaf}
-                title={crumb.path}
-                // `-my-2` reaches 44px inside the bar's padding; a pseudo-element would reach the first folder row.
-                className={`tap -my-2 inline-flex min-h-11 items-center font-mono text-2xs ${
-                  leaf ? "text-fg" : "text-muted hover:text-fg"
-                }`}
+                type="button"
+                onClick={() => {
+                  if (parent !== null) setPath(parent);
+                }}
+                disabled={parent === null}
+                aria-label="Up one folder"
+                title={parent === null ? "Already at the top" : `Up to ${crumbs[crumbs.length - 2]?.label ?? ""}`}
+                className="tap -my-2 mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border-r border-edge text-muted hover:bg-surface hover:text-fg disabled:pointer-events-none disabled:border-transparent disabled:text-faint"
               >
-                {crumb.label}
-                {!leaf && <span className="text-faint">/</span>}
+                <Icon as={CornerLeftUp} size={17} />
               </button>
-            );
-          })
-        )}
-      </div>
-
-      {error !== null && (
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-          <p className="min-w-0 flex-1 text-xs text-danger wrap-anywhere">{error}</p>
-          <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+              <span className="mr-1.5 text-faint">
+                <Icon as={Folder} size={12} />
+              </span>
+              {crumbs.length === 0 ? (
+                error === null ? (
+                  <span className="font-mono text-2xs text-muted">loading…</span>
+                ) : (
+                  <span className="text-2xs text-muted">could not be read</span>
+                )
+              ) : (
+                crumbs.map((crumb, index) => {
+                  const leaf = index === crumbs.length - 1;
+                  return (
+                    <button
+                      key={crumb.path}
+                      onClick={() => setPath(crumb.path)}
+                      disabled={leaf}
+                      title={crumb.path}
+                      // `-my-2` reaches 44px inside the bar's padding; a pseudo-element would reach the first folder row.
+                      className={`tap -my-2 inline-flex min-h-11 items-center font-mono text-2xs ${
+                        leaf ? "text-fg" : "text-muted hover:text-fg"
+                      }`}
+                    >
+                      {crumb.label}
+                      {!leaf && <span className="text-faint">/</span>}
+                    </button>
+                  );
+                })
+              )}
+            </>
+          )}
         </div>
-      )}
+        <label
+          className={`tap -my-2 inline-flex min-h-11 shrink-0 items-center gap-2 border-l border-edge pl-3 text-xs ${
+            noFolder ? "text-fg" : "text-muted hover:text-fg"
+          }`}
+        >
+          <input type="checkbox" checked={noFolder} onChange={() => onNoFolder(!noFolder)} className={CHECKBOX} />
+          No folder
+        </label>
+      </div>
 
-      <div className="min-h-32 flex-1 overflow-auto overscroll-contain">
-        {entries === null && error === null && (
-          <p className="px-3 py-3 text-xs text-muted">Loading…</p>
-        )}
-        {entries !== null && entries.length === 0 && (
-          <p className="px-3 py-3 text-xs text-muted">
-            This folder has nothing in it. That is fine — the agent can work here.
-          </p>
-        )}
-        {entries?.map((entry) => (
-          <button
-            key={entry.path}
-            onClick={() => setPath(entry.path)}
-            className="tap flex min-h-11 w-full items-center gap-2 border-b border-edge/50 px-3 py-2.5 text-left last:border-0 hover:bg-raised/60"
-          >
-            <span className={entry.isGitRepo ? "text-fg" : "text-faint"}>
-              <Icon as={entry.isGitRepo ? GitBranch : Folder} size={13} />
-            </span>
-            <span className="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
-            {entry.entries !== null && (
-              <span className="shrink-0 text-2xs text-faint">{entry.entries}</span>
+      {!noFolder && (
+        <>
+          {error !== null && (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <p className="min-w-0 flex-1 text-xs text-danger wrap-anywhere">{error}</p>
+              <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+            </div>
+          )}
+
+          <div className="min-h-32 flex-1 overflow-auto overscroll-contain">
+            {entries === null && error === null && (
+              <p className="px-3 py-3 text-xs text-muted">Loading…</p>
             )}
-            <span className="shrink-0 text-faint">
-              <Icon as={ChevronRight} size={13} />
-            </span>
-          </button>
-        ))}
-      </div>
+            {entries !== null && entries.length === 0 && (
+              <p className="px-3 py-3 text-xs text-muted">
+                This folder has nothing in it. That is fine — the agent can work here.
+              </p>
+            )}
+            {entries?.map((entry) => (
+              <button
+                key={entry.path}
+                onClick={() => setPath(entry.path)}
+                className="tap flex min-h-11 w-full items-center gap-2 border-b border-edge/50 px-3 py-2.5 text-left last:border-0 hover:bg-raised/60"
+              >
+                <span className={entry.isGitRepo ? "text-fg" : "text-faint"}>
+                  <Icon as={entry.isGitRepo ? GitBranch : Folder} size={13} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm">{entry.name}</span>
+                {entry.entries !== null && (
+                  <span className="shrink-0 text-2xs text-faint">{entry.entries}</span>
+                )}
+                <span className="shrink-0 text-faint">
+                  <Icon as={ChevronRight} size={13} />
+                </span>
+              </button>
+            ))}
+          </div>
 
-      <div className="border-t border-edge px-2.5 py-2">
-        {creating ? (
-          <div className="flex gap-2">
-            <input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  create();
-                }
-                if (event.key === "Escape") setCreating(false);
-              }}
-              autoFocus
-              placeholder="folder name"
-              aria-label="New folder name"
-              spellCheck={false}
-              className="min-w-0 flex-1 rounded-md border border-edge-strong bg-ink px-3 py-2 font-mono text-xs outline-none"
-            />
-            <Button onClick={create} disabled={busy || name.trim().length === 0}>
-              {busy ? <Spinner /> : "Create"}
-            </Button>
-            <Button tone="ghost" onClick={() => setCreating(false)}>
-              Cancel
-            </Button>
+          <div className="border-t border-edge px-2.5 py-2">
+            {creating ? (
+              <div className="flex gap-2">
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      create();
+                    }
+                    if (event.key === "Escape") setCreating(false);
+                  }}
+                  autoFocus
+                  placeholder="folder name"
+                  aria-label="New folder name"
+                  spellCheck={false}
+                  className="min-w-0 flex-1 rounded-md border border-edge-strong bg-ink px-3 py-2 font-mono text-xs outline-none"
+                />
+                <Button onClick={create} disabled={busy || name.trim().length === 0}>
+                  {busy ? <Spinner /> : "Create"}
+                </Button>
+                <Button tone="ghost" onClick={() => setCreating(false)}>
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setCreating(true)}
+                  disabled={path === null}
+                  className="tap press flex min-h-11 items-center gap-1.5 rounded-sm px-2 text-xs text-muted hover:bg-raised hover:text-fg disabled:opacity-40"
+                >
+                  <Icon as={FolderPlus} size={13} />
+                  New folder here
+                </button>
+                <button
+                  onClick={() => setImporting(true)}
+                  disabled={path === null}
+                  className="tap press flex min-h-11 items-center gap-1.5 rounded-sm px-2 text-xs text-muted hover:bg-raised hover:text-fg disabled:opacity-40"
+                >
+                  <Icon as={FileArchive} size={13} />
+                  Import code
+                </button>
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setCreating(true)}
-              disabled={path === null}
-              className="tap press flex min-h-11 items-center gap-1.5 rounded-sm px-2 text-xs text-muted hover:bg-raised hover:text-fg disabled:opacity-40"
-            >
-              <Icon as={FolderPlus} size={13} />
-              New folder here
-            </button>
-            <button
-              onClick={() => setImporting(true)}
-              disabled={path === null}
-              className="tap press flex min-h-11 items-center gap-1.5 rounded-sm px-2 text-xs text-muted hover:bg-raised hover:text-fg disabled:opacity-40"
-            >
-              <Icon as={FileArchive} size={13} />
-              Import code
-            </button>
-          </div>
-        )}
-      </div>
+        </>
+      )}
       {importing && path !== null && (
         <ImportCode
           machineId={id}

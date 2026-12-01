@@ -10,7 +10,7 @@ relay up beside the API and asks no extra questions.
 | How many | one per fleet | one, beside it | one per host that runs agents |
 | Typically lives | a Linux box with a public address | the same box | wherever the code you work on lives, usually behind NAT |
 | Runs as | **a container**, under Docker | the same image, second container | a launchd / systemd *user* unit |
-| Needs | Docker with the compose plugin, git, node (for `deploy/`'s own probes) | — | Node ≥ 24, pnpm and git |
+| Needs | Docker with the compose plugin, git, node (for `deploy/`'s own probes) | — | Node ≥ 24, pnpm and git ≥ 2.31 |
 | Builds on update | its image — the API and the relay, no web bundle | the same image | nothing |
 | Holds | the Ed25519 key that signs every token | every daemon's tunnel, and nothing durable | your sessions, their worktrees, your agents' logins |
 | Restart costs | nothing anyone is holding | **every tunnel in the fleet**: ~10–45s of reconnecting per open session, every in-flight request | **every live session becomes `interrupted`** |
@@ -73,10 +73,12 @@ they did not choose by pressing Enter.
 The served copy is `text/plain` so it can be read in a browser before it is piped
 into a shell; the release asset is the same file with no address in it.
 
-What it does, in order: checks this machine has git and a node ≥ 24 (installing
+What it does, in order: refuses a Linux that does not run systemd, before it asks
+for anything; checks this machine has git and a node ≥ 24 (installing
 one under `~/.reemoat/toolchain` from the official tarball, checksum-verified, if
-not); reads `GET /v1/instance` to learn whether that instance takes sign-ups;
-asks for a credential; **creates the machine before it clones anything**, so a
+not); reads `GET /v1/instance` to learn whether that instance takes sign-ups, so
+it can say where an account is made; asks for a credential; **makes the daemon
+start at boot** (below); **creates the machine before it clones anything**, so a
 refusal costs seconds rather than a clone, a ~220 MB `pnpm install` and ~700 MB of
 agent CLIs; clones the version that instance runs; `pnpm install
 --frozen-lockfile` (the daemon and the two ACP adapters — no CLI is vendored);
@@ -85,23 +87,30 @@ for none by default; writes `~/.reemoat/daemon.env`; and then hands the rest to
 `deploy/install.sh daemon --non-interactive`, which renders the unit, starts it
 and probes it. It reimplements none of that.
 
-Four ways to prove who you are, offered least-authority-first:
+Two things it asks for, and one it is only ever handed:
 
 | | |
 |---|---|
-| a setup code | `--enroll-code ec_…`, from Settings → Machines. Single-use, one hour, worth exactly one machine — and the only one that needs no account credential at all |
-| an API key | `REEMOAT_API_KEY=rk_…` (or `--api-key`, which is visible in `ps`). Used in memory to mint one code, then dropped; it is never written to disk |
-| signing in | name or email and a password, read off `/dev/tty` with echo off. The session it mints is revoked before the script exits |
-| signing up | only offered where `registration.enabled` is on. Where the instance confirms by mail it waits on **a keypress, not a timer** — `POST /v1/login` tolerates five failures in fifteen minutes before it starts blocking, so a polling loop would lock you out of the account you just made |
+| signing in | name or email and a password, read off `/dev/tty` with echo off. The session it mints is revoked before the script exits. It creates no account: where `registration.enabled` is on it prints `<control-plane>/register`, which is the one sign-up form there is |
+| an API key | pasted at the menu, or `REEMOAT_API_KEY=rk_…` (or `--api-key`, which is visible in `ps`). Used in memory to mint one code, then dropped; it is never written to disk |
+| a setup code | `--enroll-code ec_…` — a flag, never a question. The app shows the whole command for a machine that was added and never set up (Settings → Machines → the machine → **Setup command**), and `cpctl provision` prints a code. Single-use, one hour, worth exactly one machine: it signs in to nothing and creates nothing. On a host already joined to that control plane it re-enrolls the daemon in place, and a code the daemon cannot redeem puts the previous settings back |
 
 Flags: `--url`, `--api-key`, `--enroll-code`, `--label`, `--dir` (default
 `~/srv/reemoat`), `--ref`, `--node`, `--agent-source vendor|npm`,
-`--agent-channel stable|latest`, `--yes`, `--uninstall`, `--purge`, `--help`.
+`--agent-channel stable|latest`, `--install-agents a,b`, `--yes`, `--uninstall`,
+`--purge`, `--help`.
 
-**What it will not do:** no `sudo`, no package manager, nothing written to a
-shell profile. Reemoat's own state is under `~/.reemoat` and the checkout. The
+**What it will not do:** no package manager, nothing written to a shell profile,
+and `sudo` for exactly one command, which it asks about first:
+`sudo loginctl enable-linger <you>`, and only on a Linux that will not start your
+services at boot without it. It tries that unprivileged before it asks; `--yes`
+tries only a `sudo` that needs no password, and with no terminal and no `--yes`
+nothing is run as root at all. The run's last lines say whether the daemon comes back by itself
+after a reboot, with the command where it does not. Reemoat's own state is under
+`~/.reemoat` and the checkout. The
 coding-agent CLIs are not part of `pnpm install` — nothing vendors them any more —
-but are installed by `deploy/agents.sh` — by default claude, codex, opencode and
+but are installed by `deploy/agents.sh`, when somebody chooses **Set up** in the
+app or `--install-agents` names them — claude, codex, opencode and
 cursor with each vendor's own installer into the vendors' own directories
 (`~/.local/bin`, `~/.local/share/claude`, `~/.local/share/cursor-agent`,
 `~/.codex`, `~/.opencode`), because none of those installers is relocatable, and
@@ -187,8 +196,8 @@ key the control plane prints exactly once on its first start, saving it to
 `~/.reemoat/cpctl.env`. That key is stored only as a hash, so if nobody catches
 it the only way back is deleting the database — and it is still in the service's
 log afterwards, which the installer now says out loud and chmods accordingly. It
-then offers to create the first person and prints their API key, which is what
-they paste into the app.
+then offers to create the first person and prints their user id and a one-time
+password, which they sign in to the app with and must change there.
 
 `install.sh daemon` asks how the daemon should decide who is asking. If a control plane was installed on
 the same machine, the first option registers this host and mints an enrollment
@@ -466,11 +475,16 @@ must not run as root, or every agent it spawns runs as root.
 
 That has one setup consequence per platform, and neither is optional:
 
-* **systemd** — `sudo loginctl enable-linger <user>`, or the service stops when
-  your last session ends, which on a headless host is the moment you disconnect
-  after installing it. `install.sh` checks and warns.
-* **launchd** — a `gui/` agent needs a logged-in session, so a headless Mac needs
-  automatic login enabled. Otherwise nothing comes back after a reboot.
+* **systemd** — a `--user` unit starts at boot only for a user with lingering on;
+  without it the service stops when your last session ends and does not come back
+  after a reboot. Both installers turn it on before the first start:
+  `loginctl enable-linger` unprivileged, and where the system refuses that, one
+  question and `sudo loginctl enable-linger <user>` (above). The answer is read off
+  `/var/lib/systemd/linger/<user>`, the file logind reads at boot, and both say so
+  where it is still off.
+* **launchd** — a `gui/` agent starts when that user logs in, not at boot, and
+  that is by design: agent sign-ins live in the login keychain. A headless Mac
+  needs automatic login enabled.
 
 Neither applies to the control plane any more, and that is one of the clearer
 wins in moving it into a container: a stack under `restart: unless-stopped` is
@@ -513,8 +527,9 @@ deploy/backup.sh                   # or take one now
 
 The volume holds `signing_keys.private_pem` — the Ed25519 key that mints every
 token in the fleet — plus every user, password hash, machine, grant, and the SMTP
-password. A daemon writes `keys_json` at enrollment and **never refetches it**, so
-losing this file is not a service to restore: it is a fresh enrollment code typed
+password. A daemon holds the key set it enrolled with and takes later ones off its tunnel
+dial, and that dial is authenticated by a tunnel key whose hash is in this file
+too — so losing it is not a service to restore: it is a fresh enrollment code typed
 on every machine in the fleet, by whoever owns it. `deploy/docker/README.md` says
 so under *Migrating*, and until `backup.sh` existed the only thing this repository
 offered was the five-line `VACUUM INTO` in that same file — a technique, never a
@@ -533,22 +548,95 @@ still yours. `--dir` points it at whatever you sync.
 
 ```sh
 pnpm cpctl admin signingkeys     # what exists, and which one signs
-pnpm cpctl admin rotatekey       # mint a new one; both stay published
-pnpm cpctl admin retirekey <kid> # once every daemon has re-enrolled
+pnpm cpctl admin rotatekey       # mint a new one; both are published, the OLD one goes on signing
+pnpm cpctl admin fleet           # who has not been offered the new key set yet
+pnpm cpctl admin retirekey <kid> # the switch: the next token is signed by the oldest key left
+pnpm cpctl admin retirekey <kid> --force   # the same, with machines still behind: for a leaked key
 ```
 
-**Three acts, spread over as long as the fleet takes**, and collapsing them is
-the one arrangement that cannot work: a daemon captures the key set once at
-enrollment and never asks again, so retiring the old key before every machine has
-re-enrolled leaves them verifying against a key that no longer signs. The control
-plane refuses to retire the last active key for the mirror reason — with none it
-can neither sign nor mint a replacement, because `ensureSigningKey` runs at
-startup and nothing here restarts itself.
+**Two acts, and no visit to any machine.** A root key vouches for the signing
+keys in a *statement*, and the relay hands the newest statement to every daemon
+on its tunnel dial; a daemon that is already dialled in is told there is a newer
+one on the relay's next ping and redials for it. So `rotatekey` reaches the fleet
+by itself, within about a ping for machines that are online and on the next dial
+for the rest, and because the **oldest** active key keeps signing, nothing stops
+verifying in between. `retirekey` is the switch — and it is **refused** while a
+dialled-in machine has not been offered the statement yet, naming the machines
+as `admin fleet` lists them. `--force` retires anyway, which is what a leaked
+key calls for: those machines refuse tokens until their next dial, and
+restarting the relay makes every daemon dial at once. No more than 16 keys may
+be active at a time — as many as a statement names — so `rotatekey` is refused
+there until one is retired.
 
-Rotation is **not** revocation of what the old key already signed: tokens live
-300 s and daemons verify locally, so a compromised key keeps working at the edge
-until each host is re-enrolled. Which is also to say: this is the remedy for a
-leaked database, and the visit to every machine is the part it does not remove.
+**What a retire costs, forced or not.** Every capability an app holds was signed
+by the key just retired, and the relay stops verifying a retired key within a
+second. An app mints a new one only 90 s before the old one expires, so with the
+default 300 s lifetime every app reads its machines as unreachable for up to
+210 s; nothing is lost, and each comes back by itself. A link between two
+machines carries a 90-day capability, and that stays refused until its owner's
+app is next opened. And the count is of machines that have not been *offered*
+the statement, not of machines that took it: a daemon that was offered one and
+refused it is not in it.
+
+For a leaked database that is the whole remedy: `rotatekey`, restart the relay,
+`retirekey` — with `--force` where a machine too old to take a statement is
+still dialled in. Tokens the old key signed stop verifying at each daemon as it
+takes the statement that no longer names it, not 300 s later.
+
+⚠ **A daemon older than this takes no statement** — `cpctl admin fleet` lists it
+as *announces none* — and for that machine rotation is still what it was: it
+verifies against the set it captured at enrollment. Updating it is enough: a key
+it holds introduces the root, a since-retired one too while the announcement has
+room for it (eight entries, handovers and active keys first). Past that it has to
+be re-enrolled. The control plane still refuses to retire the last active key.
+
+⚠ **`cpctl` and the control plane are updated together, the control plane
+first.** On a control plane from before statements `rotatekey` makes the new
+key sign at once, so `rotatekey` and `retirekey` look for the root first and
+stop, saying so, where there is none.
+
+### Keeping the keys off the host
+
+Two separate things, and neither is on by default.
+
+**The database at rest.** Set `REEMOAT_CP_KEY_SECRET` in the control plane's env
+file and the private keys in the database are stored wrapped under it; the first
+start wraps what is there and scrubs the plain copies out of the file and its
+write-ahead log. Snapshots and backups made before that start still hold the
+key in the clear, so after first setting the secret run `rotatekey` and then
+`retirekey` once: the key that signs from then on was never stored unwrapped.
+A root made on this host before the secret is in those backups as well, and
+handing it over, below, is what leaves them behind. From then on the service
+**refuses to start** without the same value rather than mint a key no daemon
+holds, so keep it somewhere the backups are not — a snapshot together with that
+value is the signing key again.
+`compose.yml` pins it empty on the relay, which shares the database file and
+loads no private key. It protects a copied file or a leaked backup; somebody
+running code on the host can still ask the service to sign.
+
+**The root.** By default the control plane makes the root itself and keeps its
+private half in the database, which is what makes rotation need no ceremony. To
+keep it somewhere the control plane's host cannot reach:
+
+```sh
+pnpm cpctl root new --out ~/reemoat-root.pem     # on YOUR machine; prints the public half
+pnpm cpctl admin root adopt '<that public jwk>'  # the server signs the handover, then erases its own
+pnpm cpctl admin keyset draft | pnpm cpctl root sign --key ~/reemoat-root.pem | pnpm cpctl admin keyset install
+```
+
+From then on the last line is how a statement is made, after every `rotatekey`
+and every `retirekey` — which say so — and `retirekey` is refused until a
+statement names the key that would sign next. The draft is the server's own
+word for which keys to vouch for, so `root sign` prints its issuer, its version
+and every key id to stderr before signing — stdout stays the statement, so the
+pipe is unchanged — and refuses a draft in which an id is not its key's own.
+Pass `--expect <kid,kid,...>` with the ids you mean to vouch for, and it
+refuses a draft that names anything but exactly those.
+
+What it buys: somebody who takes the host can use the signing key they find
+there, and cannot make the fleet accept one of their own, so
+`rotatekey` + sign + `retirekey` from your machine ends it. What it costs: that
+file is now the one thing that cannot be lost.
 
 ### Another init system
 

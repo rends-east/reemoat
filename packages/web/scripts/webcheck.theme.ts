@@ -143,6 +143,21 @@ process.stdout.write("\neach palette keeps the contrast the other was argued at\
       [true, true],
     );
     check(`${name}: the rail stays the hint it is (Q3.210)`, Math.abs(ratio(hex("ink"), hex("surface")) - 1.06) < 0.02, true);
+    // Q3.752: the image viewer's ground is translucent, so it is weighed over every paper it can cover, with its ink and the size line under the name.
+    const viewer = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(palette.get("viewer") ?? "");
+    const viewerHex = viewer === null ? "#ffffff" : `#${viewer.slice(1, 4).map((value) => Number(value).toString(16).padStart(2, "0")).join("")}`;
+    const viewerAlpha = viewer === null ? 0 : Number(viewer[4]);
+    check(
+      `${name}: the image viewer's ground is dark over every paper, and its ink and the size line read on it`,
+      PAPERS.flatMap((paper) => {
+        const ground = over(viewerHex, hex(paper), viewerAlpha);
+        return [
+          ...(lum(ground) < 0.03 ? [] : [`viewer over ${paper} is not dark`]),
+          ...[1, 0.7].filter((alpha) => ratio(over(hex("on-viewer"), ground, alpha), ground) < 4.5).map((alpha) => `on-viewer/${String(alpha)} over ${paper}`),
+        ];
+      }),
+      [],
+    );
     // A token missing or not written #rrggbb would be weighed as black, which passes every check above.
     check(`${name}: every colour weighed above was read as #rrggbb`, [...new Set(unread)], []);
   }

@@ -368,6 +368,32 @@ check(
   rootVersion,
 );
 
+// Copied into the payload beside protocol, so its dependencies must be the root's own, at the root's versions.
+const boardPkg = read("packages/board/package.json");
+check("@reemoat/board names the version the workspace is at", capture(boardPkg, VERSION_IN_MANIFEST), rootVersion);
+const boardDeps = (JSON.parse(boardPkg) as { dependencies?: Record<string, string> }).dependencies ?? {};
+const rootDeps = (JSON.parse(packageJson) as { dependencies?: Record<string, string> }).dependencies ?? {};
+check(
+  "every dependency of @reemoat/board is the root's, at the same exact version",
+  Object.entries(boardDeps)
+    .filter(([name, version]) => rootDeps[name] !== version || !/^\d+\.\d+\.\d+$/.test(version))
+    .map(([name, version]) => `${name}: ${version} on the board, ${rootDeps[name] ?? "absent"} on the root`),
+  [],
+);
+
+// Not published (Q4.131); its dependencies are the root's own specs, so a bump of one moves both.
+const cliPkg = read("packages/cli/package.json");
+check("@reemoat/cli names the version the workspace is at", capture(cliPkg, VERSION_IN_MANIFEST), rootVersion);
+const cliDeps = (JSON.parse(cliPkg) as { dependencies?: Record<string, string> }).dependencies ?? {};
+check(
+  "every dependency of @reemoat/cli is the root's, at the same spec",
+  Object.entries(cliDeps)
+    .filter(([name, version]) => rootDeps[name] !== version)
+    .map(([name, version]) => `${name}: ${version} on the client, ${rootDeps[name] ?? "absent"} on the root`),
+  [],
+);
+check("and it is private, so nothing publishes it by accident", (JSON.parse(cliPkg) as { private?: unknown }).private, true);
+
 check(
   "the daemon names the version the workspace is at",
   capture(read("src/version.ts"), /^export const DAEMON_VERSION = "([^"]+)";$/m),

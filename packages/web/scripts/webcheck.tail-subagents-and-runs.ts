@@ -162,8 +162,8 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     const finishedTurn = buildTail([...spawn(), ended("end_turn")], []);
     check("a turn that simply ended does not", finishedTurn.taskFloor, 0);
     check(
-      "so its delegation is still outstanding, which is the point of the line",
-      outstandingTasks(finishedTurn.rows, finishedTurn.taskFloor).length,
+      "so its delegation, with a step still at work, is still outstanding, which is the point of the line",
+      outstandingTasks(finishedTurn.rows, finishedTurn.taskFloor, finishedTurn.turnEdges).length,
       1,
     );
     seq = 0;
@@ -177,6 +177,10 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       outstandingTasks(failed.rows, failed.taskFloor).length,
       0,
     );
+    seq = 0;
+    const silent = buildTail([...spawn(), ended("abandoned")], []);
+    check("a turn ended for silence draws no line and still cuts", silent.taskFloor > 0, true);
+    check("and leaves nothing waiting either", outstandingTasks(silent.rows, silent.taskFloor).length, 0);
   }
 
   // Q3.699: a subagent is background work, running while it runs and finished once it has, wherever its own call says it ended.
@@ -201,6 +205,35 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     const fgTask = agentTasks(fg.rows, context(fg))[0];
     check("a subagent whose call ran until it finished is finished when that call says so", states(foreground), [["Explore", "completed", false]]);
     check("timed by its own call, and named by the kind its arguments give", [fgTask?.startedAt, fgTask?.endedAt, fgTask?.agentType], [1000, 4000, "Explore"]);
+
+    // Q3.750, measured on enzo: a message sent mid-turn made claude drop the response it was streaming, with a subagent it had
+    // announced and never run; the newer response ran its own, and nothing ever closed the first call.
+    seq = 0;
+    const dropped = [spawn("x", "Check"), spawn("y", "Check again"), said("y", { status: "completed" }), turnEnd("end_turn")];
+    const droppedTail = buildTail(dropped, []);
+    check(
+      "a subagent announced and dropped is stopped once its turn ends, beside the one that ran",
+      states(dropped),
+      [
+        ["Check", "stopped", false],
+        ["Check again", "completed", false],
+      ],
+    );
+    check(
+      "ended when its turn did, and nothing is left to wait for",
+      [agentTasks(droppedTail.rows, context(droppedTail))[0]?.endedAt, outstandingTasks(droppedTail.rows, droppedTail.taskFloor, droppedTail.turnEdges).length],
+      [4000, 0],
+    );
+    seq = 0;
+    check("before its turn ends it is running", states([spawn("x", "Check")]), [["Check", "running", false]]);
+    seq = 0;
+    check("and a step of its own begun after the turn's end is it seen working past it", states([spawn("x", "Check"), turnEnd("end_turn"), step("s1", "x")]), [["Check", "running", false]]);
+    seq = 0;
+    check(
+      "as is one finished after it",
+      states([spawn("x", "Check"), turnEnd("end_turn"), step("s1", "x"), said("s1", { status: "completed", parentToolCallId: "x" })]),
+      [["Check", "running", false]],
+    );
 
     // The daemon marks claude's launch, which completes in seconds while the agent works on (Q6.119).
     seq = 0;
@@ -1057,10 +1090,16 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     );
 
     const foot = stripComments(readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8"));
+    // Q3.714: a reconnect shorter than the quiet window freezes nothing, so the line is dated and never read off the phase.
     check(
-      "the foot asks whether anything is streaming at all, by the property rather than by a list",
-      /const stale = stream === null \|\| stream\.phase !== "live";/.test(foot),
-      true,
+      "the foot is stale once nothing has streamed for the quiet window, dated from the stream's own loss or from the opening",
+      [
+        /const stale = usePast\(stream === null \? opened : stream\.downSince, RECONNECT_QUIET_MS\);/.test(foot),
+        /const opened = useMemo\(\(\) => monotonicNow\(\), \[key\]\);/.test(foot),
+        /stream\.phase/.test(foot),
+        foot.indexOf("const stale = usePast(") < foot.indexOf("if (row === undefined)"),
+      ],
+      [true, true, false, true],
     );
     // The reconnecting banner is gone: a stream reattaching is the connection pill's to say (Q3.659).
     check(

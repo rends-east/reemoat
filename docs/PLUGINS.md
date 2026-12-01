@@ -477,7 +477,9 @@ learn. (Whitespace-only is the same as empty.)
 ⚠ **A model is validated against the agent when it is used, not when you listed
 it.** Your cached list may be up to ten minutes old and a CLI update can retire a
 model in between, so `model_unknown` is a real outcome for a value that was valid
-when you drew the dropdown. Its message names what the agent offers now.
+when you drew the dropdown. Its message names what the agent offers now. An id from
+`model.list` is matched first; a value that is no id is matched as a board role's model is,
+by the words of an id or a name (`claude-opus-5` is claude's `opus`, "Opus 5").
 
 ⚠ **The choice does not survive anything.** It applies to the one throwaway
 session this call makes and nothing else — it is not a preference stored on the
@@ -701,6 +703,38 @@ somebody has to scroll.
   be added. A provider whose native harness publishes its models needs no list.
 - **An icon.** A contributed harness is drawn as a letter in the app's own weight.
 - **A binary inside the archive.** `PATH` only.
+
+## Deciding where a task goes: a classifier
+
+From plugin API 6 a plugin may add a **classifier**: something a role on a task board
+names as its agent, which is asked where a task goes next and can do nothing else.
+
+```json
+"api": 6,
+"contributes": { "classifiers": [{ "id": "jev", "name": "Jev" }] }
+```
+
+A board then writes `roles: { quick: { agent: jev, min_confidence: 0.8 } }` and puts
+`quick` in a column's `decide`. When the ladder reaches it, the daemon calls your `ask`
+export with the column's exits and what the column lets a judge see:
+
+```js
+export async function ask(ctx, { exits, context }) {
+  // exits: [{ name, means, label }]; context: { comment?, brief?, summary?, report?, last_message?, diff_stat?, diff? }
+  return { exit: "ship", confidence: 0.91 }; // or { exit: "stay" }, or { exit: null }
+}
+```
+
+A column's `wake` asks the same way when a person writes on a task that waits there, and
+`context.comment` is what they wrote: the exits are the wake's, and `stay` leaves the task where
+it is.
+
+An exit the column does not have, any other shape, a throw, or no answer in **10 seconds**
+is an abstention, and so is a confidence under the role's `min_confidence`; the next
+judge on the ladder decides. Named to *run* a column, a classifier is no executor, and the
+task waits for its person. It reaches a service with `ctx.net.fetch` like any plugin, so
+the hosts it calls are in `net` and its person sees them before installing it. Up to 8
+per plugin; an id is 1 to 32 of a-z, 0-9 and -.
 
 ## What a plugin is trusted with
 

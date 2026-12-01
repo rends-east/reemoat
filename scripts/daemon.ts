@@ -14,6 +14,12 @@ import {
 } from "../src/auth.js";
 import type { AgentId } from "../src/acp/agents.js";
 import { systemSecretFor } from "../src/acp/systems.js";
+import { SystemCredentials } from "../src/gateway/credentials.js";
+import { ModelGatewayEndpoint } from "../src/gateway/endpoint.js";
+import { SIGN_IN_FLOWS } from "../src/gateway/signin/flows.js";
+import { REAL_IDENTITY } from "../src/gateway/signin/identity.js";
+import { SystemSignInRuns } from "../src/gateway/signin/runs.js";
+import { REAL_UPSTREAM } from "../src/gateway/upstream.js";
 import { AgentAskRuns } from "../src/agentask.js";
 import { AgentLoginRuns } from "../src/agentauth.js";
 import { AgentInstallRuns } from "../src/agentinstall.js";
@@ -24,7 +30,17 @@ import { IdleParking } from "../src/idlepark.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 import { resolveRoots } from "../src/browse.js";
 import { codeFingerprint, enroll, EnrollError } from "../src/enroll.js";
+import { createKeysetTaker } from "../src/keyset.js";
 import { boundedInt } from "../src/http.js";
+import {
+  GIT_MAX_STRUCTURAL_BYTES,
+  GIT_TIMEOUT_STRUCTURAL_MS,
+  gitTooOld,
+  hostGit,
+  parseGitVersion,
+  textOf,
+  tooOldGit,
+} from "../src/git.js";
 import { atOrUnder, expandHome, resolveStateRoot } from "../src/paths.js";
 import {
   IDLE_PARK_MS,
@@ -35,17 +51,21 @@ import {
   TURN_SILENCE_MS,
   type WorktreePolicy,
 } from "../src/registry.js";
-import { RelayTunnel, announcedAgentClis } from "../src/relay/tunnel.js";
+import { RelayTunnel, announcedAgentClis, type TunnelOptions } from "../src/relay/tunnel.js";
 import { createApp } from "../src/server.js";
-import { localStaticKey } from "@reemoat/protocol";
+import { keyFingerprint, localStaticKey } from "@reemoat/protocol";
 import { ensureMachineKey, machineKeyRotation } from "../src/machinekey.js";
+import { DeviceGate } from "../src/devices.js";
+import { bindIsLoopback } from "../src/origin.js";
 import { openStores, type StoreBundle, type StoredIdentity } from "../src/store/sqlite.js";
 import { Contributions } from "../src/plugins/contributions.js";
 import { PluginHost } from "../src/plugins/host.js";
 import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
+import { TaskDesk } from "../src/tasks/desk.js";
 import { createPeerNetwork } from "../src/peers/links.js";
 import { resolveUploadRoot, Uploads } from "../src/uploads.js";
+import { TaskFiles } from "../src/tasks/files.js";
 import { DEFAULT_BRANCH_PREFIX, resolveWorktreeRoot } from "../src/worktree.js";
 
 const DEFAULT_PORT = 7887;
@@ -168,10 +188,34 @@ try {
 
 // Printed for comparison against cpctl admin fleet; before serving and dialling, since the dial announces it.
 const machineKey = ensureMachineKey(stores.machineKeys);
-console.log(`machine key: ${machineKey.kth}`);
+// The fingerprint is what an app shows for this machine; the two are compared by eye, with no server in between.
+console.log(
+  `machine key: ${machineKey.kth} (fingerprint ${keyFingerprint(new Uint8Array(Buffer.from(machineKey.publicKey, "base64url")))})`,
+);
+// The live key, not the one booted on: a refused dial can promote another.
+const liveMachineKey = (): string | null => stores.machineKeys.active()?.publicKey ?? null;
+const deviceGate = new DeviceGate(stores.knownDevices, liveMachineKey);
+if (deviceGate.locked) console.log("devices: locked to the ones this machine already knows");
+// The lock is over keys that opened a channel through the relay; a listener reachable any other way is outside it.
+const listensOn = bindIsLoopback(host) ? "loopback" : "beyond";
+if (deviceGate.locked && listensOn === "beyond") {
+  console.error(
+    `warning: devices are locked, but REEMOAT_HOST=${host} lets this daemon be reached without the relay, where the lock does not apply.\n` +
+      "  Bind it to 127.0.0.1, or treat every signed token as a way in.",
+  );
+}
 
 const enrollmentWarning = enrollmentIgnored(process.env["REEMOAT_AUTH"], stores.identity.load());
 if (enrollmentWarning !== null) console.error(`warning: ${enrollmentWarning}`);
+
+// Said here once, where an operator reads it; a start says it again to whoever pressed. A missing git is a plain session, not this.
+const gitAtStart = await hostGit
+  .run(["--version"], { dir: process.cwd(), timeoutMs: GIT_TIMEOUT_STRUCTURAL_MS, maxBytes: GIT_MAX_STRUCTURAL_BYTES })
+  .then((run) => parseGitVersion(textOf(run)))
+  .catch(() => null);
+if (gitAtStart !== null && gitTooOld(gitAtStart)) {
+  console.error(`warning: ${tooOldGit([], gitAtStart.text).message}. Until it is updated, none will start.`);
+}
 
 interface AuthSetup {
   verifier: TokenVerifier;
@@ -181,9 +225,17 @@ interface AuthSetup {
   relay: { relayUrl: string; tunnelKey: string } | null;
   /** The control plane the stored identity enrolled with, for the announcement only; not REEMOAT_CONTROL_PLANE, which only enrollment reads. */
   controlPlane: string | null;
+  /** How a key-set statement announced on the tunnel dial reaches the verifier; empty under the shared secret. */
+  keyset: Pick<TunnelOptions, "onKeyset" | "keysetVersion">;
 }
 
-const { verifier, machineId, relay: enrolledRelay, controlPlane: enrolledControlPlane } = await buildVerifier();
+const {
+  verifier,
+  machineId,
+  relay: enrolledRelay,
+  controlPlane: enrolledControlPlane,
+  keyset: keysetAnnouncements,
+} = await buildVerifier();
 
 let workspacePolicy;
 try {
@@ -206,12 +258,14 @@ try {
 }
 
 const pluginRoot = expandHome(process.env["REEMOAT_PLUGIN_ROOT"] ?? join(stateHome, "plugins"));
+const taskFileRoot = join(stateHome, "task-files");
 
 // No two remover trees may nest, or one remover can reach into another's tree.
 const REMOVER_TREES: readonly { name: string; path: string }[] = [
   { name: "REEMOAT_UPLOAD_ROOT", path: uploadRoot },
   { name: "REEMOAT_WORKTREE_ROOT", path: workspacePolicy.worktreeRoot },
   { name: "REEMOAT_PLUGIN_ROOT", path: pluginRoot },
+  { name: "the task files folder", path: taskFileRoot },
 ];
 for (const [index, tree] of REMOVER_TREES.entries()) {
   for (const other of REMOVER_TREES.slice(index + 1)) {
@@ -238,24 +292,68 @@ if (stores.prunedSessions.length > 0) {
   void uploads.forgetSessions(stores.prunedSessions);
 }
 
+let taskFileStore: Uploads;
+try {
+  taskFileStore = await Uploads.open({
+    root: taskFileRoot,
+    index: stores.taskFiles,
+    onWarning: (detail: string) => console.error(`task files: ${detail}`),
+  });
+} catch (error) {
+  console.error(`cannot open the task files folder: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(2);
+}
+
 // Built before the runtime, registry and restore: with contributions unknown, restore would drop every preset on a plugin's harness.
 const pluginsEnabled = process.env["REEMOAT_PLUGINS"] !== "0";
 // Switched off means every row disabled, not gone: an empty list would make session creation blame a correct request.
+// Off unless asked for: signing in to a ChatGPT plan here has not been driven with a real account, and whether this product may is OpenAI's to say (Q7.160).
+const SWITCHED_ON: ReadonlySet<string> = new Set(["on", "1", "true", "yes"]);
+const chatgptPlan = SWITCHED_ON.has((process.env["REEMOAT_CHATGPT_PLAN"] ?? "").trim().toLowerCase());
 const contributions = new Contributions(
   stores.plugins.list().map((one) => (pluginsEnabled ? one : { ...one, enabled: false })),
+  chatgptPlan ? new Set() : new Set(["chatgpt"]),
 );
+
+// Kept apart from an agent's secrets: this signs a request to a vendor and must never reach an agent's environment.
+const systemSecret = (system: string): string | null =>
+  systemSecretFor(
+    system,
+    stores.systemCredentials.get(system),
+    (agent: AgentId) => stores.credentials.envFor(agent),
+    contributions,
+  );
+// A pasted key, or the sign-in a system takes in place of one, renewed when it is due.
+const systemCredentials = new SystemCredentials({
+  machine: () => contributions,
+  keyFor: systemSecret,
+  signIns: stores.systemSignIns,
+  flows: SIGN_IN_FLOWS,
+  transport: REAL_IDENTITY,
+});
+const signInRuns = new SystemSignInRuns({
+  machine: () => contributions,
+  flows: SIGN_IN_FLOWS,
+  signIns: stores.systemSignIns,
+  transport: REAL_IDENTITY,
+});
+// Listening before anything launches: a routed agent is handed this address in place of its vendor's.
+const MODEL_GATEWAY_OFF: ReadonlySet<string> = new Set(["off", "0", "false", "no", "never"]);
+const modelGateway = MODEL_GATEWAY_OFF.has((process.env["REEMOAT_MODEL_GATEWAY"] ?? "").trim().toLowerCase())
+  ? null
+  : await ModelGatewayEndpoint.listen({
+      secretFor: (system, signal) => systemCredentials.secretFor(system, signal),
+      machine: () => contributions,
+      transport: REAL_UPSTREAM,
+    });
 
 const runtime = new LocalRuntime({
   // Read at launch rather than captured, so a replaced token applies to the next session.
   secrets: (agent) => stores.credentials.envFor(agent),
-  // Kept apart from secrets: this becomes a provider header and must never reach an agent's environment.
-  systemSecret: (system) =>
-    systemSecretFor(
-      system,
-      stores.systemCredentials.get(system),
-      (agent: AgentId) => stores.credentials.envFor(agent),
-      contributions,
-    ),
+  systemSecret,
+  systemMissing: (system) => systemCredentials.missing(system),
+  ...(modelGateway === null ? {} : { gateway: modelGateway }),
+  doorHomes: join(stateHome, "harness-homes"),
   machine: contributions,
   onWarning: (detail: string) => console.error(`runtime: ${detail}`),
 });
@@ -293,7 +391,33 @@ const peers = new PeerHub({
   onWarning: (detail: string) => console.error(`peers: ${detail}`),
 });
 // Always, whatever the env and the policy: a switch turned back on needs no restart, and ask_question needs neither (Q2.250).
-const peerEndpoint = await PeerMcpEndpoint.listen(peers);
+// The board is the session's own person's, so its tools are served whatever the messaging switches say (Q2.259).
+// Declared before the board, whose judges read it; opened after restore, below.
+let pluginHost: PluginHost | null = null;
+const tasks = new TaskDesk({
+  registry,
+  store: stores.tasks,
+  peers,
+  configs: stores.boards,
+  // An empty folder this daemon owns, as the ask root is: the config agent writes a board, never a file (Q2.270).
+  boardAgentRoot: join(stateHome, "board-agent"),
+  codelessRoot: join(stateHome, "board-runs"),
+  files: new TaskFiles(taskFileStore, uploads),
+  customAgents: () => stores.customAgents.list().map((one) => ({ id: one.id, name: one.name, harness: one.harness })),
+  onWarning: (detail: string) => console.error(`board: ${detail}`),
+  // A role is asked on a bare session that belongs to no list, or by a plugin's classifier; the host opens below, so both are read late.
+  judges: {
+    ask: async (agent: string, prompt: string, choices: { model: string | null; effort: string | null }, signal: AbortSignal) =>
+      (await agentAsks.ask(agent as AgentId, prompt, choices.model ?? undefined, signal, choices.effort ?? undefined)).text,
+    classifiers: () => pluginHost?.classifiers() ?? [],
+    classify: async (id: string, input: unknown) => {
+      if (pluginHost === null) throw new Error("plugins are switched off on this machine");
+      return pluginHost.classify(id, input);
+    },
+  },
+});
+peers.serveTasks();
+const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks);
 peers.setEndpoint(peerEndpoint.url);
 registry.setPeerMcpServers((sessionId, capabilities, launch) => peers.mcpServersFor(sessionId, capabilities, launch));
 registry.setPeerMessagesOff((sessionId) => peers.conversationSwitchedOff(sessionId));
@@ -306,6 +430,11 @@ registry.setCustomAgents((id) => {
 });
 // Only after openStores claimed the daemon lock: orphan reaping would otherwise SIGKILL a live daemon's agents.
 const restored = registry.restore({ reapOrphans: process.env["REEMOAT_REAP_ORPHANS"] !== "0" });
+// The startup prune removed sessions before any task was read: what was attached to them names nobody now.
+tasks.sweep();
+// Every task looked at once: a run a restart cut reads as its turn's end, and ends or stops by its report (Q2.264).
+tasks.resume();
+await tasks.boardAgents?.settle();
 const autoResume = process.env["REEMOAT_AUTO_RESUME"] !== "0";
 registry.setAutoResume(autoResume);
 const elicitation = process.env["REEMOAT_ELICITATION"] !== "0";
@@ -393,7 +522,6 @@ const agentInstalls =
       });
 
 // Opened after restore so the host sees every restored session; plugin starts are not awaited.
-let pluginHost: PluginHost | null = null;
 if (pluginsEnabled) {
   try {
     pluginHost = await PluginHost.open({
@@ -437,9 +565,11 @@ const { app, injectWebSocket } = createApp({
   credentials: stores.credentials,
   systems: {
     credentials: stores.systemCredentials,
+    signIns: stores.systemSignIns,
     customAgents: stores.customAgents,
     strip: stores.agentStrip,
   },
+  signInRuns,
   machineSettings: stores.machineSettings,
   asks: agentAsks,
   logins: agentLogins,
@@ -448,6 +578,10 @@ const { app, injectWebSocket } = createApp({
   roots,
   plugins: pluginHost,
   peers: { hub: peers, links: stores.peerLinks },
+  tasks,
+  devices: deviceGate,
+  machineKey: liveMachineKey,
+  listensOn,
 });
 
 if ((process.env["REEMOAT_RELAY"] ?? "").trim().length > 0) {
@@ -590,6 +724,7 @@ function startRelayTunnel(local: { host: string; port: number }): void {
   }
 
   tunnel = RelayTunnel.start({
+    ...keysetAnnouncements,
     relayUrl: enrolledRelay.relayUrl,
     tunnelKey: enrolledRelay.tunnelKey,
     local,
@@ -602,6 +737,7 @@ function startRelayTunnel(local: { host: string; port: number }): void {
 
     rotateMachineKey: machineKeyRotation(stores.machineKeys, machineKey),
     verifier,
+    devices: deviceGate,
     onEvent: (kind, detail) => {
       if (kind === "connected") console.log(`relay: tunnel up (${detail})`);
       else if (kind === "rejected") console.error(`relay: ${detail}`);
@@ -671,10 +807,13 @@ async function shutdown(signal: string): Promise<void> {
   await agentAsks.shutdown();
   await pluginHost?.shutdown();
   await uploads.shutdown();
+  await taskFileStore.shutdown();
   await registry.shutdown();
   // After the agents: a tool call in flight during their stop still gets an answer.
   peers.close();
   await peerEndpoint.close();
+  await modelGateway?.close();
+  signInRuns.shutdown();
   // After registry shutdown: stopping a session writes its exit record.
   stores.close();
   clearTimeout(hard);
@@ -707,7 +846,7 @@ async function buildVerifier(): Promise<AuthSetup> {
       console.error("REEMOAT_TOKEN is required for REEMOAT_AUTH=shared_secret.");
       process.exit(2);
     }
-    return { verifier: shared, machineId: null, relay: null, controlPlane: null };
+    return { verifier: shared, machineId: null, relay: null, controlPlane: null, keyset: {} };
   }
 
   const controlPlane = (process.env["REEMOAT_CONTROL_PLANE"] ?? "").trim();
@@ -753,6 +892,8 @@ async function buildVerifier(): Promise<AuthSetup> {
         enrolledAt: Date.now(),
         tunnelKey: result.tunnelKey,
         relayUrl: result.relayUrl,
+        root: result.root,
+        keysetVersion: result.keysetVersion,
       };
       stores.identity.save(identity);
       console.log(`enrolled as ${identity.machineId} (${identity.keys.length} key(s), issuer ${identity.issuer})`);
@@ -803,6 +944,25 @@ async function buildVerifier(): Promise<AuthSetup> {
     process.exit(2);
   }
 
+  const taker = createKeysetTaker<StoredIdentity>({
+    held: identity,
+    store: stores.identity,
+    verifier: signed,
+    onRefused: (reason) =>
+      console.error(`keys: the relay announced a key set this machine did not take (${reason}); the keys it holds still verify`),
+    onRootChanged: (root) => console.log(`keys: root ${root?.kid ?? "(none)"} now vouches for this control plane's signing keys`),
+    onKeysTaken: (next) =>
+      console.log(
+        `keys: took key set v${String(next.keysetVersion)} off the tunnel dial (${next.keys.map((key) => key.kid).join(", ")})`,
+      ),
+    onSaveFailed: (error) =>
+      console.error(
+        `keys: could not store the key set the relay announced (${describe(error)}); ` +
+          "the keys this machine holds still verify, and the next dial offers it again",
+      ),
+  });
+  const keyset: AuthSetup["keyset"] = { keysetVersion: taker.keysetVersion, onKeyset: taker.onKeyset };
+
   if (authMode === "both") {
     if (shared === null) {
       console.error("REEMOAT_AUTH=both requires REEMOAT_TOKEN to be set as well.");
@@ -813,6 +973,7 @@ async function buildVerifier(): Promise<AuthSetup> {
       machineId: identity.machineId,
       relay,
       controlPlane: announcedControlPlane(identity.controlPlane),
+      keyset,
     };
   }
   return {
@@ -820,6 +981,7 @@ async function buildVerifier(): Promise<AuthSetup> {
     machineId: identity.machineId,
     relay,
     controlPlane: announcedControlPlane(identity.controlPlane),
+    keyset,
   };
 }
 

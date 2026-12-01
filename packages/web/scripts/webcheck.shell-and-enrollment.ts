@@ -305,7 +305,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   );
   check("caution is one word on one chip, and never a fill", spendsCaution, ["tasks.ts: text-caution"]);
 
-  // No module changes the mouse except PaneHandle (col-resize) and the session title; `files` includes .css, which srcFiles() does not.
+  // No module changes the mouse except the named ones below; `files` includes .css, which srcFiles() does not.
   // The declaration arm needs a cursor value, never a bare `cursor:`, because wire.ts declares `cursor: number`.
   const CURSOR_VALUES =
     "pointer|default|not-allowed|text|move|grab|grabbing|wait|help|crosshair|" +
@@ -314,8 +314,15 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   const cursorPattern = new RegExp(
     `\\bcursor\\s*[:=]\\s*["'\`]?(?:${CURSOR_VALUES})\\b|\\bcursor-(?:${CURSOR_VALUES})\\b`,
   );
-  // The session title is the second, on the owner's word: a name edited in place shows the text caret (Q3.665).
-  const CURSOR_ALLOWED: readonly string[] = ["src/ui/MentionLink.tsx", "src/ui/PaneHandle.tsx", "src/ui/SessionView.tsx"];
+  // The session title is the second, on the owner's word: a name edited in place shows the text caret (Q3.665). The board's
+  // card drag holds the closed hand while it carries a card (Q3.728). The image viewer's picture shows the magnifier (Q3.752).
+  const CURSOR_ALLOWED: readonly string[] = [
+    "src/ui/ImageViewer.tsx",
+    "src/ui/MentionLink.tsx",
+    "src/ui/PaneHandle.tsx",
+    "src/ui/SessionView.tsx",
+    "src/ui/board/cardDrag.ts",
+  ];
   const cursorOffenders = files
     .filter((file) => cursorPattern.test(stripped(readFileSync(file, "utf8"))))
     .map((file) => file.slice(file.indexOf("/packages/web/") + "/packages/web/".length));
@@ -342,7 +349,8 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
       .filter((file) => rawUtility.test(readFileSync(file, "utf8")))
       .map((file) => file.slice(file.indexOf("/packages/web/") + "/packages/web/".length))
       .sort(),
-    [...CURSOR_ALLOWED].sort(),
+    // The card drag sets the cursor as a style on the document while it carries a card, so it writes no utility.
+    CURSOR_ALLOWED.filter((file) => file !== "src/ui/board/cardDrag.ts").sort(),
   );
 
   // `navigator.clipboard` exists only in a secure context, so only ui/clipboard.ts may name it, and it keeps an execCommand fallback.
@@ -421,9 +429,33 @@ process.stdout.write("\na URL that will not decode\n");
 // Both values are single-quoted: the control-plane URL derives from the request's Host header, so unquoted it is shell source.
 // cpctl.ts prints the same lines from its own copy; its body is run below and compared.
 
-process.stdout.write("\nthe three lines a daemon is started with\n");
+process.stdout.write("\nthe three lines cpctl prints, held to the app's quoting rule\n");
 {
-  const { enrollmentLines, enrollmentExpiryText } = await import("../src/enrollment.js");
+  const { enrollmentExpiryText } = await import("../src/enrollment.js");
+
+  // Runs a top-level function's body read off disk, because cpctl.ts and app.ts cannot be imported here.
+  // Only `: string` is stripped; any other annotation, a rename or nesting must throw rather than skip the comparison.
+  const extract = (
+    source: string,
+    name: string,
+    params: readonly string[],
+  ): ((...args: string[]) => string) => {
+    const lines = source.split("\n");
+    const start = lines.findIndex((line) => line.startsWith(`function ${name}(`));
+    if (start < 0) throw new Error(`no top-level ${name} to extract`);
+    // A top-level declaration in these files ends at a bare `}` in column 0,
+    // which is why this does not have to count braces through template literals.
+    const end = lines.indexOf("}", start);
+    if (end < 0) throw new Error(`${name} has no closing brace in column 0`);
+    const body = lines.slice(start + 1, end).join("\n").replaceAll(": string", "");
+    return new Function(...params, body) as (...args: string[]) => string;
+  };
+
+  // The app shows the installer's command now and prints no export lines of its own, so cpctl's are built here from the
+  // app's `shellQuote`, read off disk: three quoting copies stay on one hostile table.
+  const quote = extract(readFileSync(new URL("../src/enrollment.ts", import.meta.url), "utf8"), "shellQuote", ["value"]) as (value: string) => string;
+  const enrollmentLines = (controlPlaneUrl: string, code: string): string =>
+    ["export REEMOAT_AUTH=signed", `export REEMOAT_CONTROL_PLANE=${quote(controlPlaneUrl)}`, `export REEMOAT_ENROLL_CODE=${quote(code)}`].join("\n");
 
   check(
     "exactly what cpctl prints",
@@ -447,24 +479,6 @@ process.stdout.write("\nthe three lines a daemon is started with\n");
     enrollmentLines("https://cp", "ec_a'b").split("\n")[2],
     "export REEMOAT_ENROLL_CODE='ec_a'\\''b'",
   );
-
-  // Runs a top-level function's body read off disk, because cpctl.ts and app.ts cannot be imported here.
-  // Only `: string` is stripped; any other annotation, a rename or nesting must throw rather than skip the comparison.
-  const extract = (
-    source: string,
-    name: string,
-    params: readonly string[],
-  ): ((...args: string[]) => string) => {
-    const lines = source.split("\n");
-    const start = lines.findIndex((line) => line.startsWith(`function ${name}(`));
-    if (start < 0) throw new Error(`no top-level ${name} to extract`);
-    // A top-level declaration in these files ends at a bare `}` in column 0,
-    // which is why this does not have to count braces through template literals.
-    const end = lines.indexOf("}", start);
-    if (end < 0) throw new Error(`${name} has no closing brace in column 0`);
-    const body = lines.slice(start + 1, end).join("\n").replaceAll(": string", "");
-    return new Function(...params, body) as (...args: string[]) => string;
-  };
 
   const callable = (source: string): ((url: string, code: string, baseUrl: string) => string) =>
     extract(source, "enrollmentLines", ["controlPlaneUrl", "code", "BASE_URL"]) as (
@@ -547,6 +561,39 @@ process.stdout.write("\nthe three lines a daemon is started with\n");
       "curl -fsSL 'https://app.reemoat.com/install.sh' | sh",
     );
     check("a trailing slash does not double", installCommand("https://cp/"), installCommand("https://cp"));
+    // The setup leaf's command: the same fetch, handed a code the installer takes as a flag and never asks for (Q3.428).
+    check(
+      "with a code it is the same command, finishing the install on the host it is run on",
+      installCommand("https://app.reemoat.com", "ec_abc"),
+      "curl -fsSL 'https://app.reemoat.com/install.sh' | sh -s -- --enroll-code 'ec_abc'",
+    );
+    check(
+      "the code is data too, quoted by the same rule as the origin",
+      [installCommand("https://cp", "ec_a'b"), installCommand("https://cp", "ec_$(id)"), installCommand("https://cp", "ec_x; rm -rf ~")],
+      [
+        "curl -fsSL 'https://cp/install.sh' | sh -s -- --enroll-code 'ec_a'\\''b'",
+        "curl -fsSL 'https://cp/install.sh' | sh -s -- --enroll-code 'ec_$(id)'",
+        "curl -fsSL 'https://cp/install.sh' | sh -s -- --enroll-code 'ec_x; rm -rf ~'",
+      ],
+    );
+    check("and without one it is byte for byte what it was", installCommand("https://cp", undefined), installCommand("https://cp"));
+    {
+      const bootstrap = readFileSync(new URL("../../../deploy/bootstrap.sh", import.meta.url), "utf8");
+      const leaf = stripComments(readFileSync(new URL("../src/ui/settings/MachineSection.tsx", import.meta.url), "utf8"));
+      check(
+        "the installer still takes that flag, refuses it empty, and re-enrolls an install that is already there",
+        [/^\s+--enroll-code\) ENROLL_CODE="\$\{2:-\}"/m.test(bootstrap), bootstrap.includes('die "--enroll-code needs a value"'), /^reenroll\(\) \{$/m.test(bootstrap)],
+        [true, true, true],
+      );
+      check(
+        "the setup leaf shows that one command for the code in hand, and no export line is left in the app",
+        [
+          /value=\{installCommand\(controlPlaneOrigin\(\), minted\.code\)\}/.test(leaf),
+          srcFiles().filter((file) => /export REEMOAT_/.test(stripComments(srcFile(file)))),
+        ],
+        [true, []],
+      );
+    }
     check(
       "and the origin is data, not source",
       installCommand("http://a`id`b"),
@@ -1017,12 +1064,23 @@ process.stdout.write("\nthe menu, the machines and the build\n");
     [/<Icon\s+as=\{ChevronDown\}[\s\S]{0,120}?transition-transform[\s\S]{0,80}?rotate-180/.test(drawer), /transition/.test(/const DRAWER_ROW = "([^"]*)"/.exec(drawer)?.[1] ?? "transition")],
     [true, false],
   );
+  // The account's two lines are one component, drawn by the drawer and by the list's own way out when a server cannot be reached.
+  const accountRow = stripComments(readFileSync(new URL("../src/ui/AccountRow.tsx", import.meta.url), "utf8"));
   check(
     "each account's server is drawn in mono at the step below its name",
-    (drawer.match(/font-mono text-2xs text-muted">\{serverLabel\(/g) ?? []).length,
-    2,
+    [
+      (drawer.match(/font-mono text-2xs text-muted">\{serverLabel\(/g) ?? []).length,
+      (accountRow.match(/font-mono text-2xs text-muted">\{serverLabel\(/g) ?? []).length,
+      /import \{ AccountLines \} from "\.\/AccountRow";/.test(drawer),
+    ],
+    [1, 1, true],
   );
-  check("and signed out is a word at the trailing edge, where the host says so", /\{!account\.signedIn && <span className="shrink-0 text-2xs text-faint">signed out<\/span>\}/.test(drawer), true);
+  check("and signed out is a word at the trailing edge, where the host says so", /\{!account\.signedIn && <span className="shrink-0 text-2xs text-faint">signed out<\/span>\}/.test(accountRow), true);
+  check(
+    "the row is the drawer's own, written twice and compared here",
+    /export const ACCOUNT_ROW = "([^"]*)"/.exec(accountRow)?.[1],
+    /const DRAWER_ROW = "([^"]*)"/.exec(drawer)?.[1],
+  );
   const { personEmoji } = await import("../src/ui/bits.js");
   const faces = ["admin", "rends", "someone else", "Ада", "🙂 leading emoji"].map((n) => personEmoji(n));
   check("a face is the same one every time it is asked", faces, ["admin", "rends", "someone else", "Ада", "🙂 leading emoji"].map((n) => personEmoji(n)));
@@ -1051,7 +1109,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   );
   const names = [
     ...[...drawer.matchAll(/<span className="([^"]*)">\{name \?\? "Signed in"\}/g)].map((m) => m[1] ?? ""),
-    ...[...drawer.matchAll(/<span className="([^"]*)">\{account\.name \?\? serverLabel\(account\.origin\)\}/g)].map((m) => m[1] ?? ""),
+    ...[...(drawer + accountRow).matchAll(/<span className="([^"]*)">\{account\.name \?\? serverLabel\(account\.origin\)\}/g)].map((m) => m[1] ?? ""),
   ];
   report("every name the drawer draws was read", names.length >= 3, `${names.length} names`);
   check("and none of them carries a weight", names.filter((n) => /font-/.test(n)), []);
@@ -1085,7 +1143,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   const headerSrc = stripComments(readFileSync(new URL("../src/ui/Header.tsx", import.meta.url), "utf8"));
   check(
     "and on a phone it is the top bar's size, as the conversation's back is: a thumb's target, not a chip",
-    [/size="bar"/.test(phoneTrigger), /label="Back to sessions"[\s\S]{0,120}?size="bar"/.test(headerSrc)],
+    [/size="bar"/.test(phoneTrigger), /label=\{label\}\s+onClick=\{leave\}\s+size="bar"/.test(headerSrc)],
     [true, true],
   );
   check("and the column's needs no breakpoint, being inside the lg aside", /\blg:/.test(deskTrigger), false);
@@ -1095,7 +1153,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
     ["the phone's tab strip", browser],
     ["the desktop column", column],
   ] as const) {
-    check(`${what} is drawn from the tab list and the All tab beside it`, [/machineTabs\(/.test(code), /allTab\(/.test(code)], [true, true]);
+    check(`${what} is drawn from the tab list and the leading tab beside it, the board's or All's`, [/machineTabs\(/.test(code), /leadTab\(/.test(code)], [true, true]);
     check(`${what} selects through the store`, /selectMachine\(/.test(code), true);
     check(`${what} reveals the selection on a change rather than every render`, /\}, \[selected/.test(code), true);
   }
@@ -1114,7 +1172,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
     ],
     [true, false, true],
   );
-  check("and the fill it moved onto carries a transition of its own", /transition-colors/.test(column), true);
+  check("and the fill lands at once: one that eased in read as the board still loading (Q3.729)", /transition-colors/.test(column), false);
   check(
     "and the count on top of it keeps a ring, or the two fills merge",
     /bg-brand px-1 text-2xs font-semibold text-on-brand ring-2 ring-ink/.test(column),
@@ -1150,7 +1208,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   check(
     "every gesture reaches it through the one hook, and no screen that draws one mounts it",
     sweptFor(/useTouchGesture[(<]/),
-    ["ui/backSwipe.ts", "ui/machineDrag.ts", "ui/machineSwipe.ts", "ui/rowDrag.ts", "ui/sheetDrag.ts"].sort(),
+    ["ui/backSwipe.ts", "ui/machineDrag.ts", "ui/machineSwipe.ts", "ui/rowDrag.ts", "ui/sheetDrag.ts", "ui/tileDrag.ts"].sort(),
   );
   check(
     "which registers both halves non-passive, on the node, from the ref callback",
@@ -1187,7 +1245,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
     [/!tabs\.some\(\(tab\) => tab\.id === going\.id\)\) end\(\)/.test(machineDrag), /\}, \[tabs, end\]\)/.test(machineDrag)],
     [true, true],
   );
-  check("All is refused rather than being absent by luck", /id === ALL_MACHINES/.test(machineDrag), true);
+  check("the board is refused rather than being absent by luck", /id === BOARD/.test(machineDrag), true);
   check("and the class that would take scrolling from the list is never used", /touch-none/.test(machineDrag), false);
   const sheet = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
   const tapAt = sheet.indexOf(".tap {");
@@ -1207,7 +1265,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   const wire = stripComments(readFileSync(new URL("../src/wire.ts", import.meta.url), "utf8"));
   check(
     "a message on its way is drawn as work about to happen",
-    /const working = echo !== null \|\| \(snapshot !== null && \(showsWorking\(snapshot\) \|\| deliversQueued\(snapshot\)\)\);/.test(view),
+    /const working = echoes\.length > 0 \|\| \(snapshot !== null && \(showsWorking\(snapshot\) \|\| deliversQueued\(snapshot\)\)\);/.test(view),
     true,
   );
   check("and the predicate it ORs stays a pure reading of the snapshot", /echo|Echo/.test(wire), false);
@@ -1320,7 +1378,8 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   const tabInset = String(tabPad + pillPad);
   report("all three insets were found to compare", [tabPad, pillPad, plusPad].every(Number.isFinite), `tab px-${tabPad} + pill px-${pillPad}, + px-${plusPad}`);
   check("a label sits as far in as the + does, tab and pill together", tabPad + pillPad, plusPad);
-  check("and All and every machine tab spell it the same way", (strip.match(new RegExp(`items-center px-${tabPad} text-xs`, "g")) ?? []).length, 2);
+  // Two again since the board took All's place and the Tasks toggle went (Q3.724).
+  check("and the board and every machine tab spell it the same way", (strip.match(new RegExp(`items-center px-${tabPad} text-xs`, "g")) ?? []).length, 2);
   check("the cut edge fades by twice a tab's inset", /w-8 bg-gradient-to-l/.test(strip) && Number(tabInset) * 2 === 8, true);
   const { MACHINE_COLUMN_PX: columnPx } = await import("../src/ui/rail.js");
   // 80 is the owner's Telegram-width column (Q3.666); the phone's tabs still never move it.
@@ -1411,15 +1470,20 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   report("the refusal sweep can see one", /label="Search everything/.test('label="Search everything — not built yet"'), "positive control");
   check(
     "the header's search is the one that works, and there is no second, dead one",
-    [/label="Search everything/.test(browser), /aria-label="Search sessions"/.test(browser)],
-    [false, true],
+    [
+      /label="Search everything/.test(browser),
+      // One field on every page: it names what the list under it holds.
+      /aria-label=\{board \? "Search tasks" : "Search sessions"\}/.test(browser),
+      (browser.match(/type="search"/g) ?? []).length,
+    ],
+    [false, true, 1],
   );
-  // Q3.696: All is one group across machines whose ranks share one clock, so its rows drag as a folder's do.
+  // Q3.749 brought All back where the board is off, and with it Q3.696's one group across machines, dragged as the others are.
   {
     const rowDrag = stripComments(readFileSync(new URL("../src/ui/rowDrag.ts", import.meta.url), "utf8"));
     const allGroup = browser.slice(browser.indexOf('name="All chats"'), browser.indexOf("</GroupSection>", browser.indexOf('name="All chats"')));
     check(
-      "the All tab's rows carry the drag, and the drag measures their group",
+      "All's flat list is one group across machines, and the drag measures it as it measures a pin's group or a folder's",
       [
         /drag=\{drag\.bind\(row, ALL_FOLDER\)\}/.test(allGroup),
         /shift=\{drag\.shiftFor\(ALL_FOLDER, index, row\.key\)\}/.test(allGroup),
@@ -1429,14 +1493,13 @@ process.stdout.write("\nthe menu, the machines and the build\n");
       [true, true, true, true],
     );
   }
-  // Q3.696: three clicks on the conversation header's line take one item, never both header lines across the pane.
+  // Q3.717: the header takes no selection, so Q3.696's third-click handler went with it; a scripted range there is drawn by nothing.
   {
     const view = stripComments(readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8"));
-    const unit = view.slice(view.indexOf("function selectUnit("), view.indexOf("\n}\n", view.indexOf("function selectUnit(")));
     check(
-      "the header line selects the unit under the pointer from the third click on",
-      [/<span onMouseDown=\{selectUnit\} className="flex min-w-0 items-center gap-1\.5">/.test(view), /event\.detail < 3/.test(unit), /event\.preventDefault\(\)/.test(unit), /closest<HTMLElement>\("\[data-unit\]"\)/.test(unit), (view.match(/data-unit=""/g) ?? []).length],
-      [true, true, true, true, 4],
+      "the conversation header selects nothing by script",
+      [/selectUnit/.test(view), /data-unit/.test(view), /getSelection|createRange/.test(view)],
+      [false, false, false],
     );
   }
   check("the list column still names the app for a screen reader, exactly once", (browser.match(/<h1\b/g) ?? []).length, 1);

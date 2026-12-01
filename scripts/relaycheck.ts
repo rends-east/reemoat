@@ -13,13 +13,19 @@ import { generateKeyPairSync, randomBytes, scryptSync } from "node:crypto";
 import { jwkThumbprint, parseClaims, publicKeyToJwk, signToken, x25519Jwk, type TokenClaims } from "../src/token.js";
 import { describeError } from "../src/http.js";
 import { RelayTunnel } from "../src/relay/tunnel.js";
+import { cliEndToEnd } from "./relaycheck.cli-e2e.js";
 import { peerEndToEnd } from "./relaycheck.peer-e2e.js";
+import { signingKeysAndRoot } from "./relaycheck.keys.js";
 import { SignedTokenVerifier } from "../src/auth.js";
+import { DeviceGate } from "../src/devices.js";
+import { DEVICE_NOT_APPROVED } from "../src/e2ee.js";
+import { SqliteKnownDeviceStore } from "../src/store/sqlite.js";
 import {
   FRAME,
   LengthReader,
   NoiseHandshake,
   decodeFrame,
+  decodeJson,
   encodeFrame,
   encodeJsonFrame,
   encodeMessageFrames,
@@ -27,6 +33,7 @@ import {
   generateStaticKey,
   localStaticKey,
   type CipherState,
+  type CloseFrame,
 } from "@reemoat/protocol";
 import { KEY_REFRESH_MS, createRelayAuthorizer } from "../packages/control-plane/src/relay/authorize.js";
 import {
@@ -108,7 +115,6 @@ import {
   LAST_SEEN_WRITE_INTERVAL_MS,
   MAX_SESSIONS_PER_USER,
   SESSION_IDLE_MS,
-  SESSION_TTL_MS,
   listSessions,
   mintSession,
   pruneSessions,
@@ -1735,6 +1741,14 @@ process.stdout.write("\nthe encrypted channel\n");
   const encryptedTunnelKey = issueTunnelKey(db, encrypted);
   const machineStatic = generateStaticKey();
   const deviceStatic = generateStaticKey();
+  const deviceThumbprint = jwkThumbprint(x25519Jwk(deviceStatic.publicKey));
+
+  // The machine's own list, locked before this device ever reached it: the one thing a signed capability does not open.
+  const knownDb = new DatabaseSync(":memory:");
+  knownDb.exec(readFileSync(new URL("../src/store/schema.sql", import.meta.url), "utf8"));
+  const knownDevices = new SqliteKnownDeviceStore(knownDb);
+  const gate = new DeviceGate(knownDevices, () => Buffer.from(machineStatic.publicKey).toString("base64url"));
+  gate.setLocked(true);
 
   const encryptedTunnel = RelayTunnel.start({
     relayUrl,
@@ -1749,6 +1763,7 @@ process.stdout.write("\nthe encrypted channel\n");
         keys: [{ kid: signing.kid, jwk: signing.jwk }],
       },
     }),
+    devices: gate,
   });
   check("a daemon holding a machine key dials in", await waitForTunnel(encrypted), true);
 
@@ -1763,72 +1778,82 @@ process.stdout.write("\nthe encrypted channel\n");
       nbf: seconds,
       exp: seconds + 300,
       scp: ["session:read"],
-      cnf: { jkt: jwkThumbprint(x25519Jwk(deviceStatic.publicKey)) },
+      cnf: { jkt: deviceThumbprint },
     },
     signing.kid,
     signing.privateKey,
   );
 
-  const outcome = await new Promise<{ ready: boolean; carried: string }>((resolve) => {
-    const ws = new WebSocket(
-      `ws://127.0.0.1:${relayPort}${RELAY_CHANNEL_PATH}?token=${encodeURIComponent(bound)}`,
-    );
-    const reader = new LengthReader();
-    const handshake = NoiseHandshake.start({
-      initiator: true,
-      staticKey: localStaticKey(deviceStatic.secretKey),
-      remoteStatic: machineStatic.publicKey,
-    });
-    let send: CipherState | null = null;
-    let receive: CipherState | null = null;
-    const seen: Buffer[] = [];
-    // Record both directions: the capability travels outbound, so a receive-only buffer could never contain it.
-    const sendRecorded = (bytes: Uint8Array): void => {
-      seen.push(Buffer.from(bytes));
-      ws.send(bytes);
-    };
-    const give = (ready: boolean): void => {
-      ws.terminate();
-      resolve({ ready, carried: Buffer.concat(seen).toString("latin1") });
-    };
-    const timer = setTimeout(() => give(false), 8_000);
-    timer.unref();
+  const dialChannel = (): Promise<{ ready: boolean; refusal: CloseFrame | null; carried: string }> =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(
+        `ws://127.0.0.1:${relayPort}${RELAY_CHANNEL_PATH}?token=${encodeURIComponent(bound)}`,
+      );
+      const reader = new LengthReader();
+      const handshake = NoiseHandshake.start({
+        initiator: true,
+        staticKey: localStaticKey(deviceStatic.secretKey),
+        remoteStatic: machineStatic.publicKey,
+      });
+      let send: CipherState | null = null;
+      let receive: CipherState | null = null;
+      const seen: Buffer[] = [];
+      // Record both directions: the capability travels outbound, so a receive-only buffer could never contain it.
+      const sendRecorded = (bytes: Uint8Array): void => {
+        seen.push(Buffer.from(bytes));
+        ws.send(bytes);
+      };
+      const give = (ready: boolean, refusal: CloseFrame | null = null): void => {
+        clearTimeout(timer);
+        ws.terminate();
+        resolve({ ready, refusal, carried: Buffer.concat(seen).toString("latin1") });
+      };
+      const timer = setTimeout(() => give(false), 8_000);
+      timer.unref();
 
-    ws.on("open", () => {
-      void handshake.writeMessage().then((first: Uint8Array) => sendRecorded(frameLength(first)));
-    });
-    ws.on("message", (data: Buffer) => {
-      seen.push(data);
-      for (const message of reader.push(new Uint8Array(data))) {
-        if (send === null) {
-          void handshake.readMessage(message).then(() => {
-            const transport = handshake.split();
-            send = transport.send;
-            receive = transport.receive;
-            // The capability rides the first transport message, never the handshake payload, which lacks forward secrecy and is replayable.
-            sendRecorded(
-              frameLength(send.encrypt(new Uint8Array(0), encodeJsonFrame(FRAME.HELLO, { capability: bound }))),
-            );
-          });
-          continue;
-        }
-        try {
-          const frame = decodeFrame(receive!.decrypt(new Uint8Array(0), message));
-          if (frame?.type === FRAME.READY) {
-            clearTimeout(timer);
-            give(true);
+      ws.on("open", () => {
+        void handshake.writeMessage().then((first: Uint8Array) => sendRecorded(frameLength(first)));
+      });
+      ws.on("message", (data: Buffer) => {
+        seen.push(data);
+        for (const message of reader.push(new Uint8Array(data))) {
+          if (send === null) {
+            void handshake.readMessage(message).then(() => {
+              const transport = handshake.split();
+              send = transport.send;
+              receive = transport.receive;
+              // The capability rides the first transport message, never the handshake payload, which lacks forward secrecy and is replayable.
+              sendRecorded(
+                frameLength(send.encrypt(new Uint8Array(0), encodeJsonFrame(FRAME.HELLO, { capability: bound }))),
+              );
+            });
+            continue;
           }
-        } catch {
-          clearTimeout(timer);
-          give(false);
+          try {
+            const frame = decodeFrame(receive!.decrypt(new Uint8Array(0), message));
+            if (frame?.type === FRAME.READY) give(true);
+            // Sealed by the machine under the session key, so the relay that carried it could not have written it.
+            if (frame?.type === FRAME.FAILED) give(false, decodeJson<CloseFrame>(frame.payload));
+          } catch {
+            give(false);
+          }
         }
-      }
+      });
+      ws.on("unexpected-response", () => give(false));
+      ws.on("error", () => give(false));
     });
-    ws.on("unexpected-response", () => give(false));
-    ws.on("error", () => give(false));
-  });
 
-  report("a Noise handshake completes through the relay's splice", outcome.ready, "READY");
+  const unapproved = await dialChannel();
+  check(
+    "a channel the relay authorized and carried is refused by the machine itself, for a device its locked list has never seen",
+    [unapproved.ready, unapproved.refusal?.code, unapproved.refusal?.reason],
+    [false, 403, DEVICE_NOT_APPROVED],
+  );
+  check("and the request is waiting on the machine, under the key the handshake proved", knownDevices.get(deviceThumbprint)?.state, "pending");
+  check("which its owner approves there", gate.approve(deviceThumbprint), true);
+
+  const outcome = await dialChannel();
+  report("after which a Noise handshake completes through the relay's splice", outcome.ready, "READY");
   // No JWS prefix in anything that crossed; the control first proves the search could find one.
   check(
     "the search would find the capability if it were in the clear",
@@ -1839,6 +1864,7 @@ process.stdout.write("\nthe encrypted channel\n");
   report("in bytes this end wrote as well as bytes it read", outcome.carried.length > 0, `${outcome.carried.length} bytes`);
 
   encryptedTunnel.stop();
+  knownDb.close();
 }
 
 // A stream is stamped with the version its tunnel negotiated, asserted with one this build does not speak.
@@ -3029,6 +3055,7 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     const leaver = db.prepare("SELECT revoked_at FROM machines WHERE id = 'm_leaver'").get();
     report("the machine row survives, for the audit trail", leaver !== undefined, "m_leaver still listed");
     check("but it is revoked rather than left ownerless", leaver?.["revoked_at"] !== null, true);
+    check("and keeps no name its owner gave it", db.prepare("SELECT name FROM machines WHERE id = 'm_leaver'").get()?.["name"], "m_leaver");
     // Scoped to m_leaver: the relay sections build ownerless machines by hand on purpose.
     check(
       "the deleted user left nothing live and ownerless behind",
@@ -3044,6 +3071,77 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     check("nor does their API key", (await send("/v1/me", { headers: bearer(doomed.apiKey) })).status, 401);
     check("and signing in as them is refused", (await outcome(await login("leaver", doomed.password)))[0], 401);
     check("the name can be used again", (await post("/v1/admin/users", { name: "leaver" }, admin)).status, 201);
+  }
+
+  // Your own account, by your own hand (Q1.660).
+  {
+    const person = async (name: string, isAdmin = false): Promise<{ id: string; password: string; headers: Record<string, string> }> => {
+      const created = (await (await post("/v1/admin/users", { name, isAdmin }, admin)).json()) as { id: string; password: string };
+      db.prepare("DELETE FROM password_obligations WHERE user_id = ?").run(created.id);
+      const session = (await (await login(name, created.password)).json()) as { token: string };
+      return { id: created.id, password: created.password, headers: bearer(session.token) };
+    };
+    const still = (id: string): unknown => db.prepare("SELECT id FROM users WHERE id = ?").get(id)?.["id"];
+
+    const quitter = await person("quitter");
+    db.prepare("INSERT INTO machines (id, name, created_at) VALUES ('m_quitter', 'quitters-laptop-quitter', ?)").run(now);
+    db.prepare("INSERT INTO machine_owners (machine_id, user_id, label, created_at) VALUES ('m_quitter', ?, 'quitters-laptop', ?)").run(quitter.id, now);
+    db.prepare("INSERT INTO grants (user_id, machine_id, scopes, created_at) VALUES (?, 'm_quitter', 'session:read', ?)").run(quitter.id, now);
+    const theirKey = (await (await post("/v1/me/keys", {}, quitter.headers)).json()) as { apiKey: string };
+
+    check("deleting an account needs somebody signed in to it", (await send("/v1/me/delete", { method: "POST" })).status, 401);
+    check("and their current password", await outcome(await post("/v1/me/delete", {}, quitter.headers)), [400, "bad_request"]);
+    check("a wrong one is refused as a wrong password, not as a dead credential", await outcome(await post("/v1/me/delete", { currentPassword: "nope" }, quitter.headers)), [401, "invalid_password"]);
+    check("an API key is no way round it", await outcome(await post("/v1/me/delete", {}, bearer(theirKey.apiKey))), [400, "bad_request"]);
+    check("and no refusal removed anything", [still(quitter.id), (await send("/v1/me", { headers: quitter.headers })).status], [quitter.id, 200]);
+
+    const owing = (await (await post("/v1/admin/users", { name: "owing" }, admin)).json()) as { id: string; password: string };
+    const owingSession = (await (await login("owing", owing.password)).json()) as { token: string };
+    check(
+      "an account owing a password change replaces it first",
+      await outcome(await post("/v1/me/delete", { currentPassword: owing.password }, bearer(owingSession.token))),
+      [403, "password_change_required"],
+    );
+    void (await send(`/v1/admin/users/${owing.id}`, { method: "DELETE", headers: admin }));
+
+    const left = await post("/v1/me/delete", { currentPassword: quitter.password }, quitter.headers);
+    const answer = (await left.json()) as { deleted?: boolean; machinesRevoked?: number };
+    check("the right password deletes it, and says what went off the network", [left.status, answer.deleted, answer.machinesRevoked], [200, true, 1]);
+    check(
+      "nothing that signed in as them is left",
+      ["users WHERE id", "user_passwords WHERE user_id", "api_keys WHERE user_id", "user_sessions WHERE user_id", "grants WHERE user_id", "machine_owners WHERE user_id"].map(
+        (from) => db.prepare(`SELECT COUNT(*) AS n FROM ${from} = ?`).get(quitter.id)?.["n"],
+      ),
+      [0, 0, 0, 0, 0, 0],
+    );
+    const theirs = db.prepare("SELECT name, revoked_at FROM machines WHERE id = 'm_quitter'").get();
+    check("their machine is revoked, and its row keeps no name they gave it", [theirs?.["revoked_at"] !== null, theirs?.["name"]], [true, "m_quitter"]);
+    check("the session that asked no longer authenticates", (await send("/v1/me", { headers: quitter.headers })).status, 401);
+    check("nor does their API key", (await send("/v1/me", { headers: bearer(theirKey.apiKey) })).status, 401);
+    check("and the name can be taken again", (await post("/v1/admin/users", { name: "quitter" }, admin)).status, 201);
+
+    const bare = newApiKey();
+    db.prepare("INSERT INTO users (id, name, is_admin, created_at) VALUES ('u_keyonly', 'keyonly', 0, ?)").run(now);
+    db.prepare("INSERT INTO api_keys (id, user_id, prefix, key_hash, created_at) VALUES (?, 'u_keyonly', ?, ?, ?)").run(newId("ak"), bare.prefix, bare.hash, now);
+    check(
+      "an account with no password is deleted on its key alone, as it may set a first one",
+      [(await post("/v1/me/delete", {}, bearer(bare.key))).status, still("u_keyonly")],
+      [200, undefined],
+    );
+
+    // Every other admin banned for the length of the check: the database is shared by the sections of this driver.
+    const lone = await person("lone", true);
+    const others = db
+      .prepare("SELECT id FROM users WHERE is_admin = 1 AND disabled_at IS NULL AND id != ?")
+      .all(lone.id)
+      .map((row) => String(row["id"]));
+    for (const id of others) db.prepare("UPDATE users SET disabled_at = ? WHERE id = ?").run(now, id);
+    check("the only admin is refused before any password is asked", await outcome(await post("/v1/me/delete", {}, lone.headers)), [409, "last_admin"]);
+    check("and with the right one", await outcome(await post("/v1/me/delete", { currentPassword: lone.password }, lone.headers)), [409, "last_admin"]);
+    check("so an enabled admin remains", still(lone.id), lone.id);
+    for (const id of others) db.prepare("UPDATE users SET disabled_at = NULL WHERE id = ?").run(id);
+    report("the other admins are back", others.length > 0, `${others.length} re-enabled`);
+    check("an admin may leave while another remains", [(await post("/v1/me/delete", { currentPassword: lone.password }, lone.headers)).status, still(lone.id)], [200, undefined]);
   }
 
   const laptop = (await (await login("ada", made.password)).json()) as { token: string };
@@ -3792,33 +3890,42 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
   const listedAt = (userId: string, sessionId: string, at: number): boolean =>
     listSessions(db, userId, at).some((row) => row.id === sessionId);
   {
-    const absolute = mintSession(db, sleeper, anonymous, null, T0);
-    // last_seen_at moved forward so only the absolute arm can fire.
-    db.prepare("UPDATE user_sessions SET last_seen_at = ? WHERE id = ?").run(T0 + SESSION_TTL_MS, absolute.id);
-    check("a session resolves while it is live", resolveSession(db, absolute.token, T0), {
+    const used = mintSession(db, sleeper, anonymous, null, T0);
+    check("a session resolves while it is live", resolveSession(db, used.token, T0), {
       ok: true,
       // deviceId null rather than absent: callerAuth copies it onto Caller.
-      session: { id: absolute.id, userId: sleeper, deviceId: null },
+      session: { id: used.id, userId: sleeper, deviceId: null },
     });
-    check("and is expired past its absolute TTL", resolveSession(db, absolute.token, T0 + SESSION_TTL_MS + 1), {
-      ok: false,
-      reason: "expired",
-    });
-    check("the listing drops it too", [listedAt(sleeper, absolute.id, T0), listedAt(sleeper, absolute.id, T0 + SESSION_TTL_MS + 1)], [true, false]);
+    // Used every five months for two years: an age ends no session (Q1.663).
+    const step = 150 * 86_400_000;
+    const alive: boolean[] = [];
+    for (let at = T0 + step; at <= T0 + 5 * step; at += step) {
+      const resolved = resolveSession(db, used.token, at);
+      alive.push(resolved.ok);
+      if (resolved.ok) touchSession(db, used.id, at);
+    }
+    check("a session in use never ages out", alive, [true, true, true, true, true]);
+    check("and the listing keeps it", listedAt(sleeper, used.id, T0 + 5 * step), true);
+    check("its end moves with its use", resolveSession(db, used.token, T0 + 5 * step + SESSION_IDLE_MS + 1), { ok: false, reason: "expired" });
   }
   {
     const idle = mintSession(db, sleeper, anonymous, null, T0);
     // listSessions filters the idle window in JavaScript, not SQL.
-    check("and expired again for sitting unused", resolveSession(db, idle.token, T0 + SESSION_IDLE_MS + 1), {
-      ok: false,
-      reason: "expired",
-    });
+    check("one left unused ends at the idle window", [resolveSession(db, idle.token, T0 + SESSION_IDLE_MS - 1).ok, resolveSession(db, idle.token, T0 + SESSION_IDLE_MS)], [
+      true,
+      { ok: false, reason: "expired" },
+    ]);
     check("which the listing also drops", [listedAt(sleeper, idle.id, T0), listedAt(sleeper, idle.id, T0 + SESSION_IDLE_MS + 1)], [true, false]);
-    report(
-      "the idle window really is the shorter of the two",
-      SESSION_IDLE_MS < SESSION_TTL_MS,
-      `${SESSION_IDLE_MS / 86_400_000}d idle, ${SESSION_TTL_MS / 86_400_000}d absolute`,
-    );
+    check("the idle window is Telegram's default, six months", SESSION_IDLE_MS / 86_400_000, 180);
+  }
+  {
+    // A row minted before Q1.663 holds created_at plus the old thirty days; its first use moves it.
+    const old = mintSession(db, sleeper, anonymous, null, T0);
+    db.prepare("UPDATE user_sessions SET expires_at = ? WHERE id = ?").run(T0 + 30 * 86_400_000, old.id);
+    const at = T0 + 29 * 86_400_000;
+    check("an older session still resolves inside its old end", resolveSession(db, old.token, at).ok, true);
+    touchSession(db, old.id, at);
+    check("and its use carries it past that", resolveSession(db, old.token, T0 + 60 * 86_400_000).ok, true);
   }
 
   {
@@ -3829,7 +3936,7 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
   {
     const forgotten = mintSession(db, sleeper, anonymous, null);
     db.prepare("UPDATE user_sessions SET last_seen_at = ? WHERE id = ?").run(Date.now() - SESSION_IDLE_MS - 1, forgotten.id);
-    check("and so is one nobody has used for a fortnight", await outcome(await send("/v1/me", { headers: bearer(forgotten.token) })), [401, "session_expired"]);
+    check("and so is one nobody has used for six months", await outcome(await send("/v1/me", { headers: bearer(forgotten.token) })), [401, "session_expired"]);
   }
   check("a token this service never minted is not either of those", await outcome(await send("/v1/me", { headers: bearer("rs_" + "x".repeat(43)) })), [401, "invalid_api_key"]);
 
@@ -3864,6 +3971,11 @@ process.stdout.write("\nsessions: expiry, the cap, and last_seen\n");
     check("nor does one exactly at the interval", lastSeen(), T0);
     touchSession(db, touched.id, T0 + LAST_SEEN_WRITE_INTERVAL_MS + 1);
     check("and one past it does", lastSeen(), T0 + LAST_SEEN_WRITE_INTERVAL_MS + 1);
+    check(
+      "moving the session's end with it",
+      Number(db.prepare("SELECT expires_at FROM user_sessions WHERE id = ?").get(touched.id)?.["expires_at"] ?? -1),
+      T0 + LAST_SEEN_WRITE_INTERVAL_MS + 1 + SESSION_IDLE_MS,
+    );
   }
 
   {
@@ -6045,7 +6157,56 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
     keys: { id: string; prefix: string; revokedAt: number | null }[];
   };
   check("you can list your own keys", own.keys.length, 1);
-  check("and the row carries nothing secret", Object.keys(own.keys[0] ?? {}).sort(), ["createdAt", "id", "lastUsedAt", "prefix", "revokedAt"]);
+  // Whether a key is bound and since when, never the key it is bound to (Q1.661).
+  check("and the row carries nothing secret", Object.keys(own.keys[0] ?? {}).sort(), ["bound", "createdAt", "id", "keySetAt", "lastUsedAt", "prefix", "revokedAt"]);
+
+  process.stdout.write("  a device key bound to an API key (Q1.661)\n");
+  {
+    const appSource = readFileSync(new URL("../packages/control-plane/src/app.ts", import.meta.url), "utf8");
+    const keyOf = (): string => Buffer.from(generateStaticKey().publicKey).toString("base64url");
+    const [first, second] = [keyOf(), keyOf()];
+    const bind = (body: unknown, headers: Record<string, string> = theirs): Promise<Response> =>
+      send("/v1/me/keys/current/binding", { method: "PUT", headers, body: JSON.stringify(body) });
+    const asSession = { authorization: `Bearer ${curieSession}`, "content-type": "application/json" };
+    check("a session binds nothing here: its device carries its key", await outcome(await bind({ publicKey: first }, asSession)), [409, "binding_needs_api_key"]);
+    check("a key that is not 32 bytes of base64url is refused", await outcome(await bind({ publicKey: "not-a-key" })), [400, "bad_request"]);
+    check("and so is a replace that is not a boolean", await outcome(await bind({ publicKey: first, replace: "yes" })), [400, "bad_request"]);
+    const bound = (await (await bind({ publicKey: first })).json()) as { keyId: string; bound: boolean; keySetAt: number; replaced: boolean };
+    check("an API key binds the key it dials with", [bound.keyId, bound.bound, bound.replaced, typeof bound.keySetAt], [own.keys[0]?.id, true, false, "number"]);
+    const again = (await (await bind({ publicKey: first })).json()) as { keySetAt: number; replaced: boolean };
+    check("the same key again changes nothing, its time included", [again.replaced, again.keySetAt], [false, bound.keySetAt]);
+    const elsewhere = await bind({ publicKey: second });
+    const refusal = (await elsewhere.clone().json()) as { error: { detail: { keySetAt: number } } };
+    check("another installation's key is refused rather than moved", [await outcome(elsewhere), refusal.error.detail.keySetAt], [[409, "key_bound_elsewhere"], bound.keySetAt]);
+    const moved = (await (await bind({ publicKey: second, replace: true })).json()) as { replaced: boolean };
+    check("unless it asks to replace it", moved.replaced, true);
+    check(
+      "the row holds the key that replaced it",
+      db.prepare("SELECT public_key FROM api_keys WHERE id = ?").get(own.keys[0]?.id ?? "")?.["public_key"],
+      second,
+    );
+    const listedKeys = await (await send("/v1/me/keys", { headers: theirs })).text();
+    check(
+      "the listing says it is bound and never what to",
+      [(JSON.parse(listedKeys) as { keys: { bound: boolean }[] }).keys[0]?.bound, listedKeys.includes(second)],
+      [true, false],
+    );
+    const meKey = ((await (await send("/v1/me", { headers: theirs })).json()) as { apiKey: { id: string; bound: boolean } | null }).apiKey;
+    check("and /v1/me names the asking key", [meKey?.id, meKey?.bound], [own.keys[0]?.id, true]);
+    const meSession = ((await (await send("/v1/me", { headers: asSession })).json()) as { apiKey: unknown }).apiKey;
+    check("which a session has none of", meSession, null);
+    check(
+      "the binding names the asking key alone, never one from the request",
+      /bindApiKey\(db, caller\.userId, caller\.apiKeyId,/.test(appSource) && !/bindApiKey\([^)]*c\.req\.param/.test(appSource),
+      true,
+    );
+    check(
+      "and api_keys is updated in three places: its use, its revocation and its binding",
+      [...appSource.matchAll(/"UPDATE api_keys SET (\w+)/g)].map((found) => found[1]).sort(),
+      ["last_used_at", "public_key", "revoked_at"],
+    );
+  }
+
   const keyId = own.keys[0]?.id ?? "";
   check("revoking the key you are holding is allowed", (await send(`/v1/me/keys/${keyId}`, { method: "DELETE", headers: theirs })).status, 200);
   check("and it stops authenticating immediately", await outcome(await send("/v1/me", { headers: theirs })), [401, "api_key_revoked"]);
@@ -6134,7 +6295,7 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     );
 
     // Handlers under /v1/admin/users/:id, each sliced to its own two-space-indent closer; the helpers count as touching api_keys.
-    // The account delete is the one exemption, pinned to a bare sweep (Q1.631).
+    // The account delete is the one exemption: it reaches the table through removeUser alone, pinned to a bare sweep (Q1.631).
     const ADMIN_USER_ROUTE = /^  app\.(get|post|put|patch|delete)\("(\/v1\/admin\/users\/:id(?:\/[^"]*)?)"/gm;
     const adminUserRoutes = [...appSource.matchAll(ADMIN_USER_ROUTE)].map((found) => {
       const start = found.index ?? 0;
@@ -6147,13 +6308,19 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     check("neither key route is registered any more", adminUserRoutes.filter((route) => route.path.includes("/keys")).map((route) => route.name), []);
     const TOUCHES_KEYS = /api_keys|apiKeyRows|revokeApiKey|touchKey|keyPrefix/;
     check(
-      "the one handler under it that touches api_keys is the account delete",
+      "no handler under it touches api_keys itself",
       adminUserRoutes.filter((route) => TOUCHES_KEYS.test(route.body)).map((route) => route.name),
+      [],
+    );
+    check(
+      "and the one that calls the sweep is the account delete",
+      adminUserRoutes.filter((route) => /removeUser\(/.test(route.body)).map((route) => route.name),
       ["delete /v1/admin/users/:id"],
     );
-    const sweep = adminUserRoutes.find((route) => route.name === "delete /v1/admin/users/:id")?.body ?? "";
+    const sweepAt = appSource.indexOf("\nfunction removeUser(");
+    const sweep = sweepAt === -1 ? "" : appSource.slice(sweepAt, appSource.indexOf("\n}\n", sweepAt));
     check(
-      "and it only sweeps — one DELETE, no SELECT or UPDATE on the table, and none of the helpers",
+      "which only sweeps — one DELETE, no SELECT or UPDATE on the table, and none of the helpers",
       [
         (sweep.match(/DELETE FROM api_keys WHERE user_id = \?/g) ?? []).length,
         /SELECT[^;]*FROM api_keys/.test(sweep),
@@ -6161,6 +6328,11 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
         /apiKeyRows|revokeApiKey|touchKey|keyPrefix/.test(sweep),
       ],
       [1, false, false, false],
+    );
+    check(
+      "and is called for two accounts only: the one an admin names, and the caller's own",
+      [...appSource.matchAll(/removeUser\(db, ([\w.]+), /g)].map((found) => found[1]).sort(),
+      ["caller.userId", "userId"],
     );
   }
 
@@ -6965,7 +7137,7 @@ process.stdout.write("\nlinks between machines one person owns\n");
   check(
     "an owner with one machine is answered an empty list rather than a refusal",
     await (await mintLinks(`alone`, loner)).json(),
-    { links: [], messaging: true, isolated: false, policyAt: 0 },
+    { links: [], messaging: true, isolated: false, tasksMove: true, policyAt: 0 },
   );
 
   const minted = await linksFrom(source);
@@ -7002,7 +7174,16 @@ process.stdout.write("\nlinks between machines one person owns\n");
     "srcl",
     "sub",
   ]);
-  check("one scope, which no grant stores", claims["scp"], ["session:message"]);
+  check("two scopes, which no grant stores: messages, and a task's run moving where both ends allow it", claims["scp"], ["session:message", "task:handoff"]);
+  // Off on the target, its links keep messaging and lose the handoff; the next mint is the one that says so (Q2.269).
+  db.prepare("INSERT INTO machine_permissions (machine_id, agent_messaging_off, isolated, tasks_move_off, updated_at) VALUES (?, 0, 0, 1, ?)").run(target, now);
+  const without = await linksFrom(source);
+  check(
+    "a target that lets no task in is linked for messages alone",
+    without.map((link) => [link.target.id, payloadOf(link.token)["scp"]]).find(([id]) => id === target),
+    [target, ["session:message"]],
+  );
+  db.prepare("DELETE FROM machine_permissions WHERE machine_id = ?").run(target);
   check(
     "bound to the source machine's pinned key, not to any device",
     claims["cnf"],
@@ -7723,9 +7904,12 @@ process.stdout.write("\na link's claims, read once and by parseClaims\n");
 
 // While the shared relay is still up: it starts two daemons of its own against it.
 await peerEndToEnd({ db, issuer: ISSUER, relayUrl, registry, check, waitForTunnel });
+await cliEndToEnd({ db, issuer: ISSUER, relayUrl, relayPort, registry, check, waitForTunnel });
 
 relayListener.close();
 daemon.close();
+
+await signingKeysAndRoot({ issuer: ISSUER, check, report });
 
 process.stdout.write("\nthe SMTP client, against a fake server\n");
 {
@@ -9267,7 +9451,7 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     const published = ((await (await gget("/v1/jwks")).json()) as { keys: { kid: string }[] }).keys.map((k) => k.kid);
     check("both public halves are handed out", published.length, 2);
     report(
-      "with the newest first, which is the one that signs",
+      "with the newest first, though it is the oldest that signs",
       published[0] === after.find((key) => key.retiredAt === null)?.kid,
       `jwks: ${published.join(", ")}`,
     );
@@ -9871,13 +10055,15 @@ process.stdout.write("\nthe fleet inventory, as the route answers it\n");
     daemonVersion: "1.2.3",
     protocolVersion: RELAY_PROTOCOL_VERSION,
     agentClis: "claude=2.1.259;codex=0.153.1;kimi=-",
+    keysetVersion: 3,
     at,
   });
-  recordDaemonBuild(fdb, "m_gone", { daemonVersion: "0.0.1", protocolVersion: RELAY_PROTOCOL_VERSION, agentClis: null, at });
+  recordDaemonBuild(fdb, "m_gone", { daemonVersion: "0.0.1", protocolVersion: RELAY_PROTOCOL_VERSION, agentClis: null, keysetVersion: null, at });
   recordDaemonBuild(fdb, "m_behind", {
     daemonVersion: "0.9.0",
     protocolVersion: RELAY_PROTOCOL_VERSION - 1,
     agentClis: null,
+    keysetVersion: null,
     at,
   });
 

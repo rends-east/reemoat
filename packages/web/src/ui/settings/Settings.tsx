@@ -13,12 +13,13 @@ import type { AppState } from "../../store";
 import { ChevronLeft } from "lucide-react";
 import { navigate, useOrigin } from "../../router";
 import { IconButton } from "../bits";
-import { AccountSection, EmailScreen, PasswordScreen } from "./AccountSection";
+import { AccountSection, DeleteAccountScreen, EmailScreen, PasswordScreen } from "./AccountSection";
 import { EmailSection, SmtpScreen, TestMailScreen } from "./EmailSection";
 import { DevicesSection } from "./DevicesSection";
 import { KeysSection, NewKeyScreen } from "./KeysSection";
 import { LogsSection } from "./LogsSection";
 import { MachineAgentsSection } from "./MachineAgentsSection";
+import { MachineDevicesSection } from "./MachineDevicesSection";
 import { MachinePluginsList, PluginInstallScreen } from "./MachinePluginsSection";
 import { MachineSystemsList, MachineSystemsSection } from "./MachineSystemsSection";
 import { MachineNameScreen, MachineSection, SetupCodeScreen } from "./MachineSection";
@@ -95,6 +96,8 @@ export function Settings({ state, route }: { state: AppState; route: SettingsRou
               <MachineSystemsList state={state} machineId={route.machineId} />
             ) : route.list === "plugins" ? (
               <MachinePluginsList state={state} machineId={route.machineId} />
+            ) : route.list === "devices" ? (
+              <MachineDevicesSection state={state} machineId={route.machineId} />
             ) : route.system === null && route.signin === null ? (
               <MachineSection state={state} machineId={route.machineId} />
             ) : (
@@ -124,6 +127,8 @@ function LeafScreen({ state, route }: { state: AppState; route: SettingsRoute })
       return <PasswordScreen me={state.me} />;
     case "email":
       return <EmailScreen me={state.me} config={state.config} />;
+    case "delete-account":
+      return <DeleteAccountScreen me={state.me} />;
     case "new-key":
       return <NewKeyScreen />;
     case "machine-name":

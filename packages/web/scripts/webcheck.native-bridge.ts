@@ -219,6 +219,8 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
       ["ui/Markdown.tsx", "target"],
       ["ui/SignIn.tsx", "`${authority}/forgot`"],
       ["ui/SignIn.tsx", "`${authority}/register`"],
+      ["ui/board/BoardChat.tsx", "BOARD_DOCS_URL"],
+      ["ui/board/BoardChat.tsx", "BOARD_DOCS_URL"],
       ["ui/gate/Gate.tsx", "legalPath(doc)"],
       ["ui/legal/LegalScreen.tsx", "credit.workUrl"],
       ["ui/legal/LegalScreen.tsx", "credit.licenceUrl"],
@@ -247,6 +249,39 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
 }
 
 {
+  // tauri#10194: an arrow at a field's edge is typed into it as U+001C–U+001F on macOS's per-account webviews (Q3.755).
+  const { strayKeyText } = await import("../src/native.js");
+  const cases: [string, string | null, boolean][] = [
+    ["insertText", "\u001d", true],
+    ["insertText", "\u001c\u001c", true],
+    ["insertText", "\u001e", true],
+    ["insertText", "", true],
+    ["insertText", "\u007f", true],
+    ["insertText", "x", false],
+    ["insertText", "a\u001d", false],
+    ["insertText", "\t", false],
+    ["insertText", "\n", false],
+    ["insertText", "", false],
+    ["insertText", null, false],
+    ["insertText", "", false],
+    ["insertFromPaste", "\u001d", false],
+    ["insertCompositionText", "\u001d", false],
+  ];
+  check(
+    "a stray key is refused as typed text and nothing else is",
+    cases.filter(([type, data, want]) => strayKeyText(type, data) !== want).map(([type, data]) => `${type} ${JSON.stringify(data)}`),
+    [],
+  );
+  const body = stripComments(src("native.ts"));
+  check(
+    "and the refusal is installed beside the link interceptor, in the capture phase",
+    /if \(inNativeShell\(\)\) \{\s*interceptExternalLinks\(\);\s*refuseStrayKeyText\(\);\s*\}/.test(body) &&
+      /"beforeinput",\s*\(event\) => \{\s*if \(strayKeyText\(event\.inputType, event\.data\)\) event\.preventDefault\(\);\s*\},\s*true,/.test(body),
+    true,
+  );
+}
+
+{
   // Under the shell's custom scheme the page's origin is not the control plane, so the installer would join nothing.
   const offenders = files.filter((f) => /installCommand\(\s*(?:window\.)?location\.origin\s*\)/.test(stripComments(src(f))));
   check("no screen builds the install command out of its own origin", offenders, []);
@@ -254,7 +289,7 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
   report("there are install-command screens to sweep", callers.length >= 3, `${callers.length} call sites`);
   check(
     "and every one of them asks where the control plane is",
-    callers.filter((f) => !/installCommand\(controlPlaneOrigin\(\)\)/.test(stripComments(src(f)))),
+    callers.filter((f) => !/installCommand\(controlPlaneOrigin\(\)[,)]/.test(stripComments(src(f)))),
     [],
   );
 }
@@ -730,3 +765,11 @@ process.stdout.write("\na refusal about a credential that is no longer held\n");
     "the pattern matches a raw draw when there is one",
   );
 }
+
+// A daemon this app runs stops with it, so nothing here puts the app in the login items (Q7.161).
+process.stdout.write("\nnothing in the page opens the app at login\n");
+check(
+  "no bridge call names a login item, and no screen offers one",
+  files.filter((f) => /host_login_item|Open at login/.test(stripComments(src(f)))),
+  [],
+);

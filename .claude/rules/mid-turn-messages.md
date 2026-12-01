@@ -55,7 +55,8 @@ stays synchronous by contract, its guard an assignment before any await.
 
 **A `prompt` event is written when the daemon accepts a message, never again on
 delivery** — the seq the client settles its echo against. Whether it is still waiting
-rides the snapshot (`queuedPrompts`), as `cancelRequestedAt` does.
+rides the snapshot (`queuedPrompts`), as `cancelRequestedAt` does. Delivery writes only
+`prompt_delivered {seqs}`, before the turn is armed, and never for a steer (Q2.285).
 
 **Delivery is the last statement in `pump`'s `finally`**, after `onAgentUnusable`, so a
 restart armed there takes the queue rather than a turn being armed on the agent being
@@ -136,7 +137,10 @@ otherwise. `slotOccupant` is that decision; the swap is `web-composer.md`'s. Q3.
 **The transcript says which happened.** A `prompt` row whose seq is in `queuedPrompts`
 draws `Waiting for the agent to finish`; a steered one draws nothing. Not the `pending`
 marker `Bubble.tsx` forbids: it is the daemon's fact about the agent, and the bubble is
-untouched. Q3.601.
+untouched. Q3.601. **Where it is drawn**: where the snapshot says `marksDelivery`
+(`waitsBelow`), under the conversation while it waits (`splitWaiting`), then at its
+marker (`buildTail`); a moved prompt ends no text run. An older daemon's stays where it
+was sent, or it would jump back up once delivered. Q3.754.
 
 **A message sent after Stop goes after the stop**: `send` waits on `stopsInFlight` (the
 mirror of `sendsInFlight`), then for `cancelInFlight` to clear, at most `STOP_HOLD_MS`; the
@@ -147,7 +151,7 @@ turn being torn down. Q3.701.
 
 - `claimEcho` takes the echo in the commit its own event lands in: the first `prompt`
   past `sendFloor` with the same text and files in order — text is safe only with that
-  floor.
+  floor. One event takes one send, the oldest it could be; a later send displaces none.
 - `deliversQueued` counts a waiting message as work for the transcript only (the pump
   fans a turnless snapshot before `deliverQueued`); `Composer` still reads
   `showsWorking`.
@@ -164,7 +168,10 @@ the seqs; empty stays one identity.
 **claude works with no turn of ours when its background work comes back.** `Session`
 lights `unpromptedSince` when the agent's text, thought, tool call, plan or request
 arrives with no `session/prompt` in flight — on arrival in `onUpdate`'s order, never from
-the drain. A subagent's step lights nothing. It ends on the `usage_update` claude sends
+the drain. A subagent's step lights nothing, nor does a message chunk a numbering agent
+left unnumbered: its adapter's own notice (claude's *Task stopped by user*), with no cycle
+behind it to end (Q2.256). That one is logged as `1 task stopped`, since the adapter
+names the task by its whole command (Q2.257). It ends on the `usage_update` claude sends
 after every SDK result carrying `_meta["_claude/origin"]` (`marksCycleEnd`, any origin,
 one cycle at a time), the answer to a prompt of ours, a `/clear`, the process going, and
 the silent-turn clock (`daemon-bounds.md`). Latched on the first marker the agent sends,
@@ -181,7 +188,9 @@ pair). A message sent now is an ordinary `prompt`, which claude queues behind th
 send, sweep (`turn_cancelled`), watch and answers `cancelled: true, turn: null`
 (claude-agent-acp 0.73.0's `cancel()` interrupts the query regardless).
 `cancelRequestedAt` is set and cleared when the work ends; `armTurn` clears a stale one,
-or `pump`'s cancel-before-prompt check ends the next message unsent.
+or `pump`'s cancel-before-prompt check ends the next message unsent. A cancel nothing
+answers is read as ended `WEDGED_CANCEL_MS` after the first (`watchUnpromptedCancel`):
+nothing written, nobody replaced, live background work no hold (Q2.256).
 
 ## What deliberately did not change
 
@@ -203,7 +212,7 @@ composer keeps every old gate. It branches on that capability, never a version.
 |---|---|
 | `src/acp/client.ts` | `supportsSteering` |
 | `src/session.ts` | `STEER_METHOD`, `STEER_TIMEOUT_MS`, `SteerOutcome`, `Session.steer` — the one place the extension is spoken |
-| `src/registry.ts` | `MidTurnResult`, `QueuedPrompt`, `MAX_QUEUED_PROMPTS`, `sendMidTurn`, `armTurn`/`recordPrompt`/`runTurn`, `deliverQueued`; a mention note (Q2.246) rides as the steer's extra blocks, `QueuedEntry.note` |
+| `src/registry.ts` | `MidTurnResult`, `QueuedPrompt`, `MAX_QUEUED_PROMPTS`, `sendMidTurn`, `armTurn`/`recordPrompt`/`runTurn`, `deliverQueued`; a mention note (Q2.246) and codex's `ASK_NOTE` ride as the steer's extra block (`noteFor`), `QueuedEntry.note` |
 | `packages/web/src/attach.ts` | `canSend(…, refused)`, `refused` being `Composer`'s `sendRefused` |
 | `packages/web/src/wire.ts` | `QueuedPrompt` (named as in `registry.ts` for the hand-mirror sweep), `acceptsMidTurn`, `queuedSeqs`, both failing toward the old behaviour |
 | `scripts/daemoncheck.mid-turn-messages.ts` | Stubs that steer, that do not, and that advertise then refuse: never lost, never doubled, one `turn_end` per turn |

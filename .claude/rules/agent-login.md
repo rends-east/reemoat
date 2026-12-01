@@ -62,7 +62,8 @@ itself start a session (Q2.200); kimi's applies per that installation's
 allocates one with `script` and is pure, so `daemoncheck` asserts both platforms:
 util-linux takes a shell string (`script -qec "<cmd>" /dev/null`), BSD takes argv. The
 command is an absolute path and must be shell-quoted; macOS `script` has no `-e` and
-does not propagate exit status, so the wizard re-probes; `script` may be missing, which
+does not propagate exit status, so the wizard re-probes (and offers **New session** only
+on that answer, `afterLogin`: `agent-install.md`); `script` may be missing, which
 `SessionRuntime.loginSupported` reports. `loginSupport(agent)` folds `script` on PATH,
 that agent's CLI resolving, and whether its flow reads stdin; `loginSupported` answers
 only the first and is still sent for an older client. Q2.202.
@@ -160,6 +161,9 @@ opencode runs with no credential at all, so there is no flow.
 - **One sentence**: `dividerWord` answers `null` for this stance, there is no per-slot
   caveat, and a card mounted for a system (`keyEnv`) draws that system's key only.
   Q3.513.
+- **A routable system whose own CLI is absent leads with its key box** (`keyLeads`);
+  that CLI's card follows under its own name, and the Sign-ins row asks the same
+  predicate. Q3.718.
 
 ## A harness that would not start
 

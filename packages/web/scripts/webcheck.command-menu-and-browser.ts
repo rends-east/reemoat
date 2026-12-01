@@ -10,6 +10,7 @@ import {
   RANK_STEP,
   dropSlot,
   allRows,
+  allTab,
   canReorder,
   commandsPlan,
   configProse,
@@ -21,6 +22,7 @@ import {
   folderPathOf,
   foldersOf,
   groupsVersion,
+  leadTab,
   localMachineAfter,
   machineDisplayName,
   machinesAsDrawn,
@@ -38,7 +40,9 @@ import {
   setMachineOrder,
   sessionLabel,
   setQuery,
+  setTaskBoard,
   siblingsOf,
+  taskBoardOn,
   toggleFolder,
   visibleRows,
 } from "./webcheck.modules.js";
@@ -67,7 +71,8 @@ process.stdout.write("\nwhat a call site may append to a shared class string\n")
     ["align-items", /(?<![\w:-])items-(?:start|end|center|baseline|stretch)\b/g],
     ["justify-content", /(?<![\w:-])justify-(?:start|end|center|between|around|evenly)\b/g],
     ["font-size", /(?<![\w:-])text-(?:2xs|xs|sm|base|lg|xl|2xl|3xl)\b/g],
-    ["display", /(?<![\w:-])(?:flex|grid|block|inline-flex|inline-block|hidden)\b/g],
+    // The whole token: `\b` stops at a hyphen, so `flex-wrap` read as the display utility `flex`.
+    ["display", /(?<![\w:-])(?:flex|grid|block|inline-flex|inline-block|hidden)(?![\w-])/g],
     ["white-space", /(?<![\w:-])whitespace-[a-z-]+\b/g],
     ["text-align", /(?<![\w:-])text-(?:left|center|right)\b/g],
   ];
@@ -336,6 +341,45 @@ process.stdout.write("\nthe composer's command menu\n");
     "context",
     "clear",
   ]);
+  // opencode answers its own /new over ACP with an empty turn, so the daemon carries it out as a clear (Q2.284).
+  const onOpencode = buildCommands([{ name: "init", description: "Create AGENTS.md", hint: null }] as never, undefined, undefined, "opencode");
+  check("opencode is offered its own word for a clear", onOpencode.map((e) => e.name), ["init", "new"]);
+  check(
+    "described as the clear it is",
+    onOpencode.find((e) => e.name === "new")?.description,
+    restored.find((e) => e.name === "clear")?.description,
+  );
+  check(
+    "and a command of its own named new wins the row",
+    buildCommands([{ name: "new", description: "Mine", hint: null }] as never, undefined, undefined, "opencode").map((e) => e.description),
+    ["Mine"],
+  );
+  {
+    const { clearsContext, CLEAR_ALIASES } = await import("../src/ui/commands.js");
+    const daemon = await import("../../../src/acp/agents.js");
+    check("the composer knows the daemon's aliases, harness for harness", CLEAR_ALIASES, daemon.CLEAR_ALIASES);
+    const cases: [string, string, { name: string }[]][] = [
+      ["opencode", "/new", []],
+      ["opencode", "/clear", []],
+      ["opencode", "/new", [{ name: "new" }]],
+      ["opencode", "/clear", [{ name: "clear" }]],
+      ["opencode", "/new please", []],
+      ["opencode", "new", []],
+      ["claude", "/new", []],
+      ["kimi", "/clear", []],
+      ["nobody", "/new", []],
+    ];
+    check(
+      "and decides every message as the daemon does",
+      cases.map(([agent, text, published]) => clearsContext(agent, text, published)),
+      cases.map(([agent, text, published]) => daemon.clearsContext(agent, text, published)),
+    );
+    check(
+      "which is a clear for /clear anywhere and /new on opencode only while opencode has no /new of its own",
+      cases.map(([agent, text, published]) => clearsContext(agent, text, published)),
+      [true, true, false, true, false, false, false, true, false],
+    );
+  }
   check("kimi is offered nothing it did not publish", buildCommands([] as never, undefined, undefined, "kimi"), []);
   check("and an unknown agent likewise", buildCommands([] as never, undefined, undefined, "nobody"), []);
   check(
@@ -701,6 +745,21 @@ process.stdout.write("\nmachine groups\n");
   check("and its machine's header does not promise a row it will not draw", pinnedBlocked.groups[0]!.blockedCount, 0);
   check("and the render order names it once", visibleRows(pinnedBlocked, currentView(pinnedBlocked)).map((r: { key: string }) => r.key), ["m_a/pb"]);
 
+  // Opened from Edit board alone (Q3.743): waiting, pinned or replaced, the config agent is in no list, count or walk.
+  const configured = sessionGroups({
+    sessions: [
+      row("cfg", "m_a", { status: "blocked", pendingPermissions: [{ raisedAt: 5, title: "Edit" }], pinned: true, purpose: "board" }),
+      row("old", "m_a", { status: "running", purpose: "board_retired" }),
+      row("odd", "m_a", { status: "running", purpose: "something-newer" }),
+    ],
+    machines: [machineOf("m_a", "alpha")],
+  } as never);
+  check(
+    "the config agent is filed nowhere, the one it replaced neither, and a purpose this build does not know is drawn as any session",
+    [configured.pinned.length, configured.groups[0]!.blockedCount, configured.groups[0]!.liveCount, visibleRows(configured, currentView(configured)).map((r: { key: string }) => r.key)],
+    [0, 0, 1, ["m_a/odd"]],
+  );
+
   setQuery("zzz-matches-nothing");
   check(
     "a needle hides a pinned blocked row as it hides any other: the search is its reader's (Q3.674)",
@@ -955,6 +1014,24 @@ process.stdout.write("\nwhat is actually on screen\n");
     true,
   );
 
+  // A chat with no folder (Q3.751): every one in the one group, named for what it is and never by its tmp directory.
+  {
+    const tmp = (id: string, createdAt: number) =>
+      row(id, "m_a", { createdAt, status: "running", workspace: { ...workspaceAt(`/private/tmp/reemoat-501/${id}`), scratch: true } });
+    const loose = [tmp("s_one", 7), tmp("s_two", 8), ...rows];
+    const looseGroups = sessionGroups({ sessions: loose, machines: [machineOf("m_a", "alpha"), machineOf("m_b", "beta")] } as never);
+    const folders = foldersOf(looseGroups, currentView(looseGroups));
+    check("a chat with no folder files under none", folderPathOf(loose[0] as never), "");
+    check("so two of them are one No folder group, after the named ones", folders.map((f) => f.name), ["api", "No folder"]);
+    check("holding both", keys(folders[1]?.rows ?? []).sort(), ["m_a/s_one", "m_a/s_two"]);
+    check(
+      "and an unnamed one is called No folder, never after its tmp directory",
+      sessionLabel({ snapshot: { title: null, workspace: { requestedCwd: "/private/tmp/reemoat-501/s_one", scratch: true } } } as never, ROOTS),
+      "No folder",
+    );
+    check("while a title still leads", sessionLabel({ snapshot: { title: "Quick", workspace: { requestedCwd: "/x", scratch: true } } } as never), "Quick");
+  }
+
   {
     const rail = stripComments(readFileSync(new URL("../src/ui/SessionBrowser.tsx", import.meta.url), "utf8"));
     check(
@@ -993,12 +1070,19 @@ process.stdout.write("\nwhat is actually on screen\n");
   check("pinned leads on the machine it lives on", keys(visibleRows(groups, currentView(groups))), ["m_b/kept", "m_b/other"]);
   selectMachine("all" as never);
   check("and under All every pin is drawn", keys(visibleRows(groups, currentView(groups))).slice(0, 2), ["m_a/far", "m_b/kept"]);
+  setTaskBoard(true);
+  // Q3.724: a pin is a conversation, and the board's page holds tasks and the dispatcher.
+  check("and on the board's page no pin is drawn", keys(visibleRows(groups, currentView(groups))), []);
+  setTaskBoard(false);
   selectMachine("m_b" as never);
   check("the keyboard's siblings for a pinned row are the pins on screen", keys(siblingsOf(byKey("m_b/kept"), groups)), ["m_b/kept"]);
   selectMachine("m_a" as never);
   check("and on the other tab they are that tab's", keys(siblingsOf(byKey("m_a/far"), groups)), ["m_a/far"]);
   selectMachine("all" as never);
   check("while All walks every pin, because All draws every pin", keys(siblingsOf(byKey("m_b/kept"), groups)), ["m_a/far", "m_b/kept"]);
+  setTaskBoard(true);
+  check("and the board walks no pin, because it draws none", keys(siblingsOf(byKey("m_b/kept"), groups)), []);
+  setTaskBoard(false);
   selectMachine("m_a" as never);
   check("a blocked row keeps the place its reader gave it", keys(foldersOf(groups, currentView(groups))[0]?.rows ?? []), ["m_a/live", "m_a/blocked"]);
   // Q3.695: counted for the tab and the machine's chip; the folder's own header draws no count.
@@ -1056,20 +1140,24 @@ process.stdout.write("\nwhat is actually on screen\n");
     machines: [machineOf("m_a", "alpha"), machineOf("m_b", "beta")],
   } as never);
   const filters = ["active", "ended", "all"] as const;
-  const machines = ["m_a", "m_b", "all"] as const;
+  const machines = ["m_a", "m_b", "all", "board"] as const;
   const needles = ["", "web", "zzz-matches-nothing"];
   const moved: string[] = [];
-  for (const f of filters) {
-    for (const m of machines) {
-      selectMachine(m as never);
-      for (const q of needles) {
-        setQuery(q);
-        const waiting = keys(visibleRows(groups, { ...currentView(groups), filter: f }));
-        const quiet = keys(visibleRows(calm, { ...currentView(calm), filter: f }));
-        if (JSON.stringify(waiting) !== JSON.stringify(quiet)) moved.push(`${f}/${m}/"${q}": ${waiting.join(",")} vs ${quiet.join(",")}`);
+  for (const board of [false, true]) {
+    setTaskBoard(board);
+    for (const f of filters) {
+      for (const m of machines) {
+        selectMachine(m as never);
+        for (const q of needles) {
+          setQuery(q);
+          const waiting = keys(visibleRows(groups, { ...currentView(groups), filter: f }));
+          const quiet = keys(visibleRows(calm, { ...currentView(calm), filter: f }));
+          if (JSON.stringify(waiting) !== JSON.stringify(quiet)) moved.push(`${String(board)}/${f}/${m}/"${q}": ${waiting.join(",")} vs ${quiet.join(",")}`);
+        }
       }
     }
   }
+  setTaskBoard(false);
   setQuery("");
   check("waiting on somebody never moves a row, adds one or takes one away, in any filter, tab or search", moved, []);
   check(
@@ -1078,11 +1166,13 @@ process.stdout.write("\nwhat is actually on screen\n");
     [false, false],
   );
 
+  // Q3.749: the board is this device's switch, off until it is turned on, and All leads in its place.
+  check("the board is off until somebody turns it on", taskBoardOn(), false);
   selectMachine("all" as never);
   {
     const view = currentView(groups);
     check("All selects no machine in particular", view.machine, null);
-    check("and says so", view.all, true);
+    check("and says so, and is not the board", [view.all, view.board], [true, false]);
     check("it draws no folders", foldersOf(groups, view).length, 0);
     check("the flat list leaves out what is pinned", keys(allRows(groups, view)).includes("m_b/kept"), false);
     check("and holds the rest of the fleet in the order its reader gave it", keys(allRows(groups, { ...view, filter: "all" })), [
@@ -1091,7 +1181,27 @@ process.stdout.write("\nwhat is actually on screen\n");
       "m_b/other",
       "m_a/blocked",
     ]);
+    check("its tab is All, counting every machine's waits", [leadTab(groups, view, 7).id, leadTab(groups, view, 7).name, leadTab(groups, view, 7).blockedCount], [
+      "all",
+      "All",
+      allTab(groups, view).blockedCount,
+    ]);
   }
+  selectMachine("board" as never);
+  check("a tab stored as the board reads as All while the board is off", [currentView(groups).all, currentView(groups).board], [true, false]);
+  setTaskBoard(true);
+  {
+    const view = currentView(groups);
+    check("turned on, the same tab is the board", [view.board, view.all, view.machine], [true, false, null]);
+    check("it draws no folders", foldersOf(groups, view).length, 0);
+    // Q3.724: the board took All's place, and its page holds tasks and the dispatcher, never a conversation.
+    check("and walks no conversation, pinned or not, under any filter", keys(visibleRows(groups, { ...view, filter: "all" })), []);
+    check("and its tab counts what waits on the board, never a conversation", [leadTab(groups, view, 7).id, leadTab(groups, view, 7).blockedCount], ["board", 7]);
+  }
+  selectMachine("all" as never);
+  check("and a tab stored as All reads as the board", currentView(groups).board, true);
+  check("a machine's tab is a machine's either way", (selectMachine("m_a" as never), [currentView(groups).machine, currentView(groups).board]), ["m_a", false]);
+  setTaskBoard(false);
   selectMachine("m_a" as never);
   setQuery("");
 
@@ -1102,7 +1212,7 @@ process.stdout.write("\nwhat is actually on screen\n");
     ],
     machines: [],
   } as never);
-  const orphanView = (filter: "active" | "ended" | "all") => ({ filter, machine: null, all: false, query: "" });
+  const orphanView = (filter: "active" | "ended" | "all") => ({ filter, machine: null, board: false, all: false, query: "" });
   check("an ended orphan is not in the active slice", keys(visibleRows(withOrphans, orphanView("active"))), ["m_x/gone-live"]);
   check("and a live orphan is not in the ended slice", keys(visibleRows(withOrphans, orphanView("ended"))), ["m_x/gone-done"]);
   check("both are there unfiltered", visibleRows(withOrphans, orphanView("all")).length, 2);
@@ -1146,7 +1256,7 @@ process.stdout.write("\nthe orphan section, drawn and walked from one list\n");
   check(
     "the render order carries that same list, on every filter",
     (["all", "active", "ended"] as const).map((filter) =>
-      visibleRows(groups, { filter, machine: null, all: false, query: "" })
+      visibleRows(groups, { filter, machine: null, board: false, all: false, query: "" })
         .map((r: { key: string }) => r.key)
         .join(","),
     ),
@@ -1374,7 +1484,7 @@ process.stdout.write("\nthe orphan section, drawn and walked from one list\n");
   check("the rail's pinned section goes through the helper too", /\bpinnedFor\(groups, view\)/.test(browser), true);
   check("and never reaches past that one either", /groups\.pinned/.test(browser), false);
 
-  const needled = { filter: "all", machine: null, all: false, query: "web" } as const;
+  const needled = { filter: "all", machine: null, board: false, all: false, query: "web" } as const;
   check(
     "under a needle the render order still carries exactly the helper's rows",
     visibleRows(groups, needled)

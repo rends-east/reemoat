@@ -40,8 +40,10 @@ are `background-work.md`'s.
 - **A sent message not yet back is a row in the conversation**, from `echo.ts` through
   `SessionView`, never a bubble under the transcript, and drawn above the working line.
   Nothing says "sending"; a refusal puts the text back in the box with a toast. Keyed by
-  session. Settled in `store.ts` in the commit its `prompt` event lands in (`claimEcho`), or
-  by seq when the POST answers first. Q3.653.
+  session, every send still held drawn oldest first (`echoesFor`): a later one never
+  takes an earlier one's place. Settled in `store.ts` in the commit its `prompt` event
+  lands in (`claimEcho`), on the socket or in a history page, or by seq when the POST
+  answers first. Q3.653. A request that fails in transit is `reach.md`'s (Q3.713).
 - **A queued message says so.** A `prompt` whose seq is in the snapshot's `queuedPrompts`
   draws `Waiting for the agent to finish` under the bubble; nothing for a steered one. This
   is a daemon fact, not the `pending` marker `Bubble.tsx` forbids. `QueuedContext` carries
@@ -64,6 +66,12 @@ are `background-work.md`'s.
   user's message the selectable element is a wrapper inside the padding, with `select-none`
   on the row and the padded box (`select-text` on the box does nothing; verify in a real
   `WKWebView`, since a programmatic `Range` ignores `user-select`). Q3.636.
+- **Nothing outside this column takes a selection**: `body[data-app]` is `user-select: none`
+  (on body, where every portal mounts; `gate.html` carries no `data-app`), and the column's
+  `select-text` turns it back on. The other doors are `AskCard`'s context box, a task's
+  description and comments (Q3.746), and a text field, which needs no rule. `webcheck` holds the
+  files that turn it on as a census. A drag begun on chrome that reaches the column selects
+  from the column's start, which is the engine's. Q3.717.
 - **A link is drawn only where there is somewhere to go**: `openableHref` in `ui/links.ts`
   allows `http`, `https`, `mailto`, else `null` and plain text. Widening it launches a
   program named by an agent-chosen string; a workspace file goes through
@@ -74,6 +82,8 @@ are `background-work.md`'s.
   origin holding `reemoat.credential`. The alt text stays; workspace images come through
   `ImagePreview` from a `Blob`. The CSP is defence in depth: `connect-src` is built from
   `relayUrl`, listing the relay's `wss` and `https` origins. Q7.86.
+- **A picture is drawn alone and opens in `ImageViewer`**, a `sheet` dark in both palettes; its
+  file line is only the `fallback`. Q3.752.
 
 **What a row is**
 - **The working line means the agent is working, turn or not** (`unpromptedSince`, Q2.233,
@@ -87,12 +97,18 @@ are `background-work.md`'s.
   falls through to the identifier for an unknown value. `taskFloor` keys on
   `stopReason !== "end_turn"` alone.
 - **`showsInTranscript` refuses status lines, workspace rows and `turn_end: end_turn`**;
-  other stop reasons stay, except `agent_error`, whose rejection is the row above. It still
-  raises `taskFloor`, which runs before the gate; `webcheck` pins the pair. Q2.218.
+  other stop reasons stay, except `agent_error`, whose rejection is the row above, and
+  `abandoned`, which the working line stopping says alone (Q2.231). Both still raise
+  `taskFloor`, which runs before the gate; `webcheck` pins each pair. Q2.218.
 - **A run of agent text is keyed on `messageId`** as well as `role` and `thought`, since
   parts join with no separator. The daemon numbers what the agent did not: the first id
   latches, then an unnumbered message gets a `~`-prefixed id; an agent numbering nothing
   keeps `null`. Q3.604.
+- **A stopped task's notice is a row, not prose**: `stopsTask` matches an agent run under a
+  `~` id that is the daemon's `1 task stopped` or opens with the adapter's sentence (a line
+  logged before the daemon reworded it); `buildTail` emits a `StoppedNode`, folding stops
+  with nothing drawn between them into one count keyed on the oldest. `StoppedRow` is the
+  working line's button (`TASK_DOOR`, one string for both) and opens `TaskPanel`. Q2.257.
 - **A thought is not drawn**, suppressed in `tail.ts`, and still flushes the run.
   `buildTail` flushes the text run only for events not in `TRANSCRIPT_SILENT` — keyed on the
   set, never `showsInTranscript` (`turn_end: end_turn` is a boundary); `webcheck` fails both
@@ -106,8 +122,10 @@ are `background-work.md`'s.
   the chosen label, never by parsing `question_0` / `<question>__other`; a label two
   questions share matches neither. Joined in `tail.ts` as `EventNode.asked`; `null` draws as
   before (call outside the window, `rawInput` the `{truncated, bytes}` stand-in, or not an
-  `AskUserQuestion`). cursor's `ask_question` reads alike (`askedInput`); its call, the
-  daemon's yes and a late answer's `answers` prompt draw nothing. Q2.251.
+  `AskUserQuestion`). cursor's and codex's `ask_question` read alike (`askedInput`); the
+  call, the daemon's yes and a late answer's `answers` prompt draw nothing, and the call
+  folds wherever it lands (`callsCardsStandFor`: codex may announce it after the card).
+  Q2.251.
 - **Consecutive plan updates are one card where the newest landed**: `planFloor` in
   `buildTail`, consecutive over emitted nodes (one compare on `collected.length`). `flush()`
   runs first, so a message between two plans keeps both. `plan` stays out of
@@ -157,8 +175,8 @@ are `background-work.md`'s.
   Q3.419.
 - **The only cut is the agent's, and nothing offers to undo it**: `buildTail`'s third
   argument `cut` is the newest `context_cleared`, strictly below the marker, so the marker is
-  the top row and draws both the command (`UserBubble`) and a hairline *Context cleared*
-  (`clearContext` alone emits it; `server.ts` reaches it only on that exact string). No
+  the top row and draws both the command (`UserBubble`, its `command`) and a hairline *Context cleared*
+  (`clearContext` alone emits it; `server.ts` reaches it only on `clearsContext`, Q2.284). No
   reveal control or `revealedBeforeClear` (Q3.582): `loadStop` stops at `clearedAt`,
   `nextCut` answers one number, `transcriptNotice` is silent under a cut.
 - **A gap is only one the daemon reported**, never one the client invented. Retention loss

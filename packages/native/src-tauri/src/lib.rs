@@ -9,6 +9,7 @@ mod credential;
 mod daemon;
 mod device;
 mod local;
+mod login;
 mod proxy;
 mod seats;
 
@@ -148,6 +149,8 @@ pub fn run() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     let host = handle.state::<Host>();
+                    // An earlier build's login item is taken back, once (Q7.161).
+                    login::retire(&host.config_dir, &commands::exe_path());
                     let Ok(home) = handle.path().home_dir() else {
                         return;
                     };

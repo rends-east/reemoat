@@ -25,6 +25,388 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-01
+
+### Added
+
+- **Pictures in the message box can be put in order.** Drag a picture to another place among the
+  ones attached before sending: with a mouse it moves as soon as you drag it, with a finger after
+  a short hold. The others make room, and the agent gets them in the order you left them.
+  With a keyboard, Alt and the arrows move the picture under focus.
+
+- **Pictures open in a viewer.** An image in a conversation, whether you attached it, the agent sent
+  it or a tool read it, is drawn as the picture alone, without the file line under it (that line
+  comes back only if the picture cannot be loaded). Press it and it opens over the app on a dark
+  ground in either theme, growing out of the thumbnail and shrinking back into it, with its name,
+  its size, Download and ✕; Escape or a press beside it closes it. A picture larger than the screen
+  opens fitted; the mouse turns into a magnifier over it, and a press shows it at its own pixels, to
+  drag or scroll around, and a second press fits it again. A picture you attach shows as a tile in
+  the message box, which opens the same way, and stands above your message once sent rather than
+  inside it; a task's pictures are drawn the same way.
+
+- **A chat with no folder.** Tick *No folder* in the head of New session's folder list (on this
+  computer, where the system's own window picks the folder, it is a switch above the button) and
+  the agent runs in an empty directory of its own under `/tmp` (`/tmp/reemoat-<uid>/<session>`), as
+  Claude Code does with its own scratch folders; such chats share one *No folder* group in the list.
+  When tmp is cleared, at a reboot, the directory comes back empty and the conversation goes on.
+  Needs the daemon updated: an older one refuses the start, and the app says so.
+
+- **A column says where a comment sends its task.** `wake` on a waiting column is where a task
+  goes when you write on it there: `wake: running` sends a task in Done back to Running, `false`
+  keeps your words for its next run, and `{ next, decide }` lets rules, a role or a plugin's
+  classifier pick, shown your comment. Without it a comment goes where the task last worked, as
+  before. Update every daemon before a board uses it: an older one cannot read that board and
+  runs the default one.
+
+- **The board has a search of its own.** The magnifier left of *Edit board* opens a field, and
+  as you type the board keeps only the tasks whose title holds what you typed. Escape, or
+  leaving it empty, closes it.
+
+- **Tasks can be put in order.** Drag a card or a line up or down its column, or into a place
+  in another one; the order is the board's, the same on every device. A task's whole name shows
+  on a long hover over its card or line. Needs the daemon updated: an older one's tasks keep
+  their newest-first order and are not moved up and down.
+
+- **Files can be added to a task that is already made.** Edit its description and paste,
+  drop or attach them; they are kept with the task and go to its agent with the brief.
+  Needs the daemon updated: an older one keeps a task's files only from when it was made,
+  and the app says so rather than losing them quietly.
+
+- **Tasks and the board from your own scripts, from anywhere.** `pnpm reemoat` (and the
+  `@reemoat/cli` library) creates, starts, moves, comments on and waits for tasks, and reads and
+  writes the board, on any machine of yours with an API key. It binds a key pair of its own to the
+  API key and goes the app's way, over the encrypted channel through the relay, so the server never
+  sees a brief. A machine with its device lock on asks for the script to be let in once, by code.
+  Ship the control plane first; daemons need nothing new.
+
+- **A board you write.** The board's columns, what runs in each, who decides where a task
+  goes next and on which machine are one YAML document, with every refusal named by its
+  line. Today's four columns are its default. The daemons move tasks by it whether or not
+  the app is open: a run starts on entry, ends on its agent's report, and leaves by its
+  one exit or by a ladder of judges — the agent itself, rules, another model asked once,
+  a plugin's classifier, then you. A question holds the task and is answered from the
+  task's feed or its chat alike; a turn that ends with no report stops it for you. A run
+  pinned to another machine takes the task there with its code, as commits on the task's
+  branch, and back. A role names its agent and model, and may name the effort and mode
+  each of its runs starts in and instructions of its own, a lens say, that go with every
+  run and every verdict. Agents can read, check, walk and propose a board.
+  `pnpm boardcheck` drives the rules by table.
+- **A board names your machines as you do.** Each machine now knows the name you gave it,
+  so `claude@mac` means the same machine everywhere, and the config agent lists the
+  machines it can name instead of hunting for ids. A task pinned to a machine goes there
+  even before that machine has seen its project, and one that cannot start, or waits,
+  says why on its card.
+- **Files on a task and on a comment.** New task takes files under its description, by
+  the paperclip, a drop or a paste, and a comment takes them beside its button, with
+  words or alone. The agent gets a task's files with the first message of every new
+  conversation on it, and a comment's in its conversation while it works, or with the
+  next run's message. Each is kept on the task's machine, shown under the description or
+  the comment, and downloads from there; they do not go with a task its board sends to
+  another machine.
+
+- **Tasks, and a board of them.** *Board* leads the machines where *All* stood: on it,
+  every machine's tasks; a machine's own page holds its conversations. A task is a title,
+  a description, who holds it and the conversations working on it, kept on a machine.
+  **Four columns**: *Backlog*, *Running* while an agent works on it, *Review* once the
+  agent is finished, when it is yours to look at, and *Done*, which only you say. **In the
+  backlog an assignee is named and nothing moves**: a machine and an agent in one choice,
+  from what each machine offers, *You*, or *Not assigned*, the default everywhere; a task
+  nobody has started moves to another machine with its agent, drawn there at once. Picking
+  an agent anywhere else starts it, and *You* takes a task back for review. **Starting an
+  agent on a task opens its conversation.** On a desktop the board is four lanes of
+  same-sized cards, a fixed width each and scrolled sideways on a bar that is always
+  drawn, each card with its title on one line, its age beside it and who holds it, with
+  the machine it is on under their name; **the assignee on a card is pressed to assign or
+  reassign**, **each column's + makes a task in it**, and **a card is dragged between
+  columns**: it lifts, the column it would land in opens a slot, and it settles there, or
+  back. Into *Running* the agent the backlog
+  named starts at once, and otherwise one is asked for. The list beside the board drags
+  the same way, opens a task straight into its conversation, and keeps the backlog and
+  *Done* folded. A task opens as a ticket: status, assignee and project beside it, the
+  description and the title edited in place, the agent's latest report and every
+  conversation the task has had; every screen opened from the board leads back to it from
+  its top left, and a ticket opened from a conversation back to that conversation. **New
+  task** asks for a title, an assignee, a project and the description, and *Add* or
+  *Start* is the one press. *Needs you* is said by the machine itself while a request
+  waits in one of a task's conversations, and a status follows its conversations at
+  once. A machine that is offline keeps its tasks, marked unavailable; a machine whose
+  daemon predates tasks simply shows none. An existing conversation joins a task from
+  its menu, *Attach to task*.
+- **Agents propose tasks.** Any agent can answer with a card of proposed tasks, each with
+  its project and brief, not assigned until you pick an agent or yourself; nothing is
+  created before a press. Agents get four tools for this on the `reemoat` server: `list_projects`,
+  `list_tasks`, `propose_tasks`, and `task_update`, with which the agent working on a task
+  keeps its summary current and hands it to you for review.
+- **You can delete your own account from the app.** Settings → Account → *Delete
+  account* asks for your password and then removes the account from the server: its
+  sign-ins, API keys, devices and address, with its machines taken off the server.
+  Conversations and files stay on your own machines. It cannot be undone, and a
+  server's only admin is asked to add another first. Until now only an admin could
+  delete an account, and only somebody else's.
+- **A machine keeps its own list of the devices that reach it, and can be locked to
+  it.** Settings → Machines → a machine → *Device access* lists every device that has
+  connected through the relay, by the name it gave for itself. With *Only these devices*
+  on, a device that is not on the list waits there until somebody already let in
+  approves it — after comparing a ten-character code shown on both screens — or somebody
+  at the machine runs `pnpm client devices approve <code>`. The control plane cannot
+  read or edit the list, so on a locked machine its signature is no longer a way in.
+  Off by default. Needs the app and the daemon both updated; an older app against a
+  locked machine reads it as unreachable.
+- **The daemon answers its own app, and no other web page.** A request from a page that
+  is not the app's own is refused before anything else, so a site open in a browser on
+  the same computer cannot reach the daemon on `127.0.0.1`, whatever token it carries.
+  Programs on the computer (`pnpm client`) are unaffected. A daemon whose `REEMOAT_HOST`
+  is not loopback refuses to be locked to its devices, since the lock covers only what
+  comes through the relay.
+- **The app remembers the key it first reached a machine with.** If the server later
+  names a different one, the app keeps dialling the key it holds, and only when that
+  stops answering does it say the machine's key changed and ask before trusting the new
+  one. A machine's fingerprint is on its settings screen and in the daemon's start-up
+  log, for comparing the two by eye.
+- `pnpm client devices`, `devices approve`, `devices remove`, `devices lock` and
+  `devices unlock`, against a daemon on this computer.
+- **A rotated signing key reaches every daemon by itself.** The control plane now signs
+  a statement of its signing keys with a root key, the relay announces it whenever a
+  daemon dials in, and a daemon on a live tunnel redials for a newer one within a ping.
+  `cpctl admin rotatekey` no longer takes the fleet offline: the oldest key goes on
+  signing until `cpctl admin retirekey` switches to the next. A daemon older than this
+  release takes no statement, so update daemons before retiring a key: the retire is
+  refused while a machine that is dialled in has not been offered the new key set, and
+  `--force` is for a leaked key. Retiring also ends every capability the old key signed,
+  so each open app reads its machines as unreachable for up to three and a half minutes
+  and links between machines wait for their owner's app. At most sixteen keys are active
+  at once.
+- **The root can be kept off the server.** `cpctl root new` makes one locally,
+  `cpctl admin root adopt` hands over to it, and `cpctl admin keyset draft`,
+  `cpctl root sign` and `cpctl admin keyset install` are the rotation from then on.
+  `root sign` prints what it is about to sign, and `--expect` names the keys it must
+  find.
+- **`REEMOAT_CP_KEY_SECRET`** wraps the control plane's private keys at rest, so the
+  database file and the backups made from then on are no longer the signing key by
+  themselves. The first start with it also removes the unwrapped bytes from the file. A
+  backup made before that still holds the key, so rotate and retire once after setting
+  the secret. Unset, nothing changes. The control plane refuses to start on wrapped keys
+  with a missing or wrong secret; `REEMOAT_CP_KEY_UNWRAP=1` is the way back for one
+  start.
+
+### Changed
+
+- **A message for an agent that cannot be steered waits at the bottom.** Sent while such an agent
+  is still answering, it now stays under the conversation, with *Waiting for the agent to finish*,
+  instead of sitting where it was sent and being pushed up by the rest of the answer. Once the agent
+  takes it, it moves into place after that answer, and the answer is no longer cut in two around
+  it. Needs the daemon updated: an older one keeps the message where it was sent.
+- **The task board is a switch, and All is back.** *Settings → Account → Task board* puts the
+  board first in the list, where All was. Each device has its own, off until you turn it on,
+  and while it is off the first tab is All again: every machine's chats in one list. It hides
+  the board and nothing else: a task's conversation still leads to its page.
+- **A sign-in lasts as long as you use it.** It used to end 30 days after you signed in, or
+  after 14 days unused. Now only six months unused ends it, as in Telegram. Ending a
+  sign-in from Settings, changing your password and retiring a device still take effect
+  on the next request.
+- **A lone *Sign out*, *Retire* or *Remove the key* is a button as wide as its box.** The
+  box no longer stretches across the screen around a small button; asked to confirm, it
+  widens for the question, which starts where the button was.
+- **Setting an agent up leads straight on.** A finished install offers **Sign in to
+  …** on the same card, and a finished sign-in offers **New session**, which opens
+  on that machine with that agent chosen — and back on the folder you had picked,
+  if that is where you came from. On a Mac, where Claude Code cannot be signed in
+  from the app, the card no longer tells you to sign in.
+- **A machine that was added and never set up is finished with one command.** Its
+  **Setup command** shows the one-line installer with the code in it, in place of
+  three `export` lines that did nothing for a daemon installed as a service.
+- **The one-line installer asks for a sign-in or an API key, and nothing else.** It
+  no longer creates accounts in the terminal — where an instance takes sign-ups it
+  prints that instance's own sign-up page — and the *Setup code* row is gone from
+  its menu. `--enroll-code` remains as a flag, and on a machine already joined to
+  the same control plane it now re-enrolls the daemon in place, putting the
+  previous settings back if the code is refused.
+- **A daemon installed on Linux starts by itself after a reboot.** The installer
+  turns lingering on before the first start. Where the system refuses that without
+  administrator rights it asks once and runs `sudo loginctl enable-linger <you>` —
+  the one command it ever runs as root. `--yes` tries only a `sudo` that needs no
+  password; with no terminal nothing is run as root. The run ends by saying whether
+  the daemon will come back after a reboot, with the command where it will not.
+- **A Linux without systemd is refused before anything is asked**, instead of after
+  the machine had been created and the checkout installed.
+- **A first sign-in can go back to the server step.** Sign-in carries **‹ Server**
+  wherever nobody is signed in to the window yet — a first run included — so an
+  address adopted by mistake is corrected there instead of by deleting the app's
+  settings. An account that has been signed out still cannot move its server.
+- **A turn the daemon ended because the agent went silent leaves no line in the
+  conversation.** It used to end with a centred *"the agent stopped answering"*. Now the
+  working line simply stops, in conversations already written as well.
+- **The Privacy Policy says what the relay can and cannot see.** It still said there was
+  no end-to-end encryption. It now says that what a session carries is encrypted between
+  your app and your machine, that the relay sees only that a connection exists, and that
+  this is a statement about the relay and not about the operator as a whole.
+- **The app is drawn at once.** A signed-in launch used to hold a small spinner, with no
+  menu, until the server answered or ten seconds passed. The shell is now on screen from
+  the first frame, so the menu and the other accounts are always in reach; on Android,
+  where switching accounts reloads the page, that spinner was also what a switch looked
+  like.
+- **A list with nothing to show says why.** When the server cannot be reached and no
+  machine is held, the list names the server ("Can’t reach app.example"), offers Try
+  again, and lists the other accounts on this device. When this device itself has no
+  network it says that instead.
+- **The connection pill has three things to say** where it had one: "Waiting for
+  network…", "Connecting…", and after ten seconds the server by name. On a phone it opens
+  by itself for everything but a reconnect, since a finger has no hover.
+- **A connection that drops and is back within five seconds is no longer shown at all.**
+  On an unstable link the screen kept changing: the working line turned to "last seen
+  working", the pill came up, a machine was called unreachable, and seconds later it all
+  went back. Now nothing changes unless the trouble has lasted five seconds, recovery
+  still shows at once, and the pill stays at least a second and a half once it is up.
+  This device going offline, or the server answering with an error, is still said after
+  one second.
+- **A connection that comes back is noticed within a few seconds.** While something
+  cannot be reached it is asked again every four seconds where it was every fifteen, a
+  request still waiting no longer holds the next one back, and a machine or the server
+  that answers first has the other asked at once.
+
+- **More room around a message you sent.** The gap between it and the agent's text, above
+  and below, is half again what it was; another agent's message keeps the same rhythm.
+- **A stopped background task is acknowledged as *1 task stopped*.** claude named the
+  task instead, and a shell task's name is its whole command, so stopping one could put a
+  screen of script into the conversation. It is drawn as the *waiting for background
+  tasks* line is, opens Background tasks when pressed, and counts several stopped in a
+  row as one line. A line already in a conversation reads the same.
+- **Only the conversation and a text field take a selection.** A drag across the composer,
+  a chip, the list or a header used to paint it blue, and Select All took the whole
+  window. The folder and branch in a conversation's header are no longer selectable.
+  A sign-in's terminal output, what an installer said and what a plugin printed each
+  have a copy button instead.
+
+### Fixed
+
+- **An attached spreadsheet no longer breaks every later message in an opencode chat.** opencode
+  put the whole file into the conversation, and a provider that could not read it refused that
+  message and every one after it. An attachment that is not a picture, a PDF or plain text now
+  reaches the agent as its path, and the agent opens it with its own tools.
+- **An arrow key no longer types a box into a text field in the macOS app.** Right Arrow at the
+  end of the text, Left at the start, or Up and Down on the first and last line typed a control
+  character into the field, drawn as a box. It came from the desktop framework's per-account
+  webviews; the app now refuses such characters as typed text.
+- **`/new` in an opencode chat starts it afresh, as `/clear` does.** It is opencode's own word
+  for that, and opencode answered it with an empty turn and kept the conversation. Now the
+  agent forgets the conversation, the transcript above stays, and the line drawn is the `/new`
+  you typed; the `/` menu offers it. An opencode command of your own named `new` still runs as
+  before. Needs the daemon updated: an older one sends it on as it did.
+- **Approving a plan with the context cleared carries it out after background work too.**
+  When claude wrote the plan after a background subagent finished, *Yes, clear context* ended
+  the turn and claude was told the plan was declined. Now it starts the fresh conversation
+  with the plan and works on, as it does in an ordinary turn.
+- **A conversation no longer waits for a subagent its agent dropped.** A message sent while
+  claude was starting a subagent could make it start that subagent again, and the first one,
+  never run, read as working for the rest of the session. It now reads as stopped once its turn
+  ends.
+- **A comment that sends a task back is what its conversation shows.** The agent was sent
+  *The task came back from Review* with its own last report, and your words went in a note the
+  chat does not draw. Now your comments since the last run are the message, and where the task
+  came back from goes in the note.
+
+- **Writing in a waiting task's conversation moves the task.** A message typed there went to
+  the agent alone, so a task in Review stayed in Review, and nothing deployed what the agent
+  then did. Where a comment would send the task back to work, the message is now that comment:
+  the task moves, and the run it starts sends your message into the same conversation. Where
+  it goes somewhere else or waits, the app says which column the task is in.
+
+- **A role's model is found by its name.** `model: claude-opus-5-5` was refused by claude,
+  which calls that model `opus` ("Opus 5.5"), and a role that judges abstained over it. A model
+  is now matched by the words of the agent's own value or name too, is not sent again to a
+  conversation already on it, and one the agent does not offer is noted rather than sent.
+
+- **The list and the board stay where they were** when a task is opened and closed again,
+  rather than going back to the top.
+
+- **A comment on a task in Done gets the agent working.** It used to wait, marked *for the
+  next run*, for a run nothing would start. Now a comment on a task in any column but the
+  first sends it back to the column its last run was in, and the agent gets your words at
+  once. A task no run has worked on starts as a press on Start would.
+- **A task's description and comments can be selected and copied.** Only the
+  conversation took a selection; the task page's words now do too.
+- **A task's files are shown on its page.** A task made with files drew none of them:
+  the board dropped them when it read the task, and a board that read it in the instant
+  before they were attached would have kept it without them.
+- **Codex's questions reach you.** Asked to ask something, Codex used a question tool of
+  its own whose question never reached the app, and then said it had asked. Codex is
+  now given the same question tool Cursor has, a card with a button per answer, and is
+  told with every message you send that its own does not reach you.
+- **A provider that needs only a key no longer reads as "not installed".** On a machine
+  without Opencode, Settings → Machines → Sign-ins → OpenRouter said *not installed*
+  over one button, *Install Opencode*, as if OpenRouter needed it. The key box now
+  comes first and Opencode's own card sits under it, by its own name. Anthropic, OpenAI
+  and Moonshot are drawn the same way while their own CLI is absent, and the Sign-ins
+  list says *no key* or *key saved* for them.
+- **A message no longer leaves the conversation when another is sent after it.** The
+  app drew one sent message per conversation while waiting for it to come back from
+  the machine, so a second message sent before the first had come back took its place,
+  and the first was drawn by nothing until the connection caught up — or until the app
+  was restarted, where it never did. Both were in the machine's log all along. Every
+  message on its way is now drawn, in the order sent, until its own row arrives.
+- **The installer no longer leaves `~/.reemoat` readable by other accounts** on a
+  machine where it is what creates that directory. A directory that was already
+  there keeps the mode it had.
+- **The installer no longer reports a machine that enrolled as not enrolled** where
+  the account running it has no journal of its own — an account whose uid is below
+  the regular range, which is what a virtual machine often hands out. It reads the
+  system journal for that unit instead, prints the log command that works there,
+  and where no log can be read at all it says so rather than calling it a refusal.
+- **A machine added from a terminal appears in the app by itself**, where one machine
+  was already there. The list of machines is now read every fifteen seconds while
+  nothing is wrong; it used to be read only after a wake or a relaunch.
+- **Setting this computer up no longer says the opposite of what is happening.** While
+  the app sets a computer up the list waits, instead of reading *No machines yet*
+  beside the installer's command and then *unreachable: not enrolled*; and a setup
+  that failed has **Try again**.
+- **Stopping a background task made the conversation read as working, with Stop spinning
+  over it until the next message.** claude acknowledges the stop with a line of its own,
+  which the daemon took for the agent starting work that nothing would end. That line no
+  longer counts as work, and a Stop the agent never answers ends within fifteen seconds.
+- **"Can’t reach ‹server›" stayed for up to half a minute after the network was back**,
+  with the conversations under it already streaming again. In the desktop and Android
+  apps there was a second cause: requests to the server kept riding a connection the
+  network had dropped, which nothing ever closed.
+- **A machine was named as unreachable for a few seconds after an outage that had taken
+  the server too**, and one request lost on a bad link could draw "Connecting…" ten
+  seconds later, when it timed out, for the second its retry took.
+- **A machine whose daemon reconnected a little after the app did stayed unreachable for
+  minutes**, until its token was renewed. The app now asks the server about a daemon that
+  is not connected: a second later, then less and less often, up to once a minute.
+- **A server that stopped while the app was open was never named.** Each machine was
+  called unreachable instead, one tab at a time, once its token ran out.
+- **Nine sentences that said something was empty when it had not been read**: "No
+  machines yet." beside an install command during an outage, "No sessions here yet." for a
+  machine that could not be asked, "That machine is not in your list any more." on a
+  machine's settings, and six more.
+- A server that answered with an error is no longer described as unreachable.
+- Settings, Account and API keys no longer show a failure while the account is still
+  being read.
+- **On a slow connection a session just created could leave the list and come back, with
+  its conversation left blank.** An answer that arrived late was taken for the newer one,
+  so a list read before the session existed removed it, and nothing opened the
+  conversation again. A message sent there drew nothing, and was drawn twice once the
+  conversation was reopened. The same late answers could show a session as working after
+  it had finished.
+- **One failed request no longer ends the others to that machine.** A list refresh that
+  timed out used to cut a message being sent, so its text came back to the box with an
+  error while the agent was already answering it.
+- A message whose answer was lost is no longer given back when it is already in the
+  conversation, and one given back as possibly lost leaves the box again if it turns out
+  to have arrived.
+- **A machine is no longer called unreachable after one slow answer.** A check that timed
+  out is repeated after one, two, four and eight seconds before the usual fifteen, and the
+  machine is drawn as down only if it stays down.
+- **A conversation that is streaming is no longer cut off when another request to its
+  machine fails**, and one whose connection does drop is redialled at once instead of
+  after the machine is checked again.
+
+### Security
+
+- **The shared secret no longer opens an encrypted channel** under `REEMOAT_AUTH=both`; it was
+  meant for loopback only and still works there. Machines set up by the installer use `signed` and
+  were never open to it.
+
 ## [0.13.0] - 2026-10-04
 
 ### Added

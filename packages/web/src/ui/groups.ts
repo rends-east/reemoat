@@ -1,10 +1,12 @@
 import { subscribeMachineOrder } from "../machineOrder";
 import type { MachineId } from "../ids";
+import type { OfflineReason, Reach } from "../machine";
 import { relativeTo } from "../paths";
+import { onTheWire, serverTroubled, wantsServer, type Answer, type DeviceNetwork, type Registry, type ServerState } from "../reach";
 import type { MachineGroup, SessionGroups, SessionRow } from "../store";
 import { needsHuman, showsAsEnded } from "../wire";
 import { orderSessions } from "../sessionOrder";
-import { nicknameLine, sessionLabel, shortPath } from "./bits";
+import { NO_FOLDER, nicknameLine, sessionLabel, shortPath } from "./bits";
 
 // Module state rather than component state: the phone's list/detail navigation unmounts the sidebar.
 
@@ -89,16 +91,76 @@ export function setFilter(next: Filter): void {
   bump();
 }
 
-// Not null, which already means an empty fleet; never a valid MachineId.
+// Neither is null, which already means an empty fleet, nor ever a valid MachineId.
+export const BOARD = "board";
 export const ALL_MACHINES = "all";
-export type MachineTabId = MachineId | typeof ALL_MACHINES;
+export type MachineTabId = MachineId | typeof BOARD | typeof ALL_MACHINES;
 
-let selected: MachineTabId | null = (readStored<MachineTabId>(MACHINE_KEY)[0] ?? null) as MachineTabId | null;
+/** `all` from before the board and `board` since both name the leading page, whichever it is now (Q3.724, Q3.749). */
+function storedTab(): MachineTabId | null {
+  return (readStored<MachineTabId>(MACHINE_KEY)[0] ?? null) as MachineTabId | null;
+}
+
+let selected: MachineTabId | null = storedTab();
+
+const TASK_BOARD_KEY = "reemoat.taskBoard";
+let taskBoard = readStored<string>(TASK_BOARD_KEY)[0] === "on";
+
+/** Whether the strip leads with the board rather than All: this device's choice, off until it is made (Q3.749). */
+export function taskBoardOn(): boolean {
+  return taskBoard;
+}
+
+export function setTaskBoard(on: boolean): void {
+  if (taskBoard === on) return;
+  taskBoard = on;
+  write(TASK_BOARD_KEY, on ? ["on"] : []);
+  bump();
+}
+
+/** One page leads the strip, the board or All by that switch, and choosing either id chooses it, so a stored tab survives the switch. */
+function leadSelected(): boolean {
+  return selected === BOARD || selected === ALL_MACHINES;
+}
+
+/** Whether the board's page is the list's: every screen opened from it leads back to it (Q3.734). */
+export function boardSelected(): boolean {
+  return taskBoard && leadSelected();
+}
+
+const BOARD_LIST_KEY = "reemoat.boardList";
+let boardList = readStored<string>(BOARD_LIST_KEY)[0] === "open";
+
+/** Whether the board's page keeps its list beside it at `lg`: closed until opened, since the board draws the same tasks. */
+export function boardListOpen(): boolean {
+  return boardList;
+}
+
+export function toggleBoardList(): void {
+  boardList = !boardList;
+  write(BOARD_LIST_KEY, boardList ? ["open"] : []);
+  bump();
+}
 
 export function selectMachine(id: MachineTabId): void {
   if (selected === id) return;
   selected = id;
   write(MACHINE_KEY, [id]);
+  bump();
+}
+
+/** Tasks done more than a day ago are withheld until asked for; not persisted, as the session filter is not. */
+export type TaskFilter = "open" | "all";
+
+let taskFilter: TaskFilter = "open";
+
+export function currentTaskFilter(): TaskFilter {
+  return taskFilter;
+}
+
+export function setTaskFilter(next: TaskFilter): void {
+  if (taskFilter === next) return;
+  taskFilter = next;
   bump();
 }
 
@@ -116,6 +178,8 @@ export function setQuery(next: string): void {
 
 /** The main repository root (never the per-session worktree), else the requested cwd; subdirectories share a folder. */
 export function folderPathOf(row: SessionRow): string {
+  // Every chat with no folder goes in the one "No folder" group, never one group per tmp directory (Q3.751).
+  if (row.snapshot.workspace.scratch === true) return "";
   const git = row.snapshot.workspace.git;
   if (git !== null && git.repoRoot.length > 0) return git.repoRoot;
   return row.snapshot.workspace.requestedCwd.trim();
@@ -187,13 +251,16 @@ export function takeRows<T>(list: readonly T[], left: { rows: number }, heading 
 export interface ListView {
   filter: Filter;
   machine: MachineId | null;
+  /** The board's page: every machine's tasks and the dispatcher, and no conversation (Q3.724). */
+  board: boolean;
+  /** All's page, where the board is switched off: every machine's conversations as one list (Q3.749). */
   all: boolean;
   query: string;
 }
 
 export function currentView(groups: SessionGroups): ListView {
-  const all = selected === ALL_MACHINES;
-  return { filter, machine: all ? null : selectedMachineIn(groups), all, query };
+  const lead = leadSelected();
+  return { filter, machine: lead ? null : selectedMachineIn(groups), board: lead && taskBoard, all: lead && !taskBoard, query };
 }
 
 /** The remembered id is never overwritten by the fallback, which is the first tab in the reader's order. */
@@ -219,8 +286,13 @@ export function machineTabs(groups: SessionGroups, view: ListView): MachineTab[]
     reach: group.reach,
     blockedCount: group.blockedCount,
     liveCount: group.liveCount,
-    selected: !view.all && group.id === view.machine,
+    selected: !view.board && !view.all && group.id === view.machine,
   }));
+}
+
+/** Its count is what waits on its person there: a task, or the dispatcher's own request, never a conversation (Q3.724). */
+export function boardTab(view: ListView, waiting: number): MachineTab {
+  return { id: BOARD, name: "Board", reach: "online", blockedCount: waiting, liveCount: 0, selected: view.board };
 }
 
 export function allTab(groups: SessionGroups, view: ListView): MachineTab {
@@ -232,6 +304,11 @@ export function allTab(groups: SessionGroups, view: ListView): MachineTab {
     liveCount: groups.groups.reduce((sum, group) => sum + group.liveCount, 0),
     selected: view.all,
   };
+}
+
+/** The strip's first tab: the board where it is switched on, else All (Q3.749). */
+export function leadTab(groups: SessionGroups, view: ListView, waiting: number): MachineTab {
+  return taskBoard ? boardTab(view, waiting) : allTab(groups, view);
 }
 
 export interface Folder {
@@ -248,7 +325,7 @@ export interface Folder {
 
 /** Ordered by name, never by activity; a folder whose rows all fail the needle disappears. */
 export function foldersOf(groups: SessionGroups, view: ListView): Folder[] {
-  if (view.all) return [];
+  if (view.board || view.all) return [];
   const group = groups.groups.find((candidate) => candidate.id === view.machine);
   if (group === undefined) return [];
 
@@ -271,7 +348,7 @@ export function foldersOf(groups: SessionGroups, view: ListView): Folder[] {
       id,
       machineId: group.id,
       path,
-      name: path.length === 0 ? "No folder" : (names[index] ?? path),
+      name: path.length === 0 ? NO_FOLDER : (names[index] ?? path),
       rows,
       blockedCount: rows.filter((row) => needsHuman(row.snapshot)).length,
       // A query overrides collapse, so a match is never hidden in a collapsed folder.
@@ -302,8 +379,9 @@ export function allRows(groups: SessionGroups, view: ListView): SessionRow[] {
   return orderSessions(rows);
 }
 
-/** The single source of render order, shared with keyboard.ts; each session once even when pinned. */
+/** The single source of render order, shared with keyboard.ts; each session once even when pinned; none on the board's page. */
 export function visibleRows(groups: SessionGroups, view: ListView): SessionRow[] {
+  if (view.board) return [];
   const searching = view.query.trim().length > 0;
   // Nothing is lifted out of its place for needing somebody: a waiting row stays where it is and says so on its dot (Q3.674).
   const out: SessionRow[] = [];
@@ -334,6 +412,7 @@ export function pinnedFor(groups: SessionGroups, view: ListView): SessionRow[] {
 }
 
 function pinnedHere(rows: readonly SessionRow[], groups: SessionGroups, view: ListView): SessionRow[] {
+  if (view.board) return [];
   if (view.all || view.machine === null) return [...rows];
   const known = new Set(groups.groups.map((group) => group.id));
   return rows.filter((row) => row.ref.machineId === view.machine || !known.has(row.ref.machineId));
@@ -388,4 +467,114 @@ export function rowsOf(group: MachineGroup, filter: Filter): SessionRow[] {
   // Under all the union must be sorted: two sorted lists end to end are not one sorted list.
   if (filter === "ended") return orderSessions(group.ended);
   return orderSessions(filter === "all" ? [...group.active, ...group.ended] : group.active);
+}
+
+/** What the list body needs of one machine: its reach, and whether its sessions were ever read. */
+export interface BodyMachine {
+  name: string;
+  reach: Reach;
+  offlineReason: OfflineReason;
+  ownerDisabled: boolean;
+  overLimit: boolean;
+  sessions: Answer;
+  /** Down since the server last answered: the server is being asked which of the two it is. */
+  doubted: boolean;
+  /** The app is still setting this machine up, so what it reads as now is not yet an answer. */
+  settingUp: boolean;
+}
+
+export interface ListBodyInput {
+  device: DeviceNetwork;
+  server: ServerState;
+  registry: Registry;
+  /** Every machine held; with none selected each of them is read. */
+  fleet: readonly BodyMachine[];
+  /** The selected machine, or null where none is: All, or an empty fleet. */
+  selected: BodyMachine | null;
+  /** Rows this tab draws below Pinned, after the filter and the needle. */
+  rows: number;
+  needle: boolean;
+  /** Rows the filter alone withholds. */
+  hidden: number;
+  /** The app is setting this computer up: an empty registry is asked and not answered yet. */
+  settingUp: boolean;
+}
+
+/** In flight only: a setup that failed says its own sentence and withholds nothing. */
+export function settingUp(setup: { step: "creating" | "starting" | "failed" } | null): boolean {
+  return setup !== null && setup.step !== "failed";
+}
+
+export type ListBody =
+  | { kind: "rows" }
+  | { kind: "skeleton" }
+  | { kind: "network" }
+  | { kind: "server"; why: "unreachable" | "refusing" }
+  | { kind: "no_machines" }
+  | { kind: "no_match" }
+  | { kind: "filtered"; hidden: number }
+  | { kind: "owner_disabled" }
+  | { kind: "over_limit" }
+  | { kind: "unreachable"; names: readonly string[] }
+  | { kind: "refused"; name: string; reason: NonNullable<OfflineReason> }
+  | { kind: "sessions_failed"; name: string | null }
+  | { kind: "no_sessions" };
+
+/** Asked or about to be: nothing can be said of it yet. */
+function unsettled(machine: BodyMachine): boolean {
+  if (machine.settingUp) return true;
+  if (machine.reach === "unknown" || machine.reach === "probing") return true;
+  if (machine.doubted && onTheWire(machine.reach, machine.offlineReason)) return true;
+  return machine.reach === "online" && machine.sessions === "unknown";
+}
+
+/** A refusal somebody acts on: the machine cannot be reached and asking again will not change it. */
+function refusal(machine: BodyMachine): NonNullable<OfflineReason> | null {
+  if (machine.reach !== "offline" || machine.offlineReason === null) return null;
+  return machine.offlineReason === "no_route" || machine.offlineReason === "cp_unreachable" ? null : machine.offlineReason;
+}
+
+/**
+ * The one answer to what a list with nothing to draw says, first match wins (Q3.709). An empty-state sentence is reached only
+ * from a read that answered: an unread registry or machine is a skeleton, a failed one names what was not reached.
+ */
+export function listBody(input: ListBodyInput): ListBody {
+  const { device, server, registry, fleet, selected, rows, needle, hidden, settingUp: pending } = input;
+  // Offline renames a failure and is none by itself; a server that answered with an error was reached, and keeps its name.
+  const serverBody = (): ListBody =>
+    server === "refusing"
+      ? { kind: "server", why: "refusing" }
+      : device === "offline"
+        ? { kind: "network" }
+        : { kind: "server", why: "unreachable" };
+
+  if (fleet.length === 0) {
+    if (registry === "known") return pending ? { kind: "skeleton" } : { kind: "no_machines" };
+    return serverTroubled(server) ? serverBody() : { kind: "skeleton" };
+  }
+  if (rows > 0) return { kind: "rows" };
+
+  const read = selected === null ? fleet : [selected];
+  if (read.some(unsettled)) return { kind: "skeleton" };
+  if (needle) return { kind: "no_match" };
+  // The ban is checked first: it is the fact to fix before the limit.
+  if (selected?.ownerDisabled === true) return { kind: "owner_disabled" };
+  if (selected?.overLimit === true) return { kind: "over_limit" };
+  if (hidden > 0) return { kind: "filtered", hidden };
+
+  if (read.some((machine) => wantsServer(machine.reach, machine.offlineReason))) return serverBody();
+  const down = read.filter((machine) => onTheWire(machine.reach, machine.offlineReason));
+  if (down.length > 0) {
+    return device === "offline" ? { kind: "network" } : { kind: "unreachable", names: down.map((machine) => machine.name) };
+  }
+  const failed = read.filter((machine) => machine.reach === "online" && machine.sessions === "failed");
+  if (failed.length > 0) return { kind: "sessions_failed", name: failed.length === 1 ? (failed[0]?.name ?? null) : null };
+  // Nothing answered, and one of them never will until somebody acts: say that rather than call the list empty.
+  if (!read.some((machine) => machine.sessions === "known")) {
+    for (const machine of read) {
+      const reason = refusal(machine);
+      if (reason !== null) return { kind: "refused", name: machine.name, reason };
+    }
+  }
+  return { kind: "no_sessions" };
 }

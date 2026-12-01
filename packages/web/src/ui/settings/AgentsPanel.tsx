@@ -1,8 +1,12 @@
 import { Check, Download, ExternalLink, LogIn, LogOut, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { keepPick } from "../../agentPick";
+import { offersStripTile } from "../../agents";
 import type { DaemonClient } from "../../daemon";
 import { ApiError, errorText } from "../../http";
 import type { MachineId } from "../../ids";
+import { newSessionFor } from "../../nav";
+import { navigate, useOrigin } from "../../router";
 import { store } from "../../store";
 import type {
   AgentAuthInfo,
@@ -15,6 +19,7 @@ import type {
 import { Badge, Button, DangerButton, Empty, FIELD, GROUP_ROW, Icon, Spinner, TwoStep } from "../bits";
 import { CommandLine } from "../CommandLine";
 import {
+  afterInstall,
   installElapsed,
   installFailure,
   installResult,
@@ -23,8 +28,10 @@ import {
   keepInstallTail,
   primaryControl,
   rawInstallIsOpen,
+  type InstallResult,
+  type Onward,
 } from "../agentInstall";
-import { loginOutcome, rawTranscriptIsOpen, readLoginTranscript, type LoginOutcome } from "../login";
+import { afterLogin, loginOutcome, rawTranscriptIsOpen, readLoginTranscript, type LoginOutcome } from "../login";
 import {
   harnessName,
   agentBadge,
@@ -102,6 +109,8 @@ export function AgentDetail({
   agentId,
   title,
   keyEnv,
+  follows = false,
+  onChanged,
 }: {
   machineId: MachineId;
   agentId: AgentId;
@@ -109,8 +118,16 @@ export function AgentDetail({
   title?: string;
   /** The one credential this card is about when mounted for a system; the harness-level sentences are then left out. */
   keyEnv?: string | null;
+  /** Under a system's key box, where keyLeads: the harness's own card by its own name, a saved key spent by routing. */
+  follows?: boolean;
+  /** Told of every change, for a parent that holds its own copy of the listing. */
+  onChanged?: () => void;
 }): ReactNode {
   const { listing, error, loading, refresh } = useAgentAuth(machineId);
+  const changed = (): void => {
+    refresh();
+    onChanged?.();
+  };
 
   if (loading && listing === null) return <Pending>Asking that machine…</Pending>;
   if (listing === null) {
@@ -136,7 +153,7 @@ export function AgentDetail({
   const login = agent.login ?? { supported: listing.loginSupported, needsInput: true };
 
   return (
-    <div>
+    <div className={follows ? "mt-8" : undefined}>
       <div className="flex items-center gap-2 px-4">
         <span className="min-w-0 flex-1 truncate text-base font-semibold">{title ?? harnessName(agent)}</span>
         {loading ? (
@@ -151,10 +168,11 @@ export function AgentDetail({
         agent={agent}
         login={login}
         keyEnv={keyEnv ?? null}
+        follows={follows}
         os={listing.os}
         checking={loading}
         checkFailed={error !== null}
-        onChanged={refresh}
+        onChanged={changed}
       />
     </div>
   );
@@ -169,6 +187,7 @@ function SignIn({
   agent,
   login,
   keyEnv,
+  follows,
   os,
   checking,
   checkFailed,
@@ -178,6 +197,7 @@ function SignIn({
   agent: AgentAuthInfo;
   login: AgentLoginSupport;
   keyEnv: string | null;
+  follows: boolean;
   os: string | undefined;
   checking: boolean;
   checkFailed: boolean;
@@ -193,6 +213,7 @@ function SignIn({
     }
   });
   const [installing, setInstalling] = useState(() => heldInstall(machineId, agent.id) !== null);
+  const origin = useOrigin();
   const [rechecking, setRechecking] = useState(false);
   /** The daemon said it installs nothing. The auth listing does not fold that into installable, so this is the only suppression; it only ever rises. */
   const [noInstallRoute, setNoInstallRoute] = useState(false);
@@ -241,7 +262,9 @@ function SignIn({
   const canSignIn = login.supported && agent.available;
   const block = tokenBlockFor(stance, stored);
   const canInstall = agent.installable === true && !noInstallRoute;
-  const line = wholeAgent ? stanceLine(agent, stance, canSignIn, os, canInstall) : null;
+  // Under its own name beside a key box, an absent CLI's sentence is said only where no button says it.
+  const second = follows && stance === "not_installed";
+  const line = (second ? !canInstall : wholeAgent) ? stanceLine(agent, stance, canSignIn, os, canInstall) : null;
   const signInAbove = canSignIn && stance !== "signed_in";
   const divider = wholeAgent ? dividerWord(stance, signInAbove, block) : null;
   const caveat = wholeAgent ? credentialCaveat(agent.id, canSignIn) : null;
@@ -258,6 +281,12 @@ function SignIn({
   // The card's one line: the stance, or why a signed-in agent offers no Sign out.
   const said = line ?? (control === "none" && stance === "signed_in" ? signOutSentence(agent.id, stored) : null);
   const refused = wholeAgent && stance === "start_refused";
+  // A card scoped to one key slot is a system's, and a system has no tile of its own.
+  const tile = keyEnv === null && offersStripTile(agent);
+  const toNewSession = (): void => {
+    keepPick(machineId, { kind: "harness", id: agent.id });
+    navigate(newSessionFor(machineId, origin), true);
+  };
 
   /** One Check again per card: for a refusal it asks the daemon to measure the start again, otherwise it re-reads. */
   const recheck = (): void => {
@@ -297,6 +326,12 @@ function SignIn({
                 available={agent.available}
                 checking={checking}
                 checkFailed={checkFailed}
+                onwardFor={(result) => afterInstall({ result, stance, canSignIn, tile })}
+                onSignIn={() => {
+                  setInstalling(false);
+                  setWizard(true);
+                }}
+                onNewSession={toNewSession}
                 onDone={onChanged}
                 onClose={() => {
                   setInstalling(false);
@@ -314,6 +349,8 @@ function SignIn({
                 loggedIn={agent.loggedIn}
                 checking={checking}
                 checkFailed={checkFailed}
+                tile={tile}
+                onNewSession={toNewSession}
                 onDone={onChanged}
                 onClose={() => {
                   setWizard(false);
@@ -350,6 +387,7 @@ function SignIn({
                 agent={agent}
                 slot={slot}
                 stance={stance}
+                routed={follows}
                 caveat={caveat}
                 howTo={
                   login.blocked === "interactive_pty" && slot.envName === "CLAUDE_CODE_OAUTH_TOKEN"
@@ -381,6 +419,7 @@ function SignIn({
                     agent={agent}
                     slot={slot}
                     stance={stance}
+                    routed={follows}
                     caveat={null}
                     howTo={null}
                     editable={false}
@@ -419,18 +458,18 @@ function SignOutButton({
   };
 
   return (
-    <Group>
+    <Group fit>
       <TwoStep
         armed={confirming}
         onArm={setConfirming}
         align="end"
-        className={TWO_STEP_ROW}
+        className={confirming ? TWO_STEP_ROW : ""}
         question={<>Sign {harnessName(agent)} out on this machine?</>}
         act={{ label: "Sign out", danger: true, icon: LogOut }}
         disabled={daemon === undefined}
         onAct={run}
         onFailure={(cause) => toast("error", `Couldn't sign ${harnessName(agent)} out — ${errorText(cause)}.`)}
-        rest={<DangerRow label="Sign out" icon={LogOut} onClick={() => setConfirming(true)} />}
+        rest={<DangerRow label="Sign out" icon={LogOut} whole onClick={() => setConfirming(true)} />}
       />
     </Group>
   );
@@ -442,6 +481,7 @@ function CredentialSlot({
   agent,
   slot,
   stance,
+  routed,
   caveat,
   howTo,
   editable,
@@ -451,6 +491,7 @@ function CredentialSlot({
   agent: { id: string; label?: string };
   slot: AgentCredentialSlot;
   stance: AgentStance;
+  routed: boolean;
   caveat: string | null;
   howTo: string | null;
   editable: boolean;
@@ -515,7 +556,7 @@ function CredentialSlot({
   );
   const saved = slot.set ? (
     <span className="flex items-center gap-1">
-      <Icon as={Check} size={11} /> {storedChip(agent, stance)}
+      <Icon as={Check} size={11} /> {storedChip(agent, stance, routed)}
     </span>
   ) : null;
 
@@ -693,6 +734,8 @@ function LoginWizard({
   loggedIn,
   checking,
   checkFailed,
+  tile,
+  onNewSession,
   onClose,
   onDone,
 }: {
@@ -704,6 +747,8 @@ function LoginWizard({
   loggedIn: boolean | null | undefined;
   checking: boolean;
   checkFailed: boolean;
+  tile: boolean;
+  onNewSession: () => void;
   onClose: () => void;
   onDone: () => void;
 }): ReactNode {
@@ -981,12 +1026,15 @@ function LoginWizard({
 
       <details className="mt-6 px-4" open={rawTranscriptIsOpen(view, outcome)}>
         <summary className="tap list-none text-xs text-muted hover:text-fg">Show terminal output</summary>
-        <pre
-          ref={paneRef}
-          className="mt-1 max-h-56 overflow-auto rounded-sm bg-surface p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80"
-        >
-          {output.length === 0 ? "starting…" : output}
-        </pre>
+        <div className="mt-1 flex items-start gap-1">
+          <pre
+            ref={paneRef}
+            className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-surface p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80"
+          >
+            {output.length === 0 ? "starting…" : output}
+          </pre>
+          {output.length > 0 && <CopyButton value={output} label="the terminal output" />}
+        </div>
       </details>
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
@@ -996,6 +1044,17 @@ function LoginWizard({
           </Button>
         )}
         {outcome === "unreachable" && <RecheckButton onClick={onDone} busy={checking} />}
+        {afterLogin(outcome, tile) === "new_session" && (
+          <Button
+            tone="primary"
+            onClick={() => {
+              close(false);
+              onNewSession();
+            }}
+          >
+            New session
+          </Button>
+        )}
         <Button tone="ghost" onClick={() => close(!done)}>
           {done ? "Close" : "Cancel"}
         </Button>
@@ -1011,6 +1070,9 @@ function InstallPane({
   available,
   checking,
   checkFailed,
+  onwardFor,
+  onSignIn,
+  onNewSession,
   onDone,
   onClose,
 }: {
@@ -1020,6 +1082,9 @@ function InstallPane({
   available: boolean;
   checking: boolean;
   checkFailed: boolean;
+  onwardFor: (result: InstallResult | null) => Onward;
+  onSignIn: () => void;
+  onNewSession: () => void;
   onDone: () => void;
   onClose: () => void;
 }): ReactNode {
@@ -1155,6 +1220,8 @@ function InstallPane({
 
   const result = run?.done === true ? installResult(checking, checkFailed, available) : null;
   const failure = run?.done === true ? installFailure(run.outcome, displayName) : null;
+  // A run that failed leads nowhere, whatever the re-read finds on the machine.
+  const onward = onwardFor(failure === null ? result : null);
   const elapsed = run === null ? null : installElapsed(run.startedAt, now);
   const step = installStep(run?.phase ?? null);
   const saying = running || failure !== null || result !== null || trouble !== null;
@@ -1185,7 +1252,7 @@ function InstallPane({
                   <Spinner /> Checking with your machine…
                 </span>
               ) : (
-                installResultLine(result, displayName)
+                installResultLine(result, displayName, onward)
               )}
             </p>
           )}
@@ -1200,9 +1267,12 @@ function InstallPane({
         <details className="mt-4 px-4" open={rawInstallIsOpen(run)}>
           <summary className="tap list-none text-xs text-muted hover:text-fg">What the installer said</summary>
           {gap && <p className="mt-1 text-2xs text-muted">Some earlier output was dropped.</p>}
-          <pre className="mt-1 max-h-56 overflow-auto rounded-sm bg-surface p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80">
-            {output}
-          </pre>
+          <div className="mt-1 flex items-start gap-1">
+            <pre className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-surface p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80">
+              {output}
+            </pre>
+            <CopyButton value={output} label="the installer’s output" />
+          </div>
         </details>
       )}
       <div className="mt-4 flex justify-end gap-2">
@@ -1219,6 +1289,16 @@ function InstallPane({
             }}
           >
             Stop
+          </Button>
+        )}
+        {onward === "sign_in" && (
+          <Button tone="primary" onClick={onSignIn}>
+            Sign in to {displayName}
+          </Button>
+        )}
+        {onward === "new_session" && (
+          <Button tone="primary" onClick={onNewSession}>
+            New session
           </Button>
         )}
         <Button tone="ghost" onClick={onClose}>

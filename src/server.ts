@@ -12,22 +12,29 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { WSContext } from "hono/ws";
 import type { WebSocket as RawWebSocket } from "ws";
-import { AgentUnavailableError, claudeSettingsMode, isBuiltinAgentId, type AgentId } from "./acp/agents.js";
+import { AgentUnavailableError, claudeSettingsMode, clearsContext, isBuiltinAgentId, type AgentId } from "./acp/agents.js";
 import {
   hostable,
+  hostedProtocols,
+  isRoutable,
   routedModelNaming,
   systemSecretFor,
+  type AgentRouting,
   type CustomAgent,
   type SystemId,
   type AgentStripEntry,
   type SystemStores,
 } from "./acp/systems.js";
 import { AgentAskError, type AgentCapabilityReader } from "./agentask.js";
+import type { SystemSignInRuns } from "./gateway/signin/runs.js";
 import type { AgentLoginSupport } from "./runtime/types.js";
 import { isAuthRequiredMessage, SystemRoutingError } from "./session.js";
 import { type AgentCredentialStore, type AgentLoginRuns } from "./agentauth.js";
 import type { AgentInstallRuns } from "./agentinstall.js";
 import { AUTH_LEEWAY_MS, hasScope, type Principal, type Scope, type TokenVerifier } from "./auth.js";
+import { decodeDeviceKey, readDeviceDescription, type DeviceGate, type DevicesAnswer } from "./devices.js";
+import { hostIsLoopback, pageOriginAllowed } from "./origin.js";
+import { jwkThumbprint, x25519Jwk } from "./token.js";
 import {
   importArchive,
   MAX_IMPORT_BYTES,
@@ -41,6 +48,7 @@ import type { LivePlugin, PluginHost } from "./plugins/host.js";
 import { PLUGIN_API_VERSION, type PluginResult } from "./plugins/protocol.js";
 import { isSourceRefusal, readConsent, readSource } from "./plugins/source.js";
 import { listDirs, makeDir, PathError, resolveCwd } from "./browse.js";
+import { reviveScratch } from "./scratch.js";
 import { DESCRIBE_TIMEOUT_MS, probeExists, probeFile, probeRealpath } from "./stall.js";
 import {
   cancelBody,
@@ -60,8 +68,30 @@ import { CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS, CORS_MAX_AGE_SECONDS } from "./
 import { RELAY_PROTOCOL_VERSION } from "./relay/protocol.js";
 import { DAEMON_VERSION } from "./version.js";
 import type { PeerHub } from "./peers/hub.js";
-import { linksFromBody, policyFromBody } from "./peers/links.js";
+import { linksFromBody, policyFromBody, selfNameFromBody } from "./peers/links.js";
 import type { SqlitePeerLinkStore } from "./store/sqlite.js";
+import type { TaskChange, TaskDesk } from "./tasks/desk.js";
+import type { ClaimResult } from "./tasks/files.js";
+import {
+  CREATED_TASK_STATUSES,
+  isTaskAssignee,
+  labelsOf,
+  MAX_COMMENT_CHARS,
+  MAX_TASK_FILE_BYTES,
+  MAX_TASK_FILES,
+  MAX_TASK_LABEL_CHARS,
+  MAX_TASK_LABELS,
+  MAX_TASKS,
+  MAX_TASK_BRIEF_CHARS,
+  MAX_TASK_KEY_CHARS,
+  MAX_TASK_SUMMARY_CHARS,
+  MAX_TASK_TITLE_CHARS,
+  STORED_TASK_STATUSES,
+  TASK_ASSIGNEES,
+  type StoredTaskStatus,
+} from "./tasks/store.js";
+import { cleanBrief, cleanSummary, cleanTitle } from "./tasks/tools.js";
+import { columnById, formatBoardError } from "@reemoat/board";
 import {
   DEFAULT_MAX_CHANGED_FILES,
   DEFAULT_MAX_DIFF_BYTES,
@@ -94,10 +124,12 @@ import { containedInResolved } from "./paths.js";
 import { inspectWorkspace, listWorktrees, removeWorkspace, WorktreeError, type RemoveRefusal } from "./worktree.js";
 import {
   awaitingHuman,
+  deriveSessionTitle,
   describeResumeFailure,
   invalidNickname,
   MAX_TITLE_CHARS,
   NicknameError,
+  BoardAgentIsolatedError,
   SessionLimitError,
   StartTimeoutError,
   type ElicitationAnswerBody,
@@ -156,6 +188,7 @@ const MAX_STRIP_REF_CHARS = 96;
 const CAPABILITY_READ_BUDGET_MS = 60_000;
 const MAX_DIR_NAME_CHARS = 255;
 const MAX_PATH_CHARS = 4_096;
+const TASK_KEY = new RegExp(`^[A-Za-z0-9_-]{1,${MAX_TASK_KEY_CHARS}}$`);
 
 /** Exported for one assertion: a file send_file keeps must never be larger than this route will serve (Q2.252). */
 export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
@@ -166,7 +199,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 // POST routes that stream their body and count their own bytes: exempt from MAX_BODY_BYTES, and their body is cancelled whoever answers.
 function isStreamingRoute(method: string, path: string): boolean {
   if (method !== "POST") return false;
-  return /^\/sessions\/[^/]+\/uploads$/.test(path) || path === "/fs/import" || path === "/plugins";
+  return /^\/sessions\/[^/]+\/uploads$/.test(path) || path === "/tasks/uploads" || path === "/fs/import" || path === "/plugins";
 }
 
 type AppEnv = { Variables: { principal: Principal } };
@@ -181,6 +214,8 @@ export interface ServerOptions {
   credentials?: AgentCredentialStore;
   // Absent, every systems route answers 503 except GET /systems, whose table is compiled in.
   systems?: SystemStores;
+  // Absent, a system that takes a sign-in can be listed and never signed in to.
+  signInRuns?: SystemSignInRuns;
   machineSettings?: MachineSettingsPort;
   asks?: AgentCapabilityReader;
   logins?: AgentLoginRuns;
@@ -191,6 +226,14 @@ export interface ServerOptions {
   plugins?: PluginHost | null;
   // Absent, every /peer and /peers route answers 503.
   peers?: { hub: PeerHub; links: SqlitePeerLinkStore } | null;
+  // Absent, every /tasks route answers 503.
+  tasks?: TaskDesk | null;
+  // Absent, every /devices route answers 503 and no key is ever refused.
+  devices?: DeviceGate;
+  /** The public half this machine answers handshakes with; a thunk, since a refused dial can promote another. */
+  machineKey?: () => string | null;
+  /** How the listener is bound. `loopback` holds a request to this computer's own name; `beyond` refuses the lock, which covers the relay alone. */
+  listensOn?: "loopback" | "beyond";
 }
 
 export interface AppBundle {
@@ -202,6 +245,7 @@ export function createApp(options: ServerOptions): AppBundle {
   const { registry, verifier, instanceId, startedAt } = options;
   const credentials = options.credentials;
   const systems = options.systems ?? null;
+  const signInRuns = options.signInRuns ?? null;
   const machineSettings = options.machineSettings ?? null;
   const asks = options.asks ?? null;
   const logins = options.logins ?? null;
@@ -210,6 +254,9 @@ export function createApp(options: ServerOptions): AppBundle {
   const roots = options.roots ?? [homedir()];
   const plugins = options.plugins ?? null;
   const peers = options.peers ?? null;
+  const tasks = options.tasks ?? null;
+  const devices = options.devices ?? null;
+  const machineKey = options.machineKey ?? ((): string | null => null);
   const maxChangedFiles = options.maxChangedFiles ?? DEFAULT_MAX_CHANGED_FILES;
   const maxDiffBytes = options.maxDiffBytes ?? DEFAULT_MAX_DIFF_BYTES;
   const app = new Hono<AppEnv>();
@@ -222,6 +269,17 @@ export function createApp(options: ServerOptions): AppBundle {
     if (error instanceof HTTPException) return error.getResponse();
     // 500 is deliberately not in ErrorStatus: this is a failure to answer, not a refusal.
     return c.json(errorEnvelope("internal_error", describeError(error)), 500);
+  });
+
+  // First, and with no CORS header: a page that is not this app's own gets no answer it can read, its preflight included (Q1.655).
+  app.use("*", async (c, next) => {
+    if (!pageOriginAllowed(c.req.header("origin"))) {
+      return jsonError(c, 403, "foreign_origin", "this daemon answers its own app, not a page from elsewhere");
+    }
+    if (options.listensOn === "loopback" && !hostIsLoopback(c.req.header("host"))) {
+      return jsonError(c, 403, "foreign_host", "this daemon is addressed as this computer, not by a name");
+    }
+    return next();
   });
 
   // gzip, then CORS, both before the auth gate: a preflight carries no credential, and a 401 without CORS headers is unreadable.
@@ -314,7 +372,7 @@ export function createApp(options: ServerOptions): AppBundle {
     (await readJsonObject(c)) ?? jsonError(c, 400, "bad_request", "expected a JSON object body");
 
   const nicknameRefused = (c: Context<AppEnv>, error: NicknameError): Response =>
-    error.code === "nickname_taken"
+    error.code !== "invalid_nickname"
       ? jsonError(c, 409, error.code, error.message)
       : jsonError(c, 400, error.code, error.message, { min: MIN_NICKNAME_CHARS, max: MAX_NICKNAME_CHARS });
 
@@ -358,6 +416,8 @@ export function createApp(options: ServerOptions): AppBundle {
       // Announced, not negotiated: nothing may branch on version; protocol is the one that carries capability.
       version: DAEMON_VERSION,
       protocol: RELAY_PROTOCOL_VERSION,
+      // Public, and only loopback reads it here unencrypted: an app on this computer learns the key from the machine itself (Q1.657).
+      ...(machineKey() === null ? {} : { machineKey: machineKey() }),
     });
   });
 
@@ -411,6 +471,11 @@ export function createApp(options: ServerOptions): AppBundle {
         )
       : jsonError(c, 400, "invalid_system", "unknown system");
 
+  const signedInTo = (system: SystemId): { account: string | null; at: number } | null => {
+    const held = systems?.signIns?.get(system) ?? null;
+    return held === null ? null : { account: held.account, at: held.updatedAt };
+  };
+
   app.get("/systems", read, (c) => {
     const machine = registry.machineCatalogue;
     const saved = new Map((systems?.credentials.list() ?? []).map((one) => [one.system, one]));
@@ -423,13 +488,17 @@ export function createApp(options: ServerOptions): AppBundle {
           id,
           displayName: spec.displayName,
           apiType: spec.apiType,
-          routable: spec.baseUrl !== null,
+          routable: isRoutable(spec),
+          protocols: Object.keys(spec.endpoints),
           nativeHarness: spec.nativeHarness,
           loginVia: spec.loginVia,
           models: spec.models,
           nativeModelPrefix: spec.nativeModelPrefix,
           keyEnv: spec.keyEnv,
+          // Only on a system that takes a sign-in: who is signed in, or null. An app that does not know the field draws a key box, and saving one is refused in words.
+          ...(spec.signIn === null ? {} : { signIn: signedInTo(id) }),
           keySet:
+            signedInTo(id) !== null ||
             systemSecretFor(
               id,
               systems?.credentials.get(id) ?? null,
@@ -443,6 +512,12 @@ export function createApp(options: ServerOptions): AppBundle {
       }),
     });
   });
+
+  /** A code and a state in a loopback address are a few hundred characters; this is room for a provider to grow them. */
+  const MAX_REDIRECT_CHARS = 8192;
+
+  /** What `claude setup-token` prints. Anthropic's API keys carry another infix. */
+  const SUBSCRIPTION_TOKEN = /^sk-ant-oat/i;
 
   app.put("/systems/:system", write, async (c) => {
     if (systems === null) {
@@ -458,8 +533,21 @@ export function createApp(options: ServerOptions): AppBundle {
     if (token.length > MAX_CREDENTIAL_CHARS) {
       return jsonError(c, 400, "bad_request", `token exceeds ${MAX_CREDENTIAL_CHARS} characters`);
     }
+    const takesSignIn = registry.machineCatalogue.system(system);
+    if (takesSignIn !== null && takesSignIn.signIn !== null) {
+      return jsonError(c, 400, "takes_sign_in", `${takesSignIn.displayName} is signed in to, and takes no key.`);
+    }
+    // A sign-in to a vendor's own client is not a key, and may be held by that client alone (Q7.156).
+    if (SUBSCRIPTION_TOKEN.test(token.trim())) {
+      return jsonError(
+        c,
+        400,
+        "subscription_token",
+        "This is a Claude subscription token, which only Claude Code may hold. A provider here takes an API key.",
+      );
+    }
     systems.credentials.save(system, token.trim());
-    // No availability flush or restart: a system key is handed to providers/set at launch, never injected at spawn.
+    // No availability flush or restart: the gateway reads a system key on every request, and a direct route at each launch.
     return c.json({ saved: true, system });
   });
 
@@ -471,8 +559,47 @@ export function createApp(options: ServerOptions): AppBundle {
     const named = c.req.param("system") ?? "";
     const system = systemIdParam(c);
     systems.credentials.remove(named as SystemId);
+    systems.signIns?.remove(named as SystemId);
     // Presets naming this system are deliberately kept; starting one without a key refuses by name.
     return c.json({ removed: system !== null, system: named });
+  });
+
+  const noSignIns = (c: Context<AppEnv>): Response =>
+    jsonError(c, 503, "sign_in_unavailable", "this daemon cannot sign in to a provider");
+  const noSuchSignIn = (c: Context<AppEnv>): Response => jsonError(c, 404, "sign_in_not_found", "no such sign-in");
+
+  app.post("/systems/:system/sign-in", write, async (c) => {
+    if (signInRuns === null) return noSignIns(c);
+    const system = systemIdParam(c);
+    if (system === null) return noSuchSystem(c);
+    const started = await signInRuns.start(system, c.get("principal").subject);
+    if ("refusal" in started) return jsonError(c, 400, "sign_in_refused", started.refusal);
+    return c.json({ signIn: started }, 201);
+  });
+
+  app.get("/systems/sign-in/:id", read, (c) => {
+    if (signInRuns === null) return noSignIns(c);
+    const run = signInRuns.view(c.req.param("id") ?? "");
+    return run === null ? noSuchSignIn(c) : c.json({ signIn: run });
+  });
+
+  // For a browser on another computer than this daemon: the address it was sent back to, which loaded nothing there, pasted here.
+  app.post("/systems/sign-in/:id/redirect", write, async (c) => {
+    if (signInRuns === null) return noSignIns(c);
+    const body = await readJsonObject(c);
+    const url = body?.["url"];
+    if (typeof url !== "string" || url.length === 0 || url.length > MAX_REDIRECT_CHARS) {
+      return jsonError(c, 400, "bad_request", "url is required");
+    }
+    const run = await signInRuns.redirected(c.req.param("id") ?? "", url);
+    if (run === null) return noSuchSignIn(c);
+    if ("refusal" in run) return jsonError(c, 400, "sign_in_refused", run.refusal);
+    return c.json({ signIn: run });
+  });
+
+  app.delete("/systems/sign-in/:id", write, (c) => {
+    if (signInRuns === null) return noSignIns(c);
+    return signInRuns.abandon(c.req.param("id") ?? "") ? c.json({ abandoned: true }) : noSuchSignIn(c);
   });
 
   // Spawns one agent per harness, with no prompt; AgentAskRuns bounds and caches it. Per-harness failures are answered, never thrown.
@@ -483,6 +610,12 @@ export function createApp(options: ServerOptions): AppBundle {
     // Asked all at once: the capability path queues for an ask slot, so the sweep cannot lose a race against its own bound.
     const machine = machineOf();
     const pinsModel = (id: string): boolean => routedModelNaming(id, machine) !== null;
+    // hosts is what a current app reads; supported and pinsModel are what an older one does, and for a harness pointed at the spawn they are empty, which that app reads as a refusal.
+    const wireRouting = (id: string, routing: AgentRouting | null): unknown => {
+      const hosts = hostedProtocols(id, routing, machine);
+      if (routing !== null) return { ...routing, pinsModel: pinsModel(id), hosts };
+      return hosts.length === 0 ? null : { providerId: "", supported: [], pinsModel: true, hosts };
+    };
     const entries = await Promise.all(
       machine.harnessIds().map(async (id): Promise<readonly [string, unknown]> => {
       try {
@@ -491,7 +624,7 @@ export function createApp(options: ServerOptions): AppBundle {
           id,
           {
             models: answer.models,
-            routing: answer.routing === null ? null : { ...answer.routing, pinsModel: pinsModel(id) },
+            routing: wireRouting(id, answer.routing),
             // Projected: the CLI's absolute path is deliberately not sent.
             cli: answer.cli === null ? null : { version: answer.cli.version, source: answer.cli.source },
             error: null,
@@ -667,6 +800,73 @@ export function createApp(options: ServerOptions): AppBundle {
     for (const [key, value] of wanted) machineSettings.write(key, value);
     registry.applyMachineSettings();
     return c.json({ saved: true, settings: registry.machineSettings() });
+  });
+
+  // Who may open an encrypted channel to this machine. machine:admin throughout: the list is who can reach this computer.
+  const devicesAnswer = (c: Context<AppEnv>, gate: DeviceGate): DevicesAnswer => ({
+    lock: gate.locked,
+    fingerprint: gate.fingerprint(),
+    you: c.get("principal").keyThumbprint,
+    devices: gate.list(),
+  });
+  const noDevices = (c: Context<AppEnv>) =>
+    jsonError(c, 503, "devices_unavailable", "this daemon keeps no list of devices");
+
+  app.get("/devices", admin, (c) => {
+    if (devices === null) return noDevices(c);
+    return c.json(devicesAnswer(c, devices));
+  });
+
+  app.put("/devices/lock", admin, async (c) => {
+    if (devices === null) return noDevices(c);
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const on = body["on"];
+    if (typeof on !== "boolean") return jsonError(c, 400, "bad_request", "on must be true or false");
+    // The list is of keys that opened a channel; a listener reachable without the relay lets a signed token in with none.
+    if (on && options.listensOn === "beyond") {
+      return jsonError(
+        c,
+        409,
+        "lock_needs_loopback",
+        "this daemon listens beyond this computer (REEMOAT_HOST), where the lock does not apply; bind it to 127.0.0.1 first",
+      );
+    }
+
+    // Whoever turns the lock on stays in: a caller no channel ever recorded names its own key, checked against its capability.
+    const offered = body["device"];
+    const principal = c.get("principal");
+    if (on && offered !== undefined) {
+      const record = typeof offered === "object" && offered !== null ? (offered as Record<string, unknown>) : {};
+      const key = typeof record["publicKey"] === "string" ? record["publicKey"] : "";
+      const bytes = decodeDeviceKey(key);
+      const kth = bytes === null ? null : jwkThumbprint(x25519Jwk(bytes));
+      const vouched =
+        kth !== null && kth === principal.keyThumbprint && devices.vouch(key, kth, principal, readDeviceDescription(offered));
+      if (!vouched) return jsonError(c, 400, "invalid_device", "that key is not the one this capability was issued to");
+    }
+    devices.setLocked(on);
+    return c.json(devicesAnswer(c, devices));
+  });
+
+  // Takes the id or the code somebody read off the waiting screen.
+  app.post("/devices/:id/approve", admin, (c) => {
+    if (devices === null) return noDevices(c);
+    const found = devices.find(c.req.param("id") ?? "");
+    if (found === null) return jsonError(c, 404, "device_not_found", "no such device is waiting or known here");
+    devices.approve(found.kth);
+    return c.json({ approved: true, id: found.kth, ...devicesAnswer(c, devices) });
+  });
+
+  // An unknown id is 200 removed false: the transport replays DELETE. Ends that key's open channels.
+  app.delete("/devices/:id", admin, (c) => {
+    if (devices === null) return noDevices(c);
+    const id = c.req.param("id") ?? "";
+    // Removing the key this request rides on would end the channel carrying its own answer.
+    if (id === c.get("principal").keyThumbprint) {
+      return jsonError(c, 409, "own_device", "this is the device asking; remove it from another one");
+    }
+    return c.json({ removed: devices.remove(id), id, ...devicesAnswer(c, devices) });
   });
 
   app.get("/agent-strip", read, (c) => {
@@ -1152,13 +1352,19 @@ export function createApp(options: ServerOptions): AppBundle {
     }
   });
 
-  app.post("/sessions", write, async (c) => {
-    if (registry.isShuttingDown) {
-      return jsonError(c, 503, "shutting_down", "the daemon is shutting down");
-    }
-    const body = await requireJson(c);
-    if (body instanceof Response) return body;
+  /** What a launch is asked for, read off a body exactly as POST /sessions reads it; a task keeps the first three (Q2.258). */
+  interface LaunchSpec {
+    agent: AgentId;
+    customAgent: string | null;
+    cwd: string;
+    worktree: WorktreePolicy | undefined;
+    branch: string | null;
+    nickname: string | null;
+    /** Set by POST /sessions alone, and `cwd` is then a placeholder (Q2.283). */
+    scratch?: boolean;
+  }
 
+  const launchSpecOf =(c: Context<AppEnv>, body: Record<string, unknown>): LaunchSpec | Response => {
     let customAgent: string | null = null;
     let agent: string | undefined;
     const namedPreset = body["customAgent"];
@@ -1234,40 +1440,70 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     const nickname = typeof nicknameRaw === "string" ? nicknameRaw : null;
 
+    return { agent, customAgent, cwd, worktree, branch, nickname };
+  };
+
+  /** One launch and every refusal it has, for the session route and the two task routes that start an agent. */
+  const launch = async (c: Context<AppEnv>, spec: LaunchSpec): Promise<ManagedSession | Response> => {
     try {
-      const managed = await registry.create({ agent, customAgent, cwd, worktree, branch, nickname });
-      return c.json({ session: managed.snapshot() }, 201);
+      return await registry.create(spec);
     } catch (error) {
-      if (error instanceof NicknameError) return nicknameRefused(c, error);
-      if (error instanceof PathError) {
-        return jsonError(c, pathErrorStatus(error, 400), error.code, error.message);
-      }
-      if (error instanceof WorktreeError) {
-        return worktreeError(c, error);
-      }
-      if (error instanceof SystemRoutingError) {
-        return jsonError(c, 502, "system_not_routable", error.message);
-      }
-      if (error instanceof SessionLimitError) {
-        // retryAfterSeconds rides the detail: clients parse the body, never the headers.
-        return jsonError(c, 429, error.reason, error.message, {
-          retryAfterSeconds: error.retryAfterSeconds,
-        });
-      }
-      if (error instanceof AgentUnavailableError) {
-        return jsonError(c, 503, "agent_unavailable", error.message);
-      }
-      if (error instanceof StartTimeoutError) {
-        return jsonError(c, 504, "agent_start_timeout", error.message, {
-          sessionId: error.sessionId,
-          timeoutMs: error.timeoutMs,
-        });
-      }
-      const message = describeError(error);
-      // Through isAuthRequiredMessage, so a remembered refusal gets the same code as the first.
-      const code = isAuthRequiredMessage(message) ? "agent_auth_required" : "agent_launch_failed";
-      return jsonError(c, 502, code, message);
+      return launchRefused(c, error);
     }
+  };
+
+  /** A launch's refusal in the words and status the session route has always answered it in; the board's starts throw the same errors. */
+  const launchRefused = (c: Context<AppEnv>, error: unknown): Response => {
+    if (error instanceof NicknameError) return nicknameRefused(c, error);
+    if (error instanceof PathError) {
+      return jsonError(c, pathErrorStatus(error, 400), error.code, error.message);
+    }
+    if (error instanceof WorktreeError) {
+      return worktreeError(c, error);
+    }
+    if (error instanceof SystemRoutingError) {
+      return jsonError(c, 502, "system_not_routable", error.message);
+    }
+    if (error instanceof SessionLimitError) {
+      // retryAfterSeconds rides the detail: clients parse the body, never the headers.
+      return jsonError(c, 429, error.reason, error.message, {
+        retryAfterSeconds: error.retryAfterSeconds,
+      });
+    }
+    if (error instanceof AgentUnavailableError) {
+      return jsonError(c, 503, "agent_unavailable", error.message);
+    }
+    if (error instanceof StartTimeoutError) {
+      return jsonError(c, 504, "agent_start_timeout", error.message, {
+        sessionId: error.sessionId,
+        timeoutMs: error.timeoutMs,
+      });
+    }
+    const message = describeError(error);
+    // Through isAuthRequiredMessage, so a remembered refusal gets the same code as the first.
+    const code = isAuthRequiredMessage(message) ? "agent_auth_required" : "agent_launch_failed";
+    return jsonError(c, 502, code, message);
+  };
+
+  app.post("/sessions", write, async (c) => {
+    if (registry.isShuttingDown) {
+      return jsonError(c, 503, "shutting_down", "the daemon is shutting down");
+    }
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    // A chat with no folder (Q2.283): on this route only, since a task names the folder its starts launch in.
+    const scratch = body["scratch"];
+    if (scratch !== undefined && scratch !== true) {
+      return jsonError(c, 400, "bad_request", "scratch must be true when it is sent");
+    }
+    if (scratch === true && body["cwd"] !== undefined) {
+      return jsonError(c, 400, "bad_request", "a chat with no folder takes no cwd");
+    }
+    const spec = launchSpecOf(c, scratch === true ? { ...body, cwd: "." } : body);
+    if (spec instanceof Response) return spec;
+    const managed = await launch(c, scratch === true ? { ...spec, scratch: true } : spec);
+    if (managed instanceof Response) return managed;
+    return c.json({ session: managed.snapshot() }, 201);
   });
 
   // Another machine's daemon, holding a link capability: the only routes session:message reaches (Q7.150).
@@ -1302,6 +1538,83 @@ export function createApp(options: ServerOptions): AppBundle {
     return taken ? c.body(null, 202) : jsonError(c, 409, "unexpected_notice", "nothing here asked to be told that");
   });
 
+  // The same link and the same two switches as /peer/agents: a board is read wherever its sessions are listed (Q2.259).
+  const boardRefused = (c: Context<AppEnv>): Response | null => {
+    if (peers === null || tasks === null) return jsonError(c, 503, "tasks_unavailable", "this daemon keeps no tasks");
+    if (linkOf(c) === null) return jsonError(c, 403, "not_a_link", "only another machine's link may ask this");
+    if (!peers.hub.allowed) return jsonError(c, 403, "messaging_off", "messages between agents are switched off on this machine");
+    if (!peers.hub.reachesOthers) return jsonError(c, 403, "messaging_isolated", "this machine's sessions message only each other");
+    return null;
+  };
+
+  // Every board answer names the board this machine runs, so a machine behind reads the newer one (Q2.266).
+  const boardStamp = () => ({ boardRevision: tasks!.engine.current.revision, boardHash: tasks!.engine.current.hash });
+
+  app.get("/peer/tasks", message, (c) => boardRefused(c) ?? c.json({ tasks: tasks!.localRows(), ...boardStamp() }));
+
+  app.get("/peer/projects", message, async (c) => boardRefused(c) ?? c.json(await tasks!.peerProjects()));
+
+  app.get("/peer/board", message, (c) => {
+    const refused = boardRefused(c);
+    if (refused !== null) return refused;
+    const state = tasks!.engine.current;
+    return c.json({ revision: state.revision, hash: state.hash, text: state.text });
+  });
+
+  // A board another machine just took, kept only where it is the newer, as one read off GET /peer/board would be (Q2.270).
+  app.post("/peer/board", message, async (c) => {
+    const refused = boardRefused(c);
+    if (refused !== null) return refused;
+    const body = await readJsonObject(c);
+    const revision = body?.["revision"];
+    const hash = body?.["hash"];
+    const text = body?.["text"];
+    if (typeof revision !== "number" || !Number.isInteger(revision) || typeof hash !== "string" || typeof text !== "string") {
+      return jsonError(c, 400, "bad_request", "send the board as {revision, hash, text}");
+    }
+    const adopted = tasks!.engine.adopt({ revision, hash, text, at: Date.now() });
+    const state = tasks!.engine.current;
+    return c.json({ adopted, revision: state.revision, hash: state.hash });
+  });
+
+  // A task's run moving here, its code, and a role asked here: a link with task:handoff, and tasks moving on this machine (Q2.269).
+  const handoff = requireScope("task:handoff");
+  const moveRefused = (c: Context<AppEnv>): Response | null => {
+    const refused = boardRefused(c);
+    if (refused !== null) return refused;
+    if (!peers!.hub.movesTasks) return jsonError(c, 403, "tasks_stay", "tasks do not move to or from this machine");
+    return null;
+  };
+
+  app.post("/peer/tasks/:id/handoff", handoff, async (c) => {
+    const refused = moveRefused(c);
+    if (refused !== null) return refused;
+    const link = linkOf(c)!;
+    const taken = await tasks!.engine.receiveHandoff({ machine: link.sourceMachineId, label: link.sourceLabel }, await readJsonObject(c));
+    if (!taken.ok) return jsonError(c, taken.status, taken.code, taken.message, boardStamp());
+    return c.json({ accepted: true, ...boardStamp() });
+  });
+
+  app.get("/peer/tasks/:id/code", handoff, async (c) => {
+    const refused = moveRefused(c);
+    if (refused !== null) return refused;
+    const have = c.req.query("have") ?? "";
+    const offset = Number(c.req.query("offset") ?? "0");
+    if ((have.length > 0 && !/^[0-9a-f]{40,64}$/.test(have)) || !Number.isInteger(offset) || offset < 0) {
+      return jsonError(c, 400, "bad_request", "have is a commit and offset a byte position");
+    }
+    const piece = await tasks!.engine.codePiece(c.req.param("id"), have.length === 0 ? null : have, offset);
+    return c.json({ ...(piece.body as Record<string, unknown>), ...boardStamp() }, piece.status);
+  });
+
+  app.post("/peer/judge", handoff, async (c) => {
+    const refused = moveRefused(c);
+    if (refused !== null) return refused;
+    const answer = await tasks!.engine.judgeHere(await readJsonObject(c));
+    if (typeof answer === "string") return jsonError(c, 400, "bad_request", answer);
+    return c.json({ ...answer, ...boardStamp() });
+  });
+
   app.put("/peers/links", admin, async (c) => {
     if (peers === null) return jsonError(c, 503, "peers_unavailable", "messages between agents are not served here");
     const body = await readJsonObject(c);
@@ -1309,8 +1622,11 @@ export function createApp(options: ServerOptions): AppBundle {
     if (typeof links === "string") return jsonError(c, 400, "bad_request", links);
     const policy = policyFromBody(body);
     if (typeof policy === "string") return jsonError(c, 400, "bad_request", policy);
+    const self = selfNameFromBody(body);
+    if (typeof self === "string") return jsonError(c, 400, "bad_request", self);
     // Before the links and with no await between: switched off, nothing may go out over the old set (Q1.654).
     if (policy !== null) peers.hub.setPolicy(policy);
+    if (self !== null) peers.hub.setMachineName(self.name);
     peers.links.replaceAll(links);
     return c.json({
       links: links.map((link) => ({ id: link.id, target: { id: link.targetMachineId, name: link.targetName }, expiresAt: link.expiresAt })),
@@ -1318,14 +1634,495 @@ export function createApp(options: ServerOptions): AppBundle {
     });
   });
 
+  // Tasks: what somebody wants done on this machine, and the sessions doing it (Q2.258).
+  const tasksOff = (c: Context<AppEnv>): Response => jsonError(c, 503, "tasks_unavailable", "this daemon keeps no tasks");
+  const noTask = (c: Context<AppEnv>): Response => jsonError(c, 404, "task_not_found", "no such task");
+  const shuttingDown = (c: Context<AppEnv>): Response => jsonError(c, 503, "shutting_down", "the daemon is shutting down");
+  // While a task is on its way to another machine no edit lands here: the copy sent would no longer be the task (Q2.269).
+  const movingRefused = (c: Context<AppEnv>): Response | null =>
+    tasks !== null && tasks.moving(c.req.param("id") ?? "") ? jsonError(c, 409, "task_moving", "the task is on its way to another machine") : null;
+
+  app.get("/tasks", read, (c) => {
+    if (tasks === null) return tasksOff(c);
+    const board = tasks.engine.current;
+    // board: 1 says this daemon runs the configurable board; an older one says nothing, and is drawn on the default (Q2.264).
+    return c.json({
+      tasks: tasks.list(),
+      now: Date.now(),
+      instanceId,
+      board: 1,
+      boardRevision: board.revision,
+      boardHash: board.hash,
+      // What went elsewhere, so a reader follows it rather than drawing a copy twice (Q2.269).
+      tombstones: tasks.tombstones(),
+    });
+  });
+
+  app.post("/tasks", write, async (c) => {
+    if (tasks === null) return tasksOff(c);
+    if (registry.isShuttingDown) return shuttingDown(c);
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const spec = launchSpecOf(c, body);
+    if (spec instanceof Response) return spec;
+    if (spec.cwd.length > MAX_PATH_CHARS) return jsonError(c, 400, "bad_request", `cwd may be at most ${MAX_PATH_CHARS} characters`);
+    const brief = cleanBrief(body["brief"]);
+    if (brief === null) {
+      return jsonError(c, 400, "bad_request", `brief must be text of at most ${MAX_TASK_BRIEF_CHARS} characters`, { max: MAX_TASK_BRIEF_CHARS });
+    }
+    // A form that asks only for the text still gets a named task, by the rule that names a session.
+    const title = body["title"] === undefined || body["title"] === null ? deriveSessionTitle(brief) : cleanTitle(body["title"]);
+    if (title === null) {
+      return jsonError(c, 400, "bad_request", `title must be one line of at most ${MAX_TASK_TITLE_CHARS} characters`, { max: MAX_TASK_TITLE_CHARS });
+    }
+    const key = body["key"];
+    if (key !== undefined && key !== null && (typeof key !== "string" || !TASK_KEY.test(key))) {
+      return jsonError(c, 400, "bad_request", `key must be 1 to ${MAX_TASK_KEY_CHARS} letters, digits, hyphens or underscores`);
+    }
+    const start = body["start"];
+    if (start !== undefined && typeof start !== "boolean") return jsonError(c, 400, "bad_request", "start must be true or false");
+    const assignee = body["assignee"];
+    if (assignee !== undefined && !isTaskAssignee(assignee)) {
+      return jsonError(c, 400, "bad_request", `assignee must be one of ${TASK_ASSIGNEES.join(", ")}`, { assignees: TASK_ASSIGNEES });
+    }
+    const status = body["status"];
+    if (status !== undefined && !(CREATED_TASK_STATUSES as readonly unknown[]).includes(status)) {
+      return jsonError(c, 400, "bad_request", `status must be one of ${CREATED_TASK_STATUSES.join(", ")}`, { statuses: CREATED_TASK_STATUSES });
+    }
+    if (status !== undefined && start === true) return jsonError(c, 400, "bad_request", "a task that starts is running: name a status or a start, not both");
+    // The board's own word for where it goes, over an older client's status (Q2.264).
+    const column = body["column"];
+    if (column !== undefined && column !== null) {
+      const target = typeof column === "string" ? columnById(tasks.engine.current.board, column) : null;
+      if (target === null || target.kind === "view") return jsonError(c, 400, "bad_request", "column names a column of the board that holds tasks");
+      if (start === true || status !== undefined) return jsonError(c, 400, "bad_request", "name a column, a status or a start, not two of them");
+    }
+    const labels = labelsOf(body["labels"]);
+    if (labels === null) return jsonError(c, 400, "bad_request", `labels are up to ${MAX_TASK_LABELS} words of ${MAX_TASK_LABEL_CHARS} characters`);
+    const attachments = attachmentIdsOf(c, body["attachments"]);
+    if (attachments instanceof Response) return attachments;
+    const unstaged = attachments.length === 0 || tasks.files === null ? null : tasks.files.missing(attachments);
+    if (attachments.length > 0 && tasks.files === null) return jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files");
+    // A key a task already holds answers that task, whose files the first copy of this request took.
+    if (unstaged !== null && (typeof key !== "string" || tasks.byKey(key) === null)) {
+      return jsonError(c, 400, "unknown_attachment", "no such upload waiting for a task", { uploadId: unstaged });
+    }
+
+    // Written before the launch, so a second copy of this request during a slow start finds the first by its key.
+    const made = tasks.create({
+      title,
+      brief,
+      agent: spec.agent,
+      customAgent: spec.customAgent,
+      // The agent named is the assignee unless the body names another; one that starts holds it (Q2.261, Q2.262).
+      assignee: start === true ? "agent" : (assignee ?? "agent"),
+      status: (status as StoredTaskStatus | undefined) ?? "ready",
+      column: typeof column === "string" ? column : null,
+      cwd: spec.cwd,
+      key: key ?? null,
+      labels,
+    });
+    if (made === "full") {
+      return jsonError(c, 429, "too_many_tasks", `this machine holds ${MAX_TASKS} tasks and none of them is done`, { limit: MAX_TASKS });
+    }
+    if (made.existing) return c.json({ task: tasks.snapshot(made.task), existing: true });
+    // Before any run is started or kicked: its first message carries them.
+    const claimed = await tasks.claimFiles(made.task.id, attachments);
+    if (!claimed.ok) {
+      tasks.remove(made.task.id);
+      return taskFilesRefused(c, claimed);
+    }
+    const holding = tasks.get(made.task.id) ?? made.task;
+    if (start !== true) {
+      // Put in a column that works, its run starts on its own (Q2.264).
+      void tasks.engine.kick(made.task.id);
+      return c.json({ task: tasks.snapshot(holding) }, 201);
+    }
+
+    const started = await tasks.startNow(holding, { nickname: spec.nickname, worktree: spec.worktree });
+    if (started.started === null) {
+      // A start that was refused leaves no task behind: sending the same request again is the retry.
+      tasks.remove(made.task.id);
+      return started.refused === null ? jsonError(c, 409, "task_not_started", "the board did not start this task") : launchRefused(c, started.refused);
+    }
+    const task = tasks.get(made.task.id) ?? started.task;
+    return c.json({ task: tasks.snapshot(task), session: started.started.snapshot(), sent: true }, 201);
+  });
+
+  app.patch("/tasks/:id", write, async (c) => {
+    if (tasks !== null) {
+      const moving = movingRefused(c);
+      if (moving !== null) return moving;
+    }
+    if (tasks === null) return tasksOff(c);
+    if (tasks.get(c.req.param("id")) === null) return noTask(c);
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const change: TaskChange = {};
+    if (body["title"] !== undefined) {
+      const title = cleanTitle(body["title"]);
+      if (title === null) {
+        return jsonError(c, 400, "bad_request", `title must be one line of at most ${MAX_TASK_TITLE_CHARS} characters`, { max: MAX_TASK_TITLE_CHARS });
+      }
+      change.title = title;
+    }
+    if (body["brief"] !== undefined) {
+      const brief = cleanBrief(body["brief"]);
+      if (brief === null) {
+        return jsonError(c, 400, "bad_request", `brief must be text of at most ${MAX_TASK_BRIEF_CHARS} characters`, { max: MAX_TASK_BRIEF_CHARS });
+      }
+      change.brief = brief;
+    }
+    if (body["summary"] !== undefined) {
+      const summary = cleanSummary(body["summary"] ?? "");
+      if (summary === null) {
+        return jsonError(c, 400, "bad_request", `summary must be text of at most ${MAX_TASK_SUMMARY_CHARS} characters`, { max: MAX_TASK_SUMMARY_CHARS });
+      }
+      change.summary = summary;
+    }
+    if (body["status"] !== undefined) {
+      const status = body["status"];
+      if (status === "needs_you") {
+        return jsonError(c, 400, "status_not_settable", "needs_you is what the daemon says while a request waits; it cannot be set");
+      }
+      if (!(STORED_TASK_STATUSES as readonly unknown[]).includes(status)) {
+        return jsonError(c, 400, "bad_request", `status must be one of ${STORED_TASK_STATUSES.join(", ")}`, { statuses: STORED_TASK_STATUSES });
+      }
+      change.status = status as StoredTaskStatus;
+      const held = tasks.get(c.req.param("id"));
+      if (held !== null && tasks.statusRefused(held, change.status)) {
+        return jsonError(c, 409, "task_working", "its agent is at work: only done takes it now, or stop the agent first");
+      }
+    }
+    if (body["labels"] !== undefined) {
+      const labels = labelsOf(body["labels"]);
+      if (labels === null) return jsonError(c, 400, "bad_request", `labels are up to ${MAX_TASK_LABELS} words of ${MAX_TASK_LABEL_CHARS} characters`);
+      change.labels = labels;
+    }
+    if (body["assignee"] !== undefined) {
+      if (!isTaskAssignee(body["assignee"])) {
+        return jsonError(c, 400, "bad_request", `assignee must be one of ${TASK_ASSIGNEES.join(", ")}`, { assignees: TASK_ASSIGNEES });
+      }
+      change.assignee = body["assignee"];
+    }
+    // Who takes the next start, weighed as a start weighs it; the sessions already on the task keep their own agent.
+    if (body["agent"] !== undefined || body["customAgent"] !== undefined || body["cwd"] !== undefined) {
+      const held = tasks.get(c.req.param("id"));
+      if (held === null) return noTask(c);
+      const names = body["agent"] !== undefined || body["customAgent"] !== undefined;
+      const spec = launchSpecOf(c, {
+        ...(names ? { agent: body["agent"], customAgent: body["customAgent"] } : { agent: held.agent, customAgent: held.customAgent }),
+        cwd: body["cwd"] ?? held.cwd,
+      });
+      if (spec instanceof Response) return spec;
+      if (spec.cwd.length > MAX_PATH_CHARS) return jsonError(c, 400, "bad_request", `cwd may be at most ${MAX_PATH_CHARS} characters`);
+      change.agent = spec.agent;
+      change.customAgent = spec.customAgent;
+      change.cwd = spec.cwd;
+      // Naming an agent assigns it, in the backlog too, where it moves nothing (Q2.261).
+      if (names) change.assignee ??= "agent";
+    }
+    if (body["rank"] !== undefined) {
+      const rank = body["rank"];
+      if (rank !== null && !(typeof rank === "number" && Number.isFinite(rank))) {
+        return jsonError(c, 400, "bad_request", "rank must be a finite number or null");
+      }
+      change.rank = rank;
+    }
+    const attachments = attachmentIdsOf(c, body["attachments"]);
+    if (attachments instanceof Response) return attachments;
+    if (Object.keys(change).length === 0 && attachments.length === 0) {
+      return jsonError(c, 400, "bad_request", "name a title, brief, summary, status, agent, assignee, labels, cwd, rank or attachments to change");
+    }
+    if (attachments.length > 0) {
+      if (tasks.files === null) return jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files");
+      // The files first: one refused leaves the task as it was (Q2.277).
+      const claimed = await tasks.claimFiles(c.req.param("id"), attachments);
+      if (!claimed.ok) return taskFilesRefused(c, claimed);
+    }
+    const changed = Object.keys(change).length === 0 ? tasks.get(c.req.param("id")) : tasks.change(c.req.param("id"), change);
+    return changed === null ? noTask(c) : c.json({ task: tasks.snapshot(changed) });
+  });
+
+  // The task and its attachments; its sessions are conversations of their own and stay.
+  app.delete("/tasks/:id", write, (c) => {
+    if (tasks !== null) {
+      const moving = movingRefused(c);
+      if (moving !== null) return moving;
+    }
+    if (tasks === null) return tasksOff(c);
+    return tasks.remove(c.req.param("id")) ? c.json({ deleted: true }) : noTask(c);
+  });
+
+  // Another attempt as much as a first one: the body may name a different agent or folder than the task holds.
+  app.post("/tasks/:id/start", write, async (c) => {
+    if (tasks !== null) {
+      const moving = movingRefused(c);
+      if (moving !== null) return moving;
+    }
+    if (tasks === null) return tasksOff(c);
+    if (registry.isShuttingDown) return shuttingDown(c);
+    const held = tasks.get(c.req.param("id"));
+    if (held === null) return noTask(c);
+    const body = (await readJsonObject(c)) ?? {};
+    const names = body["agent"] !== undefined || body["customAgent"] !== undefined;
+    const spec = launchSpecOf(c, {
+      ...body,
+      ...(names ? {} : { agent: held.agent, customAgent: held.customAgent }),
+      cwd: body["cwd"] ?? held.cwd,
+    });
+    if (spec instanceof Response) return spec;
+    if (tasks.engine.runBusy(held)) return jsonError(c, 409, "task_working", "its agent is at work: stop it first, or move the task to done");
+    // A start is an assignment: the task holds who and where for this run and the next (Q2.260, Q2.261).
+    const assigned = tasks.change(held.id, { agent: spec.agent, customAgent: spec.customAgent, cwd: spec.cwd, assignee: "agent" }) ?? held;
+    const started = await tasks.startNow(assigned, { nickname: spec.nickname, worktree: spec.worktree });
+    if (started.started === null) {
+      // Refused, the task is put back as it was: the same request again is the retry.
+      if (tasks.get(held.id) !== null) tasks.restore(held, "a start was refused");
+      return started.refused === null ? jsonError(c, 409, "task_not_started", "the board did not start this task") : launchRefused(c, started.refused);
+    }
+    // Deleted while its agent started: the session is an ordinary one now, and the task is still gone.
+    const task = tasks.get(held.id);
+    if (task === null) return noTask(c);
+    return c.json({ task: tasks.snapshot(task), session: started.started.snapshot(), sent: true }, 201);
+  });
+
+  // A person's move: by column or by exit, from where they saw it. Into a column that works, its run starts (Q2.264).
+  app.post("/tasks/:id/move", write, async (c) => {
+    if (tasks !== null) {
+      const moving = movingRefused(c);
+      if (moving !== null) return moving;
+    }
+    if (tasks === null) return tasksOff(c);
+    if (registry.isShuttingDown) return shuttingDown(c);
+    const held = tasks.get(c.req.param("id"));
+    if (held === null) return noTask(c);
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const to = body["to"];
+    const exit = body["exit"];
+    const from = body["from"];
+    const stop = body["stop"];
+    if ((to === undefined) === (exit === undefined)) return jsonError(c, 400, "bad_request", "name a column with to, or an exit with exit");
+    if ((to !== undefined && typeof to !== "string") || (exit !== undefined && typeof exit !== "string")) {
+      return jsonError(c, 400, "bad_request", "to and exit are names");
+    }
+    if (from !== undefined && from !== null && typeof from !== "string") return jsonError(c, 400, "bad_request", "from is the column the task was seen in");
+    if (stop !== undefined && typeof stop !== "boolean") return jsonError(c, 400, "bad_request", "stop must be true or false");
+    if (stop === true) await tasks.stopRun(held.id);
+    const moved = tasks.move(held.id, { to: to ?? null, exit: exit ?? null, from: from ?? null });
+    if (!moved.ok) {
+      const status = moved.code === "task_moved" || moved.code === "task_working" ? 409 : 400;
+      return jsonError(c, status, moved.code === "no_column" || moved.code === "no_exit" ? "bad_request" : moved.code, moved.message, {
+        column: tasks.get(held.id)?.flow.column ?? null,
+      });
+    }
+    return c.json({ task: tasks.snapshot(moved.task) });
+  });
+
+  // The feed: questions read off their sessions, stops, reports and comments; and the history beside it (Q2.265).
+  app.get("/tasks/:id/comments", read, (c) => {
+    if (tasks === null) return tasksOff(c);
+    if (tasks.get(c.req.param("id")) === null) return noTask(c);
+    return c.json({ comments: tasks.feed(c.req.param("id")), events: tasks.history(c.req.param("id")) });
+  });
+
+  app.post("/tasks/:id/comments", write, async (c) => {
+    if (tasks !== null) {
+      const moving = movingRefused(c);
+      if (moving !== null) return moving;
+    }
+    if (tasks === null) return tasksOff(c);
+    if (tasks.get(c.req.param("id")) === null) return noTask(c);
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const attachments = attachmentIdsOf(c, body["attachments"]);
+    if (attachments instanceof Response) return attachments;
+    const text = typeof body["text"] === "string" ? body["text"].trim() : "";
+    // Files may go with no words, as a message's may.
+    if ((text.length === 0 && attachments.length === 0) || text.length > MAX_COMMENT_CHARS || text.includes("\0")) {
+      return jsonError(c, 400, "bad_request", `text is a comment of at most ${MAX_COMMENT_CHARS} characters`, { max: MAX_COMMENT_CHARS });
+    }
+    if (attachments.length > 0 && tasks.files === null) return jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files");
+    const comment = await tasks.comment(c.req.param("id"), text, attachments);
+    if (comment === null) return noTask(c);
+    return "ok" in comment ? taskFilesRefused(c, comment) : c.json({ comment }, 201);
+  });
+
+  // A file for a task not made yet or a comment not sent yet: staged here until the create or comment names it (Q2.273).
+  app.post("/tasks/uploads", write, async (c) => {
+    const refuse = async <T>(answer: () => T): Promise<T> => {
+      await cancelBody(c.req.raw.body as ReadableStream<Uint8Array> | null);
+      return answer();
+    };
+    if (tasks === null) return refuse(() => tasksOff(c));
+    if (registry.isShuttingDown) return refuse(() => shuttingDown(c));
+    const files = tasks.files;
+    if (files === null) return refuse(() => jsonError(c, 503, "uploads_unavailable", "this daemon keeps no task files"));
+    const requested = c.req.query("name") ?? "";
+    const named = sanitizeUploadName(requested);
+    if (!named.ok) return refuse(() => jsonError(c, 400, "invalid_name", "that filename cannot be stored", { reason: named.reason }));
+    const mime = parseMime(c.req.header("content-type"));
+    if (mime === undefined) return refuse(() => jsonError(c, 400, "invalid_mime", "content-type must be type/subtype"));
+    const declared = Number.parseInt(c.req.header("content-length") ?? "", 10);
+    if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
+      return refuse(() => jsonError(c, 413, "upload_too_large", `a file may not exceed ${MAX_UPLOAD_BYTES} bytes`, { limit: MAX_UPLOAD_BYTES, declared }));
+    }
+    const body = c.req.raw.body;
+    if (body === null) return jsonError(c, 400, "bad_request", "expected a request body");
+    const result = await files.stage({ name: named.name, origName: requested, mime, body: body as ReadableStream<Uint8Array> });
+    switch (result.kind) {
+      case "ok":
+        return c.json(
+          { upload: { uploadId: result.row.uploadId, name: result.row.name, originalName: result.row.origName, mime: result.row.mime, bytes: result.row.bytes, createdAt: result.row.createdAt } },
+          201,
+        );
+      case "too_large":
+        return jsonError(c, 413, "upload_too_large", `a file may not exceed ${MAX_UPLOAD_BYTES} bytes`, { limit: MAX_UPLOAD_BYTES });
+      case "quota":
+        return jsonError(c, 413, "upload_quota_exceeded", "files not yet given to a task already fill this machine's space for them", { limit: MAX_SESSION_UPLOAD_BYTES, used: result.used });
+      case "too_many":
+        return jsonError(c, 409, "upload_limit", `${MAX_UPLOADS_PER_SESSION} files are already waiting to be given to a task`, { limit: MAX_UPLOADS_PER_SESSION });
+      case "rate": {
+        const seconds = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
+        c.header("Retry-After", String(seconds));
+        return jsonError(c, 429, "upload_rate_limited", `too much has been uploaded for tasks lately — try again in ${seconds}s`, {
+          limit: UPLOAD_RATE_BYTES,
+          windowMs: UPLOAD_RATE_WINDOW_MS,
+          retryAfterMs: result.retryAfterMs,
+        });
+      }
+      case "write_failed":
+        return jsonError(c, 503, "upload_write_failed", "that file could not be stored", { detail: result.detail });
+    }
+  });
+
+  app.get("/tasks/:id/files/:fileId", read, async (c) => {
+    if (tasks === null) return tasksOff(c);
+    if (tasks.get(c.req.param("id")) === null) return noTask(c);
+    const file = tasks.file(c.req.param("id"), c.req.param("fileId"));
+    if (file === null) return jsonError(c, 404, "upload_not_found", "this task keeps no such file");
+    return serveFile(c, file.path, file.name);
+  });
+
+  // The account's board, as YAML: read whole, written whole against the revision it was read at (Q2.266).
+  app.get("/board", read, (c) => {
+    if (tasks === null) return tasksOff(c);
+    const state = tasks.engine.current;
+    return c.json({ version: 1, revision: state.revision, hash: state.hash, text: state.text, board: state.board });
+  });
+
+  app.put("/board", write, async (c) => {
+    if (tasks === null) return tasksOff(c);
+    const type = c.req.header("content-type") ?? "";
+    let text: string;
+    if (/^application\/json\b/i.test(type)) {
+      const body = await readJsonObject(c);
+      if (body === null || typeof body["text"] !== "string") return jsonError(c, 400, "bad_request", "send the board's YAML as text");
+      text = body["text"];
+    } else {
+      text = await c.req.text();
+    }
+    const match = c.req.header("if-match");
+    const revision = match === undefined ? null : Number(match.replace(/^W\//, "").replace(/"/g, ""));
+    if (revision !== null && !Number.isInteger(revision)) return jsonError(c, 400, "bad_request", "If-Match names the revision the board was read at");
+    const put = tasks.engine.putBoard(text, revision);
+    if (!put.ok && put.kind === "conflict") {
+      return jsonError(c, 409, "board_revision", `the board is at revision ${put.state.revision} now`, {
+        revision: put.state.revision,
+        hash: put.state.hash,
+        text: put.state.text,
+      });
+    }
+    if (!put.ok && put.kind === "invalid") {
+      return jsonError(c, 400, "board_invalid", formatBoardError(put.errors[0]!), { errors: put.errors.map((one) => ({ ...one, text: formatBoardError(one) })) });
+    }
+    if (!put.ok) return jsonError(c, 400, "bad_request", "the board was not taken");
+    if (put.changed) tasks.spreadBoard();
+    return c.json({ version: 1, revision: put.state.revision, hash: put.state.hash, text: put.state.text, changed: put.changed });
+  });
+
+  // The config agent: one session per account, started and found here, drawn by the app from Edit board alone (Q2.270).
+  const boardAgentOf = (c: Context<AppEnv>, session: ManagedSession | null): Response => c.json({ session: session?.snapshot() ?? null });
+
+  app.get("/board/agent", read, (c) => {
+    if (tasks?.boardAgents == null) return tasksOff(c);
+    return boardAgentOf(c, tasks.boardAgents.current());
+  });
+
+  app.post("/board/agent", write, async (c) => {
+    if (tasks?.boardAgents == null) return tasksOff(c);
+    if (registry.isShuttingDown) return jsonError(c, 503, "shutting_down", "the daemon is shutting down");
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const replace = body["replace"];
+    if (replace !== undefined && typeof replace !== "boolean") return jsonError(c, 400, "bad_request", "replace must be a boolean");
+    // The folder is this daemon's own; the agent is weighed as any launch's.
+    const spec = launchSpecOf(c, { agent: body["agent"], customAgent: body["customAgent"], cwd: "." });
+    if (spec instanceof Response) return spec;
+    try {
+      const started = await tasks.boardAgents.start({ agent: spec.agent, customAgent: spec.customAgent }, replace === true);
+      return c.json({ session: started.session.snapshot() }, started.created ? 201 : 200);
+    } catch (error) {
+      return launchRefused(c, error);
+    }
+  });
+
+  app.delete("/board/agent", write, async (c) => {
+    if (tasks?.boardAgents == null) return tasksOff(c);
+    return c.json({ retired: await tasks.boardAgents.retire() });
+  });
+
+  app.put("/tasks/:id/sessions/:sessionId", write, (c) => {
+    if (tasks !== null) {
+      const moving = movingRefused(c);
+      if (moving !== null) return moving;
+    }
+    if (tasks === null) return tasksOff(c);
+    const task = tasks.get(c.req.param("id"));
+    if (task === null) return noTask(c);
+    const managed = registry.get(c.req.param("sessionId"));
+    if (managed === undefined) return notFound(c);
+    const attached = tasks.attach(task, managed);
+    void tasks.engine.kick(attached.id);
+    return c.json({ task: tasks.snapshot(attached) });
+  });
+
+  app.delete("/tasks/:id/sessions/:sessionId", write, (c) => {
+    if (tasks !== null) {
+      const moving = movingRefused(c);
+      if (moving !== null) return moving;
+    }
+    if (tasks === null) return tasksOff(c);
+    const task = tasks.get(c.req.param("id"));
+    if (task === null) return noTask(c);
+    if (!tasks.detach(task.id, c.req.param("sessionId"))) {
+      return jsonError(c, 404, "not_attached", "that session is not attached to this task");
+    }
+    return c.json({ task: tasks.snapshot(task) });
+  });
+
   // With a limit, rows are ranked by listRank so a cut only drops what nobody waits on; total and truncated are always present.
+  // Rides the poll every app already makes, so a device asking to be let in is noticed without a second request.
+  // Absent at zero, and for a caller without machine:admin, who could do nothing about it.
+  const waitingDevices = (c: Context<AppEnv>): { devicesPending?: number } => {
+    if (devices === null || !hasScope(c.get("principal"), "machine:admin")) return {};
+    try {
+      const waiting = devices.pendingCount();
+      return waiting === 0 ? {} : { devicesPending: waiting };
+    } catch {
+      // A device list that cannot be read is no reason to fail the session listing.
+      return {};
+    }
+  };
+
   app.get("/sessions", read, (c) => {
     const all = registry.list().map((session) => session.snapshot({ listing: true }));
     const limitParam = c.req.query("limit");
     const limit = limitParam === undefined ? null : Math.max(0, boundedInt(limitParam, 0));
 
     if (limit === null) {
-      return c.json({ sessions: all, total: all.length, truncated: false, now: Date.now(), instanceId });
+      return c.json({ sessions: all, total: all.length, truncated: false, now: Date.now(), instanceId, ...waitingDevices(c) });
     }
 
     const ranked = [...all].sort((a, b) => listRank(a) - listRank(b) || b.createdAt - a.createdAt);
@@ -1336,6 +2133,7 @@ export function createApp(options: ServerOptions): AppBundle {
       truncated: sessions.length < all.length,
       now: Date.now(),
       instanceId,
+      ...waitingDevices(c),
     });
   });
 
@@ -1427,7 +2225,7 @@ export function createApp(options: ServerOptions): AppBundle {
     if (readiness !== "ready") return workspaceRefused(c, managed, readiness);
 
     // /clear is carried out here, not forwarded: claude forks underneath ACP and never reports the new id. Exact match only.
-    if (text.trim() === "/clear" && staged.length === 0) {
+    if (staged.length === 0 && clearsContext(managed.agent, text.trim(), managed.agentCommands.commands)) {
       const cleared = await managed.clearContext(text.trim());
       switch (cleared.kind) {
         case "cleared":
@@ -1448,6 +2246,22 @@ export function createApp(options: ServerOptions): AppBundle {
             exit: cleared.exit,
           });
       }
+    }
+
+    // To a task that waits on a comment, the message is that comment: the run it wakes sends it, here or where it runs (Q2.282).
+    const taken = tasks === null ? null : await tasks.chatMessage(managed, text, staged);
+    if (taken !== null) {
+      if ("ok" in taken) return taskFilesRefused(c, taken);
+      // A seq either way, so a client that reads only seq settles its echo; `here` says whether this conversation got it.
+      return c.json(
+        {
+          accepted: true,
+          seq: taken.seq ?? managed.log.stats().lastSeq,
+          taskComment: { taskId: taken.taskId, commentId: taken.comment.id, column: taken.column, columnTitle: taken.columnTitle, here: taken.seq !== null },
+          session: managed.snapshot(),
+        },
+        202,
+      );
     }
 
     // Resolved from what this daemon already holds, so a machine that is slow to list never delays a message (Q2.246).
@@ -1803,6 +2617,7 @@ export function createApp(options: ServerOptions): AppBundle {
       return c.json({ session: registry.setMeta(managed, change) });
     } catch (error) {
       if (error instanceof NicknameError) return nicknameRefused(c, error);
+      if (error instanceof BoardAgentIsolatedError) return jsonError(c, 409, error.code, error.message);
       throw error;
     }
   }));
@@ -2775,6 +3590,35 @@ function listRank(session: SessionSnapshot): number {
   return session.exit === null ? 2 : 3;
 }
 
+/** A create's or a comment's `attachments`: upload ids, as many as one message may carry. */
+function attachmentIdsOf(c: Context, value: unknown): string[] | Response {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return jsonError(c, 400, "bad_request", "attachments must be an array of upload ids");
+  if (value.length > MAX_PROMPT_ATTACHMENTS) {
+    return jsonError(c, 400, "too_many_attachments", `at most ${MAX_PROMPT_ATTACHMENTS} files at once`, { limit: MAX_PROMPT_ATTACHMENTS });
+  }
+  const ids: string[] = [];
+  for (const id of value) {
+    if (typeof id !== "string" || id.length === 0 || id.length > 64) return jsonError(c, 400, "bad_request", "each attachment must be a non-empty upload id");
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+function taskFilesRefused(c: Context, refused: Extract<ClaimResult, { ok: false }>): Response {
+  switch (refused.code) {
+    case "unknown_attachment":
+      return jsonError(c, 400, "unknown_attachment", "no such upload waiting for a task", { uploadId: refused.uploadId });
+    case "task_files_full":
+      return jsonError(c, 409, "task_files_full", `a task keeps at most ${MAX_TASK_FILES} files and ${MAX_TASK_FILE_BYTES} bytes`, {
+        limit: MAX_TASK_FILES,
+        bytes: MAX_TASK_FILE_BYTES,
+      });
+    case "upload_write_failed":
+      return jsonError(c, 503, "upload_write_failed", "those files could not be given to the task", { detail: refused.detail });
+  }
+}
+
 // Always octet-stream, attachment, nosniff and no-store: a rendered HTML or SVG response would run on the daemon's origin.
 async function serveFile(c: Context, full: string, name: string): Promise<Response> {
   const probe = await probeFile(full);
@@ -2874,6 +3718,7 @@ export function byteRange(header: string | undefined, size: number): { start: nu
 }
 
 async function workspaceReady(c: Context, managed: ManagedSession): Promise<Response | null> {
+  await reviveScratch(managed.workspace);
   // Never a synchronous check: for a plain session the root is the caller's cwd and may be a stalled mount.
   const present = await probeExists(managed.workspace.root);
   if (present === true) return null;
@@ -2903,8 +3748,8 @@ function workspaceRefused(
 function gitError(c: Context, error: unknown): Response {
   if (error instanceof WorktreeError) return worktreeError(c, error);
   if (error instanceof GitError) {
-    if (error.code === "git_missing") {
-      return jsonError(c, 503, "git_missing", error.message);
+    if (error.code === "git_missing" || error.code === "git_too_old") {
+      return jsonError(c, 503, error.code, error.message);
     }
     if (error.code === "git_timeout") {
       return jsonError(c, 504, "git_timeout", error.message);
@@ -2917,6 +3762,7 @@ function gitError(c: Context, error: unknown): Response {
 function worktreeError(c: Context, error: WorktreeError): Response {
   switch (error.code) {
     case "git_missing":
+    case "git_too_old":
     case "worktree_root_unwritable":
       return jsonError(c, 503, error.code, error.message, error.detail);
     case "git_timeout":

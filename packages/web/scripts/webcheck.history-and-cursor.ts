@@ -687,13 +687,14 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
   check("nothing offers the conversation from before a /clear", /from before \/clear/.test(eventList), false);
   check("and no view wires a reveal", [/onReveal/.test(eventList), /revealBeforeClear/.test(sessionView)], [false, false]);
   check("nor does the store hold a flag for one", /revealedBeforeClear/.test(storeSrc), false);
-  check("the marker draws the command that caused it", /<UserBubble text="\/clear" \/>/.test(eventList), true);
+  // An older daemon's marker carries no command, and every clear it carried out was a /clear.
+  check("the marker draws the command that caused it", /<UserBubble text=\{event\.command \?\? "\/clear"\} \/>/.test(eventList), true);
   check("and says the context was cleared", /Context cleared/.test(eventList), true);
   check("and no longer claims anything is above it", /forgotten everything above/.test(eventList), false);
 
   // Only the inner content is selectable: WebKit paints a selectable block's padding, so select-text on the padded box does nothing.
   const bubble = strip(readFileSync(new URL("../src/ui/Bubble.tsx", import.meta.url), "utf8"));
-  const bubbleRow = /className="my-4 flex justify-end[^"]*"/.exec(bubble)?.[0] ?? "";
+  const bubbleRow = /className="my-6 flex flex-col items-end[^"]*"/.exec(bubble)?.[0] ?? "";
   const bubbleBox = /className="[^"]*\bml-auto w-fit[^"]*"/.exec(bubble)?.[0] ?? "";
   check("the user's bubble and the row it sits on were both found", [bubbleRow !== "", bubbleBox !== ""], [true, true]);
   check(
@@ -729,6 +730,117 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
   check("so is the bubble, which hangs in a flex row", /\bsel-root\b/.test(bubbleBox), true);
   check("and so is the column, which owns the space between messages", /className=\{`sel-root \$\{COLUMN\}/.test(eventList), true);
   check("and the zero-width space it replaced is not still there", /content: "\\200B"/.test(strip(css)), false);
+
+  // Q3.717: the app's body refuses selection; the conversation, what a card shows of the agent's and a field take one. A field needs no rule:
+  // WebKit's own sheet gives it `text` (measured in a WKWebView with real drags, as everything here must be).
+  const appBody = /\nbody\[data-app\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  check(
+    "the app's body takes no selection, under both spellings",
+    [/-webkit-user-select:\s*none/.test(appBody), /(?<!-)user-select:\s*none/.test(appBody)],
+    [true, true],
+  );
+  const bodyTag = (shell: string): string =>
+    /<body[^>]*>/.exec(readFileSync(new URL(`../${shell}`, import.meta.url), "utf8"))?.[0] ?? "";
+  check(
+    "the app's shell is what that rule matches, and the gate's pages stay documents",
+    [bodyTag("index.html"), bodyTag("gate.html")],
+    ["<body data-app>", "<body>"],
+  );
+  check(
+    "the conversation's column turns it back on",
+    /className=\{`sel-root \$\{COLUMN\} px-4 pt-2 select-text`\}/.test(eventList),
+    true,
+  );
+  const askCard = strip(readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8"));
+  check(
+    "and so does what a card shows of the agent's, never the card itself",
+    [(askCard.match(/\bselect-text\b/g) ?? []).length, /px-3 py-2\.5 select-text">\s*\{context\}/.test(askCard)],
+    [1, true],
+  );
+  // A census: a new file turning selection on fails as found-not-listed.
+  check(
+    "nothing else in the app turns selection on",
+    srcFiles()
+      .filter((file) => /\bselect-(?:text|all|auto)\b/.test(stripComments(srcFile(file))))
+      .sort(),
+    [
+      "ui/AskCard.tsx",
+      "ui/Bubble.tsx",
+      "ui/EventList.tsx",
+      "ui/MentionLink.tsx",
+      "ui/PeerMessage.tsx",
+      "ui/SentFile.tsx",
+      "ui/board/Feed.tsx",
+      "ui/board/TaskScreen.tsx",
+      "ui/settings/OneTimeSecret.tsx",
+    ],
+  );
+  // The row and tab drags write `none` and take it back; only a value that turns selection on is refused.
+  check(
+    "and no component turns it on by hand",
+    srcFiles().filter((file) => /user-?select["']?\s*[:=]\s*["'](?:text|all|auto|contain)/i.test(stripComments(srcFile(file)))),
+    [],
+  );
+  check(
+    "a sweep that would see one written that way",
+    /user-?select["']?\s*[:=]\s*["'](?:text|all|auto|contain)/i.test('node.style.webkitUserSelect = "text";'),
+    true,
+  );
+  // Q3.746: a task's page is written words too. Each block takes the selection itself, so its bordered box paints none.
+  const feed = stripComments(srcFile("ui/board/Feed.tsx"));
+  const taskScreen = stripComments(srcFile("ui/board/TaskScreen.tsx"));
+  const selectable = (source: string, drawn: string): boolean =>
+    new RegExp(`<p className="sel-root [^"]*\\bselect-text">\\{${drawn}\\}</p>`).test(source);
+  check(
+    "a task's description, a comment, a report and a closed question can be selected, and a stop's words",
+    [
+      selectable(taskScreen, "brief"),
+      (feed.match(/<p className="sel-root [^"]*\bselect-text">\{comment\.text\}<\/p>/g) ?? []).length,
+      /<div className="text-sm select-text">\s*<Markdown text=\{comment\.text\} \/>/.test(feed),
+    ],
+    [true, 2, true],
+  );
+  check(
+    "and never the box around them",
+    [/className="[^"]*\brounded-lg border[^"]*\bselect-text\b/.test(feed), /<(?:li|ol|section)[^>]*\bselect-text\b/.test(feed)],
+    [false, false],
+  );
+
+  // What takes no selection is copied by a control, and a copy that failed may not send anybody to select it.
+  const agentsPanel = stripComments(srcFile("ui/settings/AgentsPanel.tsx"));
+  const pluginsPanel = stripComments(srcFile("ui/settings/PluginsPanel.tsx"));
+  check(
+    "the three panes that were only ever copied by selecting them each carry the kit's copy control",
+    [
+      /\{output\.length > 0 && <CopyButton value=\{output\} label="the terminal output" \/>\}/.test(agentsPanel),
+      /<CopyButton value=\{output\} label="the installer’s output" \/>/.test(agentsPanel),
+      /<CopyButton value=\{log\} label="what it printed" \/>/.test(pluginsPanel),
+    ],
+    [true, true, true],
+  );
+  check(
+    "beside the pane or at its heading's trailing edge, never laid over it",
+    [
+      (agentsPanel.match(/<div className="mt-1 flex items-start gap-1">\s*<pre\b[^>]*\bmin-w-0 flex-1\b/g) ?? []).length,
+      /<span className=\{SETTINGS_HEADING\}>What it printed<\/span>\s*<span className="ml-auto flex items-center">\s*<CopyButton/.test(pluginsPanel),
+      /absolute/.test(stripComments(srcFile("ui/kit/CopyButton.tsx")).replace(/<Icon[^>]*\/>/g, "")),
+    ],
+    [2, true, false],
+  );
+  const { COPY_FAILED } = await import("../src/ui/clipboard.js");
+  check("a copy that failed says only that", COPY_FAILED, "Could not copy.");
+  check(
+    "from the kit's button, the import sheet and the install command alike",
+    ["ui/kit/CopyButton.tsx", "ui/ImportCode.tsx", "ui/CommandLine.tsx"].filter((file) => !/toast\("error", COPY_FAILED\)/.test(stripComments(srcFile(file)))),
+    [],
+  );
+  check(
+    "and only the one-time secret, whose box does take a selection, still says to select it by hand",
+    srcFiles()
+      .filter((file) => /by hand/i.test((stripComments(srcFile(file)).match(/toast\([^;]*\);/g) ?? []).join("\n")))
+      .sort(),
+    ["ui/settings/OneTimeSecret.tsx"],
+  );
 
   // Q3.691: a double-click is the engine's word, as in Claude's client, and a triple-click the span rather than the paragraph — and so is every
   // click after it, where WebKit's fourth took the paragraph back; measured in a WKWebView.
@@ -802,7 +914,7 @@ process.stdout.write("\na person's message, exactly as they sent it\n");
   check(
     "every place a person's words are drawn is that bubble",
     [
-      /<UserBubble text=\{echo\.text\}/.test(events),
+      /\{echoes\.map\(\(echo\) => \(\s*<UserBubble key=\{echoId\(echo\)\} text=\{echo\.text\}/.test(events),
       /<UserBubble\s+text=\{event\.text\}/.test(events),
       /role === "user"\) return <UserBubble text=\{text\} \/>/.test(events),
     ],

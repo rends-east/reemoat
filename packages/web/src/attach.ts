@@ -94,6 +94,32 @@ export function forgetAttachments(key: SessionKey): void {
   changed();
 }
 
+/** The named chips, in the given order, in the places they already hold; the rest stay put. A name not held refuses the whole order. */
+export function reordered(list: readonly PendingAttachment[], order: readonly string[]): readonly PendingAttachment[] {
+  const held = new Map(list.map((item) => [item.localId, item]));
+  const named = new Set(order);
+  if (named.size !== order.length || order.some((id) => !held.has(id))) return list;
+  let next = 0;
+  let moved = false;
+  const out = list.map((item) => {
+    if (!named.has(item.localId)) return item;
+    const placed = held.get(order[next++]!)!;
+    if (placed !== item) moved = true;
+    return placed;
+  });
+  return moved ? out : list;
+}
+
+/** The order the files are sent in, so the agent reads them as they were arranged. */
+export function reorderAttachments(key: SessionKey, order: readonly string[]): void {
+  const list = pending.get(key);
+  if (list === undefined) return;
+  const next = reordered(list, order);
+  if (next === list) return;
+  pending.set(key, [...next]);
+  changed();
+}
+
 /** Merges the restored chips ahead of any attached since, deduplicated by localId; overwriting would orphan in-flight uploads and their cancel. */
 export function restoreAttachments(key: SessionKey, items: readonly PendingAttachment[]): void {
   if (items.length === 0) return;

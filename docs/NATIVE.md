@@ -507,7 +507,10 @@ The parts that need a window, a fleet or an agent, and therefore no driver:
    its right, and **Continue** focused — Enter adopts it. Press the pencil: the box
    unlocks with its text focused and selected, and the pencil is gone. **Continue**,
    and the sign-in form is next — which names no server, that question having just
-   been answered, and on a first run offers no **‹ Server** either (Q3.643).
+   been answered, and carries a **‹ Server** back to this screen (Q3.643). Tap it:
+   the box holds the address just adopted, unlocked, with no **‹** above it;
+   **Continue** on it unchanged returns to the form, and another address is probed
+   and adopted like the first.
 3. Sign in. Then, in the webview inspector: `localStorage.length === 0` — until the
    drawer's account list is opened, which is kept as `reemoat.accountsOpen` while
    open and removed when shut. **That is the one property no offline assertion can
@@ -537,15 +540,16 @@ The parts that need a window, a fleet or an agent, and therefore no driver:
     finds the entry — the user id is in `server.json`'s `accounts` — and
     `-a 'credential#<origin>'` alone answers *item could not be found*. Then sign
     out: the account leaves this computer and the app opens on a sign-in to the same
-    server. Relaunch, and the scoped entry is gone too.
+    server, with **‹ Server** on it, nobody being signed in to that window. Relaunch,
+    and the scoped entry is gone too.
 14. **Add account** from the drawer on a second control plane — the pencil, its
     address, **Continue** — sign in, quit, relaunch, and switch back from the drawer.
     Each account keeps its own credential.
 15. On the sign-in form of an account being added, tap **‹ Server**: the server
     screen comes back with the address in the box and a **‹ a1** at its top that
-    returns to the interface — never a Cancel. A first run's sign-in form has no
-    **‹ Server** at all. A signed-out *account's* sign-in form has no **‹ Server**
-    either — its server cannot move (Q5.120) — and offers **Remove account**, and a
+    returns to the interface — never a Cancel. A first run's sign-in form has
+    **‹ Server** too (step 2). A signed-out *account's* sign-in form has no **‹ Server**
+    — its server cannot move (Q5.120) — and offers **Remove account**, and a
     **‹** naming the account shown before it where another account exists. Then tap
     **Create one**. The **system browser** opens `<server>/register` — not a window
     inside the app, and the app's own window is unchanged behind it. Same for
@@ -682,6 +686,19 @@ macOS version:
 43. A release artifact built with the repository variable set, and the config
     directory moved aside: the box holds that server, greyed, with the pencil.
     `strings <binary> | grep -F <value>` is the offline check.
+44. **Nothing opens the app at login** (Q7.161), on a full macOS build in
+    `/Applications`. A fresh account with no machine: sign in, let the app set this
+    computer up. macOS announces no login item, System Settings → General → Login
+    Items does not list Reemoat, and Settings → Machines → this computer has no row
+    about it. Restart the Mac and log in, with *Reopen windows when logging back in*
+    unticked: Reemoat is not running, and the machine is offline until it is opened.
+45. A Mac that ran a development build of 2026-10-12 or 13, with Reemoat still listed
+    under *Open at Login*: install this build over it and open it once. The item is
+    gone from System Settings, `login_item` is gone from `server.json`, and a second
+    launch changes neither. With the item removed by hand first: the mark still goes.
+46. A machine whose daemon came from `install.sh` (its unit in
+    `~/Library/LaunchAgents`): the unit brings the daemon back at login as before, and
+    the app adds nothing.
 
 ## Open measurements
 

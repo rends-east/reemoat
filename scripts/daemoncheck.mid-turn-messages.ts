@@ -363,6 +363,8 @@ process.stdout.write("\na message sent while the agent is working\n");
     await quiesce();
     check("the turn ends once, for the one prompt that started it", eventsOf("turn_end").length, 1);
     check("and the session is idle rather than owing anybody anything", managed.status, "idle");
+    // Q2.285: a steered message went into the turn it was sent in, so the log has no delivery to mark.
+    check("a steered message is never marked delivered, being where it was sent", eventsOf("prompt_delivered"), []);
   }
 
   {
@@ -410,6 +412,9 @@ process.stdout.write("\na message sent while the agent is working\n");
     // Refused here on status, not on the queue clause, which is unreachable while the turn runs.
     check("a session with something waiting is not one a ceiling may take", managed.parkable(Date.now(), 0), false);
 
+    check("and the snapshot says this daemon marks where it hands one over (Q2.285)", managed.snapshot().marksDelivery, true);
+    check("nothing is marked delivered while it waits", eventsOf("prompt_delivered"), []);
+
     finishTurn();
     await quiesce();
 
@@ -417,6 +422,21 @@ process.stdout.write("\na message sent while the agent is working\n");
       "start the long thing",
       "and then tidy up",
     ]);
+    {
+      // The order a client draws by: the answer to the first, then the marker, then whatever the second turn says.
+      const kinds = managed.log
+        .read(0, 1000, 1 << 20)
+        .map((stored) => stored.event.type)
+        .filter((type) => type === "prompt" || type === "turn_end" || type === "prompt_delivered");
+      check(
+        "its delivery is marked after the turn it waited on, naming its own prompt",
+        [kinds, eventsOf("prompt_delivered")],
+        [
+          ["prompt", "prompt", "turn_end", "prompt_delivered"],
+          [{ type: "prompt_delivered", seqs: [queued.body?.seq] }],
+        ],
+      );
+    }
     check("and stops waiting", managed.snapshot().queuedPrompts, []);
     // Written at accept, so delivery must add no second prompt event.
     check("with no second copy of it in the conversation", eventsOf("prompt").length, 2);
@@ -431,6 +451,7 @@ process.stdout.write("\na message sent while the agent is working\n");
     finishTurn();
     await quiesce();
     check("and once that turn ends too, nothing is owed and it may be parked", managed.parkable(Date.now(), 0), true);
+    check("a turn nothing queued starts marks nothing", eventsOf("prompt_delivered").length, 1);
     // Delivered once. A drain that re-read a shifted entry would show up here as
     // a third prompt on the wire and nowhere else.
     check("the queue delivered it exactly once", promptsSeen.length, 2);

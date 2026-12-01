@@ -18,11 +18,11 @@ local component.**
 | Type a value | a `Field` around an `<input className={FIELD}>`, on a leaf screen |
 | Choose one of N | `Dropdown` — `variant="field"` in a form, `"row"` in a settings group, `"icon"` in a toolbar |
 | Pick several | a native `<input type="checkbox" className={CHECKBOX}>`, in the palette's ink |
-| On or off | `SwitchRow` |
+| On or off | `SwitchRow`; No folder in the folder tree's head is a checkbox, on the owner's word (Q3.753) |
 | Go deeper | `LinkRow` |
 | Do one thing | `ActionRow` (`tone="danger"` for a one-tap act that ends something) |
 | Act on a record | `RowMenu` with `RowAction`s; a destructive act confirms through `TwoStep` |
-| Destroy something | a `TwoStep` whose rest is a `DangerRow`, or a `DangerButton` (the glyph is required) |
+| Destroy something | a `TwoStep` whose rest is a `DangerRow`, or a `DangerButton` (the glyph is required); alone in its box, the box takes the rest's width and the rest fills it (`Group`'s `fit`, `DangerRow`'s `whole`; never the rest the box's width, Q3.218, Q3.738) |
 | A set of records | a table (`TABLE`/`TD`) inside a `Group` |
 
 ## One height
@@ -81,6 +81,11 @@ trailing edge; a subline only on a switch or choice row, eight words at most; a 
 for a consequence at rest, six words at most; an act's consequence in its confirmation or on
 its leaf; no caveat, no meta text, nothing restating a heading. An error goes under the group
 (`Group`'s `error`), never inside the box.
+
+**Nothing here is selectable**: the app's body refuses selection and only the conversation,
+a task's written words and a text field take one (`web-transcript.md`, Q3.717, Q3.746). A value somebody needs elsewhere
+gets a `CopyButton`, never `select-text`; `OneTimeSecret`'s `select-all` is the one
+exception, being what its own toast falls back on.
 
 ## A label beside its control
 

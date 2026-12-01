@@ -296,7 +296,7 @@ process.stdout.write("\nturning a machine's page\n");
   );
   check(
     "it is cut to a screen's rows, measured once per gesture",
-    [/going\.rows = away\.current\?\.rows \?\? Math\.ceil\(\(node\?\.clientHeight \?\? 0\) \/ ROW_FLOOR_PX\) \+ 1;/.test(swipe), /rows=\{beside\.rows\}/.test(browser), /rows = null,[\s\S]*drag=\{drag\} rows=\{rows\} \/>/.test(browser)],
+    [/going\.rows = away\.current\?\.rows \?\? Math\.ceil\(\(node\?\.clientHeight \?\? 0\) \/ ROW_FLOOR_PX\) \+ 1;/.test(swipe), /rows=\{beside\.rows\}/.test(browser), /rows = null,[\s\S]*drag=\{drag\}\s+rows=\{rows\}/.test(browser)],
     [true, true, true],
   );
   check(
@@ -367,7 +367,7 @@ process.stdout.write("\nthe pill that marks a machine, and how it travels\n");
   const css = stripComments(srcFile("index.css"));
   check(
     "at rest the pill is the selected tab's own, so a scroll, a reorder, a resize or a first render moves it with the tab",
-    [/className=\{`inline-flex h-8 items-center gap-1\.5 rounded-full px-3 \$\{tab\.selected \? "bg-raised" : ""\}`\}/.test(browser), /<TabLabel tab=\{all\} \/>/.test(browser), /<TabLabel tab=\{tab\} \/>/.test(browser)],
+    [/className=\{`inline-flex h-8 items-center gap-1\.5 rounded-full px-3 \$\{tab\.selected \? "bg-raised" : ""\}`\}/.test(browser), /<TabLabel tab=\{lead\} \/>/.test(browser), /<TabLabel tab=\{tab\} \/>/.test(browser)],
     [true, true, true],
   );
   check(
@@ -682,14 +682,14 @@ process.stdout.write("\na conversation dragged back to the list\n");
     [24, false, true, true, true],
   );
   check(
-    "the conversation carries the gesture on both of its roots, opaque, with the press read before a menu can close",
+    "the conversation carries the gesture on both of its roots, opaque, with the press read before a menu can close, under either header the second draws",
     [
       (view.match(/ref=\{back\.ref\}/g) ?? []).length,
       (view.match(/onPointerDownCapture=\{back\.press\}/g) ?? []).length,
       (view.match(/backRef=\{back\.gate\}/g) ?? []).length,
       (view.match(/flex min-h-0 flex-1 flex-col bg-surface/g) ?? []).length,
     ],
-    [2, 2, 2, 2],
+    [2, 2, 3, 2],
   );
   check(
     "it runs only while the back chevron is laid out, so the breakpoint stays in CSS",
@@ -719,7 +719,7 @@ process.stdout.write("\na conversation dragged back to the list\n");
   check(
     "the list under it is the list's own element on both routes, so landing remounts nothing",
     [
-      /<PhoneList key="list" state=\{state\} onMenu=\{onMenu\} beneath \/>\s*<SessionView key="session"/.test(app),
+      /<PhoneList key="list" state=\{state\} onMenu=\{onMenu\} beneath \/>\s*<SessionView\s+key="session"/.test(app),
       /<PhoneList key="list" state=\{state\} onMenu=\{onMenu\} beneath=\{false\} \/>/.test(app),
       /if \(beneath && rows === null\) return null;/.test(app),
       /data-back-under=\{beneath \? "" : undefined\}/.test(app),
@@ -743,7 +743,9 @@ process.stdout.write("\na conversation dragged back to the list\n");
       /export function navigateDrawn\(path: string\): void \{\s+go\(path, false, undefined, true\);/.test(router),
       /export function navigate\(path: string, replace = false, alongside\?: \(\) => void\): void \{\s+go\(path, replace, alongside, false\);/.test(router),
       /if \(\s*drawn \|\|\s+move === null \|\|/.test(router),
-      /onClick=\{\(\) => navigate\("\/"\)\}/.test(header),
+      /const leave = back !== null \? \(\) => navigate\(back\.to\) : onBoard \? toBoard : \(\) => navigate\("\/"\);/.test(header) &&
+        /onClick=\{leave\}/.test(header) &&
+        /const toBoard = \(\): void => \{\s+selectMachine\(BOARD\);\s+navigate\("\/"\);/.test(header),
     ],
     [true, true, true, true],
   );

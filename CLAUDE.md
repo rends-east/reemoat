@@ -49,10 +49,10 @@ list rather than an SPA fallback, so the product is not in the image to be serve
 so it could load the app and reach no machine at all. Q4.118, Q1.649,
 `docs/AUTHORITY.md`.
 
-**No test framework.** `typecheck`, `protocolcheck`, `authcheck`, `daemoncheck`,
-`relaycheck`, `webcheck`, `nativecheck`, `pincheck`, `deploycheck`, `docscheck`,
-`imagecheck` and `harness` are the whole automated safety net, and they are drivers
-rather than unit tests on purpose. Ten run offline in one process with no fleet, no
+**No test framework.** `typecheck`, `protocolcheck`, `boardcheck`, `authcheck`, `daemoncheck`,
+`gatewaycheck`, `relaycheck`, `webcheck`, `nativecheck`, `pincheck`, `deploycheck`,
+`docscheck`, `imagecheck`, `gitfloor` and `harness` are the whole automated safety net, and they are
+drivers rather than unit tests on purpose. Twelve run offline in one process with no fleet, no
 agent and no deploy — `docscheck` is the one whose subject is prose: it
 holds this file to a budget, because the last time it was cut nothing checked
 the result and it was larger six days later. `nativecheck`'s
@@ -76,7 +76,7 @@ context never carried it), and missing from the Dockerfile it fails later with
 
 Deploying is a *separate* act from checking, and nothing does it on a push.
 
-> **Why any of this is the way it is lives in `docs/DECISIONS.md`** — 1133 entries
+> **Why any of this is the way it is lives in `docs/DECISIONS.md`** — 1245 entries
 > as question → decision, with the measurement behind each and the alternatives
 > that were tried and taken back out. **The count is asserted by `docscheck`
 > rather than restated here from memory**, which is the whole reason it is right:
@@ -93,8 +93,18 @@ pnpm protocolcheck                   # packages/protocol: the Noise handshake ag
                                      #   cross-implementation vectors, in both roles, with the ephemerals
                                      #   pinned — plus the two things the specification says nothing about,
                                      #   the reserved top of the nonce range and this repository's own frame
-                                     #   table. The only driver whose subject somebody else wrote
-pnpm authcheck                       # token verification and enrollment
+                                     #   table. The only driver whose subject somebody else wrote. And the
+                                     #   codes two screens compare, pinned as vectors because the two ends
+                                     #   that derive them ship apart
+pnpm boardcheck                      # packages/board: every parseBoard refusal on its own, YAML's strictness,
+                                     #   and step, place and phase by table, the reference review loop walked
+                                     #   by hand and on paper (`simulate`). What every daemon and the app run
+                                     #   a task by, with no daemon
+pnpm authcheck                       # token verification and enrollment — and a key set announced on
+                                     #   the dial: every refusal one at a time with the half that says
+                                     #   nothing moved, a statement replayed at a lower version, a root
+                                     #   introduced by a held key and handed over by itself, and one
+                                     #   endorsed by a key this machine does not hold
 pnpm daemoncheck                     # the daemon's HTTP surface and durable state: routes,
                                      #   the v6 migration, the login pty, the WS, subagent lineage,
                                      #   permissions, stopping a turn, the SQLite log, changes/diff,
@@ -129,7 +139,23 @@ pnpm daemoncheck                     # the daemon's HTTP surface and durable sta
                                      #   agent works: two stubs, one advertising steering and one not,
                                      #   plus the one that advertises and then refuses — pinning that
                                      #   the message is never lost and never doubled, no second prompt
-                                     #   on the wire and no second `prompt` event on delivery
+                                     #   on the wire and no second `prompt` event on delivery. Plus the
+                                     #   devices a machine knows: the store against a real database, the
+                                     #   gate's every refusal and bound, the real responder with the lock
+                                     #   on — a signed capability for an unknown key refused, a removed
+                                     #   key's channel ended — and the four routes. Plus tasks: the status
+                                     #   as a function of the sessions, swept; both stores through one
+                                     #   sequence; every malformed create with nothing created; a start
+                                     #   that is refused leaving no task; the brief in the log and the
+                                     #   note on the wire; the four tools, what each refuses, and that
+                                     #   none creates anything; another machine's board re-read row by row
+pnpm gatewaycheck                    # the model gateway: a real listener on loopback and a stand-in
+                                     #   where the vendor would be. Who may ask (a page, a rebound name
+                                     #   and a closed credential may not), what reaches the vendor — its
+                                     #   own key in its own header, and nothing of the harness's — every
+                                     #   refusal as the sentence and status a harness ends a turn on, a
+                                     #   stream, a hang-up, and the list of every place this daemon
+                                     #   speaks first
 pnpm relaycheck                      # framing, flow control, authorization, tunnel supersede,
                                      #   tunnel presence as a row and the relay's own health route,
                                      #   live-row revocation, the control plane's routes,
@@ -155,7 +181,12 @@ pnpm relaycheck                      # framing, flow control, authorization, tun
                                      #   pair. Plus the provisioning key: that a refused
                                      #   provision changes nothing, that a name two accounts
                                      #   share bar case is refused rather than guessed, and
-                                     #   that guessing the key is counted and blocked
+                                     #   that guessing the key is counted and blocked. Plus the
+                                     #   signing key: wrapped at rest, a wrong or missing secret as a
+                                     #   refusal to start, the oldest key as the one that signs, and
+                                     #   rotate then retire against a real tunnel — the daemon end
+                                     #   taking the statement on the dial and on the ping, and a token
+                                     #   under the retired key no longer verifying
 pnpm webcheck                        # packages/web: the cursor, rotation, replay, the tail,
                                      #   the credential, the settings routes, admin visibility,
                                      #   the password rules, the gate (registration, confirmation
@@ -228,7 +259,17 @@ pnpm webcheck                        # packages/web: the cursor, rotation, repla
                                      #   And the dark palette: a twin for every token and the
                                      #   contrast both owe, computed in both; no colour outside
                                      #   the palette; one key for the two writers of `data-theme`;
-                                     #   and the drawer's switch as its last row
+                                     #   and the drawer's switch as its last row.
+                                     #   And which key a machine is dialled with: every pair of the
+                                     #   key held and the key the server names, a connection through
+                                     #   a changed key and through a wait to be let in, and the
+                                     #   shipped channel against the real responder with its lock on.
+                                     #   And the task board: what is gathered, grouped, remembered and
+                                     #   skipped as pure functions, and a status settled by the task's
+                                     #   own sessions; that the board is the pager's first page, where
+                                     #   All stood, and that nothing mounts the parked dispatcher;
+                                     #   that the proposals card reaches the router only on a press;
+                                     #   which column takes a dragged card or line, and where its slot opens
 pnpm nativecheck                     # packages/native: the Boot payload's keys against NativeBoot's,
                                      #   which is the census a missing `serde(rename)` slips past in
                                      #   five checkers at once; that the frontend is a path inside the
@@ -240,7 +281,9 @@ pnpm nativecheck                     # packages/native: the Boot payload's keys 
                                      #   the CSP's directives against the ones the control plane
                                      #   sends, the two version fields that are **not** release
                                      #   sites, and the one workspace line three deploy behaviours
-                                     #   depend on. Offline, and deliberately **no cargo**
+                                     #   depend on. And the login items: one file names the system's,
+                                     #   it never registers, and what an earlier build added comes out
+                                     #   once. Offline, and deliberately **no cargo**
 pnpm pincheck                        # every place a version is written down. The agents':
                                      #   three copies each, the claude adapter's patch key a
                                      #   fourth, and the adapters actually installed.
@@ -254,7 +297,9 @@ pnpm pincheck                        # every place a version is written down. Th
                                      #   And one number that is not a version: the API-key ceiling,
                                      #   written once on each side of the wire
 pnpm deploycheck                     # deploy/: quoting, env files, PATH, a unit for both init systems,
-                                     #   and RELAY_INPUTS against the relay entry's own import closure
+                                     #   and RELAY_INPUTS against the relay entry's own import closure.
+                                     #   And starting at boot: lingering turned on before the start, every
+                                     #   mode against stubs, and `sudo` run in one function and nowhere else
 pnpm docscheck                       # the documentation, held to what it claims about itself: this
                                      #   file's size budget, that every Q<n>.<m> citation resolves,
                                      #   that every symbol DECISIONS.md cites still greps to source,
@@ -264,6 +309,11 @@ pnpm docscheck                       # the documentation, held to what it claims
                                      #   silently stops arriving
 pnpm imagecheck                      # the control plane's image, and both services it runs.
                                      #   NOT offline: needs docker + network
+pnpm gitfloor                        # `daemoncheck` again, on the oldest git the daemon claims to run on:
+                                     #   builds git at GIT_MIN_VERSION from its own source and puts it
+                                     #   first on PATH. Every other run of every driver is on whatever
+                                     #   git the machine has, which is a new one (Q6.128).
+                                     #   NOT offline: needs a network and a C compiler
 deploy/ci-freshness.sh               # the adapter pins against the npm registry, weekly in CI: how
                                      #   far behind each is. Report-only; exits non-zero only for a pin
                                      #   the registry no longer serves. NOT offline; changes nothing
@@ -278,7 +328,16 @@ curl -fsSL 'https://<control-plane>/install.sh' | sh   # a machine, from nothing
                                      #   installer that joins *it*, and a checkout copy refuses rather
                                      #   than picking one. Hands off to `install.sh daemon
                                      #   --non-interactive` once the env file exists
+pnpm reemoat task add --machine m --cwd '~/x' --agent claude --brief '…' --key k --start
+                                     # packages/cli: a script's way to a machine's tasks and board from
+                                     #   anywhere, with REEMOAT_SERVER and REEMOAT_API_KEY — the app's own
+                                     #   encrypted channel, with a key pair bound to the API key (Q1.661).
+                                     #   Not published (Q4.131); there is no orchestrator agent (Q7.166)
 pnpm harness --agent codex --prompt "hi"  # drives a bare Session locally, with no daemon
+pnpm doorprobe --door codex:routed   # one way of pointing a harness at a foreign model endpoint, driven
+                                     #   against a loopback recorder and no vendor; `--list` names the
+                                     #   recipes. It measures a door before it is a table row, and it
+                                     #   spawns the real CLI as you (Q6.123–Q6.127)
 
 pnpm cp                              # the control plane + relay in one process (own package, own SQLite).
                                      #   REEMOAT_CP_RELAY_MODE=embedded is the default and is what this is;
@@ -317,7 +376,8 @@ one machine for one account on one server, so the desktop app runs one daemon pe
 account it holds — a server's first account keeps `~/.reemoat` (for the server its
 `daemon.env` names) or `~/.reemoat/servers/<server>/`, and each further account on
 that server gets `~/.reemoat/servers/<server>@<user id>/` — starts every one that is
-set up when it launches, and stops them all when it quits (Q7.148, Q7.149). A daemon restart leaves every session it did not stop on purpose `interrupted` and
+set up when it launches, and stops them all when it quits (Q7.148, Q7.149). Nothing opens
+it at login: only a daemon `install.sh` set up starts by itself (Q7.161). A daemon restart leaves every session it did not stop on purpose `interrupted` and
 puts an agent back on each by itself — see `.claude/rules/daemon-sessions.md`.
 
 **Traffic to a remote daemon is end-to-end encrypted and there is no other
@@ -331,7 +391,17 @@ a daemon that has not been updated stops dialling in until `deploy/deploy.sh` ru
 on its host. `.claude/rules/e2ee.md` is the area; Q7.37 and Q7.143 are the
 argument. ⚠ It removes the **relay** from the trusted path and defends against
 nothing else — the Authority still mints every capability and still ships the
-client.
+client. **Two things narrow that, neither on by itself for the first:** a daemon
+keeps its own list of the keys that reached it, and its owner can lock the machine
+to that list, after which a signed capability for an unknown key is refused
+(Q1.655); and the app keeps the key it first reached a machine with, and never
+dials a different one the server names later (Q1.657). A script's device key is a `0600` file
+bound to its API key, and the shared secret opens no channel (Q1.661, Q1.662).
+
+**The signing key is wrapped at rest only where `REEMOAT_CP_KEY_SECRET` is set**, and
+the Authority's entry point alone reads it (Q1.658). **A rotation reaches daemons on
+their tunnel dial**, as a statement a root signed; the oldest active key signs, so
+`rotatekey` publishes and `retirekey` is the switch (Q1.659).
 
 **The daemon's config is env only** (`.env.example`; the client's
 `REEMOAT_URL`/`REEMOAT_MACHINE` are printed by `pnpm client` with their live
@@ -498,6 +568,8 @@ was a real defect before it was a rule, and **none is enforced by the compiler**
 | `daemon-bounds.md` | the same globs | Every number the daemon holds and what moves each · what the log is bounded by and what it is not · what a ceiling releases rather than refuses · why this is a file of its own |
 | `mid-turn-messages.md` | `src/registry.ts`, `src/session.ts`, `src/acp/client.ts`, `packages/web/src/ui/Composer.tsx`, `packages/web/src/attach.ts`, `packages/web/src/wire.ts` | Sending while the agent is working · which door a message goes through, and who decides · what an injection does to the turn, measured · what the queue costs and what a stop does to it · Stop or Send, and what whitespace is worth |
 | `agent-messaging.md` | `src/peers/`, `packages/web/src/peer.ts`, `ui/PeerMessage.tsx`, `ui/SentFile.tsx` | How one session's agent reaches another's · why every message is acted on, and what the idle notice stands in for · why delivery is the prompt route's and not a copy · what the envelope may carry · what stops a loop · which ended sessions another agent may wake · the two tools on that server that are not messaging, and what a sent file is |
+| `task-board.md` | `src/tasks/`, `src/peers/mcp.ts`, `packages/web/src/board.ts`, `boardStore.ts`, `dispatch.ts`, `ui/board/`, `ui/settings/DispatchSetting.tsx` | Where a task lives and who says its status · why `needs_you` is read and never written · what starting one shares with a session create · the four tools, and the one thing none of them does · what a linked machine may read of a board · how the list holds tasks without the pager learning of it · what the client gathers, remembers and skips in silence · who holds a task in the backlog · why the dispatcher is parked |
+| `board-engine.md` | `packages/board/`, `src/board/`, `src/tasks/`, `plugins/` | What the board's YAML refuses and how daemons agree on one · a task's flow, and what a reader is shown of it · where a run goes, what it is sent, and what ends it · who picks the exit · the feed · a run and its code moving to another machine, and what gates it |
 | `session-nicknames.md` | `src/nickname.ts`, `src/registry.ts`, `src/peers/hub.ts`, `envelope.ts`, `packages/web/src/nickname.ts`, `mentions.ts`, `mentionLinks.ts`, `ui/MentionMenu.tsx`, `MentionLink.tsx`, `Composer.tsx`, `NewSession.tsx`, `SessionBrowser.tsx` | Why a session has a title and a nickname, and which one leads · what makes a nickname one session's, and why that is a reservation · what the agent gets for a person's `@name`, and why it never waits on a listing · where `@` opens and whose rows it shows · where a drawn `@name` leads, and why it is a button |
 | `acp-agents.md` | `src/acp/`, `src/session.ts`, `packages/web/src/ui/tail.ts` | What claude, kimi and codex actually send, measured · asking you a question · ultracode · subagents, commands and the snapshot · every gotcha that is a fact about an agent |
 | `harness-tools.md` | `src/acp/agents.ts`, `scripts/daemoncheck.after-the-turn-and-config.ts` | Which of a harness's own tools this daemon withdraws, and by what it decides · the one door each harness has, and the three that have none · why a name is canonical or it withdraws the wrong tool · what is left alone on purpose · how the list is measured |
@@ -507,6 +579,7 @@ was a real defect before it was a rule, and **none is enforced by the compiler**
 | `files-paths-git.md` | `src/changes.ts`, `src/worktree.ts`, `src/uploads.ts`, `src/stall.ts`, `src/paths.ts`, `src/git.ts` | Attachments in, files out · containment, symlinks and the one `rmSync` · why no synchronous filesystem call may touch a path this daemon did not create · how git is parsed |
 | `code-import.md` | `src/archive.ts`, `packages/web/src/ui/ImportCode.tsx`, `packages/web/src/importSkill.ts` | Bringing a codebase onto a machine · why containment had to be rebuilt for a path somebody else wrote · what each archive format costs, measured · the one thing the target may not notice |
 | `relay.md` | `src/relay/`, `src/server.ts`, `packages/control-plane/src/relay/`, `packages/web/src/stream.ts`, `machine.ts`, `localRoute.ts`, `src/announce.ts` | Why there is no direct path in, and the one exception · what bounds it, and how a daemon says where it is · what the tunnel carries and what it must never parse · a socket's lifetime, rotation and cursor · the h2 and flow-control measurements |
+| `reach.md` | `packages/web/src/reach.ts`, `echo.ts`, `ui/connection.ts`, `ConnectionPill.tsx`, `Unreachable.tsx`, `AccountRow.tsx`, `packages/native/src-tauri/src/proxy.rs` | What could not be reached, as three facts, and who may write each · where each sentence is written · what a list with nothing to draw may say · when the pill speaks, when it is silent, and when it opens by itself · what a drop of a few seconds may draw, and what is asked again and when · how a link that is back is noticed when nothing says so · what the shell may claim before the first answer · what a late or lost answer may not undo |
 | `http-and-routes.md` | `src/server.ts`, `src/http.ts`, `src/cors.ts`, `packages/web/src/http.ts`, `packages/control-plane/src/app.ts` | The error envelope every service answers in · which non-2xx is not an error · what a route retry may replay · every `pnpm client` verb |
 | `auth-and-tokens.md` | `src/auth.ts`, `src/token.ts`, `src/enroll.ts`, `packages/control-plane/src/keys.ts` | What a signature proves and what it does not · why the daemon makes exactly one control-plane request, ever · every credential this fleet mints and how each stops being one |
 | `authority.md` | `packages/control-plane/src/app.ts`, `main.ts`, `store.ts`, `schema.sql` | What this service is responsible for and what may never arrive in it · the two ratchets that hold that line, and the one exception named by literal · why it serves no browser UI by default · the three rules a migration owes |
@@ -523,6 +596,7 @@ was a real defect before it was a rule, and **none is enforced by the compiler**
 | `legal-pages.md` | `packages/web/src/legal.ts`, `legal/`, `ui/legal/`, `ui/gate/Gate.tsx`, `GateCard.tsx` | Why the documents are a route rather than a sixth gate screen · why a policy is data and never markdown · whose terms a fork serves · what the consent box gates and what it deliberately does not record |
 | `native-shell.md` | `packages/native/src-tauri/`, `packages/web/src/native.ts`, `cp.ts`, `ui/ChooseServer.tsx`, `scripts/nativecheck.ts` | Which one leg of this client leaves the webview, and the four reasons the others may not · what crosses the bridge and what a join does not check · why a credential is keyed on a server and an account · the synchronous read, and the two answers that were refused · why the server picker is a phase rather than a route · one rule, three copies, and what compares them · the one workspace line three deploy behaviours depend on |
 | `native-accounts.md` | `packages/native/src-tauri/src/accounts.rs`, `seats.rs`, `commands.rs`, `config.rs`, `daemon.rs`, `packages/web/src/slot.ts`, `native.ts`, `store.ts`, `ui/MenuDrawer.tsx`, `ChooseServer.tsx`, `SignIn.tsx` | What an account is on this computer, and why its key is the server *and* the user · why the host decides which account a call is about and the page never names one · the bridge contract, in one table · a document rather than a label, and what a generation refuses · a webview per account on macOS, a rebind and a reload everywhere else · what adding, switching and signing out each keep and give up · a daemon per account, and which one keeps `~/.reemoat` · what the first launch after the update moves, and only on proof |
+| `native-login.md` | `packages/native/src-tauri/src/login.rs` | Why nothing puts the app in the login items, and what starts at login instead · what an earlier build registered, and how it comes out once · why the mark is the trigger and not the system's answer · when the file is deleted |
 | `native-packaging.md` | `packages/native/src-tauri/tauri.*.conf.json`, `packages/native/scripts/`, `deploy/ci-release.sh` | Which platforms carry a daemon inside them and which carry a client · the one JSON file a profile is, and the measurement that made it one rather than a cargo feature · what an overlay may say, and why the list is that short · why the staging script refuses a Windows triple by name |
 | `design-system.md` | `packages/web/src/ui/bits.tsx`, `ui/kit/*`, `ui/settings/*`, `scripts/webcheck.kit.ts` | Which primitive answers which question, and what to do when none does · the one height, and why it is written twice · what a dropdown draws, how wide it opens, and why a field's may not head its panel · why a label sits beside its control and never around it · the kit's one-way rule |
 | `web-typography.md` | `packages/web/src/index.css`, `ui/bits.tsx`, `paths.ts`, `ui/settings/` | Which strings are monospace and which are prose · the one surface where a path is a name instead · the scale, and the single arbitrary size that is allowed to exist · one caps idiom, three constants, and why the choice between them is a colour · what the landing page shares and what nothing can check |
@@ -534,11 +608,13 @@ was a real defect before it was a rule, and **none is enforced by the compiler**
 | `plugin-contributions.md` | `src/plugins/contributions.ts`, `manifest.ts`, `src/acp/`, `src/runtime/local.ts`, `packages/web/src/ui/agentCard.ts` | A plugin that adds an *agent* or a *provider* · which id is checked for membership and which only for shape, and what each costs to get wrong · where a base URL may point now · what a machine's ceiling is and why it is a refusal |
 | `plugin-ui.md` | `packages/web/src/plugins.ts`, `catalogue.ts`, `install.ts`, `ui/plugins/`, `PluginView.tsx` | What the browser draws for a plugin and what it refuses to draw · where a plugin is installed from and what somebody agreed to · the one client that fails *closed* · what a draft of a fleet is |
 | `agent-systems.md` | `src/acp/systems.ts`, `src/agentask.ts`, `packages/web/src/agents.ts`, `ui/AgentBuilder.tsx` | Why a harness is not a system · which pairs of them exist, and who answers that · how a model is named to a harness that has never heard of it · what a session records and what it resolves at every launch |
+| `model-gateway.md` | `src/gateway/`, `src/acp/doors.ts`, `scripts/gatewaycheck.ts`, `scripts/doorprobe*` | What stands between a routed agent and its vendor, and why three built-in rows cannot be signed without it · whose credential an agent holds and when it ends · what is copied upstream and what stops here · why a model is held and never rewritten · which status a refusal takes, by measurement · what a door is, and which are built |
 | `agent-strip.md` | `packages/web/src/agentStrip.ts`, `agentPick.ts`, `ui/NewSession.tsx`, `ui/settings/MachineAgentsSection.tsx` | Which agents the New session row offers and in what order · what a stored position may name and what it may never be validated against · why hiding is not a refusal · reordering with no library · why a cut row has to look cut |
 | `agent-catalogue.md` | `packages/web/src/openrouter.ts`, `agents.ts`, `ui/AgentBuilder.tsx`, `src/acp/systems.ts` | The three places a model's name can come from, and which one the browser fetches · the one system whose two spellings are the same models · what the reader drops and why greying it would be worse · what has been tried in a heading and taken back out, twice |
 | `deployment.md` | `deploy/`, `.github/workflows/` | Two deployments and three services · what a restart costs and what decides one · every rule about writing a value into an env file |
 | `compatibility.md` | `src/version.ts`, `src/relay/protocol.ts`, `packages/control-plane/src/store.ts`, `schema.sql`, `packages/web/src/wire.ts`, `packages/protocol/src/frames.ts` | What ships with what, and why a client nobody can push decides the rest · negotiated against announced · which way an unknown value must fail · which side ships first, and the one rule that produces both orders · how to make a breaking change without a flag day · what is still one |
-| `e2ee.md` | `packages/protocol/`, `src/e2ee.ts`, `machinekey.ts`, `packages/web/src/e2ee.ts`, `packages/control-plane/src/machinekeys.ts`, `packages/native/src-tauri/src/device.rs` | What the relay can read and what it cannot · which static key each end holds, where it is kept and who may touch it · why the capability may not ride the handshake · what a tag failure may not do, and the one refusal that cannot say why · what the device binding proves, and the two paths it deliberately does not reach |
+| `cli.md` | `packages/cli/src/`, `scripts/relaycheck.cli-e2e.ts` | How a script reaches a machine with an API key, and what each hop sees · where its key lives and why never under `REEMOAT_HOME` · the machine key it holds and the silence that means it changed · what it sends again and what it never does · its exit codes |
+| `e2ee.md` | `packages/protocol/`, `src/e2ee.ts`, `machinekey.ts`, `devices.ts`, `packages/web/src/e2ee.ts`, `machinePins.ts`, `deviceAccess.ts`, `packages/control-plane/src/machinekeys.ts`, `packages/native/src-tauri/src/device.rs` | What the relay can read and what it cannot · which static key each end holds, where it is kept and who may touch it · why the capability may not ride the handshake · what a tag failure may not do, and the one refusal that cannot say why · what the device binding proves, and the two paths it deliberately does not reach · what a machine's own list of devices is, what the lock over it refuses, and what it grandfathers · what two screens compare before a device is let in · which key the app dials when the server names another |
 
 **Keeping this file small is `docscheck`'s job, not a preference.** It fails the
 build past a ceiling this file deliberately does not restate — the number lives in

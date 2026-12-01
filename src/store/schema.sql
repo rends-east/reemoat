@@ -69,7 +69,10 @@ CREATE TABLE IF NOT EXISTS identity (
   code_fp       TEXT    NOT NULL,
   enrolled_at   INTEGER NOT NULL,
   tunnel_key    TEXT,
-  relay_url     TEXT
+  relay_url     TEXT,
+  root_kid      TEXT,
+  root_jwk      TEXT,
+  keyset_version INTEGER
 );
 
 -- No retention by design (Q7.124); secrets in the clear, protected by the 0700 directory and 0600 file.
@@ -96,6 +99,20 @@ CREATE TABLE IF NOT EXISTS uploads (
 );
 
 CREATE INDEX IF NOT EXISTS idx_uploads_created_at ON uploads (created_at);
+
+-- A task's files and the ones staged for a task: owner_id is the task's id, or `staged` until a create or comment names it.
+-- Never pruned with the sessions, which is why it is not the uploads table.
+CREATE TABLE IF NOT EXISTS task_files (
+  owner_id    TEXT    NOT NULL,
+  upload_id   TEXT    NOT NULL,
+  name        TEXT    NOT NULL,
+  orig_name   TEXT    NOT NULL,
+  mime        TEXT,
+  bytes       INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  consumed_at INTEGER,
+  PRIMARY KEY (owner_id, upload_id)
+);
 
 CREATE TABLE IF NOT EXISTS daemon (
   id          INTEGER PRIMARY KEY CHECK (id = 1),
@@ -131,6 +148,25 @@ CREATE TABLE IF NOT EXISTS system_credentials (
 );
 
 
+-- A sign-in a system is reached with where it takes one in place of a key. Only the access token goes anywhere but its issuer (Q7.160).
+CREATE TABLE IF NOT EXISTS system_sign_ins (
+  system        TEXT    NOT NULL PRIMARY KEY,
+  flow          TEXT    NOT NULL,
+  client_id     TEXT    NOT NULL,
+  access        TEXT    NOT NULL,
+  refresh       TEXT    NOT NULL,
+  expires_at    INTEGER NOT NULL,
+  account       TEXT,
+  signed_in_by  TEXT,
+  updated_at    INTEGER NOT NULL
+);
+-- What this machine calls itself to a sign-in provider: minted once per flow and kept through a sign-out.
+CREATE TABLE IF NOT EXISTS sign_in_hosts (
+  flow          TEXT    NOT NULL PRIMARY KEY,
+  host_id       TEXT    NOT NULL
+);
+
+
 -- harness and system are validated on read, model never (Q7.31).
 CREATE TABLE IF NOT EXISTS custom_agents (
   id            TEXT    NOT NULL PRIMARY KEY,
@@ -162,6 +198,21 @@ CREATE TABLE IF NOT EXISTS machine_keys (
   private_key TEXT    NOT NULL,
   created_at  INTEGER NOT NULL,
   retired_at  INTEGER
+);
+
+
+-- Keys that opened an encrypted channel here: a journal while the lock is off, the allowlist while it is on (Q1.655).
+CREATE TABLE IF NOT EXISTS known_devices (
+  kth         TEXT PRIMARY KEY,
+  public_key  TEXT    NOT NULL,
+  kind        TEXT    NOT NULL,
+  label       TEXT,
+  platform    TEXT,
+  subject     TEXT    NOT NULL,
+  ref         TEXT,
+  state       TEXT    NOT NULL,
+  first_seen  INTEGER NOT NULL,
+  last_seen   INTEGER NOT NULL
 );
 
 
@@ -203,3 +254,61 @@ CREATE TABLE IF NOT EXISTS peer_seen (
   PRIMARY KEY (source_machine_id, message_id)
 );
 CREATE INDEX IF NOT EXISTS idx_peer_seen_at ON peer_seen (seen_at);
+
+
+-- What somebody wants done here. status never holds needs_you: that is read off the task's sessions (Q2.258).
+CREATE TABLE IF NOT EXISTS tasks (
+  id            TEXT    NOT NULL PRIMARY KEY,
+  title         TEXT    NOT NULL,
+  brief         TEXT    NOT NULL,
+  status        TEXT    NOT NULL,
+  summary       TEXT,
+  summary_at    INTEGER,
+  summary_by    TEXT,
+  agent         TEXT    NOT NULL,
+  custom_agent  TEXT,
+  -- Who holds it in the backlog, as an index into TASK_ASSIGNEES: 0 nobody, 1 the agent named, 2 its person (Q2.262).
+  assigned      INTEGER NOT NULL DEFAULT 0,
+  cwd           TEXT    NOT NULL,
+  key           TEXT,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+-- A session works on one task, so the session is the key and attaching it again moves it.
+CREATE TABLE IF NOT EXISTS task_sessions (
+  session_id    TEXT    NOT NULL PRIMARY KEY,
+  task_id       TEXT    NOT NULL,
+  attached_at   INTEGER NOT NULL
+);
+-- A task's history: each move, run, stop and verdict, under the board revision it happened at (Q2.264).
+CREATE TABLE IF NOT EXISTS task_events (
+  task_id       TEXT    NOT NULL,
+  seq           INTEGER NOT NULL,
+  at            INTEGER NOT NULL,
+  payload       TEXT    NOT NULL,
+  PRIMARY KEY (task_id, seq)
+);
+-- A task's feed: the agent's questions as windows on its sessions, its stops and reports, and its person's comments (Q2.265).
+CREATE TABLE IF NOT EXISTS task_comments (
+  task_id       TEXT    NOT NULL,
+  id            TEXT    NOT NULL,
+  at            INTEGER NOT NULL,
+  payload       TEXT    NOT NULL,
+  PRIMARY KEY (task_id, id)
+);
+-- What is left of a task another machine took, so a reader can follow it there.
+CREATE TABLE IF NOT EXISTS task_tombstones (
+  id            TEXT    NOT NULL PRIMARY KEY,
+  epoch         INTEGER NOT NULL,
+  moved_to      TEXT    NOT NULL,
+  at            INTEGER NOT NULL,
+  workdir       TEXT,
+  branch        TEXT
+);
+-- The account's board, as the YAML it was written in, one row per revision.
+CREATE TABLE IF NOT EXISTS board_configs (
+  revision      INTEGER NOT NULL PRIMARY KEY,
+  hash          TEXT    NOT NULL,
+  text          TEXT    NOT NULL,
+  at            INTEGER NOT NULL
+);

@@ -1134,6 +1134,13 @@ check(
   ),
   true,
 );
+check(
+  "the board package is carried the same way, manifest and sources",
+  /join\(stageDir, "node_modules", "@reemoat", "board"\)/.test(stage) &&
+    /cpSync\(join\(repoRoot, "packages", "board", "package\.json"\), join\(board, "package\.json"\)\)/.test(stage) &&
+    /cpSync\(join\(repoRoot, "packages", "board", "src"\), join\(board, "src"\), \{\s*recursive: true,\s*dereference: true,\s*\}\)/.test(stage),
+  true,
+);
 // Value imports only: `import type` is erased and requires nothing at runtime.
 const importsProtocolAtLoad = (source: string): boolean =>
   source
@@ -1594,6 +1601,16 @@ check("and leaves the previous server's daemon running", /supervisor|stop_all|\.
   );
 }
 
+// The daemon answers a page only from where the shell serves the app: one rule in two languages, and a third origin here means a line there (Q1.655).
+{
+  const origins = read("src/origin.ts");
+  check(
+    "the daemon's list of the shell's origins names both places lib.rs serves the app from",
+    [/"tauri:\/\/localhost"/.test(origins), /"http:\/\/tauri\.localhost"/.test(origins), /"tauri" => true/.test(libRs), /Some\("tauri\.localhost"\) => true/.test(libRs)],
+    [true, true, true, true],
+  );
+}
+
 // `seats.rs` builds every webview from `main`'s config with `on_navigation(is_our_own)`; any other builder loses the drop setting and the navigation guard.
 {
   const seatsCode = flat(rustCode(read(`${TAURI_DIR}/src/seats.rs`)));
@@ -1694,6 +1711,27 @@ check("and leaves the previous server's daemon running", /supervisor|stop_all|\.
       flat(rustCode(read(`${TAURI_DIR}/src/proxy.rs`))),
     ),
     true,
+  );
+  // Q6.122: measured, a pooled connection the network dropped was ridden by every request after it and never closed.
+  const proxyFlat = flat(rustCode(read(`${TAURI_DIR}/src/proxy.rs`)));
+  check(
+    "a connection the network dropped is pinged and closed, idle or not, so the next request dials",
+    [
+      /\.http2_keep_alive_interval\(PING\)/.test(proxyFlat),
+      /\.http2_keep_alive_timeout\(PING\)/.test(proxyFlat),
+      /\.http2_keep_alive_while_idle\(true\)/.test(proxyFlat),
+      /const PING: Duration = Duration::from_secs\(5\);/.test(proxyFlat),
+    ],
+    [true, true, true, true],
+  );
+  check(
+    "and a dial is given as long as the page waits for an answer",
+    [
+      /\.connect_timeout\(CONNECT\)/.test(proxyFlat),
+      /const CONNECT: Duration = Duration::from_secs\(10\);/.test(proxyFlat),
+      /const CP_TIMEOUT_MS = 10_000;/.test(read("packages/web/src/cp.ts")),
+    ],
+    [true, true, true],
   );
   // Quarantine keys are per `<origin>#<user id>`; the bare origin counts only for an inherited device.
   const configFlat = flat(rustCode(read(`${TAURI_DIR}/src/config.rs`)));
@@ -2824,6 +2862,69 @@ process.stdout.write("\nthe window's theme, and the ink behind the page\n");
     "and every theme is set on the window rather than app-wide",
     rustSources.flatMap((file) => [...rustOf(file).matchAll(/(\w+)\.set_theme\(/g)].map((m) => `${file}: ${m[1]}`)),
     ["seats.rs: window"],
+  );
+}
+
+process.stdout.write("\nnothing puts the app in the login items, and what an earlier build put there comes out once\n");
+{
+  const TAURI_SRC = join(ROOT, TAURI_DIR, "src");
+  const sources = readdirSync(TAURI_SRC).filter((file) => file.endsWith(".rs"));
+  const codeOf = (file: string): string => flat(rustCode(read(`${TAURI_DIR}/src/${file}`)));
+  const login = codeOf("login.rs");
+  const lib = codeOf("lib.rs");
+  const config = codeOf("config.rs");
+
+  // A daemon this app runs stops with it; only install.sh's unit starts at login (Q7.161).
+  check(
+    "the system's login item is named in one file, which unregisters and never registers",
+    [
+      sources.filter((file) => /SMAppService/.test(rustCode(read(`${TAURI_DIR}/src/${file}`)))),
+      /unregisterAndReturnError/.test(login),
+      /(?<!un)registerAndReturnError/.test(login),
+    ],
+    [["login.rs"], true, false],
+  );
+  check(
+    "no command reads or sets one, and no window opens put away for it",
+    sources.filter((file) => /host_login_item|opened_at_login|at_launch\(config/.test(codeOf(file))),
+    [],
+  );
+  check(
+    "nothing but the daemon's own check names the directory launchd reads, and no crate does this for the app",
+    [sources.filter((file) => /LaunchAgents/.test(rustCode(read(`${TAURI_DIR}/src/${file}`)))), /autostart|auto-launch|smappservice/i.test(cargoToml)],
+    [["daemon.rs"], false],
+  );
+  check(
+    "only where an earlier build left its mark, and the mark goes once the system no longer lists the item",
+    [
+      /fn taken_back\(dir: &Path, unregistered: &dyn Fn\(\) -> bool\) -> bool \{ if !config::holds_login_item\(dir\) \|\| !unregistered\(\) \{ return false; \} config::forget_login_item\(dir\)\.is_ok\(\) \}/.test(login),
+      /let status: isize = unsafe \{ msg_send!\[service, status\] \}; status != ENABLED/.test(login),
+      /const ENABLED: isize = 1;/.test(login),
+    ],
+    [true, true, true],
+  );
+  check(
+    "never from a debug build or outside the bundle that was registered",
+    [
+      /if cfg!\(target_os = "macos"\) && !cfg!\(debug_assertions\) && bundled\(exe\) \{ taken_back\(dir, &system::unregistered\); \}/.test(login),
+      /part\.as_os_str\(\) == "AppTranslocation"/.test(login),
+    ],
+    [true, true],
+  );
+  const callers = sources.flatMap((file) => [...codeOf(file).matchAll(/login::retire\(/g)].map(() => file));
+  check(
+    "one caller, the launch thread, before any daemon is started",
+    [callers, /std::thread::spawn\(move \|\| \{ let host = handle\.state::<Host>\(\); login::retire\(&host\.config_dir, &commands::exe_path\(\)\);/.test(lib)],
+    [["lib.rs"], true],
+  );
+  check(
+    "no build writes the mark, and taking it out is not an account act",
+    [
+      /\blogin_item: Option|insert\(RETIRED_LOGIN_ITEM/.test(config),
+      /accounts_mut|materialize_accounts/.test(between(config, "pub fn holds_login_item(", "pub enum Theme")),
+      /stored\.rest\.remove\(RETIRED_LOGIN_ITEM\)/.test(config),
+    ],
+    [false, false, true],
   );
 }
 

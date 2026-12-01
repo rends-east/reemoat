@@ -74,7 +74,7 @@ auth gate.
 
 ---
 
-## The daemon — 67 routes
+## The daemon — 99 routes
 
 Runs on your machine, reachable through the relay's encrypted channel.
 
@@ -87,11 +87,18 @@ downgrading. What it still drives, unchanged, is every route below against a dae
 on **this** computer, through `REEMOAT_URL`; for a machine anywhere else the client
 is the app.
 
+**The listener answers its own app and programs on this computer, and no other web
+page.** A request whose `Origin` is not the app's own document (or a page served from
+this computer) is `403 foreign_origin`, its preflight included, with no CORS header, so
+a page elsewhere can neither send it nor read the refusal. A caller that sends no
+`Origin` is a program and is not asked. A daemon bound to loopback also answers
+`403 foreign_host` to a `Host` that is not `127.0.0.1`, `localhost` or `[::1]`.
+
 ### Liveness
 
 | | |
 |---|---|
-| `GET /health` | The one route with no credential |
+| `GET /health` | The one route with no credential. Carries `machineKey`, the public half this machine answers handshakes with: public, and believed only by an app reading it over loopback, where it comes from the machine itself rather than from a server naming it |
 
 ### Agents and their credentials
 
@@ -143,7 +150,10 @@ plugin *manifest* does name all three, disclosed in `consent.adds` on
 | | |
 |---|---|
 | `GET /systems` | Every system, and whether a key is saved. Spawns nothing. The built-ins in their own order, then any a plugin added — each carrying `contributedBy` |
-| `PUT /systems/:system` · `DELETE /systems/:system` | Set or clear that system's key |
+| `PUT /systems/:system` · `DELETE /systems/:system` | Set or clear that system's key. A system that is signed in to takes no key, and the `DELETE` signs it out |
+| `POST /systems/:system/sign-in` | Begin signing in to a system that takes a sign-in. Answers the page to open; the daemon listens on its own computer for that page to hand back |
+| `GET /systems/sign-in/:id` | Whether that sign-in is waiting, done or failed, and why |
+| `POST /systems/sign-in/:id/redirect` · `DELETE /systems/sign-in/:id` | Finish it from another computer, with the address the browser was sent back to and could not load; or give it up |
 | `GET /agents/capabilities` | What each harness offers and what it can be pointed at. **Starts an agent per harness**, cached up to ten minutes and read again on the first request after the CLI build that published it changes. Each row carries `cli` — which build of the harness's own CLI published `models` (`version` may be `null`; `source` is `override` or `path`) — `null` where nothing was spawned, absent from daemons older than this field, and never the path it was resolved from |
 | `GET /custom-agents` · `POST /custom-agents` · `PATCH /custom-agents/:id` · `DELETE /custom-agents/:id` | The harness+system+model presets on this machine. A `PATCH` carries all four fields — an edit is a replace, so the pairing is never weighed against a merge |
 | `GET /settings` · `PATCH /settings` | This machine's own preferences — today one: how many minutes a conversation may sit untouched before its agent is shut down, `0` never. **Not the daemon's configuration**, which is env only; this is the narrow class whose owner is the person using the machine. A stored value **overrides** `REEMOAT_IDLE_PARK_MINUTES`, which is the default for a machine nobody has set. `PATCH` rather than `PUT` because the body names only what is changing, so an older client cannot erase a key it has never heard of. Applied to the running daemon before the route answers. Without a durable store the `GET` still answers and the `PATCH` is `503` |
@@ -162,14 +172,35 @@ plugin *manifest* does name all three, disclosed in `consent.adds` on
 
 | | |
 |---|---|
-| `POST /sessions` · `GET /sessions` | Create, list. A create may name a `nickname`; without one the daemon picks a free one. `409 nickname_taken` for a name another session on this machine holds, ended ones included; `400 invalid_nickname` for one that is not lowercase latin, digits and single hyphens, 2–32 characters |
+| `POST /sessions` · `GET /sessions` | Create, list. A create may name a `nickname`; without one the daemon picks a free one. `409 nickname_taken` for a name another session on this machine holds, ended ones included; `400 invalid_nickname` for one that is not lowercase latin, digits and single hyphens, 2–32 characters. `scratch: true` in place of `cwd` is a chat with no folder: it runs in a directory made for it, `/tmp/reemoat-<uid>/<session id>`, put back empty when tmp is cleared, and its workspace carries `scratch: true`; beside a `cwd`, or as anything but `true`, it is `400 bad_request`, and so is it to an older daemon, which wants a `cwd` |
 | `GET /sessions/:id` · `DELETE /sessions/:id` | One session's snapshot; stop it and drop its worktree |
 | `POST /sessions/:id/resume` | Reattach an agent to a session that ended |
-| `POST /sessions/:id/prompt` | Answers 202; the turn runs on the daemon. Sent while a turn is already running it is still 202, carrying `steered` where the agent took it into that turn, `queued` (with `id` and `position`) where the daemon is holding it until the turn ends, or neither where the turn ended under the request and it became an ordinary send. `429 prompt_queue_full` carries the `limit` past which nothing more is held; `409 turn_in_flight` survives and now names only the `/clear`-and-restart window, where the agent's session id is being replaced and nothing may address it. Whether a mid-turn message is taken at all is `midTurnDelivery` on the snapshot — `"steer"`, `"queue"`, or `null` while no agent is up — and an **absent** field names a daemon that still refuses, which is what a client must branch on rather than on a version. A person's `@name` is resolved by the daemon: the text reaches the agent as typed, followed by a note naming each session it matched, and the `prompt` event logs them as `mentions` |
+| `POST /sessions/:id/prompt` | Answers 202; the turn runs on the daemon. Sent while a turn is already running it is still 202, carrying `steered` where the agent took it into that turn, `queued` (with `id` and `position`) where the daemon is holding it until the turn ends, or neither where the turn ended under the request and it became an ordinary send. `429 prompt_queue_full` carries the `limit` past which nothing more is held; `409 turn_in_flight` survives and now names only the `/clear`-and-restart window, where the agent's session id is being replaced and nothing may address it. Whether a mid-turn message is taken at all is `midTurnDelivery` on the snapshot — `"steer"`, `"queue"`, or `null` while no agent is up — and an **absent** field names a daemon that still refuses, which is what a client must branch on rather than on a version. A person's `@name` is resolved by the daemon: the text reaches the agent as typed, followed by a note naming each session it matched, and the `prompt` event logs them as `mentions`. In the conversation of a task that waits where a comment would wake it, the message is that comment instead (Q2.282): the 202 carries `taskComment` (`taskId`, `commentId`, `column`, `columnTitle`, `here`), `here` saying whether the run it woke sent it into this conversation, at `seq`; a slash command, and any message under `wake: false`, are sent as ever |
 | `POST /sessions/:id/cancel` | Stop the turn. The conversation stays loaded |
 | `POST /sessions/:id/async-tasks/:taskId/stop` | Stop one background task the agent left running. Not the turn — background work outlives a prompt by design. `{stopped: false}` is a 200: it had already finished |
 | `POST /sessions/:id/config` | The agent's own controls — mode, model, effort |
 | `POST /sessions/:id/meta` | Title, nickname, pin, where the row sits in the list, and `peerMessages` — whether other agents may list and message this conversation, and it them; `false` narrows the machine's switch and can never widen it, and it is on every snapshot of a daemon that has it (Q2.244). A nickname cannot be cleared: `null` is `400`, a taken one `409 nickname_taken`. `rank` is a position clock — a millisecond, `null` for "follows its age" — and it is **always** on the snapshot, so an absent field names a daemon that cannot store an order. A drop into the pinned group carries `pinned` and `rank` in one request, which is why this is not a route of its own |
+
+### Tasks
+
+What somebody wants done on this machine, and the sessions doing it (Q2.258). A daemon
+older than these answers the bare 404 every unknown route gets, which the app reads as
+"keeps no tasks". `.claude/rules/task-board.md`.
+
+| | |
+|---|---|
+| `GET /tasks` | Every task here, each with the sessions attached to it. `status` is settled on every read: `done` as written, else `needs_you` while a request waits in one of its sessions, `running` while one works, else `ready` as written (the backlog) and `review` for anything else. `assignee` is who holds it in the backlog: `agent` (the task's `agent`, named), `you` (its person) or `nobody`; an older daemon omits it |
+| `POST /tasks` | `{brief, agent \| customAgent, cwd, title?, key?, start?, assignee?, status?, attachments?}`. `attachments` names files `POST /tasks/uploads` staged, which become the task's and go with the first message of every new conversation on it (`400 unknown_attachment` before anything is made, `409 task_files_full` past a task's 100 files or 1 GiB). Without `title` the task is named from the brief's first line. `assignee` is `agent` unless it says `nobody` or `you`, the agent then only what a start would launch; one that starts is its agent's whatever it says. `status` puts it in `ready` (the default), `review` or `done`, and is refused beside `start`. With `start: true` the daemon launches the agent exactly as `POST /sessions` would, attaches it and sends the brief as its first message, and answers `{task, session, sent}`; every refusal a session create has is this route's too, and a refused start leaves no task. A second create under a `key` a task already holds answers that task with `existing: true` and starts nothing. `429 too_many_tasks` only where the machine is full and no task is done |
+| `PATCH /tasks/:id` | `{title?, brief?, summary?, status?, agent?, customAgent?, assignee?, cwd?, rank?, attachments?}`. `rank` is its place among its column's cards, higher first, a finite number or null for its age; alone it answers nothing the task waits on, and an older daemon sends none and ignores it. `attachments` are staged upload ids added to the task's files before anything else changes, refused as a create refuses them; an older daemon ignores them, so a client looks for them in the answer. `status` is `ready`, `running`, `review` or `done`; `400 status_not_settable` for `needs_you`, which only the daemon says. An agent's `task_update` says `running` or `review` only: `done` is its person's. An empty `summary` clears it. The agent and folder are who the next start launches, refused as a start refuses them (`400 invalid_agent`, `404 custom_agent_not_found`); either alone keeps the other. Naming an agent assigns it and moves nothing; `assignee` `nobody` or `you` hands the task to nobody or its person |
+| `DELETE /tasks/:id` | The task and its attachments. Its sessions stay |
+| `POST /tasks/:id/start` | A first start or another attempt: launches what the task holds, or the `agent`, `customAgent` or `cwd` the body names instead, which the task then holds, assigned, and answers as a starting create does |
+| `PUT /tasks/:id/sessions/:sessionId` · `DELETE /tasks/:id/sessions/:sessionId` | Attach a session of this machine, which moves it off any task that held it; detach it. `404 not_attached` for a session that is not on that task |
+| `GET /board` · `PUT /board` | The account's board as YAML, its revision and hash, and what it parses to; a board never written is the default at revision 0. `PUT` takes the YAML as the body with the revision it was read at in `If-Match`: `409 board_revision` names the current one, `400 board_invalid` every line it fails on, and the same text again is no new revision. A change is sent on to every linked machine. Q2.266, Q2.270 |
+| `GET /board/agent` · `POST /board/agent` · `DELETE /board/agent` | The board's config agent on this machine: `{session}` or `null`. `POST {agent, customAgent?, replace?}` answers the one there is (`200`) or starts it (`201`), refused as a session create is; `replace` retires the one there is first. `DELETE` retires it, `{retired}`. Q2.270 |
+| `POST /tasks/:id/move` | A person's move: `{to}` a column or `{exit}` of the task's column, `from` the column they saw it in (`409 task_moved` otherwise), `stop: true` to cancel its agent's turn first. While the run's agent works only a final column takes it (`409 task_working`). Into a work column it makes a run, which starts by itself. Q2.264 |
+| `GET /tasks/:id/comments` · `POST /tasks/:id/comments` | The task's feed and its history. A question is read off its session each time and answered through the session's own routes; `POST {text, attachments?}` goes into a working run's conversation as its person's message, with the files, else into the next run's note and message; files may come with no words. Q2.265 |
+| `POST /tasks/uploads?name=` | A file for a task or a comment, streamed and staged until a create or comment names it; refused and answered as `POST /sessions/:id/uploads` is, and gone after a day if nothing does. Q2.273 |
+| `GET /tasks/:id/files/:fileId` | One of a task's or its comments' files, served as every download is; `404 upload_not_found` for one this machine does not keep |
 
 ### Being asked something
 
@@ -247,13 +278,40 @@ key, and delivered to that machine by its owner's app. `.claude/rules/agent-mess
 | | |
 |---|---|
 | `GET /peer/agents` | The sessions here another machine's agents may reach, as the rows `list_agents` shows: a folder's name, never its path. `403 not_a_link` for a capability that is not one, `403 messaging_off` while agent messaging is off here — `REEMOAT_PEER_MESSAGES=off` or the owner's switch — and `403 messaging_isolated` while this machine keeps its sessions to each other (Q2.244) |
+| `GET /peer/tasks` · `GET /peer/projects` | This machine's board as `list_tasks` prints it, and where work can run here as `list_projects` does: the agents a launch would find and the folders sessions and tasks have used, **as paths**, since a task proposed for this machine has to name one (Q2.259). Refused exactly as `GET /peer/agents` is |
+| `GET /peer/board` | The board this machine runs, for a linked machine behind it. Every board answer between daemons carries `boardRevision` and `boardHash`. Q2.266 |
+| `POST /peer/board` | A board a linked machine just took, `{revision, hash, text}`, kept only where it is the newer: `{adopted, revision, hash}`. Q2.270 |
+| `POST /peer/tasks/:id/handoff` · `GET /peer/tasks/:id/code` · `POST /peer/judge` | A task's run moving here at a higher epoch; its code since a commit, as a git bundle in 512 KiB pieces; a role asked here for another machine's board. A link capability with `task:handoff`, and tasks moving on this machine (`403 tasks_stay`). Q2.269 |
 | `POST /peer/messages` | `{id, from: {ref, name, harness, hops}, to, message, notify}`. **A refusal rides a `200`** as `{ok: false, code, message}`, because the sending agent reads it: the codes are the ones `send_message` answers with. The sending machine is the one the capability names, never the body; the same `id` from one link is delivered once |
 | `POST /peer/notices` | That a session there went idle or ended without answering, for a message this machine sent with `notify`. `202`, or `409 unexpected_notice` for one nothing here asked for — a link cannot wake a session by claiming to answer it |
-| `PUT /peers/links` | `machine:admin`. The link capabilities this machine holds for reaching others, written whole by the owner's app exactly as the control plane minted them, with the control plane's `messaging`, `isolated` and `policyAt`: a `policyAt` older than the one held changes neither flag, only the links, and an absent flag leaves the held one alone. It answers `messaging: {policy, isolated, env, policyAt}`, and an answer without it is a daemon that cannot switch its own sessions off (Q1.654). Nothing reads the links back (Q3.676) |
+| `PUT /peers/links` | `machine:admin`. The link capabilities this machine holds for reaching others, written whole by the owner's app exactly as the control plane minted them, with the control plane's `messaging`, `isolated` and `policyAt`: a `policyAt` older than the one held changes neither flag, only the links, and an absent flag leaves the held one alone. `self: {name}` is what its owner calls this machine, which a board's `on` names it by (Q2.274). It answers `messaging: {policy, isolated, env, policyAt}`, and an answer without it is a daemon that cannot switch its own sessions off (Q1.654). Nothing reads the links back (Q3.676) |
+
+### The devices this machine knows
+
+Every key that has opened an encrypted channel here, and the lock that turns that list
+from a journal into the only way in. `machine:admin` throughout. The control plane is
+not asked and cannot write a row: the list lives in this daemon's database and travels
+only inside the channel. Loopback is outside it — a request with no channel has no key.
+`.claude/rules/e2ee.md`, Q1.655.
+
+| | |
+|---|---|
+| `GET /devices` | `{lock, fingerprint, you, devices}`. Each row is a key: who it said it was, when it was first and last seen, whether it is `known` or `pending`, and the **code** a person compares with the waiting device's own screen before letting it in. `you` is the asking capability's own key, so a list can mark its own row. `fingerprint` is this machine's, as it prints it at start |
+| `PUT /devices/lock` | `{on, device?}`. On, a key not already `known` is refused the channel with `device_not_approved` and filed as `pending`, whatever the control plane signed for it. `device` is the caller's own `{publicKey, name, platform}`, taken only if that key is the one its capability was issued to (`400 invalid_device` otherwise, changing nothing), so whoever turns the lock on stays in even when it arrived over loopback and no channel ever recorded it. `409 lock_needs_loopback` from a daemon whose `REEMOAT_HOST` is not loopback: the lock covers the relay alone |
+| `POST /devices/:id/approve` | Lets a waiting key in. `:id` is the row's id **or its code**, which is what `pnpm client devices approve` is given. `404 device_not_found` |
+| `DELETE /devices/:id` | Forgets a key and ends every channel open on it. `200 {removed: false}` for an id nothing answers to, since the transport replays a `DELETE`. `409 own_device` for the key the request itself rides on: removing it would end the channel carrying the answer |
+
+`GET /sessions` also carries `devicesPending` while the lock is on and something is
+waiting, so the app every device already runs notices a request on the poll it already
+makes. Only a caller holding `machine:admin` is told, since nobody else can answer the
+request, and the field is absent where the list cannot be read.
+
+A row's name is what the device called itself, with anything unseen and anything shaped
+like a code or a fingerprint taken out (Q1.656); a name left empty is `null`.
 
 ---
 
-## The control plane — 67 routes
+## The control plane — 73 routes
 
 Holds the accounts, the machines, the grants and the fleet's signing key.
 `pnpm cpctl` drives it.
@@ -270,7 +328,7 @@ these, so a new route is private by doing nothing. "Public" is not
 | `GET /health` · `GET /v1/jwks` | Liveness, and the public keys every daemon verifies tokens against |
 | `GET /v1/instance` | What this instance allows, its plugin catalogue address (`plugins.catalogue`, `null` on an instance with no market), where it publishes a build of the app (`app.download`, `null` on one that publishes none), whether it publishes the built-in legal documents as its own (`legal.documents`, `false` on an instance that has not claimed them **and** on one predating the field) and its AGPL §13 source offer |
 | `POST /v1/login` | A name **or a confirmed email address**, plus a password, for a bearer session token — not a cookie; nothing here is ambient. Throttled on the submitted identifier and the caller's address |
-| `POST /v1/enroll` | A daemon's one and only control-plane request, ever |
+| `POST /v1/enroll` | A daemon's one and only control-plane request, ever. Beside the signing keys it answers `root`, the key that vouches for later key sets, and `keyset`, the live root's newest statement: `null` where there is none (no root yet, or a root handed over that has not signed one), and both absent from an instance predating them |
 | `POST /v1/provision` | Add a daemon for somebody else. Takes a `pk_`, not an account |
 | `POST /v1/register` · `POST /v1/register/confirm` | Sign up, then prove the address. A taken name answers 409; a taken address does not. Where the instance publishes legal documents (`legal.documents`), `acceptedTerms: true` is required and its absence answers `400 terms_not_accepted`; nothing about the acceptance is stored |
 | `POST /v1/forgot` · `POST /v1/reset` | Mailed recovery. `forgot` answers identically for known, unknown and unverified |
@@ -279,26 +337,28 @@ these, so a new route is private by doing nothing. "Public" is not
 
 | | |
 |---|---|
-| `GET /v1/me` | Who this credential is, and what it may reach, with `permissions: {agentMessaging}` — the account's switch |
+| `GET /v1/me` | Who this credential is, and what it may reach, with `permissions: {agentMessaging}` — the account's switch, and `apiKey` — the key asking, its `bound` and `keySetAt`, `null` for a session |
 | `POST /v1/me/password` | Requires the current one, even under a valid session |
+| `POST /v1/me/delete` | Your own account, irreversibly: `{currentPassword}`, required whenever the account has a password, whichever credential presents. Everything `DELETE /v1/admin/users/:id` removes, with your machines revoked and reported as `machinesRevoked`. `409 last_admin` for a server's only enabled admin, `401 invalid_password` for a wrong password — about the body, not the credential |
 | `GET` · `DELETE /v1/me/sessions` · `DELETE /v1/me/sessions/:id` · `DELETE /v1/me/sessions/current` | Where you are signed in. Each row names the **device** it belongs to where there is one, and falls back to what the `User-Agent` says where there is not |
 | `GET` · `POST /v1/me/devices` · `DELETE /v1/me/devices/:id` | The installations registered on this account. A **device** is not a session and not a credential: a session is one bearer token with an expiry, a device is the computer or phone that keeps producing them, and holding its id proves nothing — it is read only after a session token has already resolved. Registering binds the caller's current session, adopts an id it already holds, and **ignores one it does not** rather than refusing (an id that was retired would otherwise close a sign-in loop with no exit); it refuses an API key with `409 device_needs_session`, because a key has no session for a device to hang off, and `409 device_limit` at the cap — a **refusal** rather than an eviction, so that somebody holding one live session cannot sign every device of the owner out. `POST /v1/login` carries the same block optionally and answers `deviceId`. The listing includes **recently retired** rows, because the question it exists to answer is usually asked after something has gone wrong. Retiring one ends every session bound to it and **no other device's**; `404 device_not_found` covers "no such device" and "not yours" alike. Devices are **not** an authorization subject — a grant is `(user, machine)`, so every device of one person reaches the same fleet — and `relay/authorize.ts` reads no device row, so a revocation stops that installation here on the next request and leaves a machine token already minted alone for its remaining ~300s. `SECURITY.md` carries the windows |
-| `GET` · `POST /v1/me/keys` · `DELETE /v1/me/keys/:keyId` | API keys |
-| `PUT /v1/me/permissions` | `{agentMessaging}` for every machine you own, answering it with `policyAt`. Off revokes every live link either end of which is yours, in the same write, so the relay refuses the next message between two machines before either daemon hears. Each machine's own switch is kept under it. Q1.654 |
+| `GET` · `POST /v1/me/keys` · `DELETE /v1/me/keys/:keyId` | API keys. A row says whether it is `bound` and since `keySetAt`, never to what |
+| `PUT /v1/me/keys/current/binding` | `{publicKey, replace?}`: the X25519 key the **asking** API key dials with, so the capabilities it mints name it (Q1.661). The same key again changes nothing; another is `409 key_bound_elsewhere` with `detail.keySetAt` unless `replace: true`; a session gets `409 binding_needs_api_key`. A revoke ends it with the key |
+| `PUT /v1/me/permissions` | `{agentMessaging?, tasksMove?}` for every machine you own, answering it with `policyAt`. Off revokes every live link either end of which is yours, in the same write, so the relay refuses the next message between two machines before either daemon hears. Each machine's own switch is kept under it. Q1.654 |
 | `PUT /v1/me/email` · `POST /v1/me/email/verify` | The address is the recovery channel: a session changes it alone, an API key proves the password first |
 
 ### Machines and tokens
 
 | | |
 |---|---|
-| `GET` · `POST /v1/machines` · `PATCH /v1/machines/:id` | The machines you own: list, add, rename. Each listed machine carries **`enrolledBy`**, whose enrollment code it enrolled with where that was not yours: a display name, or `"a provisioning key"` (`POST /v1/provision` needs no account, only `REEMOAT_CP_PROVISION_KEY`, so it is the most alarming answer rather than the absent one), or `"a deleted account"` where the enroller's account has gone since, or `"somebody this control plane did not record"` for a machine that enrolled before the column existed — which on an upgraded instance is every machine, and is named rather than folded into the absent case. **Absent or `null`** is your own code, a machine that has never enrolled, or a control plane too old to send the field. It names who **minted** the code, never who redeemed it: `POST /v1/enroll` is public and a daemon presents no account, so a leaked code of your own reports you. It is the disclosure for a substitution no refusal closes; `SECURITY.md` carries the argument and the limits. A machine you own also carries `agentMessaging`, what is in force (the account's switch and its own), `agentMessagingMachine`, its own, and `agentMessagingIsolated`; none is on a machine shared with you |
+| `GET` · `POST /v1/machines` · `PATCH /v1/machines/:id` | The machines you own: list, add, rename. Each listed machine carries **`enrolledBy`**, whose enrollment code it enrolled with where that was not yours: a display name, or `"a provisioning key"` (`POST /v1/provision` needs no account, only `REEMOAT_CP_PROVISION_KEY`, so it is the most alarming answer rather than the absent one), or `"a deleted account"` where the enroller's account has gone since, or `"somebody this control plane did not record"` for a machine that enrolled before the column existed — which on an upgraded instance is every machine, and is named rather than folded into the absent case. **Absent or `null`** is your own code, a machine that has never enrolled, or a control plane too old to send the field. It names who **minted** the code, never who redeemed it: `POST /v1/enroll` is public and a daemon presents no account, so a leaked code of your own reports you. It is the disclosure for a substitution no refusal closes; `SECURITY.md` carries the argument and the limits. A machine you own also carries `agentMessaging`, what is in force (the account's switch and its own), `agentMessagingMachine`, its own, and `agentMessagingIsolated`; none is on a machine shared with you. Every listed machine also carries **`key`**, its machine key as `POST /v1/tokens` would name it: `null` for one that never announced a key, absent from an older control plane |
 | `POST /v1/machines/:id/enrollments` | Mint a single-use code; minting burns the previous |
 | `POST /v1/machines/:id/revoke` | Retire one, which gives its slot back to the limit |
 | `GET` · `PUT` · `DELETE /v1/machines/:id/grants` | Share a machine **you own**, and take it back. A grant is **full access** to the machine, so this is the owner's verb: the admin routes that wrote one are deleted. Addressed by user id — there is no directory an ordinary account may read, so the other person reads theirs off `GET /v1/me`. `404 machine_not_found` for one you do not own, which is the anti-mapping rule rather than a lie; `409 grant_is_owner` for your own grant on both writes (narrowing it would take `machine:admin` off your own hardware, removing it would hide the machine from its owner — retiring it is the verb for that); `404 user_not_found`; `409 user_disabled` for a suspended account, which would otherwise become live the moment somebody re-enabled them; `400 bad_request` for a `userId` that is missing on either verb; `404 grant_not_found` on an unshare that removed nothing |
 | `DELETE /v1/machines/:id/grants/me` | **Give up a share somebody made to you.** The three routes above all resolve through ownership, so a grantee could reach none of them — and a share is written for any `userId` with no consent asked, so what somebody can do to you unasked now has something you can do about it. Your own grant only, and there is no `userId` parameter: the caller is the subject, and a route that took an id would be `DELETE /v1/admin/grants` under another name. `409 grant_is_owner` on a machine you own, because `GET /v1/machines` joins `grants` and an owner without one owns a machine in no list — retiring it is the verb for that; `404 grant_not_found` for both "no such grant" and "no such machine", which is the same anti-mapping rule |
-| `POST /v1/tokens` | The short-lived capability the app spends on one machine. Quota is checked **after** the grant is proved. The answer is also **how a client learns where that machine is and what it will answer as**: `machine.relayUrl`, `machine.relayOnline`, and `machine.key` — the machine's X25519 static, which is IK's precondition and therefore the thing without which no channel can be opened at all. `null` there means a machine that has not dialled since it learned to announce one, and the client turns that into a sentence about updating it rather than into a session without it: there is no mode to fall back to. A route and a key are the same kind of fact — *how to reach this thing* — so they are minted together rather than fetched twice and left to disagree. **`409 device_key_required`** refuses a signed-in installation that has registered no device key: a capability minted for it could not open a channel, so the answer is a refusal with a remedy rather than a credential that fails later about the wrong thing. An **API key** is the deliberate exception and is minted **without** a binding, because a key is no sign-in and has no device to bind to — such a capability works over loopback and is refused by any daemon it reaches on a channel, which is the honest shape rather than a let-off |
+| `POST /v1/tokens` | The short-lived capability the app spends on one machine. Quota is checked **after** the grant is proved. The answer is also **how a client learns where that machine is and what it will answer as**: `machine.relayUrl`, `machine.relayOnline`, and `machine.key` — the machine's X25519 static, which is IK's precondition and therefore the thing without which no channel can be opened at all. `null` there means a machine that has not dialled since it learned to announce one, and the client turns that into a sentence about updating it rather than into a session without it: there is no mode to fall back to. A route and a key are the same kind of fact — *how to reach this thing* — so they are minted together rather than fetched twice and left to disagree. **`409 device_key_required`** refuses a signed-in installation that has registered no device key: a capability minted for it could not open a channel, so the answer is a refusal with a remedy rather than a credential that fails later about the wrong thing. An **API key** bound with `PUT /v1/me/keys/current/binding` is minted with `cnf` for its key and `dev` set to its own id, which is what a script reaching a machine from anywhere spends (`pnpm reemoat`, below). One never bound is minted **without** one: it works over loopback and is refused by any daemon it reaches on a channel |
 | `POST /v1/machines/:id/links` | **Let one of your machines' agents message another's.** `POST` is asked of the **source**, which must be yours (`404 machine_not_found` otherwise, grantee or not), enrolled (`409 machine_not_enrolled`), keyed (`409 machine_key_missing` — the link is bound to that key) and switched on (`403 machine_over_limit` / `owner_disabled`). It answers one link per **other** machine you own that is enrolled, keyed, live, granted to you and within your limit — `{links: [{id, token, expiresAt, target: {id, name, key, relayUrl}}]}`, an empty list when there is none — finding the live `lk_` row or writing one, and minting each a fresh capability every time: `aud` the target, `sub` you, `scp` exactly `["session:message"]`, `cnf.jkt` the **source machine's** key from this service's own pin, `lnk`/`src`/`srcl` naming the link, the source and your label for it, and **90 days** of life, since revocation is the relay reading the row on every channel rather than expiry. Nothing about it is a grant, and no grant ever carries that scope. The app hands the answer to the source's daemon; the Authority holds no message. Nothing lists or removes one link: switching the machine off or isolating it revokes every link it is either end of, and the relay refuses a revoked link's next channel as `404 machine_not_found` (Q3.676). The answer also carries `messaging`, `isolated` and `policyAt`: a source that is off is answered `{links: [], messaging: false}` and one that is isolated `{links: [], messaging: true, isolated: true}`, both before its key is asked about; `machine_key_missing` carries `{messaging, isolated, policyAt}` in its `detail` for the app to hand over with an empty set; a target that is off or isolated is left out. Q7.150, Q1.654 |
-| `PUT /v1/machines/:id/permissions` | `{agentMessaging?, isolated?}` for one machine you own, at least one of them (`404 machine_not_found` otherwise), answering its own two values and `policyAt`. `isolated` keeps its sessions to each other while messaging is on there, and is kept while it is off. Off or isolated revokes every live link it is either end of, in the same write. Q1.654 |
+| `PUT /v1/machines/:id/permissions` | `{agentMessaging?, isolated?, tasksMove?}` for one machine you own, at least one of them (`404 machine_not_found` otherwise), answering its own two values and `policyAt`. `isolated` keeps its sessions to each other while messaging is on there, and is kept while it is off. Off or isolated revokes every live link it is either end of, in the same write. Q1.654 |
 
 ### Admin
 
@@ -307,7 +367,7 @@ password change is refused all of it by a second positional gate.
 
 | | |
 |---|---|
-| `GET` · `POST /v1/admin/users` · `DELETE /v1/admin/users/:id` | Delete is irreversible; disable is not |
+| `GET` · `POST /v1/admin/users` · `DELETE /v1/admin/users/:id` | Delete is irreversible; disable is not. Somebody else's account only: your own is `POST /v1/me/delete` |
 | `POST /v1/admin/users/:id/disable` · `/enable` · `/invite` | Suspend and restore an account, or mail an invitation |
 | `PUT` · `DELETE /v1/admin/users/:id/machine-limit` | The commercial limit, per person |
 | `GET` · `POST · PATCH /v1/admin/machines[/:id]` | Every machine in the fleet, whoever owns it |
@@ -316,10 +376,12 @@ password change is refused all of it by a second positional gate.
 | `GET /v1/admin/grants` | Who holds what, paged. **The `PUT` and `DELETE` are deleted** — a grant is full access to a machine that runs agents as its owner, and an admin writing one for a machine they do not own was one request from that. Sharing is `PUT /v1/machines/:id/grants`; the read is kept, because an operator who cannot see this table cannot answer "why can this person reach that machine" |
 | `GET` · `PUT /v1/admin/settings` · `POST /v1/admin/settings/test` | Env-seeded, database-owned; the answer says which side won |
 | `GET /v1/admin/mail` · `POST /v1/admin/mail/:id/retry` | The outbox, and pushing a stuck message again |
-| `GET` · `POST /v1/admin/signing-keys` · `DELETE /v1/admin/signing-keys/:kid` | Rotate publishes **both**; retire once the fleet has re-enrolled |
+| `GET` · `POST /v1/admin/signing-keys` · `DELETE /v1/admin/signing-keys/:kid` | Rotate publishes **both** and the **oldest** goes on signing (`signs` in the listing); retiring it is the switch. The `POST` and the `DELETE` answer the `statement` now in force, or `null` where the root is off this host and somebody has to sign one; the `GET` answers the key rows alone, and the statement is on `GET /v1/admin/root`. The `POST` refuses `409 too_many_keys` once sixteen are active, which is as many as a statement may name. The `DELETE` refuses `409 machines_behind` (with `detail.behind`) while a dialled-in machine has not been offered the statement naming the key that would sign next, unless it carries `?force=1`, which is for a leaked key. The `DELETE` also answers `behind`, the machines dialled in that had not been offered the statement naming the key that signs next, and refuses `409 statement_stale` where an off-host root has not stated that key at all |
+| `GET` · `POST /v1/admin/root` | The root that vouches for the signing keys: its public half, whether its private half is on this host (`online`), and the statement in force with whether it is `current`. `POST {jwk, handover?}` hands the root to a key made elsewhere: this host then holds no private half of it and erases the old one's. `handover` is required only when the root being left is itself off this host (`409 handover_required`) |
+| `GET /v1/admin/keyset/draft` · `POST /v1/admin/keyset` | What an off-host root signs next (`{iss, v, keys}`), and installing the result. Refused unless it is the live root's signature, a version above the newest, and names **exactly** the active keys, by id and by key (`409 keyset_mismatch`): a statement that left the signer out, or named it over other key bytes, would darken the fleet |
 | `GET` · `POST /v1/admin/provisioning-key` | Minting is the only verb; nothing ever draws the key |
 | `GET /v1/admin/relay` | Which tunnels are up, and how long an offline machine has been that way |
-| `GET /v1/admin/fleet` | What every machine is *running*, connected or not — the daemon build, the protocol it agreed, and which build of each agent CLI it would launch (`agents`, harness → version, as of its last dial; `null` from a daemon older than the field). The inventory a protocol change or an agent rollout is planned from |
+| `GET /v1/admin/fleet` | What every machine is *running*, connected or not — the daemon build, the protocol it agreed, which build of each agent CLI it would launch (`agents`, harness → version, as of its last dial; `null` from a daemon older than the field), and the key-set statement it held when it dialled (`keyset`, so one dial behind what it holds now; `null` from a daemon that does not say), beside the statement in force. The inventory a protocol change, an agent rollout or a key retirement is planned from |
 
 ### Outside `/v1`
 
@@ -344,6 +406,49 @@ one of them ends — the page that says the product is an app and, where
 no device key, so it cannot open the encrypted channel a daemon is reached through —
 it could load the app and reach no machine at all. The gate's list above is closed:
 an address outside it answers the error envelope, whatever the method. Q1.649.
+
+## From a script — `pnpm reemoat`
+
+Your own logic — a CI job, a cron, a server of yours — creates and moves tasks on any machine of
+yours with an API key, from anywhere. **It goes the app's way, not around it**: the client in
+`packages/cli` makes a device key on first use, binds it to the API key
+(`PUT /v1/me/keys/current/binding`), and opens the same encrypted channel through the relay the
+app opens. The Authority sees which machine and a public key; the relay carries bytes it cannot
+read; **a brief reaches nobody but the machine**. Q1.661, Q4.131.
+
+```bash
+export REEMOAT_SERVER=https://<the address you sign in at>  REEMOAT_API_KEY=rk_…  REEMOAT_MACHINE=<id or name>
+pnpm reemoat machines
+pnpm reemoat task add --cwd '~/code/app' --agent claude --brief 'Fix the flaky test' --key ci-1234 --start
+pnpm reemoat task wait <id> --until review,done --timeout 3600
+pnpm reemoat task move <id> --to done
+pnpm reemoat board > board.yaml; pnpm reemoat board put board.yaml --revision <n>
+```
+
+- **The daemon's own routes, unchanged**: `POST /tasks`, `PATCH`, `/start`, `/move`, `/comments`,
+  `GET /tasks`, `GET`/`PUT /board`, with the grant's scopes there. The library is
+  `reemoat({server, apiKey})` → `tasks`, `board`, `machines()`, and `request()` for any other route.
+- **A `key` makes a create safe to send again**: the same key answers the task it made
+  (`existing: true`). The client makes one when none is given, and retries only what is safe to.
+- **Quote a `~`** in `--cwd`: the machine expands it, and an unquoted one is your own shell's home.
+- **Turn the machine's lock on** where a script reaches it (`pnpm client devices lock`, or the app):
+  a key that leaked then reaches nothing. A new script waits as pending with a code; it prints the
+  same code, exits 3, and is let in from the app's device list or with
+  `pnpm client devices approve <code>`. Nothing was sent.
+- **One API key per installation.** A second one with the same key is `key_bound_elsewhere`;
+  `reemoat device rebind` moves the binding, after which the first stops reaching machines.
+- **For CI**, `reemoat device export` prints `REEMOAT_DEVICE_KEY` to keep as a secret beside the
+  API key, approved once; `REEMOAT_MACHINE_KEY` pins the machine before first contact. Keys
+  otherwise live in `~/.config/reemoat` (`REEMOAT_CLIENT_HOME`), one per server and account, `0600`.
+- **Exit codes**: 0 done, 1 refused, 2 usage, 3 waiting to be let in, 4 the machine's key changed
+  (`reemoat machines trust <m> --fingerprint <fp>` after comparing it), 5 unreachable, 6 a wait ran
+  out. `--json` puts answers and errors on stdout.
+
+| What is revoked | When the script stops |
+|---|---|
+| The API key | its next request to the Authority; a token already minted, ≤ 300 s + 60 s |
+| The key's device row on the machine (`pnpm client devices remove`) | at once, open channels included |
+| Over loopback (`REEMOAT_URL`) | ≤ 360 s, as a plain bearer |
 
 ## What is served to a browser
 

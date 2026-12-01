@@ -1,5 +1,6 @@
 import { Paperclip, RefreshCw, X } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -18,6 +19,7 @@ import {
   echoAttachments,
   forgetAttachments,
   removeAttachment,
+  reorderAttachments,
   restoreAttachments,
   pastedName,
   sendableAttachments,
@@ -27,8 +29,20 @@ import {
   type PendingAttachment,
 } from "../attach";
 import type { DaemonClient } from "../daemon";
-import { clearEcho, echoFor, echoVersion, sendFloor, setEcho, subscribeEchoes, type PendingEcho } from "../echo";
-import { errorText } from "../http";
+import {
+  arrivedFor,
+  clearEcho,
+  doubtSend,
+  echoClaimed,
+  echoFor,
+  echoVersion,
+  sendFloor,
+  setEcho,
+  subscribeEchoes,
+  takeArrived,
+  type PendingEcho,
+} from "../echo";
+import { errorText, isTransportFailure } from "../http";
 import { keyOf, type SessionKey, type SessionRef } from "../ids";
 import { composerKey } from "../keys";
 import {
@@ -42,6 +56,7 @@ import {
   subscribeMentions,
 } from "../mentions";
 import { formatBytes } from "../paths";
+import { previewable } from "../preview";
 import { store, type AgentCommandList, type AppState } from "../store";
 import {
   acceptsMidTurn,
@@ -72,6 +87,7 @@ import {
 import { COLUMN, IconButton, Spinner } from "./bits";
 import {
   buildCommands,
+  clearsContext,
   completion,
   configChoices,
   filterCommands,
@@ -79,13 +95,20 @@ import {
   typedConfigCommand,
 } from "./commands";
 import { CommandMenu } from "./CommandMenu";
+import { ImagePreview } from "./ImagePreview";
 import { MentionMenu } from "./MentionMenu";
 import { SendSlot } from "./SendSlot";
 import { slotOccupant } from "./slotSwap";
+import { TILE_SHORTCUTS, useTileDrag } from "./tileDrag";
 import { toast } from "./Toast";
 
 // Outside the store: a draft outlives an unmount without waking every subscriber per keystroke.
 const drafts = new Map<string, string>();
+
+/** A message typed before its conversation existed and refused after it did: the conversation's box opens holding it. */
+export function holdDraft(key: string, text: string): void {
+  if (text.length > 0) drafts.set(key, text);
+}
 
 // A prompt the daemon has not answered, by session: a Stop pressed meanwhile waits for it, since until then there is no turn to cancel.
 const sendsInFlight = new Map<string, Promise<void>>();
@@ -135,7 +158,9 @@ function sendable(text: string, list: readonly PendingAttachment[], refused: boo
   return canSend(text, list, refused) && !stalled(list);
 }
 
-const CLEAR_REFUSAL = "/clear waits for the agent to finish — stop it, or send it after";
+function clearRefusal(command: string): string {
+  return `${command} waits for the agent to finish — stop it, or send it after`;
+}
 
 let uploadSeq = 0;
 
@@ -172,6 +197,12 @@ export function Composer({
 
   useSyncExternalStore(subscribeAttachments, attachmentsVersion);
   const attachments = attachmentsFor(key);
+  const pictures = attachments.filter((item) => item.state !== "failed" && previewable(item.mimeType, item.size));
+  const others = attachments.filter((item) => !pictures.includes(item));
+  const tileDrag = useTileDrag(
+    pictures.map((item) => ({ id: item.localId, name: item.name })),
+    (order) => reorderAttachments(key, order),
+  );
   useSyncExternalStore(subscribeEchoes, echoVersion);
   const echo = echoFor(key);
   const slotsFull =
@@ -418,6 +449,21 @@ export function Composer({
     }
   }, [parked]);
 
+  // A send given back as lost that the log has since shown: its copy leaves the box unless the reader has changed it (Q3.713).
+  const arrived = arrivedFor(key);
+  useEffect(() => {
+    if (arrived === null) return;
+    takeArrived(key, arrived);
+    if ((drafts.get(key) ?? "") === arrived.text) {
+      drafts.delete(key);
+      setText("");
+    }
+    for (const chip of attachmentsFor(key)) {
+      if (chip.uploadId !== null && arrived.attachments.some((file) => file.uploadId === chip.uploadId)) removeAttachment(key, chip.localId);
+    }
+    toast("ok", "That message did arrive.");
+  }, [arrived, key]);
+
   if (row === undefined) return null;
   const session = row.snapshot;
   // Nothing takes this box off the screen: Send is gated, never the box.
@@ -429,7 +475,7 @@ export function Composer({
     ? false
     : session.status === "stopping" || (!midTurnOk && (blocked || working));
   // The daemon refuses `/clear` while the agent works or waits, turn or not, so it is refused here too (Q2.232).
-  const clearRefused = !revising && canCancelTurn(session) && text.trim() === "/clear";
+  const clearRefused = !revising && canCancelTurn(session) && clearsContext(session.agent, text.trim(), commands);
   const sendRefused = sessionRefused || clearRefused;
   const slotSends = sendable(text, attachments, sendRefused);
   // A refusal about the draft keeps a disabled Send rather than putting Stop under a thumb aimed at Send.
@@ -441,7 +487,7 @@ export function Composer({
     ? session.status === "stopping"
       ? "This session is stopping — it cannot take a message"
       : clearRefused
-        ? CLEAR_REFUSAL
+        ? clearRefusal(text.trim())
         : "Wait for the agent — this machine's daemon cannot take a message yet"
     : stalled(attachments)
       ? "An attachment did not upload — retry it or remove it"
@@ -568,10 +614,11 @@ export function Composer({
     // Read live: a late caller may have gained a chip since this render, and the live list is cleared below.
     const sent = [...attachmentsFor(key)];
     const { ids: sending } = sendableAttachments(sent);
+    const held = store.getSnapshot();
     const echo: PendingEcho = {
       text: body,
       seq: Number.MAX_SAFE_INTEGER,
-      after: sendFloor(key, store.getSnapshot().transcripts.get(key)?.events.at(-1)?.seq ?? 0),
+      after: sendFloor(key, held.transcripts.get(key)?.events.at(-1)?.seq ?? 0, held.rowsByKey.get(key)?.snapshot.lastSeq ?? 0),
       attachments: echoAttachments(sent),
     };
     setEcho(key, echo);
@@ -596,10 +643,16 @@ export function Composer({
         // `promptLanded` also settles the echo, since the prompt event often beats this answer.
         store.promptLanded(sessionRef, echo, result.seq);
         store.applySnapshot(sessionRef, result.session);
+        // Taken by the task as a comment that went elsewhere or waits: nothing in this conversation says where it is.
+        if (result.taskComment !== undefined && !result.taskComment.here) toast("ok", `Added to the task as a comment. It is in ${result.taskComment.columnTitle} now.`);
       })
       .catch((cause: unknown) => {
+        // Its prompt event is already in the conversation: the answer was lost, the message was not.
+        if (isTransportFailure(cause) && echoClaimed(echo)) return;
         // Restore the chips with the text: the uploads are still valid.
         clearEcho(key, echo);
+        // A dead link says nothing about whether it arrived: if its prompt event turns up, the copy given back here is taken back (Q3.713).
+        if (isTransportFailure(cause)) doubtSend(key, echo);
         if (onScreen()) {
           update(body);
         } else if (body.length === 0) {
@@ -671,10 +724,43 @@ export function Composer({
           dragging ? "bg-raised ring-1 ring-edge-strong ring-inset" : "bg-surface"
         }`}
       >
+      {/* A picture is a tile that opens the viewer, as it will in the conversation (Q3.752); a failed one is a chip, with its reason and Retry. */}
+      {/* Dragged into the order they are sent in (Q3.756); the carried tile is never transitioned, its neighbours slide. */}
+      {pictures.length > 0 && (
+        <ul ref={tileDrag.listRef} className="flex flex-wrap gap-2 pt-1 pb-2">
+          {pictures.map((item, index) => {
+            const shift = tileDrag.shiftFor(index);
+            const lifted = tileDrag.dragging === item.localId;
+            return (
+              <li
+                key={item.localId}
+                {...tileDrag.bind(item.localId, index)}
+                style={shift === null ? undefined : { transform: `translate(${String(shift.x)}px, ${String(shift.y)}px)` }}
+                className={`relative rounded-lg ${tileDrag.sliding && !lifted ? "slides" : ""} ${lifted ? "z-10 shadow-lg" : ""}`}
+              >
+                <PendingPicture item={item} shortcuts={pictures.length > 1 ? TILE_SHORTCUTS : undefined} />
+                {item.state === "uploading" && (
+                  <div aria-hidden={true} className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-surface/70 text-2xs text-muted">
+                    <Spinner />
+                    {item.progress > 0 && `${Math.round(item.progress * 100)}%`}
+                  </div>
+                )}
+                {/* A wrapper places it: the button's own `relative` would win over an `absolute` beside it. A press on it never carries the tile. */}
+                <span data-tile-keep="" className="absolute top-1 right-1">
+                  <IconButton icon={X} label={`Remove ${item.name}`} tone="plain" size="sm" onClick={() => removeAttachment(key, item.localId)} />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p role="status" aria-live="polite" className="sr-only">
+        {tileDrag.announcement}
+      </p>
       {/* Row gap 12px so the grown tap targets of wrapped chips do not overlap. */}
-      {attachments.length > 0 && (
+      {others.length > 0 && (
         <ul className="flex flex-wrap gap-x-1.5 gap-y-3 pb-2">
-          {attachments.map((item) => (
+          {others.map((item) => (
             <li
               key={item.localId}
               className={`flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-2xs ${
@@ -825,9 +911,7 @@ export function Composer({
           className="no-focus-ring block min-h-11 w-full resize-none overflow-hidden bg-transparent px-2 py-2.5 text-sm outline-none"
         />
 
-      {sendDrawn && sendRefusal === CLEAR_REFUSAL && (
-        <p className="px-2 pt-1 text-2xs text-muted">{CLEAR_REFUSAL}</p>
-      )}
+      {sendDrawn && clearRefused && <p className="px-2 pt-1 text-2xs text-muted">{sendRefusal}</p>}
 
       <div className="mt-1.5 flex items-center gap-2 sm:gap-3">
         <IconButton
@@ -861,5 +945,20 @@ export function Composer({
       </form>
       </div>
     </div>
+  );
+}
+
+/** A picture not yet sent, drawn from the file itself; once uploaded it is cached under the key the conversation reads it by. */
+function PendingPicture({ item, shortcuts }: { item: PendingAttachment; shortcuts: string | undefined }): ReactNode {
+  const fetcher = useCallback((): Promise<Blob> => Promise.resolve(item.file), [item.file]);
+  return (
+    <ImagePreview
+      look="tile"
+      shortcuts={shortcuts}
+      cacheKey={item.uploadId === null ? `local:${item.localId}` : `u:${item.uploadId}`}
+      fetcher={fetcher}
+      name={item.name}
+      bytes={item.size}
+    />
   );
 }

@@ -941,6 +941,23 @@ pub fn set_legacy_root_holder(dir: &Path, origin: &str) -> Result<(), String> {
     write_stored(dir, &stored)
 }
 
+/// What an earlier build wrote once it had registered this app to open at login; no build
+/// writes it now, so it reads as a key from another build (Q7.161).
+const RETIRED_LOGIN_ITEM: &str = "login_item";
+
+pub fn holds_login_item(dir: &Path) -> bool {
+    read_stored(dir).rest.contains_key(RETIRED_LOGIN_ITEM)
+}
+
+/// Not an account act, so a pre-accounts file stays one.
+pub fn forget_login_item(dir: &Path) -> Result<(), String> {
+    let mut stored = read_stored(dir);
+    if stored.rest.remove(RETIRED_LOGIN_ITEM).is_none() {
+        return Ok(());
+    }
+    write_stored(dir, &stored)
+}
+
 /// A palette, in the page's own spelling (Q3.671).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {
@@ -986,11 +1003,12 @@ pub fn write_theme(dir: &Path, theme: Theme) -> Result<bool, String> {
 mod tests {
     use super::{
         bind_account, claim_bare, default_server, erase_device, erase_device_key_fallback,
-        forget_account, give_up_device_key, materialize_accounts, normalize_origin, read_accounts,
-        read_device, read_device_key_fallback, read_server, read_theme, rename_account,
-        server_file, set_bound, set_signed_in, show_account, temp_name, unreadable_file,
-        write_device, write_device_key_fallback, write_server, write_theme, Bind, BindRequest,
-        Evidence, Proof, Theme, DEFAULT_SERVER,
+        forget_account, forget_login_item, give_up_device_key, holds_login_item,
+        materialize_accounts, normalize_origin, read_accounts, read_device,
+        read_device_key_fallback, read_server, read_theme, rename_account, server_file, set_bound,
+        set_signed_in, show_account, temp_name, unreadable_file, write_device,
+        write_device_key_fallback, write_server, write_theme, Bind, BindRequest, Evidence, Proof,
+        Theme, DEFAULT_SERVER,
     };
     use std::path::Path;
 
@@ -2226,6 +2244,46 @@ mod tests {
             .contains("accounts"));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&old);
+    }
+
+    #[test]
+    fn an_earlier_builds_login_mark_is_found_and_taken_out_alone() {
+        let dir = scratch("login-mark");
+        assert!(!holds_login_item(&dir), "no file holds no mark");
+        assert_eq!(forget_login_item(&dir), Ok(()));
+        assert!(
+            !server_file(&dir).exists(),
+            "and forgetting nothing writes nothing"
+        );
+
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            server_file(&dir),
+            format!(
+                r#"{{"server":"{A}","devices":{{"{A}":"dv_a"}},"login_item":true,"tomorrow":{{"k":1}}}}"#
+            ),
+        )
+        .unwrap();
+        assert!(holds_login_item(&dir));
+        assert!(write_theme(&dir, Theme::Dark).unwrap());
+        assert!(holds_login_item(&dir), "another setting's write keeps it");
+
+        assert_eq!(forget_login_item(&dir), Ok(()));
+        assert!(!holds_login_item(&dir));
+        let text = std::fs::read_to_string(server_file(&dir)).unwrap();
+        assert!(!text.contains("login_item"));
+        assert!(text.contains("tomorrow"), "a later build's key is kept");
+        assert!(
+            !text.contains("accounts"),
+            "and a pre-accounts file stays one"
+        );
+        assert_eq!(read_device(&dir, A).as_deref(), Some("dv_a"));
+        assert_eq!(read_theme(&dir), Theme::Dark);
+
+        let written = std::fs::read(server_file(&dir)).unwrap();
+        assert_eq!(forget_login_item(&dir), Ok(()));
+        assert_eq!(std::fs::read(server_file(&dir)).unwrap(), written);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

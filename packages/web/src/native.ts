@@ -116,6 +116,7 @@ export interface NativeAccountMove {
 
 let boot: NativeBoot | null = null;
 let hydrating = inNativeShell();
+let bootFailed = false;
 
 /** Declared above `hostReady`, whose module-body call reads it synchronously. */
 const REBIND_PATIENCE_MS = 2_000;
@@ -144,11 +145,19 @@ export const hostReady: Promise<NativeBoot | null> = inNativeShell()
         generation = answer.generation ?? null;
         return answer;
       })
-      .catch(() => null)
+      .catch(() => {
+        bootFailed = true;
+        return null;
+      })
       .finally(() => {
         hydrating = false;
       })
   : Promise.resolve(null);
+
+/** The host never answered its boot call: a failure, never a signed-out answer. */
+export function hostBootFailed(): boolean {
+  return bootFailed;
+}
 
 export function nativeHydrating(): boolean {
   return hydrating;
@@ -156,6 +165,12 @@ export function nativeHydrating(): boolean {
 
 export function nativeBoot(): NativeBoot | null {
   return boot;
+}
+
+/** What this installation calls itself: to the Authority when it registers, and to a machine inside the channel. */
+export function deviceLabel(): { name: string; platform: string } | null {
+  if (boot === null || !inNativeShell()) return null;
+  return { name: boot.hostName ?? "This computer", platform: boot.platform };
 }
 
 export function controlPlaneOrigin(): string {
@@ -436,4 +451,25 @@ function interceptExternalLinks(): void {
   );
 }
 
-if (inNativeShell()) interceptExternalLinks();
+/** A whole insertion of control characters or AppKit's function-key codes, which no keyboard types as text. */
+const STRAY_KEY_TEXT = /^[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-]+$/;
+
+/** A key a field leaves unhandled reaches tao's view beside an account's webview, which types it into the field (Q3.755). */
+export function strayKeyText(inputType: string, data: string | null): boolean {
+  return inputType === "insertText" && data !== null && STRAY_KEY_TEXT.test(data);
+}
+
+function refuseStrayKeyText(): void {
+  document.addEventListener(
+    "beforeinput",
+    (event) => {
+      if (strayKeyText(event.inputType, event.data)) event.preventDefault();
+    },
+    true,
+  );
+}
+
+if (inNativeShell()) {
+  interceptExternalLinks();
+  refuseStrayKeyText();
+}

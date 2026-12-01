@@ -1,8 +1,11 @@
+import { approvalCode, keyFingerprint } from "@reemoat/protocol";
 import { mintToken, registerDevice } from "./cp";
 import {
   ChannelRefused,
+  DEVICE_NOT_APPROVED,
   bodyBytes,
   bodyText,
+  fromBase64Url,
   openChannel,
   type Channel,
   type ChannelFactory,
@@ -21,6 +24,8 @@ import {
   withTimeout,
 } from "./http";
 import { localBaseFor } from "./localRoute";
+import { readMachineKey, storedPins, weighOfferedKey, type MachinePins } from "./machinePins";
+import { nativeBoot } from "./native";
 import type { MachineId } from "./ids";
 import { monotonicNow } from "./wake";
 import type { DaemonHealth, MachineRecord, Scope } from "./wire";
@@ -84,6 +89,10 @@ export type OfflineReason =
   | "no_machine_key"
   // The Authority still refuses this installation's device key after mint's one re-registration attempt.
   | "no_device_key"
+  // The server names a key this device did not pin for the machine, and the pinned one no longer answers (Q1.657).
+  | "machine_key_changed"
+  // The machine lets in only keys its owner approved, and this device's is waiting there (Q1.655).
+  | "device_pending"
   | null;
 
 export type MissingRow = "loading" | "no_machine" | "not_here" | "unreachable";
@@ -134,6 +143,38 @@ export interface MachineState {
   tokenExpiresAt: number | null;
   health: DaemonHealth | null;
   lastError: string | null;
+  /** Of the key this device dials with, to compare by eye with what the machine prints; null before one is held. */
+  keyFingerprint: string | null;
+  /** Set while the server names another key than the one held: what trusting it would switch to. */
+  offeredKeyFingerprint: string | null;
+  /** What this device shows while it waits to be let in; the machine's owner sees the same beside the request. */
+  approvalCode: string | null;
+}
+
+/** What a connection reads from outside itself, as parameters so a driver holds real values without a shell. */
+export interface MachinePorts {
+  pins?: MachinePins;
+  devicePublicKey?: () => string | null;
+  /** This device says it is offline, or the server is unreachable or refusing: a probe that fails then proves nothing about a key. */
+  linkInDoubt?: () => boolean;
+}
+
+const fingerprints = new Map<string, string | null>();
+
+/** Memoised: `state()` is read on every publish. */
+function fingerprintOf(key: string | null): string | null {
+  if (key === null) return null;
+  const held = fingerprints.get(key);
+  if (held !== undefined) return held;
+  const bytes = fromBase64Url(key);
+  const made = bytes === null || bytes.length !== 32 ? null : keyFingerprint(bytes);
+  fingerprints.set(key, made);
+  return made;
+}
+
+function approvalCodeOf(device: string | null): string | null {
+  const ours = device === null ? null : fromBase64Url(device);
+  return ours === null || ours.length !== 32 ? null : approvalCode(ours);
 }
 
 // Whitelist: an unknown method is unsafe, and the daemon's DELETEs are idempotent.
@@ -180,12 +221,20 @@ export class MachineConnection {
   private token: { value: string; expiresAt: number } | null = null;
   private minting: Promise<string> | null = null;
   private machineKey: string | null = null;
+  /** Another key the server names for this machine while a different one is pinned; never dialled until accepted. */
+  private offeredKey: string | null = null;
+  /** The last relay probe was answered by the machine refusing this device, rather than by nothing. */
+  private pendingApproval = false;
+  private readonly pins: MachinePins;
+  private readonly devicePublicKey: () => string | null;
+  private readonly linkInDoubt: () => boolean;
   private channel: Channel | null = null;
   private channelKey: string | null = null;
   private channelBase: string | null = null;
   private chosen: Route | null = null;
   private resolving: Promise<Route | null> | null = null;
   private chosenAt = 0;
+  private probeBegan = 0;
   // Set on a loopback wrong_machine and cleared in update on every wake.
   private localDenied = false;
 
@@ -201,7 +250,11 @@ export class MachineConnection {
     record: MachineRecord,
     onChange: () => void,
     private readonly channels: ChannelFactory = openChannel,
+    ports: MachinePorts = {},
   ) {
+    this.pins = ports.pins ?? storedPins();
+    this.devicePublicKey = ports.devicePublicKey ?? ((): string | null => nativeBoot()?.devicePublicKey ?? null);
+    this.linkInDoubt = ports.linkInDoubt ?? ((): boolean => false);
     this.id = record.id as MachineId;
     this.name = record.name;
     this.relayUrl = record.relayUrl;
@@ -217,6 +270,7 @@ export class MachineConnection {
     this.agentMessagingIsolated = record.agentMessagingIsolated;
     this.scopes = record.scopes;
     this.onChange = onChange;
+    if (record.key !== undefined) this.takeOfferedKey(readMachineKey(record.key));
   }
 
   /** As `PUT …/permissions` answered; the sum follows it, since the switch is pressable only while the account's is on. */
@@ -254,6 +308,8 @@ export class MachineConnection {
       this.lastError = null;
     }
     this.scopes = record.scopes;
+    // A listing is asked the moment a machine stops answering, so a key the server changed is known before the next probe fails.
+    if (record.key !== undefined) this.takeOfferedKey(readMachineKey(record.key));
     this.onChange();
   }
 
@@ -280,6 +336,9 @@ export class MachineConnection {
       tokenExpiresAt: this.token?.expiresAt ?? null,
       health: this.health,
       lastError: this.lastError,
+      keyFingerprint: fingerprintOf(this.machineKey),
+      offeredKeyFingerprint: fingerprintOf(this.offeredKey),
+      approvalCode: this.offlineReason === "device_pending" ? approvalCodeOf(this.devicePublicKey()) : null,
     };
   }
 
@@ -330,11 +389,14 @@ export class MachineConnection {
       }
       this.token = null;
       this.reach = "offline";
+      // The server's own word for a row whose daemon has not started: one reason, not a first and a second (Q3.709).
       this.offlineReason = isTransportFailure(error)
         ? "cp_unreachable"
         : meansDeviceKeyMissing(error)
           ? "no_device_key"
-          : "no_token";
+          : ApiError.isApiError(error) && error.code === "machine_not_enrolled"
+            ? "not_enrolled"
+            : "no_token";
       this.lastError = describe(error);
       this.onChange();
       throw error;
@@ -349,17 +411,70 @@ export class MachineConnection {
 
     this.relayUrl = issued.machine.relayUrl;
     this.relayOnline = issued.machine.relayOnline;
-    this.machineKey = issued.machine.key ?? null;
+    this.takeOfferedKey(readMachineKey(issued.machine.key));
 
     this.onChange();
     return issued.token;
   }
 
+  /** The first key a machine is named with is kept, and one that differs later is not dialled until somebody here says so (Q1.657). */
+  private takeOfferedKey(offered: string | null): void {
+    const weighed = weighOfferedKey(this.pins.get(this.id), offered);
+    if (weighed.kind === "none") {
+      this.machineKey = null;
+      this.offeredKey = null;
+      return;
+    }
+    if (weighed.kind === "use" && weighed.pin) this.pins.set(this.id, weighed.key);
+    this.machineKey = weighed.key;
+    this.offeredKey = weighed.kind === "changed" ? weighed.offered : null;
+  }
+
+  /** Read off the machine itself over loopback, so it outranks whatever the server named. */
+  private learnLocalKey(announced: unknown): void {
+    const key = readMachineKey(announced);
+    if (key === null) return;
+    if (this.pins.get(this.id) !== key) this.pins.set(this.id, key);
+    this.machineKey = key;
+    this.offeredKey = null;
+  }
+
+  /** Somebody here says the key they compared is the machine's: pinned only while that one is still what is on offer (Q1.657). */
+  acceptOfferedKey(expected: string): boolean {
+    if (this.offeredKey === null || fingerprintOf(this.offeredKey) !== expected) return false;
+    this.pins.set(this.id, this.offeredKey);
+    this.machineKey = this.offeredKey;
+    this.offeredKey = null;
+    this.closeChannel();
+    this.chosen = null;
+    this.reach = "unknown";
+    this.offlineReason = null;
+    this.onChange();
+    return true;
+  }
+
+  /** Drops the belief that the route is up, with the idle connections and any stream nothing arrives on. A request in flight keeps its own answer or its own timeout (Q3.712). */
   forgetRoute(): void {
     if (this.chosen === null) return;
     this.chosen = null;
-    this.closeChannel();
+    this.channel?.dropRedialable();
     this.onChange();
+  }
+
+  /** One socket died on a route still believed in: the idle connections may have died with it, and the route is kept for the redial (Q3.715). */
+  suspectRoute(): void {
+    // A forgotten route is believed in by nobody, and whoever forgot it has already dropped what there was to drop.
+    if (this.chosen === null) return;
+    this.channel?.dropIdle();
+  }
+
+  /** Forgets the route, and ends every connection dialled before the last absence began, in use or not (Q3.703, Q3.712). */
+  abandonRoute(absentSince: number): void {
+    const held = this.chosen !== null;
+    // Forgotten first: a stream closed below reports a dead route at once, and must find nothing left to drop.
+    this.chosen = null;
+    this.channel?.closeDialledBefore(absentSince);
+    if (held) this.onChange();
   }
 
   // Forcing a mint re-reads the machine's current relay; only on an answered no_tunnel, never on a transport failure.
@@ -371,6 +486,11 @@ export class MachineConnection {
 
   currentRoute(): Route | null {
     return this.chosen;
+  }
+
+  /** Monotonic, when the newest probe began: one that fails says nothing of anything that answered after that. */
+  probedSince(): number {
+    return this.probeBegan;
   }
 
   /** When the held route was proved, on `monotonicNow`'s clock; null with none held. */
@@ -388,6 +508,7 @@ export class MachineConnection {
 
   // Try the local candidate before the relayOnline check: a laptop whose tunnel is down is exactly its case.
   private async probeRoute(): Promise<Route | null> {
+    this.probeBegan = monotonicNow();
     if (!this.enrolled) {
       this.reach = "offline";
       this.offlineReason = "not_enrolled";
@@ -414,6 +535,7 @@ export class MachineConnection {
       const health = await this.proveLocal(local, token);
       if (health !== null) {
         this.health = health;
+        this.learnLocalKey(health.machineKey);
         return this.settleRoute({ base: local, kind: "local" }, null);
       }
     }
@@ -425,9 +547,15 @@ export class MachineConnection {
     if (this.machineKey === null) return this.settleRoute(null, "no_machine_key");
 
     const health = await this.probe({ base: relay, kind: "relay" }, token);
-    if (health === null) return this.settleRoute(null, "no_route");
+    if (health === null) return this.settleRoute(null, this.unansweredBecause());
     this.health = health;
     return this.settleRoute({ base: relay, kind: "relay" }, null);
+  }
+
+  /** A machine that will not let this device in says so; past that, a key the server changed is the suspect only on a link that works. */
+  private unansweredBecause(): OfflineReason {
+    if (this.pendingApproval) return "device_pending";
+    return this.offeredKey === null || this.linkInDoubt() ? "no_route" : "machine_key_changed";
   }
 
   private settleRoute(route: Route | null, reason: OfflineReason): Route | null {
@@ -484,6 +612,7 @@ export class MachineConnection {
           headers: token === null ? {} : { authorization: `Bearer ${token}` },
           timeoutMs: PROBE_TIMEOUT_MS,
         });
+        this.pendingApproval = false;
         if (answer.status < 200 || answer.status > 299) return null;
         return JSON.parse(bodyText(answer.body)) as DaemonHealth;
       }
@@ -493,8 +622,9 @@ export class MachineConnection {
       });
       if (!response.ok) return null;
       return (await response.json()) as DaemonHealth;
-    } catch {
-      // Every failure, an answered refusal included, means unreachable here.
+    } catch (error) {
+      if (route.kind === "relay") this.pendingApproval = ApiError.isApiError(error) && error.code === DEVICE_NOT_APPROVED;
+      // Every failure means unreachable here; the one refusal with its own remedy is remembered for unansweredBecause.
       return null;
     }
   }
@@ -559,6 +689,9 @@ export class MachineConnection {
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     const contentType = contentTypeFor(init.body);
     if (contentType !== null) headers["content-type"] = contentType;
+    // The one header a caller may add: a write against the revision it read (PUT /board).
+    const ifMatch = new Headers(init.headers).get("if-match");
+    if (ifMatch !== null) headers["if-match"] = ifMatch;
 
     if (route.kind === "relay") {
       const answer = await this.overChannel(route, {
@@ -663,6 +796,12 @@ export class MachineConnection {
       this.denyLocal();
       if (firstAttempt) return retry();
       throw error;
+    }
+    // The machine locked while this device was connected, or dropped it: the waiting state a probe would find.
+    if (ApiError.isApiError(error) && error.code === DEVICE_NOT_APPROVED) {
+      this.pendingApproval = true;
+      this.forgetRoute();
+      this.markUnreachable("device_pending", error.message);
     }
     // Keyed on the code, never the status: the daemon's own 503 unresponsive is not a missing machine.
     if (meansMachineGone(error)) {
@@ -878,6 +1017,9 @@ function sendWithProgress(
 // The daemon's worst case behind each slow route, first match wins; webcheck sums each chain from src/ and fails a number below it.
 function daemonChainMs(verb: string, path: string): number | null {
   if (verb === "POST" && path === "/sessions") return 185_000;
+  // A task that starts launches an agent on the session route's own chain, then prompts it.
+  if (verb === "POST" && (path === "/tasks" || /^\/tasks\/[^/]+\/start$/.test(path))) return 185_000;
+  if (verb === "POST" && path === "/board/agent") return 185_000;
   if (verb === "POST" && path === "/plugins/source") return 48_000;
   // A prompt may wait out a restart and resume an interrupted session first; unconditional so the transport needs no session state.
   if (verb === "POST" && /^\/sessions\/[^/]+\/prompt$/.test(path)) return 120_000;

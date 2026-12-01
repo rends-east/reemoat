@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentUnavailableError, QUESTION_TOOL_HARNESSES, type AgentId } from "./acp/agents.js";
+import { AgentUnavailableError, ASK_NOTE_HARNESSES, QUESTION_TOOL_HARNESSES, type AgentId } from "./acp/agents.js";
 import {
   isTerminalAsyncTaskState,
   keptOnDisk,
@@ -12,7 +12,10 @@ import {
 import { modelScopesControls, questionElicitation } from "./acp/cursor.js";
 import { BUILTIN_CATALOGUE, type MachineCatalogue, type SystemId } from "./acp/systems.js";
 import { resolveCwd } from "./browse.js";
+import { makeScratch, reviveScratch } from "./scratch.js";
 import {
+  type BoardAppliedEvent,
+  type BoardProposedEvent,
   MemoryEventStore,
   SessionLog,
   clampBlob,
@@ -21,6 +24,7 @@ import {
   type MachineSettingKey,
   isAuthFailure,
   isPersistedGiveUp,
+  isSessionPurpose,
   oldestAvailable,
   type AgentCommands,
   type AgentConfig,
@@ -43,17 +47,28 @@ import {
   type ResumeGiveUp,
   type SessionEvent,
   type SessionExit,
+  type SessionPurpose,
   type SessionStatus,
   type SessionStore,
   type SessionWorkspace,
   type StoredEvent,
   type StoredFileRef,
+  type TaskProposal,
 } from "./events.js";
-import { isNickname, MAX_NICKNAME_CHARS, MIN_NICKNAME_CHARS, normalizeNickname, pickNickname } from "./nickname.js";
+import { BOARD_AGENT_NICKNAME, isNickname, MAX_NICKNAME_CHARS, MIN_NICKNAME_CHARS, normalizeNickname, pickNickname } from "./nickname.js";
+import { BOARD_AGENT_NOTE } from "./board/agentNote.js";
 import { LocalRuntime } from "./runtime/local.js";
 import { probeExists } from "./stall.js";
 import type { SessionRuntime } from "./runtime/types.js";
-import { answerResult, answerText, ASK_TOOL_NAME, parseAskArguments, type PosedQuestion, type PoseResult } from "./peers/ask.js";
+import {
+  answerResult,
+  answerText,
+  ASK_NOTE,
+  ASK_TOOL_NAME,
+  parseAskArguments,
+  type PosedQuestion,
+  type PoseResult,
+} from "./peers/ask.js";
 import {
   clipElicitationMessage,
   ElicitationRefusedError,
@@ -137,9 +152,9 @@ export class SessionLimitError extends Error {
   }
 }
 
-export type NicknameRefusal = "nickname_taken" | "invalid_nickname";
+export type NicknameRefusal = "nickname_taken" | "nickname_reserved" | "invalid_nickname";
 
-/** nickname_taken is a 409 and invalid_nickname a 400; both are thrown before anything is created or changed (Q2.245). */
+/** nickname_taken and nickname_reserved are 409s and invalid_nickname a 400; all are thrown before anything is created or changed (Q2.245). */
 export class NicknameError extends Error {
   constructor(
     readonly code: NicknameRefusal,
@@ -159,6 +174,19 @@ export function invalidNickname(): NicknameError {
 
 function nicknameTaken(nickname: string): NicknameError {
   return new NicknameError("nickname_taken", `another session on this machine is already called ${nickname}`);
+}
+
+function nicknameReserved(nickname: string): NicknameError {
+  return new NicknameError("nickname_reserved", `${nickname} is the board's config agent, started from Edit board`);
+}
+
+/** The config agent talks to its person alone: messaging stays off on it for good (Q2.270). */
+export class BoardAgentIsolatedError extends Error {
+  readonly code = "board_agent_isolated";
+  constructor() {
+    super("the config agent takes no messages from other sessions, and sends none");
+    this.name = "BoardAgentIsolatedError";
+  }
 }
 
 const CANCELLED: acp.RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
@@ -561,6 +589,8 @@ export interface SessionSnapshot {
   backgroundTasks: BackgroundTask[];
   reportsBackgroundTasks: boolean;
   midTurnDelivery: "steer" | "queue" | null;
+  /** Writes `prompt_delivered` as it hands a queued message over (Q2.285); an older daemon's snapshot has no such field. */
+  marksDelivery: true;
   lastEventAt: number | null;
   createdAt: number;
   agentConfig: AgentConfig;
@@ -572,6 +602,8 @@ export interface SessionSnapshot {
   pinned: boolean;
   /** This conversation's own switch; the machine's is echoed by PUT /peers/links (Q2.244). */
   peerMessages: boolean;
+  /** null for an ordinary conversation; a client draws a session with one in no list (Q2.270). */
+  purpose: SessionPurpose | null;
   /** A position clock in milliseconds; null means createdAt. */
   rank: number | null;
   /** null means cannot tell, never 0%. */
@@ -710,7 +742,7 @@ export interface MentionNote {
 interface QueuedEntry extends QueuedPrompt {
   text: string;
   attachments: readonly UploadRow[];
-  /** The mention note's text, sent as its own block when this entry is delivered. */
+  /** The block after its words (`noteFor`), sent when this entry is delivered. */
   note: string | null;
   peer: boolean;
   /** Acceptance order, taken before the first await of sendMidTurn; never the log seq, which is 0 for a refused append and would sort first. */
@@ -873,6 +905,8 @@ export type PeerMcpServers = (sessionId: string, capabilities: acp.McpCapabiliti
 export interface ManagedSessionOptions {
   /** Already reserved or backfilled by the registry, which alone keeps it unique. */
   nickname: string;
+  /** Messaging is off on a session that has one, whatever its row says (Q2.270). */
+  purpose?: SessionPurpose | null;
   sessionStore?: SessionStore | null;
   makeRoomForWake?: () => Promise<void>;
   restore?: ManagedSessionInit;
@@ -929,6 +963,7 @@ export class ManagedSession {
   private turnStartedAt: number | null = null;
   private cancelRequestedAt: number | null = null;
   private cancelWatch: ReturnType<typeof setTimeout> | null = null;
+  private unpromptedCancelWatch: ReturnType<typeof setTimeout> | null = null;
   // Read by parkable: the queue outlives the turn, so an idle session may still owe a delivery.
   private queuedPrompts: QueuedEntry[] = [];
   private acceptOrder = 0;
@@ -1008,6 +1043,7 @@ export class ManagedSession {
   private nicknameValue: string;
   private pinnedValue: boolean;
   private peerMessagesOffValue: boolean;
+  private purposeValue: SessionPurpose | null;
   private rankValue: number | null;
 
   private ultracodeChoice: boolean | null;
@@ -1098,7 +1134,8 @@ export class ManagedSession {
     this.nicknameValue = options.nickname;
     this.pinnedValue = init.pinned ?? false;
     this.rankValue = init.rank ?? null;
-    this.peerMessagesOffValue = init.peerMessagesOff ?? false;
+    this.purposeValue = options.purpose ?? null;
+    this.peerMessagesOffValue = (init.peerMessagesOff ?? false) || this.purposeValue !== null;
     // The one live-agent state restored from disk; the revision moves with it, since a client skips the fetch at revision 0.
     if (init.agentState != null) {
       this.agentConfigState = init.agentState.config;
@@ -1181,6 +1218,10 @@ export class ManagedSession {
     return !this.peerMessagesOffValue;
   }
 
+  get purpose(): SessionPurpose | null {
+    return this.purposeValue;
+  }
+
   get rank(): number | null {
     return this.rankValue;
   }
@@ -1219,6 +1260,11 @@ export class ManagedSession {
 
   get terminal(): boolean {
     return this.exitRecord !== null;
+  }
+
+  /** Turns this session has ended, a cut one included: the board reads a run's end off it (Q2.264). */
+  get turnsEnded(): number {
+    return this.turn === null ? this.turnCounter : this.turnCounter - 1;
   }
 
   get resumable(): boolean {
@@ -1367,12 +1413,14 @@ export class ManagedSession {
           : [...this.backgroundTasksState],
       reportsBackgroundTasks: this.reportsBackgroundTasksState,
       midTurnDelivery: this.session === null ? null : this.session.supportsSteering ? "steer" : "queue",
+      marksDelivery: true,
       lastEventAt: this.lastEventAt,
       createdAt: this.createdAt,
       title: this.titleValue,
       nickname: this.nicknameValue,
       pinned: this.pinnedValue,
       peerMessages: !this.peerMessagesOffValue,
+      purpose: this.purposeValue,
       // Always emitted, null included: a client reads an absent rank as a daemon that cannot store an order.
       rank: this.rankValue,
       contextUsage:
@@ -1455,6 +1503,7 @@ export class ManagedSession {
         type: "context_cleared",
         agentSessionId: moved.next,
         previousAgentSessionId: moved.previous,
+        command: text,
       });
       if (moved.abandonedTasks > 0) {
         this.safeAppend({
@@ -1508,6 +1557,7 @@ export class ManagedSession {
       agent: this.agent,
       ...this.assembled,
       cwd: this.cwd,
+      sessionKey: this.id,
       permissions: this.resolvePermission,
       elicitations: this.elicitationAllowed() ? this.resolveElicitation : null,
       runtime: this.runtime,
@@ -1714,6 +1764,7 @@ export class ManagedSession {
 
     // Unconditional for the same reason: a previous agent's cycle is not this one's.
     this.unsubscribeUnprompted?.();
+    this.disarmUnpromptedCancelWatch();
     this.unpromptedSinceState = session.unpromptedSince;
     this.unsubscribeUnprompted = session.onUnpromptedChanged((since) => {
       if (this.session !== session) return;
@@ -1781,6 +1832,7 @@ export class ManagedSession {
   // Snapshot-only like cancelRequestedAt: an event per edge would put a row on screen for no act anybody did.
   private applyUnprompted(since: number | null): void {
     this.unpromptedSinceState = since;
+    if (since === null) this.disarmUnpromptedCancelWatch();
     // An out-of-turn cancel is answered by the work ending; a turn's own cancel is pump's to clear.
     if (since === null && this.turn === null) this.cancelRequestedAt = null;
     this.touchSafe();
@@ -1813,6 +1865,13 @@ export class ManagedSession {
     }
     this.touchSafe();
     return this.snapshot();
+  }
+
+  /** Only through SessionRegistry, which keeps the nickname free and the config agent's own. */
+  setPurpose(purpose: SessionPurpose, nickname: string): void {
+    this.purposeValue = purpose;
+    this.nicknameValue = nickname;
+    this.touchSafe();
   }
 
   /** A tap on a session a prompt would revive is recorded and applied at resume; it never starts an agent. */
@@ -2111,6 +2170,7 @@ export class ManagedSession {
     this.unsubscribeUnprompted?.();
     this.unsubscribeUnprompted = null;
     this.unpromptedSinceState = null;
+    this.disarmUnpromptedCancelWatch();
 
     // Bumped, never reset: the revision is a change marker clients compare.
     this.unsubscribeCommands?.();
@@ -2188,8 +2248,16 @@ export class ManagedSession {
 
     const turn = this.armTurn();
     const seq = this.recordPrompt(session, text, attachments, from, note, answers);
-    this.runTurn(session, text, attachments, turn, note?.text ?? null);
+    this.runTurn(session, text, attachments, turn, this.noteFor(session, from, note));
     return { kind: "accepted", turn, seq };
+  }
+
+  /** The block after a message's words: its mention note, after a person's on ASK_NOTE_HARNESSES the note naming ask_question, and to the config agent what it is for. */
+  private noteFor(session: Session, from: PeerOrigin | "plugin" | null, note: MentionNote | null): string | null {
+    const asks = from === null && ASK_NOTE_HARNESSES.includes(this.agent) && this.takesPosedQuestions && session.holdsPeerServer;
+    const parts = [note?.text ?? null, asks ? ASK_NOTE : null, from === null && this.purposeValue === "board" ? BOARD_AGENT_NOTE : null];
+    const kept = parts.filter((part): part is string => part !== null);
+    return kept.length === 0 ? null : kept.join("\n");
   }
 
   /** The prompt route's two steps as one, for a caller with no HTTP answers to keep apart. */
@@ -2285,7 +2353,7 @@ export class ManagedSession {
     // Taken before the first await: the queue is ordered by acceptance. See QueuedEntry.order.
     const order = ++this.acceptOrder;
     const dropGeneration = this.peerDrop.generation;
-    const noteText = note?.text ?? null;
+    const noteText = this.noteFor(session, from, note);
     try {
       const seq = this.recordPrompt(session, text, attachments, from, note, answers);
 
@@ -2489,9 +2557,15 @@ export class ManagedSession {
     if (entry === undefined) return;
     // Consecutive peer messages go as one turn: each already has its own prompt event, and none carries files or a note.
     let text = entry.text;
+    const seqs = [entry.seq];
     while (entry.peer && this.queuedPrompts[0]?.peer === true) {
-      text += `\n\n${this.queuedPrompts.shift()!.text}`;
+      const next = this.queuedPrompts.shift()!;
+      text += `\n\n${next.text}`;
+      seqs.push(next.seq);
     }
+    // Where the turn starts, so a client draws the message here rather than at its acceptance (Q2.285); 0 is a failed append.
+    const delivered = seqs.filter((seq) => seq > 0);
+    if (delivered.length > 0) this.safeAppend({ type: "prompt_delivered", seqs: delivered });
     const turn = this.armTurn();
     // No recordPrompt: logged, and its uploads spent, at acceptance.
     this.runTurn(session, text, entry.attachments, turn, entry.note);
@@ -2561,7 +2635,10 @@ export class ManagedSession {
     const working = this.unpromptedSinceState !== null;
     if (!working && this.awaitingCount === 0) return { kind: "no_turn", status: this.status };
 
-    if (working) this.cancelRequestedAt = Date.now();
+    if (working) {
+      this.cancelRequestedAt = Date.now();
+      this.watchUnpromptedCancel(session);
+    }
     this.touchSafe();
 
     try {
@@ -2576,6 +2653,25 @@ export class ManagedSession {
 
     const settled = working ? await session.awaitUnpromptedEnd() : true;
     return { kind: "cancelled", turn: null, settled };
+  }
+
+  /** watchCancel's bound for work nobody prompted, whose end marker may never come; ends it and replaces nobody, as no turn hung (Q2.256). */
+  private watchUnpromptedCancel(session: Session): void {
+    const ms = this.wedgedCancelMs();
+    if (ms <= 0 || this.unpromptedCancelWatch !== null) return;
+    this.unpromptedCancelWatch = setTimeout(() => {
+      this.unpromptedCancelWatch = null;
+      if (this.session !== session || this.turn !== null || this.cancelRequestedAt === null) return;
+      this.warn?.(`${this.id}: the agent never marked the end of work it was asked to stop ${ms} ms ago; reading it as ended`);
+      session.endUnprompted();
+    }, ms);
+    this.unpromptedCancelWatch.unref?.();
+  }
+
+  private disarmUnpromptedCancelWatch(): void {
+    if (this.unpromptedCancelWatch === null) return;
+    clearTimeout(this.unpromptedCancelWatch);
+    this.unpromptedCancelWatch = null;
   }
 
   /** Checks the id against announced tasks before it reaches the agent; not gated on the turn, since tasks outlive prompts. */
@@ -2939,11 +3035,38 @@ export class ManagedSession {
     return { ok: true, file: sentRef(kept.row), path: source.path };
   }
 
+  /** propose_tasks: one event puts the proposals in the transcript as a card; nothing is created until its person presses (Q2.259). */
+  proposeTasks(proposals: readonly TaskProposal[]): boolean {
+    if (this.terminal || this.stopRequested) return false;
+    const appended = this.safeAppend({ type: "tasks_proposed", proposals: [...proposals] });
+    this.touchSafe();
+    return appended !== null;
+  }
+
+  /** board_propose: one card with the board the agent wrote; nothing is applied until its person presses Apply (Q2.268). */
+  proposeBoard(event: Omit<BoardProposedEvent, "type">): boolean {
+    if (this.terminal || this.stopRequested) return false;
+    const appended = this.safeAppend({ type: "board_proposed", ...event });
+    this.touchSafe();
+    return appended !== null;
+  }
+
+  /** board_apply: the card for a board already written, appended whatever the session's state, since the write stands (Q2.270). */
+  boardApplied(event: Omit<BoardAppliedEvent, "type">): void {
+    this.safeAppend({ type: "board_applied", ...event });
+    this.touchSafe();
+  }
+
   /**
    * ask_question's card. Answered within `waitMs` it is the call's own result, as every other harness's question is; past that
-   * the call returns and the card stays, to be answered by a message (Q2.250, Q2.251).
+   * the call returns and the card stays, to be answered by a message (Q2.250, Q2.251). `named` is the call the MCP request says it is.
    */
-  poseQuestion(posed: PosedQuestion, waitMs: number, signal: AbortSignal | null = null): Promise<PoseResult> {
+  poseQuestion(
+    posed: PosedQuestion,
+    waitMs: number,
+    signal: AbortSignal | null = null,
+    named: string | null = null,
+  ): Promise<PoseResult> {
     if (!this.takesPosedQuestions) return refusedPose("questions to the user are switched off on this machine");
     if (this.terminal || this.stopRequested) return refusedPose("this session is not running");
     // One at a time: a second card would stack answers the agent cannot tell apart.
@@ -2951,7 +3074,7 @@ export class ManagedSession {
     const built = posedForm(posed);
     if (typeof built === "string") return refusedPose(built);
     const elicitationId = this.mintElicitationId();
-    const toolCallId = this.session?.claimPosedCall() ?? null;
+    const toolCallId = this.session?.claimPosedCall(named) ?? null;
     this.openPosed(elicitationId, toolCallId, posed, built, Date.now());
     this.safeAppend({ type: "elicitation_request", elicitationId, toolCallId, message: built.message });
     this.touchSafe();
@@ -3217,6 +3340,7 @@ export class ManagedSession {
           ? reduceAgentState(this.agentConfigState, this.agentCommandsState, this.backgroundTasksState)
           : null,
       openQuestion: this.openQuestionRow(),
+      purpose: this.purposeValue,
     };
   }
 }
@@ -3248,12 +3372,20 @@ export interface CreateSessionOptions {
   worktree?: WorktreePolicy;
   /** Client-supplied branch name. Validated by git before use. */
   branch?: string | null;
+  /** An existing branch to check out rather than make one: the board's code from another machine. */
+  from?: string | null;
   /** Who asked, when not a person: passed to observers, never stored, and never read from a request body. */
   origin?: string | null;
   /** Overrides the daemon-wide worktree root; the offline drivers use it. */
   worktreeRoot?: string;
+  /** A chat with no folder: `cwd` is ignored and the session gets a directory of its own under `/tmp` (Q2.283). */
+  scratch?: boolean;
+  /** Overrides `/tmp` for a chat with no folder; the offline drivers use it. */
+  scratchBase?: string;
   /** Absent or null picks a free one from NICKNAMES. */
   nickname?: string | null;
+  /** Never read from a request body: only BoardAgents names one (Q2.270). */
+  purpose?: SessionPurpose | null;
 }
 
 export type WorktreePolicy = "auto" | "require" | "never";
@@ -3635,6 +3767,7 @@ export class SessionRegistry {
   ): Promise<"ready" | "workspace_missing" | "workspace_unresponsive"> {
     // A restart this daemon started is waited out, so everything below reads a settled session.
     await managed.whenRestarted();
+    await reviveScratch(managed.workspace);
     // Never a synchronous check: for a plain session the root is the caller's cwd and may be a stalled mount.
     const present = await probeExists(managed.workspace.root);
     if (present === null) return "workspace_unresponsive";
@@ -3692,7 +3825,7 @@ export class SessionRegistry {
     return taken;
   }
 
-  private reserveNickname(requested: string | null | undefined): string {
+  private reserveNickname(requested: string | null | undefined, purpose: SessionPurpose | null): string {
     const taken = this.takenNicknames();
     let nickname: string;
     if (requested == null) {
@@ -3700,6 +3833,7 @@ export class SessionRegistry {
     } else {
       const normalized = normalizeNickname(requested);
       if (normalized === null) throw invalidNickname();
+      if (normalized === BOARD_AGENT_NICKNAME && purpose !== "board") throw nicknameReserved(normalized);
       if (taken.has(normalized)) throw nicknameTaken(normalized);
       nickname = normalized;
     }
@@ -3707,18 +3841,34 @@ export class SessionRegistry {
     return nickname;
   }
 
-  /** The only door a nickname changes through. */
+  /** The only door a nickname changes through; the config agent keeps its own, and its messaging off (Q2.270). */
   setMeta(managed: ManagedSession, change: SessionMetaChange): SessionSnapshot {
+    if (change.peerMessages === true && managed.purpose !== null) throw new BoardAgentIsolatedError();
     if (change.nickname === undefined) return managed.setMeta(change);
     const nickname = normalizeNickname(change.nickname);
     if (nickname === null) throw invalidNickname();
+    if (managed.purpose === "board" && nickname !== managed.nickname) throw nicknameReserved(managed.nickname);
+    if (nickname === BOARD_AGENT_NICKNAME && managed.purpose !== "board") throw nicknameReserved(nickname);
     if (this.takenNicknames(managed).has(nickname)) throw nicknameTaken(nickname);
     return managed.setMeta({ ...change, nickname });
   }
 
+  /** A replaced config agent: stopped, out of every list, and its nickname free for the next one (Q2.270). */
+  async retireBoardAgent(managed: ManagedSession): Promise<void> {
+    if (managed.purpose !== "board") return;
+    managed.setPurpose("board_retired", pickNickname(this.takenNicknames(managed)));
+    await managed.stop();
+  }
+
+  /** A replacement that was refused puts the retired one back; it stays stopped, and a message wakes it. */
+  reinstateBoardAgent(managed: ManagedSession): void {
+    if (managed.purpose !== "board_retired" || this.takenNicknames(managed).has(BOARD_AGENT_NICKNAME)) return;
+    managed.setPurpose("board", BOARD_AGENT_NICKNAME);
+  }
+
   /** The nickname is reserved before the first await, so the loser of two creates asking for one name makes no worktree (Q2.245). */
   async create(options: CreateSessionOptions): Promise<ManagedSession> {
-    const nickname = this.reserveNickname(options.nickname);
+    const nickname = this.reserveNickname(options.nickname, options.purpose ?? null);
     try {
       return await this.createReserved(options, nickname);
     } finally {
@@ -3753,8 +3903,8 @@ export class SessionRegistry {
       );
     }
 
-    // Both throw before anything is spawned or recorded, so a bad cwd or agent is a clean 4xx.
-    const cwd = await resolveCwd(options.cwd);
+    // Both throw before anything is spawned or recorded, so a bad cwd or agent is a clean 4xx; a chat with no folder has its own made below.
+    const cwd = options.scratch === true ? null : await resolveCwd(options.cwd);
     this.runtime.describe(options.agent);
 
     // Checked before the worktree exists: create leaves it behind on failure.
@@ -3781,22 +3931,28 @@ export class SessionRegistry {
     // Minted before the workspace, because the worktree path and branch name
     // embed it.
     const id = `s_${randomBytes(4).toString("hex")}`;
+    const root = cwd ?? (await makeScratch(id, options.scratchBase));
 
     // Created before the session is registered, so a WorktreeError is a clean 4xx
     // with nothing on disk and nothing in the map to clean up.
-    const { workspace, warnings } = await createWorkspace({
-      cwd,
+    const made = await createWorkspace({
+      cwd: root,
       sessionId: id,
-      policy: options.worktree ?? this.policy.defaultMode,
+      // A directory just made is no repository, so a worktree is never wanted, whatever the daemon's default.
+      policy: cwd === null ? "never" : (options.worktree ?? this.policy.defaultMode),
       worktreeRoot: options.worktreeRoot ?? this.policy.worktreeRoot,
       branchPrefix: this.policy.branchPrefix,
       branchHint: options.branch ?? null,
+      from: options.from ?? null,
       // Runs the repository's own hooks and filters, as this user.
       runner: this.runtime.git(),
     });
+    const workspace = cwd === null ? { ...made.workspace, scratch: true } : made.workspace;
+    const warnings = made.warnings;
 
     const managed = new ManagedSession(id, options.agent, workspace, this.store, {
       nickname,
+      purpose: options.purpose ?? null,
       customAgent: options.customAgent ?? null,
       // Re-read through `this` at every call, never captured — see the field.
       resolveCustomAgent: (id) => this.resolveCustomAgentBy(id),
@@ -3834,11 +3990,15 @@ export class SessionRegistry {
     // Oldest first, so of two rows holding one nickname the older keeps it (Q2.245).
     for (const row of [...this.sessionStore.list()].sort((a, b) => a.createdAt - b.createdAt)) {
       if (this.sessions.has(row.id)) continue;
-      const nickname =
-        row.nickname !== null && isNickname(row.nickname) && !taken.has(row.nickname) ? row.nickname : pickNickname(taken);
+      // An unknown purpose from a newer build reads as an ordinary conversation, the side that hides nothing.
+      const purpose = isSessionPurpose(row.purpose) ? row.purpose : null;
+      // Only the config agent holds its name: a row given it before the name was reserved is named afresh.
+      const kept = row.nickname !== null && isNickname(row.nickname) && !taken.has(row.nickname) && (row.nickname !== BOARD_AGENT_NICKNAME || purpose === "board");
+      const nickname = kept ? row.nickname! : pickNickname(taken);
       taken.add(nickname);
       const managed = ManagedSession.restore(row, this.store, {
         nickname,
+        purpose,
         sessionStore: this.sessionStore,
         makeRoomForWake: () => this.makeRoomForWake(),
         runtime: this.runtime,
@@ -3926,6 +4086,7 @@ export class SessionRegistry {
         }
 
         // Checked before resuming: false is settled and never retried, null is a mount that did not answer and is retried.
+        await reviveScratch(session.workspace);
         const present = await probeExists(session.workspace.root);
         if (present === false) {
           session.abandonResume("workspace_missing", "workspace_missing", `${session.workspace.root} is gone`);
@@ -4058,10 +4219,11 @@ export class SessionRegistry {
     return [...this.sessions.values()].sort((a, b) => a.createdAt - b.createdAt);
   }
 
-  /** Distinct requested cwds, most recent first, for the picker; never worktree paths. */
+  /** Distinct requested cwds, most recent first, for the picker; never worktree paths, the config agent's own folder or a chat's tmp one. */
   recentCwds(limit = 10): string[] {
     const seen: string[] = [];
     for (const session of [...this.sessions.values()].sort((a, b) => b.createdAt - a.createdAt)) {
+      if (session.purpose !== null || session.workspace.scratch === true) continue;
       if (!seen.includes(session.requestedCwd)) seen.push(session.requestedCwd);
       if (seen.length >= limit) break;
     }

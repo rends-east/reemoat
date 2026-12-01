@@ -98,9 +98,10 @@ stays. Q3.662.
 ## Nothing in this client changes the mouse
 
 No `cursor` declaration and no `cursor-*` utility anywhere in `packages/web/src`, with
-exactly three named exceptions: the separators' `col-resize`, the text caret on the
-conversation header's in-place session name (Q3.665), and the pointer over a clickable
-`@name` pill (Q3.682). The owner's rule: no module changes the mouse from its default
+exactly five named exceptions: the separators' `col-resize`, the text caret on the
+conversation header's in-place session name (Q3.665), the pointer over a clickable
+`@name` pill (Q3.682), the closed hand while a card is carried (Q3.728), and the magnifier
+over a picture in the image viewer (Q3.752). The owner's rule: no module changes the mouse from its default
 (Q3.627). The control answers instead: `.tap`'s 120ms colour transition, `hover:bg-raised` on
 rows, `hover:text-fg` on captions. That a `text-muted hover:text-fg` caption at rest is
 identified by nothing is a cost no driver can see.

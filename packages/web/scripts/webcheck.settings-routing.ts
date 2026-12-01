@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { check } from "./webcheck.env.js";
-import { stripComments } from "./webcheck.source.js";
+import { srcFile, stripComments } from "./webcheck.source.js";
 
 // Imports settings.ts, never router.ts: router.ts reads window.location and installs a popstate listener when it loads.
 
@@ -22,7 +22,7 @@ process.stdout.write("\nwhich settings screen a URL names\n");
     settingsLeafPath,
     settingsUpLabel,
   } = await import("../src/settings.js");
-  const { originFor, sheetTitle, sheetUpLabel, upFrom } = await import("../src/nav.js");
+  const { newSessionFor, originFor, sheetTitle, sheetUpLabel, upFrom } = await import("../src/nav.js");
 
   check("no segment is the index", parseSettingsSection(undefined), null);
   check("a known one is itself", parseSettingsSection("machines"), "machines");
@@ -286,6 +286,34 @@ process.stdout.write("\nwhich settings screen a URL names\n");
     );
   }
 
+  // The card's own way to a session: back to the screen the trip began at, folder kept, or a fresh one for that machine.
+  check(
+    "New session from a finished setup returns to the New session it came from, and only to that machine's",
+    [
+      newSessionFor("m_1", "/new/m_1/%2Fsrv%2Fapp"),
+      newSessionFor("m_1", "/new/m_1"),
+      newSessionFor("m_1", "/new/m_10/%2Fsrv"),
+      newSessionFor("m_1", "/new"),
+      newSessionFor("m_1", "/settings/machines/m_1/agents"),
+      newSessionFor("m_1", null),
+      newSessionFor("a b", null),
+    ],
+    ["/new/m_1/%2Fsrv%2Fapp", "/new/m_1", "/new/m_1", "/new/m_1", "/new/m_1", "/new/m_1", "/new/a%20b"],
+  );
+  {
+    const panel = stripComments(srcFile("ui/settings/AgentsPanel.tsx"));
+    check(
+      "the card keeps the pick before it navigates, so the tile is chosen when the screen mounts",
+      /keepPick\(machineId, \{ kind: "harness", id: agent\.id \}\);\s*navigate\(newSessionFor\(machineId, origin\), true\);/.test(panel),
+      true,
+    );
+    check(
+      "and New session still installs nothing and signs in to nothing itself",
+      [/startInstall|InstallPane|LoginWizard|startLogin/.test(stripComments(srcFile("ui/NewSession.tsx")))],
+      [false],
+    );
+  }
+
   const plain = { id: "u_1", name: "ada", isAdmin: false };
   const admin = { id: "u_2", name: "root", isAdmin: true };
   check(
@@ -317,8 +345,8 @@ process.stdout.write("\nwhich settings screen a URL names\n");
   const leafOf = (segments: readonly string[]): string | null => parseSettingsRoute(segments).leaf;
   check(
     "the three form screens parse to their leaf",
-    [leafOf(["account", "password"]), leafOf(["account", "email"]), leafOf(["keys", "new"])],
-    ["password", "email", "new-key"],
+    [leafOf(["account", "password"]), leafOf(["account", "email"]), leafOf(["account", "delete"]), leafOf(["keys", "new"])],
+    ["password", "email", "delete-account", "new-key"],
   );
   check(
     "and anything else under those sections falls up to the section",
@@ -1041,7 +1069,7 @@ process.stdout.write("\nthe two-step confirmation is one primitive\n");
     "and every Cancel left, counted as a token, is a form's way back or an abort",
     swept.map(([name, src]) => [name, (src.match(/\bCancel\b/g) ?? []).length] as const).filter(([, n]) => n > 0),
     [
-      ["AccountSection.tsx", 2],
+      ["AccountSection.tsx", 3],
       ["AgentsPanel.tsx", 1],
       ["EmailSection.tsx", 1],
       ["MachineSection.tsx", 1],
@@ -1057,7 +1085,7 @@ process.stdout.write("\nthe two-step confirmation is one primitive\n");
     .filter(([, n]) => n > 0)
     .sort(([a], [b]) => (a < b ? -1 : 1));
   check(
-    "the sixteen confirmations are the primitive's, by file",
+    "the nineteen confirmations are the primitive's, by file",
     sites,
     [
       ["AccountSection.tsx", 1],
@@ -1066,14 +1094,15 @@ process.stdout.write("\nthe two-step confirmation is one primitive\n");
       ["DevicesSection.tsx", 1],
       ["EmailSection.tsx", 1],
       ["MachineAgentsSection.tsx", 1],
-      ["MachineSection.tsx", 1],
+      ["MachineDevicesSection.tsx", 2],
+      ["MachineSection.tsx", 2],
       ["PluginsPanel.tsx", 1],
       ["ServerSection.tsx", 3],
       ["SystemsPanel.tsx", 1],
       ["UsersSection.tsx", 3],
     ],
   );
-  check("sixteen in all", sites.reduce((sum, [, n]) => sum + n, 0), 16);
+  check("nineteen in all", sites.reduce((sum, [, n]) => sum + n, 0), 19);
   check(
     "and every one of those files imports it from bits",
     sites.filter(([name]) => !/import \{[^}]*\bTwoStep\b[^}]*\} from "\.\.?\/bits"/.test(swept.find(([n]) => n === name)?.[1] ?? "")).map(([name]) => name),

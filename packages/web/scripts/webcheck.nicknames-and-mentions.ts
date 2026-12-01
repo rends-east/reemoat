@@ -31,6 +31,11 @@ process.stdout.write("\na session's nickname, the same on both sides of the wire
   );
   report("the list is long enough to roll from", web.NICKNAMES.length >= 100, `${web.NICKNAMES.length} names`);
   check(
+    "the config agent's name is the daemon's, is a name, is never rolled, and the field refuses it",
+    [web.BOARD_AGENT_NICKNAME, web.isNickname(web.BOARD_AGENT_NICKNAME), web.NICKNAMES.includes(web.BOARD_AGENT_NICKNAME), web.typedNickname("@Config"), web.nicknameProblem("config")],
+    [daemon.BOARD_AGENT_NICKNAME, true, false, null, "That one is the board's config agent."],
+  );
+  check(
     "every name on it is one, once, and none is a harness",
     [
       web.NICKNAMES.filter((name) => !web.isNickname(name)),
@@ -188,7 +193,7 @@ process.stdout.write("\nthe nickname is drawn under what the session is about, n
   check(
     "and a machine is drawn with the server mark wherever a session line names one",
     [
-      /export function MachineLabel\([\s\S]*?<Icon as=\{Server\} size=\{12\} \/>/.test(stripComments(srcFile("ui/bits.tsx"))),
+      /export function MachineLabel\([\s\S]*?<Icon as=\{Server\} size=\{small \? 10 : 12\} \/>/.test(stripComments(srcFile("ui/bits.tsx"))),
       /<MachineLabel name=\{machineName\} \/>/.test(stripComments(srcFile("ui/SessionView.tsx"))),
       /<MachineLabel name=\{row\.machine\.label \?\? "another machine"\}/.test(stripComments(srcFile("ui/MentionMenu.tsx"))),
       /on <MachineLabel name=\{current\.name\}/.test(stripComments(srcFile("ui/NewSession.tsx"))),
@@ -206,7 +211,7 @@ process.stdout.write("\nthe nickname is drawn under what the session is about, n
   const view = stripComments(srcFile("ui/SessionView.tsx"));
   check("the header hands its line the nickname", /<WorkspaceLine\s+nickname=\{nicknameLine\(session\)\}/.test(view), true);
   const line = view.slice(view.indexOf("function WorkspaceLine("), view.indexOf("\nfunction ", view.indexOf("function WorkspaceLine(") + 1));
-  const own = line.indexOf('<span data-unit="" className="shrink-0">{nickname}</span>');
+  const own = line.indexOf('<span className="shrink-0">{nickname}</span>');
   report("the header's line was isolated", line.length > 0, `${line.length} chars`);
   check(
     "which leads with it, in the machine name's own style, before the machine",
@@ -606,12 +611,43 @@ process.stdout.write("\nwhere the `@` menu and the Nickname field are drawn\n");
   check(
     "sent with the session, and an older daemon ignoring it is said out loud",
     [
-      /\{ agent: "", customAgent: picked\.id, cwd, nickname \}/.test(start),
-      /\{ agent: picked\.id, cwd, nickname \}/.test(start),
+      /\{ agent: "", customAgent: picked\.id, \.\.\.where, nickname \}/.test(start),
+      /\{ agent: picked\.id, \.\.\.where, nickname \}/.test(start),
       /typeof result\.session\.nickname !== "string"/.test(start),
     ],
     [true, true, true],
   );
+  check(
+    "No folder sends scratch in place of a cwd, outlives the builder as the name does, and an older daemon's 400 is said (Q3.751)",
+    [
+      /const where = noFolder \? \{ scratch: true as const \} : cwd === null \? null : \{ cwd \};/.test(start),
+      /^let noFolderDraft = false;/m.test(start),
+      (start.match(/noFolderDraft = false;/g) ?? []).length,
+      /cause\.status === 400 && cause\.code === "bad_request"\) \{\s*setError\(NO_FOLDER_TOO_OLD\);/.test(start),
+    ],
+    [true, true, 3, true],
+  );
+  {
+    // Q3.753: the panel arm keeps the switch; the tree carries a checkbox in its own head, so the tree keeps its room.
+    const panelArm = start.indexOf("if (osDialog) {");
+    const switchAt = start.search(/<SwitchRow\s+title="No folder"/);
+    const treeArm = start.indexOf("return (", switchAt);
+    const boxAt = start.search(/<input type="checkbox" checked=\{noFolder\} onChange=\{\(\) => onNoFolder\(!noFolder\)\} className=\{CHECKBOX\} \/>/);
+    check(
+      "No folder is a switch on this computer's panel and a checkbox in the tree's head, each in its own arm (Q3.753)",
+      [panelArm >= 0, switchAt > panelArm, treeArm > switchAt, boxAt > treeArm],
+      [true, true, true, true],
+    );
+    check(
+      "the picker is mounted under No folder too, so switching it off finds the folder walked to (Q3.751)",
+      [
+        /noFolder=\{noFolder\}\s+onNoFolder=\{chooseNoFolder\}/.test(start),
+        /noFolder (\?|&&)[^\n]*\n[\s\S]{0,300}<DirectoryPicker/.test(start),
+        /\{!noFolder && \(\s*<>\s*\{error !== null/.test(start),
+      ],
+      [true, false, true],
+    );
+  }
 
   const client = stripComments(srcFile("daemon.ts"));
   check(

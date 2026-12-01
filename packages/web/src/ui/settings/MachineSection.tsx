@@ -1,13 +1,15 @@
 import { Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import * as cp from "../../cp";
-import { enrollmentExpiryText, enrollmentLines } from "../../enrollment";
+import { enrollmentExpiryText, installCommand } from "../../enrollment";
 import { errorText } from "../../http";
 import type { MachineId } from "../../ids";
+import { mayLetIn, waitingText } from "../../deviceAccess";
 import { daemonRead, type MachineState } from "../../machine";
 import { localAnnouncedFor, localOff, setLocalOff } from "../../localRoute";
-import { inNativeShell } from "../../native";
+import { controlPlaneOrigin, inNativeShell } from "../../native";
 import { MACHINE_GONE } from "../../plugins";
+import { registryUnread } from "../Unreachable";
 import { navigate } from "../../router";
 import { agentStripPath, machineLeafPath, machineListPath, settingsPath } from "../../settings";
 import { store, type AppState } from "../../store";
@@ -25,13 +27,12 @@ import {
 } from "../bits";
 import { toast } from "../Toast";
 import { Field } from "../kit/Field";
-import { DangerRow, Group, LinkRow, TWO_STEP_ROW } from "../kit/List";
+import { DangerRow, Group, LinkRow, TWO_STEP_ROW, ValueRow } from "../kit/List";
 import { OneTimeSecret } from "./OneTimeSecret";
 
 interface SetupCode {
   machineId: MachineId;
   name: string;
-  url: string;
   code: string;
   expiresAt: number;
 }
@@ -59,10 +60,12 @@ export function MachineSection({
   // Minting holds its own flag and the retire's wait is TwoStep's, so the two never share a lock.
   const [minting, setMinting] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  /** The fingerprint on offer when the question was armed: what was compared is what is trusted, or nothing is (Q1.657). */
+  const [trusting, setTrusting] = useState<string | null>(null);
   const [idleError, setIdleError] = useState<string | null>(null);
 
   if (machine === null) {
-    return <Empty>{MACHINE_GONE}</Empty>;
+    return registryUnread(state) ?? <Empty>{MACHINE_GONE}</Empty>;
   }
 
   const owned = machine.owned === true;
@@ -71,6 +74,7 @@ export function MachineSection({
   const setupOffered = owned && !machine.enrolled && !machine.overLimit;
   const provenance = enrolledByText(machine.enrolledBy);
   const listable = machine.enrolled && read === "readable";
+  const devicesOffered = listable && mayLetIn(machine);
 
   const mint = (): void => {
     setMinting(true);
@@ -80,7 +84,6 @@ export function MachineSection({
         handoff = {
           machineId: machine.id,
           name: machine.name,
-          url: minted.controlPlaneUrl,
           code: minted.code,
           expiresAt: minted.expiresAt,
         };
@@ -101,6 +104,11 @@ export function MachineSection({
         toast("ok", `${machine.name} is retired.`);
         void store.machinesChanged("machine-revoked");
       });
+
+  const trust = (): void => {
+    if (trusting !== null && store.trustMachineKey(machine.id, trusting)) return;
+    toast("error", "The key on offer changed. Compare it again.");
+  };
 
   return (
     <div>
@@ -123,7 +131,7 @@ export function MachineSection({
           {/* Offered only before enrollment, and minted on the tap, never on mount: minting burns the previous code (Q3.428). */}
           {setupOffered && (
             <LinkRow
-              title="New setup code"
+              title="Setup command"
               value={minting ? <Spinner /> : undefined}
               disabled={minting}
               onClick={mint}
@@ -145,7 +153,7 @@ export function MachineSection({
           {!machine.enrolled ? (
             <Empty>
               Not enrolled yet.
-              {setupOffered ? " Use the setup code above." : ""}
+              {setupOffered ? " Run the setup command above." : ""}
             </Empty>
           ) : read === "asking" ? (
             <Empty>
@@ -161,6 +169,51 @@ export function MachineSection({
         </Group>
       )}
 
+      {/* Outside the listable gate: a device waiting to be let in, or holding a key the server no longer names, cannot reach the machine at all. */}
+      {(machine.keyFingerprint !== null || devicesOffered) && (
+        <Group title="Security">
+          {machine.keyFingerprint !== null && <ValueRow title="Key fingerprint" value={machine.keyFingerprint} mono />}
+          {machine.approvalCode !== null && <ValueRow title="Approval code" value={machine.approvalCode} mono />}
+          {machine.offlineReason === "machine_key_changed" && machine.offeredKeyFingerprint !== null && (
+            <>
+              <ValueRow title="New key fingerprint" value={machine.offeredKeyFingerprint} mono />
+              <TwoStep
+                armed={trusting !== null}
+                onArm={(next) => {
+                  if (!next) setTrusting(null);
+                }}
+                align="end"
+                className={TWO_STEP_ROW}
+                question={<>Trust {machine.name}'s new key?</>}
+                consequence={
+                  <>
+                    Only if its daemon prints this fingerprint at start, or{" "}
+                    <span className="font-mono text-2xs">pnpm client devices</span> does.
+                  </>
+                }
+                act={{ label: "Trust" }}
+                onAct={trust}
+                rest={
+                  <>
+                    <span className="min-w-0 flex-1 truncate text-sm">New key</span>
+                    <Button size="sm" onClick={() => setTrusting(machine.offeredKeyFingerprint)}>
+                      Trust
+                    </Button>
+                  </>
+                }
+              />
+            </>
+          )}
+          {devicesOffered && (
+            <LinkRow
+              title="Device access"
+              value={waitingText(state.devicesWaiting.get(machineId) ?? 0) ?? undefined}
+              onClick={() => navigate(machineListPath(machine.id, "devices"))}
+            />
+          )}
+        </Group>
+      )}
+
       {/* Outside the listable gate: the switch is the control plane's, and turning it off reaches the relay at once (Q1.654). */}
       {owned && machine.enrolled && machine.agentMessagingMachine !== undefined && (
         <MachineMessaging machine={machine} accountOn={state.me?.permissions?.agentMessaging} />
@@ -170,17 +223,17 @@ export function MachineSection({
       <LocalPath machineId={machineId} />
 
       {owned && (
-        <Group>
+        <Group fit>
           <TwoStep
             armed={confirming}
             onArm={setConfirming}
             align="end"
-            className={TWO_STEP_ROW}
+            className={confirming ? TWO_STEP_ROW : ""}
             question={<>Retire {machine.name}?</>}
             consequence="Frees the name and a slot."
             act={{ label: "Retire", danger: true, icon: Trash2 }}
             onAct={revoke}
-            rest={<DangerRow label={`Retire ${machine.name}`} icon={Trash2} onClick={() => setConfirming(true)} />}
+            rest={<DangerRow label={`Retire ${machine.name}`} icon={Trash2} whole onClick={() => setConfirming(true)} />}
           />
         </Group>
       )}
@@ -442,7 +495,7 @@ export function MachineNameScreen({ state, machineId }: { state: AppState; machi
     if (!gone && !mine) back();
   }, [gone, mine]);
 
-  if (machine === null) return <Empty>{MACHINE_GONE}</Empty>;
+  if (machine === null) return registryUnread(state) ?? <Empty>{MACHINE_GONE}</Empty>;
   if (!mine) return null;
   return <RenameMachine key={machine.id} machine={machine} onDone={back} />;
 }
@@ -463,8 +516,8 @@ export function SetupCodeScreen({ machineId }: { machineId: MachineId }): ReactN
   if (minted === null) return null;
   return (
     <OneTimeSecret
-      label={`Start the daemon on ${minted.name} with`}
-      value={enrollmentLines(minted.url, minted.code)}
+      label={`Run on ${minted.name} to finish setup`}
+      value={installCommand(controlPlaneOrigin(), minted.code)}
       note={`Single-use, ${enrollmentExpiryText(minted.expiresAt, Date.now())}. Shown once. Replaces any earlier code.`}
       onDone={back}
     />

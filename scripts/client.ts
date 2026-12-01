@@ -15,6 +15,7 @@ import { parseManifest } from "../src/plugins/manifest.js";
 import { addedLines } from "../src/plugins/source.js";
 import type { PluginManifest, PluginSummary } from "../src/plugins/protocol.js";
 import type { WorkspaceStatus } from "../src/worktree.js";
+import type { DevicesAnswer } from "../src/devices.js";
 
 const STATIC_TOKEN = process.env["REEMOAT_TOKEN"] ?? "";
 
@@ -75,6 +76,12 @@ const USAGE = `Reemoat client — drive the daemon from a terminal
   workspace <id>                   where the session runs, and what is in it
   rmworkspace <id> [--force]       remove the worktree; refuses if it holds work
 
+  devices                          which devices have reached this machine, and
+                                   whether it lets in only those
+  devices approve <code>           let a waiting one in, by the code it shows
+  devices remove <id>              forget one; its open connections end
+  devices lock | unlock            only these may connect | whoever the server vouches for
+
   plugins                          what is installed, and what each may reach
   plugin install <archive>         install or update one; a .tar.gz or a .zip.
                                    The same verb for both — the manifest says which
@@ -106,7 +113,7 @@ const USAGE = `Reemoat client — drive the daemon from a terminal
   A control plane is still where the token comes from, and REEMOAT_URL is where
   the request goes: a daemon on this computer. A *remote* machine is reachable
   only over an encrypted channel, which needs a device key this tool does not
-  have and the Reemoat app does — so for another machine, use the app.
+  have — for another machine, use the app, or pnpm reemoat for its tasks and board.
 `;
 
 class ApiError extends Error {
@@ -205,8 +212,8 @@ function noRouteMessage(): string {
   }
   return (
     `no route to ${MACHINE}: its relay carries encrypted channels only, and this client holds no ` +
-    `device key to open one. Use the Reemoat app for a remote machine, or set REEMOAT_URL to a ` +
-    `daemon on this computer`
+    `device key to open one. Use the Reemoat app for a remote machine (pnpm reemoat for its tasks and ` +
+    `board), or set REEMOAT_URL to a daemon on this computer`
   );
 }
 
@@ -395,6 +402,8 @@ function describeEvent(event: SessionEvent): string {
     }
     case "prompt":
       return `prompt  ${clip(event.text)}`;
+    case "prompt_delivered":
+      return `delivered  the queued prompt${event.seqs.length === 1 ? "" : "s"} at ${event.seqs.join(", ")}`;
     case "status":
       return `status  ${event.status}${event.exit ? `  (${event.exit.reason})` : ""}`;
     case "workspace": {
@@ -435,6 +444,12 @@ function describeEvent(event: SessionEvent): string {
       return "context cleared — the agent has forgotten everything above";
     case "file_sent":
       return `sent file  ${event.file.name}  ${event.file.bytes} bytes  ${event.file.uploadId}`;
+    case "tasks_proposed":
+      return `proposed  ${event.proposals.map((one) => clip(one.title, 60)).join(" | ")}`;
+    case "board_proposed":
+      return `board proposed  on revision ${event.revision}  ${clip(event.why, 80)}`;
+    case "board_applied":
+      return `board applied  revision ${event.previousRevision} → ${event.revision}  ${clip(event.why, 80)}`;
     case "other":
       return `other  ${event.sessionUpdate}`;
     case "error":
@@ -852,6 +867,47 @@ async function main(): Promise<void> {
         if (agent.hint) out(`    ${agent.hint.split("\n")[0]}`);
       }
       return;
+    }
+
+    case "devices": {
+      const verb = positionals[1];
+      const show = (answer: DevicesAnswer): void => {
+        out(`lock: ${answer.lock ? "on — only the devices below may connect" : "off"}`);
+        if (answer.fingerprint !== null) out(`this machine: ${answer.fingerprint}`);
+        if (answer.devices.length === 0) out("no device has connected through the relay yet");
+        for (const device of answer.devices) {
+          const name = device.label ?? (device.kind === "machine" ? "a linked machine" : "an unnamed device");
+          const waiting = device.state === "pending" ? "WAITING  " : "         ";
+          out(
+            `${waiting}${device.code ?? "-"}  ${name}${device.platform ? ` (${device.platform})` : ""}` +
+              `  last ${new Date(device.lastSeenAt).toISOString()}  ${device.id}`,
+          );
+        }
+      };
+      if (verb === undefined) {
+        show(await api<DevicesAnswer>("/devices"));
+        return;
+      }
+      if (verb === "lock" || verb === "unlock") {
+        show(
+          await api<DevicesAnswer>("/devices/lock", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ on: verb === "lock" }),
+          }),
+        );
+        return;
+      }
+      const wanted = positionals[2];
+      if (verb === "approve" && wanted !== undefined) {
+        show(await api<DevicesAnswer>(`/devices/${encodeURIComponent(wanted)}/approve`, { method: "POST" }));
+        return;
+      }
+      if (verb === "remove" && wanted !== undefined) {
+        show(await api<DevicesAnswer>(`/devices/${encodeURIComponent(wanted)}`, { method: "DELETE" }));
+        return;
+      }
+      fail("usage: devices | devices approve <code> | devices remove <id> | devices lock | devices unlock");
     }
 
     // Paste-a-token only: the login wizard wants a screen holding the run open, and a printed login code is lost.

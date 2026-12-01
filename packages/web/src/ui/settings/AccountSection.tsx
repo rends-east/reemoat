@@ -1,9 +1,9 @@
-import { LogOut } from "lucide-react";
+import { LogOut, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ageText,
   changePasswordError,
-  CONTROL_PLANE_UNREACHABLE,
+  deleteAccountError,
   PASSWORD_MIN,
   passwordProblem,
   passwordProblemText,
@@ -20,6 +20,7 @@ import type { Me, SessionRecord } from "../../wire";
 import {
   Badge,
   Button,
+  DangerButton,
   Empty,
   FIELD,
   Monogram,
@@ -30,8 +31,10 @@ import {
   shortDuration,
 } from "../bits";
 import { toast } from "../Toast";
+import { MeUnread } from "../Unreachable";
 import { Field } from "../kit/Field";
 import { ActionRow, EmptyRow, Group, LinkRow, TABLE, TD, TWO_STEP_ROW, ValueRow } from "../kit/List";
+import { TaskBoardSetting } from "./TaskBoardSetting";
 
 /** Your own account as grouped rows; each form is its own leaf route that walks back here by replace (Q3.549). */
 export function AccountSection({
@@ -44,17 +47,8 @@ export function AccountSection({
   return (
     <div>
       {me === null ? (
-        // Reachable: bootstrap can be ready with no me when the control plane is down; refreshMe is the retry.
-        <Empty
-          failed
-          action={
-            <Button size="sm" onClick={() => void store.refreshMe()}>
-              Try again
-            </Button>
-          }
-        >
-          {CONTROL_PLANE_UNREACHABLE}
-        </Empty>
+        // Not asked yet is a wait; only a read that failed is said, and with the shell drawn at once both are reachable (Q3.708).
+        <MeUnread />
       ) : (
         <>
           <Profile me={me} />
@@ -67,9 +61,16 @@ export function AccountSection({
         </>
       )}
 
+      {/* Asks nothing of the control plane, so it is drawn whether or not the account was read. */}
+      <TaskBoardSetting />
+
       {/* Outside the me === null branch: Sign out must stay drawn while the control plane is down. */}
       <Group footer={nativeBoot() !== null ? "Removes this account from this computer." : undefined}>
         <ActionRow title="Sign out" glyph={LogOut} tone="danger" onClick={() => void store.signOut()} />
+      </Group>
+      {/* A plain row: the one danger control is on the leaf, beside what it costs. */}
+      <Group>
+        <LinkRow title="Delete account" onClick={() => navigate(settingsLeafPath("delete-account"))} />
       </Group>
     </div>
   );
@@ -209,6 +210,65 @@ function PasswordForm({ me, onDone }: { me: Me; onDone: () => void }): ReactNode
         <Button type="submit" tone="primary" disabled={!ready}>
           {busy ? <Spinner /> : firstTime ? "Set password" : "Change password"}
         </Button>
+        <Button disabled={busy} onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function DeleteAccountForm({ me, onDone }: { me: Me; onDone: () => void }): ReactNode {
+  const [current, setCurrent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // As on the password form: an account its API key signs in has no password to ask for.
+  const keyOnly = me.hasPassword === false;
+  const ready = !busy && (keyOnly || current.length > 0);
+
+  const remove = (): void => {
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    // No `finally`: a success leaves this page, and the button must not come back for a second press.
+    void store.deleteAccount(keyOnly ? undefined : current).catch((cause: unknown) => {
+      setError(deleteAccountError(cause));
+      setBusy(false);
+    });
+  };
+
+  return (
+    // Enter deletes nothing; only the button does.
+    <form onSubmit={(event) => event.preventDefault()} className={fieldCol}>
+      <p className="text-xs text-muted">
+        {`This deletes the account ${me.name}, its sign-ins and API keys, and takes its machines off this server. Conversations and files stay on those machines. It cannot be undone.`}
+      </p>
+
+      <input type="text" name="username" autoComplete="username" value={me.name} readOnly tabIndex={-1} className="sr-only" />
+
+      {!keyOnly && (
+        <Field label="Password">
+          {({ id }) => (
+            <input
+              id={id}
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              onChange={(event) => setCurrent(event.target.value)}
+              autoFocus
+              className={FIELD}
+            />
+          )}
+        </Field>
+      )}
+
+      {error !== null && <p className="text-sm text-danger">{error}</p>}
+
+      <div className="flex items-center gap-2">
+        <DangerButton icon={Trash2} disabled={!ready} onClick={remove}>
+          {busy ? <Spinner /> : "Delete account"}
+        </DangerButton>
         <Button disabled={busy} onClick={onDone}>
           Cancel
         </Button>
@@ -438,12 +498,17 @@ function SignInRow({ row, onChanged }: { row: SessionRecord; onChanged: () => vo
 
 /** Done and Cancel navigate back with replace, so Back pops out of the form rather than through it. */
 export function PasswordScreen({ me }: { me: Me | null }): ReactNode {
-  if (me === null) return <Empty failed>{CONTROL_PLANE_UNREACHABLE}</Empty>;
+  if (me === null) return <MeUnread />;
   return <PasswordForm me={me} onDone={() => navigate(settingsPath("account"), true)} />;
 }
 
+export function DeleteAccountScreen({ me }: { me: Me | null }): ReactNode {
+  if (me === null) return <MeUnread />;
+  return <DeleteAccountForm me={me} onDone={() => navigate(settingsPath("account"), true)} />;
+}
+
 export function EmailScreen({ me, config }: { me: Me | null; config: InstanceConfig | null }): ReactNode {
-  if (me === null) return <Empty failed>{CONTROL_PLANE_UNREACHABLE}</Empty>;
+  if (me === null) return <MeUnread />;
   if (!mailUsable(config)) return <p className="text-xs text-muted">This server cannot send mail.</p>;
   return <EmailForm onDone={() => navigate(settingsPath("account"), true)} />;
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
+import { srcFile, stripComments } from "./webcheck.source.js";
 import {
   TRANSCRIPT_SILENT,
   acceptsMidTurn,
@@ -86,16 +87,23 @@ process.stdout.write("\nwhat the transcript refuses to draw\n");
       "plan",
       "context_cleared",
       "file_sent",
+      "tasks_proposed",
+      "board_proposed",
+      "board_applied",
       "error",
     ].map((type) => drawn({ type })),
-    [true, true, true, true, true, true, true, true],
+    [true, true, true, true, true, true, true, true, true, true, true],
   );
   check("an ordinary turn ending is not news", drawn({ type: "turn_end", stopReason: "end_turn" }), false);
-  // `abandoned` draws a row: an unanswered turn leaves nothing else to account for the gap (Q2.231).
   check(
     "but a turn that did not finish is",
-    ["max_tokens", "refusal", "cancelled", "abandoned"].map((reason) => drawn({ type: "turn_end", stopReason: reason })),
-    [true, true, true, true],
+    ["max_tokens", "refusal", "cancelled"].map((reason) => drawn({ type: "turn_end", stopReason: reason })),
+    [true, true, true],
+  );
+  check(
+    "one the daemon ended for silence leaves no line: the working line stopping is the whole of it",
+    drawn({ type: "turn_end", stopReason: "abandoned" }),
+    false,
   );
   check(
     "and a turn the agent rejected is not, because the error above it already said so",
@@ -652,8 +660,13 @@ process.stdout.write("\nwho is working, and what the box says\n");
   );
   check(
     "and the one command the daemon still refuses while the agent works or waits is refused here too",
-    /const clearRefused = !revising && canCancelTurn\(session\) && text\.trim\(\) === "\/clear";/.test(composerSrc),
+    /const clearRefused = !revising && canCancelTurn\(session\) && clearsContext\(session\.agent, text\.trim\(\), commands\);/.test(composerSrc),
     true,
+  );
+  check(
+    "in the words of whichever clear was typed",
+    [/clearRefused\s*\?\s*clearRefusal\(text\.trim\(\)\)/.test(composerSrc), /\/clear waits for/.test(composerSrc)],
+    [true, false],
   );
   // The occupant is one pure function now (Q3.654); the composer only says which facts it is given.
   const { slotOccupant } = await import("../src/ui/slotSwap.js");
@@ -1050,9 +1063,117 @@ process.stdout.write("\nan image the session no longer keeps says so\n");
     /error\.code === "upload_not_found" \? GONE : null/.test(preview),
     true,
   );
-  check("and draws a line naming the file", /if \(gone\) return <p className="[^"]*">\{alt\} is no longer kept\.<\/p>;/.test(preview), true);
+  check("and draws a line naming the file", /if \(gone\) return <p className="[^"]*">\{name\} is no longer kept\.<\/p>;/.test(preview), true);
   const view = readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8");
   check("and a download of one says the same", /gone \? `\$\{name\} is no longer kept\.`/.test(view), true);
+}
+
+process.stdout.write("\na picture opens whole over the app, and its name and Download are there (Q3.752)\n");
+{
+  const preview = stripComments(srcFile("ui/ImagePreview.tsx"));
+  const viewer = stripComments(srcFile("ui/ImageViewer.tsx"));
+  const bubble = stripComments(srcFile("ui/Bubble.tsx"));
+  const taskFiles = stripComments(srcFile("ui/board/TaskFiles.tsx"));
+  const magnifier = "cursor" + "-zoom";
+  const composer = stripComments(srcFile("ui/Composer.tsx"));
+  check(
+    "the picture is a button that opens the viewer, named for the file",
+    [/aria-label=\{`Open \$\{name\}`\}/.test(preview), /onClick=\{\(event\) => setOpened\(/.test(preview), /<ImageViewer\b/.test(preview)],
+    [true, true, true],
+  );
+  check("and one that cannot be drawn gives the file's line back in its place", /if \(failed\) return fallback;/.test(preview), true);
+  check(
+    "the viewer is a sheet, so the app under it is inert, j and k stand down and Escape closes it",
+    [/useDismissible\("sheet", onClose, shown\)/.test(viewer), /useLeaving\(open, SHEET_MS\)/.test(viewer)],
+    [true, true],
+  );
+  check(
+    "it is portaled to the body above every sheet but a toast, on its own dark ground",
+    [/document\.body/.test(viewer), /\$\{LAYER\.overlay\}/.test(viewer), /\bbg-viewer\b/.test(viewer), /\bbg-scrim\b/.test(viewer)],
+    [true, true, true, false],
+  );
+  check(
+    "it names the file and offers Download and Close",
+    [/\{name\}<\/p>/.test(viewer), /formatBytes\(bytes\)/.test(viewer), /label=\{`Download \$\{name\}`\}/.test(viewer), /label="Close"/.test(viewer)],
+    [true, true, true, true],
+  );
+  check(
+    "a press beside the picture closes it, and one on the picture or a button does not, nor one that ends a drag",
+    [/if \(dragged\.current\) return;\s*if \(!\(event\.target as Element\)\.closest\("button, img"\)\) onClose\(\);/.test(viewer), /if \(!dragged\.current\) zoomAt\(/.test(viewer)],
+    [true, true],
+  );
+  check(
+    "neither the picture nor its thumbnail carries the file out, and a mouse drag pans it while a finger is left to the box",
+    [/draggable=\{false\}/.test(viewer), /draggable=\{false\}/.test(preview), /event\.pointerType !== "mouse"/.test(viewer), /scroller\.scrollLeft = held\.left - dx;/.test(viewer)],
+    [true, true, true, true],
+  );
+  check(
+    "the magnifier says which way a press goes, and only where it goes somewhere; the bar offers no zoom of its own",
+    // Assembled, never written out: the cursor sweep reads scripts/ too, since Tailwind's scanner does (Q3.627).
+    [new RegExp(`zoom !== null \\? "${magnifier}-out" : zoomable \\? "${magnifier}-in" : ""`).test(viewer), /Actual size|Fit to screen|ZoomIn|ZoomOut/.test(viewer)],
+    [true, false],
+  );
+  check(
+    "focus goes back to the thumbnail only after a keyboard open, so a closing key after a click rings nothing",
+    [
+      /onClick=\{\(event\) => setOpened\(event\.detail === 0 \? "keys" : "pointer"\)\}/.test(preview),
+      /keyed=\{opened === "keys"\}/.test(preview),
+      /opener\.current = keyed \? thumb : null;/.test(viewer),
+      /opener\.current\?\.focus\(\)/.test(viewer),
+      /origin\.current\?\.focus\(\)/.test(viewer),
+    ],
+    [true, true, true, true, false],
+  );
+  check(
+    "the picture grows out of its thumbnail and back into it, hidden meanwhile, and stands still for a reader who asked for that",
+    [
+      /placed\(at, from\)/.test(viewer),
+      /transform: placed\(img\.getBoundingClientRect\(\), to\)/.test(viewer),
+      /thumb\.style\.visibility = "hidden";/.test(viewer),
+      /if \(!leaving \|\| img === null \|\| still\(\)\) return;/.test(viewer),
+    ],
+    [true, true, true, true],
+  );
+  check(
+    "the exit ends on the ground's own fade, the element holding useLeaving's handler, so the picture never fades out of place",
+    [
+      /onAnimationEnd=\{onAnimationEnd\}\s*className=\{`\$\{leaving \? "animate-scrim-out" : "animate-scrim"\} absolute inset-0 bg-viewer`\}/.test(viewer),
+      // The ground and the bar, and not the dialog that holds the picture.
+      (viewer.match(/leaving \? "animate-scrim-out" : "animate-scrim"/g) ?? []).length,
+      /className=\{`\$\{leaving \? "pointer-events-none" : ""\} fixed inset-0/.test(viewer),
+    ],
+    [true, 2, true],
+  );
+  check(
+    "Download saves the bytes already drawn, and the viewer opens nothing in a tab",
+    [/saveBlob\(cache\.get\(cacheKey\)\?\.blob \?\? \(await fetcher\(\)\), name\)/.test(preview), /<a\b|window\.open|<iframe|href=/.test(viewer)],
+    [true, false],
+  );
+  check(
+    "a person's picture stands above the bubble, and the bubble lists only the other files",
+    [/const pictures = files === null \? \[\] : attachments\.filter\(\(ref\) => previewable\(ref\.mime, ref\.bytes\)\);/.test(bubble), /others\.map\(/.test(bubble), /attachments\.map\(/.test(bubble)],
+    [true, true, false],
+  );
+  check(
+    "a picture in the message box is a tile that opens the same viewer, and a failed one stays a chip with its reason",
+    [
+      /const pictures = attachments\.filter\(\(item\) => item\.state !== "failed" && previewable\(item\.mimeType, item\.size\)\);/.test(composer),
+      /others\.map\(/.test(composer),
+      /<ImagePreview\s+look="tile"/.test(composer),
+    ],
+    [true, true, true],
+  );
+  check(
+    "once uploaded it is cached under the key the conversation reads it by, so the sent picture is drawn without a fetch",
+    /cacheKey=\{item\.uploadId === null \? `local:\$\{item\.localId\}` : `u:\$\{item\.uploadId\}`\}/.test(composer),
+    true,
+  );
+  check(
+    "a tile's picture grows from where it is drawn inside the tile, not from the whole square",
+    /Math\.min\(box\.width \/ img\.naturalWidth, box\.height \/ img\.naturalHeight\)/.test(viewer),
+    true,
+  );
+  check("a task's picture is drawn alone too, its line the fallback", /previewable\(file\.mime, file\.bytes\) \? \(\s*<ImagePreview [^\n]*fallback=\{line\} \/>/.test(taskFiles), true);
 }
 
 // restoreAttachments must merge, not assign: a chip attached during the in-flight send would lose its upload and cancel.
@@ -1102,6 +1223,59 @@ process.stdout.write("\na file attached while the send was in flight\n");
   // Module state shared with later sections: leave it as found.
   forgetAttachments(key);
   check("and the fixture leaves nothing behind", attachmentsFor(key).length, 0);
+}
+
+// The pictures are dragged into the order they are sent in (Q3.756); a file chip between them keeps its place.
+
+process.stdout.write("\npictures put in order before sending\n");
+{
+  const { addAttachments, attachmentsFor, forgetAttachments, reordered, reorderAttachments } = await import("../src/attach.js");
+  const { heldAt, nearestSlot } = await import("../src/tileOrder.js");
+  const { moveRow } = await import("../src/agentStrip.js");
+
+  const chip = (localId: string): never => ({ localId, state: "ready", uploadId: `u_${localId}` }) as never;
+  const list = [chip("p1"), chip("pdf"), chip("p2"), chip("p3")];
+  const ids = (rows: readonly { localId: string }[]): string[] => rows.map((item) => item.localId);
+
+  check("the named chips take the places they held, the rest stay put", ids(reordered(list, ["p2", "p3", "p1"])), ["p2", "pdf", "p3", "p1"]);
+  check("the same order is the same list, so nothing re-renders", reordered(list, ["p1", "p2", "p3"]) === list, true);
+  check("an order naming a chip no longer held is refused whole", reordered(list, ["p2", "gone", "p1"]) === list, true);
+  check("and one naming a chip twice", reordered(list, ["p2", "p2", "p1"]) === list, true);
+  check("a chip the order does not name keeps its place", ids(reordered([...list, chip("late")], ["p3", "p1", "p2"])), ["p3", "pdf", "p1", "p2", "late"]);
+
+  const key = "m_1/s_order" as never;
+  forgetAttachments(key);
+  addAttachments(key, list);
+  reorderAttachments(key, ["p3", "p1", "p2"]);
+  check("the held list is what is sent, in the order arranged", ids(attachmentsFor(key)), ["p3", "pdf", "p1", "p2"]);
+  forgetAttachments(key);
+  check("and the fixture leaves nothing behind", attachmentsFor(key).length, 0);
+
+  const range = [0, 1, 2, 3, 4];
+  const misplaced: string[] = [];
+  for (const from of range) {
+    for (const to of range) {
+      const after = moveRow(range, from, to);
+      for (const index of range) if (heldAt(index, from, to) !== after.indexOf(index)) misplaced.push(`${String(index)} ${String(from)}→${String(to)}`);
+    }
+  }
+  check("while carried, every tile stands where the drop will leave it", misplaced, []);
+
+  const slots = [{ x: 0, y: 0 }, { x: 104, y: 0 }, { x: 0, y: 104 }];
+  check("a tile lands in the slot nearest where it is held", nearestSlot(slots, { x: 90, y: 10 }), 1);
+  check("on a wrapped row too, not by reading order", nearestSlot(slots, { x: 20, y: 80 }), 2);
+  check("halfway goes to the earlier slot", nearestSlot(slots, { x: 52, y: 0 }), 0);
+  check("and with no slots there is nowhere", nearestSlot([], { x: 0, y: 0 }), -1);
+
+  const composer = stripComments(srcFile("ui/Composer.tsx"));
+  const drag = stripComments(srcFile("ui/tileDrag.ts"));
+  check("the picture tiles mount the drag, and the drop writes the order", [/\{\.\.\.tileDrag\.bind\(item\.localId, index\)\}/.test(composer), /reorderAttachments\(key, order\)/.test(composer)], [true, true]);
+  check("a press on Remove is never a drag", [/<span data-tile-keep="" className="absolute top-1 right-1">/.test(composer), /closest\(`\[\$\{TILE_KEEP\}\]`\)/.test(drag)], [true, true]);
+  check("the pointer is taken at arm, never at the press", [/setPointerCapture/.test(drag.slice(0, drag.indexOf("const arm"))), /setPointerCapture/.test(drag.slice(drag.indexOf("const arm")))], [false, true]);
+  check("a drop opens no viewer, and a native drag cannot attach the picture twice", [/onClickCapture/.test(drag), /onDragStart: \(event\) => event\.preventDefault\(\)/.test(drag)], [true, true]);
+  check("the hold, the slop and the haptic are rowDrag's, by import", /import \{ HAPTIC_MS, MOUSE_SLOP, PRESS_MS, PRESS_SLOP, useTouchGesture \} from "\.\/rowDrag";/.test(drag), true);
+  check("a drop checks the tile is still where it armed", /settled\[going\.from\]\?\.id !== going\.id/.test(drag), true);
+  check("the keys are named on the button a keyboard reaches, and announced", [/aria-keyshortcuts=\{shortcuts\}/.test(stripComments(srcFile("ui/ImagePreview.tsx"))), /\{tileDrag\.announcement\}/.test(composer)], [true, true]);
 }
 
 // At lg a session switch does not remount Composer, so shared state written after an await must check onScreen.

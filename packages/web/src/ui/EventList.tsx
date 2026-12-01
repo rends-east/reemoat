@@ -27,10 +27,12 @@ import type {
 } from "../wire";
 import { taskFinished } from "../wire";
 import { TASK_NOUNS, taskTokens, type BackgroundReporting } from "../tasks";
-import type { PendingEcho } from "../echo";
+import { echoId, type PendingEcho } from "../echo";
 import { UserBubble } from "./Bubble";
 import { PeerMessageRow } from "./PeerMessage";
 import { SentFileRow } from "./SentFile";
+import { BoardChangeCard } from "./board/BoardChange";
+import { ProposalsCard } from "./board/Proposals";
 import { Markdown } from "./Markdown";
 import { COLUMN, Dot, Empty, Icon, Badge, shortDuration, TAP_GROW_Y, TranscriptSkeleton } from "./bits";
 import { WorkingMark } from "./Mark";
@@ -44,6 +46,7 @@ import {
   resolvedByText,
   runSummary,
   stopReasonText,
+  stoppedSays,
   sameNode,
   stripFence,
   opensToAnything,
@@ -53,6 +56,7 @@ import {
   toolSummary,
   agentTasks,
   streamedSinceTool,
+  splitWaiting,
   SUMMARY_CHARS,
   type AgentTask,
   type AnsweredQuestion,
@@ -72,6 +76,7 @@ const ASK_CLEARANCE = 20;
 
 export function EventList({
   transcript,
+  empty = null,
   askHeight,
   onResized,
   files,
@@ -80,8 +85,9 @@ export function EventList({
   engaged,
   workElapsedMs,
   stale,
-  echo,
+  echoes,
   queued,
+  waitBelow,
   background,
   reportsTasks,
   tasksOpen,
@@ -95,6 +101,8 @@ export function EventList({
   askHeight: number;
   /** Must be referentially stable: it rides a context past the memoised TailRow. */
   onResized: () => void;
+  /** What a conversation with nothing in it says instead of the usual line: Edit board's account of a board (Q3.743). */
+  empty?: ReactNode;
   files: FileAccess | null;
   working: boolean;
   reporting: boolean;
@@ -104,9 +112,12 @@ export function EventList({
   workElapsedMs: number | null;
   /** Nothing is streaming; working cannot tell, since it reflects the last snapshot that arrived. */
   stale: boolean;
-  echo: PendingEcho | null;
+  /** Every send the log has not returned, oldest first. */
+  echoes: readonly PendingEcho[];
   /** Identity matters: it feeds QueuedContext, so the caller memoises it. */
   queued: ReadonlySet<number>;
+  /** The daemon marks where it hands a waiting message over, so one can wait under the conversation (Q3.754). */
+  waitBelow: boolean;
   background: readonly BackgroundTask[];
   reportsTasks: BackgroundReporting;
   tasksOpen: boolean;
@@ -119,10 +130,12 @@ export function EventList({
   const cut = transcript.clearedAt ?? 0;
   // Over every loaded event, not only drawn rows: a request above the fold decides how its answer reads.
   const decisions = useMemo(() => permissionDecisions(transcript.events), [transcript.events]);
+  const held = waitBelow ? queued : NOTHING_QUEUED;
   const { rows, taskFloor, turnEdges } = useMemo(
-    () => buildTail(transcript.events, transcript.gaps, cut, decisions),
-    [transcript.events, transcript.gaps, cut, decisions],
+    () => buildTail(transcript.events, transcript.gaps, cut, decisions, held),
+    [transcript.events, transcript.gaps, cut, decisions, held],
   );
+  const { drawn, waiting } = useMemo(() => splitWaiting(rows, held), [rows, held]);
   // Needs the drawn row count: hundreds of held events can draw a single row.
   const notice = transcriptNotice({
     loadedFrom: transcript.loadedFrom,
@@ -168,8 +181,9 @@ export function EventList({
   return (
     // One padding for both: the parked ask card is out of flow, so the room past it comes from here only.
     // sel-root covers selection in the space between messages, which no message owns.
+    // select-text because the app's body refuses selection, and this column is the conversation (Q3.717).
     <div
-      className={`sel-root ${COLUMN} px-4 pt-2`}
+      className={`sel-root ${COLUMN} px-4 pt-2 select-text`}
       style={{
         paddingBottom:
           askHeight === 0 ? `calc(${TRANSCRIPT_FOOT_PX}px - ${FOOT_LINE})` : Math.max(TRANSCRIPT_FOOT_PX, askHeight + ASK_CLEARANCE),
@@ -191,7 +205,7 @@ export function EventList({
         </p>
       )}
 
-      {notice?.kind === "empty" && <Empty>Nothing yet — send the first message below.</Empty>}
+      {notice?.kind === "empty" && (empty ?? <Empty>Nothing yet — send the first message below.</Empty>)}
 
       <ResizedContext.Provider value={onResized}>
         <div className="space-y-1.5">
@@ -199,16 +213,22 @@ export function EventList({
           <DecisionsContext.Provider value={decisions}>
             <QueuedContext.Provider value={queued}>
               <TasksContext.Provider value={taskStates}>
-                {rows.map((node) => (
-                  <TailRow key={node.key} node={node} files={files} />
-                ))}
+                <OpenTasksContext.Provider value={onOpenTasks}>
+                  {drawn.map((node) => (
+                    <TailRow key={node.key} node={node} files={files} />
+                  ))}
+                  {/* Under the answer it waits on, above what is still on its way: moved into place once handed over (Q3.754). */}
+                  {waiting.map((node) => (
+                    <TailRow key={node.key} node={node} files={files} />
+                  ))}
+                </OpenTasksContext.Provider>
               </TasksContext.Provider>
             </QueuedContext.Provider>
           </DecisionsContext.Provider>
           {/* Above the working line: a session can be drawn running before its prompt event arrives. */}
-          {echo !== null && (
-            <UserBubble text={echo.text} attachments={echo.attachments} files={files} />
-          )}
+          {echoes.map((echo) => (
+            <UserBubble key={echoId(echo)} text={echo.text} attachments={echo.attachments} files={files} />
+          ))}
           {/* WaitingFoot below has a fixed height, and with no card a slot kept for it, so its coming and going changes no height. */}
           {/* Mounted unconditionally with only its text swapping: a status region inserted with its content is often not announced. */}
           <p role="status" aria-live="polite" className="sr-only">
@@ -223,7 +243,7 @@ export function EventList({
               onOpenTasks={onOpenTasks}
             />
           ) : (
-            keepsFootSlot(askHeight, rows.at(-1), echo !== null) && <div aria-hidden={true} className="h-5" />
+            keepsFootSlot(askHeight, drawn.at(-1), echoes.length > 0 || waiting.length > 0) && <div aria-hidden={true} className="h-5" />
           )}
           <TaskPanel
             background={background}
@@ -257,6 +277,8 @@ const DecisionsContext = createContext<ReadonlyMap<string, PermissionOptionKind>
 /** Read only by PromptRow; the caller keeps its identity stable across tokens. */
 const QueuedContext = createContext<ReadonlySet<number>>(new Set());
 
+const NOTHING_QUEUED: ReadonlySet<number> = new Set();
+
 const NO_TASK_STATES: ReadonlyMap<string, AsyncTaskState> = new Map();
 
 /** By toolCallId: the log alone cannot say whether a backgrounded call's work is still running. */
@@ -279,6 +301,13 @@ function callStates(background: readonly BackgroundTask[], agents: readonly Agen
 
 /** Must be stable: every consumer re-renders when it changes. */
 const ResizedContext = createContext<() => void>(() => {});
+
+/** Read only by StoppedRow; stable for ResizedContext's reason. */
+const OpenTasksContext = createContext<() => void>(() => {});
+
+/** One string for the working line as a button and for a stopped task's row, so the second reads as the first does (Q2.257). */
+const TASK_DOOR =
+  "tap relative -mx-1 flex h-5 w-full items-center gap-2 rounded-md px-1 text-left text-2xs text-faint hover:bg-raised hover:text-fg";
 
 /** One sentence per notice for both the line and the live region; no default arm, so a new kind fails to build. */
 function noticeText(notice: TranscriptNotice): string {
@@ -402,10 +431,24 @@ function WaitingFoot({
       aria-haspopup="dialog"
       onClick={onOpenTasks}
       // Grows downward only, into the bottom padding, and only for coarse pointers so hover does not light from below.
-      className="tap relative -mx-1 flex h-5 w-full items-center gap-2 rounded-md px-1 text-left text-2xs text-faint [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:top-0 [@media(pointer:coarse)]:after:-bottom-6 [@media(pointer:coarse)]:after:content-[''] hover:bg-raised hover:text-fg"
+      className={`${TASK_DOOR} [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:top-0 [@media(pointer:coarse)]:after:-bottom-6 [@media(pointer:coarse)]:after:content-['']`}
     >
       {working ? <WorkingMark still={stale} /> : <Dot tone="pending" />}
       <span className="min-w-0 flex-1 truncate">{line}</span>
+      <span className="shrink-0">
+        <Icon as={ChevronRight} size={11} />
+      </span>
+    </button>
+  );
+}
+
+/** The working line's button for work that was stopped: the dot at rest, and the same door (Q2.257). */
+function StoppedRow({ count }: { count: number }): ReactNode {
+  const onOpenTasks = useContext(OpenTasksContext);
+  return (
+    <button aria-haspopup="dialog" onClick={onOpenTasks} className={`${TASK_DOOR} ${TAP_GROW_Y}`}>
+      <Dot tone="off" />
+      <span className="min-w-0 flex-1 truncate">{stoppedSays(count)}</span>
       <span className="shrink-0">
         <Icon as={ChevronRight} size={11} />
       </span>
@@ -440,6 +483,8 @@ const TailRow = memo(function TailRow({
       );
     case "gap":
       return <GapMarker gap={node.gap} />;
+    case "stopped":
+      return <StoppedRow count={node.count} />;
     case "event":
       return renderEvent(node, files);
   }
@@ -547,7 +592,7 @@ function PromptRow({
         mentions={event.mentions}
       />
       {waiting && (
-        <p className="-mt-3 mb-4 flex items-center justify-end gap-2 text-2xs text-faint">
+        <p className="-mt-5 mb-6 flex items-center justify-end gap-2 text-2xs text-faint">
           <Dot tone="pending" />
           Waiting for the agent to finish
         </p>
@@ -644,7 +689,7 @@ function renderEvent(node: EventNode, files: FileAccess | null): ReactNode {
     case "context_cleared":
       return (
         <>
-          <UserBubble text="/clear" />
+          <UserBubble text={event.command ?? "/clear"} />
           <div className="my-1 flex items-center gap-2">
             <span className="h-px flex-1 bg-edge" />
             <span className="shrink-0 text-2xs text-faint">Context cleared</span>
@@ -655,6 +700,13 @@ function renderEvent(node: EventNode, files: FileAccess | null): ReactNode {
 
     case "file_sent":
       return <SentFileRow file={event.file} files={files} />;
+
+    case "tasks_proposed":
+      return <ProposalsCard proposals={event.proposals} />;
+
+    case "board_proposed":
+    case "board_applied":
+      return <BoardChangeCard event={event} />;
 
     default:
       // An event type from a newer daemon: draw nothing rather than crash.
@@ -887,7 +939,8 @@ function ToolCall({ node, files }: { node: ToolNode; files: FileAccess | null })
                 key={image.uploadId}
                 cacheKey={`u:${image.uploadId}`}
                 fetcher={() => files.fetchUpload(image.uploadId)}
-                alt={image.name}
+                name={image.name}
+                bytes={image.bytes}
               />
             ) : (
               <button

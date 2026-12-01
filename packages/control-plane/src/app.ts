@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { ALL_SCOPES, AUTH_LEEWAY_MS, LINK_SCOPE, type Scope } from "../../../src/auth.js";
+import { ALL_SCOPES, AUTH_LEEWAY_MS, HANDOFF_SCOPE, LINK_SCOPE, type Scope } from "../../../src/auth.js";
 import { bearerToken, boundedInt, describeError, gzipResponses, jsonError, readJsonObject } from "../../../src/http.js";
 import {
   RELAY_PROTOCOL_MIN_VERSION,
@@ -12,12 +12,11 @@ import {
   parseAgentClis,
   parseMachineKey,
 } from "../../../src/relay/protocol.js";
-import { jwkThumbprint, signToken, x25519Jwk, type TokenClaims } from "../../../src/token.js";
+import { MAX_STATEMENT_KEYS, jwkThumbprint, signToken, x25519Jwk, type TokenClaims } from "../../../src/token.js";
 import { deviceKeyFor } from "./devices.js";
 import { machineKeyFor, setMachineKey } from "./machinekeys.js";
 import {
   activePublicKeys,
-  activeSigningKeys,
   burnMachineCodes,
   burnGranteeCodes,
   burnUserCodes,
@@ -29,13 +28,25 @@ import {
   hasProvisioningKey,
   mintEnrollmentCode,
   mintProvisioningKey,
-  mintSigningKey,
   newApiKey,
   newId,
   resolveProvisioningKey,
-  retireSigningKey,
   signingKeyRows,
+  tokenSigningKey,
 } from "./keys.js";
+import {
+  adoptRoot,
+  announcedKeyset,
+  draftStatement,
+  ensureTrustRoot,
+  installStatement,
+  liveRoot,
+  machinesBehind,
+  newestStatement,
+  retireKey,
+  rotateSigningKey,
+  statementIsCurrent,
+} from "./trustroot.js";
 import {
   burnEmailTokens,
   claimEmailToken,
@@ -144,6 +155,7 @@ import {
   listDevices,
   readDeviceId,
   readDeviceInput,
+  readDevicePublicKey,
   revokeDevice,
 } from "./devices.js";
 import { listSessions, mintSession, resolveSession, revokeAllSessions, revokeSession, touchSession } from "./sessions.js";
@@ -169,7 +181,7 @@ import {
 
 // AGPL section 13 source offer: change SOURCE_URL if you run a modified copy. relaycheck pins VERSION to package.json.
 const SOURCE_URL = "https://github.com/rends-east/reemoat";
-const VERSION = "0.13.0";
+const VERSION = "0.14.0";
 
 // Work answered before it is done. Every deferred body must stay synchronous: main.ts drains the set on SIGTERM before closing the store.
 const deferred = new Set<() => void>();
@@ -268,6 +280,8 @@ interface Caller {
   via: "api_key" | "session";
   sessionId: string | null;
   deviceId: string | null;
+  /** The key that authenticated this request, so a binding can only ever be the caller's own (Q1.661). */
+  apiKeyId: string | null;
 }
 
 type AppEnv = { Variables: { caller: Caller } };
@@ -367,7 +381,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const writeThrottle = new LoginThrottle(WRITE_THROTTLE);
 
   // Null means carry on. Recorded with fail, since a legitimate write is still a write.
-  // There are **seventeen** call sites; relaycheck compares that word with the calls.
+  // There are **nineteen** call sites; relaycheck compares that word with the calls.
   const spendWrite = (c: Context, what: string): Response | null => {
     const caller = c.get("caller");
     const key = writeKey(caller.userId, what);
@@ -660,11 +674,14 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     // The one place a machine key pin is replaced: redeeming a code means the machine is starting again.
     if (announcedKey !== null) setMachineKey(db, machineId, announcedKey, now);
 
-    // Every active key: a daemon never comes back, so a rotation in flight must be handed over whole.
+    // Every active key, and the root that vouches for later sets: a daemon asks nothing again, and takes those off its dial.
+    const root = liveRoot(db);
     return c.json({
       machineId,
       issuer,
       keys: keys.map((key) => ({ kid: key.kid, jwk: key.jwk })),
+      root: root === null ? null : { kid: root.kid, jwk: root.jwk },
+      keyset: announcedKeyset(db).statement,
       tunnelKey,
       relay: relayUrl === null ? null : { url: relayUrl },
       serverTime: now,
@@ -1266,6 +1283,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       machineLimit: quota.limit,
       canAddMachine: owned < quota.limit,
       permissions: { agentMessaging: accountMessaging(db, caller.userId).on },
+      // The key asking, so a script can see whether it is bound without listing every key.
+      apiKey: caller.apiKeyId === null ? null : (apiKeyRows(db, caller.userId).find((row) => row["id"] === caller.apiKeyId) ?? null),
     });
   });
 
@@ -1531,6 +1550,36 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({ apiKey: key.key }, 201);
   });
 
+  // The X25519 key a script dials with, held on the key's own row so it ends with the key (Q1.661). Only the key asking binds itself.
+  app.put("/v1/me/keys/current/binding", async (c) => {
+    const writeGuard = spendWrite(c, "key_bind");
+    if (writeGuard !== null) return writeGuard;
+
+    const caller = c.get("caller");
+    if (caller.apiKeyId === null) {
+      return jsonError(c, 409, "binding_needs_api_key", "a signed-in device binds its key on its device — only an API key binds one here");
+    }
+    const body = await readJsonObject(c);
+    if (!body) return jsonError(c, 400, "bad_request", "expected a JSON object body");
+    const publicKey = readDevicePublicKey(body["publicKey"]);
+    if (publicKey === null) return jsonError(c, 400, "bad_request", "publicKey is an X25519 public key, 43 characters of unpadded base64url");
+    const replace = body["replace"];
+    if (replace !== undefined && typeof replace !== "boolean") return jsonError(c, 400, "bad_request", "replace is true or false");
+
+    const bound = bindApiKey(db, caller.userId, caller.apiKeyId, publicKey, replace === true);
+    if (bound.kind === "revoked") return jsonError(c, 401, "api_key_revoked", "this API key has been revoked");
+    if (bound.kind === "elsewhere") {
+      return jsonError(
+        c,
+        409,
+        "key_bound_elsewhere",
+        "this API key is already bound to another installation's key — give each installation its own API key, or send replace: true",
+        { keySetAt: bound.keySetAt },
+      );
+    }
+    return c.json({ keyId: caller.apiKeyId, bound: true, keySetAt: bound.keySetAt, replaced: bound.kind === "replaced" });
+  });
+
   // A session is enough; an API key must prove the password first, since the address is the reset channel (Q1.630, Q1.403).
   // An address somebody else verified is stored as an unverified claim, not refused: the verification answers 409.
   app.put("/v1/me/email", async (c) => {
@@ -1645,6 +1694,50 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({ email: current.email, verified: true });
   });
 
+  // Read live, never off the caller: asked again after an await, when another admin may have gone.
+  const soleAdmin = (userId: string): boolean =>
+    db.prepare("SELECT 1 AS hit FROM users WHERE id = ? AND is_admin = 1").get(userId) !== undefined &&
+    db
+      .prepare("SELECT 1 AS hit FROM users WHERE is_admin = 1 AND disabled_at IS NULL AND id != ? LIMIT 1")
+      .get(userId) === undefined;
+
+  // Your own account, irreversibly. currentPassword is required whenever a password row exists, even under a session, so a
+  // stolen token cannot end the account; with no row the key is the proof, as it is for a first password (Q1.660).
+  app.post("/v1/me/delete", async (c) => {
+    const writeGuard = spendWrite(c, "account_delete");
+    if (writeGuard !== null) return writeGuard;
+
+    const caller = c.get("caller");
+    const body = await readJsonObject(c);
+    if (!body) return jsonError(c, 400, "bad_request", "expected a JSON object body");
+
+    // An enabled admin always remains (Q1.307); said before the password is asked, so the refusal costs no attempt.
+    const lastAdmin = (): Response =>
+      jsonError(c, 409, "last_admin", "you are this server's only admin; add another before deleting this account");
+    if (soleAdmin(caller.userId)) return lastAdmin();
+
+    const stored = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(caller.userId);
+    if (stored !== undefined) {
+      try {
+        const refused = await verifyCurrentPassword(c, caller.userId, body["currentPassword"], String(stored["hash"]));
+        if (refused !== null) return refused;
+      } catch (error) {
+        if (error instanceof PasswordBusyError) return passwordBusy(c);
+        throw error;
+      }
+      // Two admins leaving at once both passed the first check.
+      if (soleAdmin(caller.userId)) return lastAdmin();
+    }
+
+    const removed = removeUser(db, caller.userId, Date.now());
+    return c.json({
+      deleted: true,
+      machinesRevoked: removed.machinesRevoked,
+      enrollmentCodesInvalidated: removed.codesInvalidated,
+      outstandingTokensExpireWithinSeconds: tokenTtlSeconds,
+    });
+  });
+
   // Owner plus grantees: an ownerless machine may still carry other people's grants, so no owner is not no users.
   const dependants = (machineId: string): { owner: OwnedMachine | null; grantees: string[] } => ({
     owner: ownerOf(db, machineId),
@@ -1658,7 +1751,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const caller = c.get("caller");
     const rows = db
       .prepare(
-        "SELECT m.id, m.name, m.enrolled_at, m.enrolled_by, g.scopes, o.label FROM grants g " +
+        "SELECT m.id, m.name, m.enrolled_at, m.enrolled_by, m.machine_key, g.scopes, o.label FROM grants g " +
           "JOIN machines m ON m.id = g.machine_id " +
           "LEFT JOIN machine_owners o ON o.machine_id = m.id AND o.user_id = g.user_id " +
           "WHERE g.user_id = ? AND m.revoked_at IS NULL " +
@@ -1705,6 +1798,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         relayUrl: relayUrlFor(String(row["id"])),
         relayOnline: relayOnline(String(row["id"])),
         lastSeenAt: lastSeenAt(String(row["id"])),
+        // What POST /v1/tokens would name, said here too: an app holding another key learns of the change on the listing it already asks for.
+        key: row["machine_key"] == null ? null : String(row["machine_key"]),
         enrolledBy: enrolledByFor(String(row["enrolled_by"] ?? ""), row["enrolled_at"] !== null),
         // The owner's alone: a grantee is shown none of them, so draws no switch it could not throw.
         ...(row["label"] === null
@@ -2036,8 +2131,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       );
     }
 
-    const keys = activeSigningKeys(db);
-    const signing = keys[0];
+    const signing = tokenSigningKey(db);
     if (!signing) return jsonError(c, 503, "no_signing_key", "this control plane has no signing key");
 
     const scopes = parseScopes(String(grant["scopes"]));
@@ -2045,8 +2139,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       return jsonError(c, 403, "no_scopes", "this grant carries no usable scopes");
     }
 
-    // Unbound only for an API key, which has no device; a signed-in installation without a device key is refused.
-    const deviceKey = caller.deviceId === null ? null : deviceKeyFor(db, caller.deviceId);
+    // An API key binds the key on its own row, else it is unbound and good on loopback alone; a signed-in installation without one is refused.
+    const deviceKey =
+      caller.apiKeyId !== null ? apiKeyDeviceKey(db, caller.apiKeyId) : caller.deviceId === null ? null : deviceKeyFor(db, caller.deviceId);
     if (caller.deviceId !== null && deviceKey === null) {
       return jsonError(
         c,
@@ -2071,8 +2166,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       // RFC 7800 confirmation: the daemon compares it with the handshake's static key, using the thumbprint function in src/token.ts.
       ...(deviceKey === null ? {} : { cnf: { jkt: jwkThumbprint(x25519Jwk(Buffer.from(deviceKey, "base64url"))) } }),
       // Advisory, never a decision, and only so a refusal can name an
-      // installation somebody can go and look at.
-      ...(caller.deviceId === null ? {} : { dev: caller.deviceId }),
+      // installation somebody can go and look at: a bound key is named by its own id.
+      ...(caller.deviceId !== null ? { dev: caller.deviceId } : deviceKey !== null && caller.apiKeyId !== null ? { dev: caller.apiKeyId } : {}),
     };
 
     return c.json({
@@ -2098,17 +2193,26 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   };
 
   // Off revokes in the write's own transaction, so the relay refuses every outstanding link token before any daemon hears (Q1.654).
+  // tasksMove alone is a write of that switch: links keep messaging, and the next mint drops task:handoff from them (Q2.269).
   app.put("/v1/me/permissions", async (c) => {
     const writeGuard = spendWrite(c, "permissions");
     if (writeGuard !== null) return writeGuard;
 
     const caller = c.get("caller");
-    const on = readAgentMessaging(await readJsonObject(c));
-    if (on === null) return jsonError(c, 400, "bad_request", "agentMessaging must be true or false");
+    const body = await readJsonObject(c);
+    const tasksMove = body?.["tasksMove"];
+    if (tasksMove !== undefined && typeof tasksMove !== "boolean") return jsonError(c, 400, "bad_request", "tasksMove must be true or false");
+    const held = accountMessaging(db, caller.userId);
+    const named = readAgentMessaging(body);
+    if (named === null && (body?.["agentMessaging"] !== undefined || tasksMove === undefined)) {
+      return jsonError(c, 400, "bad_request", "agentMessaging must be true or false");
+    }
+    const on = named ?? held.on;
+    const tasks = typeof tasksMove === "boolean" ? tasksMove : held.tasks;
     const at = nextPolicyAt(db);
     db.exec("BEGIN");
     try {
-      writeAccountMessaging(db, caller.userId, on, at);
+      writeAccountMessaging(db, caller.userId, on, at, tasks);
       if (!on) {
         db.prepare(
           "UPDATE machine_links SET revoked_at = ? WHERE revoked_at IS NULL AND (" +
@@ -2121,7 +2225,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       db.exec("ROLLBACK");
       throw error;
     }
-    return c.json({ agentMessaging: on, policyAt: at });
+    return c.json({ agentMessaging: on, tasksMove: tasks, policyAt: at });
   });
 
   // The machine's own row; what its daemon enforces is this and its owner's account row together (Q2.244).
@@ -2133,15 +2237,16 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const body = await readJsonObject(c);
     const owned = ownedMachine(c);
     if (owned === null) return jsonError(c, 404, "machine_not_found", "no such machine");
-    const given = { on: body?.["agentMessaging"], isolated: body?.["isolated"] };
+    const given = { on: body?.["agentMessaging"], isolated: body?.["isolated"], tasks: body?.["tasksMove"] };
     const wellTyped = Object.values(given).every((value) => value === undefined || typeof value === "boolean");
-    if (!wellTyped || (given.on === undefined && given.isolated === undefined)) {
-      return jsonError(c, 400, "bad_request", "give agentMessaging or isolated, each true or false");
+    if (!wellTyped || (given.on === undefined && given.isolated === undefined && given.tasks === undefined)) {
+      return jsonError(c, 400, "bad_request", "give agentMessaging, isolated or tasksMove, each true or false");
     }
     const held = machineMessaging(db, owned.id);
     const next = {
       on: typeof given.on === "boolean" ? given.on : held.on,
       isolated: typeof given.isolated === "boolean" ? given.isolated : held.isolated,
+      tasks: typeof given.tasks === "boolean" ? given.tasks : held.tasks,
     };
     const at = nextPolicyAt(db);
     db.exec("BEGIN");
@@ -2162,6 +2267,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({
       agentMessaging: next.on,
       isolated: next.isolated,
+      tasksMove: next.tasks,
       policyAt: messagingPolicy(db, owned.userId, owned.id).at,
     });
   });
@@ -2192,8 +2298,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     }
     // Ahead of the key check: a machine that cannot hold a link still has to be told it may not message (Q1.654).
     const policy = messagingPolicy(db, caller.userId, source.id);
-    if (!policy.on) return c.json({ links: [], messaging: false, isolated: policy.isolated, policyAt: policy.at });
-    if (policy.isolated) return c.json({ links: [], messaging: true, isolated: true, policyAt: policy.at });
+    if (!policy.on) return c.json({ links: [], messaging: false, isolated: policy.isolated, tasksMove: policy.tasks, policyAt: policy.at });
+    if (policy.isolated) return c.json({ links: [], messaging: true, isolated: true, tasksMove: policy.tasks, policyAt: policy.at });
+    // Both ends, the account over each machine: a task's run moves only where its owner lets it go and its target lets it in.
+    const tasksBetween = (target: string): boolean => policy.tasks && machineMessaging(db, target).tasks;
     const standing = machineStanding(db, source.id);
     if (standing !== null && standing.ownerDisabled) {
       return jsonError(c, 403, "owner_disabled", "this machine's owner has been disabled, so it is switched off");
@@ -2219,7 +2327,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         { messaging: true, isolated: false, policyAt: policy.at },
       );
     }
-    const signing = activeSigningKeys(db)[0];
+    const signing = tokenSigningKey(db);
     if (!signing) return jsonError(c, 503, "no_signing_key", "this control plane has no signing key");
 
     const targets = db
@@ -2281,8 +2389,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           iat: seconds,
           nbf: seconds,
           exp: seconds + LINK_TOKEN_TTL_SECONDS,
-          // The only scope a link carries, and no grant ever stores it: an older daemon drops it and refuses every route.
-          scp: [LINK_SCOPE],
+          // Scopes a link alone carries, and no grant ever stores: an older daemon drops them and refuses every route.
+          // task:handoff only where both ends let tasks move (Q2.269).
+          scp: tasksBetween(target.id) ? [LINK_SCOPE, HANDOFF_SCOPE] : [LINK_SCOPE],
           cnf: { jkt },
           lnk: linkIds[index]!,
           src: source.id,
@@ -2297,6 +2406,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       }),
       messaging: true,
       isolated: false,
+      tasksMove: policy.tasks,
       policyAt: policy.at,
     });
   });
@@ -2791,89 +2901,23 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({ disabled: false });
   });
 
-  // Delete a person and every credential; their machines are revoked, since no non-revoked machine may be ownerless.
-  // enrollment_codes.created_by is left dangling on purpose as the audit trail. Disable is the reversible act.
+  // Somebody else's account; your own is `POST /v1/me/delete`. Disable is the reversible act.
   app.delete("/v1/admin/users/:id", requireAdmin, (c) => {
     const caller = c.get("caller");
     const userId = c.req.param("id");
     if (userId === caller.userId) {
-      return jsonError(c, 409, "cannot_delete_self", "you cannot delete your own account");
+      return jsonError(c, 409, "cannot_delete_self", "this deletes somebody else's account; your own is deleted from your account settings");
     }
     const target = db.prepare("SELECT name FROM users WHERE id = ?").get(userId);
     if (!target) return jsonError(c, 404, "user_not_found", "no such user");
 
-    const removedAt = Date.now();
-    db.exec("BEGIN");
-    let machinesRevoked = 0;
-    let codesInvalidated = 0;
-    try {
-      // Origins first: they are keyed by session id, so removing the sessions
-      // ahead of them would leave rows only the orphan sweep could find.
-      db.prepare(
-        "DELETE FROM user_session_origins WHERE session_id IN (SELECT id FROM user_sessions WHERE user_id = ?)",
-      ).run(userId);
-      db.prepare("DELETE FROM user_sessions WHERE user_id = ?").run(userId);
-      db.prepare("DELETE FROM user_passwords WHERE user_id = ?").run(userId);
-      db.prepare("DELETE FROM api_keys WHERE user_id = ?").run(userId);
-      // Before the grants go: burnGranteeCodes finds its codes through them.
-      codesInvalidated = burnGranteeCodes(db, userId, "user_deleted", removedAt);
-      // Read before the grants go: a machine left with no owner and no grants would stay enrolled and in nobody's list.
-      const mayStrand = db
-        .prepare(
-          "SELECT g.machine_id FROM grants g JOIN machines m ON m.id = g.machine_id " +
-            "WHERE g.user_id = ? AND m.revoked_at IS NULL " +
-            "AND NOT EXISTS (SELECT 1 FROM machine_owners o WHERE o.machine_id = g.machine_id)",
-        )
-        .all(userId)
-        .map((row) => String(row["machine_id"]));
-      db.prepare("DELETE FROM grants WHERE user_id = ?").run(userId);
-      for (const machineId of mayStrand) {
-        const stillGranted = db.prepare("SELECT 1 AS hit FROM grants WHERE machine_id = ? LIMIT 1").get(machineId);
-        if (stillGranted !== undefined) continue;
-        const marked = Number(
-          db
-            .prepare("UPDATE machines SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-            .run(removedAt, machineId).changes,
-        );
-        if (marked === 1) {
-          codesInvalidated += burnMachineCodes(db, machineId, removedAt);
-          machinesRevoked += 1;
-        }
-      }
-      // foreign_keys is off, so nothing cascades: a new per-user table must be swept here.
-      deleteEmailState(db, userId);
-      db.prepare("DELETE FROM password_obligations WHERE user_id = ?").run(userId);
-      db.prepare("DELETE FROM user_machine_limits WHERE user_id = ?").run(userId);
-      db.prepare("DELETE FROM account_permissions WHERE user_id = ?").run(userId);
-      db.prepare("DELETE FROM devices WHERE user_id = ?").run(userId);
-      codesInvalidated += burnUserCodes(db, userId, "user_deleted", removedAt);
-      for (const row of db
-        .prepare("SELECT machine_id FROM machine_owners WHERE user_id = ?")
-        .all(userId)) {
-        const machineId = String(row["machine_id"]);
-        const marked = Number(
-          db
-            .prepare("UPDATE machines SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-            .run(removedAt, machineId).changes,
-        );
-        if (marked === 1) {
-          codesInvalidated += burnMachineCodes(db, machineId, removedAt);
-          machinesRevoked += 1;
-        }
-      }
-      db.prepare("DELETE FROM machine_owners WHERE user_id = ?").run(userId);
-      db.prepare("DELETE FROM users WHERE id = ?").run(userId);
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
+    const removed = removeUser(db, userId, Date.now());
 
     return c.json({
       deleted: true,
       name: String(target["name"]),
-      machinesRevoked,
-      enrollmentCodesInvalidated: codesInvalidated,
+      machinesRevoked: removed.machinesRevoked,
+      enrollmentCodesInvalidated: removed.codesInvalidated,
       outstandingTokensExpireWithinSeconds: tokenTtlSeconds,
     });
   });
@@ -3009,8 +3053,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   app.get("/v1/admin/fleet", requireAdmin, (c) => {
     const rows = db
       .prepare(
-        `SELECT m.id, m.name, m.daemon_version, m.daemon_protocol, m.daemon_agents, m.daemon_seen_at, m.revoked_at,
-                mo.label AS label
+        `SELECT m.id, m.name, m.daemon_version, m.daemon_protocol, m.daemon_agents, m.daemon_keyset, m.daemon_seen_at,
+                m.revoked_at, mo.label AS label
            FROM machines m
            LEFT JOIN machine_owners mo ON mo.machine_id = m.id
           ORDER BY m.name`,
@@ -3025,6 +3069,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       version: typeof row["daemon_version"] === "string" ? row["daemon_version"] : null,
       protocol: typeof row["daemon_protocol"] === "number" ? row["daemon_protocol"] : null,
       agents: typeof row["daemon_agents"] === "string" ? parseAgentClis(row["daemon_agents"]) : null,
+      // The statement it held when it dialled, so one dial behind what it holds now; null from a daemon that does not say.
+      keyset: typeof row["daemon_keyset"] === "number" ? row["daemon_keyset"] : null,
       seenAt: typeof row["daemon_seen_at"] === "number" ? row["daemon_seen_at"] : null,
     }));
 
@@ -3035,9 +3081,11 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       byProtocol[key] = (byProtocol[key] ?? 0) + 1;
     }
 
+    const stated = newestStatement(db);
     return c.json({
       relay: { protocol: RELAY_PROTOCOL_VERSION, oldestAccepted: RELAY_PROTOCOL_MIN_VERSION },
       controlPlane: { version: VERSION },
+      keyset: stated === null ? null : { version: stated.version, issuedAt: stated.createdAt },
       byProtocol,
       machines,
     });
@@ -3048,18 +3096,63 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     c.json({ keys: signingKeyRows(db) }),
   );
 
-  // The old key stays active: daemons hold the key set from enrollment, so retiring is a separate, later act.
+  // Publishes a key and the statement naming it; the oldest key goes on signing, so nothing a daemon holds stops verifying.
   app.post("/v1/admin/signing-keys", requireAdmin, (c) => {
-    const minted = mintSigningKey(db);
-    return c.json({ kid: minted.kid, active: signingKeyRows(db).filter((row) => row.retiredAt === null).length }, 201);
+    const rotated = rotateSigningKey(db, issuer);
+    if (!rotated.ok) {
+      return jsonError(
+        c,
+        409,
+        "too_many_keys",
+        `${MAX_STATEMENT_KEYS} signing keys are active, which is as many as a statement may name; retire one before minting another`,
+      );
+    }
+    return c.json(
+      {
+        kid: rotated.key.kid,
+        active: signingKeyRows(db).filter((row) => row.retiredAt === null).length,
+        statement: rotated.statement === null ? null : { version: rotated.statement.version },
+        rootOnline: liveRoot(db)?.online === true,
+      },
+      201,
+    );
   });
 
-  // Refuses the last active key: with none, nothing can be signed and nothing mints a replacement until a restart.
+  // The switch: the next token is signed by the oldest key left. `behind` counts machines dialled in that have not been
+  // offered the statement in force before it, which is who would be handed a token signed by a key they do not hold yet.
   app.delete("/v1/admin/signing-keys/:kid", requireAdmin, (c) => {
-    const result = retireSigningKey(db, c.req.param("kid"));
-    if (result.ok) return c.json({ retired: true });
+    const behind = machinesBehind(db, newestStatement(db), relayOnline);
+    const result = retireKey(db, issuer, c.req.param("kid"), c.req.query("force") === "1" ? 0 : behind);
+    if (result.ok) {
+      return c.json({
+        retired: true,
+        statement: result.statement === null ? null : { version: result.statement.version },
+        statementCurrent: statementIsCurrent(db),
+        rootOnline: liveRoot(db)?.online === true,
+        behind,
+      });
+    }
     if (result.reason === "not_found") {
       return jsonError(c, 404, "key_not_found", "no such active signing key");
+    }
+    if (result.reason === "statement_stale") {
+      return jsonError(
+        c,
+        409,
+        "statement_stale",
+        "the root is kept off this host and no installed statement names the key that would sign next; " +
+          "sign and install one before retiring this key",
+      );
+    }
+    if (result.reason === "machines_behind") {
+      return jsonError(
+        c,
+        409,
+        "machines_behind",
+        `${behind} machine(s) dialled in have not been offered the statement naming the key that would sign next, ` +
+          "and would refuse every token it signs; wait for their next dial, or retire with ?force=1",
+        { behind },
+      );
     }
     return jsonError(
       c,
@@ -3067,6 +3160,80 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       "last_active",
       "this is the only active signing key; mint another before retiring it",
     );
+  });
+
+  // Public halves and inventory only. `online` is whether this host can sign a statement by itself.
+  app.get("/v1/admin/root", requireAdmin, (c) => {
+    const root = ensureTrustRoot(db, issuer);
+    const stated = newestStatement(db);
+    return c.json({
+      issuer,
+      root: { kid: root.kid, jwk: root.jwk, online: root.online, createdAt: root.createdAt },
+      statement:
+        stated === null
+          ? null
+          : { version: stated.version, rootKid: stated.rootKid, issuedAt: stated.createdAt, current: statementIsCurrent(db) },
+    });
+  });
+
+  // Hands the root to a key generated elsewhere; this host keeps no private half of it and erases the old one's.
+  app.post("/v1/admin/root", requireAdmin, async (c) => {
+    const body = await readJsonObject(c);
+    if (!body) return jsonError(c, 400, "bad_request", "expected a JSON object body");
+    ensureTrustRoot(db, issuer);
+    const handover = body["handover"];
+    const adopted = adoptRoot(db, issuer, body["jwk"], typeof handover === "string" && handover.length > 0 ? handover : null);
+    if (adopted.ok) return c.json({ root: adopted.root, statementCurrent: false }, 201);
+    switch (adopted.reason) {
+      case "bad_key":
+        return jsonError(c, 400, "bad_request", "jwk must be an Ed25519 public key");
+      case "unchanged":
+        return jsonError(c, 409, "root_unchanged", "that key is already the root");
+      case "retired_root":
+        return jsonError(c, 409, "root_retired", "that key was the root before and was handed over from; generate a new one");
+      case "handover_required":
+        return jsonError(
+          c,
+          409,
+          "handover_required",
+          "the current root is kept off this host, so its holder has to sign the handover: cpctl root handover",
+        );
+      case "bad_handover":
+        return jsonError(c, 400, "bad_handover", "that handover is not the current root naming this key");
+    }
+  });
+
+  app.get("/v1/admin/keyset/draft", requireAdmin, (c) => c.json(draftStatement(db, issuer)));
+
+  app.post("/v1/admin/keyset", requireAdmin, async (c) => {
+    const body = await readJsonObject(c);
+    if (!body) return jsonError(c, 400, "bad_request", "expected a JSON object body");
+    const statement = body["statement"];
+    if (typeof statement !== "string" || statement.length === 0) {
+      return jsonError(c, 400, "bad_request", "statement is required");
+    }
+    const installed = installStatement(db, issuer, statement.trim());
+    if (installed.ok) return c.json({ version: installed.version }, 201);
+    switch (installed.reason) {
+      case "no_root":
+        return jsonError(c, 409, "no_root", "this control plane has no root to check a statement against");
+      case "not_newer":
+        return jsonError(c, 409, "statement_not_newer", "a statement at that version or a later one is already installed");
+      case "keyset_mismatch":
+        return jsonError(
+          c,
+          409,
+          "keyset_mismatch",
+          "that statement does not name exactly the active signing keys; draft it again",
+        );
+      case "wrong_root":
+      case "bad_signature":
+        return jsonError(c, 400, "bad_statement", "that statement is not signed by this control plane's root");
+      case "wrong_issuer":
+        return jsonError(c, 400, "bad_statement", "that statement was signed for a different issuer");
+      case "unreadable":
+        return jsonError(c, 400, "bad_statement", "that is not a key-set statement");
+    }
   });
 
   // Mint an enrollment code; re-enrolling is redeeming a newer one, so this is also the key-rotation path.
@@ -3423,6 +3590,7 @@ function callerAuth(db: DatabaseSync): MiddlewareHandler<AppEnv> {
         via: "session",
         sessionId: resolved.session.id,
         deviceId: resolved.session.deviceId,
+        apiKeyId: null,
       });
       return next();
     }
@@ -3461,11 +3629,79 @@ function callerAuth(db: DatabaseSync): MiddlewareHandler<AppEnv> {
         // No session, therefore no device. Said here rather than left to the
         // type, because it is also why `POST /v1/me/devices` refuses a key.
         deviceId: null,
+        apiKeyId: String(row["key_id"]),
       });
       return next();
     }
     return jsonError(c, 401, "invalid_api_key", "invalid API key");
   };
+}
+
+// A person and every credential, in one transaction, for both doors that delete one. Their machines are revoked, since no
+// non-revoked machine may be ownerless (Q1.307); enrollment_codes.created_by is left dangling on purpose as the audit trail.
+function removeUser(
+  db: DatabaseSync,
+  userId: string,
+  removedAt: number,
+): { machinesRevoked: number; codesInvalidated: number } {
+  let machinesRevoked = 0;
+  let codesInvalidated = 0;
+  // The name carries the label its owner typed, so it goes with them; the row stays as the record of the revoke.
+  const revoke = (machineId: string): void => {
+    const marked = Number(
+      db
+        .prepare("UPDATE machines SET revoked_at = ?, name = id WHERE id = ? AND revoked_at IS NULL")
+        .run(removedAt, machineId).changes,
+    );
+    if (marked !== 1) return;
+    codesInvalidated += burnMachineCodes(db, machineId, removedAt);
+    machinesRevoked += 1;
+  };
+
+  db.exec("BEGIN");
+  try {
+    // Origins first: they are keyed by session id, so removing the sessions
+    // ahead of them would leave rows only the orphan sweep could find.
+    db.prepare(
+      "DELETE FROM user_session_origins WHERE session_id IN (SELECT id FROM user_sessions WHERE user_id = ?)",
+    ).run(userId);
+    db.prepare("DELETE FROM user_sessions WHERE user_id = ?").run(userId);
+    db.prepare("DELETE FROM user_passwords WHERE user_id = ?").run(userId);
+    db.prepare("DELETE FROM api_keys WHERE user_id = ?").run(userId);
+    // Before the grants go: burnGranteeCodes finds its codes through them.
+    codesInvalidated = burnGranteeCodes(db, userId, "user_deleted", removedAt);
+    // Read before the grants go: a machine left with no owner and no grants would stay enrolled and in nobody's list.
+    const mayStrand = db
+      .prepare(
+        "SELECT g.machine_id FROM grants g JOIN machines m ON m.id = g.machine_id " +
+          "WHERE g.user_id = ? AND m.revoked_at IS NULL " +
+          "AND NOT EXISTS (SELECT 1 FROM machine_owners o WHERE o.machine_id = g.machine_id)",
+      )
+      .all(userId)
+      .map((row) => String(row["machine_id"]));
+    db.prepare("DELETE FROM grants WHERE user_id = ?").run(userId);
+    for (const machineId of mayStrand) {
+      const stillGranted = db.prepare("SELECT 1 AS hit FROM grants WHERE machine_id = ? LIMIT 1").get(machineId);
+      if (stillGranted === undefined) revoke(machineId);
+    }
+    // foreign_keys is off, so nothing cascades: a new per-user table must be swept here.
+    deleteEmailState(db, userId);
+    db.prepare("DELETE FROM password_obligations WHERE user_id = ?").run(userId);
+    db.prepare("DELETE FROM user_machine_limits WHERE user_id = ?").run(userId);
+    db.prepare("DELETE FROM account_permissions WHERE user_id = ?").run(userId);
+    db.prepare("DELETE FROM devices WHERE user_id = ?").run(userId);
+    codesInvalidated += burnUserCodes(db, userId, "user_deleted", removedAt);
+    for (const row of db.prepare("SELECT machine_id FROM machine_owners WHERE user_id = ?").all(userId)) {
+      revoke(String(row["machine_id"]));
+    }
+    db.prepare("DELETE FROM machine_owners WHERE user_id = ?").run(userId);
+    db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return { machinesRevoked, codesInvalidated };
 }
 
 // Prepared once per database: this runs on every request below THE SECOND LINE.
@@ -3524,10 +3760,10 @@ function readLabel(raw: unknown): { ok: true; label: string } | { ok: false; mes
   return { ok: true, label };
 }
 
-// Never key_hash; revoked rows are listed rather than filtered, so a leaked key can be seen dead.
+// Never key_hash, nor the bound key itself; revoked rows are listed rather than filtered, so a leaked key can be seen dead.
 function apiKeyRows(db: DatabaseSync, userId: string): Record<string, unknown>[] {
   return db
-    .prepare("SELECT id, prefix, created_at, revoked_at, last_used_at FROM api_keys WHERE user_id = ? ORDER BY created_at ASC")
+    .prepare("SELECT id, prefix, created_at, revoked_at, last_used_at, public_key, key_set_at FROM api_keys WHERE user_id = ? ORDER BY created_at ASC")
     .all(userId)
     .map((row) => ({
       id: String(row["id"]),
@@ -3535,7 +3771,34 @@ function apiKeyRows(db: DatabaseSync, userId: string): Record<string, unknown>[]
       createdAt: Number(row["created_at"]),
       revokedAt: row["revoked_at"] === null ? null : Number(row["revoked_at"]),
       lastUsedAt: row["last_used_at"] === null ? null : Number(row["last_used_at"]),
+      bound: row["public_key"] !== null,
+      keySetAt: row["key_set_at"] === null ? null : Number(row["key_set_at"]),
     }));
+}
+
+type KeyBinding =
+  | { kind: "same" | "bound" | "replaced"; keySetAt: number }
+  | { kind: "elsewhere"; keySetAt: number | null }
+  | { kind: "revoked" };
+
+// One conditional write over the key as read, so two first runs at once cannot both believe they bound it.
+function bindApiKey(db: DatabaseSync, userId: string, keyId: string, publicKey: string, replace: boolean, now = Date.now()): KeyBinding {
+  const row = db.prepare("SELECT public_key, key_set_at FROM api_keys WHERE id = ? AND user_id = ? AND revoked_at IS NULL").get(keyId, userId);
+  if (row === undefined) return { kind: "revoked" };
+  const held = row?.["public_key"] === null || row?.["public_key"] === undefined ? null : String(row["public_key"]);
+  const heldAt = row?.["key_set_at"] === null || row?.["key_set_at"] === undefined ? null : Number(row["key_set_at"]);
+  if (held === publicKey && heldAt !== null) return { kind: "same", keySetAt: heldAt };
+  if (held !== null && !replace) return { kind: "elsewhere", keySetAt: heldAt };
+  const changed = db
+    .prepare("UPDATE api_keys SET public_key = ?, key_set_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND public_key IS ?")
+    .run(publicKey, now, keyId, userId, held);
+  if (Number(changed.changes) !== 1) return { kind: "elsewhere", keySetAt: null };
+  return { kind: held === null ? "bound" : "replaced", keySetAt: now };
+}
+
+function apiKeyDeviceKey(db: DatabaseSync, keyId: string): string | null {
+  const value = db.prepare("SELECT public_key FROM api_keys WHERE id = ? AND revoked_at IS NULL").get(keyId)?.["public_key"];
+  return typeof value === "string" ? value : null;
 }
 
 /** How stale last_used_at may get before a request writes it; exported for relaycheck. */

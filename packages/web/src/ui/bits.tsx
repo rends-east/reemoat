@@ -66,20 +66,28 @@ export { shortPath };
 
 /** The session's name, else its folder; plain text, never rendered through Markdown. */
 export function sessionLabel(
-  row: { snapshot: { title?: string | null; workspace: { requestedCwd: string } } },
+  row: { snapshot: { title?: string | null; workspace: { requestedCwd: string; scratch?: boolean } } },
   // folderLabel, not displayCwd: SessionLine compares this with its subline to avoid drawing one folder twice.
   roots: readonly string[] = [],
 ): string {
   const title = row.snapshot.title?.trim();
   if (title !== undefined && title.length > 0) return title;
-  return folderLabel(row.snapshot.workspace.requestedCwd, roots);
+  return workspaceLabel(row.snapshot.workspace, roots);
 }
 
+/** What a session's folder is called: a chat with no folder says so, never its tmp path (Q3.751). */
+export function workspaceLabel(workspace: { requestedCwd: string; scratch?: boolean }, roots: readonly string[] = []): string {
+  if (workspace.scratch === true) return NO_FOLDER;
+  return folderLabel(workspace.requestedCwd, roots);
+}
+
+export const NO_FOLDER = "No folder";
+
 /** A machine where a session line names it: the server mark, then the name, which is what truncates. Q3.681. */
-export function MachineLabel({ name, className = "" }: { name: string; className?: string }): ReactNode {
+export function MachineLabel({ name, small = false, className = "" }: { name: string; small?: boolean; className?: string }): ReactNode {
   return (
-    <span className={`flex min-w-0 items-center gap-1 ${className}`}>
-      <Icon as={Server} size={12} />
+    <span className={`flex min-w-0 items-center ${small ? "gap-0.5" : "gap-1"} ${className}`}>
+      <Icon as={Server} size={small ? 10 : 12} />
       <span className="truncate">{name}</span>
     </span>
   );
@@ -247,13 +255,16 @@ export function Monogram({
 export const OFFLINE_TEXT: Record<NonNullable<OfflineReason>, string> = {
   no_route: "unreachable",
   no_token: "no token",
-  not_enrolled: "not enrolled",
+  not_enrolled: "not set up yet",
   cp_unreachable: "control plane unreachable",
   over_limit: "over the machine limit",
   owner_disabled: "its owner is disabled",
   no_machine_key: "needs a newer daemon",
   // About this device, not the row's machine: only a keyless shell reaches it, and Re-key under Devices clears it.
   no_device_key: "re-key this device under Settings → Devices",
+  // Both end under the machine's own settings: one is compared there, the other shows the code to read out.
+  machine_key_changed: "not answering on the key this device holds, and the server names another; see Settings → Machines",
+  device_pending: "waiting to be let in; its code is under Settings → Machines",
 };
 
 /** A phrase for inside a sentence, so unknown reads as words, never a bare ellipsis. */
@@ -702,11 +713,13 @@ const ICON_BUTTON_GLYPH: Record<keyof typeof ICON_BUTTON_SIZE, number> = {
   bar: 20,
 };
 
-const ICON_BUTTON_TONE: Record<ButtonTone, string> = {
+const ICON_BUTTON_TONE: Record<ButtonTone | "viewer", string> = {
   ghost: "text-muted hover:bg-raised hover:text-fg",
   primary: "bg-brand text-on-brand hover:bg-brand/90",
   plain: "border border-edge-strong bg-surface text-fg hover:bg-raised",
   destructive: "text-danger hover:bg-danger/10",
+  // On the image viewer's dark ground, in either palette.
+  viewer: "text-on-viewer hover:bg-on-viewer/15",
 };
 
 /** label and size are both required, so no call site ships without a name or below the 44px floor. */
@@ -729,7 +742,7 @@ export function IconButton({
   icon: ComponentType<{ size?: number | string; className?: string; "aria-hidden"?: boolean }>;
   label: string;
   onClick?: () => void;
-  tone?: ButtonTone;
+  tone?: keyof typeof ICON_BUTTON_TONE;
   size: keyof typeof ICON_BUTTON_SIZE;
   /** A prop rather than a className because radius utilities would race by emission order; only the composer's send slot is round. */
   shape?: "square" | "round";
@@ -1245,6 +1258,12 @@ type DropdownTrigger =
       title: string;
       subline?: string | null;
       trigger: ReactNode;
+    }
+  | {
+      /** A chip on a composer's control row: borderless, its chevron the mark of a control, `label` naming it to a reader. */
+      variant: "chip";
+      label: string;
+      trigger: ReactNode;
     };
 
 /** The one popover picker, for any control whose option count can exceed about five; placement is measured at the tap. */
@@ -1289,7 +1308,7 @@ export function Dropdown<T extends string>(
   const heading = props.variant === "icon" ? props.heading : undefined;
   // A field's panel is its trigger's width; an icon's or a row's grows to its longest row from 10rem, from the trigger's end.
   const width =
-    props.variant === "icon"
+    props.variant === "icon" || props.variant === "chip"
       ? `w-max min-w-40 max-w-[min(20rem,calc(100vw-2rem))] ${align === "right" ? "right-0" : "left-0"}`
       : props.variant === "row"
         ? "right-2 w-max min-w-40 max-w-[min(20rem,calc(100vw-2rem))]"
@@ -1317,6 +1336,22 @@ export function Dropdown<T extends string>(
           </span>
           <span className="flex min-w-0 max-w-[55%] items-center gap-1.5 truncate text-sm text-muted">{props.trigger}</span>
           {busy ? <Spinner /> : <Icon as={ChevronsUpDown} size={16} className="text-faint" />}
+        </button>
+      ) : props.variant === "chip" ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={toggle}
+          disabled={disabled}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          className={`tap press relative inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-md px-2 text-2xs text-muted ${TAP_GROW_Y} ${
+            disabled ? "text-faint" : "hover:bg-raised hover:text-fg active:bg-raised"
+          }`}
+        >
+          <span className="sr-only">{props.label}: </span>
+          <span className="flex min-w-0 items-center gap-1.5 truncate">{props.trigger}</span>
+          {busy ? <Spinner /> : <Icon as={ChevronDown} size={12} className="shrink-0 text-faint" />}
         </button>
       ) : props.variant === "icon" ? (
         <IconButton
@@ -1358,7 +1393,7 @@ export function Dropdown<T extends string>(
           tabIndex={-1}
           role="listbox"
           aria-labelledby={labelledBy}
-          aria-label={props.variant === "icon" ? props.label : props.variant === "row" ? props.title : undefined}
+          aria-label={props.variant === "icon" || props.variant === "chip" ? props.label : props.variant === "row" ? props.title : undefined}
           className={`absolute ${width} ${MENU_PANEL} ${placement === "up" ? "bottom-full mb-1" : "top-full mt-1"}`}
         >
           {heading !== undefined && <p className={MENU_HEADING}>{heading}</p>}

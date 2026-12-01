@@ -7,8 +7,26 @@ import type { FileAccess } from "./files";
 import { ImagePreview } from "./ImagePreview";
 import { Icon } from "./bits";
 
-/** A file the agent sent on purpose, left-aligned as its own output: an image is shown, anything else is one press to save (Q2.252). */
+/** A file the agent sent on purpose, left-aligned as its own output: an image is the picture alone, anything else one press to save (Q2.252, Q3.752). */
 export function SentFileRow({ file, files }: { file: StoredFileRef; files: FileAccess | null }): ReactNode {
+  return (
+    <div className="my-2 select-text">
+      {files !== null && previewable(file.mime, file.bytes) ? (
+        <ImagePreview
+          cacheKey={`u:${file.uploadId}`}
+          fetcher={() => files.fetchUpload(file.uploadId)}
+          name={file.name}
+          bytes={file.bytes}
+          fallback={<SentFileChip file={file} files={files} />}
+        />
+      ) : (
+        <SentFileChip file={file} files={files} />
+      )}
+    </div>
+  );
+}
+
+function SentFileChip({ file, files }: { file: StoredFileRef; files: FileAccess | null }): ReactNode {
   // Held until the save settles: a relayed file takes seconds to arrive, and a press that draws nothing reads as broken.
   const [busy, setBusy] = useState(false);
   const label = (
@@ -19,29 +37,21 @@ export function SentFileRow({ file, files }: { file: StoredFileRef; files: FileA
     </>
   );
   const box = "flex w-fit max-w-full items-center gap-2 rounded-md border border-edge px-2.5 py-1.5 text-2xs";
+  if (files === null) return <div className={box}>{label}</div>;
   return (
-    <div className="my-2 space-y-1.5 select-text">
-      {files !== null && previewable(file.mime, file.bytes) && (
-        <ImagePreview cacheKey={`u:${file.uploadId}`} fetcher={() => files.fetchUpload(file.uploadId)} alt={file.name} />
-      )}
-      {files === null ? (
-        <div className={box}>{label}</div>
-      ) : (
-        <button
-          type="button"
-          aria-label={`Download ${file.name}`}
-          title={`Download ${file.name}`}
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void files.downloadUpload(file.uploadId, file.name).finally(() => setBusy(false));
-          }}
-          className={`tap ${box} hover:border-edge-strong disabled:opacity-50`}
-        >
-          {label}
-          <Icon as={busy ? Loader : Download} size={13} className={busy ? "shrink-0 animate-spin text-faint" : "shrink-0 text-faint"} />
-        </button>
-      )}
-    </div>
+    <button
+      type="button"
+      aria-label={`Download ${file.name}`}
+      title={`Download ${file.name}`}
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void files.downloadUpload(file.uploadId, file.name).finally(() => setBusy(false));
+      }}
+      className={`tap ${box} hover:border-edge-strong disabled:opacity-50`}
+    >
+      {label}
+      <Icon as={busy ? Loader : Download} size={13} className={busy ? "shrink-0 animate-spin text-faint" : "shrink-0 text-faint"} />
+    </button>
   );
 }

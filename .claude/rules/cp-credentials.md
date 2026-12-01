@@ -33,13 +33,14 @@ paths:
   no half. `403 user_disabled` only after the password verified. The body field `name`
   takes either, bounded at `MAX_EMAIL_CHARS`.
 - **What must prove the current password is decided per route, and on one per
-  credential.** `POST /v1/me/password` asks **always**. `PUT /v1/me/email` asks **only
-  an API-key caller with a password** (`caller.via`): a session changes the address
-  alone by the owner's decision, the cost written at the route, while a key can leak
-  with no person in the chain (Q1.630, amended 2026-09-05). `POST /v1/me/keys` asks
-  **never**. Both askers use `verifyCurrentPassword`, which takes the stored hash, so the
-  exception — **no password row**, where the key is the proof and may set a first
-  password — is written at each route, never carried by the helper (Q7.81). The email
+  credential.** `POST /v1/me/password` and `POST /v1/me/delete` ask **always** (Q1.660).
+  `PUT /v1/me/email` asks **only an API-key caller with a password** (`caller.via`): a
+  session changes the address alone by the owner's decision, the cost written at the
+  route, while a key can leak with no person in the chain (Q1.630, amended 2026-09-05).
+  `POST /v1/me/keys` asks **never**. Every asker uses `verifyCurrentPassword`, which takes
+  the stored hash, so the exception — **no password row**, where the key is the proof and
+  may set a first password or delete the account — is written at each route, never
+  carried by the helper (Q7.81). The email
   arm verifies before any write or mail, spending only `passwordChangeKey`. The browser
   never sends a password on the email leaf: a browser presenting a key is the legacy
   adoption and draws the server's `400` sentence. **There is no admin password reset.**
@@ -71,7 +72,9 @@ paths:
   `DELETE /v1/me/keys/:keyId`, the holder's own; its `user_id` clause makes a listed key
   id worthless to anybody else. The other `UPDATE` is `touchKey`: `last_used_at` on an
   accepted bearer, at most once per `KEY_TOUCH_INTERVAL_MS`, never on a revoked row
-  (Q1.629). **No password change retires a key**; an admin's remedy is the account.
+  (Q1.629). The third is `bindApiKey`, the key pair a script dials with, written only for
+  `caller.apiKeyId` and only where the row still holds what was read (Q1.661); `relaycheck`
+  counts all three. **No password change retires a key**; an admin's remedy is the account.
   As with `sessionOf`: a property the code appears to have and nothing enforces is worse
   than one it visibly lacks. Q1.408, Q1.631.
 - **A credential does not outlive the person who minted it**: `burnUserCodes` runs
@@ -107,7 +110,7 @@ paths:
 | `packages/web/src/account.ts` | `authFailure` on the **code**, `retryAfter`/`waitText`/`tooManyAttemptsText` off the **body**; the password and gate-error vocabulary (`PASSWORD_MIN`/`PASSWORD_MAX`, `passwordProblem`, `signInError`, `linkError`, `registerError`, `changePasswordError`, `userState`/`userStateText`), shared by `SignIn`, `Gate`, `ForcedPasswordChange`, `AccountSection`, `UsersSection` |
 | `packages/web/src/device.ts` | A `User-Agent` as two words. The table is **ordered** (agents are subsets of each other). Recognition, never identification; *nothing recorded* differs from *nothing readable* |
 | `packages/control-plane/src/password.ts` | Async scrypt, a self-describing hash, a decoy, a memory-bounded semaphore |
-| `packages/control-plane/src/sessions.ts` | `rs_` tokens, absolute and idle expiry, the two statements on the auth path, origins |
+| `packages/control-plane/src/sessions.ts` | `rs_` tokens, idle expiry that moves with use, the two statements on the auth path, origins |
 | `packages/control-plane/src/net.ts` | The apparent caller address, and why it is not evidence. Pure, so `relaycheck` reaches every branch |
 | `packages/control-plane/src/throttle.ts` | Composed, namespaced keys. Four instances: login, per-address, mail, reset mail (so the reset budget cannot be spent by whoever wants it gone). In memory, self-bounded |
 
@@ -116,7 +119,7 @@ paths:
 | | |
 |---|---|
 | Passwords | scrypt N=2^15 r=8 p=1, ~51ms and 32 MiB; `maxmem` **128 MiB** explicit (above N=2^14 the default **throws**; a stored row over the ceiling is a refusal). 12–256 chars, NFKC, never trimmed. **4 concurrent hashes, at most 2 `"public"`**. Wait lists **per lane**: 32 authenticated, 16 public, then `503 overloaded` with `Retry-After: 1` |
-| Sessions | 30 days absolute, 14 idle, `last_seen_at` at most every 15 min. 10 per user, oldest revoked. Origins clamped at 256 chars of `User-Agent`, 64 of address. Revoked rows kept **7 days**, then swept at startup with their origins |
+| Sessions | No absolute lifetime, **180 days** unused ends one (Telegram's default, Q1.663): `expires_at` moves with `last_seen_at`, written at most every 15 min. 10 per user, oldest revoked. Origins clamped at 256 chars of `User-Agent`, 64 of address. Revoked rows kept **7 days**, then swept at startup with their origins |
 | Authenticated writes | **60 per minute per `<user, route>`**, then a flat 10s: bounds cost, not guessing. `writeKey(userId, what)`, `what` a fixed literal per route. Q1.413 |
 | Login throttle | **5 failures per 15 min per `<name, address>`**, then 30s doubling (exponent clamped at 30) to 15 min. `ADDRESS_THROTTLE` **30 per address** (shared by NATs and offices); a `429` reports the longer. 10 000 keys per instance; `MAX_KEY_CHARS` is computed as the longest key any builder writes (325, `loginKey`; `relaycheck` asserts every builder fits); 254 per login identifier, 120 per name half elsewhere, addresses 64, mail keys 254. In memory: a restart clears it |
-| API keys | **10 live per account** |
+| API keys | **10 live per account**, one bound key pair each |

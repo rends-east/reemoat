@@ -215,6 +215,12 @@ export interface PromptEvent {
   answers?: string;
 }
 
+/** A queued message handed to the agent: the `prompt` events named are drawn here, where their turn starts (Q2.285). */
+export interface PromptDeliveredEvent {
+  type: "prompt_delivered";
+  seqs: number[];
+}
+
 export interface PromptMention {
   name: string;
   ref: string;
@@ -287,6 +293,8 @@ export interface ContextClearedEvent {
   type: "context_cleared";
   agentSessionId: string;
   previousAgentSessionId: string;
+  /** What was typed; an older daemon omits it, and its clears were all `/clear`. */
+  command?: string;
 }
 
 /** A file the agent sent through send_file; `toolCallId` names the harness's own call where the daemon could tell. */
@@ -294,6 +302,50 @@ export interface FileSentEvent {
   type: "file_sent";
   file: StoredFileRef;
   toolCallId: string | null;
+}
+
+/** One task an agent proposed through propose_tasks; `id` is the key the task it becomes is created under (Q2.259). */
+export interface TaskProposal {
+  id: string;
+  /** null is the machine the transcript is on. */
+  machineId: string | null;
+  machine: string | null;
+  project: string;
+  /** null leaves who does it to the column's role; an older daemon always names one. */
+  agent: string | null;
+  title: string;
+  brief: string;
+  /** The board column it goes in; absent or null is the intake. */
+  column?: string | null;
+  role?: string | null;
+}
+
+export interface TasksProposedEvent {
+  type: "tasks_proposed";
+  proposals: TaskProposal[];
+}
+
+/** A board an agent wrote for its person: nothing changes until they press Apply (Q2.268). */
+export interface BoardProposedEvent {
+  type: "board_proposed";
+  id: string;
+  text: string;
+  /** The board it was written against; Apply is offered only while the account's board is still that one. */
+  revision: number;
+  hash: string;
+  why: string;
+}
+
+/** A board the config agent applied itself; Undo writes `previousText` back while the board is still this one (Q2.270). */
+export interface BoardAppliedEvent {
+  type: "board_applied";
+  id: string;
+  text: string;
+  revision: number;
+  hash: string;
+  previousRevision: number;
+  previousText: string | null;
+  why: string;
 }
 
 export interface AgentLogEvent {
@@ -326,14 +378,185 @@ export type SessionEvent =
   | ElicitationResolvedEvent
   | PlanEvent
   | PromptEvent
+  | PromptDeliveredEvent
   | StatusEvent
   | WorkspaceEvent
   | TurnEndEvent
   | AgentLogEvent
   | ContextClearedEvent
   | FileSentEvent
+  | TasksProposedEvent
+  | BoardProposedEvent
+  | BoardAppliedEvent
   | OtherUpdateEvent
   | ErrorEvent;
+
+/** A daemon newer than this client may answer a sixth: every reader falls to `review`, which only asks to be looked at. */
+export type TaskStatus = "ready" | "running" | "needs_you" | "review" | "done";
+
+export const TASK_STATUSES: readonly TaskStatus[] = ["needs_you", "running", "review", "ready", "done"];
+
+export interface TaskSessionRef {
+  id: string;
+  agent: string;
+  nickname: string;
+  status: SessionStatus;
+  attachedAt: number;
+}
+
+export type TaskAssignee = "nobody" | "agent" | "you";
+
+/** What is with a task now, derived by its daemon; a newer daemon may name another, which reads as `waiting`. */
+export type TaskPhase = "needs_you" | "working" | "judging" | "moving" | "queued" | "waiting";
+
+export type TaskRunState = "pending" | "working" | "ended" | "failed";
+
+/** The run of a work column, as its daemon answers it; `executor` is `claude@mac`. */
+export interface TaskRunView {
+  n: number;
+  column: string;
+  state: TaskRunState;
+  executor: string | null;
+  session: string | null;
+  startedAt: number | null;
+}
+
+export interface TaskCodeView {
+  branch: string;
+  head: string | null;
+  holder: string;
+}
+
+/** An exit its person may press now: a button on the card. */
+export interface TaskExitButton {
+  name: string;
+  label: string;
+  to: string;
+}
+
+/** A file a person gave a task or a comment, kept on the task's machine (Q2.273). */
+export interface TaskFile {
+  id: string;
+  name: string;
+  mime: string | null;
+  bytes: number;
+}
+
+/** One task as its own machine's daemon answers it; `status` is settled there, never by a client (Q2.258). */
+export interface TaskSnapshot {
+  id: string;
+  title: string;
+  brief: string;
+  status: TaskStatus;
+  /** The board's fields; an older daemon omits every one of them and is drawn on the default columns by `status`. */
+  column?: string;
+  phase?: TaskPhase;
+  epoch?: number;
+  run?: TaskRunView | null;
+  code?: TaskCodeView | null;
+  waitingSince?: number | null;
+  /** `you`, `nobody`, or the executor of its run. */
+  holder?: string;
+  exits?: TaskExitButton[];
+  /** Why it needs you, or what it waits for. */
+  reason?: string | null;
+  budget?: number;
+  labels?: string[];
+  summary: string | null;
+  summaryAt: number | null;
+  summaryBy: string | null;
+  agent: string;
+  customAgent: string | null;
+  /** Who holds it in the backlog: the agent named, its person, or nobody; an older daemon omits it (Q2.261, Q2.262). */
+  assignee: TaskAssignee;
+  cwd: string;
+  key: string | null;
+  createdAt: number;
+  updatedAt: number;
+  sessions: TaskSessionRef[];
+  /** The files it was made with; an older daemon keeps none. */
+  files?: TaskFile[];
+  /** Its place among its column's cards, higher first; null is its age, absent a daemon that keeps no place (Q2.278). */
+  rank?: number | null;
+}
+
+/** What is left on a machine of a task that went to another. */
+export interface TaskTombstoneView {
+  id: string;
+  epoch: number;
+  movedTo: string;
+  at: number;
+}
+
+export interface TaskList {
+  tasks: TaskSnapshot[];
+  now: number;
+  instanceId: string;
+  /** 1 on a daemon that runs the configurable board; absent on an older one. */
+  board?: number;
+  boardRevision?: number;
+  boardHash?: string;
+  tombstones?: TaskTombstoneView[];
+}
+
+/** `GET /board`: the account's board as one daemon holds it. `board` is that daemon's own parse, kept as unknown here. */
+export interface BoardDocument {
+  version: number;
+  revision: number;
+  hash: string;
+  text: string;
+  board?: unknown;
+}
+
+export interface BoardWritten {
+  version: number;
+  revision: number;
+  hash: string;
+  text: string;
+  changed: boolean;
+}
+
+export type TaskCommentKind = "question" | "stop" | "report" | "comment";
+
+/** One entry of a task's feed. A question is a window on a request its session holds; `pending` is that request while open. */
+export interface TaskCommentView {
+  id: string;
+  at: number;
+  kind: TaskCommentKind;
+  /** `you`, or the session whose agent wrote it. */
+  author: string;
+  text: string;
+  sessionId: string | null;
+  request: { kind: "permission" | "elicitation"; id: string } | null;
+  entry: number;
+  delivered: boolean;
+  /** What a person attached to it. */
+  files?: TaskFile[];
+  state: "open" | "closed" | null;
+  pending: unknown;
+}
+
+/** One line of a task's history; `text` is already a sentence. */
+export interface TaskEventView {
+  seq: number;
+  at: number;
+  kind: string;
+  entry: number;
+  revision: number;
+  text: string;
+  column: string | null;
+  to: string | null;
+  exit: string | null;
+  by: string | null;
+  confidence: number | null;
+  executor: string | null;
+  session: string | null;
+}
+
+export interface TaskFeed {
+  comments: TaskCommentView[];
+  events: TaskEventView[];
+}
 
 export interface StoredEvent {
   readonly seq: number;
@@ -438,6 +661,8 @@ export interface SessionWorkspace {
   } | null;
   plainReason: PlainReason | null;
   createdAt: number;
+  /** A chat with no folder, run in a directory under `/tmp` the daemon made for it; absent from an older daemon (Q2.283). */
+  scratch?: boolean;
 }
 
 export interface PendingPermissionSnapshot {
@@ -563,6 +788,8 @@ export interface SessionSnapshot {
   backgroundTasks?: BackgroundTask[];
   reportsBackgroundTasks?: boolean;
   midTurnDelivery?: "steer" | "queue" | null;
+  /** Absent from a daemon that writes no `prompt_delivered`, whose waiting messages stay where they were sent (Q3.754). */
+  marksDelivery?: true;
   lastEventAt: number | null;
   createdAt: number;
   firstSeq: number;
@@ -585,6 +812,8 @@ export interface SessionSnapshot {
   rank?: number | null;
   // The conversation's own switch; absent from a daemon that cannot turn it off. Q2.244.
   peerMessages?: boolean;
+  // The board's config agent, current or replaced, drawn from Edit board alone; absent from an older daemon. Q2.270.
+  purpose?: "board" | "board_retired" | null;
   resume?: SessionResumeState;
 }
 
@@ -673,6 +902,11 @@ export function acceptsMidTurn(session: SessionSnapshot): boolean {
 }
 
 const NOTHING_WAITING: ReadonlySet<number> = new Set();
+
+/** A waiting message is drawn under the conversation only where the daemon will say where it was delivered (Q3.754). */
+export function waitsBelow(session: SessionSnapshot): boolean {
+  return session.marksDelivery === true;
+}
 
 export function queuedSeqs(session: SessionSnapshot): ReadonlySet<number> {
   const waiting = session.queuedPrompts ?? [];
@@ -794,6 +1028,30 @@ export interface DaemonHealth {
   // A label, never a gate: nothing may branch on the daemon version.
   version?: string;
   protocol?: number;
+  // The machine's own key, as it says it: absent from a daemon that predates it. Believed only over loopback (Q1.657).
+  machineKey?: string;
+}
+
+/** Mirrors src/devices.ts: one key that has opened a channel to a machine, or is waiting to. */
+export interface DeviceView {
+  id: string;
+  kind: "device" | "machine";
+  label: string | null;
+  platform: string | null;
+  subject: string;
+  ref: string | null;
+  state: "known" | "pending";
+  firstSeenAt: number;
+  lastSeenAt: number;
+  code: string | null;
+}
+
+export interface DevicesAnswer {
+  lock: boolean;
+  fingerprint: string | null;
+  /** The asking capability's own key, so a list can say which row is this device. */
+  you: string | null;
+  devices: DeviceView[];
 }
 
 /** Named as the daemon names it, not AgentInfo: the drift check matches mirrors by name, so every interface here must use the daemon's own name. */
@@ -847,6 +1105,10 @@ export interface SystemInfo {
   displayName: string;
   apiType: string;
   routable?: boolean;
+  /** The protocols this system answers in. Absent from a daemon older than this, which is read by apiType. */
+  protocols?: string[];
+  /** Present only on a system that is signed in to and takes no key: who is signed in, or null. Nothing draws it yet (Q7.160). */
+  signIn?: { account: string | null; at: number } | null;
   nativeHarness: AgentId | null;
   loginVia: AgentId | null;
   models: { id: string; name: string }[];
@@ -863,6 +1125,8 @@ export interface AgentRouting {
   supported: string[];
   // Absent means true, the opposite of routable: an older daemon can only route the built-in that always could.
   pinsModel?: boolean;
+  /** The protocols this harness can be pointed at another system in. Absent from a daemon older than this, which is read by supported and pinsModel. */
+  hosts?: string[];
 }
 
 export interface AgentCapabilities {
@@ -968,6 +1232,8 @@ export interface SessionList {
   instanceId: string;
   total?: number;
   truncated?: boolean;
+  // Devices waiting to be let in; absent at zero and from a daemon that keeps no list.
+  devicesPending?: number;
 }
 
 export interface WireError {
@@ -1022,6 +1288,8 @@ export interface MachineRecord {
   scopes: Scope[];
   relayUrl: string | null;
   relayOnline: boolean;
+  // The machine's key as the control plane names it now; absent from an older one. Weighed against the key held, never assigned (Q1.657).
+  key?: string | null;
 }
 
 export interface IssuedToken {
@@ -1073,6 +1341,8 @@ export interface PeerMessagingState {
   /** Its own `REEMOAT_PEER_MESSAGES`, which no push can override. */
   env: boolean;
   policyAt: number;
+  /** Tasks move between machines (stage 6's switch); an older daemon omits it. */
+  tasks?: boolean;
 }
 
 export type PeerStatus = "working" | "idle" | "waiting_for_user" | "asleep" | "starting";
@@ -1246,6 +1516,12 @@ export interface SystemContribution {
   keyEnv: string | null;
 }
 
+/** A judge for the task board a plugin adds, answered by its `ask` export (api 6). */
+export interface ClassifierContribution {
+  id: string;
+  name: string;
+}
+
 export interface PluginContributions {
   screen: { title: string } | null;
   settings: boolean;
@@ -1253,6 +1529,7 @@ export interface PluginContributions {
   hooks: PluginHook[];
   harnesses?: HarnessContribution[];
   systems?: SystemContribution[];
+  classifiers?: ClassifierContribution[];
 }
 
 export type PluginState = "running" | "stopped" | "failed" | "starting";
