@@ -457,6 +457,50 @@ process.stdout.write("\na message sent while the agent is working\n");
     check("the queue delivered it exactly once", promptsSeen.length, 2);
   }
 
+  // A run's output when its command ends, as its person's message: sent at once on an idle agent, queued behind a turn (Q2.289).
+  {
+    promptsSeen.length = 0;
+    const { app, managed, finishTurn } = await standUp({ advertises: false, answers: null });
+    const prompts = () =>
+      managed.log
+        .read(0, 1000, 1 << 20)
+        .map((stored) => stored.event)
+        .flatMap((event) => (event.type === "prompt" ? [{ text: event.text, run: event.run ?? null, from: event.from }] : []));
+
+    managed.reportRun("run_idle", "I ran this from your message (exit 0):");
+    await quiesce();
+    check(
+      "an idle agent is sent it at once, as the person's message marked with its run",
+      [prompts(), promptsSeen, managed.status],
+      [[{ text: "I ran this from your message (exit 0):", run: "run_idle", from: null }], ["I ran this from your message (exit 0):"], "running"],
+    );
+    finishTurn();
+    await quiesce();
+
+    await post(app, managed.id, "keep going");
+    await quiesce();
+    managed.reportRun("run_busy", "I ran this from your message (exit 1):");
+    await quiesce();
+    check(
+      "one that ends while the agent works waits behind the turn, as a message the person sent would",
+      [managed.snapshot().queuedPrompts.length, promptsSeen.at(-1), prompts().at(-1)?.run],
+      [1, "keep going", "run_busy"],
+    );
+    finishTurn();
+    await quiesce();
+    check("and goes when the turn ends", promptsSeen.at(-1), "I ran this from your message (exit 1):");
+    finishTurn();
+    await quiesce();
+    await managed.stop("stopped");
+    managed.reportRun("run_after", "late");
+    await quiesce();
+    check(
+      "a session its person stopped is not woken by one, and says so",
+      [prompts().length, managed.status, managed.log.read(0, 1000, 1 << 20).at(-1)?.event],
+      [3, "exited", { type: "error", message: "a command's output was not sent to the agent (the agent is not running); its card still shows it", data: null }],
+    );
+  }
+
   // The mention note is sent after the words on both doors, and logged once, at acceptance (Q2.246).
   {
     steerBlocksSeen.length = 0;

@@ -859,6 +859,17 @@ export function menuPlacement(trigger: Element | null, needed: number = MENU_MAX
   }
   return floor - rect.bottom < needed ? "up" : "down";
 }
+/** A menu opened at a point: down and right of it, pushed back inside the window rather than flipped (Q3.759). */
+export function menuSpot(
+  at: { x: number; y: number },
+  size: { width: number; height: number },
+  view: { width: number; height: number },
+  margin: number = 8,
+): { left: number; top: number } {
+  const clamp = (from: number, length: number, room: number): number =>
+    Math.max(margin, Math.min(from, room - length - margin));
+  return { left: clamp(at.x, size.width, view.width), top: clamp(at.y, size.height, view.height) };
+}
 /** Alignment is an argument because an appended alignment utility loses to the base one by stylesheet order. */
 export function menuRow(align: "start" | "center"): string {
   // Both class names written out: Tailwind never generates an interpolated utility.

@@ -34,6 +34,8 @@ import { SentFileRow } from "./SentFile";
 import { BoardChangeCard } from "./board/BoardChange";
 import { ProposalsCard } from "./board/Proposals";
 import { Markdown } from "./Markdown";
+import { exitSays } from "../runs";
+import { MessageContext, RunContext, type MessageRun } from "./runContext";
 import { COLUMN, Dot, Empty, Icon, Badge, shortDuration, TAP_GROW_Y, TranscriptSkeleton } from "./bits";
 import { WorkingMark } from "./Mark";
 import { TaskPanel } from "./TaskPanel";
@@ -214,8 +216,14 @@ export function EventList({
             <QueuedContext.Provider value={queued}>
               <TasksContext.Provider value={taskStates}>
                 <OpenTasksContext.Provider value={onOpenTasks}>
-                  {drawn.map((node) => (
-                    <TailRow key={node.key} node={node} files={files} />
+                  {drawn.map((node, index) => (
+                    <TailRow
+                      key={node.key}
+                      node={node}
+                      files={files}
+                      // While the agent works, its newest row may still grow, so no block in it runs yet (Q1.664).
+                      finished={node.kind !== "text" || !working || index < drawn.length - 1}
+                    />
                   ))}
                   {/* Under the answer it waits on, above what is still on its way: moved into place once handed over (Q3.754). */}
                   {waiting.map((node) => (
@@ -460,13 +468,16 @@ function StoppedRow({ count }: { count: number }): ReactNode {
 const TailRow = memo(function TailRow({
   node,
   files,
+  finished = true,
 }: {
   node: TailNode;
   files: FileAccess | null;
+  /** Read by an agent's text row alone: whether its message may still grow. */
+  finished?: boolean;
 }): ReactNode {
   switch (node.kind) {
     case "text":
-      return <TextRun role={node.role} thought={node.thought} text={node.text} />;
+      return <TextRun role={node.role} thought={node.thought} text={node.text} fromSeq={node.seq} finished={finished} />;
     case "tool":
       return <ToolCall node={node} files={files} />;
     case "group":
@@ -491,10 +502,10 @@ const TailRow = memo(function TailRow({
 }, sameRow);
 
 function sameRow(
-  a: { node: TailNode; files: FileAccess | null },
-  b: { node: TailNode; files: FileAccess | null },
+  a: { node: TailNode; files: FileAccess | null; finished?: boolean },
+  b: { node: TailNode; files: FileAccess | null; finished?: boolean },
 ): boolean {
-  return a.files === b.files && sameNode(a.node, b.node);
+  return a.files === b.files && a.finished === b.finished && sameNode(a.node, b.node);
 }
 
 /** Keys the icon on the chosen option's kind, not on outcome: selected includes every reject. */
@@ -583,6 +594,8 @@ function PromptRow({
   if (event.from != null) {
     return <PeerMessageRow from={event.from} text={event.text} waiting={waiting} onResized={onResized} />;
   }
+  // The daemon sent a run's output as it ended; the card under its block shows the output, so this is one line (Q2.289).
+  if (event.run !== undefined) return <RunSentRow runId={event.run} waiting={waiting} />;
   return (
     <>
       <UserBubble
@@ -601,12 +614,54 @@ function PromptRow({
   );
 }
 
-function TextRun({ thought, role, text }: { role: string; thought: boolean; text: string }): ReactNode {
+function RunSentRow({ runId, waiting }: { runId: string; waiting: boolean }): ReactNode {
+  const record = useContext(RunContext)?.record(runId) ?? null;
+  const end = record?.exit ?? null;
+  return (
+    <p className="mb-4 flex min-w-0 items-center justify-end gap-1.5 text-2xs text-faint">
+      <Icon as={Terminal} size={11} />
+      {record === null ? (
+        <span>A command's output went to the agent</span>
+      ) : (
+        <>
+          <span className="shrink-0">Sent the agent the output of</span>
+          <code className="min-w-0 truncate font-mono">{record.command.split("\n")[0]}</code>
+          {end !== null && <span className="shrink-0">· {exitSays(end)}</span>}
+        </>
+      )}
+      {waiting && (
+        <span className="flex shrink-0 items-center gap-1.5">
+          · <Dot tone="pending" /> waiting for the agent to finish
+        </span>
+      )}
+    </p>
+  );
+}
+
+function TextRun({
+  thought,
+  role,
+  text,
+  fromSeq,
+  finished,
+}: {
+  role: string;
+  thought: boolean;
+  text: string;
+  /** The run's first text event: the daemon finds the message a run's command came from by it (Q1.664). */
+  fromSeq: number;
+  finished: boolean;
+}): ReactNode {
+  const message = useMemo<MessageRun>(() => ({ fromSeq, finished }), [fromSeq, finished]);
   if (text.trim().length === 0) return null;
   // Unreachable: showsInTranscript drops thoughts; kept so nobody adds a branch back.
   if (thought) return null;
   if (role === "user") return <UserBubble text={text} />;
-  return <Markdown text={text} />;
+  return (
+    <MessageContext.Provider value={message}>
+      <Markdown text={text} />
+    </MessageContext.Provider>
+  );
 }
 
 function renderEvent(node: EventNode, files: FileAccess | null): ReactNode {

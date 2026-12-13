@@ -1020,14 +1020,14 @@ process.stdout.write("\nthe agent config bar reads categories, not ids\n");
   const slots = splitOptions([...claude, fast, odd, uncategorised] as never);
   check("mode goes left", slots.left.map((o: { id: string }) => o.id), ["mode"]);
   check("model and effort go right, in reading order", slots.right.map((o: { id: string }) => o.id), ["model", "effort"]);
-  check("model_config is hidden outright", slots.hidden.map((o: { id: string }) => o.id), ["fast"]);
-  check("but an unknown category is still reachable", slots.overflow.map((o: { id: string }) => o.id).sort(), ["x", "y"]);
+  check("model_config is hidden outright, and so is a control with no category", slots.hidden.map((o: { id: string }) => o.id), ["fast", "y"]);
+  check("but an unknown category is still reachable", slots.overflow.map((o: { id: string }) => o.id), ["x"]);
 
   check("the slot comes from the category", slotFor({ category: "mode" }), "left");
   check("model and effort share the right-hand slot", [slotFor({ category: "model" }), slotFor({ category: "thought_level" })], ["right", "right"]);
   check("a known category we hide is hidden", slotFor({ category: "model_config" }), "hidden");
   check("an unknown one is demoted, not dropped", slotFor({ category: "something_new" }), "overflow");
-  check("and so is a control with no category at all", slotFor({ category: null }), "overflow");
+  check("a control with no category at all is hidden, claude's Agent among them (Q3.760)", [slotFor({ category: null }), slotFor({ category: "" })], ["hidden", "hidden"]);
 
   // `nested` must be in this sum, or its options vanish from the check that nothing is lost.
   const total =

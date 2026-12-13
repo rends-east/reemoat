@@ -109,6 +109,8 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
     const peersSrc = readFileSync(new URL("../../../src/peers/hub.ts", import.meta.url), "utf8");
     const devicesSrc = readFileSync(new URL("../../../src/devices.ts", import.meta.url), "utf8");
     const tasksSrc = readFileSync(new URL("../../../src/tasks/desk.ts", import.meta.url), "utf8");
+    // RunView and RunExit, a command run as the daemon answers it (Q2.287).
+    const runsSrc = readFileSync(new URL("../../../src/runs.ts", import.meta.url), "utf8");
     const mirrored = [...new Set([...clientSrc.matchAll(/export interface (\w+)/g)].map((one) => one[1] ?? ""))];
     const behind: string[] = [];
     let compared = 0;
@@ -128,6 +130,7 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
         peersSrc,
         devicesSrc,
         tasksSrc,
+        runsSrc,
       ]
         .map((src) => fieldsOf(src, name))
         .find((one) => one !== null);
@@ -173,6 +176,11 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
     // A floor, because finding nothing to compare reports no drift; it moves with the list of sources above.
     report("there are mirrored interfaces to compare at all", compared >= 64, `${compared} interfaces`);
     check("and the session snapshot is one of them", fieldsOf(registrySrc, "SessionSnapshot") !== null, true);
+    check(
+      "and so is a command run, read where the daemon declares it",
+      ["RunView", "RunExit"].map((name) => fieldsOf(runsSrc, name) !== null && fieldsOf(clientSrc, name) !== null),
+      [true, true],
+    );
     check(
       "and so are the rows `@` offers, read where the daemon declares them",
       ["PeerRow", "MentionListing", "PromptMention"].map(

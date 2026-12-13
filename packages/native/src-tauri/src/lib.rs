@@ -110,6 +110,7 @@ pub fn run() {
             commands::host_copy_text,
             commands::host_open_external,
             commands::host_save_file,
+            commands::host_open_saved,
             commands::host_pick_folder,
             commands::host_set_theme,
         ])

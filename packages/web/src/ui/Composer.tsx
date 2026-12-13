@@ -145,6 +145,45 @@ function afterStop(key: SessionKey): Promise<void> {
   );
 }
 
+/**
+ * A message composed for the person and sent as theirs, beside the box rather than through it: the draft and its chips stay.
+ * The same door as Send (the echo, a Stop still landing, the answer settling the echo); a refusal is a toast, nothing to put back.
+ */
+export function sendBeside(sessionRef: SessionRef, body: string): Promise<boolean> {
+  const daemon = store.daemonFor(sessionRef.machineId);
+  if (daemon === undefined) return Promise.resolve(false);
+  const key = keyOf(sessionRef);
+  const held = store.getSnapshot();
+  const echo: PendingEcho = {
+    text: body,
+    seq: Number.MAX_SAFE_INTEGER,
+    after: sendFloor(key, held.transcripts.get(key)?.events.at(-1)?.seq ?? 0, held.rowsByKey.get(key)?.snapshot.lastSeq ?? 0),
+    attachments: [],
+  };
+  setEcho(key, echo);
+  const inFlight: Promise<void> = afterStop(key)
+    .then(() => daemon.prompt(sessionRef.sessionId, body))
+    .then((result) => {
+      store.promptLanded(sessionRef, echo, result.seq);
+      store.applySnapshot(sessionRef, result.session);
+    })
+    .catch((cause: unknown) => {
+      if (isTransportFailure(cause) && echoClaimed(echo)) return;
+      // Nothing was taken from the box, so a doubted send has nothing to give back (Q3.713 is the box's).
+      clearEcho(key, echo);
+      toast("error", errorText(cause));
+      throw cause;
+    })
+    .finally(() => {
+      if (sendsInFlight.get(key) === inFlight) sendsInFlight.delete(key);
+    });
+  sendsInFlight.set(key, inFlight);
+  return inFlight.then(
+    () => true,
+    () => false,
+  );
+}
+
 // Stable identity, so memos over the event window survive each keystroke.
 const EMPTY_EVENTS: readonly StoredEvent[] = [];
 const EMPTY_COMMANDS: AgentCommandList = { commands: [], dropped: 0 };

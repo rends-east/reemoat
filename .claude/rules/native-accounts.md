@@ -126,7 +126,7 @@ refuses `WebviewBuilder::new`.
 Nothing but `host_boot` is sent before the boot answers, and a closed seat's page is ended
 with WebKit's `_close` (`end_page`), as `Webview::close` leaves it running (Q7.149). The page
 never branches on the arm. **A hidden webview cannot reach the screen**: switch, add,
-`host_save_file`, `host_pick_folder`, `host_open_external`, `host_copy_text`, `host_set_theme`
+`host_save_file`, `host_open_saved`, `host_pick_folder`, `host_open_external`, `host_copy_text`, `host_set_theme`
 are refused `not_shown` from any label but `Host.shown`.
 
 ## Signing in: the host proves whose it is

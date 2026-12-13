@@ -10,6 +10,7 @@ import { localAnnouncedFor, localOff, setLocalOff } from "../../localRoute";
 import { controlPlaneOrigin, inNativeShell } from "../../native";
 import { MACHINE_GONE } from "../../plugins";
 import { registryUnread } from "../Unreachable";
+import { forgetRunsAvailable } from "../runAccess";
 import { navigate } from "../../router";
 import { agentStripPath, machineLeafPath, machineListPath, settingsPath } from "../../settings";
 import { store, type AppState } from "../../store";
@@ -137,7 +138,9 @@ export function MachineSection({
               onClick={mint}
             />
           )}
-          {listable && <IdleRelease machineId={machineId} onError={setIdleError} />}
+          {listable && (
+            <DaemonSettings machineId={machineId} admin={machine.scopes.includes("machine:admin")} onError={setIdleError} />
+          )}
         </Group>
       )}
 
@@ -426,10 +429,18 @@ function idleText(minutes: number): string {
 }
 
 /** Draws the daemon's answer and never the pick: a choice holds the row until the write comes back. */
-function IdleRelease({ machineId, onError }: { machineId: MachineId; onError: (error: string | null) => void }): ReactNode {
+function DaemonSettings({
+  machineId,
+  admin,
+  onError,
+}: {
+  machineId: MachineId;
+  admin: boolean;
+  onError: (error: string | null) => void;
+}): ReactNode {
   const [settings, setSettings] = useState<MachineSettingsView | null>(null);
   const [reading, setReading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"idle" | "runs" | null>(null);
 
   useEffect(() => {
     onError(null);
@@ -456,30 +467,46 @@ function IdleRelease({ machineId, onError }: { machineId: MachineId; onError: (e
     };
   }, [machineId]);
 
-  const save = (next: string): void => {
+  const save = (which: "idle" | "runs", patch: { idleReleaseMinutes?: number; runCommands?: boolean }): void => {
     const daemon = store.daemonFor(machineId);
     if (daemon === undefined) return;
-    setBusy(true);
+    setBusy(which);
     onError(null);
     void daemon
-      .saveMachineSettings({ idleReleaseMinutes: Number(next) })
-      .then((answer) => setSettings(answer.settings))
+      .saveMachineSettings(patch)
+      .then((answer) => {
+        setSettings(answer.settings);
+        if (which === "runs") forgetRunsAvailable(machineId);
+      })
       .catch((cause: unknown) => onError(errorText(cause)))
-      .finally(() => setBusy(false));
+      .finally(() => setBusy(null));
   };
 
+  const locked = settings?.runCommandsLocked === true;
   return (
-    <Dropdown
-      variant="row"
-      title="Idle agents released"
-      subline="Shut down, then resumed where you left off."
-      trigger={settings === null ? null : idleText(settings.idleReleaseMinutes)}
-      items={IDLE_CHOICES}
-      value={settings === null ? null : String(settings.idleReleaseMinutes)}
-      onChange={save}
-      busy={busy || reading}
-      disabled={settings === null || busy}
-    />
+    <>
+      <Dropdown
+        variant="row"
+        title="Idle agents released"
+        subline="Shut down, then resumed where you left off."
+        trigger={settings === null ? null : idleText(settings.idleReleaseMinutes)}
+        items={IDLE_CHOICES}
+        value={settings === null ? null : String(settings.idleReleaseMinutes)}
+        onChange={(next) => save("idle", { idleReleaseMinutes: Number(next) })}
+        busy={busy === "idle" || reading}
+        disabled={settings === null || busy !== null}
+      />
+      {/* An older daemon answers no such field and gets no row; the environment's lock draws it off and still (Q1.664). */}
+      {admin && settings?.runCommands !== undefined && (
+        <SwitchRow
+          title="Run commands from chat"
+          on={settings.runCommands && !locked}
+          busy={busy === "runs"}
+          disabled={locked || busy !== null}
+          onToggle={() => save("runs", { runCommands: settings.runCommands !== true })}
+        />
+      )}
+    </>
   );
 }
 

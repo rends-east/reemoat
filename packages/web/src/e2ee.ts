@@ -8,6 +8,7 @@ import {
   decodeJson,
   encodeFrame,
   encodeJsonFrame,
+  encodeMessageFrames,
   frameLength,
   type CipherState,
   type CloseFrame,
@@ -107,11 +108,12 @@ export interface ChannelResponse {
   body: Uint8Array;
 }
 
-/** The four WebSocket members stream.ts uses, typed with DOM events so a real WebSocket satisfies it (Q5.75). */
+/** The WebSocket members the app uses, typed with DOM events so a real WebSocket satisfies it; only a run's attach sends (Q5.122). */
 export interface StreamSocket {
   onmessage: ((event: MessageEvent) => void) | null;
   onclose: ((event: CloseEvent) => void) | null;
   onerror: ((event: Event) => void) | null;
+  send(data: string): void;
   close(): void;
 }
 
@@ -487,6 +489,12 @@ class Connection {
     this.carrying = { kind: "socket", sink };
     this.write(encodeJsonFrame(FRAME.OPEN, { path }));
   }
+
+  /** One socket message, as MESSAGE chunks closed by MESSAGE_END; dropped unless this connection carries that socket. */
+  sendMessage(sink: ChannelSocket, data: string): void {
+    if (this.carrying.kind !== "socket" || this.carrying.sink !== sink) return;
+    for (const frame of encodeMessageFrames(encoder.encode(data))) this.write(frame);
+  }
 }
 
 /** Constructed synchronously and connected later, like WebSocket; an early failure arrives as a 1006 close. */
@@ -497,6 +505,8 @@ class ChannelSocket implements StreamSocket {
 
   private connection: Connection | null = null;
   private done = false;
+  // The daemon fails the whole channel for a message that beats its socket's open, so nothing is sent before OPENED.
+  private isOpen = false;
 
   // A part-assembled message is abandoned on CLOSE or FAILED, never delivered (Q6.103).
   private readonly assembler = new MessageAssembler();
@@ -523,8 +533,15 @@ class ChannelSocket implements StreamSocket {
     this.connection = null;
   }
 
+  /** stream.ts waits for the daemon's hello frame, not for this; it only lets `send` through. */
   opened(): void {
-    // Deliberately empty: stream.ts waits for the daemon's hello frame, not for an open event.
+    this.isOpen = true;
+  }
+
+  /** Like WebSocket's, except that a send before the socket opened or after it ended is dropped rather than thrown. */
+  send(data: string): void {
+    if (this.done || !this.isOpen) return;
+    this.connection?.sendMessage(this, data);
   }
 
   /** False once the message outgrows its bound. Holding views is safe only because each Noise message decrypts into a fresh array. */

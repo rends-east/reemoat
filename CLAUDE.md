@@ -76,7 +76,7 @@ context never carried it), and missing from the Dockerfile it fails later with
 
 Deploying is a *separate* act from checking, and nothing does it on a push.
 
-> **Why any of this is the way it is lives in `docs/DECISIONS.md`** — 1245 entries
+> **Why any of this is the way it is lives in `docs/DECISIONS.md`** — 1256 entries
 > as question → decision, with the measurement behind each and the alternatives
 > that were tried and taken back out. **The count is asserted by `docscheck`
 > rather than restated here from memory**, which is the whole reason it is right:
@@ -468,6 +468,12 @@ LFS smudge filters. Cloning a hostile repository is exactly as dangerous here as
 in your own terminal — and no more. Neutralising it cost a silent failure: a
 blanked `GIT_CONFIG_GLOBAL` checks out LFS pointer files instead of content.
 
+**A command an agent writes can be run from the conversation, as you.** A ▷ on its shell
+block runs it in a pty on that machine, under `agentEnv()`, on a press by somebody holding
+`machine:admin`, and only if the agent's own message holds it verbatim and it hides no
+character the card does not show. `REEMOAT_RUN_COMMANDS=off` takes it away for good
+(`command-runs.md`, Q1.664).
+
 **A plugin also runs as you, and it is somebody else's code.** It is a child
 process of this daemon with your uid and your files — the same trade the agent
 makes, arriving by a different door. `manifest.scopes` is declared, shown at
@@ -603,6 +609,7 @@ was a real defect before it was a rule, and **none is enforced by the compiler**
 | `dark-theme.md` | `packages/web/src/index.css`, `theme.ts`, `public/theme.js`, both HTML shells, `ui/MenuDrawer.tsx` | What a dark token owes its light twin · what may not hold a colour, and the three traps · which palette is on, who writes `data-theme`, and why before the first paint · why light until the switch says dark, and whose choice it is |
 | `docked-panels.md` | `packages/web/src/ui/paneWidth.ts`, `rail.ts`, `taskWidth.ts`, `PaneHandle.tsx`, `leaving.ts`, `TaskPanel.tsx` | How wide a draggable pane is, and which custom property the panel actually spends · who owns the separator's keyboard path · how a layer leaves |
 | `machine-gestures.md` | `packages/web/src/machineOrder.ts`, `ui/machineDrag.ts`, `machineSwipe.ts`, `MachineColumn.tsx`, `SessionBrowser.tsx` | What orders the machines until a reader drags one, and why this computer's leads · what this computer's own is called, and on which screens · why the reorder is a hook and not a component · where the merge is applied and which memo is load-bearing · swiping between machines, on the list and not on the strip · the tabs' own numbers |
+| `command-runs.md` | `src/runs.ts`, `packages/protocol/src/command.ts`, `packages/protocol/src/runText.ts`, `packages/web/src/runs.ts`, `runSocket.ts`, `ui/RunOutput.tsx`, `TerminalPanel.tsx`, `runAccess.ts` | What stands between ▷ and a command running as you · which rows a message is joined through, and why both ends must agree · the pty, its ring and its stop ladder · the one socket a client writes to, and why it may arrive binary · the card under the block and the terminal beside it |
 | `native-panels.md` | `packages/web/src/ui/NewSession.tsx`, `download.ts`, `packages/web/src/native.ts`, `packages/native/src-tauri/src/commands.rs`, `packages/web/scripts/webcheck.native-bridge.ts`, `local-route.ts` | Why a cancel is neither a failure nor an answer · `(async)` as a rule and now a mechanism · why the folder panel is the one thing here that is per *machine* · what this loosens and what it does not · the browser arm, which is not a gap |
 | `plugins.md` | `src/plugins/`, `plugins/`, `packages/web/src/wire.ts` | What a plugin may add and where it may appear · the two axes of authorization, and which applies inside a hook · what an update keeps and what a failed one puts back · why `src/` now holds three `fetch` calls |
 | `plugin-contributions.md` | `src/plugins/contributions.ts`, `manifest.ts`, `src/acp/`, `src/runtime/local.ts`, `packages/web/src/ui/agentCard.ts` | A plugin that adds an *agent* or a *provider* · which id is checked for membership and which only for shape, and what each costs to get wrong · where a base URL may point now · what a machine's ceiling is and why it is a refusal |

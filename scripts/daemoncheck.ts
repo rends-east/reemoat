@@ -38,5 +38,6 @@ await import("./daemoncheck.agent-install.js");
 await import("./daemoncheck.e2ee.js");
 await import("./daemoncheck.devices.js");
 await import("./daemoncheck.announce.js");
+await import("./daemoncheck.command-runs.js");
 
 finish();

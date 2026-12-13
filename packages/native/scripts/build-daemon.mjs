@@ -5,8 +5,8 @@
  *
  * npm builds the tree because the bundler copies no symlink and pnpm's shims bake absolute
  * paths. Versions are the ones the root `pnpm install` chose, read off `node_modules`.
- * `--omit=optional` drops the agents' platform packages (Q4.114) and esbuild's binary, which is
- * added back per target. The runtime is nodejs.org's, checksum-verified: Homebrew's node links
+ * `--omit=optional` drops the agents' platform packages (Q4.114), esbuild's binary and the pty's,
+ * which are added back per target. The runtime is nodejs.org's, checksum-verified: Homebrew's node links
  * Homebrew dylibs.
  */
 import { createHash } from "node:crypto";
@@ -34,15 +34,15 @@ const NODE_DIST = "https://nodejs.org/dist";
 
 /**
  * Every desktop triple stays, even those that ship no daemon: `nativecheck` asserts each row
- * names an esbuild binary. A Windows triple is refused by name below, as a decision.
+ * names an esbuild binary and a pty binary. A Windows triple is refused by name below, as a decision.
  */
 const TARGETS = {
-  "aarch64-apple-darwin": { dir: "darwin-arm64", archive: "tar.gz", esbuild: "@esbuild/darwin-arm64" },
-  "x86_64-apple-darwin": { dir: "darwin-x64", archive: "tar.gz", esbuild: "@esbuild/darwin-x64" },
-  "aarch64-unknown-linux-gnu": { dir: "linux-arm64", archive: "tar.gz", esbuild: "@esbuild/linux-arm64" },
-  "x86_64-unknown-linux-gnu": { dir: "linux-x64", archive: "tar.gz", esbuild: "@esbuild/linux-x64" },
-  "aarch64-pc-windows-msvc": { dir: "win-arm64", archive: "zip", esbuild: "@esbuild/win32-arm64" },
-  "x86_64-pc-windows-msvc": { dir: "win-x64", archive: "zip", esbuild: "@esbuild/win32-x64" },
+  "aarch64-apple-darwin": { dir: "darwin-arm64", archive: "tar.gz", esbuild: "@esbuild/darwin-arm64", pty: "@lydell/node-pty-darwin-arm64" },
+  "x86_64-apple-darwin": { dir: "darwin-x64", archive: "tar.gz", esbuild: "@esbuild/darwin-x64", pty: "@lydell/node-pty-darwin-x64" },
+  "aarch64-unknown-linux-gnu": { dir: "linux-arm64", archive: "tar.gz", esbuild: "@esbuild/linux-arm64", pty: "@lydell/node-pty-linux-arm64" },
+  "x86_64-unknown-linux-gnu": { dir: "linux-x64", archive: "tar.gz", esbuild: "@esbuild/linux-x64", pty: "@lydell/node-pty-linux-x64" },
+  "aarch64-pc-windows-msvc": { dir: "win-arm64", archive: "zip", esbuild: "@esbuild/win32-arm64", pty: "@lydell/node-pty-win32-arm64" },
+  "x86_64-pc-windows-msvc": { dir: "win-x64", archive: "zip", esbuild: "@esbuild/win32-x64", pty: "@lydell/node-pty-win32-x64" },
 };
 
 /** A devDependency the payload runs under: `src/plugins/runtime.ts` forks a `.ts` file. */
@@ -167,6 +167,11 @@ function entryVersions() {
   const esbuild = target.esbuild;
   // The one range: npm resolves it against the esbuild tsx brings.
   pinned[esbuild] = "*";
+  // `--omit=optional` would drop it, and a command run needs it (Q2.287); pinned to what the installed wrapper names.
+  const ptyWrapper = readJson(join(repoRoot, "node_modules", "@lydell", "node-pty", "package.json"));
+  const ptyVersion = ptyWrapper.optionalDependencies?.[target.pty];
+  if (ptyVersion === undefined) fail(`@lydell/node-pty names no ${target.pty}`);
+  pinned[target.pty] = ptyVersion;
   return pinned;
 }
 

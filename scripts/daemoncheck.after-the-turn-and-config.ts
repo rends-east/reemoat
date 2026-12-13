@@ -2,7 +2,7 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { MAX_SOCKET_MESSAGE_BYTES } from "@reemoat/protocol";
+import { MAX_RUN_COMMAND_BYTES, MAX_SOCKET_MESSAGE_BYTES } from "@reemoat/protocol";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
 import { DEFAULT_MAX_EVENT_BYTES, MemoryEventStore, endedWithDaemon, truncateEvent } from "../src/events.js";
 import type { AgentConfig, AnswerResolvedBy, SessionEvent } from "../src/events.js";
@@ -28,6 +28,7 @@ import { PEER_SERVER_NAME } from "../src/peers/envelope.js";
 import { SEND_FILE_TOOL_NAME } from "../src/peers/files.js";
 import { MAX_APPLIED_BOARD_CHARS, MAX_BOARD_WHY_CHARS, MAX_PROPOSAL_CHARS_PER_CALL, MAX_PROPOSALS_PER_CALL, TASK_TOOL_NAMES } from "../src/tasks/tools.js";
 import { LocalRuntime } from "../src/runtime/local.js";
+import { MAX_RUN_TAIL_BYTES } from "../src/runs.js";
 import type { AgentAvailability, AgentProcess } from "../src/runtime/types.js";
 import { createApp } from "../src/server.js";
 import { tmp } from "./tmp.js";
@@ -908,6 +909,88 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
   check("and reads as interrupted rather than ended", endedWithDaemon(changed), true);
 }
 
+process.stdout.write("\nclaude opens a new conversation in Auto\n");
+{
+  const acp = await import("@agentclientprotocol/sdk");
+  const spawnAuto = (opening: string, sent: string[]): AgentProcess => {
+    let mode = opening;
+    const toAgent = new PassThrough();
+    const toClient = new PassThrough();
+    const send = (message: unknown): void => void toClient.write(`${JSON.stringify(message)}\n`);
+    let buffer = "";
+    toAgent.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        if (line.trim().length === 0) continue;
+        const message = JSON.parse(line) as Record<string, any>;
+        const id = message["id"];
+        const params = (message["params"] ?? {}) as Record<string, any>;
+        const modes = () => ({
+          currentModeId: mode,
+          availableModes: ["default", "acceptEdits", "plan", "auto"].map((one) => ({ id: one, name: one, description: null })),
+        });
+        switch (message["method"]) {
+          case acp.methods.agent.initialize:
+            send({ jsonrpc: "2.0", id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] } });
+            break;
+          case acp.methods.agent.session.new:
+            send({ jsonrpc: "2.0", id, result: { sessionId: "conv_auto", modes: modes(), configOptions: [] } });
+            break;
+          case acp.methods.agent.session.setMode:
+            sent.push(`mode=${String(params["modeId"])}`);
+            mode = String(params["modeId"]);
+            send({ jsonrpc: "2.0", id, result: {} });
+            break;
+          default:
+            if (id !== undefined) send({ jsonrpc: "2.0", id, result: {} });
+        }
+      }
+    });
+    return {
+      stdin: toAgent,
+      stdout: toClient,
+      stderr: new PassThrough(),
+      handle: null,
+      onceStartError: () => () => {},
+      onceExit: () => () => {},
+      hasExited: false,
+      waitForExit: async () => true,
+      endStdin: () => toAgent.end(),
+      kill: async () => {},
+    } as unknown as AgentProcess;
+  };
+
+  const opened = async (agent: AgentId, opening: string): Promise<{ mode: string; sent: string[] }> => {
+    const sent: string[] = [];
+    class AutoRuntime extends LocalRuntime {
+      override async availability(): Promise<AgentAvailability[]> {
+        return [{ id: agent, displayName: "fake", available: true, installable: false, loggedIn: true, hint: null, lastStartRefusal: null }];
+      }
+      override describe(id: AgentId): AgentLaunchConfig {
+        return stubAgentConfig(id);
+      }
+      override async launch(): Promise<AgentProcess> {
+        return spawnAuto(opening, sent);
+      }
+    }
+    const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new AutoRuntime());
+    const managed = await registry.create({ agent, cwd: tmp("autocheck-") });
+    const mode = managed.snapshot().agentConfig?.modes?.current ?? "<none>";
+    await registry.shutdown();
+    return { mode, sent };
+  };
+
+  const fresh = await opened("claude", "default");
+  check("a new claude conversation opened on Manual is moved to Auto", fresh.mode, "auto");
+  check("by one session/set_mode", fresh.sent, ["mode=auto"]);
+  const chosen = await opened("claude", "acceptEdits");
+  check("one its settings opened on another mode is left there", [chosen.mode, chosen.sent], ["acceptEdits", []]);
+  const other = await opened("kimi", "default");
+  check("and another agent is never moved", [other.mode, other.sent], ["default", []]);
+}
+
 process.stdout.write("\nthe mode a person chose, across the restart a setting causes\n");
 {
   // `applyUltracode` restarts the agent, which comes back on its own mode, so the restore must put the chosen mode back.
@@ -1782,6 +1865,16 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
         brief: "b".repeat(Math.floor(MAX_PROPOSAL_CHARS_PER_CALL / MAX_PROPOSALS_PER_CALL) - 400),
       })),
     },
+    // A command is refused past MAX_RUN_COMMAND_BYTES; quotes are the worst it can carry, each doubled by JSON.
+    command_run: {
+      type: "command_run",
+      runId: "run_0123456789abcdef",
+      command: '"'.repeat(MAX_RUN_COMMAND_BYTES),
+      fromSeq: 2 ** 40,
+      by: { subject: "u".repeat(256), deviceId: "d".repeat(256) },
+    },
+    // A tail is cut at MAX_RUN_TAIL_BYTES of output, and a terminal's escape byte is six once JSON spells it.
+    command_exit: { type: "command_exit", runId: "run_0123456789abcdef", code: null, signal: "SIGKILL", tail: "\u001b".repeat(MAX_RUN_TAIL_BYTES) },
     // The per-item budget floors at 64 bytes, so the arm bounds an entry and never the count.
     plan: {
       type: "plan",

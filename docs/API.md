@@ -74,7 +74,7 @@ auth gate.
 
 ---
 
-## The daemon — 99 routes
+## The daemon — 104 routes
 
 Runs on your machine, reachable through the relay's encrypted channel.
 
@@ -139,6 +139,20 @@ four callers contract that it never fails — so the daemon decides by asking th
 machine again afterwards. A client reading `exit.code === 0` as success would
 draw *installed* over a harness that is not there.
 
+### Running a command from the conversation
+
+**Every route is `machine:admin`**, as installing is: a run is a program on somebody's
+computer, as them (Q1.664). Every one but the first answers `403 runs_off` while the
+machine's `runCommands` setting is off or `REEMOAT_RUN_COMMANDS=off` has taken it away.
+
+| Route | What it is |
+|---|---|
+| `GET /runs/available` | `{available, reason}`, `reason` one of `off`, `locked_off`, `no_pty` |
+| `POST /sessions/:id/runs` | Start one: `{command, fromSeq, cols?, rows?}`, `fromSeq` the first `text` event of the agent's message. `400 command_refused` (with `detail.reason`), `409 command_not_in_message`, `409 message_still_streaming`, `429 run_limit`, `503 no_pty` |
+| `GET /sessions/:id/runs` | The session's runs the daemon still holds, newest first |
+| `DELETE /runs/:runId` | Stop it: SIGINT, SIGTERM, SIGKILL to its group, a second apart. An ended run answers as it is |
+| `GET /runs/:runId/attach` | A WebSocket, the one a client writes to (Q5.122): `hello`, then `out` frames of base64 bytes at absolute offsets from `?since=`, then `exit`; the client sends `in` and `resize` |
+
 ### Systems, and the agents assembled out of them
 
 A *system* is who serves a model and who you sign in to; a *harness* is the CLI
@@ -156,7 +170,7 @@ plugin *manifest* does name all three, disclosed in `consent.adds` on
 | `POST /systems/sign-in/:id/redirect` · `DELETE /systems/sign-in/:id` | Finish it from another computer, with the address the browser was sent back to and could not load; or give it up |
 | `GET /agents/capabilities` | What each harness offers and what it can be pointed at. **Starts an agent per harness**, cached up to ten minutes and read again on the first request after the CLI build that published it changes. Each row carries `cli` — which build of the harness's own CLI published `models` (`version` may be `null`; `source` is `override` or `path`) — `null` where nothing was spawned, absent from daemons older than this field, and never the path it was resolved from |
 | `GET /custom-agents` · `POST /custom-agents` · `PATCH /custom-agents/:id` · `DELETE /custom-agents/:id` | The harness+system+model presets on this machine. A `PATCH` carries all four fields — an edit is a replace, so the pairing is never weighed against a merge |
-| `GET /settings` · `PATCH /settings` | This machine's own preferences — today one: how many minutes a conversation may sit untouched before its agent is shut down, `0` never. **Not the daemon's configuration**, which is env only; this is the narrow class whose owner is the person using the machine. A stored value **overrides** `REEMOAT_IDLE_PARK_MINUTES`, which is the default for a machine nobody has set. `PATCH` rather than `PUT` because the body names only what is changing, so an older client cannot erase a key it has never heard of. Applied to the running daemon before the route answers. Without a durable store the `GET` still answers and the `PATCH` is `503` |
+| `GET /settings` · `PATCH /settings` | This machine's own preferences — today two: how many minutes a conversation may sit untouched before its agent is shut down, `0` never, and `runCommands`, whether a command may be run from the conversation (`runCommandsLocked` where the environment has taken it away, and a `PATCH` is then `409 setting_locked`). **Not the daemon's configuration**, which is env only; this is the narrow class whose owner is the person using the machine. A stored value **overrides** `REEMOAT_IDLE_PARK_MINUTES`, which is the default for a machine nobody has set. `PATCH` rather than `PUT` because the body names only what is changing, so an older client cannot erase a key it has never heard of. Applied to the running daemon before the route answers. Without a durable store the `GET` still answers and the `PATCH` is `503` |
 | `GET /agent-strip` · `PUT /agent-strip` | Which agents this machine's New session strip offers, and in what order. A **partial** record — a position and a hidden flag for what somebody moved or hid — merged by the client against the two listings above, so a `ref` naming something that is gone keeps its place and is simply not drawn. The `PUT` carries the whole list and replaces it; no `ref` is validated against anything |
 
 ### The filesystem the picker sees

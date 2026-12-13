@@ -124,7 +124,8 @@ of "Not logged in". Q2.206.
   (keychain locked), and `ui/login.ts` says so.
 
 **No new WebSocket.** Output is polled; input is an HTTP request whose response
-confirms it landed, since a login code sent into a half-open socket is gone.
+confirms it landed, since a login code sent into a half-open socket is gone. A run's
+terminal is the one socket that takes input (`command-runs.md`, Q5.122).
 
 **The transcript's 64 KiB bound runs after every mutation, carry included.** The carry
 flush goes through `scrub()` (shared with `sanitize`) and is appended after the body

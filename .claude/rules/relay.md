@@ -161,8 +161,8 @@ cursor. The poll's re-probe leaves a live one alone.
 
 **The socket**
 
-- **The WS is read-only**; all mutation is HTTP (`ws.send()` into a half-open socket
-  succeeds silently), **a login included**. Q5.75.
+- **The WS is read-only** but a run's attach (Q5.122); all mutation is HTTP (a
+  half-open socket's `ws.send()` succeeds silently), a login included. Q5.75.
 - **`?token=` is the handshake's only**: `readCredential` reads it only with
   `upgrade: websocket`, keyed on the header, not the path. The relay's `readToken` reads it on both
   paths, so the daemon refuses a relayed non-upgrade query token. Q1.45.

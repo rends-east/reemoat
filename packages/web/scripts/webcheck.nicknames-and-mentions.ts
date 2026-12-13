@@ -179,7 +179,7 @@ process.stdout.write("\nthe nickname is drawn under what the session is about, n
     const name = glyphOf(id);
     const at = icons.indexOf(`function ${name}(`);
     const body = at === -1 ? "" : icons.slice(at, icons.indexOf("\n}\n", at));
-    return /<Mark size=\{size\}>/.test(body) && /<path\b/.test(body);
+    return /<Mark size=\{size\}[ >]/.test(body) && /<path\b/.test(body);
   });
   check("each shipped harness is its vendor's mark, filled, rather than a stroke of ours (Q3.680)", marks, AGENT_IDS.map(() => true));
   check(

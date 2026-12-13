@@ -595,6 +595,14 @@ sockets.on("connection", (ws, req) => {
     ws.send(BIG_MESSAGE);
     return;
   }
+  // A run's attach (Q5.122): the one socket the app writes to; each message is answered with what arrived.
+  if (path.includes("echo=1")) {
+    ws.send(JSON.stringify({ type: "hello" }));
+    ws.on("message", (data: Buffer) => {
+      ws.send(JSON.stringify({ type: "echo", text: data.toString("utf8") }));
+    });
+    return;
+  }
   // An idle conversation's stream as the daemon serves it: a hello the client can resume from, and then nothing.
   if (path.includes("idle=1")) {
     const url = new URL(path, "http://daemon.invalid");
@@ -686,6 +694,36 @@ sockets.on("connection", (ws, req) => {
   check("and no replacement character anywhere in it", (frames[0] ?? "").includes("�"), false);
   check("and the bytes after the boundary are the ones that followed it", parsed?.tail?.length, 40_000);
 
+  socket.close();
+  channel.dispose();
+}
+
+{
+  // What the app writes on a socket: a keystroke frame, and one too large for a single Noise frame, each one message (Q5.122).
+  const channel = channelFor();
+  const socket: StreamSocket = channel.openSocket("/stream?echo=1");
+  const frames: { type: string; text?: string }[] = [];
+  socket.onmessage = (event): void => {
+    frames.push(JSON.parse(String((event as MessageEvent).data)) as { type: string; text?: string });
+  };
+  let closed: number | null = null;
+  socket.onclose = (event): void => void (closed = event.code);
+  // Before the daemon's socket is open: dropped, where writing it would make the daemon fail the whole channel.
+  socket.send("too early");
+  for (let at = 0; at < 300 && frames.length === 0; at += 1) await sleep(10);
+  const keystroke = JSON.stringify({ t: "in", data: "é\r" });
+  const pasted = JSON.stringify({ t: "in", data: `${"a".repeat(MAX_FRAME_PAYLOAD)}é` });
+  socket.send(keystroke);
+  socket.send(pasted);
+  for (let at = 0; at < 300 && frames.length < 3; at += 1) await sleep(10);
+  await sleep(60);
+  check("a send before the socket opened is dropped, and the channel lives", [frames[0]?.type, closed], ["hello", null]);
+  check(
+    "each send reaches the daemon whole, as one message, in order, past a frame's size",
+    frames.slice(1).map((frame) => frame.text),
+    [keystroke, pasted],
+  );
+  check("and the relay carried none of it readable", carried.some((chunk) => Buffer.from(chunk).toString("latin1").includes("aaaaaaaaaaaaaaaa")), false);
   socket.close();
   channel.dispose();
 }

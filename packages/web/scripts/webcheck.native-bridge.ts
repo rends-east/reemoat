@@ -50,9 +50,11 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
 {
   // An exact set: a screen holding a connection would be a second place deciding what a transport failure means.
   const holders = files.filter((f) => /\bMachineConnection\b/.test(stripComments(src(f)))).sort();
-  check("the daemon transport is named in four modules", holders, [
+  // runSocket.ts is a command run's stream.ts: the one attach socket, with its own rotation and close codes (Q5.122).
+  check("the daemon transport is named in five modules", holders, [
     "daemon.ts",
     "machine.ts",
+    "runSocket.ts",
     "store.ts",
     "stream.ts",
   ]);
@@ -140,11 +142,21 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
     /new Blob\(\[blob\], \{ type: "application\/octet-stream" \}\)/.test(download),
     true,
   );
-  check("and the native arm returns before it rather than beside it", /if \(inNativeShell\(\)\) \{\s*await saveNative\(blob, filename\);\s*return;/.test(download), true);
+  check(
+    "and the native arm returns before it rather than beside it",
+    /if \(inNativeShell\(\)\) \{\s*return \(await saveNative\(blob, filename\)\)\.opens \?\? null;\s*\}/.test(download),
+    true,
+  );
+  // The page holds an id the shell minted, never a path: what may be opened is only what the shell wrote (Q3.758).
+  check(
+    "a saved file is opened by the shell's id for it, and nothing else names one",
+    [/invoke<void>\("host_open_saved", \{ saved \}\)/.test(stripComments(src("native.ts"))), /openSavedNative\(held\)/.test(download)],
+    [true, true],
+  );
   const nativeSrc = stripComments(src("native.ts"));
   check(
     "the file reaches the shell as JSON arguments, which both of Tauri's IPC channels carry",
-    [/invoke<boolean>\("host_save_file", \{ filename, data: await base64Of\(blob\) \}\)/.test(nativeSrc), /arrayBuffer\(\)/.test(nativeSrc)],
+    [/invoke<NativeSaved>\("host_save_file", \{ filename, data: await base64Of\(blob\) \}\)/.test(nativeSrc), /arrayBuffer\(\)/.test(nativeSrc)],
     [true, false],
   );
   // A voided save made every refusal from the shell a click that did nothing; Android's all were (Q3.690).

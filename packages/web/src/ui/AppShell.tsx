@@ -16,6 +16,7 @@ import { LAYER } from "./overlay";
 import { PaneHandle } from "./PaneHandle";
 import { MACHINE_COLUMN_PX, rail, railWidth, subscribeRail } from "./rail";
 import { subscribeTaskWidth, taskWidth } from "./taskWidth";
+import { subscribeTerminalWidth, terminalWidth } from "./terminalWidth";
 import { Unreachable } from "./Unreachable";
 
 /** The rail's slide, a little past its 200ms transition so it is never cut. */
@@ -41,11 +42,14 @@ export function AppShell({
   const width = useSyncExternalStore(subscribeRail, railWidth);
   // Written here because `TaskPanel` mounts only while open; `null` removes it so the stylesheet's breakpoints apply.
   const taskW = useSyncExternalStore(subscribeTaskWidth, taskWidth);
+  const termW = useSyncExternalStore(subscribeTerminalWidth, terminalWidth);
   useEffect(() => {
     document.documentElement.style.setProperty("--rail-w", `${width}px`);
     if (taskW === null) document.documentElement.style.removeProperty("--task-w");
     else document.documentElement.style.setProperty("--task-w", `${String(taskW)}px`);
-  }, [width, taskW]);
+    if (termW === null) document.documentElement.style.removeProperty("--term-w");
+    else document.documentElement.style.setProperty("--term-w", `${String(termW)}px`);
+  }, [width, taskW, termW]);
 
   useSyncExternalStore(subscribeGroups, groupsVersion);
   const board = boardSelected();

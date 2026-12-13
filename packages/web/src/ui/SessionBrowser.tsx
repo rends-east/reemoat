@@ -9,7 +9,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { MachineId, SessionKey } from "../ids";
 import type { MachineState } from "../machine";
 import { waitingMachine } from "../deviceAccess";
@@ -90,7 +90,8 @@ import { TaskListBody, useBoardWaiting, type ActiveTask } from "./board/TaskList
 import { keptScroll } from "./keptScroll";
 import { useRowDrag, type RowDrag } from "./rowDrag";
 import { CommandLine } from "./CommandLine";
-import { RenameField, SessionMenu } from "./SessionMenu";
+import { isTypingInto } from "../keys";
+import { RenameField, SessionMenu, type MenuPoint } from "./SessionMenu";
 import { Unreachable } from "./Unreachable";
 import { WorkingMark } from "./Mark";
 
@@ -976,10 +977,20 @@ function SessionLine({
       )
     : null;
   const [renaming, setRenaming] = useState(false);
+  const openMenu = useRef<((at: MenuPoint) => void) | null>(null);
+  const dragContextMenu = drag?.onContextMenu as ((event: ReactMouseEvent<HTMLElement>) => void) | undefined;
 
   return (
     <div
       {...drag}
+      // Anywhere on the row opens its own menu at the pointer (Q3.759); a press the drag holds, or a field's own menu, is left alone.
+      onContextMenu={(event) => {
+        dragContextMenu?.(event);
+        if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node) || isTypingInto(event.target)) return;
+        if (openMenu.current === null) return;
+        event.preventDefault();
+        openMenu.current({ x: event.clientX, y: event.clientY });
+      }}
       style={shift === 0 ? undefined : { transform: `translateY(${shift}px)` }}
       // Transition only while a drag is live and never on the row under the pointer, or rows overshoot on drop and crawl after the finger. No `.press` here.
       className={`group relative flex items-center ${sliding ? "select-none" : ""} ${
@@ -1017,7 +1028,10 @@ function SessionLine({
                 />
               </span>
             ) : (
-              <span className={`min-w-0 truncate text-sm ${waiting > 0 ? "font-semibold" : ""}`}>
+              <span
+                onDoubleClick={() => setRenaming(true)}
+                className={`min-w-0 truncate text-sm ${waiting > 0 ? "font-semibold" : ""}`}
+              >
                 {label}
               </span>
             )}
@@ -1044,7 +1058,7 @@ function SessionLine({
       {/* `mr-2.5` so the kebab's grown tap pad ends at the scroller's edge rather than overflowing it. */}
       {/* `data-no-drag`: a mouse drag would otherwise retarget the kebab's click to the row. */}
       <span data-no-drag className="mr-2.5">
-        <SessionMenu sessionRef={row.ref} state={state} size="sm" onRename={() => setRenaming(true)} />
+        <SessionMenu sessionRef={row.ref} state={state} size="sm" onRename={() => setRenaming(true)} opener={openMenu} />
       </span>
     </div>
   );

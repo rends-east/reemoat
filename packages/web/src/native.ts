@@ -404,8 +404,19 @@ export async function copyNative(text: string): Promise<boolean> {
 }
 
 /** Base64, never a raw body: that exists only over ipc://, which Android never uses and a page abandons after one failure (Q3.690). */
-export async function saveNative(blob: Blob, filename: string): Promise<boolean> {
-  return await invoke<boolean>("host_save_file", { filename, data: await base64Of(blob) });
+/** `opens` is the shell's id for the file it wrote, for `openSavedNative`; absent where the panel gave no path. */
+export interface NativeSaved {
+  saved: boolean;
+  opens: string | null;
+}
+
+export async function saveNative(blob: Blob, filename: string): Promise<NativeSaved> {
+  return await invoke<NativeSaved>("host_save_file", { filename, data: await base64Of(blob) });
+}
+
+/** Opens what `saveNative` wrote, by its id; a refusal starting `gone:` means save it again. */
+export async function openSavedNative(saved: string): Promise<void> {
+  await invoke<void>("host_open_saved", { saved });
 }
 
 /** The platform's own encoder, where a string built byte by byte would hold the file twice over. */
