@@ -25,6 +25,8 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-14
+
 ### Added
 
 - **Run a command from the conversation.** When an agent writes a shell command for you, its block has a ▷ beside Copy. Pressing it runs the command on that machine, in the session's folder, and its output appears in a card directly under the block. The `>_` button on that card opens a terminal beside the conversation, where you can type to the command, answer its questions and press Ctrl-C. Only someone with admin rights on the machine sees the button, only text the agent actually wrote can be run, and a command hiding invisible or direction-changing characters is refused. When the command finishes, its output goes to the agent as your message, and the agent comments on it; a working agent gets it after its turn, and a run you stopped with the session is not sent. A switch on the machine's settings page turns it off, and `REEMOAT_RUN_COMMANDS=off` turns it off for good. Update the machines before the app, or the button does not appear.
