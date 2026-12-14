@@ -3280,6 +3280,13 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
   check("and publishes when every named artifact is there", whole.status, 0);
   check("with the app artifact on the same call as the installer", /release create[\s\S]*install\.sh[\s\S]*windows-x64-setup\.exe/.test(whole.out), true);
   check("and there is no second upload call", whole.out.includes("release upload"), false);
+  const sums = readFileSync(join(partialWork, "SHA256SUMS"), "utf8");
+  check(
+    "and a checksum line for every asset it uploads, the installer included",
+    sums.trim().split("\n").map((line) => line.replace(/^[0-9a-f]{64} {2}/, "")),
+    ["install.sh", "Reemoat-0.1.0-windows-x64-setup.exe"],
+  );
+  check("which is uploaded on that same call", /release create[\s\S]*SHA256SUMS[\s\S]*windows-x64-setup\.exe/.test(whole.out), true);
 
   // Asserted on status and on the work not happening: `fail` inside a command substitution exits only the subshell.
   const typoed = "windows-x64 windwos-x64";

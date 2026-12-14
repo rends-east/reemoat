@@ -59,17 +59,17 @@ bug in the file.
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 157 | `###` |
 | [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 147 | `###` |
 | [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 509 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 70 | `###` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 71 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 117 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1256** | |
+| | | **1257** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1256 rather than the 630
+dividers. So the count is over **both** depths, and it says 1257 rather than the 631
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -35816,6 +35816,21 @@ from `src/` or `packages/web`, so it can be published later without a rewrite, a
 
 **Not published** until the owner says so: an npm package means a bundle (the protocol and
 `@noble` inside it), a `bin`, and a release site `pincheck` would have to know. Q7.166.
+
+**Status.** Current.
+
+### Q4.132 — What does a release give an updater to check a download against?
+
+**Question.** An updater that replaces the macOS app with a zip it downloads needs something to
+compare that zip to, and releases were unsigned with nothing beside the artifacts.
+
+**Decision. A `SHA256SUMS` asset**, `<sha256>  <name>` per line as `sha256sum` writes it, over
+`install.sh` and every app artifact, written by `ci-release.sh publish` and uploaded on the same
+`gh release create` call. `deploycheck` reads the file the stubbed publish wrote.
+
+- It catches a truncated or swapped download, not a compromised release: the sums ride the same
+  release as what they sum. Signing is still not done (`docs/RELEASING.md`).
+- A release from before this has no sums, and an updater refuses to replace the app from it.
 
 **Status.** Current.
 
