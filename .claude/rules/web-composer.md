@@ -139,8 +139,8 @@ hardcoded. `labelFor` reconciles names for a control (claude `Effort`/kimi `Thin
 opencode `Session Mode`/`Mode`); `choiceOverride` for a choice, oppositely: label and
 description for effort, description only for mode. Q3.411, Q3.516. `choiceLabel` alone names
 a choice; its one liberty is capitalising a `mode` choice's first letter (opencode's
-`build`, `plan`), never the value. Q3.517. `model_config` is hidden; an unknown category is
-demoted behind `…`. `ultracode` is the daemon's exception: `registry.ts` adds it to effort.
+`build`, `plan`), never the value. Q3.517. `model_config` and no category hide
+(Q3.760); unknown ones go to `…`. `ultracode` is the daemon's exception: `registry.ts` adds it to effort.
 
 **A caption shows exactly where no glyph does, at every width**: `showsCaption` is false for
 each category in `CATEGORY_ICON`. Q3.559. `CAPTION_SILENT` is

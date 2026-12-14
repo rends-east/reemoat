@@ -49,6 +49,15 @@ import { PLUGIN_API_VERSION, type PluginResult } from "./plugins/protocol.js";
 import { isSourceRefusal, readConsent, readSource } from "./plugins/source.js";
 import { listDirs, makeDir, PathError, resolveCwd } from "./browse.js";
 import { reviveScratch } from "./scratch.js";
+import { commandRefusal } from "@reemoat/protocol";
+import {
+  CommandRuns,
+  DEFAULT_RUN_COLS,
+  DEFAULT_RUN_ROWS,
+  MAX_RUN_FRAME_BYTES,
+  RunAttachment,
+  commandInMessage,
+} from "./runs.js";
 import { DESCRIBE_TIMEOUT_MS, probeExists, probeFile, probeRealpath } from "./stall.js";
 import {
   cancelBody,
@@ -176,6 +185,7 @@ const MACHINE_SETTING_RULES: Record<MachineSettingKey, (value: unknown) => strin
     value <= MAX_IDLE_RELEASE_MINUTES
       ? null
       : `idleReleaseMinutes must be a whole number of minutes between 0 and ${MAX_IDLE_RELEASE_MINUTES}`,
+  runCommands: (value) => (typeof value === "boolean" ? null : "runCommands must be true or false"),
 };
 
 // Must stay clear of the whole custom_agents list, which the strip screen writes on every action.
@@ -232,6 +242,8 @@ export interface ServerOptions {
   devices?: DeviceGate;
   /** The public half this machine answers handshakes with; a thunk, since a refused dial can promote another. */
   machineKey?: () => string | null;
+  /** Absent, one is made here; `daemon.ts` passes its own so a shutdown reaches every run. */
+  runs?: CommandRuns;
   /** How the listener is bound. `loopback` holds a request to this computer's own name; `beyond` refuses the lock, which covers the relay alone. */
   listensOn?: "loopback" | "beyond";
 }
@@ -257,12 +269,16 @@ export function createApp(options: ServerOptions): AppBundle {
   const tasks = options.tasks ?? null;
   const devices = options.devices ?? null;
   const machineKey = options.machineKey ?? ((): string | null => null);
+  const runs = options.runs ?? new CommandRuns();
   const maxChangedFiles = options.maxChangedFiles ?? DEFAULT_MAX_CHANGED_FILES;
   const maxDiffBytes = options.maxDiffBytes ?? DEFAULT_MAX_DIFF_BYTES;
   const app = new Hono<AppEnv>();
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app });
   // This socket is read-only, so any inbound message is a protocol violation; bound it at MAX_BODY_BYTES rather than the ws 100 MiB default.
   wss.options.maxPayload = MAX_BODY_BYTES;
+  // The one socket that takes input has a server of its own, so neither bound is the other's (Q5.122); upgrades are routed by path.
+  const runSockets = createNodeWebSocket({ app });
+  runSockets.wss.options.maxPayload = MAX_RUN_FRAME_BYTES;
 
   // Last resort, after every per-route mapping has declined: internal_error signals a missing mapping (not the catch-all Q1.50 refused).
   app.onError((error, c) => {
@@ -795,10 +811,15 @@ export function createApp(options: ServerOptions): AppBundle {
       }
       const refusal = MACHINE_SETTING_RULES[key](value);
       if (refusal !== null) return jsonError(c, 400, "invalid_setting", refusal);
+      if (key === "runCommands" && registry.runCommandsState === "locked_off") {
+        return jsonError(c, 409, "setting_locked", "REEMOAT_RUN_COMMANDS switched running commands off on this machine for good");
+      }
       wanted.push([key, String(value)]);
     }
     for (const [key, value] of wanted) machineSettings.write(key, value);
     registry.applyMachineSettings();
+    // Off means nothing runs, so what was running stops with the switch (Q1.664).
+    if (registry.runCommandsState !== "on") void runs.stopAll();
     return c.json({ saved: true, settings: registry.machineSettings() });
   });
 
@@ -2142,6 +2163,7 @@ export function createApp(options: ServerOptions): AppBundle {
   }));
 
   app.delete("/sessions/:id", write, withSession(async (c, managed) => {
+    void runs.stopSession(managed.id);
     await managed.stop("stopped");
     return c.json({ session: managed.snapshot() });
   }));
@@ -3118,6 +3140,140 @@ export function createApp(options: ServerOptions): AppBundle {
     }),
   );
 
+  // A command a person runs from an agent's message (Q2.287): machine:admin, then the switch, on every route (Q1.664).
+  const runsOn: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const state = registry.runCommandsState;
+    if (state === "on") return next();
+    return jsonError(
+      c,
+      403,
+      "runs_off",
+      state === "locked_off"
+        ? "running commands is switched off on this machine (REEMOAT_RUN_COMMANDS)"
+        : "running commands is switched off in this machine's settings",
+    );
+  };
+
+  app.get("/runs/available", admin, async (c) => {
+    const state = registry.runCommandsState;
+    if (state !== "on") return c.json({ available: false, reason: state === "locked_off" ? "locked_off" : "off" });
+    if (!(await runs.available())) return c.json({ available: false, reason: "no_pty" });
+    return c.json({ available: true, reason: null });
+  });
+
+  app.post("/sessions/:id/runs", admin, runsOn, withSession(async (c, managed) => {
+    if (registry.isShuttingDown) {
+      return jsonError(c, 503, "shutting_down", "the daemon is shutting down");
+    }
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const command = body["command"];
+    const fromSeq = body["fromSeq"];
+    const cols = body["cols"] ?? DEFAULT_RUN_COLS;
+    const rows = body["rows"] ?? DEFAULT_RUN_ROWS;
+    if (typeof command !== "string") return jsonError(c, 400, "bad_request", "command must be a string");
+    if (typeof fromSeq !== "number" || !Number.isSafeInteger(fromSeq) || fromSeq < 1) {
+      return jsonError(c, 400, "bad_request", "fromSeq must be the seq of the message's first text event");
+    }
+    if (typeof cols !== "number" || !Number.isFinite(cols) || typeof rows !== "number" || !Number.isFinite(rows)) {
+      return jsonError(c, 400, "bad_request", "cols and rows must be numbers");
+    }
+    const refusal = commandRefusal(command);
+    if (refusal !== null) {
+      return jsonError(c, 400, "command_refused", `this command cannot run as drawn (${refusal})`, { reason: refusal });
+    }
+    // The message may still grow while the agent works, and an unanswered request holds the same turn.
+    const turnInFlight = managed.status === "running" || managed.status === "blocked";
+    const verdict = commandInMessage(managed.log, fromSeq, command, turnInFlight);
+    if (verdict === "command_not_in_message") {
+      return jsonError(c, 409, verdict, "this command is not text the agent wrote in that message");
+    }
+    if (verdict === "message_still_streaming") {
+      return jsonError(c, 409, verdict, "the agent is still writing that message");
+    }
+    const gate = await workspaceReady(c, managed);
+    if (gate) return gate;
+    const principal = c.get("principal");
+    const started = await runs.start(managed, {
+      command,
+      fromSeq,
+      cols,
+      rows,
+      by: { subject: principal.subject, deviceId: principal.deviceId },
+    });
+    switch (started.kind) {
+      case "started":
+        return c.json({ run: started.run }, 201);
+      case "run_limit":
+        return jsonError(
+          c,
+          429,
+          "run_limit",
+          started.scope === "session"
+            ? `at most ${started.limit} commands run at once in one session`
+            : `at most ${started.limit} commands run at once on this machine`,
+          { limit: started.limit, scope: started.scope },
+        );
+      case "no_pty":
+        return jsonError(c, 503, "no_pty", "this daemon cannot open a terminal on this platform");
+      case "spawn_failed":
+        return jsonError(c, 502, "run_failed", started.message);
+    }
+  }));
+
+  app.get("/sessions/:id/runs", admin, runsOn, withSession((c, managed) => c.json({ runs: runs.list(managed.id) })));
+
+  // Answered as it is for a run already ended, since the transport replays a DELETE.
+  app.delete("/runs/:runId", admin, runsOn, async (c) => {
+    const run = await runs.stop(c.req.param("runId") ?? "");
+    if (run === null) return jsonError(c, 404, "run_not_found", "no such run on this daemon");
+    return c.json({ run });
+  });
+
+  // The one socket that takes input (Q5.122): keystrokes and a size, and nothing a refusal could be about.
+  app.get(
+    "/runs/:runId/attach",
+    admin,
+    runsOn,
+    async (c, next) => {
+      if (runs.get(c.req.param("runId") ?? "") === null) {
+        return jsonError(c, 404, "run_not_found", "no such run on this daemon");
+      }
+      return next();
+    },
+    runSockets.upgradeWebSocket(
+      (c) => {
+        const run = runs.get(c.req.param("runId") ?? "");
+        const since = boundedInt(c.req.query("since"), 0);
+        const expiresAt = c.get("principal").expiresAt;
+        let attachment: RunAttachment | null = null;
+        return {
+          onOpen(_event, ws) {
+            const raw = (ws as WSContext<RawWebSocket>).raw;
+            if (run === null || raw === undefined) {
+              ws.close(4404, "run not found");
+              return;
+            }
+            attachment = new RunAttachment(run, since, raw, expiresAt);
+          },
+          onMessage(event) {
+            attachment?.receive(event.data);
+          },
+          onClose() {
+            attachment?.dispose();
+            attachment = null;
+          },
+          onError() {
+            attachment?.dispose();
+            attachment = null;
+          },
+        };
+      },
+      // Never the default console.error: nothing in src/ writes to stderr.
+      { onError: () => {} },
+    ),
+  );
+
   // The stream is read-only: everything that mutates is an HTTP request.
 
   app.get(
@@ -3156,23 +3312,32 @@ export function createApp(options: ServerOptions): AppBundle {
     }),
   );
 
-  return { app, injectWebSocket: guardedInjectWebSocket(injectWebSocket) };
+  return { app, injectWebSocket: guardedInjectWebSocket(injectWebSocket, runSockets.injectWebSocket) };
 }
 
+type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
+
+const RUN_ATTACH_PATH = /^\/runs\/[^/]+\/attach$/;
+
 // Answers upgrade targets the URL parser rejects with a 400: a throw leaks the socket, since keepAliveTimeout arms only after a response.
-// Wrapped rather than prepended: every upgrade listener runs.
-function guardedInjectWebSocket(inject: (server: Server) => void): (server: Server) => void {
-  return (server) => {
-    inject(server);
-    const injected = server.listeners("upgrade") as ((
-      request: IncomingMessage,
-      socket: Duplex,
-      head: Buffer,
-    ) => void)[];
+// Wrapped rather than prepended: every upgrade listener runs. A run's attach goes to its own server, everything else to the stream's.
+function guardedInjectWebSocket(
+  inject: (server: Server) => void,
+  injectRuns: (server: Server) => void,
+): (server: Server) => void {
+  const take = (server: Server, one: (server: Server) => void): UpgradeListener[] => {
+    one(server);
+    const injected = server.listeners("upgrade") as UpgradeListener[];
     server.removeAllListeners("upgrade");
+    return injected;
+  };
+  return (server) => {
+    const injected = take(server, inject);
+    const runListeners = take(server, injectRuns);
     server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      let path: string;
       try {
-        new URL(request.url ?? "/", "http://localhost");
+        path = new URL(request.url ?? "/", "http://localhost").pathname;
       } catch {
         // Node removes its socket error handler before emitting upgrade, so one is needed before writing.
         socket.on("error", () => socket.destroy());
@@ -3184,7 +3349,7 @@ function guardedInjectWebSocket(inject: (server: Server) => void): (server: Serv
         socket.destroy();
         return;
       }
-      for (const listener of injected) listener(request, socket, head);
+      for (const listener of RUN_ATTACH_PATH.test(path) ? runListeners : injected) listener(request, socket, head);
     });
   };
 }

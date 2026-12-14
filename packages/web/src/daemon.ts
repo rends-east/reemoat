@@ -1,4 +1,5 @@
-import { ApiError } from "./http";
+import { ApiError, meansRouteAbsent } from "./http";
+import { RunAttach, type RunSink } from "./runSocket";
 import type { CredentialWritten } from "./wire";
 import type { ContentValue } from "./elicitation";
 import type { SessionId } from "./ids";
@@ -42,6 +43,8 @@ import type {
   PluginListing,
   PluginResult,
   PluginSummary,
+  RunsAvailable,
+  RunView,
   UploadAccepted,
 } from "./wire";
 
@@ -163,12 +166,45 @@ export class DaemonClient {
     return this.machine.request(`/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
   }
 
+  /** Admin only, as every run route is (Q1.664); an older daemon's bare 404 is answered as runs it does not offer. */
+  async runsAvailable(): Promise<RunsAvailable> {
+    try {
+      return await this.machine.request<RunsAvailable>("/runs/available");
+    } catch (error) {
+      if (meansRouteAbsent(error)) return { available: false, reason: null };
+      throw error;
+    }
+  }
+
+  startRun(sessionId: SessionId, body: { command: string; fromSeq: number; cols?: number; rows?: number }): Promise<{ run: RunView }> {
+    return this.machine.request(`/sessions/${encodeURIComponent(sessionId)}/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Live and kept runs of one session, newest first. */
+  listRuns(sessionId: SessionId): Promise<{ runs: RunView[] }> {
+    return this.machine.request(`/sessions/${encodeURIComponent(sessionId)}/runs`);
+  }
+
+  /** Idempotent: an ended run answers as it is. */
+  stopRun(runId: string): Promise<{ run: RunView }> {
+    return this.machine.request(`/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });
+  }
+
+  /** Output from byte offset `since`, then live; `close()` on the answer ends it. */
+  attachRun(runId: string, since: number, sink: RunSink): RunAttach {
+    return new RunAttach(this.machine, runId, since, sink);
+  }
+
   machineSettings(): Promise<{ settings: MachineSettingsView }> {
     return this.machine.request("/settings");
   }
 
   /** One key at a time, so an older client cannot erase settings it does not know. */
-  saveMachineSettings(patch: Partial<Record<keyof MachineSettingsView, number>>): Promise<{
+  saveMachineSettings(patch: { idleReleaseMinutes?: number; runCommands?: boolean }): Promise<{
     saved: true;
     settings: MachineSettingsView;
   }> {

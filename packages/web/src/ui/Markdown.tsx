@@ -1,8 +1,9 @@
-import { Check, Copy, Download, Loader } from "lucide-react";
-import { memo, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Check, Copy, Download, Loader, Play } from "lucide-react";
+import { memo, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { filenameFor } from "../paths";
+import { LANGUAGES, resolveLanguage } from "./fenceLanguage";
 import { Icon, TRANSCRIPT_LINK } from "./bits";
 import { copyText } from "./clipboard";
 import { useFileAccess } from "./files";
@@ -11,51 +12,15 @@ import { remarkMentions } from "../mentionLinks";
 import { MentionLink } from "./MentionLink";
 import { PAREN_LIST, remarkListDelimiter, remarkListItemBlocks } from "./mdlist";
 import { remarkShortColumns, SHORT_COLUMN } from "./mdtable";
+import { errorText } from "../http";
+import { runnable } from "../runs";
+import { MessageContext, RunContext } from "./runContext";
+import { RunOutput } from "./RunOutput";
+import { toast } from "./Toast";
 
 /** No rehype-raw: agent output is untrusted, and react-markdown's HTML escaping is the security boundary. */
 
 let highlighter: Promise<typeof import("highlight.js/lib/core").default> | null = null;
-
-const LANGUAGES: Record<string, () => Promise<{ default: unknown }>> = {
-  typescript: () => import("highlight.js/lib/languages/typescript"),
-  javascript: () => import("highlight.js/lib/languages/javascript"),
-  json: () => import("highlight.js/lib/languages/json"),
-  bash: () => import("highlight.js/lib/languages/bash"),
-  python: () => import("highlight.js/lib/languages/python"),
-  go: () => import("highlight.js/lib/languages/go"),
-  rust: () => import("highlight.js/lib/languages/rust"),
-  sql: () => import("highlight.js/lib/languages/sql"),
-  yaml: () => import("highlight.js/lib/languages/yaml"),
-  css: () => import("highlight.js/lib/languages/css"),
-  xml: () => import("highlight.js/lib/languages/xml"),
-  markdown: () => import("highlight.js/lib/languages/markdown"),
-  diff: () => import("highlight.js/lib/languages/diff"),
-};
-
-const ALIAS: Record<string, string> = {
-  ts: "typescript",
-  tsx: "typescript",
-  js: "javascript",
-  jsx: "javascript",
-  mjs: "javascript",
-  sh: "bash",
-  shell: "bash",
-  zsh: "bash",
-  console: "bash",
-  py: "python",
-  rs: "rust",
-  yml: "yaml",
-  html: "xml",
-  svg: "xml",
-  md: "markdown",
-  patch: "diff",
-};
-
-function resolveLanguage(name: string): string | null {
-  const lower = name.toLowerCase();
-  const resolved = ALIAS[lower] ?? lower;
-  return resolved in LANGUAGES ? resolved : null;
-}
 
 async function loadHighlighter(language: string) {
   highlighter ??= import("highlight.js/lib/core").then((module) => module.default);
@@ -294,27 +259,74 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
     });
   };
 
+  // Read here, not through COMPONENTS: that table stays module-level for MarkdownBody's memo (Q3.757).
+  const access = useContext(RunContext);
+  const message = useContext(MessageContext);
+  const [starting, setStarting] = useState(false);
+  const verdict =
+    access === null || message === null
+      ? null
+      : runnable({
+          language,
+          role: "agent",
+          finished: message.finished,
+          admin: access.admin,
+          available: access.available,
+          text,
+        });
+  const record = access === null || message === null ? null : access.latest(message.fromSeq, text);
+
+  const run = (): void => {
+    if (access === null || message === null || verdict?.kind !== "ready" || starting) return;
+    setStarting(true);
+    void access
+      .start(message.fromSeq, text)
+      .catch((cause: unknown) => toast("error", errorText(cause)))
+      .finally(() => setStarting(false));
+  };
+
   return (
-    <div className="group relative my-2 overflow-hidden rounded-md border border-edge-strong/25">
-      <div className="flex items-center justify-between border-b border-edge bg-raised px-2.5 py-1.5">
-        <span className="text-2xs text-faint">{language ?? "text"}</span>
-        <button
-          onClick={copy}
-          className="tap press flex h-6 items-center gap-1 rounded-sm px-1.5 text-2xs text-muted hover:bg-surface hover:text-fg"
-          aria-label="Copy code"
-        >
-          <Icon as={copied ? Check : Copy} size={11} />
-          {copied ? "copied" : "copy"}
-        </button>
+    <>
+      <div className="group relative my-2 overflow-hidden rounded-md border border-edge-strong/25">
+        <div className="flex items-center justify-between border-b border-edge bg-raised px-2.5 py-1.5">
+          <span className="text-2xs text-faint">{language ?? "text"}</span>
+          <span className="flex items-center gap-1">
+            {verdict !== null && verdict.kind !== "hidden" && (
+              // aria-disabled rather than disabled, so the refusal's sentence still shows on a hover and is read out.
+              <button
+                type="button"
+                onClick={run}
+                aria-disabled={verdict.kind === "refused" || starting}
+                title={verdict.kind === "refused" ? verdict.sentence : undefined}
+                className={`tap press flex h-6 items-center gap-1 rounded-sm px-1.5 text-2xs ${
+                  verdict.kind === "refused" ? "text-faint" : "text-muted hover:bg-surface hover:text-fg"
+                }`}
+                aria-label="Run command"
+              >
+                <Icon as={starting ? Loader : Play} size={11} className={starting ? "animate-spin" : ""} />
+                run
+              </button>
+            )}
+            <button
+              onClick={copy}
+              className="tap press flex h-6 items-center gap-1 rounded-sm px-1.5 text-2xs text-muted hover:bg-surface hover:text-fg"
+              aria-label="Copy code"
+            >
+              <Icon as={copied ? Check : Copy} size={11} />
+              {copied ? "copied" : "copy"}
+            </button>
+          </span>
+        </div>
+        <pre className="overflow-x-auto bg-raised p-2.5 font-mono text-xs">
+          {html === null ? (
+            <code>{text}</code>
+          ) : (
+            // Safe: highlight.js escapes the source it is given.
+            <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
+          )}
+        </pre>
       </div>
-      <pre className="overflow-x-auto bg-raised p-2.5 font-mono text-xs">
-        {html === null ? (
-          <code>{text}</code>
-        ) : (
-          // Safe: highlight.js escapes the source it is given.
-          <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
-        )}
-      </pre>
-    </div>
+      {access !== null && record !== null && <RunOutput access={access} record={record} phase={access.phase(record)} />}
+    </>
   );
 }

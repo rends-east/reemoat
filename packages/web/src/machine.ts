@@ -25,6 +25,7 @@ import {
 } from "./http";
 import { localBaseFor } from "./localRoute";
 import { readMachineKey, storedPins, weighOfferedKey, type MachinePins } from "./machinePins";
+import { runAttachPath } from "./runs";
 import { nativeBoot } from "./native";
 import type { MachineId } from "./ids";
 import { monotonicNow } from "./wake";
@@ -942,6 +943,16 @@ export class MachineConnection {
       return this.channelFor(route).openSocket(path);
     }
     return new WebSocket(this.streamUrl(session, since, token, route));
+  }
+
+  /** A command run's attach, the one socket the app writes to (Q5.122); the token rides the query on loopback only, as `streamUrl`'s. */
+  openRunSocket(runId: string, since: number, token: string, route: Route): StreamSocket {
+    const path = runAttachPath(runId, since);
+    if (route.kind === "relay") return this.channelFor(route).openSocket(path);
+    const url = new URL(path, route.base);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.searchParams.set("token", token);
+    return new WebSocket(url.toString());
   }
 
   markUnreachable(reason: OfflineReason, detail: string | null = null): void {

@@ -1465,6 +1465,11 @@ process.stdout.write("\nthe orphan section, drawn and walked from one list\n");
     );
     check("and the app's focus ring is off on it, both halves", /no-focus-ring/.test(input) && /outline-none/.test(input), true);
     check(
+      "only Enter saves a rename: leaving the field cancels it, as Escape does (Q3.761)",
+      [/onBlur=\{onDone\}/.test(input), (field.match(/commit\(/g) ?? []).length, /enterKeyHint="done"/.test(input)],
+      [true, 1, true],
+    );
+    check(
       "it hugs what is typed through a hidden copy in the same grid cell, never by spanning the row",
       [/inline-grid/.test(field), /invisible col-start-1 row-start-1/.test(field), /\bflex-1\b/.test(input)],
       [true, true, false],
@@ -1614,7 +1619,44 @@ process.stdout.write("\nwhose order the rail is in\n");
   });
   check("every menu takes its direction from the one helper", homegrown, []);
 
-  check("ui/SessionMenu.tsx asks where there is room", /menuPlacement\(/.test(stripComments(srcFile("ui/SessionMenu.tsx"))), true);
+  {
+    // Q3.759: a session's menu opens at a point, down and right, and is pushed back inside the window rather than flipped.
+    const { menuSpot } = await import("../src/ui/bits.js");
+    const view = { width: 1000, height: 800 };
+    const size = { width: 208, height: 260 };
+    check(
+      "a session's menu opens down and right of the point, and slides back in at an edge instead of flipping",
+      [
+        menuSpot({ x: 100, y: 100 }, size, view),
+        menuSpot({ x: 950, y: 100 }, size, view),
+        menuSpot({ x: 100, y: 700 }, size, view),
+        menuSpot({ x: 100, y: 700 }, { width: 208, height: 900 }, view),
+      ],
+      [
+        { left: 100, top: 100 },
+        { left: 784, top: 100 },
+        { left: 100, top: 532 },
+        { left: 100, top: 8 },
+      ],
+    );
+    const menu = stripComments(srcFile("ui/SessionMenu.tsx"));
+    check(
+      "and it is placed by that helper, fixed and portaled, with no direction of its own",
+      [/menuSpot\(/.test(menu), /createPortal\(/.test(menu), /className=\{`fixed /.test(menu), /menuPlacement\(|setPlacement\(/.test(menu)],
+      [true, true, true, false],
+    );
+    const browser = stripComments(srcFile("ui/SessionBrowser.tsx"));
+    check(
+      "a right click anywhere on a row opens that row's menu at the pointer, after the drag has had its say",
+      [
+        /dragContextMenu\?\.\(event\);\s*if \(event\.defaultPrevented/.test(browser),
+        /openMenu\.current\(\{ x: event\.clientX, y: event\.clientY \}\)/.test(browser),
+        /opener=\{openMenu\}/.test(browser),
+      ],
+      [true, true, true],
+    );
+    check("and a double click on the name renames it", /onDoubleClick=\{\(\) => setRenaming\(true\)\}/.test(browser), true);
+  }
 
   const bits = stripComments(srcFile("ui/bits.tsx"));
   // A settings row's kebab is RowMenu, which measures at the tap itself, so the screen holds no direction of its own.

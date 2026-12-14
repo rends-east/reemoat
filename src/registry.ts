@@ -27,6 +27,8 @@ import {
   isSessionPurpose,
   oldestAvailable,
   type AgentCommands,
+  type CommandExitEvent,
+  type CommandRunEvent,
   type AgentConfig,
   type AgentStateMemory,
   type AgentConfigOption,
@@ -132,7 +134,13 @@ export interface MachineSettingsPort {
 
 export interface MachineSettingsView {
   idleReleaseMinutes: number;
+  runCommands: boolean;
+  /** REEMOAT_RUN_COMMANDS switched runs off for good: the switch shows off and PATCH refuses it (Q1.664). */
+  runCommandsLocked: boolean;
 }
+
+/** Whether a person may run a command from a message on this machine: `locked_off` is the environment's, `off` the switch's. */
+export type RunCommandsState = "on" | "off" | "locked_off";
 
 export const SESSION_CREATE_BURST = 16;
 
@@ -739,6 +747,9 @@ export interface MentionNote {
   mentions: PromptMention[];
 }
 
+/** What a message the person did not type stands for, on its `prompt` event: the card or run that already draws it. */
+export type PromptMarker = { answers: string } | { run: string };
+
 interface QueuedEntry extends QueuedPrompt {
   text: string;
   attachments: readonly UploadRow[];
@@ -928,6 +939,8 @@ export interface ManagedSessionOptions {
   onPeerMessagesOff?: (sessionId: string) => void;
   /** Sends an ask_question answer as its person's message, or a plugin's; absent, the answer reaches nobody. */
   deliverAnswer?: (managed: ManagedSession, text: string, answers: string, from: "plugin" | null) => Promise<void>;
+  /** Sends a run's output to the agent when the command ends, as its person's message (Q2.289); absent, nobody is told. */
+  deliverRunOutput?: (managed: ManagedSession, text: string, runId: string) => Promise<void>;
 }
 
 export interface UploadsPort {
@@ -982,6 +995,7 @@ export class ManagedSession {
   private readonly deliverAnswer:
     | ((managed: ManagedSession, text: string, answers: string, from: "plugin" | null) => Promise<void>)
     | null;
+  private readonly deliverRunOutput: ((managed: ManagedSession, text: string, runId: string) => Promise<void>) | null;
   /** The ask_question call still waiting on its card, which an answer settles instead of sending a message. */
   private posedWaiter: { elicitationId: string; settle: (answer: string | null) => void } | null = null;
   private lastEventAt: number | null = null;
@@ -1118,6 +1132,7 @@ export class ManagedSession {
     this.peerMcpServers = options.peerMcpServers ?? null;
     this.onPeerMessagesOff = options.onPeerMessagesOff ?? null;
     this.deliverAnswer = options.deliverAnswer ?? null;
+    this.deliverRunOutput = options.deliverRunOutput ?? null;
 
     const init = options.restore ?? {};
     this.createdAt = init.createdAt ?? Date.now();
@@ -2236,7 +2251,7 @@ export class ManagedSession {
     attachments: readonly UploadRow[] = [],
     from: PeerOrigin | "plugin" | null = null,
     note: MentionNote | null = null,
-    answers: string | null = null,
+    marker: PromptMarker | null = null,
   ): PromptResult {
     if (this.terminal) return { kind: "terminal", status: this.status, exit: this.exitRecord };
     if (this.stopRequested) return { kind: "terminal", status: this.status, exit: null };
@@ -2247,7 +2262,7 @@ export class ManagedSession {
     if (this.turn !== null) return { kind: "turn_in_flight", status: this.status };
 
     const turn = this.armTurn();
-    const seq = this.recordPrompt(session, text, attachments, from, note, answers);
+    const seq = this.recordPrompt(session, text, attachments, from, note, marker);
     this.runTurn(session, text, attachments, turn, this.noteFor(session, from, note));
     return { kind: "accepted", turn, seq };
   }
@@ -2316,7 +2331,7 @@ export class ManagedSession {
     attachments?: readonly UploadRow[],
     from?: "plugin" | null,
     note?: MentionNote | null,
-    answers?: string | null,
+    marker?: PromptMarker | null,
   ): Promise<MidTurnResult>;
   sendMidTurn(text: string, attachments: readonly UploadRow[], from: PeerOrigin): Promise<PeerMidTurnResult>;
   async sendMidTurn(
@@ -2324,7 +2339,7 @@ export class ManagedSession {
     attachments: readonly UploadRow[] = [],
     from: PeerOrigin | "plugin" | null = null,
     note: MentionNote | null = null,
-    answers: string | null = null,
+    marker: PromptMarker | null = null,
   ): Promise<PeerMidTurnResult> {
     if (this.terminal) return { kind: "terminal", status: this.status, exit: this.exitRecord };
     if (this.stopRequested) return { kind: "terminal", status: this.status, exit: null };
@@ -2334,7 +2349,7 @@ export class ManagedSession {
 
     // The turn ended after the route's first try; the ordinary path re-guards everything.
     const turn = this.turn;
-    if (turn === null) return this.asMidTurn(this.prompt(text, attachments, from, note, answers));
+    if (turn === null) return this.asMidTurn(this.prompt(text, attachments, from, note, marker));
 
     // Counts sends still in flight too, or concurrent sends overshoot before any push. See MAX_QUEUED_PROMPTS.
     if (this.queuedPrompts.length + this.midTurnAccepted >= MAX_QUEUED_PROMPTS) {
@@ -2355,7 +2370,7 @@ export class ManagedSession {
     const dropGeneration = this.peerDrop.generation;
     const noteText = this.noteFor(session, from, note);
     try {
-      const seq = this.recordPrompt(session, text, attachments, from, note, answers);
+      const seq = this.recordPrompt(session, text, attachments, from, note, marker);
 
       let promptRequired = false;
       // No steer once a cancel is pending: that turn is being torn down and nothing would answer; the queue survives a cancel.
@@ -2465,7 +2480,7 @@ export class ManagedSession {
     attachments: readonly UploadRow[],
     from: PeerOrigin | "plugin" | null,
     note: MentionNote | null,
-    answers: string | null,
+    marker: PromptMarker | null,
   ): number {
     if (from === null || from === "plugin") {
       // Only a person's (or a plugin's) first prompt names the session; an envelope would make a poor title.
@@ -2494,8 +2509,7 @@ export class ManagedSession {
 
     const logged = from === "plugin" ? null : from;
     const mentions = from === null && note !== null && note.mentions.length > 0 ? { mentions: note.mentions } : {};
-    const answered = answers === null ? {} : { answers };
-    const seq = this.safeAppend({ type: "prompt", text, attachments: refs, from: logged, ...mentions, ...answered })?.seq ?? 0;
+    const seq = this.safeAppend({ type: "prompt", text, attachments: refs, from: logged, ...mentions, ...marker })?.seq ?? 0;
 
     // Marked even if the append failed; a queued message spends at accept so the 24-hour sweep cannot collect its files.
     if (attachments.length > 0) {
@@ -3269,6 +3283,27 @@ export class ManagedSession {
     return match[2] === this.askSalt && Number(match[1]) <= this.askSeq;
   }
 
+  /** A command run's trail (Q2.287): logged, never sent to the agent. */
+  recordRun(event: CommandRunEvent | CommandExitEvent): StoredEvent | null {
+    return this.safeAppend(event);
+  }
+
+  /** A run ended: its output goes to the agent as this session's person's message, waking it or waiting behind a turn (Q2.289). */
+  reportRun(runId: string, text: string): void {
+    if (this.deliverRunOutput === null) return;
+    void this.deliverRunOutput(this, text, runId).catch((error: unknown) => this.noteRunOutputUndelivered(describeError(error)));
+  }
+
+  /** The command ended and the agent never heard, so the person is told the card holds what it printed. */
+  noteRunOutputUndelivered(why: string): void {
+    this.safeAppend({
+      type: "error",
+      message: `a command's output was not sent to the agent (${why}); its card still shows it`,
+      data: null,
+    });
+    this.touchSafe();
+  }
+
   // Nothing below may throw into a caller.
 
   private safeAppend(event: SessionEvent): StoredEvent | null {
@@ -3508,6 +3543,8 @@ export class SessionRegistry {
   /** What somebody set on the settings screen, or `null` if nobody has. */
   private storedIdleParkMs: number | null = null;
   private settingsStore: MachineSettingsPort | null = null;
+  private storedRunCommands: boolean | null = null;
+  private runCommandsLocked = false;
   private createBurst = SESSION_CREATE_BURST;
   private createRefillMs = SESSION_CREATE_REFILL_MS;
   private createTokens = SESSION_CREATE_BURST;
@@ -3661,10 +3698,26 @@ export class SessionRegistry {
       Number.isInteger(minutes) && minutes >= 0 && minutes <= MAX_IDLE_RELEASE_MINUTES
         ? minutes * 60_000
         : null;
+    const runs = this.settingsStore?.read("runCommands") ?? null;
+    this.storedRunCommands = runs === "true" ? true : runs === "false" ? false : null;
+  }
+
+  /** From REEMOAT_RUN_COMMANDS; no stored value can lift it. */
+  setRunCommandsLocked(locked: boolean): void {
+    this.runCommandsLocked = locked;
+  }
+
+  get runCommandsState(): RunCommandsState {
+    if (this.runCommandsLocked) return "locked_off";
+    return this.storedRunCommands === false ? "off" : "on";
   }
 
   machineSettings(): MachineSettingsView {
-    return { idleReleaseMinutes: Math.round(this.effectiveIdleParkMs / 60_000) };
+    return {
+      idleReleaseMinutes: Math.round(this.effectiveIdleParkMs / 60_000),
+      runCommands: this.runCommandsState === "on",
+      runCommandsLocked: this.runCommandsLocked,
+    };
   }
 
   /** Least recently active first; the sweep takes all of them, a wake takes the head. */
@@ -3735,27 +3788,45 @@ export class SessionRegistry {
 
   /** An ask_question answer, sent as a message from whoever answered the card: it wakes the session and queues behind a turn (Q2.250). */
   private async deliverAnswer(managed: ManagedSession, text: string, answers: string, from: "plugin" | null): Promise<void> {
-    const ready = await this.readyForMessage(managed, "person");
+    await this.deliverMarked(managed, text, { answers }, from, "person", (why) => managed.noteAnswerUndelivered(why));
+  }
+
+  /** A run's output when its command ended, as the person who pressed ▷ would send it: wakes the session, queues behind a turn (Q2.289). */
+  private async deliverRunOutput(managed: ManagedSession, text: string, runId: string): Promise<void> {
+    // Woken as another agent's message would be: a parked or interrupted session, never one its person stopped.
+    await this.deliverMarked(managed, text, { run: runId }, null, "peer", (why) => managed.noteRunOutputUndelivered(why));
+  }
+
+  /** A message nobody typed, marked with what already draws it; whatever stops it is one line in the transcript. */
+  private async deliverMarked(
+    managed: ManagedSession,
+    text: string,
+    marker: PromptMarker,
+    from: "plugin" | null,
+    waker: Waker,
+    undelivered: (why: string) => void,
+  ): Promise<void> {
+    const ready = await this.readyForMessage(managed, waker);
     if (ready !== "ready") {
-      managed.noteAnswerUndelivered(ready === "workspace_missing" ? "its folder is gone" : "its folder is not answering");
+      undelivered(ready === "workspace_missing" ? "its folder is gone" : "its folder is not answering");
       return;
     }
-    const first = managed.prompt(text, [], from, null, answers);
-    const result = first.kind === "turn_in_flight" ? await managed.sendMidTurn(text, [], from, null, answers) : first;
+    const first = managed.prompt(text, [], from, null, marker);
+    const result = first.kind === "turn_in_flight" ? await managed.sendMidTurn(text, [], from, null, marker) : first;
     switch (result.kind) {
       case "accepted":
       case "steered":
       case "queued":
         return;
       case "queue_full":
-        managed.noteAnswerUndelivered(`${result.limit} messages are already waiting`);
+        undelivered(`${result.limit} messages are already waiting`);
         return;
       case "busy":
-        managed.noteAnswerUndelivered("the session was being cleared or restarted");
+        undelivered("the session was being cleared or restarted");
         return;
       case "not_ready":
       case "terminal":
-        managed.noteAnswerUndelivered("the agent is not running");
+        undelivered("the agent is not running");
         return;
     }
   }
@@ -3968,6 +4039,7 @@ export class SessionRegistry {
       peerMcpServers: (sessionId, capabilities, launch) => this.peerMcpServersBy?.(sessionId, capabilities, launch) ?? [],
       onPeerMessagesOff: (sessionId) => this.peerMessagesOffBy?.(sessionId),
       deliverAnswer: (managed, text, answers, from) => this.deliverAnswer(managed, text, answers, from),
+      deliverRunOutput: (managed, text, runId) => this.deliverRunOutput(managed, text, runId),
     });
     this.sessions.set(id, managed);
     // Before start, so an attach from zero sees the workspace before the agent's output.
@@ -4013,6 +4085,7 @@ export class SessionRegistry {
         peerMcpServers: (sessionId, capabilities, launch) => this.peerMcpServersBy?.(sessionId, capabilities, launch) ?? [],
         onPeerMessagesOff: (sessionId) => this.peerMessagesOffBy?.(sessionId),
         deliverAnswer: (managed, text, answers, from) => this.deliverAnswer(managed, text, answers, from),
+        deliverRunOutput: (managed, text, runId) => this.deliverRunOutput(managed, text, runId),
       });
       this.sessions.set(row.id, managed);
       // Every restored row is announced, with no origin: a restart is nobody's act.

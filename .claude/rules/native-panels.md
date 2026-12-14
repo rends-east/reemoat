@@ -93,3 +93,7 @@ the shell's save panel. **Base64 in JSON arguments, never a raw body**: a raw bo
 over `ipc://`, which the CSP does not name, so every call travels by `postMessage`, where raw
 bytes arrive as a number array the raw arm refused (Q3.690). `nativecheck` refuses
 `InvokeBody::Raw`.
+
+**Once saved, a sent file's chip opens it** (Q3.758): `host_save_file` answers an id, never a
+path, and `host_open_saved` opens only a file this run wrote, revealing one in
+`RUNS_WHEN_OPENED` instead. `gone:` means save again.

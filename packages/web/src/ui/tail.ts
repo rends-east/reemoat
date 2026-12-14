@@ -1134,7 +1134,7 @@ export function buildTail(
     // Drawn where it was handed over, or under the conversation while it waits (Q3.754), so it splits no answer either.
     const moved = event.type === "prompt" && (deliveredAt.has(stored.seq) || waiting.has(stored.seq));
     // Silent events must not split a text run into two Markdown blocks; `turn_end` still does.
-    if (!TRANSCRIPT_SILENT.has(event.type) && !moved) flush();
+    if (!TRANSCRIPT_SILENT.has(event.type) && !moved && !drawnElsewhere(event)) flush();
 
     const node = nodeFor(
       stored,
@@ -1217,7 +1217,17 @@ export const TRANSCRIPT_SILENT: ReadonlySet<string> = new Set([
   "status",
   "workspace",
   "prompt_delivered",
+  // Drawn as the card under the block that ran, never as rows (Q3.757).
+  "command_run",
+  "command_exit",
 ]);
+
+/** Rows that draw nothing where they sit: an update folds into its call's card, a subagent's step into its subagent. `commandInMessage` skips the same (Q3.762). */
+export function drawnElsewhere(event: SessionEvent): boolean {
+  if (event.type === "tool_call_update") return event.status !== "failed" || event.parentToolCallId != null;
+  if (event.type === "tool_call") return event.parentToolCallId != null && event.parentToolCallId !== event.toolCallId;
+  return false;
+}
 
 const NONE_WAITING: readonly TailNode[] = [];
 

@@ -52,6 +52,7 @@ import {
   type WorktreePolicy,
 } from "../src/registry.js";
 import { RelayTunnel, announcedAgentClis, type TunnelOptions } from "../src/relay/tunnel.js";
+import { CommandRuns } from "../src/runs.js";
 import { createApp } from "../src/server.js";
 import { keyFingerprint, localStaticKey } from "@reemoat/protocol";
 import { ensureMachineKey, machineKeyRotation } from "../src/machinekey.js";
@@ -379,6 +380,9 @@ const registry = new SessionRegistry(
 // Listening before anything launches: the endpoint is handed to every agent after its initialize.
 const PEER_MESSAGES_OFF: ReadonlySet<string> = new Set(["off", "0", "false", "no", "never"]);
 const peerMessages = !PEER_MESSAGES_OFF.has((process.env["REEMOAT_PEER_MESSAGES"] ?? "").trim().toLowerCase());
+// Off here is for good: no stored setting can lift it, and the settings screen shows it locked (Q1.664).
+registry.setRunCommandsLocked(PEER_MESSAGES_OFF.has((process.env["REEMOAT_RUN_COMMANDS"] ?? "").trim().toLowerCase()));
+const commandRuns = new CommandRuns();
 const peers = new PeerHub({
   registry,
   enabled: peerMessages,
@@ -582,6 +586,7 @@ const { app, injectWebSocket } = createApp({
   devices: deviceGate,
   machineKey: liveMachineKey,
   listensOn,
+  runs: commandRuns,
 });
 
 if ((process.env["REEMOAT_RELAY"] ?? "").trim().length > 0) {
@@ -808,6 +813,8 @@ async function shutdown(signal: string): Promise<void> {
   await pluginHost?.shutdown();
   await uploads.shutdown();
   await taskFileStore.shutdown();
+  // Before the stores close, and writing nothing: a run with no exit row reads as interrupted.
+  commandRuns.shutdown();
   await registry.shutdown();
   // After the agents: a tool call in flight during their stop still gets an answer.
   peers.close();

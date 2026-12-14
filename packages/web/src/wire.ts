@@ -213,6 +213,8 @@ export interface PromptEvent {
   mentions?: PromptMention[];
   /** On an ask_question answer sent as a message: the elicitation whose resolution already draws it (Q2.251). */
   answers?: string;
+  /** On a run's output, sent by the daemon when the command ended: the run it reports (Q2.289). */
+  run?: string;
 }
 
 /** A queued message handed to the agent: the `prompt` events named are drawn here, where their turn starts (Q2.285). */
@@ -365,6 +367,48 @@ export interface ErrorEvent {
   data: unknown;
 }
 
+/** A person ran a shell block from an agent's message (Q2.287): drawn as the card under that block, never as a row. */
+export interface CommandRunEvent {
+  type: "command_run";
+  runId: string;
+  command: string;
+  fromSeq: number;
+  by: { subject: string; deviceId: string | null };
+}
+
+/** Its run ended; `tail` is the newest output, at most 64 KiB. A `command_run` with none and no live run was interrupted. */
+export interface CommandExitEvent {
+  type: "command_exit";
+  runId: string;
+  code: number | null;
+  signal: string | null;
+  tail: string;
+}
+
+export interface RunExit {
+  code: number | null;
+  signal: string | null;
+  endedAt: number;
+}
+
+/** One command run as the daemon holds it, live or kept after its exit (Q2.287). */
+export interface RunView {
+  runId: string;
+  sessionId: string;
+  command: string;
+  fromSeq: number;
+  startedAt: number;
+  exit: RunExit | null;
+  cols: number;
+  rows: number;
+}
+
+/** `GET /runs/available`; an older daemon has no such route. */
+export interface RunsAvailable {
+  available: boolean;
+  reason: "off" | "locked_off" | "no_pty" | null;
+}
+
 export type SessionEvent =
   | SessionStartedEvent
   | AgentConfigEvent
@@ -389,6 +433,8 @@ export type SessionEvent =
   | BoardProposedEvent
   | BoardAppliedEvent
   | OtherUpdateEvent
+  | CommandRunEvent
+  | CommandExitEvent
   | ErrorEvent;
 
 /** A daemon newer than this client may answer a sixth: every reader falls to `review`, which only asks to be looked at. */
@@ -595,6 +641,9 @@ export function hasLiveAgent(status: SessionStatus): boolean {
 
 export interface MachineSettingsView {
   idleReleaseMinutes: number;
+  /** An older daemon omits both; locked means the environment switched runs off for good (Q1.664). */
+  runCommands?: boolean;
+  runCommandsLocked?: boolean;
 }
 
 export type ExitReason =

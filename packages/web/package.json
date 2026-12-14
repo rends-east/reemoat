@@ -1,6 +1,6 @@
 {
   "name": "@reemoat/web",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "The reemoat web UI: supervises a fleet of coding-agent sessions from a phone.",
   "license": "AGPL-3.0-only",
   "author": "rends-east",
@@ -24,6 +24,8 @@
   "dependencies": {
     "@reemoat/board": "workspace:*",
     "@reemoat/protocol": "workspace:*",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "highlight.js": "^11.12.0",
     "lucide-react": "^1.31.0",
     "react": "^19.1.0",

@@ -104,6 +104,7 @@ const STEER_METHOD = "_session/steering";
 /** Served only by this repository's patch to claude-agent-acp: what claude's effort `default` resolves to (Q6.121). */
 const EFFORT_METHOD = "_reemoat/effort";
 const EFFORT_TIMEOUT_MS = 2_000;
+const AUTO_MODE = "auto";
 
 // Stops one background task without cancelling the turn; `{stopped: false}` means it already finished.
 const ASYNC_TASK_STOP_METHOD = "_session/async_task/stop";
@@ -554,6 +555,7 @@ export class Session {
       throw error;
     }
     await session.settleEffort();
+    if (!routed) await session.preferAutoMode();
     return session;
   }
 
@@ -720,6 +722,14 @@ export class Session {
     // Asked before the update, so a model change never shows its effort unresolved first.
     this.updateConfig({ options: await this.withResolvedEffort(toConfigOptions(response.configOptions)) });
     return this.config;
+  }
+
+  /** claude opens new conversations in Auto unless its settings.json chose another mode; a refusal keeps the agent's (Q2.288). */
+  private async preferAutoMode(): Promise<void> {
+    const modes = this.config.modes;
+    if (this.agent !== "claude" || modes === null || modes.current !== "default") return;
+    if (!modes.available.some((mode) => mode.id === AUTO_MODE)) return;
+    await this.setMode(AUTO_MODE).catch(() => {});
   }
 
   /** For a conversation just opened, before anybody listens: no notification. */

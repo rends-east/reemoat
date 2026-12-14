@@ -258,6 +258,39 @@ process.stdout.write("\nan event nobody draws does not break the message\n");
   }
 
   {
+    // Q3.762, measured on s_e193bb0c: a background subagent's web search finished between "«а" and "удит".
+    const update = (id: string, status: string | null, parent: string | null): never =>
+      at({ type: "tool_call_update", toolCallId: id, title: null, status, locations: [], rawInput: null, content: null, parentToolCallId: parent, backgrounded: false });
+    const child = (id: string, parent: string): never =>
+      at({ type: "tool_call", toolCallId: id, title: id, kind: "fetch", status: "pending", locations: [], rawInput: null, parentToolCallId: parent });
+    seq = 0;
+    const head = call("agent");
+    check(
+      "a subagent's step finishing mid-message does not split the word",
+      texts([head, say("формат: «а"), update("search", null, "agent"), update("search", "completed", "agent"), say("удит релиза")]).slice(1),
+      ["формат: «аудит релиза"],
+    );
+    seq = 0;
+    check(
+      "nor does a subagent's step starting",
+      texts([call("agent"), say("по"), child("search", "agent"), say("ддакивания")]).slice(1),
+      ["поддакивания"],
+    );
+    seq = 0;
+    check(
+      "nor an update to the agent's own earlier call",
+      texts([call("bash"), say("a"), update("bash", "completed", null), say("b")]).slice(1),
+      ["ab"],
+    );
+    seq = 0;
+    check(
+      "but the agent's own new call still ends the message",
+      texts([say("a"), call("bash"), say("b")]),
+      ["a", "[tool]", "b"],
+    );
+  }
+
+  {
     // Asserted as a pair: the first fails if plan joins TRANSCRIPT_SILENT, the second if suppression moves above the flush.
     const plan = (): never => at({ type: "plan", entries: [] });
     seq = 0;

@@ -133,7 +133,9 @@ process.on("message", (raw: unknown) => {
       try {
         // An action cannot know which pane it came from, so it counts as screen; the client narrows what it draws.
         const surface: PluginSurface = message.kind === "view" && message.name === "settings" ? "settings" : "screen";
-        const value = fitted(await dispatch(message.kind, message.name, message.input), surface);
+        const answer = await dispatch(message.kind, message.name, message.input);
+        // Only a view and an action's answer are drawn; a verdict read as a view would be emptied.
+        const value = message.kind === "view" || message.kind === "action" ? fitted(answer, surface) : answer;
         // Exactly once: a result too large to send still gets an answer.
         if (!post({ t: "done", id, ok: true, value })) {
           post({ t: "done", id, ok: false, error: "this plugin returned more than can be sent" });

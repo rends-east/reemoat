@@ -35,6 +35,8 @@ export type SessionEvent =
   | BoardProposedEvent
   | BoardAppliedEvent
   | OtherUpdateEvent
+  | CommandRunEvent
+  | CommandExitEvent
   | ErrorEvent;
 
 export interface FileLocation {
@@ -150,6 +152,24 @@ export interface TextEvent {
   text: string;
   /** Once a connection has used message ids, a chunk without one gets a `~`-prefixed id of its own (Q3.604). */
   messageId: string | null;
+}
+
+/** A person ran a shell block from an agent's message (Q2.287); never sent to the agent, never a transcript row. */
+export interface CommandRunEvent {
+  type: "command_run";
+  runId: string;
+  command: string;
+  fromSeq: number;
+  by: { subject: string; deviceId: string | null };
+}
+
+/** Absent after a `command_run` means the daemon went away first: nothing is written at boot. */
+export interface CommandExitEvent {
+  type: "command_exit";
+  runId: string;
+  code: number | null;
+  signal: string | null;
+  tail: string;
 }
 
 export interface ToolCallEvent {
@@ -288,6 +308,8 @@ export interface PromptEvent {
   mentions?: PromptMention[];
   /** Present only on an ask_question answer sent as a message: the elicitation whose resolution already draws it (Q2.251). */
   answers?: string;
+  /** Present only on a run's output, sent by the daemon when the command ended: the run it reports (Q2.289). */
+  run?: string;
 }
 
 /** A queued message handed to the agent, written where its turn starts; its `prompt` event stays where it was accepted (Q2.285). */
@@ -437,10 +459,11 @@ export type ExitReason =
 export const DAEMON_EXIT_REASONS = ["daemon_restarted", "daemon_shutdown", "config_changed"] as const;
 
 /** A closed list; daemon config otherwise stays env-only (Q2.225). */
-export type MachineSettingKey = "idleReleaseMinutes";
+export type MachineSettingKey = "idleReleaseMinutes" | "runCommands";
 
 const MACHINE_SETTING_MEMBERS: Record<MachineSettingKey, true> = {
   idleReleaseMinutes: true,
+  runCommands: true,
 };
 
 export const MACHINE_SETTING_KEYS = Object.keys(MACHINE_SETTING_MEMBERS) as MachineSettingKey[];
@@ -997,6 +1020,10 @@ export function estimateBytes(event: SessionEvent): number {
       );
     case "prompt_delivered":
       return 64 + 16 * event.seqs.length;
+    case "command_run":
+      return 128 + event.runId.length + event.command.length + event.by.subject.length + (event.by.deviceId?.length ?? 0);
+    case "command_exit":
+      return 128 + event.runId.length + (event.signal?.length ?? 0) + event.tail.length;
     case "session_started":
     case "status":
     case "turn_end":
@@ -1112,6 +1139,9 @@ export function truncateEvent(event: SessionEvent, maxBytes: number): SessionEve
     case "board_applied":
     // At most MAX_QUEUED_PROMPTS seqs.
     case "prompt_delivered":
+    // Bounded where they are made, the command at 16 KiB and the tail at 64 KiB (Q2.287); a clipped command is another one.
+    case "command_run":
+    case "command_exit":
     case "session_started":
     case "status":
     case "turn_end":

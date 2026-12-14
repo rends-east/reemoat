@@ -112,7 +112,7 @@ are `background-work.md`'s.
 - **A thought is not drawn**, suppressed in `tail.ts`, and still flushes the run.
   `buildTail` flushes the text run only for events not in `TRANSCRIPT_SILENT` — keyed on the
   set, never `showsInTranscript` (`turn_end: end_turn` is a boundary); `webcheck` fails both
-  ways. Q3.100.
+  ways. Q3.100. Nor `drawnElsewhere`'s rows (Q3.762).
 - **A request and its answer collapse to one row**, keyed on whether an answer exists, never
   the request's `decision` (null for its whole life). A question is drawn as an exchange, an
   approval as one line.

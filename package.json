@@ -1,6 +1,6 @@
 {
   "name": "reemoat",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "A daemon that owns coding-agent sessions and exposes them over HTTP and WebSocket, a control plane that issues identity and relays every request, and a web UI that supervises all of it from a phone.",
   "license": "AGPL-3.0-only",
   "author": "rends-east",
@@ -61,6 +61,7 @@
     "@agentclientprotocol/sdk": "1.3.0",
     "@hono/node-server": "^1.19.17",
     "@hono/node-ws": "^1.3.1",
+    "@lydell/node-pty": "1.2.0-beta.18",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",

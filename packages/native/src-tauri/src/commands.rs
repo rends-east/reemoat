@@ -62,6 +62,8 @@ pub struct Host {
     /// `cfg`'d away, so every target compiles the same `Host`.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     next_seat: AtomicU64,
+    /// What this run saved, by an id handed to the page, so a page can open only a file it saved.
+    saved: Mutex<Vec<(String, std::path::PathBuf)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +103,7 @@ impl Host {
             evidence: Mutex::new(evidence),
             holder: Mutex::new(roster.legacy_root_holder.clone()),
             next_seat: AtomicU64::new(0),
+            saved: Mutex::new(Vec::new()),
         }
     }
 
@@ -1498,8 +1501,9 @@ pub fn host_open_external(
         .map_err(|e| e.to_string())
 }
 
-/// Base64 in JSON, never a raw body, which only `ipc://` carries (Q3.690). `false` for a dismissed
-/// panel, which is not a failure. `(async)`: `blocking_save_file` deadlocks on the main thread.
+/// Base64 in JSON, never a raw body, which only `ipc://` carries (Q3.690). `saved: false` for a
+/// dismissed panel, which is not a failure; `opens` is what `host_open_saved` takes, absent where the
+/// panel answered no path (Android's `content://`). `(async)`: `blocking_save_file` deadlocks on the main thread.
 /// Written through `tauri-plugin-fs`: Android's `ACTION_CREATE_DOCUMENT` answers a `content://` URI with no path.
 #[tauri::command(async)]
 pub fn host_save_file(
@@ -1508,7 +1512,7 @@ pub fn host_save_file(
     host: State<'_, Host>,
     filename: String,
     data: String,
-) -> Result<bool, String> {
+) -> Result<SaveAnswer, String> {
     host.require_shown(webview.label())?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data.as_bytes())
@@ -1520,8 +1524,12 @@ pub fn host_save_file(
         .set_file_name(&filename)
         .blocking_save_file();
     let Some(chosen) = chosen else {
-        return Ok(false);
+        return Ok(SaveAnswer {
+            saved: false,
+            opens: None,
+        });
     };
+    let path = chosen.as_path().map(std::path::Path::to_path_buf);
     let mut options = OpenOptions::new();
     options.read(false).write(true).create(true).truncate(true);
     let mut file = app
@@ -1530,7 +1538,130 @@ pub fn host_save_file(
         .map_err(|e| format!("could not use that location: {e}"))?;
     std::io::Write::write_all(&mut file, &bytes)
         .map_err(|e| format!("could not write the file: {e}"))?;
-    Ok(true)
+    Ok(SaveAnswer {
+        saved: true,
+        opens: path.map(|path| host.remember_saved(path)),
+    })
+}
+
+#[derive(Serialize)]
+pub struct SaveAnswer {
+    saved: bool,
+    opens: Option<String>,
+}
+
+const MAX_SAVED: usize = 256;
+
+/// Lower-case extensions a double click would run rather than show; such a file is revealed in its folder instead.
+const RUNS_WHEN_OPENED: [&str; 31] = [
+    "app",
+    "applescript",
+    "bash",
+    "bat",
+    "cmd",
+    "com",
+    "command",
+    "csh",
+    "desktop",
+    "dmg",
+    "exe",
+    "fish",
+    "jar",
+    "js",
+    "jse",
+    "ksh",
+    "lnk",
+    "mpkg",
+    "msi",
+    "pkg",
+    "ps1",
+    "scpt",
+    "scr",
+    "sh",
+    "terminal",
+    "tool",
+    "vbe",
+    "vbs",
+    "workflow",
+    "wsf",
+    "zsh",
+];
+
+impl Host {
+    fn remember_saved(&self, path: std::path::PathBuf) -> String {
+        let id = new_generation();
+        let mut saved = self.saved.lock().unwrap_or_else(|held| held.into_inner());
+        saved.retain(|(_, kept)| kept != &path);
+        if saved.len() >= MAX_SAVED {
+            saved.remove(0);
+        }
+        saved.push((id.clone(), path));
+        id
+    }
+
+    fn saved_path(&self, id: &str) -> Option<std::path::PathBuf> {
+        let saved = self.saved.lock().unwrap_or_else(|held| held.into_inner());
+        saved
+            .iter()
+            .find(|(kept, _)| kept == id)
+            .map(|(_, path)| path.clone())
+    }
+}
+
+fn runs_when_opened(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| RUNS_WHEN_OPENED.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// Opens a file `host_save_file` wrote in this run, by the id it answered; never a path from the page.
+/// `gone:` when it is no longer there, so the page saves it again. `(async)`: the file probe may sit on a slow volume.
+#[tauri::command(async)]
+pub fn host_open_saved(
+    app: AppHandle,
+    webview: tauri::Webview,
+    host: State<'_, Host>,
+    saved: String,
+) -> Result<(), String> {
+    host.require_shown(webview.label())?;
+    let path = host
+        .saved_path(&saved)
+        .ok_or_else(|| "gone: not a file this app saved".to_string())?;
+    if !path.is_file() {
+        return Err("gone: the saved file is no longer there".into());
+    }
+    if runs_when_opened(&path) {
+        return app
+            .opener()
+            .reveal_item_in_dir(&path)
+            .map_err(|e| e.to_string());
+    }
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod saved_tests {
+    use super::runs_when_opened;
+    use std::path::Path;
+
+    #[test]
+    fn a_script_is_revealed_and_a_document_opened() {
+        assert!(runs_when_opened(Path::new("/tmp/x.command")));
+        assert!(runs_when_opened(Path::new("/tmp/Setup.PKG")));
+        assert!(!runs_when_opened(Path::new("/tmp/report.pdf")));
+        assert!(!runs_when_opened(Path::new("/tmp/README")));
+    }
+
+    #[test]
+    fn the_list_is_sorted_lower_case_and_unique() {
+        let list = super::RUNS_WHEN_OPENED;
+        assert!(list.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(list.iter().all(|ext| ext
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())));
+    }
 }
 
 /// For this computer's own daemon only, which `NewSession.tsx` decides. `None` for a dismissed

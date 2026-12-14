@@ -121,6 +121,7 @@ process.stdout.write("\none drag, and every surface uses it\n");
   const surfaces = {
     "ui/AgentConfigBar.tsx": /useSheetGesture<HTMLDivElement>\(\{ axis: "down"/,
     "ui/TaskPanel.tsx": /useSheetGesture<HTMLElement>\(\{ axis: "down", enabled: open, geometry, gate: grabber, held: panelRef, scrim: scrimRef \}\)/,
+    "ui/TerminalPanel.tsx": /useSheetGesture<HTMLElement>\(\{ axis: "down", enabled: open, geometry, gate: grabber, held: panelRef, scrim: scrimRef \}\)/,
     "ui/MenuDrawer.tsx": /useSheetGesture<HTMLElement>\(\{ axis: "left", enabled: open, geometry, held: panelRef, scrim: scrimRef \}\)/,
     "ui/Sheet.tsx": /useSheetGesture<HTMLDivElement>\(\{ axis: "down", enabled: true, geometry, gate: grabber, held: panelRef, scrim: scrimRef \}\)/,
   };
@@ -544,7 +545,7 @@ process.stdout.write("\nthe scrim is a grip too\n");
 {
   const drag = stripComments(srcFile("ui/sheetDrag.ts"));
   const pull = stripComments(srcFile("ui/drawerPull.ts"));
-  const surfaces = ["ui/MenuDrawer.tsx", "ui/TaskPanel.tsx", "ui/AgentConfigBar.tsx", "ui/Sheet.tsx"].map((rel) => [rel, stripComments(srcFile(rel))] as const);
+  const surfaces = ["ui/MenuDrawer.tsx", "ui/TaskPanel.tsx", "ui/TerminalPanel.tsx", "ui/AgentConfigBar.tsx", "ui/Sheet.tsx"].map((rel) => [rel, stripComments(srcFile(rel))] as const);
   const code = Object.fromEntries(surfaces);
   // The owner, from Android: a drag begun beside the open drawer did nothing, and the pickers closed on the press itself (Q3.660).
   check(
@@ -572,19 +573,21 @@ process.stdout.write("\nthe scrim is a grip too\n");
     [
       /onClick=\{leaving \? undefined : onClose\}/.test(code["ui/MenuDrawer.tsx"] ?? ""),
       /onClick=\{leaving \? undefined : onClose\}/.test(code["ui/TaskPanel.tsx"] ?? ""),
+      /onClick=\{leaving \? undefined : onClose\}/.test(code["ui/TerminalPanel.tsx"] ?? ""),
       /onClick=\{leaving \? undefined : dismiss\}/.test(code["ui/AgentConfigBar.tsx"] ?? ""),
       /if \(event\.target === event\.currentTarget\) close\(\);/.test(code["ui/Sheet.tsx"] ?? ""),
     ],
-    [true, true, true, true],
+    [true, true, true, true, true],
   );
   check(
     "a scrim beside its panel fades with it through the one geometry, and the routed sheet's, its parent, does not",
     [
       /useSlideSheet\(panelRef, "left", onClose, \{ scrim: scrimRef, open \}\)/.test(code["ui/MenuDrawer.tsx"] ?? ""),
       /useSlideSheet\(panelRef, "down", onClose, \{ scrim: scrimRef, open \}\)/.test(code["ui/TaskPanel.tsx"] ?? ""),
+      /useSlideSheet\(panelRef, "down", onClose, \{ scrim: scrimRef, open \}\)/.test(code["ui/TerminalPanel.tsx"] ?? ""),
       /useSlideSheet\(panelRef, "down", close\);/.test(code["ui/Sheet.tsx"] ?? ""),
     ],
-    [true, true, true],
+    [true, true, true, true],
   );
   check(
     "it shows as much as the panel does, written with the panel's own move",
@@ -625,10 +628,10 @@ process.stdout.write("\nthe scrim is a grip too\n");
   check(
     "a scrim beside its panel has nothing to pan or zoom, so the engine never takes the drag; the routed sheet's holds the panel",
     [
-      ...["ui/MenuDrawer.tsx", "ui/TaskPanel.tsx", "ui/AgentConfigBar.tsx"].map((rel) => /fixed inset-0 (?:\$\{LAYER\.overlay\} )?touch-none bg-scrim/.test(code[rel] ?? "")),
+      ...["ui/MenuDrawer.tsx", "ui/TaskPanel.tsx", "ui/TerminalPanel.tsx", "ui/AgentConfigBar.tsx"].map((rel) => /fixed inset-0 (?:\$\{LAYER\.overlay\} )?touch-none bg-scrim/.test(code[rel] ?? "")),
       /data-sheet-scrim=""\s+className=\{`animate-scrim fixed inset-0 \$\{LAYER\.overlay\} flex touch-manipulation/.test(code["ui/Sheet.tsx"] ?? ""),
     ],
-    [true, true, true, true],
+    [true, true, true, true, true],
   );
 }
 

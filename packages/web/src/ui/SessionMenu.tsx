@@ -1,11 +1,12 @@
 import { Check, ClipboardList, ListTodo, MessagesSquare, MoreVertical, Pencil, Pin, PinOff, Play, Puzzle, Square, Unlink } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type MutableRefObject, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { errorText } from "../http";
 import { keyOf, type SessionRef } from "../ids";
 import { store, type AppState } from "../store";
 import { isParked, isResumable, isTerminal, parkedByOlderDaemon } from "../wire";
 import { columnTitle, isFinal, taskOfSession } from "../board";
-import { Icon, IconButton, MENU_HEADING, MENU_PANEL, menuPlacement, menuRow, useListKeys } from "./bits";
+import { Icon, IconButton, MENU_HEADING, MENU_PANEL, menuRow, menuSpot, useListKeys } from "./bits";
 import { attachSession, detachSession } from "./board/actions";
 import { useBoard } from "./board/useBoard";
 import { useDismissible } from "./overlay";
@@ -27,11 +28,17 @@ export function resumeSession(sessionRef: SessionRef): Promise<void> {
     });
 }
 
+export interface MenuPoint {
+  x: number;
+  y: number;
+}
+
 export function SessionMenu({
   sessionRef,
   state,
   onRename,
   onOpenTasks,
+  opener,
   size = "lg",
 }: {
   sessionRef: SessionRef;
@@ -39,12 +46,14 @@ export function SessionMenu({
   onRename: () => void;
   /** Opens the background-tasks panel; absent on a list row (Q3.631). */
   onOpenTasks?: () => void;
+  /** Filled in here so the row's right click opens this menu at the pointer (Q3.759). */
+  opener?: MutableRefObject<((at: MenuPoint) => void) | null>;
   size?: "sm" | "lg";
 }): ReactNode {
   const [open, setOpen] = useState(false);
   // The same panel, its rows swapped for this machine's tasks: a second pop-up would be a second layer for Escape to choose between.
   const [attaching, setAttaching] = useState(false);
-  const [placement, setPlacement] = useState<"up" | "down">("down");
+  const [at, setAt] = useState<MenuPoint>({ x: 0, y: 0 });
   const [busy, setBusy] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const tasks = useBoard();
@@ -71,14 +80,50 @@ export function SessionMenu({
   // Pointerdown rather than blur, which fires before a menu button's click lands; Escape belongs to overlay.ts.
   useDismissible("menu", () => setOpen(false), open);
 
+  const openAt = (point: MenuPoint): void => {
+    setAt(point);
+    setAttaching(false);
+    setOpen(true);
+  };
+  useEffect(() => {
+    if (opener === undefined) return;
+    opener.current = openAt;
+    return () => {
+      opener.current = null;
+    };
+  });
+
+  // Fixed and portaled, so it is placed against the window, never clipped by the rail's scroller.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!open || panel === null) return;
+    const spot = menuSpot(at, panel.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
+    panel.style.left = `${spot.left}px`;
+    panel.style.top = `${spot.top}px`;
+  }, [open, at, attaching, panelRef]);
+
   useEffect(() => {
     if (!open) return;
+    const inside = (target: EventTarget | null): boolean =>
+      target instanceof Node && (boxRef.current?.contains(target) === true || panelRef.current?.contains(target) === true);
     const close = (event: Event): void => {
-      if (boxRef.current?.contains(event.target as Node) !== true) setOpen(false);
+      if (!inside(event.target)) setOpen(false);
     };
+    // A fixed panel would stay put while its row scrolls away; a transcript streaming beside it is not its row.
+    const scrolled = (event: Event): void => {
+      const box = boxRef.current;
+      if (box !== null && event.target instanceof Node && event.target.contains(box)) setOpen(false);
+    };
+    const shut = (): void => setOpen(false);
     window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [open]);
+    window.addEventListener("scroll", scrolled, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("scroll", scrolled, true);
+      window.removeEventListener("resize", shut);
+    };
+  }, [open, panelRef]);
 
   const run = (action: "stop" | "resume"): void => {
     if (busy) return;
@@ -142,22 +187,26 @@ export function SessionMenu({
         disabled={busy}
         expanded={open}
         haspopup="menu"
-        // Measured at the tap so the panel never grows the rail's scroller; see menuPlacement.
+        // Down and right of the kebab's corner, like a right click (Q3.759).
         onClick={() => {
-          if (!open) setPlacement(menuPlacement(boxRef.current));
-          setAttaching(false);
-          setOpen(!open);
+          if (open) {
+            setOpen(false);
+            return;
+          }
+          const rect = boxRef.current?.getBoundingClientRect();
+          openAt({ x: rect?.left ?? 0, y: (rect?.bottom ?? 0) + 4 });
         }}
       />
-      {open && (
+      {open &&
+        createPortal(
         <div
           ref={panelRef}
           onKeyDown={onKeyDown}
           tabIndex={-1}
           role="menu"
-          className={`absolute right-0 w-52 max-w-[calc(100vw-2rem)] ${
-            placement === "up" ? "bottom-full mb-1" : "top-full mt-1"
-          } ${MENU_PANEL}`}
+          // `data-no-drag`: React bubbles a press here through the portal to the row, which would arm its drag.
+          data-no-drag
+          className={`fixed top-0 left-0 w-52 max-w-[calc(100vw-1rem)] ${MENU_PANEL}`}
         >
           {attaching && (
             <>
@@ -280,8 +329,9 @@ export function SessionMenu({
           )}
             </>
           )}
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -354,7 +404,7 @@ function MenuCheckItem({
 /** The longest title the daemon accepts; it answers 400 above this. */
 export const MAX_TITLE_CHARS = 120;
 
-/** Shared inline rename: empty commits as null, and the daemon's normalized snapshot is folded back rather than the typed string. */
+/** Shared inline rename: only Enter saves, a press elsewhere cancels like Escape (Q3.761); empty commits as null, and the daemon's snapshot is folded back. */
 export function RenameField({
   sessionRef,
   current,
@@ -397,7 +447,7 @@ export function RenameField({
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => setValue(event.target.value)}
-        onBlur={(event) => commit(event.target.value)}
+        onBlur={onDone}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
@@ -407,6 +457,7 @@ export function RenameField({
           if (event.key === "Escape") onDone();
         }}
         maxLength={MAX_TITLE_CHARS}
+        enterKeyHint="done"
         placeholder={placeholder}
         aria-label="Session name"
         className="no-focus-ring col-start-1 row-start-1 h-[var(--text-sm--line-height)] w-full min-w-0 rounded-sm border-0 bg-transparent px-1 py-0 text-sm outline-none ring-1 ring-edge-strong"

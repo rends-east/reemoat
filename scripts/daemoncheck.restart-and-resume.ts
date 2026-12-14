@@ -2454,11 +2454,13 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       return [response.status, await response.json()];
     };
 
+    // The other setting in the view, untouched here (Q1.664).
+    const RUNS_ON = { runCommands: true, runCommandsLocked: false };
     const [readStatus, read] = await call("GET");
-    check("with nothing stored, the configuration is what is in force", [readStatus, read.settings], [200, { idleReleaseMinutes: 45 }]);
+    check("with nothing stored, the configuration is what is in force", [readStatus, read.settings], [200, { idleReleaseMinutes: 45, ...RUNS_ON }]);
 
     const [saveStatus, saved] = await call("PATCH", { idleReleaseMinutes: 5 });
-    check("saving answers with what is now in force", [saveStatus, saved.settings], [200, { idleReleaseMinutes: 5 }]);
+    check("saving answers with what is now in force", [saveStatus, saved.settings], [200, { idleReleaseMinutes: 5, ...RUNS_ON }]);
     check("and the running daemon is already using it", own.idleParkEnabled, true);
     const store2 = storeOf([interruptedRow("s_five", "daemon_restarted", "a_five")]);
     const live = new SessionRegistry(new MemoryEventStore(), store2, undefined, rig.runtime);
@@ -2467,12 +2469,12 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     live.setMachineSettingsStore(settings);
     await live.autoResume({ ...options, concurrency: 1 });
     check("a session quiet past the saved five minutes is released", await live.parkIdleSessions(now + 6 * 60_000), ["s_five"]);
-    check("which the configured forty-five would not have taken", live.machineSettings(), { idleReleaseMinutes: 5 });
+    check("which the configured forty-five would not have taken", live.machineSettings(), { idleReleaseMinutes: 5, ...RUNS_ON });
     await live.shutdown();
 
     // `0` is a real answer, not unset: a falsy value read as absent is how a switch turns itself back on.
     const [, off] = await call("PATCH", { idleReleaseMinutes: 0 });
-    check("zero is stored as a choice, not read as unset", off.settings, { idleReleaseMinutes: 0 });
+    check("zero is stored as a choice, not read as unset", off.settings, { idleReleaseMinutes: 0, ...RUNS_ON });
     check("and nothing is released while it says so", own.idleParkEnabled, false);
     const [nullStatus] = await call("PATCH", { idleReleaseMinutes: null });
     check("and null is no longer a way to ask for the configuration back", nullStatus, 400);

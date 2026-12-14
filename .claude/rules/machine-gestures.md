@@ -107,6 +107,11 @@ presentations.
 - No write can fail (`setMachineOrder` is `localStorage` and a version bump): no
   `UNREACHABLE` sentence, no sequence guard, no restore.
 
+## A right click on a row (Q3.759)
+
+Opens the ⋮ menu at the pointer: `menuSpot`, down-right, clamped, never flipped; `fixed`,
+portaled, `data-no-drag`; `rowDrag` decides first. A double click on the name renames.
+
 ## Swiping between machines, on the list and not on the strip
 
 `useMachineSwipe` lives on the list's pager window, around its scroller (Q3.667); the strip's

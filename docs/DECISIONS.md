@@ -56,20 +56,20 @@ bug in the file.
 
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
-| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 156 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 144 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 503 | `####` |
+| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 157 | `###` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 147 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 509 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 70 | `###` |
-| [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 116 | `####` |
+| [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 117 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1245** | |
+| | | **1256** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1245 rather than the 626
+dividers. So the count is over **both** depths, and it says 1256 rather than the 630
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -5066,6 +5066,49 @@ offers it, and the window is one constant.
 
 **Status.** Current. Driven in `relaycheck`: a session used every five months for two
 years, one unused past the window, and an older row carried past its old end by one use.
+
+### Q1.664 — What stands between a Run button and a command running as you?
+
+**Question.** The owner, 2026-12-01: a command an agent writes for you to run should run from
+the conversation, as in Claude, with a terminal to talk to it — and the infrastructure has to
+be protected. A run is code executed as the machine's owner, with their files and keys, on a
+press in a client that may be a phone on another network.
+
+**Decision. Ten things, each enforced where it can be and each refusal driven on its own.**
+
+1. **Only a press starts one.** No MCP tool, plugin method or route an agent reaches does.
+2. **`machine:admin`**, the scope that already installs code on the machine (`agent-install.md`).
+   A grant to read or to write to sessions sees no button, and the daemon answers `403` to it
+   whatever client it uses. A link's `session:message` never reaches the routes.
+3. **Only text the agent wrote in this conversation.** The client names the message by the seq
+   of its first `text` event; the daemon joins that message's chunks from its own log and
+   refuses `409 command_not_in_message` unless the command is in it verbatim. The routes are
+   not a remote shell by API, and a client cannot put another command behind the button.
+4. **No character the card does not show.** `commandRefusal` in `packages/protocol` (one copy
+   for both ends) refuses controls, bidirectional overrides and invisible characters: what is
+   read on the card must be what runs.
+5. **A finished agent message's shell fence only**; a message still being written cannot be run
+   (`409 message_still_streaming`), nor a person's message, a tool's output or a permission card.
+6. **The channel is the app's ordinary one**: end-to-end encrypted through the relay, and closed
+   to an unknown device on a locked machine (Q1.655). Nothing new.
+7. **The agent's environment, not the daemon's**: `agentEnv()`, so the daemon's token and every
+   `REEMOAT_*` stay out; the session's folder as the working directory.
+8. **A switch per machine, on by default**, and `REEMOAT_RUN_COMMANDS=off` to take it away for
+   good, which locks the switch.
+9. **A trail**: who ran what and how it ended are events in the session's log, seen on every
+   device.
+10. **The agent reads what the person ran, when it ends** (amended by Q2.289, the owner's word):
+    the output goes to it as the person's own message, as Claude Code hands its model what a
+    person ran. It held at first that output went only on *Send to agent*, since output carries
+    tokens and environment as often as anything; a press on ▷ is now that consent.
+
+**Rejected.** *Owner only* — the daemon cannot tell an owner from a grantee holding
+`machine:admin` (it reads scopes), and that grantee can install a harness that runs anything
+already. *A confirmation dialog on every press* — the command is on the card being pressed, and
+a second click proves nothing the first did not. *Running in a login shell's interactive mode*
+— a run is one command, `-lc`; an interactive shell belongs to a terminal feature this is not.
+
+**Status.** Current (Q2.287, Q3.757, Q5.122), point 10 amended by Q2.289.
 
 ## Session lifecycle, questions and attachments
 
@@ -11397,6 +11440,95 @@ Without it, one file can end a conversation for good, which is the larger cost.
 
 **Status.** Current. Not measured live against a model: the agents that read the path are those
 that read the link in Q2.32's run.
+
+### Q2.287 — How does the daemon run a command somebody pressed Run on?
+
+**Question.** What runs, where, for how long, and what of it is kept (Q1.664 has who may).
+
+**Decision. A real pty, one per run, owned by `CommandRuns` (`src/runs.ts`).**
+
+- **`@lydell/node-pty`**, node-pty with prebuilt binaries per platform, so no machine needs a
+  compiler. Until now the only pty here was the login flow's `script`, which takes no resize and
+  whose output is scrubbed of escape sequences (`agent-login.md`); a terminal needs both. Loaded
+  lazily: where it does not load, `GET /runs/available` says `no_pty` and no button is drawn.
+- **The person's shell with `-lc`** in the session's folder, under `agentEnv()`, so `npx` and a
+  version manager resolve as they do in their own terminal. The child leads its own process
+  group; Stop is SIGINT, then SIGTERM, then SIGKILL to the group, a second apart.
+- **Output is a 1 MiB ring of raw bytes addressed by absolute offset**, so a socket that drops
+  re-attaches from the byte it had and learns what was lost. An ended run is kept an hour for
+  re-attaching, then forgotten.
+- **Two log events**: `command_run` (the command, the message it came from, who ran it) and
+  `command_exit` (code, signal, the last 64 KiB of output). That is what draws the card after a
+  reload and on another device; the live ring is not kept across a restart, which ends every run,
+  and a `command_run` with no `command_exit` reads as interrupted.
+- **Bounds**: 4 live runs per session, 16 per daemon (`429 run_limit`); 16 KiB of command; 64 KiB
+  per input message; the terminal's size clamped.
+
+**Rejected.** *node-pty itself* — it compiles on install, and `deploy/bootstrap.sh` promises no
+compiler. *`script` again* — no resize, and BSD's refuses a piped stdin (`agent-login.md`).
+*Running through the agent* — it would spend a turn, and the agent sees the output.
+
+**Status.** Current.
+
+### Q2.288 — Which permission mode does a new claude conversation start in?
+
+**Question.** claude-agent-acp opens a conversation in `permissions.defaultMode` from
+`~/.claude/settings.json`, else Manual (`default`), which asks before every edit and command.
+The owner wants Auto, where claude decides its own permissions.
+
+**Decision. `Session.start` moves a new claude conversation from Manual to Auto**
+(`preferAutoMode`), with one `session/set_mode` before anybody listens, so the first snapshot
+already says Auto.
+
+- ACP has no field for it at creation: the adapter takes the mode from settings and then
+  overrides whatever `_meta.claudeCode.options` passed, so the switch has to come after
+  `session/new`.
+- **Only from Manual.** A conversation the settings opened on another mode keeps it. A settings
+  file that names `default` itself is overridden too, since the adapter reports the two the same way.
+- **Only a new conversation.** A resume or a `/clear` puts back the mode the session held
+  (`restoreConfig`), so a person who picked Manual keeps it.
+- **Not where the session is routed to a foreign model** (`applySystem`): the adapter refuses
+  Auto for a model it does not mark as supporting it and says so as agent text, which would arrive
+  before any prompt and read as work nobody started (Q2.233).
+- A refusal is swallowed and the conversation keeps the agent's mode.
+
+**Rejected.** *`defaultMode` written into the person's settings file* — it is shared with their
+terminal `claude`, and nothing here writes a harness's config on disk (`harness-tools.md`).
+
+**Status.** Current.
+
+### Q2.289 — Does the agent hear how a command it wrote went?
+
+**Question.** The owner, 2026-12-09: when a command run from the conversation finishes, the
+agent should get the result by itself and comment on it, as in Claude Code. Until now the card
+had a *Send to agent* button and the agent heard nothing without it (Q1.664's point 10).
+
+**Decision. The daemon sends it when the run ends, as the person's message, and the button is
+gone.**
+
+- **The daemon, never the client**: an app may be closed when a long command ends, and two
+  open apps would each send it. `CommandRuns` calls `reportRun` after writing `command_exit`.
+- **What is sent** is `outputMessage` (`packages/protocol`, one copy): the command in a fence,
+  how it ended, and the newest `SENT_OUTPUT_BYTES` of what `screenText` leaves of the output,
+  in a fence longer than any backtick run inside it.
+- **The `ask_question` answer's door** (`deliverMarked`): `readyForMessage`, then `prompt`, or
+  `sendMidTurn` behind a running turn, so a working agent gets it after its turn as any message
+  of the person's. The `prompt` event carries `run`, as an answer carries `answers`
+  (`PromptMarker`).
+- **Woken as another agent's message would be** (`"peer"`): a parked or interrupted session
+  comes back for it; one its person stopped stays stopped.
+- **Not for a run nobody waits on**: stopped with its session (`DELETE /sessions/:id`) or by
+  the switch going off (`quiet`), or killed at shutdown, which writes no exit either. A run the
+  person stopped with its own Stop is sent, ended by its signal, as Claude Code hands over an
+  interrupted command.
+- **Whatever stops delivery is one `error` line** naming why, saying the card still shows the
+  output.
+- **Drawn as one line** (`RunSentRow`), never the person's bubble: the card under the block
+  already shows the output, and a second copy at the foot would be a wall of it.
+
+**Not built.** A message at the start of a run: a turn the agent spends saying it will wait.
+
+**Status.** Current. Amends Q1.664's point 10.
 
 ## The web client
 
@@ -32752,6 +32884,136 @@ places.
 
 **Status.** Current.
 
+#### Q3.757 — Where does a command's output go when Run is pressed in the conversation?
+
+**Question.** The owner, 2026-12-01, with two screenshots of Claude: a code block with a ▷ beside
+copy; and under it a card of the command's output with a `>_` button. Asked where the terminal
+should be: "the panel below the code, and the side one opens only if the person presses the
+button to open the terminal".
+
+**Decision.**
+
+- **▷ sits beside Copy** on a finished agent message's shell block, where Q1.664 allows. A
+  command the daemon would refuse for a hidden character draws ▷ disabled, saying why.
+- **The output is a card directly under the block**, monospace, a dozen lines tall with its own
+  scroll that follows the end while the reader is there. It shows the block's newest run: Stop
+  while it runs, then the exit code and *Send to agent*. Colours and cursor movement are reduced
+  to text (`screenText`), so a progress bar reads as its last state.
+- **`>_` on the card is the only way to the terminal**: a docked panel on the right from `md`,
+  a sheet below it, holding xterm.js attached to the run. Typing, Ctrl-C and resizing go to the
+  command. One right-hand panel at a time: it takes the background panel's place.
+- xterm.js loads with the panel, so the conversation pays nothing for it.
+
+**Status.** Current.
+
+#### Q3.758 — What does a second press on a file the agent sent do, once it is saved?
+
+**Question.** A sent file's chip saved through the shell's save panel on every press, so
+opening what you just saved meant a second download, a second panel and a trip to Finder.
+
+**Decision. In the desktop shell the first press saves, every later one opens the copy saved.**
+The chip then shows an open glyph and says *Open*.
+
+- **The page never names a path.** `host_save_file` answers `{saved, opens}`, `opens` being an
+  id the shell minted for the file it wrote; `host_open_saved` takes that id alone and opens
+  only what this run saved (256 kept, oldest out). So a page cannot open an arbitrary file.
+- **A file that would run is shown, not opened**: `RUNS_WHEN_OPENED` (`.command`, `.sh`,
+  `.pkg`, `.exe`, …) is revealed in its folder. A file the agent wrote on another computer
+  must not execute on this one with a click.
+- **Moved or deleted since**: the shell answers `gone:`, and the press saves it again.
+- **Sent files only**: they never change. A file from the workspace can, and would open stale.
+- Remembered for the app's run, in memory; a relaunch saves again. The browser has no way to
+  open a download, so it saves on every press as before. Android's panel answers no path, so
+  no id.
+
+**Status.** Current.
+
+#### Q3.759 — What does a right click on a session row do, and where does a menu open?
+
+**Question.** A right click on a row in the list drew the webview's own menu (Reload,
+Inspect), and the row's ⋮ menu opened leftward from the kebab, flipping above it near the
+foot of the list. The owner asked for this app's menu on a right click anywhere on the row,
+opening down and to the right, and kept on screen by sliding up against the bottom edge
+rather than flipping.
+
+**Decision. A right click anywhere on a session row opens that row's menu at the pointer; the
+kebab opens the same menu at its own corner, the same way.**
+
+- **Down and right of the point, pushed back in, never flipped**: `menuSpot` clamps the
+  panel's corner into the window with an 8px margin, so near the bottom its foot rests on the
+  edge and near the right it slides left. The panel is `fixed` and portaled to the body, so
+  the rail's scroller neither clips nor grows for it; `menuPlacement` is no longer this menu's.
+- **What closes it**: a press outside, Escape, a resize, or a scroll of a container holding
+  its row (it would otherwise float over a row that moved away). A transcript scrolling beside
+  it is not its row, so a streaming reply does not shut it.
+- **The drag has its say first**: `rowDrag` refuses the context menu during a press it holds
+  (Android's long press), and a refused event opens nothing. A right click in the rename field
+  keeps the field's own menu.
+- The portaled panel carries `data-no-drag`: React bubbles a press through a portal to the
+  row, which would otherwise arm its drag.
+- **A double click on the name renames**, as Rename does: the first click opens the session
+  as before.
+- Other menus (`Dropdown`, `RowMenu`) keep `menuPlacement`: they open from a control, inside
+  a form, where a flip is what a reader expects.
+
+**Status.** Current.
+
+#### Q3.760 — Where does a control that names no category go?
+
+**Question.** The `…` button came back under claude's composer, and the owner asked what it
+was. Its one occupant was claude's `Agent` select ("Main-thread agent persona": Default, or a
+custom agent from `~/.claude/agents`), which the adapter publishes with `category: null`. In
+the daemon's database it was the only uncategorised control on any agent, in 13 claude
+sessions; codex, opencode and cursor categorise everything.
+
+**Decision. A control with no category is hidden, as `model_config` is (Q3.60); a category
+this app does not know is still demoted behind `…`.** `slotFor` answers `hidden` for a null
+or empty category, so the button is gone again and `/agent` is no longer synthesized.
+
+- Still by category, never by id: hiding `agent` by name would be the first id rule in the
+  strip, and the next uncategorised control would bring the button back unexplained.
+- An unknown category is a control its agent did classify, so it stays reachable; no category
+  is the agent declining to say where it belongs.
+- Taken away with it: picking a custom agent for the main thread from the strip. Nobody had
+  changed it from Default in any session on the machine.
+
+**Status.** Current.
+
+#### Q3.761 — What saves a rename, and what throws it away?
+
+**Question.** With a double click now opening the rename field (Q3.759), the owner found
+that a press anywhere else saved what was typed, the same as Enter. A field opened by a
+stray double click then renamed the session on the next click elsewhere.
+
+**Decision. Only Enter saves; leaving the field cancels, as Escape does.** `RenameField`'s
+`onBlur` is `onDone` and nothing else, in the list and in the conversation's header alike,
+and the field carries `enterKeyHint="done"` so a phone keyboard's key reads as the save.
+
+- Settings fields already never commit on blur (`webcheck` holds that over them); this brings
+  the one inline field in line with them.
+
+**Status.** Current.
+
+#### Q3.762 — May a row that draws nothing where it sits split an agent's message?
+
+**Question.** The owner saw a claude answer broken mid-word into two blocks, "«а" ending a
+list item and "удит релиза…" starting an unindented paragraph. Measured on `s_e193bb0c`: a
+backgrounded subagent's web search finished while the main agent was writing, and its two
+`tool_call_update` rows (`parentToolCallId` set) landed between two `text` parts of one
+`messageId`. `buildTail` flushed the text run on them, so the rest of the message became a
+second Markdown document, and a list item it was inside ended.
+
+**Decision. No.** `drawnElsewhere` in `tail.ts` names the rows that draw nothing in place: an
+update that has not failed (it folds into its call's card), and any call or update of a
+subagent's step (drawn inside its subagent). The run flushes on neither, beside
+`TRANSCRIPT_SILENT`. The agent's own new `tool_call` still ends a message, and so does an
+orphaned failed update, which is a row. `commandInMessage` in `src/runs.ts` skips the same
+rows, so a command split by a subagent's step is joined whole, as the transcript draws it.
+
+- A message logged before this is drawn whole too: the fix is on the draw path.
+
+**Status.** Current.
+
 ## Deployment, packaging and code layout
 
 ### Q4.1 — Is this one deployment or two, and why can the two services not be checked out separately?
@@ -35756,6 +36018,21 @@ which links and machines are alive.
 
 **Rejected.** *A code of its own for a link past its stream share* — the per-person
 cap has always answered 503.
+
+**Status.** Current.
+
+#### Q5.122 — Why does the run socket take input when every other socket is read-only?
+
+**Rule.** `GET /runs/:runId/attach` is the one WebSocket a client writes to: keystrokes and the
+terminal's size. Every other mutation stays HTTP (Q5.75), the login pty included.
+
+**Why.** A terminal sends a message per keystroke, and over the relay each HTTP request is a
+round trip through the encrypted channel: the echo of every letter would wait on it. Q5.75's
+reason — a `send()` into a half-open socket succeeds silently — costs a keystroke here, which the
+person sees not arriving, where it cost a login or a message there.
+
+**Bounds.** 64 KiB per inbound message, on the socket's own limit; anything that is not `in` or
+`resize`, or arrives after the run ended, is ignored rather than closing the socket.
 
 **Status.** Current.
 

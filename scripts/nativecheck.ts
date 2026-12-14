@@ -537,7 +537,7 @@ check("and every command lives in commands.rs", strayCommands, []);
     "host_local_daemon",
     "host_set_server",
   ];
-  const SURFACING = ["host_copy_text", "host_open_external", "host_pick_folder", "host_save_file", "host_set_theme"];
+  const SURFACING = ["host_copy_text", "host_open_external", "host_open_saved", "host_pick_folder", "host_save_file", "host_set_theme"];
   const BOOT = ["host_boot"];
   check(
     "every command is one kind: seat-scoped, surfacing, or the boot that issues the generation",
@@ -1116,6 +1116,14 @@ const triples = [...stage.matchAll(/"([a-z0-9_]+-[a-z0-9-]+)":\s*\{\s*dir:/g)].m
 const withEsbuild = [...stage.matchAll(/esbuild:\s*"(@esbuild\/[a-z0-9-]+)"/g)].map((m) => m[1]);
 check("more than one platform is described", triples.length > 1, true);
 check("and every one of them names an esbuild binary", withEsbuild.length, triples.length);
+// `--omit=optional` drops the pty's platform binary too, and a command run cannot start without it (Q2.287).
+const withPty = [...stage.matchAll(/pty:\s*"(@lydell\/node-pty-[a-z0-9]+-[a-z0-9]+)"/g)].map((m) => m[1]);
+check("and every one of them names a pty binary", withPty.length, triples.length);
+check(
+  "and the staged manifest pins the target's pty binary",
+  /pinned\[target\.pty\] = ptyVersion;/.test(stage),
+  true,
+);
 // `@reemoat/protocol` is a workspace symlink the bundler cannot copy, so its manifest and src are copied as a real directory; without them the shipped daemon dies at start.
 check(
   "the payload carries the protocol package as a real directory",

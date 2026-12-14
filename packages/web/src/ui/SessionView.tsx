@@ -37,6 +37,7 @@ import {
   workStartedAt,
   type BackgroundTask,
   type SessionSnapshot,
+  type StoredEvent,
 } from "../wire";
 import { agentLabel } from "./agentCard";
 import { useBackSwipe } from "./backSwipe";
@@ -46,7 +47,7 @@ import { EventList } from "./EventList";
 import { useFollow } from "./follow";
 import { usePast } from "./past";
 import { FileAccessContext, type FileAccess } from "./files";
-import { saveBlob } from "./download";
+import { saveBlob, saveOrOpen, savedCopy } from "./download";
 import { boardSelected, groupsVersion, subscribeGroups } from "./groups";
 import { Header } from "./Header";
 import { MentionScope } from "./MentionLink";
@@ -56,6 +57,9 @@ import { RenameField, resumeSession, SessionMenu } from "./SessionMenu";
 import { TaskBand } from "./board/TaskBand";
 import { toast } from "./Toast";
 import { TASK_PANEL_GUTTER } from "./TaskPanel";
+import { TERMINAL_PANEL_GUTTER, TerminalPanel } from "./TerminalPanel";
+import { RunContext } from "./runContext";
+import { useRunAccess } from "./runAccess";
 import { Unreachable, unreadCause } from "./Unreachable";
 import {
   COLUMN,
@@ -73,6 +77,8 @@ import {
 const EMPTY_QUEUE: ReadonlySet<number> = new Set();
 
 const EMPTY_TASKS: readonly BackgroundTask[] = [];
+
+const NO_EVENTS: readonly StoredEvent[] = [];
 
 /** The card frame's own 8px under the panel, and the pill's 12px off whatever it floats over. */
 const PILL_OVER_CARD_PX = 20;
@@ -136,12 +142,28 @@ export function SessionView({
   useEffect(() => {
     if (docked) setTasksOpen(false);
   }, [docked]);
+  // The side terminal's run: one right panel at a time, so opening it closes Background tasks and the reverse (Q3.757).
+  const [terminal, setTerminal] = useState<string | null>(null);
+  useEffect(() => setTerminal(null), [key]);
+  useEffect(() => {
+    if (docked) setTerminal(null);
+  }, [docked]);
   const onChromeTasks = chrome?.onOpenTasks;
   const openTasks = useCallback(() => {
     onChromeTasks?.();
+    setTerminal(null);
     setTasksOpen(true);
   }, [onChromeTasks]);
   const closeTasks = useCallback(() => setTasksOpen(false), []);
+  const openTerminal = useCallback(
+    (runId: string) => {
+      onChromeTasks?.();
+      setTasksOpen(false);
+      setTerminal(runId);
+    },
+    [onChromeTasks],
+  );
+  const closeTerminal = useCallback(() => setTerminal(null), []);
   // Opaque, because below lg a back swipe draws the list under it (Q3.663).
   const back = useBackSwipe();
   const mentionScope = useMemo(() => ({ here: sessionRef.machineId as string, mentions: [] }), [sessionRef.machineId]);
@@ -185,7 +207,9 @@ export function SessionView({
     <div
       ref={back.ref}
       onPointerDownCapture={back.press}
-      className={`flex min-h-0 flex-1 flex-col bg-surface ${tasksOpen || docked ? TASK_PANEL_GUTTER : ""}`}
+      className={`flex min-h-0 flex-1 flex-col bg-surface ${
+        tasksOpen || docked ? TASK_PANEL_GUTTER : terminal !== null ? TERMINAL_PANEL_GUTTER : ""
+      }`}
     >
       {chrome !== null ? (
         <Header title={chrome.title} subtitle={chrome.subtitle} close board backRef={back.gate}>
@@ -249,6 +273,10 @@ export function SessionView({
             tasksOpen={tasksOpen}
             onOpenTasks={openTasks}
             onCloseTasks={closeTasks}
+            admin={machine?.scopes.includes("machine:admin") === true}
+            terminal={terminal}
+            onOpenTerminal={openTerminal}
+            onCloseTerminal={closeTerminal}
           />
         </MentionScope.Provider>
 
@@ -429,6 +457,10 @@ function Transcript({
   tasksOpen,
   onOpenTasks,
   onCloseTasks,
+  admin,
+  terminal,
+  onOpenTerminal,
+  onCloseTerminal,
 }: {
   sessionRef: SessionRef;
   state: AppState;
@@ -439,6 +471,11 @@ function Transcript({
   tasksOpen: boolean;
   onOpenTasks: () => void;
   onCloseTasks: () => void;
+  /** Every run route is the machine's admin's (Q1.664): without it no block offers ▷. */
+  admin: boolean;
+  terminal: string | null;
+  onOpenTerminal: (runId: string) => void;
+  onCloseTerminal: () => void;
 }): ReactNode {
   const key = keyOf(sessionRef);
   const row = state.rowsByKey.get(key) ?? null;
@@ -500,6 +537,7 @@ function Transcript({
     if (root === null) return null;
     const daemon = store.daemonFor(sessionRef.machineId);
     if (daemon === undefined) return null;
+    const savedKey = (uploadId: string): string => `${sessionRef.machineId}/${sessionRef.sessionId}/${uploadId}`;
     return {
       relFor: (absPath: string) => relativeTo(root, absPath),
       spanTarget: (span: string) => (INLINE_DOWNLOADS ? downloadablePath(span, root, touched.current) : null),
@@ -511,9 +549,10 @@ function Transcript({
         }
       },
       fetchUpload: (uploadId) => daemon.downloadUpload(sessionRef.sessionId, uploadId),
+      uploadSaved: (uploadId) => savedCopy(savedKey(uploadId)),
       downloadUpload: async (uploadId, name) => {
         try {
-          await saveBlob(await daemon.downloadUpload(sessionRef.sessionId, uploadId), name);
+          await saveOrOpen(savedKey(uploadId), () => daemon.downloadUpload(sessionRef.sessionId, uploadId), name);
         } catch (error) {
           // A session keeps its newest files only (Q2.247); an older one is gone rather than broken.
           const gone = ApiError.isApiError(error) && error.code === "upload_not_found";
@@ -522,6 +561,13 @@ function Transcript({
       },
     };
   }, [root, sessionRef.machineId, sessionRef.sessionId]);
+  const runs = useRunAccess({
+    sessionRef,
+    events: transcript?.events ?? NO_EVENTS,
+    admin,
+    terminal,
+    onOpenTerminal,
+  });
   const firstSeq = transcript?.events[0]?.seq ?? 0;
   const { boxRef, contentRef, atBottom, scrolledDown, remeasure } = useFollow(key, firstSeq, tailRequest);
 
@@ -533,29 +579,32 @@ function Transcript({
         <div ref={contentRef}>
           {transcript !== undefined && (
             <FileAccessContext.Provider value={files}>
-              <EventList
-                empty={empty}
-                files={files}
-                echoes={echoes}
-                queued={queued}
-                waitBelow={snapshot !== null && waitsBelow(snapshot)}
-                transcript={transcript}
-                askHeight={askHeight}
-                working={working}
-                reporting={reporting}
-                engaged={engaged}
-                stale={stale}
-                workElapsedMs={workElapsedMs}
-                background={background}
-                reportsTasks={backgroundReporting(snapshot)}
-                tasksOpen={tasksOpen}
-                onOpenTasks={onOpenTasks}
-                onCloseTasks={onCloseTasks}
-                onStopTask={onStopTask}
-                hiddenFinished={hiddenFinishedIds}
-                onClearFinished={onClearFinished}
-                onResized={remeasure}
-              />
+              <RunContext.Provider value={runs}>
+                <EventList
+                  empty={empty}
+                  files={files}
+                  echoes={echoes}
+                  queued={queued}
+                  waitBelow={snapshot !== null && waitsBelow(snapshot)}
+                  transcript={transcript}
+                  askHeight={askHeight}
+                  working={working}
+                  reporting={reporting}
+                  engaged={engaged}
+                  stale={stale}
+                  workElapsedMs={workElapsedMs}
+                  background={background}
+                  reportsTasks={backgroundReporting(snapshot)}
+                  tasksOpen={tasksOpen}
+                  onOpenTasks={onOpenTasks}
+                  onCloseTasks={onCloseTasks}
+                  onStopTask={onStopTask}
+                  hiddenFinished={hiddenFinishedIds}
+                  onClearFinished={onClearFinished}
+                  onResized={remeasure}
+                />
+                <TerminalPanel runId={terminal} onClose={onCloseTerminal} />
+              </RunContext.Provider>
             </FileAccessContext.Provider>
           )}
         </div>

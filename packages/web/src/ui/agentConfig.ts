@@ -12,7 +12,7 @@ export type Slot = "left" | "right" | "overflow" | "hidden" | "nested";
 /** The one host for every nested control, so the strip has the same shape on every agent. */
 export const NESTED_HOST = "mode";
 
-/** Slot by category, never by id; an unknown category goes to overflow, never dropped. */
+/** Slot by category, never by id; an unknown category goes to overflow, none at all is hidden (Q3.760). */
 const CATEGORY_SLOT: Record<string, Slot> = {
   mode: "left",
   model: "right",
@@ -24,6 +24,7 @@ const CATEGORY_SLOT: Record<string, Slot> = {
 /** `Object.hasOwn`: an agent-chosen category such as `toString` would otherwise throw mid-render. */
 export function slotFor(option: Pick<AgentConfigOption, "category">): Slot {
   const category = option.category ?? "";
+  if (category === "") return "hidden";
   return Object.hasOwn(CATEGORY_SLOT, category) ? (CATEGORY_SLOT[category] ?? "overflow") : "overflow";
 }
 

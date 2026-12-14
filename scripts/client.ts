@@ -450,6 +450,10 @@ function describeEvent(event: SessionEvent): string {
       return `board proposed  on revision ${event.revision}  ${clip(event.why, 80)}`;
     case "board_applied":
       return `board applied  revision ${event.previousRevision} → ${event.revision}  ${clip(event.why, 80)}`;
+    case "command_run":
+      return `ran  ${event.runId}  ${clip(event.command, 120)}  by ${event.by.subject}`;
+    case "command_exit":
+      return `run ended  ${event.runId}  ${event.signal ?? `exit ${event.code ?? "?"}`}`;
     case "other":
       return `other  ${event.sessionUpdate}`;
     case "error":

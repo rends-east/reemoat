@@ -7,6 +7,9 @@
   --task-w: 320px;
   --task-room: 100vw;
   --task-fit: min(var(--task-w), calc(var(--task-room) - 15.75rem));
+  /* The side terminal's, on the same room (Q3.757); also before its xl override. */
+  --term-w: 360px;
+  --term-fit: min(var(--term-w), calc(var(--task-room) - 15.75rem));
   /* Every sheet, drawer and scrim, arriving and leaving: SHEET_MS and SHEET_EASE in sheetMotion.ts (webcheck, Q3.650). */
   --sheet-ms: 260ms;
   --sheet-ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -25,6 +28,7 @@
 @media (min-width: 80rem) {
   :root {
     --task-w: 416px;
+    --term-w: 416px;
   }
 }
 
