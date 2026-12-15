@@ -660,13 +660,26 @@ $android_schemes" ;;
   Re-run the failed leg — the tag and the commit do not move — or take the target
   out of RELEASE_APP_TARGETS and say in the notes that it is not published."
 
-    echo "publishing $RELEASE_TAG with $# app artifact(s) and the installer"
+    # What an updater checks a download against (Q4.132): one line per asset, `<sha256>  <name>`.
+    sums="$RELEASE_WORK/SHA256SUMS"
+    : > "$sums"
+    for asset in "$RELEASE_WORK/install.sh" "$@"; do
+      if command -v sha256sum > /dev/null 2>&1; then
+        digest=$(sha256sum "$asset" | cut -d' ' -f1)
+      else
+        digest=$(shasum -a 256 "$asset" | cut -d' ' -f1)
+      fi
+      printf '%s  %s\n' "$digest" "$(basename "$asset")" >> "$sums"
+    done
+
+    echo "publishing $RELEASE_TAG with $# app artifact(s), the installer and their checksums"
     "$GH" release create "$RELEASE_TAG" \
       --title "$RELEASE_TAG" \
       --notes-file "$RELEASE_NOTES_FILE" \
       --verify-tag \
       --latest \
       "$RELEASE_WORK/install.sh" \
+      "$sums" \
       "$@"
     ;;
 
