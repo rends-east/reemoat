@@ -22,6 +22,7 @@ import type { PendingPermissionSnapshot, PermissionOptionSummary, StoredEvent } 
 import { AskAction, AskCard, type AskOption } from "./AskCard";
 import { Icon, shortDuration } from "./bits";
 import { DiffView } from "./DiffView";
+import { Drawn, drawnText, Verbatim } from "./Verbatim";
 import { Markdown } from "./Markdown";
 
 /** Busy marker for the cancel button; agent option ids are never empty, so it cannot collide. */
@@ -149,7 +150,7 @@ export function PermissionCard({
     <AskCard
       onHeight={onHeight}
       inline={inline}
-      title={asked?.question ?? permissionHeadline(agent, pending.title, context)}
+      title={drawnText(asked?.question ?? permissionHeadline(agent, pending.title, context))}
       detail={waited === null ? null : <span className="tabular-nums">waiting {waited}</span>}
       agent={agent}
       collapsed={isCollapsed(sessionKey, pending.permissionId)}
@@ -250,27 +251,20 @@ function Context({
       {/* Never through Markdown: for kimi a text block may be the command, and a renderer eats characters. */}
       {context.text.map((line, index) =>
         context.command === null ? (
-          <pre
-            key={`t${index}`}
-            className="max-h-40 overflow-auto rounded-md bg-raised px-2.5 py-2 font-mono text-xs leading-snug whitespace-pre-wrap wrap-anywhere"
-          >
-            {line}
-          </pre>
+          <Verbatim key={`t${index}`} text={line} bound="max-h-40" className="rounded-md bg-raised px-2.5 py-2 text-xs whitespace-pre-wrap wrap-anywhere" />
         ) : (
           <p key={`t${index}`} className="text-xs text-muted wrap-anywhere">
-            {line}
+            <Drawn text={line} />
           </p>
         ),
       )}
 
       {context.summary !== null && !context.text.includes(context.summary) && (
-        <p className="text-xs text-muted wrap-anywhere">{context.summary}</p>
+        <p className="text-xs text-muted wrap-anywhere"><Drawn text={context.summary} /></p>
       )}
 
       {context.command !== null && (
-        <pre className="max-h-40 overflow-auto rounded-md bg-raised px-2.5 py-2 font-mono text-xs leading-snug whitespace-pre-wrap wrap-anywhere">
-          {context.command}
-        </pre>
+        <Verbatim text={context.command} bound="max-h-40" className="rounded-md bg-raised px-2.5 py-2 text-xs whitespace-pre-wrap wrap-anywhere" />
       )}
 
       {context.body !== null && (
@@ -278,25 +272,19 @@ function Context({
           <div className="border-b border-edge px-2 py-1 text-2xs text-muted">
             about to be written{context.target === null ? "" : " to"}
             {context.target !== null && (
-              <span className="font-mono text-fg"> {context.target}</span>
+              <span className="font-mono text-fg"> <Drawn text={context.target} /></span>
             )}
           </div>
-          <pre className="max-h-56 overflow-auto px-2 py-1.5 font-mono text-2xs leading-snug">
-            {context.body}
-          </pre>
+          <Verbatim text={context.body} bound="max-h-56" className="px-2 py-1.5 text-2xs" />
         </div>
       )}
 
       {context.target !== null && context.diffs.length === 0 && (
-        <pre className="max-h-40 overflow-auto rounded-md bg-raised px-2.5 py-2 font-mono text-xs leading-snug whitespace-pre-wrap wrap-anywhere">
-          {context.target}
-        </pre>
+        <Verbatim text={context.target} bound="max-h-40" className="rounded-md bg-raised px-2.5 py-2 text-xs whitespace-pre-wrap wrap-anywhere" />
       )}
 
       {context.command === null && context.rawInput !== null && (
-        <pre className="max-h-40 overflow-auto rounded-md bg-raised px-2.5 py-2 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere">
-          {context.rawInput}
-        </pre>
+        <Verbatim text={context.rawInput} bound="max-h-40" className="rounded-md bg-raised px-2.5 py-2 text-2xs whitespace-pre-wrap wrap-anywhere" />
       )}
 
       {context.diffs.map((change, index) => (
@@ -304,7 +292,7 @@ function Context({
       ))}
 
       {context.diffs.length === 0 && context.locations.length > 0 && (
-        <p className="font-mono text-2xs text-muted wrap-anywhere">{context.locations.join(", ")}</p>
+        <p className="font-mono text-2xs text-muted wrap-anywhere"><Drawn text={context.locations.join(", ")} /></p>
       )}
     </div>
   );

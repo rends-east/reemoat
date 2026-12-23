@@ -87,13 +87,18 @@ export function peerMessage(from: PeerOrigin, body: string, replyable: boolean):
 /** A string `detail` is this daemon's own reason; `answered` is another machine's refusal, only ever quoted. */
 export function peerNotice(
   from: PeerOrigin,
-  what: "idle" | "ended" | "undelivered",
+  what: "idle" | "background" | "ended" | "undelivered",
   detail: string | { answered: string } = "",
 ): string {
   let sentence: string;
   switch (what) {
     case "idle":
       sentence = `${attribute(from.name)} finished what it was doing and went idle without writing back to you.`;
+      break;
+    case "background":
+      sentence =
+        `${attribute(from.name)} went idle without writing back to you, with work it started still running in the background. ` +
+        "It may go on by itself when that ends; you will not be woken about it again.";
       break;
     case "ended":
       sentence = `${attribute(from.name)}'s session ended without writing back to you.`;

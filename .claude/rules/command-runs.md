@@ -71,7 +71,8 @@ Q5.122 (the one socket a client writes to).
   (only `TextRun`'s agent rows provide it, so ▷ appears nowhere else); `COMPONENTS` stays
   module-level for `MarkdownBody`'s memo.
 - The card shows the block's newest run (`latestRun`: same command, same `fromSeq`), live from
-  `RunAttach` (`runSocket.ts`: replay by offset, rotation at `exp − 60s`, 4401 as `stream.ts`),
+  `RunAttach` (`runSocket.ts`: replay by offset, rotation at `exp − 60s`, 4401 as `stream.ts`;
+  after four misses it says `gone` and goes on asking, Q3.774),
   ended from the tail. `screenText` reduces bytes to what a terminal would leave.
 - `TerminalPanel` is `TaskPanel`'s shape on its own `--term-w`; one right panel at a time
   (`SessionView` closes the other). xterm.js is named in `ui/xterm.ts` alone and imported

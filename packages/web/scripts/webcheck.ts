@@ -15,6 +15,7 @@ await import("./webcheck.command-menu-and-browser.js");
 await import("./webcheck.chips-and-tail.js");
 await import("./webcheck.tail-subagents-and-runs.js");
 await import("./webcheck.command-runs.js");
+await import("./webcheck.as-written.js");
 await import("./webcheck.peer-messages.js");
 await import("./webcheck.nicknames-and-mentions.js");
 await import("./webcheck.agent-links.js");

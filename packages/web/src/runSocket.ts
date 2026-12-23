@@ -8,8 +8,8 @@ import type { RunView } from "./wire";
 const CLOSE_TOKEN_EXPIRED = 4401;
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 8_000;
-/** Dials that never said hello before this many in a row: the run is not there to attach to, or the machine is not. */
-const GIVE_UP_AFTER = 4;
+/** Dials in a row that never said hello before the card says so; it goes on asking, since a link that is back says nothing. */
+const SAY_GONE_AFTER = 4;
 const ROTATE_RETRY_MS = 15_000;
 
 export interface RunSink {
@@ -17,7 +17,7 @@ export interface RunSink {
   /** Contiguous bytes from `at`; `lost` counts the bytes before them the daemon no longer held. */
   output(bytes: Uint8Array, at: number, lost: number): void;
   exit(code: number | null, signal: string | null): void;
-  /** `gone`: the run could not be reached, and nothing more will arrive. */
+  /** `gone`: not reached for a while. `live` may still follow. */
   state(state: "connecting" | "live" | "gone"): void;
 }
 
@@ -42,6 +42,7 @@ export class RunAttach {
     private readonly sink: RunSink,
   ) {
     this.received = since;
+    this.sink.state("connecting");
     void this.connect();
   }
 
@@ -75,7 +76,6 @@ export class RunAttach {
 
   private async connect(): Promise<void> {
     if (this.stopped) return;
-    this.sink.state("connecting");
     let token: string;
     let route: Route | null;
     try {
@@ -167,12 +167,9 @@ export class RunAttach {
   private retryLater(floorMs = RECONNECT_MIN_MS, now = false): void {
     if (this.stopped) return;
     this.failures += 1;
-    if (!now && this.failures >= GIVE_UP_AFTER) {
-      this.sink.state("gone");
-      return;
-    }
+    const gone = this.failures >= SAY_GONE_AFTER;
     const backoff = now ? floorMs : Math.min(RECONNECT_MIN_MS * 2 ** (this.failures - 1), RECONNECT_MAX_MS);
-    this.sink.state("connecting");
+    this.sink.state(gone ? "gone" : "connecting");
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       void this.connect();

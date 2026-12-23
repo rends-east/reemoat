@@ -1126,6 +1126,7 @@ export function useListKeys(
         ctrlKey: event.ctrlKey,
         altKey: event.altKey,
         isComposing: event.nativeEvent.isComposing,
+        keyCode: event.keyCode,
       });
       if (action === null) return;
       const panel = panelRef.current;

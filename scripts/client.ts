@@ -1251,6 +1251,7 @@ async function main(): Promise<void> {
       }
       if (status.commitsAhead !== null) out(`commits   ${status.commitsAhead} since base`);
       out(`unpushed  ${status.hasRemote ? String(status.unpushed) : "(no remote)"}`);
+      if (status.unbranched) out(`detached  ${status.unbranched} on no branch`);
       return;
     }
 

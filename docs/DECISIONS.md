@@ -57,19 +57,19 @@ bug in the file.
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 157 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 150 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 520 | `####` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 153 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 522 | `####` |
 | [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 72 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 118 | `####` |
-| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 91 | `###` |
+| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1274** | |
+| | | **1280** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1274 rather than the 636
+dividers. So the count is over **both** depths, and it says 1280 rather than the 640
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -6029,7 +6029,8 @@ without which every refusal above passes for a function that refuses everything;
 `--force` still overrides both and passes git the flag. Reverting `?? 0` deletes the
 file and the branch in the first case.
 
-**Status.** Current
+**Status.** Current, and **the match was turned round by Q2.293**: a list of what git may be
+overruled on, rather than of the one refusal it may not.
 
 ### Q2.42 — Can you stop the agent without ending the session?
 
@@ -11596,6 +11597,70 @@ looks for the command and then for the same command behind either sign (`withPro
 the message does not hold can be asked for (Q1.664).
 
 **Status.** Current.
+
+### Q2.293 — What does removing a worktree lose that no count shows, and what is left when creating one fails?
+
+**Measured**, 2026-12-23, on real repositories. Commits made on a detached HEAD in a worktree are on
+no branch, and `git worktree remove` deletes the only thing that pointed at them. The branch being
+deleted was judged by HEAD, which may stand on another branch. A worktree with a submodule is one git
+refuses to remove (*working trees containing submodules cannot be moved or removed*), and the answer
+was `200` with the folder still there. And a `post-checkout` hook that exits non-zero fails
+`git worktree add` after the checkout: the folder, its registration and its branch all stay.
+
+**Decision.**
+
+- **Commits on no branch, tag or remote refuse a removal**, as `unbranched_commits` with their number
+  (`countUnbranched`). A count that could not be taken is `counts_unknown`, as ever (Q2.41).
+- **Deleting the branch counts the branch** (`countOnBranch`), wherever HEAD stands.
+- **What git will not remove, and says why, is `remove_refused` in git's words.** The guarded `rm`
+  follows only a removal that had half happened: a timeout, *is not a working tree*, *validation
+  failed*, *failed to delete* (`leftHalfRemoved`). Q2.41 matched the one sentence about modified files
+  and treated every other refusal as a stale directory. `--force` goes past it, as before.
+- **A failed add is taken back** (`undoAdd`): the checkout, its registration and the branch, and the
+  branch only where it still stands at the commit this add gave it. A refusal that made nothing
+  (`DECLINED_ADDS`) takes nothing back.
+
+**Status.** Current. Amends Q2.41. `daemoncheck.store-and-worktrees.ts`, scripted and against real git.
+
+### Q2.294 — What did an agent have to guess from an answer of this daemon's?
+
+**Question.** Four answers were true and told the agent nothing it could act on.
+
+**Decision. Each says what is still owed, in the sentence the agent reads.**
+
+- **`task_update` that is not the report the column waits for says so** (`owedBy`, `owedWords`): which
+  column, and which exits it takes. An agent that said *review* with no `outcome` got an ordinary
+  success, ended its turn, and was asked for the report again a turn later.
+- **`send_message` to an agent that is waiting on its person says that** (`SendResult.waiting`,
+  `ON_ITS_PERSON`): the message is queued behind an answer that may take hours.
+- **An idle notice says when the recipient left work running** (`peerNotice`, *background*), and comes
+  after that work rather than at the first quiet: held while `hasLiveBackgroundWork`, for
+  `BACKGROUND_NOTICE_MS` (15 minutes) at most, and `SETTLE_NOTICE_MS` (10 s) past its end, since the
+  agent is usually woken by it.
+- **A subagent is told it shares its parent's name** (`SUBAGENT_INSTRUCTIONS`): what it sends goes out
+  as the session, and the answer comes to the session, never to it.
+
+**Status.** Current. `daemoncheck.peer-messages.ts`, `daemoncheck.tasks.ts`, `daemoncheck.board.ts`.
+
+### Q2.295 — Must every word an agent streams be a row of its own?
+
+**Measured**, 2026-12-23, read-only on the owner's database: 792 824 text rows holding 177 MB, most of
+it the envelope around a few characters; opencode alone wrote 594 360. A long conversation was read,
+sent and parsed a word at a time.
+
+**Decision. Consecutive pieces of one message are held for `TEXT_JOIN_MS` (150 ms) and written as one
+event**, up to `MAX_JOINED_TEXT_CHARS` (16 KiB): `SessionLog.appendText`. The same data comes to
+115 906 rows and 114 MB, opencode's to 37 773; joining everything whole would be 72 389 and 110 MB, so
+the rest is not worth a longer wait.
+
+- **Order is the log's and nothing overtakes text**: any other append, and any `read`, writes what is
+  held first. `stats()` does not, or a poll would undo the joining.
+- **Only the same role, thought and message join.** A crash of the daemon loses at most
+  150 ms of words, which the agent's own transcript still has.
+- **150 ms is under what a reader sees**, since the client already lets text out at its own pace.
+- Rows already written stay as they are: rewriting a log would move the seqs every client holds.
+
+**Status.** Current. `daemoncheck.agent-output-and-uploads.ts`.
 
 ## The web client
 
@@ -32989,7 +33054,8 @@ The chip then shows an open glyph and says *Open*.
   id the shell minted for the file it wrote; `host_open_saved` takes that id alone and opens
   only what this run saved (256 kept, oldest out). So a page cannot open an arbitrary file.
 - **A file that would run is shown, not opened**: `RUNS_WHEN_OPENED` (`.command`, `.sh`,
-  `.pkg`, `.exe`, …) is revealed in its folder. A file the agent wrote on another computer
+  `.pkg`, `.exe`, …; 92 endings since 2026-12-23, when a
+  disk image, a script in Python and Windows' own installers were found missing) is revealed in its folder. A file the agent wrote on another computer
   must not execute on this one with a click.
 - **Moved or deleted since**: the shell answers `gone:`, and the press saves it again.
 - **Sent files only**: they never change. A file from the workspace can, and would open stale.
@@ -33388,6 +33454,47 @@ one after another, and drew nothing until the last of them was in.
 reaches `HISTORY_SECOND` (1000); every one after is a whole page. The same loop, the same end.
 
 **Status.** Current. Amends Q3.114. `webcheck.history-and-cursor.ts`.
+
+#### Q3.774 — Where did the app show something other than what the agent wrote?
+
+**Found**, 2026-12-23, by reading every place an agent's text is drawn.
+
+**Decision. What is approved is drawn whole, and what misleads says so.**
+
+- **A character that hides or reorders others is drawn by its name** (`drawnRuns`: `U+202E`) in every
+  box of the permission card, its title and a diff. ▷ already refused such a command (Q1.664) and the
+  card approving the same command drew it as if it were clean.
+- **A box cut by its height has *Show all*, with the number of lines** (`Verbatim`): a scrolled box
+  whose tail is out of sight reads as the end of the command.
+- **A link whose words name one site and which goes to another is followed by that other**
+  (`otherSite`): `github.com (evil.example)`. Words that name no site, and a file's name, get nothing.
+- **`~5 min … ~10 min` is no strike-through** (`singleTilde`), a column keeps its alignment, and
+  `<br>` is a line break, the one thing a table cell has no other way to say (`remarkShallow`).
+- **An Enter that commits a composition commits only that** (`composing`, `entered`). WebKit ends the
+  composition before that keydown, which then differs from any other Enter by `keyCode` 229 alone; the
+  fields outside the message box asked nothing.
+- **Cells copied from a spreadsheet paste as text** (`pasteIsText`): the clipboard holds a picture of
+  them too, and the picture won.
+- **A command's output goes on being asked for** (`RunAttach`, `SAY_GONE_AFTER`): four misses were the
+  end of it, so a lift ride ended the card.
+
+**Status.** Current. `webcheck.as-written.ts`.
+
+#### Q3.775 — Can one message take the whole app down?
+
+**Measured**, 2026-12-23, in Chromium and WebKit: a line of a thousand `> ` (2 KB) overflowed the
+stack while it was drawn, and React took the screen down with it, at every opening of that chat. Six
+thousand list markers took the parser 2.5 to 3.9 seconds.
+
+**Decision.** Three bounds, each for what the one before it cannot see:
+
+- **Nesting stops at `MAX_MARKDOWN_DEPTH` (48)**: `remarkShallow` runs before every other plugin, walks
+  with its own stack, and draws what lies deeper as it was written.
+- **A line that opens 200 quotes or lists is never parsed** (`piledUp`): the parser's time is spent
+  before any plugin runs. Now 4 to 12 ms.
+- **Anything else that throws is drawn as plain text** (`PlainOnError`), one message at a time.
+
+**Status.** Current. `webcheck.as-written.ts`.
 
 ## Deployment, packaging and code layout
 
@@ -41514,6 +41621,26 @@ and where this is the only reason the sentence is the list itself.
 No screen has a button for this yet. The route and `pnpm client` do.
 
 **Status.** Current.
+
+### Q6.133 — What does kimi say when its model refuses a turn?
+
+**Measured**, 2026-12-23, read off kimi 0.29.2: a turn its provider refused (a spent quota, an expired
+key) answers ACP's prompt with `end_turn` and no text, so the chat showed a person's message and
+nothing under it. The reason goes to its own log alone:
+`acp: turn ended with failed reason  error="{…}"` in `logs/kimi-code.log` of the session's folder,
+which `session_index.jsonl` names. And a prompt sent while kimi works on something of its own is
+refused with `turn.agent_busy`, which ended the turn as an error.
+
+**Decision.** For kimi alone (`src/acp/kimi.ts`):
+
+- **A turn that ended is checked against that log** (`kimiTurnFailure`): a failure written since the
+  prompt becomes an `error` event in the provider's own words. A turn that said nothing at all with no
+  such line still says so (`KIMI_SAID_NOTHING`), unless a person stopped it.
+- **A busy refusal is waited out** (`askPastOwnTurn`) rather than reported, and a Stop ends the wait.
+
+Reading a vendor's log is a last resort: ACP has a field for the reason and kimi leaves it empty.
+
+**Status.** Current for 0.29.2. `daemoncheck.kimi-turns.ts`.
 
 ## Open questions and deliberate non-goals
 

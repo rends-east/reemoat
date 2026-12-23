@@ -173,8 +173,7 @@ adapter versions exact, agreed and installed; CLI platform packages excluded in
   `toolCallId`. Q6.12.
 - Subagent lineage is not on every event and the spawn loses `subagent: true` on
   completion: absence means "did not say"; read first-non-null. Q6.3.
-- A subagent's text and thinking are not forwarded (no
-  `clientCapabilities._meta["subagent-transcript"]`): budget, not trust. Q6.4.
+- A subagent's text and thinking are not forwarded: budget, not trust. Q6.4.
 - `isTaskTool` matches `TaskCreate|TaskUpdate|TaskList|TaskGet`, so
   `shouldEmitToolCall("Task")` is true; the spawn is `Agent` or `Task` by build. Q6.5.
 - A subagent's `TodoWrite` cannot reach the main plan, hence no parent on `PlanEvent`;
@@ -195,7 +194,7 @@ adapter versions exact, agreed and installed; CLI platform packages excluded in
 - claude republishes commands mid-session, kimi never; claude publishes `/model` and
   `/effort`, kimi neither, neither `/mode`; codex unmeasured. The adapter filters `/clear`; typing it
   works. Q6.17. kimi intercepts an unknown slash command, claude forwards it; an unmatched
-  `/foo` is sent as typed. Q6.19.
+  `/foo` is sent as typed. Q6.19. A refused kimi turn ends in silence; its log says why (Q6.133).
 - ACP `authenticate` is sent for one harness, only with a key to spend — with none it
   selects API-key mode and the first prompt fails `-32603`. `ACP_AUTH_METHOD` names the
   id, `SessionRuntime.authMethod` whether there is a key, `AcpClient.launch` is the single

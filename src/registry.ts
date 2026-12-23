@@ -1361,7 +1361,7 @@ export class ManagedSession {
     return now - quietSince >= silenceMs;
   }
 
-  private get hasLiveBackgroundWork(): boolean {
+  get hasLiveBackgroundWork(): boolean {
     return this.backgroundTasksState.some((task) => !isTerminalAsyncTaskState(task.state));
   }
 
@@ -2862,7 +2862,8 @@ export class ManagedSession {
     this.lastEventAt = this.lastAgentEventAt = Date.now();
     // While stopping, the generator's synthetic closed error is not a failure.
     if (this.stopRequested && event.type === "error") return;
-    this.log.append(event);
+    if (event.type === "text") this.log.appendText(event);
+    else this.log.append(event);
     // Never record a start refusal here: a stale session's auth failure is not about the credential (Q7.99).
     if (isAuthFailure(event)) this.onAgentUnusable();
   }

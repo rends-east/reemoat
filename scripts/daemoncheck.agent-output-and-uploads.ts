@@ -32,6 +32,43 @@ import { tmp } from "./tmp.js";
 import { check } from "./daemoncheck.env.js";
 import { memoryUploadIndex, users, uAbcd, now, tokenFor, app, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
+process.stdout.write("\nan agent's words, a few characters at a time, as rows of the log\n");
+{
+  const { MemoryEventStore, SessionLog, TEXT_JOIN_MS } = await import("../src/events.js");
+  const log = new SessionLog("s_join", new MemoryEventStore());
+  const heard: string[] = [];
+  const shown = (event: { type: string; text?: string; stopReason?: string }): string => event.text ?? event.stopReason ?? event.type;
+  log.subscribe((stored) => heard.push(`${String(stored.seq)}:${shown(stored.event as never)}`));
+  const say = (text: string, messageId: string | null = "m1", thought = false): void =>
+    log.appendText({ type: "text", role: "agent", thought, text, messageId });
+  const end = (): void => void log.append({ type: "turn_end", stopReason: "end_turn", usage: null });
+
+  for (const piece of ["Hel", "lo ", "the", "re"]) say(piece);
+  check("nothing is written while the words keep coming", heard, []);
+  end();
+  check("whatever comes next writes them first, as one row", heard, ["1:Hello there", "2:end_turn"]);
+  say("hm", "m2", true);
+  say("one", "m2");
+  say("two", "m3");
+  say("three", null);
+  say("four", null);
+  end();
+  check("a thought, another message and one without an id are rows of their own", heard.slice(2), ["3:hm", "4:one", "5:two", "6:threefour", "7:end_turn"]);
+  say("slow");
+  await new Promise((resolve) => setTimeout(resolve, TEXT_JOIN_MS + 40));
+  check("words nothing follows are written by themselves a moment later", heard.at(-1), "8:slow");
+  say(" and");
+  check("whoever reads the log reads all that was said", log.read(8, 10, 1 << 20).map((stored) => shown(stored.event as never)), [" and"]);
+  check("and it is said once", heard.at(-1), "9: and");
+  const long = "x".repeat(5_000);
+  for (let i = 0; i < 4; i += 1) say(long);
+  check("a stretch past the bound is written before it grows further", [heard.length, (log.read(9, 10, 1 << 20)[0]?.event as { text: string }).text.length], [10, 20_000]);
+  say("never");
+  log.drop();
+  await new Promise((resolve) => setTimeout(resolve, TEXT_JOIN_MS + 40));
+  check("a conversation that is gone writes nothing after itself", [heard.length, log.stats().lastSeq], [10, 0]);
+}
+
 process.stdout.write("\nwhat the agent says, and what survives\n");
 {
   const acp = await import("@agentclientprotocol/sdk");

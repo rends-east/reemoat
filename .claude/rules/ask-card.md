@@ -88,8 +88,9 @@ store, only where the step holds nothing else to fill. Several answers and typed
 for Next or Submit. Answer rows and buttons carry no `press` scale. Q3.696.
 
 **A plan is the one payload rendered**: `context.plan`, from a `plan` field in the tool's
-arguments, drawn through `Markdown` on `bg-raised/50`; everything else keeps the verbatim
-`<pre>` (a text block may be the command, so it is never parsed). A plan survives only when
+arguments, drawn through `Markdown` on `bg-raised/50`; everything else is `Verbatim`
+(a text block may be the command, so it is never parsed): a character that hides or reorders is
+drawn by its name (`drawnRuns`), and a box cut by its height offers *Show all* (Q3.774). A plan survives only when
 the request authorizes nothing (no command, body, diff or location: `askedQuestion`'s test;
 `computeInput`'s early returns). ACP's `switch_mode` kind is not part of that gate (it rides
 the `tool_call`) but is required one level up. `size="tall"` is keyed on `context.plan`,

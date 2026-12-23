@@ -115,9 +115,9 @@ process.stdout.write("\nwhich table columns never wrap\n");
   check(
     "the body runs it, and both cell kinds draw it",
     [
-      /remarkGfm,\s*remarkShortColumns,/.test(markdown),
-      /<th className=\{`[^`]*\$\{shortCell\(className\)\}`\}/.test(markdown),
-      /<td className=\{`[^`]*\$\{shortCell\(className\)\}`\}/.test(markdown),
+      /\[remarkGfm, \{ singleTilde: false \}\],\s*remarkShallow,\s*remarkShortColumns,/.test(markdown),
+      /<th style=\{style\} className=\{`[^`]*\$\{shortCell\(className\)\}`\}/.test(markdown),
+      /<td style=\{style\} className=\{`[^`]*\$\{shortCell\(className\)\}`\}/.test(markdown),
       /\? "whitespace-nowrap" : ""/.test(markdown),
     ],
     [true, true, true, true],

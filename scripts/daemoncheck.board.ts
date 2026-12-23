@@ -275,6 +275,15 @@ process.stdout.write("\nthe board: columns, runs and exits, on stub agents whose
   const reviewer = await runSession(id);
   check("Review opens a new conversation with the skill as a slash command", [reviewer.id !== coder.id, agentOf(reviewer).prompts[0]?.split("\n")[0]], [true, "/review"]);
   check("and its note lists the exits with what each means, and carries the brief", [/- fix: /.test(agentOf(reviewer).prompts[0]!), agentOf(reviewer).prompts[0]!.includes("The login button does nothing.")], [true, true]);
+  const halfway = await tool(reviewer, "task_update", { summary: "Reading the diff." });
+  check(
+    "a summary alone is answered with the exits the column waits for",
+    [/does not say where the task goes next/.test(halfway.content[0].text), /`outcome` as one of fix, ship/.test(halfway.content[0].text)],
+    [true, true],
+  );
+  const exitless = await tool(reviewer, "task_update", { status: "review" });
+  check("and a report that names none with the ones it could have", /does not say where the task goes next.*one of fix, ship/.test(exitless.content[0].text), true);
+  await tool(reviewer, "task_update", { status: "running" });
   await finish(reviewer, { report: { summary: "Two bugs left.", outcome: "fix" } });
   const fixing = await settled(id);
   check("the reviewer naming fix sends it back to Build", fixing.column, "build");

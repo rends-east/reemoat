@@ -14,6 +14,7 @@ import {
 } from "../../board";
 import { errorText } from "../../http";
 import { keyOf, refOf, sessionId, type MachineId } from "../../ids";
+import { entered } from "../../keys";
 import { screenAt } from "../../nav";
 import { navigate, sessionPath, taskPath, useOrigin } from "../../router";
 import type { AppState } from "../../store";
@@ -442,7 +443,7 @@ function TitleField({
       onChange={(event) => setDraft(event.target.value)}
       onBlur={finish}
       onKeyDown={(event) => {
-        if (event.key === "Enter") finish();
+        if (entered(event)) finish();
         if (event.key === "Escape") {
           event.stopPropagation();
           setDraft(null);

@@ -107,9 +107,11 @@ paths:
 - **Ignored files nothing would rebuild refuse it too** (`ignored_files`, named; git deletes
   them without a word): an unknown name counts as the only copy, `REBUILT_DIRS` and
   `REBUILT_FILES` are what does not. Q6.132.
-- **A refused `git worktree remove` is not a licence to `rm`.** Match git's own words
-  (`contains modified or untracked files|use --force`, as `classifyAddFailure` does);
-  answer `remove_refused` with git's stderr. `removalRefusalAnswer` keeps the 409 and
+- **So do commits on no branch, tag or remote** (`unbranched_commits`); deleting a branch counts
+  the branch, not HEAD. Q2.293.
+- **A refused `git worktree remove` is not a licence to `rm`**: only a removal that half happened
+  is (`leftHalfRemoved`); any other refusal is `remove_refused` with git's stderr. A failed `add`
+  is taken back, checkout and branch (`undoAdd`). `removalRefusalAnswer` keeps the 409 and
   `--force` and splits the code: `workspace_dirty` for a definite refusal (what
   `scripts/client.ts` keys on), `workspace_uncertain` when only `counts_unknown`. Q2.41.
 - **The daemon lock is claimed before the schema is touched**: `migrate()` and

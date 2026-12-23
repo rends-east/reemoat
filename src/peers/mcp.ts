@@ -20,6 +20,11 @@ const INSTRUCTIONS =
   "When your user writes @name they mean the session list_agents shows under that name, and a <session-mentions> note after their message says which. " +
   "A harness's own messaging tools do not reach these sessions; this server's do.";
 
+/** A subagent holds its parent's connection, so here it is its parent: it can close the parent's task and speak in its name (Q2.294). */
+const SUBAGENT_INSTRUCTIONS =
+  "If you are a subagent, everything here acts as the session that started you, not as you: use these tools only where your instructions " +
+  "say to, and return what you found to whoever started you.";
+
 // claude defers an MCP tool behind its tool search unless told otherwise, and then reaches for its own ListAgents first (Q2.242).
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
 
@@ -162,6 +167,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
             tasks !== null ? TASK_INSTRUCTIONS : null,
             tasks?.isDispatch(caller) === true ? DISPATCH_INSTRUCTIONS : null,
             tasks?.isBoardAgent(caller) === true ? BOARD_AGENT_INSTRUCTIONS : null,
+            SUBAGENT_INSTRUCTIONS,
           ]
             .filter((part): part is string => part !== null)
             .join(" "),
@@ -259,6 +265,10 @@ function listResult(listing: PeerListing): unknown {
   return { content: [{ type: "text", text }], structuredContent: { self, selfElsewhere: listing.selfElsewhere, agents: others, unreachable: listing.unreachable } };
 }
 
+const ON_ITS_PERSON =
+  "which is stopped on a question to its own user and reads nothing until they answer. That can take hours: do not wait for a reply, " +
+  "and if you need one, tell your own user who it is waiting on.";
+
 function sendResult(result: SendResult): unknown {
   if (!result.ok) return toolError(result.message, { code: result.code });
   let text: string;
@@ -267,10 +277,10 @@ function sendResult(result: SendResult): unknown {
       text = `Delivered to ${result.to}: it was idle and has started on it.`;
       break;
     case "injected":
-      text = `Delivered to ${result.to} inside the turn it is working on.`;
+      text = result.waiting === true ? `Delivered to ${result.to} inside its turn, ${ON_ITS_PERSON}` : `Delivered to ${result.to} inside the turn it is working on.`;
       break;
     case "queued":
-      text = `Queued for ${result.to}; it reads it when its current turn ends.`;
+      text = result.waiting === true ? `Queued for ${result.to}, ${ON_ITS_PERSON}` : `Queued for ${result.to}; it reads it when its current turn ends.`;
       break;
     case "pending":
       text = `Held for ${result.to}: its machine is offline, and this one keeps trying for 24 hours. You will be told if it never arrives.`;

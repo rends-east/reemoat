@@ -8,12 +8,23 @@ export interface KeyLike {
   altKey?: boolean;
   // On a React synthetic event this is nativeEvent.isComposing.
   isComposing?: boolean;
+  keyCode?: number;
+}
+
+/** WebKit ends a composition before the keydown that committed it, so its Enter says it is composing by 229 alone. */
+export function composing(event: KeyLike): boolean {
+  return event.isComposing === true || event.keyCode === 229;
+}
+
+/** Enter in a field that has only its own React event: pressed, and not the one that commits a composition. */
+export function entered(event: { key: string; keyCode: number; nativeEvent: { isComposing: boolean } }): boolean {
+  return event.key === "Enter" && !composing({ key: event.key, keyCode: event.keyCode, isComposing: event.nativeEvent.isComposing });
 }
 
 /** Bare Enter sends; Enter during IME composition commits the candidate and must not send. */
 export function shouldSend(event: KeyLike): boolean {
   if (event.key !== "Enter") return false;
-  if (event.isComposing === true) return false;
+  if (composing(event)) return false;
   return (
     event.shiftKey !== true &&
     event.metaKey !== true &&
@@ -74,7 +85,7 @@ export function isBareKey(event: KeyLike): boolean {
     event.metaKey !== true &&
     event.ctrlKey !== true &&
     event.altKey !== true &&
-    event.isComposing !== true
+    !composing(event)
   );
 }
 

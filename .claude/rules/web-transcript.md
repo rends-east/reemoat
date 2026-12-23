@@ -29,8 +29,9 @@ are `background-work.md`'s.
 - **Markdown keeps the list marker written.** mdast records neither `1)` nor `1.`, so
   `remarkListDelimiter` in `ui/mdlist.ts` reads it from `file.value` at
   `position.start.offset` and marks the list; `index.css` draws `counter(list-item)` on
-  `::marker`. Its own module because `Markdown.tsx` cannot be imported offline.
-  `list-decimal` stays on the element as the fallback; `start` is passed through.
+  `::marker`; `list-decimal` stays as the fallback, `start` is passed through.
+- **Nesting past 48 is drawn as written** (`remarkShallow`), a line opening 200 markers unparsed
+  (`piledUp`). Q3.775.
 - **A table cell keeps its words whole**: the body's `wrap-anywhere` is reset on `td`/`th`
   (`overflow-wrap: break-word; word-break: normal`), or min-content drops to one character
   and auto layout crushes a short column. An overlong token scrolls the table. Q3.704.
@@ -45,9 +46,8 @@ are `background-work.md`'s.
   lands in (`claimEcho`), on the socket or in a history page, or by seq when the POST
   answers first. Q3.653. A request that fails in transit is `reach.md`'s (Q3.713).
 - **A queued message says so.** A `prompt` whose seq is in the snapshot's `queuedPrompts`
-  draws `Waiting for the agent to finish` under the bubble; nothing for a steered one. This
-  is a daemon fact, not the `pending` marker `Bubble.tsx` forbids. `QueuedContext` carries
-  it; `SessionView` memoises the set on the seqs, so its identity is stable.
+  draws `Waiting for the agent to finish` under the bubble; nothing for a steered one.
+  `QueuedContext` carries it, memoised on the seqs.
   `mid-turn-messages.md`, Q3.601.
 - **A person's message is drawn exactly as sent, never parsed**: `UserBubble`, each `@name`
   a button (Q3.682), `whitespace-pre-wrap wrap-anywhere`, no anchor; every row of a person's
@@ -76,7 +76,7 @@ are `background-work.md`'s.
   allows `http`, `https`, `mailto`, else `null` and plain text. Widening it launches a
   program named by an agent-chosen string; a workspace file goes through
   `GET /sessions/:id/files` with a header. Not the XSS guard: react-markdown empties
-  `javascript:` upstream. Q3.300.
+  `javascript:` upstream. Q3.300. Words naming another site are followed by the real one (`otherSite`, Q3.774).
 - **An image is drawn as text**: `Markdown.tsx` overrides `img` and binds no `src`, since
   react-markdown allows `https:` and an agent-chosen URL would be fetched on render from the
   origin holding `reemoat.credential`. The alt text stays; workspace images come through

@@ -1876,6 +1876,7 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     revList: string | "throw";
     remotes?: string;
     removeStderr?: string;
+    unbranched?: string;
   }): { runner: GitExec; argv: () => string[][] } => {
     const argv: string[][] = [];
     const ok = (stdout: string): GitRun => ({
@@ -1898,6 +1899,7 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
       }
       if (args[0] === "rev-parse") return ok("c0ffee\n");
       if (args[0] === "rev-list") {
+        if (args.includes("--branches")) return ok(`${answers.unbranched ?? "0"}\n`);
         if (answers.revList === "throw") throw fail(args, "fatal: bad revision");
         return ok(`${answers.revList}\n`);
       }
@@ -2000,6 +2002,30 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     check("nothing was pruned on the way past", ran(git.argv(), "worktree", "prune"), false);
   }
 
+  for (const [said, kind] of [
+    ["fatal: working trees containing submodules cannot be moved or removed", "refused"],
+    ["fatal: cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first", "refused"],
+    ["fatal: something this daemon has never read", "refused"],
+    ["fatal: 'x' is not a working tree", "removed"],
+    ["fatal: validation failed, cannot remove working tree: 'x/.git' does not exist", "removed"],
+    ["error: failed to delete 'x': Directory not empty", "removed"],
+  ] as const) {
+    // Q2.293: only a tree git has no record of, or one it began on and did not finish, is this daemon's to end.
+    const workspace = worktreeOf(`s_rm_said_${String(said.length)}`);
+    const git = scriptedGit({ status: "empty", revList: "0", remotes: "", removeStderr: said });
+    const result = await removeWorkspace({ runner: git.runner, workspace, worktreeRoot: removalRoot, force: false, deleteBranch: false });
+    check(`${kind} where git says: ${said.split("\n")[0] ?? ""}`, [result.kind, existsSync(workspace.root)], [kind, kind === "refused"]);
+    if (result.kind === "refused") check("in git's own words", result.refusals[0]?.message.includes(said.split("\n")[0]!.replace("fatal: ", "")), true);
+  }
+
+  {
+    const workspace = worktreeOf("s_rm_unbranched");
+    const git = scriptedGit({ status: "empty", revList: "0", remotes: "", unbranched: "2" });
+    const result = await removeWorkspace({ runner: git.runner, workspace, worktreeRoot: removalRoot, force: false, deleteBranch: false });
+    check("commits on no branch refuse it whether or not the branch goes too", refusalsOf(result), ["unbranched_commits"]);
+    check("before git is asked for anything", ran(git.argv(), "worktree", "remove"), false);
+  }
+
   {
     // The control: without it every assertion above passes for a removeWorkspace that refuses everything.
     const workspace = worktreeOf("s_rm_ok");
@@ -2045,6 +2071,7 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
       (await createWorkspace({ cwd: repo, sessionId, policy: "require", worktreeRoot, branchPrefix: "dcheck", runner: hostGit })).workspace;
     const remove = (workspace: SessionWorkspace, force = false) =>
       removeWorkspace({ runner: hostGit, workspace, worktreeRoot, force, deleteBranch: false });
+    const repoDirOf = (root: string): string => dirname(root);
     const fill = (root: string, path: string): void => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), "x\n", "utf8");
@@ -2073,6 +2100,59 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     for (let i = 0; i < 12; i += 1) fill(many.root, `k${String(i)}.pem`);
     const long = await remove(many);
     const first = long.kind === "refused" ? long.refusals[0] : undefined;
+    // Q2.293, against the real git: the two ways commits went with a worktree nobody was warned about.
+    const commit = (root: string, name: string): void => {
+      fill(root, name);
+      execFileSync("git", ["-C", root, "add", "-A"], { stdio: "pipe" });
+      execFileSync("git", ["-C", root, "-c", "user.name=d", "-c", "user.email=d@example.com", "commit", "-qm", name], { stdio: "pipe" });
+    };
+    const gitAt = (root: string, ...args: string[]): string => execFileSync("git", ["-C", root, ...args], { stdio: "pipe" }).toString("utf8").trim();
+    const codes = (result: Awaited<ReturnType<typeof removeWorkspace>>): string[] => (result.kind === "refused" ? result.refusals.map((one) => one.code) : [result.kind]);
+
+    const detached = await make("s_detached");
+    gitAt(detached.root, "checkout", "-q", "--detach");
+    commit(detached.root, "loose.txt");
+    check("a commit made on no branch keeps its worktree", codes(await remove(detached)), ["unbranched_commits"]);
+    rmSync(detached.root, { recursive: true, force: true });
+    check("also once the directory is gone, since git still remembers its HEAD", codes(await remove(detached)), ["unbranched_commits"]);
+    gitAt(repo, "branch", "kept", gitAt(join(repo, ".git", "worktrees", "s_detached"), "rev-parse", "HEAD"));
+    check("and no longer once a branch holds it", codes(await remove(detached)), ["removed"]);
+
+    const moved = await make("s_moved");
+    commit(moved.root, "own.txt");
+    gitAt(moved.root, "checkout", "-q", "-b", "elsewhere", moved.git!.baseCommit);
+    const withBranch = await removeWorkspace({ runner: hostGit, workspace: moved, worktreeRoot, force: false, deleteBranch: true });
+    check("the branch being deleted is the one counted, not the one that is checked out", codes(withBranch), ["unpushed_commits"]);
+    check("and the worktree alone goes, its branch keeping the commit", [codes(await remove(moved)), gitAt(repo, "rev-list", "--count", `${moved.git!.baseCommit}..${moved.git!.branch!}`)], [["removed"], "1"]);
+
+    const inner = join(sandbox, "innerrepo");
+    mkdirSync(inner, { recursive: true });
+    gitAt(inner, "init", "-q");
+    commit(inner, "inner.txt");
+    const outer = await make("s_submodule");
+    gitAt(outer.root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner, "sub");
+    commit(outer.root, "outer.txt");
+    commit(join(outer.root, "sub"), "only-here.txt");
+    gitAt(outer.root, "-c", "user.name=d", "-c", "user.email=d@example.com", "commit", "-qam", "bump");
+    const submodule = await remove(outer);
+    check("a submodule git will not remove is not removed for it", [codes(submodule), existsSync(join(outer.root, "sub", "only-here.txt"))], [["remove_refused"], true]);
+    check("force takes it", codes(await remove(outer, true)), ["removed"]);
+
+    // A hook that exits non-zero after the checkout: git reports a failure and leaves the whole of it standing.
+    const hook = join(repo, ".git", "hooks", "post-checkout");
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\necho no node here >&2\nexit 3\n", { mode: 0o755 });
+    const before = gitAt(repo, "for-each-ref", "refs/heads");
+    const failed = await make("s_hook").then(() => "made", (error: unknown) => (error instanceof Error ? error.message : ""));
+    check("a hook that refuses refuses the session", failed !== "made", true);
+    check(
+      "and leaves neither the checkout, nor its registration, nor its branch",
+      [existsSync(join(repoDirOf(built.root), "s_hook")), gitAt(repo, "worktree", "list").includes("s_hook"), gitAt(repo, "for-each-ref", "refs/heads") === before],
+      [false, false, true],
+    );
+    rmSync(hook);
+    check("so the next one takes the same name", (await make("s_hook")).git?.branch, "dcheck/s_hook");
+
     check("a long list is cut and counted", first?.code === "ignored_files" && [first.count, first.paths.length, first.message.endsWith(" and 4 more")], [12, 8, true]);
   }
 

@@ -15,12 +15,36 @@ export function commandRefusal(command: string): CommandRefusal | null {
   if (new TextEncoder().encode(command).length > MAX_RUN_COMMAND_BYTES) return "too_long";
   let found: CommandRefusal | null = null;
   for (const char of command) {
-    const code = char.codePointAt(0)!;
-    if ((code < 0x20 && code !== 0x0a && code !== 0x09) || (code >= 0x7f && code <= 0x9f)) return "control";
-    if (BIDI.has(code)) found ??= "bidi";
-    else if (INVISIBLE.has(code) || (code >= 0xe0000 && code <= 0xe007f)) found ??= "invisible";
+    const kind = undrawn(char.codePointAt(0)!);
+    if (kind === "control") return "control";
+    found ??= kind;
   }
   return found;
+}
+
+/** What a character does instead of showing: nothing, or change how the ones beside it are read. Null for one that shows. */
+function undrawn(code: number): "control" | "bidi" | "invisible" | null {
+  if ((code < 0x20 && code !== 0x0a && code !== 0x09) || (code >= 0x7f && code <= 0x9f)) return "control";
+  if (BIDI.has(code)) return "bidi";
+  return INVISIBLE.has(code) || (code >= 0xe0000 && code <= 0xe007f) ? "invisible" : null;
+}
+
+/** A text as runs that show and the characters that do not, each named (`U+202E`); one run where every character shows. A CRLF's CR is its line's end (Q3.774). */
+export function drawnRuns(text: string): { text: string; hidden: boolean }[] {
+  const runs: { text: string; hidden: boolean }[] = [];
+  let from = 0;
+  for (let at = 0; at < text.length; ) {
+    const code = text.codePointAt(at)!;
+    const width = code > 0xffff ? 2 : 1;
+    if (undrawn(code) !== null && !(code === 0x0d && (at + 1 === text.length || text.charCodeAt(at + 1) === 0x0a))) {
+      if (at > from) runs.push({ text: text.slice(from, at), hidden: false });
+      runs.push({ text: `U+${code.toString(16).toUpperCase().padStart(4, "0")}`, hidden: true });
+      from = at + width;
+    }
+    at += width;
+  }
+  if (from < text.length || runs.length === 0) runs.push({ text: text.slice(from), hidden: false });
+  return runs;
 }
 
 /** The prompts a block may carry in front of a command: a terminal's `$`, and `!`, which Claude Code's box runs. */

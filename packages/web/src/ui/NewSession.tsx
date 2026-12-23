@@ -13,6 +13,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type ReactNode, type RefOb
 import { ApiError, errorText } from "../http";
 import { forgetPick, heldPick, keepPick, takePick, takeRemoval } from "../agentPick";
 import { refOf, sessionId, type MachineId } from "../ids";
+import { entered } from "../keys";
 import { machineQuotaNotice, mayAddMachine } from "../quota";
 import { nicknameProblem, nicknamesIn, randomNickname, typedNickname } from "../nickname";
 import { displayCwd, pathCrumbs } from "../paths";
@@ -1220,7 +1221,7 @@ function DirectoryPicker({
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") {
+                    if (entered(event)) {
                       event.preventDefault();
                       create();
                     }

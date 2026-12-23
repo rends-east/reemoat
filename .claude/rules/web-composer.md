@@ -23,11 +23,11 @@ never the box. Q7.103.
 
 **Keys.** Keyboard: Enter sends, Shift+Enter is a newline. Coarse pointer: Enter is a
 newline and Send is the button; the pointer is read with `matchMedia` at the keystroke, and
-`enterKeyHint` is `"enter"` always. The IME guard in `keys.ts` sits on both `shouldSend` and
-`completionKey`, each with its own guard; `composerKey` takes `enterSends` as a required
+`enterKeyHint` is `"enter"` always. The IME guard (`composing`: WebKit's last Enter says it by
+`keyCode` 229 alone) sits on `shouldSend` and `completionKey`; a field's own is `entered`; `composerKey` takes `enterSends` as a required
 argument. Escape calls `stopPropagation` (`useKeyboard` binds it on `window`) and gates only
 the fall-through: an open command menu still takes Enter. No `↵` button beside the box.
-Focus opt-out is `.no-focus-ring`, never `outline-none`. Q3.400, Q3.413, Q3.414.
+No `outline-none`: `.no-focus-ring`. Q3.400, Q3.413, Q3.414.
 
 **One box, owned by `Composer`**: a bordered `rounded-xl` container holding the attachment
 chips, the textarea (no border, radius or fill; `bg-raised` under a dragged file; grows via
@@ -40,8 +40,7 @@ caret is the indicator. No rule above it, no blur (`SessionView` makes it a sibl
 conversation, so nothing passes under); `sticky bottom-0` stays for `<main>`'s backstop.
 
 **The paperclip is the composer's, not the strip's**, so
-attaching never needs a live agent. `AgentConfigBar` takes no `leading` node and knows no
-agent id.
+attaching never needs a live agent.
 
 **Chips.** Inside the box a chip has no border; its `ChevronDown` (`text-faint`, 6.23:1)
 says it is a control, at every width, never behind a breakpoint (`web-shell.md`); text and
@@ -124,7 +123,7 @@ by `send`'s required `late` argument.
   offered.
 
 **Attachments.** The box never rewrites a keystroke (`VERBATIM_FIELD`,
-`web-transcript.md`). `onPaste` calls `preventDefault` only when there are files; a nameless
+`web-transcript.md`). `onPaste` calls `preventDefault` only for files, bar a picture of text (`pasteIsText`); a nameless
 file gets `pastedName` (an empty `?name=` is a `400`), passed to `uploadFile`, so chip and
 disk agree. Chips are a module `Map` in `attach.ts`, never `useState` (back unmounts the
 composer) or the store (60fps progress). `restoreAttachments` merges, never assigns:

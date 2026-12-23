@@ -109,7 +109,9 @@ No `wait` tool.
 **The idle notice is off unless asked for, and stands in for an answer.**
 `notify_when_idle` wakes its sender once if the recipient goes idle or ends without
 writing back; writing back cancels it (`answered`), and on the other machine the answer's
-arrival forgets it. An agent restart keeps it; a daemon shutdown sends nothing.
+arrival forgets it. An agent restart keeps it; a daemon shutdown sends nothing. Background
+work holds it, 15 min at most, and it then says so; `send_message` says when the recipient
+waits on its person. Q2.294.
 
 ## Delivery is the prompt route's, not a copy
 

@@ -35,6 +35,9 @@ export const PEER_LINK_REFILL_MS = 1_000;
 export const PEER_DUPLICATE_WINDOW_MS = 60_000;
 export const PEER_MESSAGE_ID_WINDOW_MS = 24 * 60 * 60_000;
 export const IDLE_SUBSCRIPTION_MS = 12 * 60 * 60_000;
+/** How long an idle session's background work holds its idle notice back, and how long after that ends it may take it up itself (Q2.294). */
+export const BACKGROUND_NOTICE_MS = 15 * 60_000;
+export const SETTLE_NOTICE_MS = 10_000;
 export const REMOTE_LIST_TTL_MS = 15_000;
 /** How long a message for a machine that is off is kept trying, and how often. */
 export const OUTBOX_TTL_MS = 24 * 60 * 60_000;
@@ -131,7 +134,8 @@ export type PeerRefusal = (typeof PEER_REFUSALS)[number];
 const KNOWN_REFUSALS: ReadonlySet<string> = new Set(PEER_REFUSALS);
 
 export type SendResult =
-  | { ok: true; id: string; delivery: PeerDelivery; position: number | null; to: string; notify: boolean }
+  /** `waiting`: the recipient stands on its own person, and reads nothing until they answer it; absent from an older daemon's answer. */
+  | { ok: true; id: string; delivery: PeerDelivery; position: number | null; to: string; notify: boolean; waiting?: boolean }
   | { ok: false; code: PeerRefusal; message: string };
 
 export interface SendRequest {
@@ -154,6 +158,8 @@ export interface RemoteNotice {
   subscriber: string;
   from: { ref: string; name: string; harness: string; hops: number };
   what: "idle" | "ended";
+  /** Its background work was still running when it went idle; an older daemon says plain idle. */
+  background?: boolean;
 }
 
 export interface IncomingLink {
@@ -174,6 +180,8 @@ interface Subscription {
   readonly subscriber: Subscriber;
   readonly targetId: string;
   sawWork: boolean;
+  /** Idle, and not told yet: background work is running, or has just ended and may be about to be taken up (Q2.294). */
+  held: { timer: NodeJS.Timeout; for: "background" | "settle" } | null;
   unwatch: () => void;
   timer: NodeJS.Timeout;
 }
@@ -233,6 +241,7 @@ export interface PeerHubOptions {
   onWarning?: (detail: string) => void;
   /** How long ask_question holds its call open for the answer; ASK_WAIT_MS unless a driver shortens it. */
   askWaitMs?: number;
+  noticeWaits?: { background: number; settle: number };
 }
 
 /** Everything a machine's sessions may say to each other and to linked machines' sessions; the one door every peer message passes through. */
@@ -251,6 +260,8 @@ export class PeerHub {
   private readonly now: () => number;
   private readonly warn: ((detail: string) => void) | null;
   private readonly askWaitMs: number;
+  private readonly backgroundNoticeMs: number;
+  private readonly settleMs: number;
   private endpoint: string | null = null;
   private tasksServed = false;
   // One per launch: a bearer stops naming the session when its process ends or a new one is handed out.
@@ -281,6 +292,8 @@ export class PeerHub {
     this.now = options.now ?? Date.now;
     this.warn = options.onWarning ?? null;
     this.askWaitMs = options.askWaitMs ?? ASK_WAIT_MS;
+    this.backgroundNoticeMs = options.noticeWaits?.background ?? BACKGROUND_NOTICE_MS;
+    this.settleMs = options.noticeWaits?.settle ?? SETTLE_NOTICE_MS;
   }
 
   /** Read at every gate, never captured: the policy moves at runtime (Q2.244). */
@@ -686,7 +699,7 @@ export class PeerHub {
       messageId: notice.id,
       hops: notice.from.hops,
     };
-    await this.notifyLocal(notice.subscriber, from, notice.what);
+    await this.notifyLocal(notice.subscriber, from, notice.what === "idle" && notice.background === true ? "background" : notice.what);
     return true;
   }
 
@@ -819,6 +832,7 @@ export class PeerHub {
       position: delivered.position,
       to,
       notify: subscription !== null,
+      waiting: this.peerStatus(target) === "waiting_for_user",
     };
   }
 
@@ -902,7 +916,7 @@ export class PeerHub {
     if (answer.status !== 200 || body === null || typeof body !== "object" || typeof body.ok !== "boolean") {
       return refuse("link_refused", `${link.targetName} answered ${answer.status}`);
     }
-    const accepted = body as { id?: unknown; delivery?: unknown; position?: unknown; notify?: unknown };
+    const accepted = body as { id?: unknown; delivery?: unknown; position?: unknown; notify?: unknown; waiting?: unknown };
     const delivery = accepted.delivery;
     return {
       ok: true,
@@ -912,6 +926,7 @@ export class PeerHub {
       position: typeof accepted.position === "number" ? accepted.position : null,
       to,
       notify: accepted.notify === true,
+      waiting: accepted.waiting === true,
     };
   }
 
@@ -1168,6 +1183,7 @@ export class PeerHub {
       subscriber,
       targetId: target.id,
       sawWork: false,
+      held: null,
       unwatch: () => {},
       // Lapses silently: nobody asked to be woken for a subscription running out.
       timer: setTimeout(() => this.cancel(subscription), IDLE_SUBSCRIPTION_MS),
@@ -1181,6 +1197,7 @@ export class PeerHub {
   private cancel(subscription: Subscription): void {
     if (!this.subscriptions.delete(subscription)) return;
     clearTimeout(subscription.timer);
+    this.unhold(subscription);
     subscription.unwatch();
   }
 
@@ -1204,12 +1221,30 @@ export class PeerHub {
     }
     if (snapshot.turn !== null || snapshot.status !== "idle") {
       subscription.sawWork = true;
+      this.unhold(subscription);
       return;
     }
-    if (subscription.sawWork && snapshot.queuedPrompts.length === 0) this.fire(subscription, target, "idle");
+    if (!subscription.sawWork || snapshot.queuedPrompts.length > 0) return;
+    // A build left running is the work it was asked for; a server left running is not, and would hold the notice for ever.
+    if (target.hasLiveBackgroundWork) this.hold(subscription, target, "background", this.backgroundNoticeMs);
+    else if (subscription.held !== null) this.hold(subscription, target, "settle", this.settleMs);
+    else this.fire(subscription, target, "idle");
   }
 
-  private fire(subscription: Subscription, target: ManagedSession, what: "idle" | "ended"): void {
+  private hold(subscription: Subscription, target: ManagedSession, why: "background" | "settle", ms: number): void {
+    if (subscription.held?.for === why) return;
+    this.unhold(subscription);
+    const timer = setTimeout(() => this.fire(subscription, target, why === "background" ? "background" : "idle"), ms);
+    timer.unref();
+    subscription.held = { timer, for: why };
+  }
+
+  private unhold(subscription: Subscription): void {
+    clearTimeout(subscription.held?.timer);
+    subscription.held = null;
+  }
+
+  private fire(subscription: Subscription, target: ManagedSession, what: "idle" | "background" | "ended"): void {
     if (!this.subscriptions.has(subscription)) return;
     this.cancel(subscription);
     if (!this.allowed || !target.peerMessages) return;
@@ -1223,7 +1258,7 @@ export class PeerHub {
     });
   }
 
-  private async notifyLocal(subscriberId: string, from: PeerOrigin, what: "idle" | "ended"): Promise<void> {
+  private async notifyLocal(subscriberId: string, from: PeerOrigin, what: "idle" | "background" | "ended"): Promise<void> {
     await this.wake(subscriberId, from, peerNotice(from, what));
   }
 
@@ -1242,7 +1277,7 @@ export class PeerHub {
   private async notifyRemote(
     subscriber: { machineId: string; sessionRef: string },
     target: ManagedSession,
-    what: "idle" | "ended",
+    what: "idle" | "background" | "ended",
   ): Promise<void> {
     if (!this.reachesOthers) return;
     const link = this.linkTo(subscriber.machineId);
@@ -1251,7 +1286,7 @@ export class PeerHub {
       id: `pn_${randomBytes(8).toString("hex")}`,
       subscriber: subscriber.sessionRef,
       from: { ref: target.id, name: this.nameOf(target), harness: target.agent, hops: target.peerDepth },
-      what,
+      ...(what === "background" ? { what: "idle", background: true } : { what }),
     };
     await this.network!.request(link, { method: "POST", path: "/peer/notices", body: notice });
   }
@@ -1432,7 +1467,7 @@ function remoteNoticeOf(value: unknown): RemoteNotice | null {
   ) {
     return null;
   }
-  return { id: body["id"], subscriber: body["subscriber"], from, what };
+  return { id: body["id"], subscriber: body["subscriber"], from, what, background: body["background"] === true };
 }
 
 const STATUSES: ReadonlySet<string> = new Set(["working", "idle", "waiting_for_user", "asleep", "starting"]);

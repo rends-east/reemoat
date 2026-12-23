@@ -1,5 +1,5 @@
 import { Check, Copy, Download, Loader, Play } from "lucide-react";
-import { memo, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Component, isValidElement, memo, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { filenameFor } from "../paths";
@@ -8,10 +8,11 @@ import { Icon, TRANSCRIPT_LINK } from "./bits";
 import { useArriving } from "./arriving";
 import { copyText } from "./clipboard";
 import { useFileAccess } from "./files";
-import { openableHref } from "./links";
+import { openableHref, otherSite } from "./links";
 import { remarkMentions } from "../mentionLinks";
 import { MentionLink } from "./MentionLink";
 import { PAREN_LIST, remarkListDelimiter, remarkListItemBlocks } from "./mdlist";
+import { piledUp, remarkShallow } from "./mdshallow";
 import { remarkShortColumns, SHORT_COLUMN } from "./mdtable";
 import { errorText } from "../http";
 import { withoutPrompt } from "@reemoat/protocol";
@@ -45,7 +46,9 @@ function shortCell(className: unknown): string {
 
 /** Hoisted: a fresh plugin array per render would defeat MarkdownBody's memo. */
 const REMARK_PLUGINS: Parameters<typeof ReactMarkdown>[0]["remarkPlugins"] = [
-  remarkGfm,
+  // `~5 min … ~10 min` is two approximations, not a line through what stands between them.
+  [remarkGfm, { singleTilde: false }],
+  remarkShallow,
   remarkShortColumns,
   remarkListDelimiter,
   remarkListItemBlocks,
@@ -78,10 +81,14 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
           a: ({ href, children }) => {
             const target = openableHref(href);
             if (target === null) return <>{children}</>;
+            const site = otherSite(plainText(children), target);
             return (
-              <a href={target} target="_blank" rel="noreferrer" className={TRANSCRIPT_LINK}>
-                {children}
-              </a>
+              <>
+                <a href={target} title={target} target="_blank" rel="noreferrer" className={TRANSCRIPT_LINK}>
+                  {children}
+                </a>
+                {site !== null && <span className="text-muted"> ({site})</span>}
+              </>
             );
           },
           // Drawn as text, never as an image the browser fetches: an agent-chosen URL loaded on render is an exfiltration channel.
@@ -101,11 +108,12 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
             </div>
           ),
           thead: ({ children }) => <thead className="bg-raised">{children}</thead>,
-          th: ({ children, className }) => (
-            <th className={`px-2 py-1.5 font-semibold ${shortCell(className)}`}>{children}</th>
+          // `style` is the column's alignment, the only one a table sends.
+          th: ({ children, className, style }) => (
+            <th style={style} className={`px-2 py-1.5 font-semibold ${shortCell(className)}`}>{children}</th>
           ),
-          td: ({ children, className }) => (
-            <td className={`border-t border-edge/60 px-2 py-1.5 align-top ${shortCell(className)}`}>{children}</td>
+          td: ({ children, className, style }) => (
+            <td style={style} className={`border-t border-edge/60 px-2 py-1.5 align-top ${shortCell(className)}`}>{children}</td>
           ),
   code: ({ className, children }) => {
     const text = String(children ?? "");
@@ -121,14 +129,45 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   ...({ mention: ({ name }: { name?: unknown }) => (typeof name === "string" ? <MentionLink name={name} /> : null) } as object),
 };
 
+function plainText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map((one: ReactNode) => plainText(one)).join("");
+  return isValidElement<{ children?: ReactNode }>(node) ? plainText(node.props.children) : "";
+}
+
+/** One message that cannot be drawn is drawn as it was written, instead of taking the whole screen with it at every opening (Q3.775). */
+class PlainOnError extends Component<{ text: string; children: ReactNode }, { failed: string | null }> {
+  override state = { failed: null as string | null };
+
+  static getDerivedStateFromError(): { failed: string } {
+    return { failed: "" };
+  }
+
+  static getDerivedStateFromProps(props: { text: string }, state: { failed: string | null }): { failed: string | null } | null {
+    if (state.failed === null) return null;
+    if (state.failed === "") return { failed: props.text };
+    return state.failed === props.text ? null : { failed: null };
+  }
+
+  override render(): ReactNode {
+    return this.state.failed === null ? this.props.children : <div className="whitespace-pre-wrap">{this.props.text}</div>;
+  }
+}
+
 /** The parse, memoised on the text as drawn, which is the entire saving. */
 const MarkdownBody = memo(function MarkdownBody({ text, body }: { text: string; body: string }): ReactNode {
   return (
     // sel-root lives here because every markdown passes through this div; a flex container above it brings WebKit's selection fill back.
     <div className={`sel-root text-sm wrap-anywhere ${body}`}>
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
-        {text}
-      </ReactMarkdown>
+      {piledUp(text) ? (
+        <div className="whitespace-pre-wrap">{text}</div>
+      ) : (
+        <PlainOnError text={text}>
+          <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
+            {text}
+          </ReactMarkdown>
+        </PlainOnError>
+      )}
     </div>
   );
 });

@@ -5,6 +5,7 @@ import { offersStripTile } from "../../agents";
 import type { DaemonClient } from "../../daemon";
 import { ApiError, errorText } from "../../http";
 import type { MachineId } from "../../ids";
+import { entered } from "../../keys";
 import { newSessionFor } from "../../nav";
 import { navigate, useOrigin } from "../../router";
 import { store } from "../../store";
@@ -1009,7 +1010,7 @@ function LoginWizard({
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") {
+                    if (entered(event)) {
                       event.preventDefault();
                       send();
                     }

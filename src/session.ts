@@ -52,6 +52,7 @@ import {
   type XaiQuestionRequest,
   type XaiQuestionResponse,
 } from "./acp/xai.js";
+import { askPastOwnTurn, kimiTurnFailure } from "./acp/kimi.js";
 import { QUESTION_TOOL_HARNESSES, sessionMetaFor } from "./acp/agents.js";
 import { doorOf } from "./acp/doors.js";
 import { ASK_TOOL_NAME } from "./peers/ask.js";
@@ -268,6 +269,9 @@ export class Session {
   private turnActive = false;
   // Fences a prompt's callbacks: abandonTurn bumps it, so a late settle neither ends a newer turn nor clears turnActive.
   private promptEpoch = 0;
+  /** Whether this turn has carried a word or a call of the agent's: a finished turn that has not is no answer (Q6.133). */
+  private spokeThisTurn = false;
+  private cancelAsked = false;
   private disposed: Promise<void> | null = null;
   private config: AgentConfig = { modes: null, options: [] };
   private readonly configListeners = new Set<(config: AgentConfig) => void>();
@@ -1030,18 +1034,33 @@ export class Session {
 
     const epoch = (this.promptEpoch += 1);
 
-    void this.client.agent
-      .request(acp.methods.agent.session.prompt, {
+    const askedAt = Date.now();
+    this.spokeThisTurn = false;
+    this.cancelAsked = false;
+    const ask = (): Promise<acp.PromptResponse> =>
+      this.client.agent.request(acp.methods.agent.session.prompt, {
         sessionId: this.sessionId,
         prompt: text.length === 0 ? [...extra] : [{ type: "text", text }, ...extra],
-      })
+      });
+    const answer = this.agent === "kimi" ? askPastOwnTurn(ask, () => this.cancelAsked || this.promptEpoch !== epoch) : ask();
+
+    void answer
       .then(
-        (response) => {
+        async (response) => {
+          if (this.promptEpoch !== epoch) return;
+          const failure =
+            this.agent === "kimi" && response.stopReason === "end_turn"
+              ? await kimiTurnFailure(this.sessionId, askedAt, !this.spokeThisTurn)
+              : null;
           if (this.promptEpoch !== epoch) return;
           this.flushToolDraft();
           // The agent runs its input in order, so every cycle begun before this prompt has ended by now.
           this.setUnprompted(null);
           this.dropUnclaimedCalls();
+          if (failure !== null) {
+            this.queue.push({ type: "error", message: failure, data: null });
+            return;
+          }
           this.queue.push({
             type: "turn_end",
             stopReason: response.stopReason,
@@ -1160,6 +1179,7 @@ export class Session {
   }
 
   private sendCancel(): Promise<void> {
+    this.cancelAsked = true;
     return withTimeout(
       this.client.agent.notify(acp.methods.agent.session.cancel, {
         sessionId: this.sessionId,
@@ -1553,6 +1573,7 @@ export class Session {
           !(typeof update.messageId === "string" && update.messageId.length > 0);
         if (update.sessionUpdate !== "user_message_chunk" && !notice) this.noteAgentWork();
         const said = renderContentBlock(update.content);
+        if (update.sessionUpdate === "agent_message_chunk" && said !== "") this.spokeThisTurn = true;
         this.queue.push({
           type: "text",
           role: update.sessionUpdate === "user_message_chunk" ? "user" : "agent",
@@ -1564,6 +1585,7 @@ export class Session {
       }
 
       case "tool_call": {
+        this.spokeThisTurn = true;
         // toolCallLineage reads the raw id for its self-parent test.
         const toolCallId = boundToolCallId(update.toolCallId);
         const lineage =

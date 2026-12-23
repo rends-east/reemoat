@@ -141,17 +141,18 @@ process.stdout.write("\nwhat the agent says after its turn has ended\n");
   hook.emit(say("still working on it"));
   hook.emit(say("nearly there"));
   await settle();
+  // One row: words that close together are one stretch of the same message (Q2.295).
   check(
     "what the agent says after the turn is recorded without a second prompt",
     texts(),
-    ["still working on it", "nearly there"],
+    ["still working on itnearly there"],
   );
   check("and the session is still idle, because the turn really did end", managed.status, "idle");
 
   // Larger than the session queue's own bound, so a loss rather than a delay would show.
-  for (let index = 0; index < 2_500; index += 1) hook.emit(say(`burst ${index}`));
+  for (let index = 0; index < 2_500; index += 1) hook.emit(say(`burst ${index}\n`));
   await settle();
-  const burst = texts().slice(2);
+  const burst = texts().slice(1).join("").trimEnd().split("\n");
   check("a burst past the queue's own bound loses nothing", burst.length, 2_500);
   check("and arrives in the order it was sent", [burst[0], burst[2_499]], ["burst 0", "burst 2499"]);
 

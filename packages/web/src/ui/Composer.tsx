@@ -27,6 +27,7 @@ import {
   updateAttachment,
   uploadRetryable,
   type PendingAttachment,
+  pasteIsText,
 } from "../attach";
 import type { DaemonClient } from "../daemon";
 import {
@@ -45,7 +46,7 @@ import {
 } from "../echo";
 import { errorText, isTransportFailure } from "../http";
 import { keyOf, type SessionKey, type SessionRef } from "../ids";
-import { composerKey } from "../keys";
+import { composerKey, composing } from "../keys";
 import {
   ensureMentions,
   filterMentions,
@@ -910,13 +911,13 @@ export function Composer({
           // Only when there are files: a text paste must fall through untouched.
           onPaste={(event) => {
             const files = [...(event.clipboardData?.files ?? [])];
-            if (files.length === 0) return;
+            if (files.length === 0 || pasteIsText(files, event.clipboardData.getData("text/plain"), event.clipboardData.getData("text/html"))) return;
             event.preventDefault();
             attach(files);
           }}
           onKeyDown={(event) => {
             // The notice is a menu with no rows, so Escape is its too; widening menuOpen instead would make Enter choose from nothing.
-            if (event.key === "Escape" && mentionNotice !== null && !event.nativeEvent.isComposing) {
+            if (event.key === "Escape" && mentionNotice !== null && !composing({ key: event.key, isComposing: event.nativeEvent.isComposing, keyCode: event.keyCode })) {
               event.preventDefault();
               event.stopPropagation();
               closeMenu();

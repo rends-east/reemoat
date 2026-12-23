@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { rememberPick, rememberRemoval } from "../agentPick";
+import { entered } from "../keys";
 import { agentPath, navigate, newPath, useOrigin } from "../router";
 import { overlayKind, type AgentStep } from "../nav";
 import {
@@ -667,7 +668,7 @@ function NameLine({ value, onChange }: { value: string; onChange: (next: string)
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (entered(event)) {
             event.preventDefault();
             commit();
           }
@@ -1106,7 +1107,7 @@ function TypedModel({ system, onCommit }: { system: SystemInfo; onCommit: (model
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
-        if (event.key === "Enter") {
+        if (entered(event)) {
           event.preventDefault();
           commit();
         }

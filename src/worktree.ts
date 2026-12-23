@@ -102,6 +102,8 @@ export interface WorkspaceStatus {
   hasRemote: boolean;
   /** Commits reachable from HEAD but from no remote-tracking ref. Null with no remotes. */
   unpushed: number | null;
+  /** Commits HEAD reaches and no branch, tag or remote does: they end with the worktree, whose HEAD is all that names them. */
+  unbranched: number | null;
   /** `kept` counts the ignored paths nothing would rebuild, and `keptPaths` names the first of them. */
   dirty: StatusCounts | null;
   locked: boolean;
@@ -119,6 +121,7 @@ interface StatusCounts {
 export type RemoveRefusal =
   | { code: "dirty"; message: string; tracked: number; untracked: number; ignored: number }
   | { code: "unpushed_commits"; message: string; count: number; hasRemote: boolean }
+  | { code: "unbranched_commits"; message: string; count: number }
   | { code: "ignored_files"; message: string; paths: string[]; count: number }
   | { code: "locked"; message: string }
   | { code: "counts_unknown"; message: string; about: "dirty" | "commits" }
@@ -516,7 +519,9 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     }
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
-    throw classifyAddFailure(error, branch, options.branchPrefix, root);
+    const failure = classifyAddFailure(error, branch, options.branchPrefix, root);
+    if (!DECLINED_ADDS.has(failure.code)) await undoAdd(repoRoot, root, options.worktreeRoot, existing === null ? { branch, at: baseCommit } : null, runner);
+    throw failure;
   }
 
   // Re-checked once created: only realpath can reveal a component that was a link all along.
@@ -540,6 +545,31 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     },
     warnings,
   };
+}
+
+/** An add git declined before making anything: what stands at the path or under the name is somebody else's. */
+const DECLINED_ADDS: ReadonlySet<string> = new Set(["branch_in_use", "branch_namespace_conflict", "workspace_path_taken"]);
+
+/**
+ * Takes back an add that failed after it began. A `post-checkout` hook that exits non-zero, and one killed at the timeout, leave a
+ * whole checkout and its branch behind. The branch goes only where it still stands at the commit this add gave it.
+ */
+async function undoAdd(
+  repoRoot: string,
+  root: string,
+  worktreeRoot: string,
+  made: { branch: string; at: string } | null,
+  runner: GitExec,
+): Promise<void> {
+  const limits = { dir: repoRoot, timeoutMs: GIT_TIMEOUT_LIST_MS, maxBytes: GIT_MAX_LIST_BYTES };
+  // Each is best-effort: the add's own failure is what is reported.
+  await runner.run(["worktree", "remove", "--force", "--force", "--", root], limits).catch(() => null);
+  if (containedIn(root, worktreeRoot)) await rm(root, { recursive: true, force: true }).catch(() => null);
+  await runner.run(["worktree", "prune", "--expire=now"], limits).catch(() => null);
+  if (made === null) return;
+  const entries = await listWorktrees(repoRoot, runner).catch(() => null);
+  if (entries === null || entries.some((entry) => entry.branch === made.branch || entry.path === root)) return;
+  await runner.run(["update-ref", "-d", `refs/heads/${made.branch}`, made.at], limits).catch(() => null);
 }
 
 async function pickBranch(
@@ -628,6 +658,7 @@ export async function inspectWorkspace(workspace: SessionWorkspace, runner: GitE
     commitsAhead: null,
     hasRemote: false,
     unpushed: null,
+    unbranched: null,
     dirty: null,
     locked: false,
   };
@@ -650,6 +681,8 @@ export async function inspectWorkspace(workspace: SessionWorkspace, runner: GitE
   // Could-not-tell takes the gone path: never run git inside it, and the branch is still countable from repoRoot.
   if (base.exists !== true) {
     await countFromRepo(base, workspace.git, runner);
+    if (entry?.detached !== true) base.unbranched = base.registered === null ? null : 0;
+    else if (entry.head !== null) base.unbranched = await countUnbranched(workspace.git.repoRoot, entry.head, runner);
     return base;
   }
 
@@ -663,6 +696,8 @@ export async function inspectWorkspace(workspace: SessionWorkspace, runner: GitE
 
   base.dirty = await countStatus(workspace.root, true, runner).catch(() => null);
 
+  base.unbranched = await countUnbranched(workspace.root, "HEAD", runner);
+
   base.commitsAhead = await count(workspace.root, ["rev-list", "--count", `${workspace.git.baseCommit}..HEAD`], runner);
 
   const remotes: string[] = await runner.run(["remote"], structural(workspace.root))
@@ -675,6 +710,29 @@ export async function inspectWorkspace(workspace: SessionWorkspace, runner: GitE
   }
 
   return base;
+}
+
+function countUnbranched(dir: string, tip: string, runner: GitExec): Promise<number | null> {
+  return count(dir, ["rev-list", "--count", tip, "--not", "--branches", "--tags", "--remotes"], runner);
+}
+
+/** Commits on the session's own branch that are nowhere else a push or the base would have put them. HEAD may stand on another branch. */
+async function countOnBranch(
+  git: NonNullable<SessionWorkspace["git"]>,
+  hasRemote: boolean,
+  runner: GitExec,
+): Promise<number | null> {
+  const ref = `refs/heads/${git.branch ?? ""}`;
+  try {
+    if (!(await exists(git.repoRoot, ref, runner))) return 0;
+  } catch {
+    return null;
+  }
+  return count(
+    git.repoRoot,
+    hasRemote ? ["rev-list", "--count", ref, "--not", "--remotes"] : ["rev-list", "--count", `${git.baseCommit}..${ref}`],
+    runner,
+  );
 }
 
 /** For a checkout that is gone; `null` counts mean could-not-tell to removeWorkspace, never zero. */
@@ -756,10 +814,24 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
     if (status.locked) {
       refusals.push({ code: "locked", message: `${workspace.root} is locked` });
     }
-    if (options.deleteBranch) {
-      const orphaned = status.hasRemote ? status.unpushed : status.commitsAhead;
-      // `null` is could-not-tell, never zero; gated on createdBranch because no other branch is deleted below.
-      if (orphaned === null && workspace.git.createdBranch && workspace.git.branch) {
+    if (status.unbranched === null) {
+      refusals.push({
+        code: "counts_unknown",
+        message: `could not tell whether ${workspace.root} holds commits that are on no branch`,
+        about: "commits",
+      });
+    } else if (status.unbranched > 0) {
+      refusals.push({
+        code: "unbranched_commits",
+        message: `${status.unbranched} commit(s) in ${workspace.root} are on no branch and would be lost with it`,
+        count: status.unbranched,
+      });
+    }
+    // Only where the branch is one this daemon made, since no other is deleted below.
+    if (options.deleteBranch && workspace.git.createdBranch && workspace.git.branch) {
+      const orphaned = await countOnBranch(workspace.git, status.hasRemote, runner);
+      if (orphaned === null) {
+        // `null` is could-not-tell, never zero.
         refusals.push({
           code: "counts_unknown",
           message:
@@ -767,7 +839,7 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
             `deleting the branch would be irreversible`,
           about: "commits",
         });
-      } else if (orphaned !== null && orphaned > 0) {
+      } else if (orphaned > 0) {
         refusals.push({
           code: "unpushed_commits",
           message: status.hasRemote
@@ -799,26 +871,19 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
     // Fall through: the prune handles an already-gone directory and the guarded rm a partial removal.
   }
 
-  // git declining a tree that holds work is a refusal, not a partial removal; every other failure falls through to the rm and prune.
-  if (removeError !== null && !options.force) {
-    const stderr = removeError instanceof GitError ? removeError.stderr : "";
-    if (/contains modified or untracked files|use --force/i.test(stderr)) {
-      return {
-        kind: "refused",
-        refusals: [
-          {
-            code: "remove_refused",
-            message: `git will not remove ${workspace.root} while it holds work`,
-            stderr: stderr.trim(),
-          },
-        ],
-        status,
-      };
-    }
-  }
-
   // `null` must not delete: never run the rm on a path we could not stat.
   const present = await probeExists(workspace.root);
+
+  // What git declined is refused in its own words (Q2.293). Only a removal it did not finish, or a tree it has no record of, is ours to end.
+  if (removeError !== null && !options.force && present === true && !leftHalfRemoved(removeError)) {
+    const stderr = removeError instanceof GitError ? removeError.stderr.trim() : describeError(removeError);
+    return {
+      kind: "refused",
+      refusals: [{ code: "remove_refused", message: `git will not remove ${workspace.root}: ${saidByGit(stderr)}`, stderr }],
+      status,
+    };
+  }
+
   if (present === null) {
     warnings.push(
       `${workspace.root} did not answer, so it was left in place; the worktree registration was pruned`,
@@ -885,6 +950,16 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
   }
 
   return { kind: "removed", branchDeleted, pruned, warnings };
+}
+
+function leftHalfRemoved(error: unknown): boolean {
+  if (!(error instanceof GitError)) return false;
+  return error.code === "git_timeout" || /is not a working tree|validation failed|failed to delete/i.test(error.stderr);
+}
+
+function saidByGit(stderr: string): string {
+  const [first = ""] = stderr.split("\n");
+  return first.replace(/^(?:fatal|error): /, "") || "it gave no reason";
 }
 
 function structural(dir: string): { dir: string; timeoutMs: number; maxBytes: number } {

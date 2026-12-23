@@ -389,13 +389,17 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
                 }, options.stallMs ?? 15);
                 break;
               }
-              case acp.methods.agent.session.prompt:
-                if (options.stallPrompt === true) {
-                  stalled.push(() => send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } }));
-                  break;
-                }
-                send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+              case acp.methods.agent.session.prompt: {
+                // A word before the end: kimi finishing a turn without one is a failure (Q6.133).
+                const answer = (): void => {
+                  const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } };
+                  send({ jsonrpc: "2.0", method: acp.methods.client.session.update, params: { sessionId: String(message["params"]["sessionId"]), update } });
+                  send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+                };
+                if (options.stallPrompt === true) stalled.push(answer);
+                else answer();
                 break;
+              }
               // The CLI's own resolution as the patch reports it: per model, and the pin itself once one is set.
               case "_reemoat/effort":
                 effortAsks += 1;
@@ -1050,16 +1054,13 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check(
       "the agent's own ids are carried, and what it left unnumbered gets a number here",
       idsOf("s_num"),
-      ["m1", "m1", "~1", "~2", "m2"],
+      ["m1", "~1", "~2", "m2"],
     );
 
     say("a_bare", "he");
     say("a_bare", "llo");
     await settle();
-    check("while an agent that numbers nothing keeps joining as it always did", idsOf("s_bare"), [
-      null,
-      null,
-    ]);
+    check("while an agent that numbers nothing keeps joining as it always did", idsOf("s_bare"), [null]);
     await own.shutdown();
   }
 
@@ -1979,6 +1980,8 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     );
     check("a message wakes it", woke.status, 202);
     check("on the same conversation the agent already had", rig.resumes().at(-1)?.sessionId, "a_wake");
+    // kimi's turn ends a moment after its answer: its log is asked first whether it failed (Q6.133).
+    await new Promise((resolve) => setTimeout(resolve, 200));
     check("and it is live again", [second.get("s_wake")?.status, second.liveSessionCount], ["idle", 1]);
 
     await second.shutdown();

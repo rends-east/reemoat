@@ -12,6 +12,7 @@ await import("./daemoncheck.import-and-mounts.js");
 await import("./daemoncheck.stream-and-events.js");
 await import("./daemoncheck.git-pty-and-fs.js");
 await import("./daemoncheck.agent-output-and-uploads.js");
+await import("./daemoncheck.kimi-turns.js");
 await import("./daemoncheck.restart-and-resume.js");
 await import("./daemoncheck.permissions-and-turns.js");
 await import("./daemoncheck.after-the-turn-and-config.js");

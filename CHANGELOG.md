@@ -27,6 +27,8 @@ it — so a citation here would be the one kind nothing checks.
 
 ### Changed
 
+- **An agent's answer takes far less room on disk, and a long conversation opens from fewer pieces.** Words that arrive together are stored together instead of one row each. Conversations already stored stay as they are.
+- **An agent that reports on a task is told what is still missing**: that the column waits for an outcome, and which ones there are. An agent writing to one that waits for its person is told that too, and an idle notice comes after background work rather than in the middle of it.
 - **The app opens on what it last showed.** The list and the conversations opened most recently (the last 12) are kept on this device and drawn at once, then brought up to date; a launch no longer waits for the server. A remembered session shows no status until its machine has answered. The copy is deleted when you sign out, wherever that was done from.
 - **A circle means trouble with the network.** Coming back to the app gives the connection five seconds before anything is drawn about it, however long you were away, and a launch no longer opens on one.
 - **An answer arrives evenly.** Text is let out at a steady pace and the conversation glides after it, instead of jumping several lines at a time; under a finger nothing moves. Drawing a long answer costs a phone much less.
@@ -42,6 +44,16 @@ it — so a citation here would be the one kind nothing checks.
 - **Removing a worktree no longer deletes an `.env` or a local database without a word.** Files git ignores that nothing would rebuild are named and refuse the removal, unless it is forced.
 - **An agent installed or assembled on a machine can be given a task at once**, not up to a minute later.
 - **Scrolling up slowly while the agent is writing is no longer pulled back down.** The conversation let go of its foot only after a quick movement; a slow one was undone by every new piece of text.
+- **One message can no longer take the app down.** A few kilobytes of nested quotes or lists crashed the screen every time that conversation was opened; now it is drawn as it was written.
+- **A permission card hides nothing.** Characters that are invisible or turn the order of the text around are shown by their names, in the command, the title and the diff, and a long command says how many lines it has and opens whole.
+- **A link that says one site and goes to another shows where it goes**, in brackets after it.
+- **`~5 min … ~10 min` is not struck through**, table columns keep their alignment, and `<br>` in a table cell is a line break.
+- **Enter that finishes a word in a Japanese, Chinese or Korean keyboard no longer sends or saves** on macOS.
+- **Cells copied from a spreadsheet are pasted as text**, not as a picture of them.
+- **A command's output comes back when the connection does**, however long that takes.
+- **A turn Kimi could not finish says why.** When its provider refused the request, the chat showed nothing at all. A message sent while Kimi is busy with work of its own waits for it instead of failing.
+- **Removing a worktree no longer loses commits made outside any branch**, and says so when git refuses for a reason of its own. A worktree whose creation a hook stopped is taken away again, with its branch.
+- **A downloaded file that could run is shown in its folder instead of being opened** for many more kinds of file: disk images, installers, scripts.
 
 ## [0.15.0] - 2026-12-14
 
