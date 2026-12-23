@@ -839,6 +839,8 @@ export interface SessionSnapshot {
   midTurnDelivery?: "steer" | "queue" | null;
   /** Absent from a daemon that writes no `prompt_delivered`, whose waiting messages stay where they were sent (Q3.754). */
   marksDelivery?: true;
+  /** Absent from a daemon that would send a message asked again a second time (Q5.123). */
+  keyedSends?: true;
   lastEventAt: number | null;
   createdAt: number;
   firstSeq: number;
@@ -942,6 +944,11 @@ export function turnInFlight(session: SessionSnapshot): boolean {
 
 export function cancelInFlight(session: SessionSnapshot): boolean {
   return (session.cancelRequestedAt ?? null) !== null && canCancelTurn(session);
+}
+
+/** Whether a message may be asked again under its key when its answer was lost. */
+export function answersRepeats(session: SessionSnapshot | undefined): boolean {
+  return session?.keyedSends === true;
 }
 
 /** False for a daemon that does not send midTurnDelivery: it refuses mid-turn prompts. */

@@ -32,7 +32,9 @@ import {
   type AgentConfig,
   type AgentStateMemory,
   type AgentConfigOption,
+  type AnsweredSend,
   type OpenQuestionRow,
+  type QueuedRow,
   type AgentHandle,
   type AgentModes,
   type PeerOrigin,
@@ -87,7 +89,7 @@ import {
   type SessionOptions,
 } from "./session.js";
 import { sendFileRefusal, sendFileSource, type SendFileResult } from "./peers/files.js";
-import { inlinesImage, type KeepFileOptions, type KeepFileResult, type UploadRow } from "./uploads.js";
+import { inlinesImage, type KeepFileOptions, type KeepFileResult, type ResolveResult, type UploadRow } from "./uploads.js";
 import {
   createWorkspace,
   resolveWorktreeRoot,
@@ -599,6 +601,8 @@ export interface SessionSnapshot {
   midTurnDelivery: "steer" | "queue" | null;
   /** Writes `prompt_delivered` as it hands a queued message over (Q2.285); an older daemon's snapshot has no such field. */
   marksDelivery: true;
+  /** A prompt asked again under its `key` is answered, never sent twice (Q5.123); absent, a client must not ask again by itself. */
+  keyedSends: true;
   lastEventAt: number | null;
   createdAt: number;
   agentConfig: AgentConfig;
@@ -763,6 +767,9 @@ interface QueuedEntry extends QueuedPrompt {
 /** Counts queued and in-flight sends together, so a refused message has written nothing (Q2.218). */
 export const MAX_QUEUED_PROMPTS = 8;
 
+/** The newest sends a session can answer again. A client asks again within the minute, so this only has to outlast the others talking to it. */
+export const MAX_ANSWERED_SENDS = 8;
+
 /** Of MAX_QUEUED_PROMPTS, so other agents can never make a person's own message answer 429. */
 export const MAX_QUEUED_PEER_PROMPTS = 4;
 
@@ -908,6 +915,8 @@ export interface ManagedSessionInit {
   /** null means nobody chose and follows REEMOAT_CLAUDE_ULTRACODE; false outranks it. */
   ultracode?: boolean | null;
   openQuestion?: OpenQuestionRow | null;
+  queued?: QueuedRow | null;
+  answeredSends?: readonly AnsweredSend[];
 }
 
 /** A provider that drops `launch` puts claude's bearer back on its command line and retires none at exit. */
@@ -944,6 +953,7 @@ export interface ManagedSessionOptions {
 }
 
 export interface UploadsPort {
+  resolve(sessionId: string, uploadIds: readonly string[]): ResolveResult;
   blocksFor(rows: readonly UploadRow[], caps: { image: boolean }): Promise<acp.ContentBlock[]>;
   markConsumed(sessionId: string, uploadIds: readonly string[]): void;
   /** Synchronous by contract — see {@link SessionOptions.keepImage}. */
@@ -979,6 +989,8 @@ export class ManagedSession {
   private unpromptedCancelWatch: ReturnType<typeof setTimeout> | null = null;
   // Read by parkable: the queue outlives the turn, so an idle session may still owe a delivery.
   private queuedPrompts: QueuedEntry[] = [];
+  private answeredSends: readonly AnsweredSend[] = [];
+  private readonly sendsUnderWay = new Map<string, Promise<unknown>>();
   private acceptOrder = 0;
   private readonly warn: ((detail: string) => void) | null = null;
   private queueSeq = 0;
@@ -1166,6 +1178,10 @@ export class ManagedSession {
     // After askSeq and askSalt, so the restored id is one answerElicitation still recognises; not logged again.
     if (init.openQuestion != null) this.restorePosed(init.openQuestion);
 
+    this.answeredSends = init.answeredSends ?? [];
+    // Before the touchSafe below, which would write the row without them.
+    if (init.queued != null && init.queued.turn === this.turnCounter) this.restoreQueue(init.queued);
+
     // Write the row before anything can be appended to it: start does not touch before its long await.
     this.touchSafe();
   }
@@ -1213,6 +1229,8 @@ export class ManagedSession {
             : null,
         ultracode: row.ultracode,
         openQuestion: row.openQuestion ?? null,
+        queued: row.queued ?? null,
+        answeredSends: row.answeredSends ?? [],
       },
     });
   }
@@ -1313,9 +1331,9 @@ export class ManagedSession {
   }
 
   /** Reads status, so blocked (an unanswered approval) is never reaped; a queue is no clause, since ending the turn delivers it. */
-  wedged(now: number, silenceMs: number): boolean {
+  wedged(now: number, silenceMs: number, awakeSince: number | null = null): boolean {
     if (this.turn === null) return false;
-    return this.silentFor(now, silenceMs, this.turnStartedAt ?? 0);
+    return this.silentFor(now, silenceMs, Math.max(this.turnStartedAt ?? 0, awakeSince ?? 0));
   }
 
   abandonTurn(): boolean {
@@ -1323,9 +1341,9 @@ export class ManagedSession {
   }
 
   /** wedged's clock for work nobody prompted, whose end marker an adapter may stop sending (Q2.233). */
-  unpromptedGoneQuiet(now: number, silenceMs: number): boolean {
+  unpromptedGoneQuiet(now: number, silenceMs: number, awakeSince: number | null = null): boolean {
     if (this.turn !== null || this.unpromptedSinceState === null) return false;
-    return this.silentFor(now, silenceMs, this.unpromptedSinceState);
+    return this.silentFor(now, silenceMs, Math.max(this.unpromptedSinceState, awakeSince ?? 0));
   }
 
   /** Writes nothing: no turn ends, so there is nothing for the log to say. */
@@ -1380,6 +1398,8 @@ export class ManagedSession {
   abandonResume(reason: ResumeGiveUp, code: string, message: string): void {
     if (this.resumeGivenUp !== null) return;
     this.resumeGivenUp = reason;
+    // No agent is coming back for what waits, and the line below says why.
+    this.dropQueuedUndelivered();
     this.lastResumeFailureAt = Date.now();
     this.resumeError = { code, message };
     this.safeAppend({
@@ -1429,6 +1449,7 @@ export class ManagedSession {
       reportsBackgroundTasks: this.reportsBackgroundTasksState,
       midTurnDelivery: this.session === null ? null : this.session.supportsSteering ? "steer" : "queue",
       marksDelivery: true,
+      keyedSends: true,
       lastEventAt: this.lastEventAt,
       createdAt: this.createdAt,
       title: this.titleValue,
@@ -1719,6 +1740,8 @@ export class ManagedSession {
       if (this.session !== null) this.applyAgentConfig(this.session.agentConfig);
       else this.touchSafe();
     }
+    // What a restart of the daemon found waiting, ahead of the message that may have woken this.
+    this.deliverQueued();
   }
 
   private onStarted(launch: Promise<Session>, session: Session): void {
@@ -2550,6 +2573,75 @@ export class ManagedSession {
     this.touchSafe();
   }
 
+  /** From the log, where every word of it is; one the log no longer holds is said to be undelivered (Q2.291). */
+  private restoreQueue(row: QueuedRow): void {
+    for (const { seq, at, note, peer } of row.entries) {
+      const event = seq > 0 ? this.log.read(seq - 1, 1, MAX_LOOKBACK_BYTES).find((stored) => stored.seq === seq)?.event : undefined;
+      if (event?.type !== "prompt") continue;
+      const files = (event.attachments ?? []).flatMap((file) => {
+        const found = this.uploads?.resolve(this.id, [file.uploadId]);
+        return found?.ok === true ? found.rows : [];
+      });
+      this.queueSeq += 1;
+      this.acceptOrder += 1;
+      this.queuedPrompts.push({
+        id: `q_${this.queueSeq}`,
+        seq,
+        at,
+        text: event.text,
+        attachments: files,
+        note,
+        peer,
+        order: this.acceptOrder,
+      });
+    }
+    const lost = row.entries.length - this.queuedPrompts.length;
+    if (lost > 0) this.safeAppend({ type: "error", message: stoppedBeforeDelivery(lost), data: null });
+  }
+
+  /** Called once a restored session's end is known: with no agent coming back by itself, what waits would wait for ever. */
+  settleRestoredQueue(): void {
+    if (this.queuedPrompts.length === 0 || autoResumable(this.exitRecord, this.agentSessionId, "boot")) return;
+    this.dropQueuedUndelivered();
+    this.touchSafe();
+  }
+
+  /** Messages held for the agent; the board reads a run with one as unfinished. */
+  get waitingMessages(): number {
+    return this.queuedPrompts.length;
+  }
+
+  /**
+   * One send per key (Q5.123): a repeat waits out the first, and is given its answer if it was taken.
+   * A refusal is not kept, so the repeat of a refused send is a new try.
+   */
+  async sendOnce<T>(key: string, send: () => Promise<T>): Promise<{ sent: T } | { answered: Record<string, unknown> }> {
+    for (;;) {
+      const before = this.answeredSends.find((one) => one.key === key);
+      if (before !== undefined) return { answered: before.answer };
+      const ahead = this.sendsUnderWay.get(key);
+      if (ahead === undefined) break;
+      await ahead.catch(() => undefined);
+    }
+    const mine = send();
+    this.sendsUnderWay.set(key, mine);
+    try {
+      return { sent: await mine };
+    } finally {
+      this.sendsUnderWay.delete(key);
+    }
+  }
+
+  /** In the tick the message was taken, so no answer is lost between the two; written with no fan-out, since nobody is shown it. */
+  recordAnsweredSend(key: string, answer: Record<string, unknown>): void {
+    this.answeredSends = [...this.answeredSends, { key, answer }].slice(-MAX_ANSWERED_SENDS);
+    try {
+      this.sessionStore?.put(this.persistedRow(this.snapshot()));
+    } catch {
+      // Held in memory still; only a repeat after a restart would miss it.
+    }
+  }
+
   /** One error for all dropped messages: each is already a prompt event with no turn end (Q2.218). */
   private dropQueuedUndelivered(): void {
     const dropped = this.queuedPrompts.length;
@@ -3376,6 +3468,11 @@ export class ManagedSession {
           : null,
       openQuestion: this.openQuestionRow(),
       purpose: this.purposeValue,
+      queued:
+        this.queuedPrompts.length === 0
+          ? null
+          : { turn: this.turnCounter, entries: this.queuedPrompts.map(({ seq, at, note, peer }) => ({ seq, at, note, peer })) },
+      answeredSends: this.answeredSends,
     };
   }
 }
@@ -3667,13 +3764,13 @@ export class SessionRegistry {
   }
 
   /** Synchronous and unpaced, since it only queues an event; returns ids for the operator line, which names turns only. */
-  abandonWedgedTurns(now = Date.now()): string[] {
+  abandonWedgedTurns(now = Date.now(), awakeSince: number | null = null): string[] {
     if (this.turnSilenceMs <= 0 || this.shuttingDown) return [];
     const abandoned: string[] = [];
     for (const session of this.sessions.values()) {
       // Same clock, same bound: the evidence is the agent saying nothing, turn or not (Q2.233).
-      if (session.unpromptedGoneQuiet(now, this.turnSilenceMs)) session.endUnprompted();
-      if (!session.wedged(now, this.turnSilenceMs)) continue;
+      if (session.unpromptedGoneQuiet(now, this.turnSilenceMs, awakeSince)) session.endUnprompted();
+      if (!session.wedged(now, this.turnSilenceMs, awakeSince)) continue;
       if (session.abandonTurn()) abandoned.push(session.id);
     }
     return abandoned;
@@ -4090,12 +4187,16 @@ export class SessionRegistry {
       this.sessions.set(row.id, managed);
       // Every restored row is announced, with no origin: a restart is nobody's act.
       this.announce(managed, "restored", null);
-      if (row.exit !== null) continue;
+      if (row.exit !== null) {
+        managed.settleRestoredQueue();
+        continue;
+      }
 
       const orphan = this.runtime.reap(row.agentHandle, row.createdAt, options.reapOrphans ?? true);
       if (orphan.killed) reaped += 1;
       // One status event at lastSeq + 1 explains the outage to a reconnecting client.
       managed.markInterrupted(orphan.confirmedDead, orphan.detail);
+      managed.settleRestoredQueue();
       interrupted += 1;
     }
 

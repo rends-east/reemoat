@@ -2,16 +2,18 @@ import { ArrowUp, BookOpen, FileCode2, ListTodo, MoreVertical, RotateCcw } from 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { boardAgentHome, type BoardAgentFound } from "../../boardAgent";
-import { errorText } from "../../http";
+import { doubtSend, type PendingEcho } from "../../echo";
+import { errorText, isTransportFailure } from "../../http";
 import { keyOf, type MachineId } from "../../ids";
 import { shouldSend } from "../../keys";
+import { mintSendKey } from "../../resend";
 import { boardConfigPath, navigate, type BoardPane } from "../../router";
 import { machinesAsDrawn, store, type AppState } from "../../store";
 import { AgentMark } from "../AgentIcons";
 import { fitToContent } from "../autosize";
 import { Button, COLUMN, DangerButton, Icon, IconButton, LINK, Menu, menuRow, nicknameLine, Spinner } from "../bits";
 import { VERBATIM_FIELD } from "../composing";
-import { holdDraft } from "../Composer";
+import { deliver, holdDraft } from "../Composer";
 import { Header } from "../Header";
 import { Group } from "../kit/List";
 import { BOARD_DOCS_URL } from "../links";
@@ -277,6 +279,7 @@ function FirstMessage({
     event?.preventDefault();
     if (!sendable || chosen === null) return;
     const body = text;
+    const sent: PendingEcho = { text: body, seq: Number.MAX_SAFE_INTEGER, after: 0, attachments: [], key: mintSendKey() };
     setBusy(true);
     setError(null);
     void startConfigAgent(chosen, false, null)
@@ -284,9 +287,11 @@ function FirstMessage({
         const daemon = store.daemonFor(ref.machineId);
         try {
           if (daemon === undefined) throw new Error("That machine is not connected right now.");
-          const result = await daemon.prompt(ref.sessionId, body);
+          const result = await deliver(ref, daemon, sent);
           store.applySnapshot(ref, result.session);
         } catch (cause) {
+          // The box it is handed to sends it under the same key, so one that did arrive is not a second message.
+          if (isTransportFailure(cause)) doubtSend(keyOf(ref), sent);
           holdDraft(keyOf(ref), body);
           throw cause;
         } finally {

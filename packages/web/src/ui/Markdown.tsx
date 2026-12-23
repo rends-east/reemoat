@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { filenameFor } from "../paths";
 import { LANGUAGES, resolveLanguage } from "./fenceLanguage";
 import { Icon, TRANSCRIPT_LINK } from "./bits";
+import { useArriving } from "./arriving";
 import { copyText } from "./clipboard";
 import { useFileAccess } from "./files";
 import { openableHref } from "./links";
@@ -13,6 +14,7 @@ import { MentionLink } from "./MentionLink";
 import { PAREN_LIST, remarkListDelimiter, remarkListItemBlocks } from "./mdlist";
 import { remarkShortColumns, SHORT_COLUMN } from "./mdtable";
 import { errorText } from "../http";
+import { withoutPrompt } from "@reemoat/protocol";
 import { runnable } from "../runs";
 import { MessageContext, RunContext } from "./runContext";
 import { RunOutput } from "./RunOutput";
@@ -33,35 +35,8 @@ async function loadHighlighter(language: string) {
   return core;
 }
 
-/** Trailing throttle on a streaming run: re-parsing on every chunk is quadratic in the message length. */
-const STREAM_SETTLE_MS = 150;
-
+/** Between two highlights of a growing fence: the whole of it is read again each time. */
 const HIGHLIGHT_SETTLE_MS = 250;
-
-function useSettledText(text: string): string {
-  const [settled, setSettled] = useState(text);
-  const latest = useRef(text);
-  latest.current = text;
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    // Never reschedule: pushing the deadline out on every chunk would keep a fast talker from ever rendering.
-    if (settled === text || timer.current !== null) return;
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      setSettled(latest.current);
-    }, STREAM_SETTLE_MS);
-  }, [text, settled]);
-
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  return settled;
-}
 
 /** A short column's cells stay on one line (`remarkShortColumns`); a class beside `${…}` is invisible to Tailwind's scan, hence the space. */
 function shortCell(className: unknown): string {
@@ -146,7 +121,7 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   ...({ mention: ({ name }: { name?: unknown }) => (typeof name === "string" ? <MentionLink name={name} /> : null) } as object),
 };
 
-/** The parse, memoised on the settled text below the throttle, which is the entire saving. */
+/** The parse, memoised on the text as drawn, which is the entire saving. */
 const MarkdownBody = memo(function MarkdownBody({ text, body }: { text: string; body: string }): ReactNode {
   return (
     // sel-root lives here because every markdown passes through this div; a flex container above it brings WebKit's selection fill back.
@@ -161,13 +136,16 @@ const MarkdownBody = memo(function MarkdownBody({ text, body }: { text: string; 
 export const Markdown = memo(function Markdown({
   text,
   tone = "normal",
+  finished = false,
 }: {
   text: string;
+  /** Nothing more is coming, so nothing is held back. */
+  finished?: boolean;
   /** `dim` is for thinking blocks, which are context rather than the answer. A person's own message is never markdown: `Bubble.tsx`. */
   tone?: "normal" | "dim";
 }): ReactNode {
   const body = tone === "dim" ? "text-muted" : "text-fg";
-  return <MarkdownBody text={useSettledText(text)} body={body} />;
+  return <MarkdownBody text={useArriving(text, finished)} body={body} />;
 });
 
 /** Two clicks are the engine's word; a third and every one after take the whole span, where WebKit would take the paragraph (Q3.691). */
@@ -219,18 +197,28 @@ function InlineCode({ text, children }: { text: string; children: ReactNode }): 
 
 function CodeBlock({ text, language }: { text: string; language: string | null }): ReactNode {
   const resolved = language === null ? null : resolveLanguage(language);
-  const [html, setHtml] = useState<string | null>(null);
+  const [html, setHtml] = useState<{ source: string; html: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Debounced like the parse: re-highlighting a growing fence on every chunk is the same quadratic cost.
+  // A throttle and never a debounce: held until the fence stopped growing, it grew by a screen at a time (Q3.766).
   const [settled, setSettled] = useState(text);
   const latestText = useRef(text);
   latestText.current = text;
+  const settling = useRef<number | null>(null);
   useEffect(() => {
-    if (settled === text) return;
-    const timer = setTimeout(() => setSettled(latestText.current), HIGHLIGHT_SETTLE_MS);
-    return () => clearTimeout(timer);
+    if (settled === text || settling.current !== null) return;
+    settling.current = window.setTimeout(() => {
+      settling.current = null;
+      setSettled(latestText.current);
+    }, HIGHLIGHT_SETTLE_MS);
   }, [text, settled]);
+  useEffect(
+    () => () => {
+      if (settling.current !== null) window.clearTimeout(settling.current);
+      settling.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (resolved === null) {
@@ -241,7 +229,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
     void loadHighlighter(resolved)
       .then((core) => {
         if (cancelled) return;
-        setHtml(core.highlight(settled, { language: resolved, ignoreIllegals: true }).value);
+        setHtml({ source: settled, html: core.highlight(settled, { language: resolved, ignoreIllegals: true }).value });
       })
       .catch(() => {
         // Plain text is a fine code block; highlighting is not worth an error surface.
@@ -263,6 +251,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
   const access = useContext(RunContext);
   const message = useContext(MessageContext);
   const [starting, setStarting] = useState(false);
+  const command = withoutPrompt(text);
   const verdict =
     access === null || message === null
       ? null
@@ -272,15 +261,15 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
           finished: message.finished,
           admin: access.admin,
           available: access.available,
-          text,
+          text: command,
         });
-  const record = access === null || message === null ? null : access.latest(message.fromSeq, text);
+  const record = access === null || message === null ? null : access.latest(message.fromSeq, command);
 
   const run = (): void => {
     if (access === null || message === null || verdict?.kind !== "ready" || starting) return;
     setStarting(true);
     void access
-      .start(message.fromSeq, text)
+      .start(message.fromSeq, command)
       .catch((cause: unknown) => toast("error", errorText(cause)))
       .finally(() => setStarting(false));
   };
@@ -318,11 +307,15 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
           </span>
         </div>
         <pre className="overflow-x-auto bg-raised p-2.5 font-mono text-xs">
-          {html === null ? (
+          {html === null || !text.startsWith(html.source) ? (
             <code>{text}</code>
           ) : (
-            // Safe: highlight.js escapes the source it is given.
-            <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
+            <>
+              {/* Safe: highlight.js escapes the source it is given. */}
+              <code className="hljs" dangerouslySetInnerHTML={{ __html: html.html }} />
+              {/* What grew since, plain until its turn. */}
+              {text.length > html.source.length && <code>{text.slice(html.source.length)}</code>}
+            </>
           )}
         </pre>
       </div>

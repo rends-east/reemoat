@@ -322,7 +322,7 @@ process.stdout.write("\nthe age of a row, across two clocks\n");
     );
     // Source half too: equality cannot tell one clock read from two in the same millisecond.
     const storeSrc = stripComments(readFileSync(new URL("../src/store.ts", import.meta.url), "utf8"));
-    const writerAt = storeSrc.indexOf("onSnapshot(ref: SessionRef, session: SessionSnapshot): void {");
+    const writerAt = storeSrc.indexOf("private landSnapshot(ref: SessionRef, session: SessionSnapshot): boolean {");
     const writer = writerAt < 0 ? "" : storeSrc.slice(writerAt, storeSrc.indexOf("\n  }\n", writerAt));
     check("the writer was found", writerAt >= 0, true);
     check("and it reads this clock exactly once", (writer.match(/Date\.now\(\)/g) ?? []).length, 1);

@@ -611,11 +611,23 @@ process.stdout.write("\nwhere the `@` menu and the Nickname field are drawn\n");
   check(
     "sent with the session, and an older daemon ignoring it is said out loud",
     [
-      /\{ agent: "", customAgent: picked\.id, \.\.\.where, nickname \}/.test(start),
-      /\{ agent: picked\.id, \.\.\.where, nickname \}/.test(start),
+      /\{ agent: "", customAgent: picked\.id, \.\.\.where, nickname: name \}/.test(start),
+      /\{ agent: picked\.id, \.\.\.where, nickname: name \}/.test(start),
+      /void create\(nickname, ROLL_ATTEMPTS\)/.test(start),
       /typeof result\.session\.nickname !== "string"/.test(start),
     ],
-    [true, true, true],
+    [true, true, true, true],
+  );
+  check(
+    "a rolled name the daemon refuses as taken is rolled again and sent again, a typed one is refused as typed, and the refused name is never rolled twice",
+    [
+      /cause\.code !== "nickname_taken"\) throw cause;/.test(start),
+      /nicknameDraft\?\.rolled !== true \|\| nicknameDraft\.text !== name \|\| attempts <= 1\) throw cause;/.test(start),
+      /refusedNicknames\.add\(name\);/.test(start),
+      /for \(const name of refusedNicknames\) seen\.add\(name\);/.test(start),
+      /return create\(next, attempts - 1\);/.test(start),
+    ],
+    [true, true, true, true, true],
   );
   check(
     "No folder sends scratch in place of a cwd, outlives the builder as the name does, and an older daemon's 400 is said (Q3.751)",

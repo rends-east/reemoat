@@ -123,6 +123,8 @@ export interface Hazards {
   failedSends: number;
   /** Of those, the ones the daemon had taken. */
   failedButTaken: number;
+  /** Sends that went back to the box on a machine that could have been asked again. */
+  keyedGivenBack: number;
 }
 
 /**
@@ -186,6 +188,10 @@ export function viewOpensOncePerRef(): boolean {
 }
 
 export async function runSchedule(seed: number, link: LinkProfile, run: number, reader: Reader = "stays"): Promise<Outcome> {
+  // Half the machines are of the build that knows a message by its key (Q5.123); the other half never will be asked again.
+  const keyed = seed % 2 === 0;
+  const { askAgain } = await import("../src/resend.js");
+  const { answersRepeats } = await import("../src/wire.js");
   const { store } = await import("../src/store.js");
   const { keyOf, machineId, sessionId } = await import("../src/ids.js");
   const echoes = await import("../src/echo.js");
@@ -243,6 +249,7 @@ export async function runSchedule(seed: number, link: LinkProfile, run: number, 
     lastSeq: id === session ? log.length : 3,
     createdAt: id === session ? started : started - 86_400_000,
     lastEventAt: id === session ? (log.at(-1)?.ts ?? null) : null,
+    ...(keyed ? { keyedSends: true } : {}),
   });
   const append = (event: Record<string, unknown>): Stored => {
     const stored = { seq: log.length + 1, ts: clock.now, event };
@@ -256,7 +263,8 @@ export async function runSchedule(seed: number, link: LinkProfile, run: number, 
 
   type Answer = { status: number; body: unknown };
   const ok = (body: unknown): Answer => ({ status: 200, body });
-  const handle = (method: string, path: string): Answer | Promise<Answer> => {
+  const answeredSends = new Map<string, number>();
+  const handle = (method: string, path: string, sentBody: Uint8Array | string | null): Answer | Promise<Answer> => {
     const url = new URL(path, "http://daemon.invalid");
     const route = `${method} ${url.pathname}`;
     if (route === "GET /health") return ok({ ok: true, instanceId: "i_bad", startedAt: started, uptimeMs: 1, shuttingDown: false, time: clock.now, authMode: "signed" });
@@ -292,7 +300,14 @@ export async function runSchedule(seed: number, link: LinkProfile, run: number, 
       });
     }
     if (route === `POST /sessions/${session}/prompt`) {
+      const sendKey = (JSON.parse(typeof sentBody === "string" ? sentBody : new TextDecoder().decode(sentBody ?? new Uint8Array())) as { key?: string }).key;
+      const before = keyed && sendKey !== undefined ? answeredSends.get(sendKey) : undefined;
+      if (before !== undefined) {
+        return ok({ accepted: true, repeat: true, turn: 1, seq: before, session: snap() });
+      }
       const stored = append({ type: "prompt", text: MESSAGE, attachments: [], from: null });
+      if (sendKey !== undefined) answeredSends.set(sendKey, stored.seq);
+      if (log.filter((one) => one.event["type"] === "prompt").length > 1) note("the agent was sent the message twice");
       turn = 1;
       status = "running";
       changed();
@@ -318,7 +333,7 @@ export async function runSchedule(seed: number, link: LinkProfile, run: number, 
     return { status: 404, body: { error: { code: "not_found", message: `no route for ${route}` } } };
   };
 
-  const hazards: Hazards = { staleListings: 0, overtaken: 0, failedSends: 0, failedButTaken: 0 };
+  const hazards: Hazards = { staleListings: 0, overtaken: 0, failedSends: 0, failedButTaken: 0, keyedGivenBack: 0 };
   let listingsAsked = 0;
   let newestListingLanded = 0;
 
@@ -327,7 +342,7 @@ export async function runSchedule(seed: number, link: LinkProfile, run: number, 
   const channels = (options: { credential: () => Promise<unknown> }): unknown => {
     const inUse = new Map<(why: string) => void, { dialledAt: number; streaming: boolean; heard?: () => number }>();
     return {
-      async request(wanted: { method: string; path: string; timeoutMs: number }): Promise<unknown> {
+      async request(wanted: { method: string; path: string; timeoutMs: number; body?: Uint8Array | string | null }): Promise<unknown> {
         await options.credential();
         return await new Promise((resolve, reject) => {
           let done = false;
@@ -347,7 +362,7 @@ export async function runSchedule(seed: number, link: LinkProfile, run: number, 
           if (!(wanted.method === "POST" && wanted.path === "/sessions") && lost()) return;
           clock.set(() => {
             // Handled whether or not the client has given up: what was written to the socket still arrives.
-            void Promise.resolve(handle(wanted.method, wanted.path)).then((answer) => {
+            void Promise.resolve(handle(wanted.method, wanted.path, wanted.body ?? null)).then((answer) => {
               if (lost()) return;
               const body = encoder.encode(JSON.stringify(answer.body));
               clock.set(() => {
@@ -584,10 +599,11 @@ export async function runSchedule(seed: number, link: LinkProfile, run: number, 
   const send = (): void => {
     const held = store.getSnapshot().transcripts.get(key)?.events.at(-1)?.seq ?? 0;
     const rowLast = store.getSnapshot().rowsByKey.get(key)?.snapshot.lastSeq ?? 0;
-    const echo = { text: MESSAGE, seq: Number.MAX_SAFE_INTEGER, after: echoes.sendFloor(key, held, rowLast), attachments: [] };
+    const echo = { text: MESSAGE, seq: Number.MAX_SAFE_INTEGER, after: echoes.sendFloor(key, held, rowLast), attachments: [], key: echoes.sendKeyFor(key, MESSAGE, []) };
     echoes.setEcho(key, echo);
     sent = true;
-    void daemon.prompt(session, MESSAGE, []).then(
+    const ask = () => daemon.prompt(session, MESSAGE, [], echo.key);
+    void (answersRepeats(store.getSnapshot().rowsByKey.get(key)?.snapshot) ? askAgain(ask, () => echoes.echoClaimed(echo)) : ask()).then(
       (result) => {
         store.promptLanded(ref, echo, result.seq);
         store.applySnapshot(ref, result.session);
@@ -601,6 +617,7 @@ export async function runSchedule(seed: number, link: LinkProfile, run: number, 
         if (isTransportFailure(cause) && echoes.echoClaimed(echo)) return;
         echoes.clearEcho(key, echo);
         if (isTransportFailure(cause)) echoes.doubtSend(key, echo);
+        if (keyed) hazards.keyedGivenBack += 1;
         draft = MESSAGE;
       },
     );
@@ -951,7 +968,7 @@ export async function sweep(link: LinkProfile, seeds: number, offset = 0, reader
   const seen = new Map<string, number[]>();
   const settled = new Map<string, number[]>();
   let offline = 0;
-  const hazards: Hazards = { staleListings: 0, overtaken: 0, failedSends: 0, failedButTaken: 0 };
+  const hazards: Hazards = { staleListings: 0, overtaken: 0, failedSends: 0, failedButTaken: 0, keyedGivenBack: 0 };
   const flicker = NO_FLICKER();
   for (let i = 0; i < seeds; i += 1) {
     const outcome = await runSchedule(1_000 + offset + i, link, offset + i, reader);
@@ -1332,6 +1349,73 @@ process.stdout.write("\na message sent into a conversation that holds nothing ye
   internals.transcripts.delete(key);
 }
 
+process.stdout.write("\na message whose answer was lost is asked again, under the key it was sent with\n");
+{
+  const { askAgain, ASK_AGAIN_FOR_MS, HOLD_UNSENT_FOR_MS } = await import("../src/resend.js");
+  const { ApiError } = await import("../src/http.js");
+  const echoes = await import("../src/echo.js");
+  const { keyOf, machineId, sessionId } = await import("../src/ids.js");
+
+  const lostAnswer = (): never => {
+    throw new Error("the request timed out");
+  };
+  const unreachable = (reason: string) => (): never => {
+    throw new ApiError(503, "unreachable", "alpha is not reachable", { reason });
+  };
+  /** Each ask takes the next step, the last one for ever; answers what came of it, how many asks it took and how long. */
+  const run = async (steps: (() => string)[], arrivedAfter = Number.POSITIVE_INFINITY): Promise<[string, number, number]> => {
+    let now = 0;
+    let asks = 0;
+    const outcome = await askAgain(
+      async () => {
+        const step = steps[Math.min(asks, steps.length - 1)]!;
+        asks += 1;
+        return step();
+      },
+      () => asks >= arrivedAfter,
+      {
+        now: () => now,
+        wait: async (ms) => {
+          now += ms;
+        },
+      },
+    ).then(
+      (value) => value,
+      (error: unknown) => `threw: ${(error as Error).message}`,
+    );
+    return [outcome, asks, now];
+  };
+  const taken = (): string => "taken";
+
+  check("one that is answered is asked once", await run([taken]), ["taken", 1, 0]);
+  check("a lost answer is asked for again, and then again as the link takes its time", await run([lostAnswer, unreachable("no_route"), taken]), ["taken", 3, 3_000]);
+  const gone = await run([lostAnswer, unreachable("no_route")]);
+  check("a link that never comes back ends it as what it was, a message that may have arrived", [gone[0], gone[2] <= ASK_AGAIN_FOR_MS, gone[2] > ASK_AGAIN_FOR_MS - 5_000], ["threw: the request timed out", true, true]);
+  const unsent = await run([unreachable("no_route")]);
+  check("one that never left waits as long as a request takes to time out, and says so", [unsent[0], unsent[2] <= HOLD_UNSENT_FOR_MS, unsent[2] > 0], ["threw: alpha is not reachable", true, true]);
+  check("one whose own event is on the screen is asked no more", await run([lostAnswer], 1), ["threw: the request timed out", 1, 0]);
+  check("a machine waiting for its owner is not a link that may come back", await run([unreachable("device_pending"), taken]), ["threw: alpha is not reachable", 1, 0]);
+  check(
+    "and a refusal is an answer",
+    await run([lostAnswer, () => { throw new ApiError(409, "session_terminal", "this session has ended"); }, taken]),
+    ["threw: this session has ended", 2, 1_000],
+  );
+
+  const key = keyOf({ machineId: machineId("m_keys"), sessionId: sessionId("s_keys") });
+  const send = (text: string) => ({ text, seq: Number.MAX_SAFE_INTEGER, after: 0, attachments: [], key: echoes.sendKeyFor(key, text, []) });
+  const first = send("build it");
+  echoes.setEcho(key, first);
+  echoes.clearEcho(key, first);
+  echoes.doubtSend(key, first);
+  const again = send("build it");
+  check("the same words sent again after that are the same message, so a daemon that took them answers and does nothing", [again.key === first.key, /^[0-9a-f]{32}$/.test(first.key)], [true, true]);
+  check("other words are another message", send("build it now").key === first.key, false);
+  check("and so are other files with the same words", echoes.sendKeyFor(key, "build it", [{ uploadId: "u_1" } as never]) === first.key, false);
+  echoes.setEcho(key, again);
+  check("the same words sent again once it is known to have gone are a new one", send("build it").key === first.key, false);
+  echoes.clearEcho(key);
+}
+
 process.stdout.write("\na slow, lossy link: what a late, lost or reordered answer may not undo\n");
 {
   const SCHEDULES = 60;
@@ -1341,7 +1425,7 @@ process.stdout.write("\na slow, lossy link: what a late, lost or reordered answe
   const drawn: Record<string, Flicker> = {};
   let offset = 0;
   for (const [name, link] of Object.entries(LINKS)) {
-    totals[name] = { staleListings: 0, overtaken: 0, failedSends: 0, failedButTaken: 0 };
+    totals[name] = { staleListings: 0, overtaken: 0, failedSends: 0, failedButTaken: 0, keyedGivenBack: 0 };
     drawn[name] = NO_FLICKER();
     for (const reader of ["stays", "reenters"] as const) {
       const result = await sweep(link, SCHEDULES, offset, reader);
@@ -1371,6 +1455,8 @@ process.stdout.write("\na slow, lossy link: what a late, lost or reordered answe
   report("a slow one handed it listings older than the session, after the session's row", totals["slow"]!.staleListings > 0, `${String(totals["slow"]!.staleListings)} of them`);
   report("while none overtook another, since a poll waits for its own answer", totals["slow"]!.overtaken === 0, `${String(totals["slow"]!.overtaken)} of them`);
   report("a lossy one failed sends the daemon had taken", totals["lossy"]!.failedButTaken > 0, `${String(totals["lossy"]!.failedButTaken)} of ${String(totals["lossy"]!.failedSends)} failed sends`);
+  // Q5.123: the same failures where the daemon knows the message, which is asked again until something answers.
+  check("where the daemon knows a message by its key none went back to the box, on any link", Object.entries(totals).map(([name, hazards]) => [name, hazards.keyedGivenBack]).filter(([, back]) => back !== 0), []);
   report("and so did a flapping one", totals["flapping"]!.failedButTaken > 0, `${String(totals["flapping"]!.failedButTaken)} of ${String(totals["flapping"]!.failedSends)} failed sends`);
 
   // Q3.714: what a reader is shown of all that. A drop that is back inside the quiet window is drawn nowhere.
@@ -1548,13 +1634,13 @@ process.stdout.write("\nwho may end a request in flight\n");
   );
   check(
     "and only a failure in transit is held in doubt, before the text and the chips go back",
-    /clearEcho\(key, echo\);\s*if \(isTransportFailure\(cause\)\) doubtSend\(key, echo\);\s*if \(onScreen\(\)\) \{\s*update\(body\);\s*\} else if \(body\.length === 0\) \{\s*drafts\.delete\(key\);\s*\} else \{\s*drafts\.set\(key, body\);\s*\}\s*restoreAttachments\(key, sent\);/.test(failed),
+    /clearEcho\(key, echo\);\s*if \(isTransportFailure\(cause\)\) doubtSend\(key, echo\);\s*const back = \[body, drafts\.get\(key\) \?\? ""\]\.filter\(\(part\) => part\.length > 0\)\.join\("\\n\\n"\);\s*if \(onScreen\(\)\) \{\s*update\(back\);\s*\} else if \(back\.length === 0\) \{\s*drafts\.delete\(key\);\s*\} else \{\s*drafts\.set\(key, back\);\s*\}\s*restoreAttachments\(key, sent\);/.test(failed),
     true,
   );
   // The model's own copy of this effect is what the schedules above ran; this is the one it stands in for.
   check(
     "a doubted send the log has since shown leaves the box, taken once, and only where the reader left it as sent",
-    /const arrived = arrivedFor\(key\);\s*useEffect\(\(\) => \{\s*if \(arrived === null\) return;\s*takeArrived\(key, arrived\);\s*if \(\(drafts\.get\(key\) \?\? ""\) === arrived\.text\) \{\s*drafts\.delete\(key\);\s*setText\(""\);\s*\}\s*for \(const chip of attachmentsFor\(key\)\) \{[^}]*\}\s*toast\("ok", "That message did arrive\."\);\s*\}, \[arrived, key\]\);/.test(composerSrc),
+    /const arrived = arrivedFor\(key\);\s*useEffect\(\(\) => \{\s*if \(arrived === null\) return;\s*takeArrived\(key, arrived\);\s*const held = drafts\.get\(key\) \?\? "";\s*const left = held === arrived\.text \? "" : held\.startsWith\(`\$\{arrived\.text\}\\n\\n`\) \? held\.slice\(arrived\.text\.length \+ 2\) : held;\s*if \(left\.length === 0\) drafts\.delete\(key\);\s*else drafts\.set\(key, left\);\s*setText\(left\);\s*for \(const chip of attachmentsFor\(key\)\) \{[^}]*\}\s*toast\("ok", "That message did arrive\."\);\s*\}, \[arrived, key\]\);/.test(composerSrc),
     true,
   );
 

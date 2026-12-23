@@ -117,6 +117,18 @@ export interface StreamSocket {
   close(): void;
 }
 
+export function closeQuietly(socket: StreamSocket | null): void {
+  if (socket === null) return;
+  socket.onmessage = null;
+  socket.onclose = null;
+  socket.onerror = null;
+  try {
+    socket.close();
+  } catch {
+    // Already closing or closed.
+  }
+}
+
 /** A seam for drivers, not a switch: MachineChannel is the only implementation that ships. */
 export interface Channel {
   request(wanted: ChannelRequest): Promise<ChannelResponse>;

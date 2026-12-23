@@ -467,7 +467,7 @@ const idleParking = IdleParking.start({
       `parked ${ids.length} idle session(s), agent(s) released: ${ids.join(", ")}`,
     );
   },
-  reap: () => registry.abandonWedgedTurns(),
+  reap: (awakeSince) => registry.abandonWedgedTurns(Date.now(), awakeSince),
   reapEnabled: () => registry.turnSilenceEnabled,
   onAbandoned: (ids) => {
     console.log(

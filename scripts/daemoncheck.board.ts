@@ -916,6 +916,25 @@ process.stdout.write("\nthe board across a restart, and the control commit\n");
   const log = execFileSync("git", ["-C", after.flow.workdir!, "log", "--format=%s", "-1"]).toString().trim();
   check("what it left is committed on the task's branch, under the column and the run", log.startsWith("board: build #2 claude@"), true);
   check("and the run's diff is counted", after.flow.last?.diff?.paths, ["NOTES.md"]);
+
+  // Q2.291: the same cut with a message still waiting for the agent, which is about to be told more.
+  const more = two.desk.create({ title: "Add another", brief: "Add MORE.md.", agent: "claude", customAgent: null, assignee: "agent", status: "ready", cwd: repo, key: null });
+  if (more === "full") throw new Error("daemoncheck: a fresh desk is full");
+  const talking = (await two.desk.startNow(more.task)).started!;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  two.desk.update(talking.id, { summary: "Added MORE.md.", status: "review" });
+  check("a message waits behind the run's turn", (await talking.sendMidTurn("and name it in the README")).kind, "queued");
   two.desk.engine.stop();
   two.stores.close();
+
+  prompts = [];
+  const three = boot("i_board_3");
+  three.desk.resume();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  check("a cut run with a message waiting is not over, though it had reported", three.stores.tasks.get(more.task.id)?.flow.column, "build");
+  await three.registry.autoResume({ enabled: true });
+  await until(() => prompts.length > 0);
+  check("and the agent that comes back is given it", prompts.some((text) => text.includes("and name it in the README")), true);
+  three.desk.engine.stop();
+  three.stores.close();
 }

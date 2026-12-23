@@ -467,13 +467,13 @@ export class TaskDesk {
     return true;
   }
 
-  /** A person's edit, or the summary an agent wrote; a status from an older client moves the task to the column it stands for. */
-  change(id: string, change: TaskChange, by: string | null = null): TaskRecord | null {
+  /** A person's edit; a status from an older client moves the task to the column it stands for. */
+  change(id: string, change: TaskChange): TaskRecord | null {
     let task = this.store.get(id);
     if (task === null) return null;
     // A card put elsewhere in its column answers nothing the task waits on (Q2.278).
     const placing = Object.keys(change).every((key) => key === "rank");
-    if (by === null && !placing) task = this.engine.touched(task);
+    if (!placing) task = this.engine.touched(task);
     if (change.status !== undefined) {
       const to = this.engine.columnForStatus(change.status);
       if (to !== task.flow.column) task = this.engine.move(task, to, null);
@@ -491,7 +491,7 @@ export class TaskDesk {
     if (change.summary !== undefined) {
       next.summary = change.summary.length === 0 ? null : change.summary;
       next.summaryAt = next.summary === null ? null : at;
-      next.summaryBy = next.summary === null ? null : by;
+      next.summaryBy = null;
     }
     this.store.save({ ...next, status: this.store.get(id)?.status ?? next.status });
     if (!placing) void this.engine.kick(id);

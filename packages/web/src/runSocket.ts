@@ -1,4 +1,4 @@
-import { CLOSE_REDIAL, fromBase64Url, type StreamSocket } from "./e2ee";
+import { CLOSE_REDIAL, closeQuietly, fromBase64Url, type StreamSocket } from "./e2ee";
 import { SOCKET_ROTATE_MARGIN_MS, type MachineConnection, type Route } from "./machine";
 import { freshBytes, readRunFrame } from "./runs";
 import type { RunView } from "./wire";
@@ -60,8 +60,8 @@ export class RunAttach {
     this.stopped = true;
     this.generation += 1;
     this.clearTimers();
-    quietly(this.socket);
-    quietly(this.successor);
+    closeQuietly(this.socket);
+    closeQuietly(this.successor);
     this.socket = null;
     this.successor = null;
   }
@@ -86,7 +86,7 @@ export class RunAttach {
     }
     if (this.stopped) return;
     if (route === null) return this.retryLater();
-    quietly(this.successor);
+    closeQuietly(this.successor);
     this.successor = null;
     const generation = ++this.generation;
     this.socket = this.open(token, route, generation, false);
@@ -102,7 +102,7 @@ export class RunAttach {
         case "hello":
           if (isSuccessor) {
             // Closed only now: any earlier leaves a moment with neither socket live.
-            quietly(this.socket);
+            closeQuietly(this.socket);
             this.socket = socket;
             this.successor = null;
           } else if (socket !== this.socket) {
@@ -222,16 +222,4 @@ function fromBase64(text: string): Uint8Array | null {
   if (text.length === 0) return new Uint8Array(0);
   // The daemon sends standard base64; fromBase64Url reads the URL-safe alphabet without padding.
   return fromBase64Url(text.replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_"));
-}
-
-function quietly(socket: StreamSocket | null): void {
-  if (socket === null) return;
-  socket.onmessage = null;
-  socket.onclose = null;
-  socket.onerror = null;
-  try {
-    socket.close();
-  } catch {
-    // Already closing or closed.
-  }
 }

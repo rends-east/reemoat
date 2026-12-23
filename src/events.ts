@@ -626,6 +626,24 @@ export interface PersistedSession {
   openQuestion?: OpenQuestionRow | null;
   /** A plain string, since a newer build may write other values; read through isSessionPurpose. */
   purpose?: string | null;
+  /** Absent, like the two above, on a row from before it. */
+  queued?: QueuedRow | null;
+  answeredSends?: readonly AnsweredSend[];
+}
+
+/**
+ * What waits for the agent, by reference: each message's words and files are its `prompt` event's (Q2.291).
+ * `turn` is the turn counter it was written under. An older build runs turns and leaves this alone, so another number means it is spent.
+ */
+export interface QueuedRow {
+  turn: number;
+  entries: { seq: number; at: number; note: string | null; peer: boolean }[];
+}
+
+/** A send its client named, and what it was answered, less the snapshot (Q5.123). */
+export interface AnsweredSend {
+  key: string;
+  answer: Record<string, unknown>;
 }
 
 /** What a session is for when it is not an ordinary conversation: the board's config agent, current or replaced (Q2.270). */

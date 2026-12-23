@@ -159,7 +159,7 @@ const accountAwaitingProof = bootWith({ account: "https://app.example#u_ada", na
     "and so do adding and forgetting, and Cancel is a switch back",
     [
       /async addAccount\(\): Promise<void> \{\s*const moved = await addNativeAccount\(\);\s*if \(moved\.reload\) window\.location\.replace\("\/"\);/.test(store),
-      /async forgetAccount\(\): Promise<void> \{\s*const moved = await forgetNativeAccount\(\);\s*if \(moved\.reload\) window\.location\.replace\("\/"\);/.test(store),
+      /async forgetAccount\(\): Promise<void> \{\s*await this\.forgetKept\(\);\s*const moved = await forgetNativeAccount\(\);\s*if \(moved\.reload\) window\.location\.replace\("\/"\);/.test(store),
       /switchBack\(\): Promise<void> \{\s*return this\.switchAccount\(null\);/.test(store),
     ],
     [true, true, true],

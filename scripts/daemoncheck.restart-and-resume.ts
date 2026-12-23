@@ -853,6 +853,10 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
     check("a turn that has just started is left alone", own.abandonWedgedTurns(started), []);
     check("and so is one still inside the window", own.abandonWedgedTurns(started + 179 * 60_000), []);
+    // Q2.290: eight hours with the lid shut are not eight hours the agent said nothing in.
+    const morning = started + 8 * 60 * 60_000;
+    check("nor is a night this machine slept through held against the agent", own.abandonWedgedTurns(morning, morning), []);
+    check("which has the whole window again from the moment it woke", own.abandonWedgedTurns(morning + 179 * 60_000, morning), []);
 
     const later = started + 181 * 60_000;
     check("past it the daemon stops waiting, and only on the turn", own.abandonWedgedTurns(later), ["s_wedged"]);
@@ -2071,6 +2075,41 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("shutdown disarms it", armed.length, 0);
     await parking.shutdown();
     check("and is idempotent, like every other shutdown here", armed.length, 0);
+  }
+
+  // Q2.290: timers do not run while a machine sleeps, so a tick long overdue is how the sleep is known.
+  {
+    const armed: (() => void)[] = [];
+    const told: (number | null)[] = [];
+    let clock = 1_000_000;
+    const parking = IdleParking.start({
+      park: async () => [],
+      reap: (awakeSince) => {
+        told.push(awakeSince);
+        return [];
+      },
+      now: () => clock,
+      schedule: (fire) => {
+        armed.push(fire);
+        return { cancel: () => {} };
+      },
+    });
+    const tick = async (after: number): Promise<void> => {
+      clock += after;
+      armed.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    await tick(60_000);
+    await tick(75_000);
+    check("a sweep on time, or a little late, is no sleep", told, [null, null]);
+    await tick(8 * 60 * 60_000);
+    const woke = clock;
+    check("one hours overdue is, and is dated when it woke, in that same sweep", told.at(-1), woke);
+    await tick(60_000);
+    check("which stands while the machine stays up", told.at(-1), woke);
+    await tick(10 * 60_000);
+    check("until it sleeps again", told.at(-1), clock);
+    await parking.shutdown();
   }
 
   // The two sweeps share a clock and nothing else: a throw in the park, or in its report, must not cost that tick its reap.

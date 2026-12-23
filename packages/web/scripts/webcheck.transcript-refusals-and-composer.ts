@@ -723,7 +723,7 @@ process.stdout.write("\nwho is working, and what the box says\n");
   );
   check(
     "with the prompt behind it rather than beside it",
-    /\.then\(\(\) => daemon\.prompt\(sessionRef\.sessionId, body, sending\)\)/.test(composerSrc),
+    /\.then\(\(\) => deliver\(sessionRef, daemon, echo, sending\)\)/.test(composerSrc),
     true,
   );
   check(

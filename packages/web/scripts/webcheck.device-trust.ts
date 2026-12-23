@@ -502,7 +502,7 @@ function mintsWith(key: () => string | null): () => void {
       (storeSrc.match(/this\.connect\(record\)/g) ?? []).length,
       /import \{[^}]*\} from "\.\/store"/.test(machine),
     ],
-    [true, 1, 2, false],
+    [true, 1, 3, false],
   );
   check(
     "and passes the fingerprint somebody compared down to the connection, answering whether it took",

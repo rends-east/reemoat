@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from "react";
 import { clearRevokedKeyNotice, peekRevokedKeyNotice } from "./account";
 import { legalPublishable } from "./legal";
 import { inNativeShell } from "./native";
@@ -6,11 +6,13 @@ import { isSheet, sheetTitle, sheetUpLabel, upFrom } from "./nav";
 import { navigate, parsePath, useOrigin, usePathname, useRoute, useUnder, type Route } from "./router";
 import { sessionGroups, sessionLists, store } from "./store";
 import { AppShell, NothingSelected } from "./ui/AppShell";
-import { backRows, subscribeBack } from "./ui/backSwipe";
+import { backDrawn, subscribeBack } from "./ui/backSwipe";
 import { ChooseServer } from "./ui/ChooseServer";
+import { chunk, warm } from "./ui/chunk";
 import { ForcedPasswordChange } from "./ui/ForcedPasswordChange";
 import { MenuDrawer } from "./ui/MenuDrawer";
 import { StartSheet } from "./ui/NewSession";
+import { ScreenStack, type Over } from "./ui/ScreenStack";
 import { Sheet } from "./ui/Sheet";
 import { SessionBrowser } from "./ui/SessionBrowser";
 import { SignIn } from "./ui/SignIn";
@@ -20,19 +22,39 @@ import { Button, Empty, SHEET_SCROLL, Spinner } from "./ui/bits";
 import { currentView, groupsVersion, subscribeGroups } from "./ui/groups";
 // Not lazy: the board is the first page's home at lg, and a chunk fetched on the first switch kept the pane blank (Q3.729).
 import { Board } from "./ui/board/Board";
+import { useWide } from "./ui/wide";
 import { columnTitle } from "./board";
 import { board } from "./boardStore";
 
 // Lazy, to keep the markdown pipeline and Settings off the sign-in path.
-const SessionView = lazy(async () => ({ default: (await import("./ui/SessionView")).SessionView }));
-const Settings = lazy(async () => ({ default: (await import("./ui/settings/Settings")).Settings }));
+const sessionChunk = chunk(async () => (await import("./ui/SessionView")).SessionView);
+const settingsChunk = chunk(async () => (await import("./ui/settings/Settings")).Settings);
 // A task's page and the form behind `+` are off the first paint, as every screen but the list and the board is.
-const TaskScreen = lazy(async () => ({ default: (await import("./ui/board/TaskScreen")).TaskScreen }));
-const NewTask = lazy(async () => ({ default: (await import("./ui/board/NewTask")).NewTask }));
-const BoardChat = lazy(async () => ({ default: (await import("./ui/board/BoardChat")).BoardChat }));
-const PluginScreen = lazy(async () => ({ default: (await import("./ui/PluginScreen")).PluginScreen }));
-const PluginsSheet = lazy(async () => ({ default: (await import("./ui/plugins/PluginsSheet")).PluginsSheet }));
-const LegalScreen = lazy(async () => ({ default: (await import("./ui/legal/LegalScreen")).LegalScreen }));
+const taskChunk = chunk(async () => (await import("./ui/board/TaskScreen")).TaskScreen);
+const newTaskChunk = chunk(async () => (await import("./ui/board/NewTask")).NewTask);
+const boardChatChunk = chunk(async () => (await import("./ui/board/BoardChat")).BoardChat);
+const pluginChunk = chunk(async () => (await import("./ui/PluginScreen")).PluginScreen);
+const pluginsChunk = chunk(async () => (await import("./ui/plugins/PluginsSheet")).PluginsSheet);
+const legalChunk = chunk(async () => (await import("./ui/legal/LegalScreen")).LegalScreen);
+const { Screen: SessionView } = sessionChunk;
+const { Screen: Settings } = settingsChunk;
+const { Screen: TaskScreen } = taskChunk;
+const { Screen: NewTask } = newTaskChunk;
+const { Screen: BoardChat } = boardChatChunk;
+const { Screen: PluginScreen } = pluginChunk;
+const { Screen: PluginsSheet } = pluginsChunk;
+const { Screen: LegalScreen } = legalChunk;
+
+/** The conversation a launch opens into, so its first commit is that and not a stand-in for it (Q3.768). */
+export async function openingScreen(): Promise<void> {
+  if (parsePath(window.location.pathname).name !== "session") return;
+  await Promise.all([sessionChunk.load(), store.recalled()]);
+}
+
+/** In the order they are likely to be pressed. */
+function warmScreens(): void {
+  void warm([sessionChunk, settingsChunk, newTaskChunk, taskChunk, pluginChunk, pluginsChunk, boardChatChunk]);
+}
 
 const PAGE_TITLE = "Reemoat";
 
@@ -59,12 +81,15 @@ export function App(): ReactNode {
   // Every hook stays above the early returns: a branch that skips one crashes React.
   const up = upFrom(route, under, origin);
 
-  // React state, not a module store: the drawer must close when the path changes, which is also how Back closes it.
-  const [menu, setMenu] = useState(false);
-  const path = usePathname();
-  useEffect(() => setMenu(false), [path]);
-  const openMenu = (): void => setMenu(true);
-  const closeMenu = (): void => setMenu(false);
+  // Not on the sign-in path, which none of them is on.
+  const inside = state.phase !== "signed_out" && (state.host !== null || !inNativeShell());
+  useEffect(() => {
+    if (inside) warmScreens();
+  }, [inside]);
+
+  // Stable, and its state is the menu's own: a press draws the drawer and nothing of the app behind it (Q3.771).
+  const opener = useRef<() => void>(() => {});
+  const openMenu = useCallback(() => opener.current(), []);
 
   const blocked = sessionLists(state).blocked.length;
   useEffect(() => {
@@ -110,15 +135,14 @@ export function App(): ReactNode {
   return (
     <>
       <AppShell state={state} route={background} onMenu={openMenu}>
-        <Suspense fallback={<Waiting />}>{content(state, background, openMenu)}</Suspense>
+        <Screens state={state} route={background} onMenu={openMenu} />
       </AppShell>
       {overlay && <OverlaySheet state={state} route={route} />}
-      <MenuDrawer state={state} open={menu} onClose={closeMenu} />
+      <Menu state={state} opener={opener} />
       <ToastHost />
     </>
   );
 }
-
 
 /** One Sheet for every overlay route, so moving between them never remounts the panel (Q3.484). */
 function OverlaySheet({
@@ -139,7 +163,7 @@ function OverlaySheet({
 
   const spinner = (
     <div className="flex min-h-0 flex-1 items-center justify-center">
-      <Spinner />
+      <LateSpinner />
     </div>
   );
   // A machine the list does not hold is gone only if the list was read; until then the screen waits rather than saying so (Q3.709).
@@ -188,6 +212,22 @@ function OverlaySheet({
   );
 }
 
+/** The drawer is built closed once a launch has settled, so its first opening only slides it. */
+const MENU_AFTER_MS = 1_000;
+
+function Menu({ state, opener }: { state: ReturnType<typeof store.getSnapshot>; opener: RefObject<() => void> }): ReactNode {
+  // React state, not a module store: the drawer must close when the path changes, which is also how Back closes it.
+  const [open, setOpen] = useState(false);
+  const path = usePathname();
+  useEffect(() => setOpen(false), [path]);
+  useLayoutEffect(() => {
+    opener.current = () => setOpen(true);
+  }, [opener]);
+  const close = useCallback(() => setOpen(false), []);
+  const ready = useOutlasted(MENU_AFTER_MS);
+  return <MenuDrawer state={state} open={open} ready={ready} onClose={close} />;
+}
+
 /** Changes only when the screen does, not with state kept in the URL; Sheet re-focuses on it. */
 function screenOf(route: Route): string {
   switch (route.name) {
@@ -219,19 +259,31 @@ function screenOf(route: Route): string {
   }
 }
 
+/** Whether this has been on screen for `ms`. */
+function useOutlasted(ms: number): boolean {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setPast(true), ms);
+    return () => window.clearTimeout(timer);
+  }, [ms]);
+  return past;
+}
+
+/** A launch answers well inside this, and a circle for a moment reads as trouble (Q3.764). */
+const STARTING_SPINNER_MS = 1_000;
+
 /** Past this the one wait with nothing known says what it is waiting on. */
 const STARTING_WORDS_MS = 2_000;
 
 /** The host has not answered its boot call yet: no network is involved, only this device's credential store. */
 function Starting(): ReactNode {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSlow(true), STARTING_WORDS_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const waited = useOutlasted(STARTING_SPINNER_MS);
+  const slow = useOutlasted(STARTING_WORDS_MS);
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-3 p-6">
-      <Spinner />
+      <span className={waited ? "" : "invisible"}>
+        <Spinner />
+      </span>
       {/* Its line is reserved, so the words arriving move nothing. */}
       <p role="status" className="h-4 text-xs text-muted">
         {slow ? "Reading your sign-in from this device…" : ""}
@@ -258,49 +310,53 @@ function StartFailed(): ReactNode {
   );
 }
 
+/** A screen's own code is on this device, so its circle is for the load that turned out slow. */
+const WAITING_SPINNER_MS = 300;
+
 function Waiting(): ReactNode {
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <Spinner />
+      <LateSpinner />
     </div>
   );
 }
 
-function content(
-  state: ReturnType<typeof store.getSnapshot>,
-  route: Route,
-  onMenu: () => void,
-): ReactNode {
+function LateSpinner(): ReactNode {
+  return useOutlasted(WAITING_SPINNER_MS) ? <Spinner /> : null;
+}
+
+/** The screen over the list, and null on the list itself. */
+function overOf(state: ReturnType<typeof store.getSnapshot>, route: Route): Over | null {
   switch (route.name) {
     case "session":
-      return (
-        <>
-          <PhoneList key="list" state={state} onMenu={onMenu} beneath />
-          <SessionView key="session" state={state} sessionRef={route.ref} />
-        </>
-      );
+      return { key: "session", node: <SessionView state={state} sessionRef={route.ref} /> };
     case "task":
-      return (
-        <>
-          <PhoneList key="list" state={state} onMenu={onMenu} beneath />
-          <TaskScreen key="task" state={state} machineId={route.machineId} taskId={route.taskId} />
-        </>
-      );
+      return { key: "task", node: <TaskScreen state={state} machineId={route.machineId} taskId={route.taskId} /> };
     case "boardConfig":
-      return (
-        <>
-          <PhoneList key="list" state={state} onMenu={onMenu} beneath />
-          <BoardChat key="board" state={state} pane={route.pane} />
-        </>
-      );
+      return { key: "board", node: <BoardChat state={state} pane={route.pane} /> };
     default:
-      return (
-        <>
-          <PhoneList key="list" state={state} onMenu={onMenu} beneath={false} />
-          <HomePane key="nothing" state={state} />
-        </>
-      );
+      return null;
   }
+}
+
+function Screens({
+  state,
+  route,
+  onMenu,
+}: {
+  state: ReturnType<typeof store.getSnapshot>;
+  route: Route;
+  onMenu: () => void;
+}): ReactNode {
+  const wide = useWide();
+  const over = overOf(state, route);
+  return (
+    <ScreenStack
+      over={over === null ? null : { key: over.key, node: <Suspense fallback={<Waiting />}>{over.node}</Suspense> }}
+      list={(at) => !wide && <PhoneList state={state} onMenu={onMenu} {...at} />}
+      beside={wide && <HomePane state={state} />}
+    />
+  );
 }
 
 /** The pane beside the list with nothing open in it: the board, wherever the list stands (Q3.721, stage 7). */
@@ -321,29 +377,51 @@ function HomePane({ state }: { state: ReturnType<typeof store.getSnapshot> }): R
   );
 }
 
+/** How far behind the list may fall while a conversation covers it: it is drawn again at most this often. */
+const COVERED_MS = 2_000;
+
+/** A launch into a conversation draws it first and the list under it after. */
+const LIST_AFTER_MS = 600;
+
 /**
- * The phone's list, one element on both routes: under a conversation only while a back swipe draws it, inert and unread, so
- * landing on it remounts nothing (Q3.663).
+ * The phone's list, one element for as long as the app stands: under a conversation it is kept, unseen, so going back shows it
+ * where it was left and mounts nothing (Q3.770). Covered or moving it is the picture last drawn.
  */
 function PhoneList({
   state,
   onMenu,
-  beneath,
+  covered,
+  seen,
+  moving,
+  ref,
 }: {
   state: ReturnType<typeof store.getSnapshot>;
   onMenu: () => void;
-  beneath: boolean;
+  covered: boolean;
+  seen: boolean;
+  moving: boolean;
+  ref: (node: HTMLElement | null) => void;
 }): ReactNode {
-  const rows = useSyncExternalStore(subscribeBack, backRows);
-  if (beneath && rows === null) return null;
+  const dragged = useSyncExternalStore(subscribeBack, backDrawn);
+  const waited = useOutlasted(LIST_AFTER_MS);
+  const live = <SessionBrowser state={state} onMenu={onMenu} />;
+  const drawn = useRef<{ node: ReactElement; at: number } | null>(null);
+  const due = drawn.current === null || (!moving && !dragged && (!covered || performance.now() - drawn.current.at >= COVERED_MS));
+  const node = due ? live : (drawn.current?.node ?? live);
+  const mounted = !covered || dragged || moving || waited || drawn.current !== null;
+  useLayoutEffect(() => {
+    if (mounted && drawn.current?.node !== node) drawn.current = { node, at: performance.now() };
+  });
+  if (!mounted) return null;
   return (
     <div
-      data-back-under={beneath ? "" : undefined}
-      aria-hidden={beneath || undefined}
-      inert={beneath}
-      className={`${beneath ? "pointer-events-none absolute inset-0" : "h-full"} bg-ink lg:hidden`}
+      ref={ref}
+      data-back-under={covered ? "" : undefined}
+      aria-hidden={covered || undefined}
+      // Unseen it is neither painted, focused nor hit, and showing it restyles none of it, as `inert` or `visibility` would.
+      className={`absolute inset-0 bg-ink lg:hidden ${seen || dragged ? "" : "[content-visibility:hidden]"}`}
     >
-      <SessionBrowser state={state} onMenu={onMenu} rows={beneath ? rows : null} />
+      {node}
     </div>
   );
 }

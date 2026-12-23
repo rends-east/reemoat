@@ -33,6 +33,7 @@ Q5.122 (the one socket a client writes to).
   `TRANSCRIPT_SILENT`'s members, plus `drawnElsewhere`'s rows, Q3.762). Change one set, change the other: a row the client draws
   through and the daemon stops at refuses a command the person can see
   (`409 command_not_in_message`). A fence indented under a list item is compared flush-left.
+  A block behind `$ ` or `! ` on every line runs without it (`withoutPrompt`, Q2.292).
 - **No hidden character**: `commandRefusal` in `packages/protocol` is the one copy; the client
   draws ▷ `aria-disabled` with `REFUSAL_SENTENCES`, the daemon answers `400 command_refused`
   with `detail.reason`.

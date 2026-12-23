@@ -5,11 +5,6 @@ const kept = new Map<string, { top: number; left: number }>();
 const refs = new Map<string, (node: HTMLElement | null) => void>();
 const heard = new WeakSet<HTMLElement>();
 
-/** The list a back swipe draws under a conversation is a picture cut to one screen: it neither takes nor writes a place. */
-function picture(node: HTMLElement): boolean {
-  return node.closest("[data-back-under]") !== null;
-}
-
 /** A ref for the scroller called `name`: put back where it last stood when it mounts, and followed while it scrolls. Stable per name. */
 export function keptScroll(name: string): (node: HTMLElement | null) => void {
   const known = refs.get(name);
@@ -19,15 +14,13 @@ export function keptScroll(name: string): (node: HTMLElement | null) => void {
     heard.add(node);
     const at = kept.get(name);
     // Called once its children are in the document, so the height it is put back against is the drawn one.
-    if (at !== undefined && !picture(node)) {
+    if (at !== undefined) {
       node.scrollTop = at.top;
       node.scrollLeft = at.left;
     }
     node.addEventListener(
       "scroll",
-      () => {
-        if (!picture(node)) kept.set(name, { top: node.scrollTop, left: node.scrollLeft });
-      },
+      () => void kept.set(name, { top: node.scrollTop, left: node.scrollLeft }),
       { passive: true },
     );
   };

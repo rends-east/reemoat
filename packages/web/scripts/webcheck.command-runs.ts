@@ -7,6 +7,7 @@ import {
   screenText,
   SENT_OUTPUT_BYTES,
   type CommandRefusal,
+  withoutPrompt,
 } from "@reemoat/protocol";
 import type { RunView, StoredEvent } from "../src/wire.js";
 import { check, report } from "./webcheck.env.js";
@@ -74,6 +75,19 @@ process.stdout.write("\nwhich block offers ▷, and why one is refused\n");
       runnable({ ...shell, available: false }).kind,
     ],
     ["hidden", "hidden", "hidden", "hidden", "hidden", "hidden", "hidden"],
+  );
+  check(
+    "a block behind a prompt runs without it, and a mixed one as written",
+    [
+      withoutPrompt("! cd ~/x && tar -xzf a.tgz"),
+      withoutPrompt("$ echo one\n\n$ echo two"),
+      withoutPrompt("   $ echo indented"),
+      withoutPrompt("$ ls\nfile.txt"),
+      withoutPrompt("$ echo one\n! echo two"),
+      withoutPrompt("echo !done"),
+      withoutPrompt("$HOME/bin/x"),
+    ],
+    ["cd ~/x && tar -xzf a.tgz", "echo one\n\necho two", "   echo indented", "$ ls\nfile.txt", "$ echo one\n! echo two", "echo !done", "$HOME/bin/x"],
   );
   const reasons: [string, CommandRefusal][] = [
     ["   \n\t", "empty"],

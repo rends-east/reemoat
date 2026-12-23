@@ -2031,6 +2031,51 @@ process.stdout.write("\nrefusing to remove a worktree on a count nobody could ta
     check("and the directory is gone", existsSync(workspace.root), false);
   }
 
+  {
+    // Q6.132, against the real git: `worktree remove` deletes what git ignores without a word, and an env file has no other copy.
+    const repo = join(sandbox, "ignoredrepo");
+    mkdirSync(repo, { recursive: true });
+    const git = (...args: string[]): void => void execFileSync("git", ["-C", repo, "-c", "user.name=d", "-c", "user.email=d@example.com", ...args], { stdio: "pipe" });
+    git("init", "-q");
+    writeFileSync(join(repo, ".gitignore"), ".env\nnode_modules\ndist/\ndata/\n*.pyc\n*.pem\n", "utf8");
+    git("add", ".gitignore");
+    git("commit", "-qm", "ignores");
+    const worktreeRoot = join(sandbox, "ignored-worktrees");
+    const make = async (sessionId: string): Promise<SessionWorkspace> =>
+      (await createWorkspace({ cwd: repo, sessionId, policy: "require", worktreeRoot, branchPrefix: "dcheck", runner: hostGit })).workspace;
+    const remove = (workspace: SessionWorkspace, force = false) =>
+      removeWorkspace({ runner: hostGit, workspace, worktreeRoot, force, deleteBranch: false });
+    const fill = (root: string, path: string): void => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), "x\n", "utf8");
+    };
+
+    const built = await make("s_ignored_built");
+    for (const path of ["node_modules/left-pad/index.js", "dist/app.js", "tool/cache.pyc"]) fill(built.root, path);
+    check("what an install or a build put there is no reason to keep a worktree", (await remove(built)).kind, "removed");
+    check("and it is gone", existsSync(built.root), false);
+
+    const holding = await make("s_ignored_env");
+    for (const path of [".env", "data/app.db", "node_modules/left-pad/index.js"]) fill(holding.root, path);
+    symlinkSync(join(repo, "nowhere"), join(holding.root, "dev.pem"));
+    const refused = await remove(holding);
+    const why = refused.kind === "refused" ? refused.refusals : [];
+    check("an env file, a local database and a key are, though git calls the tree clean", why.map((refusal) => refusal.code), ["ignored_files"]);
+    check(
+      "and are named, without the directory an install puts back",
+      why[0]?.code === "ignored_files" && [why[0].count, [...why[0].paths].sort()],
+      [3, [".env", "data/", "dev.pem"]],
+    );
+    check("with everything still on disk", [existsSync(join(holding.root, ".env")), existsSync(join(holding.root, "data", "app.db"))], [true, true]);
+    check("force removes it, as it does over any other refusal", [(await remove(holding, true)).kind, existsSync(holding.root)], ["removed", false]);
+
+    const many = await make("s_ignored_many");
+    for (let i = 0; i < 12; i += 1) fill(many.root, `k${String(i)}.pem`);
+    const long = await remove(many);
+    const first = long.kind === "refused" ? long.refusals[0] : undefined;
+    check("a long list is cut and counted", first?.code === "ignored_files" && [first.count, first.paths.length, first.message.endsWith(" and 4 more")], [12, 8, true]);
+  }
+
   // scripts/client.ts prints only error.message, so the route's sentence is the answer: an unmeasured count must not claim work is here.
 
   // Starts as a git that answers everything, so a case that forgets its own fails as a 200 rather than inheriting refusals.

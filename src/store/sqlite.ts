@@ -30,7 +30,9 @@ import {
   truncateEvent,
   type AgentHandle,
   type AgentStateMemory,
+  type AnsweredSend,
   type OpenQuestionRow,
+  type QueuedRow,
   type ExitReason,
   type EventStore,
   type EventStoreStats,
@@ -358,6 +360,8 @@ function migrate(db: DatabaseSync): void {
 
   if (!hasSession("purpose")) db.exec("ALTER TABLE sessions ADD COLUMN purpose TEXT");
 
+  if (!hasSession("queued_json")) db.exec("ALTER TABLE sessions ADD COLUMN queued_json TEXT");
+  if (!hasSession("answered_sends_json")) db.exec("ALTER TABLE sessions ADD COLUMN answered_sends_json TEXT");
 
   const identityColumns = db.prepare("PRAGMA table_info(identity)").all();
   const has = (name: string): boolean => identityColumns.some((column) => column["name"] === name);
@@ -838,13 +842,13 @@ export class SqliteSessionStore implements SessionStore {
          id, agent, created_at, updated_at, agent_session_id, agent_pid, status, exit_json,
          container_id, agent_pgid, container_started_at,
          turn_counter, last_event_at, perm_seq, perm_salt, resume_gave_up, last_seq, dropped, title, nickname, pinned, rank,
-         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose,
+         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose, queued_json, answered_sends_json,
          workspace_json, workspace_mode, workspace_root, workspace_branch, workspace_base
        ) VALUES (
          :id, :agent, :created_at, :updated_at, :agent_session_id, :agent_pid, :status, :exit_json,
          :container_id, :agent_pgid, :container_started_at,
          :turn_counter, :last_event_at, :perm_seq, :perm_salt, :resume_gave_up, :last_seq, :dropped, :title, :nickname, :pinned, :rank,
-         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose,
+         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose, :queued_json, :answered_sends_json,
          :workspace_json, :workspace_mode, :workspace_root, :workspace_branch, :workspace_base
        )
        ON CONFLICT(id) DO UPDATE SET
@@ -856,6 +860,8 @@ export class SqliteSessionStore implements SessionStore {
          peer_messages_off = excluded.peer_messages_off,
          open_question_json = excluded.open_question_json,
          purpose          = excluded.purpose,
+         queued_json      = excluded.queued_json,
+         answered_sends_json = excluded.answered_sends_json,
          ultracode        = excluded.ultracode,
          agent_state_json = excluded.agent_state_json,
          agent_session_id = excluded.agent_session_id,
@@ -1141,6 +1147,8 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
     peer_messages_off: row.peerMessagesOff ? 1 : 0,
     open_question_json: row.openQuestion == null ? null : JSON.stringify(row.openQuestion),
     purpose: row.purpose ?? null,
+    queued_json: row.queued == null ? null : JSON.stringify(row.queued),
+    answered_sends_json: row.answeredSends === undefined || row.answeredSends.length === 0 ? null : JSON.stringify(row.answeredSends),
     workspace_json: JSON.stringify(row.workspace),
     workspace_mode: row.workspace.mode,
     workspace_root: row.workspace.root,
@@ -1232,6 +1240,39 @@ function toOpenQuestion(value: unknown): OpenQuestionRow | null {
   } catch {
     // Unreadable JSON costs the card, never the session.
     return null;
+  }
+}
+
+/** Unreadable costs what was waiting, never the session. */
+function toQueued(value: unknown): QueuedRow | null {
+  if (value == null) return null;
+  try {
+    const parsed = JSON.parse(String(value)) as { turn?: unknown; entries?: unknown } | null;
+    if (typeof parsed?.turn !== "number" || !Array.isArray(parsed.entries)) return null;
+    const entries = (parsed.entries as (Record<string, unknown> | null)[]).flatMap((entry) =>
+      entry !== null && typeof entry["seq"] === "number" && typeof entry["at"] === "number"
+        ? [{ seq: entry["seq"], at: entry["at"], note: typeof entry["note"] === "string" ? entry["note"] : null, peer: entry["peer"] === true }]
+        : [],
+    );
+    return { turn: parsed.turn, entries };
+  } catch {
+    return null;
+  }
+}
+
+/** Unreadable costs only that a send asked again is sent again. */
+function toAnsweredSends(value: unknown): AnsweredSend[] {
+  if (value == null) return [];
+  try {
+    const parsed: unknown = JSON.parse(String(value));
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as (Record<string, unknown> | null)[]).flatMap((one) =>
+      one !== null && typeof one["key"] === "string" && typeof one["answer"] === "object" && one["answer"] !== null
+        ? [{ key: one["key"], answer: one["answer"] as Record<string, unknown> }]
+        : [],
+    );
+  } catch {
+    return [];
   }
 }
 
@@ -1342,6 +1383,8 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
       peerMessagesOff: Number(row["peer_messages_off"] ?? 0) !== 0,
       openQuestion: toOpenQuestion(row["open_question_json"]),
       purpose: row["purpose"] == null ? null : String(row["purpose"]),
+      queued: toQueued(row["queued_json"]),
+      answeredSends: toAnsweredSends(row["answered_sends_json"]),
     };
   } catch {
     return null;

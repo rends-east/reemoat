@@ -1,15 +1,19 @@
 import { IDLE_PARK_SWEEP_MS } from "./registry.js";
 
+const SLEPT_SWEEPS = 2;
+
 // One clock for two sweeps, park before reap, so a turn abandoned this tick is not parked in it (Q2.224).
 // Whether a session may go is ManagedSession.parkable's; this class only decides when to look.
 export interface IdleParkOptions {
   park: () => Promise<string[]>;
   /** A thunk read at every tick, since the environment is read after construction; it gates park alone. */
   enabled?: () => boolean;
-  reap?: () => readonly string[];
+  /** Given when this machine last woke, null while it has not slept: silence is counted from there at the earliest (Q2.290). */
+  reap?: (awakeSince: number | null) => readonly string[];
   reapEnabled?: () => boolean;
   schedule?: (fn: () => void, ms: number) => { cancel: () => void };
   sweepMs?: number;
+  now?: () => number;
   /** Reported so an operator can tell a parked agent from a crashed one. */
   onParked?: (ids: readonly string[]) => void;
   onAbandoned?: (ids: readonly string[]) => void;
@@ -19,8 +23,16 @@ export class IdleParking {
   private timer: { cancel: () => void } | null = null;
   private stopped: Promise<void> | null = null;
   private running = false;
+  private lastTick: number;
+  private awakeSince: number | null = null;
 
-  private constructor(private readonly options: IdleParkOptions) {}
+  private constructor(private readonly options: IdleParkOptions) {
+    this.lastTick = this.now();
+  }
+
+  private now(): number {
+    return (this.options.now ?? Date.now)();
+  }
 
   /** Always armed: enabled is asked at every tick, not once. */
   static start(options: IdleParkOptions): IdleParking {
@@ -54,6 +66,10 @@ export class IdleParking {
   private async tick(): Promise<void> {
     this.timer = null;
     if (this.stopped !== null) return;
+    const now = this.now();
+    // Nothing ran for longer than two of these are ever apart: the machine slept, and what is silent now had no chance to speak.
+    if (now - this.lastTick > SLEPT_SWEEPS * (this.options.sweepMs ?? IDLE_PARK_SWEEP_MS)) this.awakeSince = now;
+    this.lastTick = now;
     // Skipped, not queued: guards an injected schedule that fires twice.
     if (!this.running) {
       this.running = true;
@@ -65,7 +81,7 @@ export class IdleParking {
       });
       await sweep(() => {
         if (!(this.options.reapEnabled?.() ?? true)) return;
-        const abandoned = this.options.reap?.() ?? [];
+        const abandoned = this.options.reap?.(this.awakeSince) ?? [];
         if (abandoned.length > 0) this.options.onAbandoned?.(abandoned);
       });
       this.running = false;

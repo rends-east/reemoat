@@ -1,4 +1,5 @@
 import type { SessionKey } from "./ids";
+import { mintSendKey } from "./resend";
 import type { PromptAttachmentRef, StoredEvent } from "./wire";
 
 /** A sent message the log has not returned yet, drawn at the transcript's foot; module state keyed by session, as in attach.ts. */
@@ -9,6 +10,8 @@ export interface PendingEcho {
   /** The newest seq this tab held when it sent, from `sendFloor`: only a prompt event past it can be this message. */
   after: number;
   attachments: readonly PromptAttachmentRef[];
+  /** What the daemon knows this send by, so asking it again cannot send it twice (Q5.123). */
+  key?: string;
 }
 
 const NONE: readonly PendingEcho[] = [];
@@ -83,6 +86,17 @@ export function clearEcho(key: SessionKey, sent?: PendingEcho): void {
   changed();
 }
 
+/** A send given back in doubt and sent again unchanged is the same message, and keeps its key; anything else is a new one. */
+export function sendKeyFor(key: SessionKey, text: string, attachments: readonly PromptAttachmentRef[]): string {
+  const doubt = doubted.get(key);
+  const same = doubt !== undefined && doubt.text === text && sameFiles(doubt.attachments, attachments);
+  return (same ? doubt.key : undefined) ?? mintSendKey();
+}
+
+function sameFiles(a: readonly PromptAttachmentRef[], b: readonly PromptAttachmentRef[]): boolean {
+  return a.length === b.length && a.every((file, i) => file.uploadId === b[i]?.uploadId);
+}
+
 /** The request failed in transit, so whether the daemon took the message is not known; only its log can say. */
 export function doubtSend(key: SessionKey, sent: PendingEcho): void {
   doubted.set(key, sent);
@@ -126,8 +140,7 @@ export function isEchoOf(echo: PendingEcho, stored: StoredEvent): boolean {
   const event = stored.event;
   if (event.type !== "prompt" || stored.seq <= echo.after || stored.seq > echo.seq) return false;
   if (event.text !== echo.text) return false;
-  const files = event.attachments ?? [];
-  return files.length === echo.attachments.length && files.every((file, i) => file.uploadId === echo.attachments[i]?.uploadId);
+  return sameFiles(event.attachments ?? [], echo.attachments);
 }
 
 /** In the commit its prompt event lands in: the socket routinely beats the POST, and waiting for the seq drew the message twice (Q3.653). */

@@ -44,5 +44,5 @@ export {
   type NoiseTransport,
   type StaticKey,
 } from "./noise.js";
-export { commandRefusal, MAX_RUN_COMMAND_BYTES, type CommandRefusal } from "./command.js";
+export { COMMAND_PROMPTS, commandRefusal, MAX_RUN_COMMAND_BYTES, withoutPrompt, withPrompt, type CommandRefusal } from "./command.js";
 export { lastUtf8, outputMessage, screenText, SENT_OUTPUT_BYTES } from "./runText.js";

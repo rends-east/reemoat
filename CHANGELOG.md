@@ -25,6 +25,24 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+### Changed
+
+- **The app opens on what it last showed.** The list and the conversations opened most recently (the last 12) are kept on this device and drawn at once, then brought up to date; a launch no longer waits for the server. A remembered session shows no status until its machine has answered. The copy is deleted when you sign out, wherever that was done from.
+- **A circle means trouble with the network.** Coming back to the app gives the connection five seconds before anything is drawn about it, however long you were away, and a launch no longer opens on one.
+- **An answer arrives evenly.** Text is let out at a steady pace and the conversation glides after it, instead of jumping several lines at a time; under a finger nothing moves. Drawing a long answer costs a phone much less.
+- **Conversations, screens and the menu open and close at once, and slide.** The list stays alive under an open conversation and is where you left it; a long conversation draws its end first and the rest above it. On a slow phone the longest one took a second to start moving after a press and now takes a tenth.
+
+### Fixed
+
+- **A message sent on a bad connection is delivered once.** If its answer is lost, the app asks again by itself for up to a minute and the machine recognises the message, so it neither returns to the box nor reaches the agent twice. A message written just as the connection drops waits up to 15 seconds for it. Update the machines before the app, or it behaves as before.
+- **A message waiting for the agent survives a restart of the machine's daemon** and is delivered once the agent is back.
+- **What you type while a message is on its way is kept** if that message comes back to the box.
+- **A computer that slept in the middle of a turn no longer has that turn ended when it wakes.** Hours asleep were counted as the agent saying nothing.
+- **On Linux, a build killed for lack of memory no longer stops the daemon and every other agent.** Applied by the next `deploy/deploy.sh`.
+- **Removing a worktree no longer deletes an `.env` or a local database without a word.** Files git ignores that nothing would rebuild are named and refuse the removal, unless it is forced.
+- **An agent installed or assembled on a machine can be given a task at once**, not up to a minute later.
+- **Scrolling up slowly while the agent is writing is no longer pulled back down.** The conversation let go of its foot only after a quick movement; a slow one was undone by every new piece of text.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added

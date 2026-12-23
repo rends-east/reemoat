@@ -38,12 +38,11 @@ import { exitSays } from "../runs";
 import { MessageContext, RunContext, type MessageRun } from "./runContext";
 import { COLUMN, Dot, Empty, Icon, Badge, shortDuration, TAP_GROW_Y, TranscriptSkeleton } from "./bits";
 import { WorkingMark } from "./Mark";
+import { useRowWindow, type RowView } from "./rowWindow";
 import { TaskPanel } from "./TaskPanel";
 import { ChangeCounts, DiffView } from "./DiffView";
 import {
-  buildTail,
   elicitationOutcome,
-  permissionDecisions,
   refused,
   resolvedByText,
   runSummary,
@@ -59,6 +58,7 @@ import {
   agentTasks,
   streamedSinceTool,
   splitWaiting,
+  tailOf,
   SUMMARY_CHARS,
   type AgentTask,
   type AnsweredQuestion,
@@ -78,6 +78,7 @@ const ASK_CLEARANCE = 20;
 
 export function EventList({
   transcript,
+  view = null,
   empty = null,
   askHeight,
   onResized,
@@ -100,6 +101,8 @@ export function EventList({
   onStopTask,
 }: {
   transcript: Transcript;
+  /** Where it is read: the rows out of sight above are drawn later. Absent, all of them are. */
+  view?: RowView | null;
   askHeight: number;
   /** Must be referentially stable: it rides a context past the memoised TailRow. */
   onResized: () => void;
@@ -130,14 +133,15 @@ export function EventList({
   onStopTask: ((task: BackgroundTask) => Promise<void>) | null;
 }): ReactNode {
   const cut = transcript.clearedAt ?? 0;
-  // Over every loaded event, not only drawn rows: a request above the fold decides how its answer reads.
-  const decisions = useMemo(() => permissionDecisions(transcript.events), [transcript.events]);
   const held = waitBelow ? queued : NOTHING_QUEUED;
-  const { rows, taskFloor, turnEdges } = useMemo(
-    () => buildTail(transcript.events, transcript.gaps, cut, decisions, held),
-    [transcript.events, transcript.gaps, cut, decisions, held],
+  // Its decisions are over every loaded event, not only drawn rows: a request above the fold decides how its answer reads.
+  const { decisions, tail } = useMemo(
+    () => tailOf(transcript.events, transcript.gaps, cut, held),
+    [transcript.events, transcript.gaps, cut, held],
   );
+  const { rows, taskFloor, turnEdges } = tail;
   const { drawn, waiting } = useMemo(() => splitWaiting(rows, held), [rows, held]);
+  const { start, ref } = useRowWindow(drawn, view);
   // Needs the drawn row count: hundreds of held events can draw a single row.
   const notice = transcriptNotice({
     loadedFrom: transcript.loadedFrom,
@@ -185,6 +189,7 @@ export function EventList({
     // sel-root covers selection in the space between messages, which no message owns.
     // select-text because the app's body refuses selection, and this column is the conversation (Q3.717).
     <div
+      ref={ref}
       className={`sel-root ${COLUMN} px-4 pt-2 select-text`}
       style={{
         paddingBottom:
@@ -192,8 +197,8 @@ export function EventList({
       }}
     >
 
-      {/* Every arm is about the conversation's beginning, so it is drawn at the head, not the foot (Q3.423). */}
-      {(notice?.kind === "floor" ||
+      {/* Every arm is about the conversation's beginning, so it is drawn at the head, not the foot (Q3.423), once the head is drawn. */}
+      {start === 0 && (notice?.kind === "floor" ||
         notice?.kind === "ceiling" ||
         notice?.kind === "loading" ||
         notice?.kind === "stalled") && (
@@ -210,19 +215,19 @@ export function EventList({
       {notice?.kind === "empty" && (empty ?? <Empty>Nothing yet — send the first message below.</Empty>)}
 
       <ResizedContext.Provider value={onResized}>
-        <div className="space-y-1.5">
+        <div data-rows="" className="space-y-1.5">
           {notice?.kind === "skeleton" && <TranscriptSkeleton />}
           <DecisionsContext.Provider value={decisions}>
             <QueuedContext.Provider value={queued}>
               <TasksContext.Provider value={taskStates}>
                 <OpenTasksContext.Provider value={onOpenTasks}>
-                  {drawn.map((node, index) => (
+                  {(start === 0 ? drawn : drawn.slice(start)).map((node, index) => (
                     <TailRow
                       key={node.key}
                       node={node}
                       files={files}
                       // While the agent works, its newest row may still grow, so no block in it runs yet (Q1.664).
-                      finished={node.kind !== "text" || !working || index < drawn.length - 1}
+                      finished={node.kind !== "text" || !working || start + index < drawn.length - 1}
                     />
                   ))}
                   {/* Under the answer it waits on, above what is still on its way: moved into place once handed over (Q3.754). */}
@@ -659,7 +664,7 @@ function TextRun({
   if (role === "user") return <UserBubble text={text} />;
   return (
     <MessageContext.Provider value={message}>
-      <Markdown text={text} />
+      <Markdown text={text} finished={finished} />
     </MessageContext.Provider>
   );
 }

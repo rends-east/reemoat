@@ -74,13 +74,26 @@ function republish(): void {
   published = entries.map((entry) => entry.layer);
 }
 
+/** Past a sheet's own slide: making the app inert restyles every element of it, which held up the frame the slide starts on (Q3.771). */
+const INERT_AFTER_MS = 300;
+
+let inertTimer: number | undefined;
+
 // Refcounted over sheets only, so an inner sheet closing does not clear it; `inert` is also the focus trap.
 function syncInert(): void {
   const root = document.getElementById("root");
   if (root === null) return;
   const covering = entries.some((entry) => entry.layer.kind === "sheet");
-  if (covering) root.setAttribute("inert", "");
-  else root.removeAttribute("inert");
+  window.clearTimeout(inertTimer);
+  if (!covering) {
+    root.removeAttribute("inert");
+    return;
+  }
+  if (root.hasAttribute("inert")) return;
+  // The focus leaves at once, and a phone's keyboard with it; the scrim takes every press until then.
+  const held = document.activeElement;
+  if (held instanceof HTMLElement && root.contains(held)) held.blur();
+  inertTimer = window.setTimeout(() => root.setAttribute("inert", ""), INERT_AFTER_MS);
 }
 
 function onKeyDown(event: KeyboardEvent): void {

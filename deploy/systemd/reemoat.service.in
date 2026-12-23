@@ -52,5 +52,10 @@ TimeoutStopSec=30
 # process groups themselves, are still guaranteed to go at the end.
 KillMode=mixed
 
+# One build the kernel kills for memory is that build's failure. By default systemd
+# answers it by stopping the unit: the daemon and every other agent with it.
+# Ignored, with a line in the journal, by a systemd older than 243.
+OOMPolicy=continue
+
 [Install]
 WantedBy=default.target

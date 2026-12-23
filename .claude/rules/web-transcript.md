@@ -162,8 +162,8 @@ are `background-work.md`'s.
   toast. It is `EventList.tsx`'s.
 
 **Loading**
-- **A conversation loads whole, from the top.** No render window: `loadAll` pages backwards
-  at `EVENTS_PAGE_LIMIT` until the log's start, the agent's `/clear`, or 16 MiB; no per-run
+- **A conversation loads whole, from the top**, drawn end first (`web-smoothness.md`): `loadAll` pages
+  back until the log's start, the agent's `/clear`, or 16 MiB; no per-run
   budget, no fetch-more control. `sameNode` pays for it; `decisions` is a context, not a prop.
   Q3.114. `MAX_TRANSCRIPT_BYTES` (16 MiB) is the only ceiling on one conversation, with no
   event count; `MAX_HELD_TRANSCRIPTS` (12) caps the tab in `trimTranscripts`, never evicting a
@@ -184,13 +184,12 @@ are `background-work.md`'s.
   paging reached the floor (`unfetched === 0`). Q3.46, Q3.47.
 - **`transcriptNotice` in `store.ts` is the one answer to why a conversation does not start
   at its beginning**: `skeleton`, `loading`, `stalled`, `ceiling`, `floor`, `empty`.
-  `EventList` draws exactly that, one string feeding the `role="status"` region too. It
-  reads the same five `Transcript` fields as `loadStop`; `webcheck` asserts totality over a
-  720-state grid. Q3.112.
+  `EventList` draws exactly that, one string feeding the `role="status"` region too, off
+  `loadStop`'s five `Transcript` fields; `webcheck` sweeps 720 states. Q3.112.
 - **Only the reader takes the conversation off its foot**, `ui/follow.ts`
   (`followsAfterScroll`, `useFollow`): every commit, an observer on box and content, and
-  every scroll event pin it before paint. A move is judged from where the box was left. A
-  send lands at the foot. A resize writes the offset through (`resync`, Q3.664);
+  every scroll event pin it before paint. A move is judged before the foot is, and
+  holds for `LEAVE_HOLD_MS`. Q3.763. A send lands at the foot. A resize writes the offset through (`resync`, Q3.664);
   `[overflow-anchor:none]`. Q3.648. Wrapping moves nothing: `fitToContent` holds the form's
   height when measuring; the ask card reports in layout effects. Q3.649.
 

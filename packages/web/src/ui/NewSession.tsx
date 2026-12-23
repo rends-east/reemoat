@@ -20,7 +20,7 @@ import { nativeBoot, pickFolderNative } from "../native";
 import { agentStripPath, settingsPath } from "../settings";
 import { navigate, newPath, sessionPath, type Route } from "../router";
 import { machinesAsDrawn, store, type AppState, type DrawnMachine } from "../store";
-import type { AgentAvailability, AgentStripEntry, CustomAgent, DirEntry, Me, SystemInfo } from "../wire";
+import type { AgentAvailability, AgentStripEntry, CustomAgent, DirEntry, Me, SessionSnapshot, SystemInfo } from "../wire";
 import { customAgentSubline, harnessSubline, offersStripTile, startableHere } from "../agents";
 import { defaultRow, orderStrip, stripKey, type StripRow } from "../agentStrip";
 import { AgentGlyph } from "./AgentIcons";
@@ -176,9 +176,16 @@ let nicknameDraft: { text: string; rolled: boolean } | null = null;
 // The same, for No folder; a start clears it, as it does the name (Q3.751).
 let noFolderDraft = false;
 
+// Names a daemon refused that no listing showed: the list stops at SESSION_LIST_LIMIT and an old ended row still holds its name.
+const refusedNicknames = new Set<string>();
+// How many rolled names one press may try before the refusal is shown.
+const ROLL_ATTEMPTS = 8;
+
 /** Every name this client can see on any machine, so a roll avoids them all; ended sessions keep theirs. */
 function seenNicknames(state: AppState): Set<string> {
-  return nicknamesIn(state.rowsByKey.values());
+  const seen = nicknamesIn(state.rowsByKey.values());
+  for (const name of refusedNicknames) seen.add(name);
+  return seen;
 }
 
 /** The standing draft, or a fresh roll where there is none or the one rolled has since been taken. */
@@ -385,14 +392,24 @@ function NewSession({
     }
     setBusy(true);
     setError(null);
-    void daemon
-      // Neither `worktree` nor `branch` is sent: the daemon's `auto` default decides.
-      .createSession(
-        picked.kind === "custom"
-          ?
-            { agent: "", customAgent: picked.id, ...where, nickname }
-          : { agent: picked.id, ...where, nickname },
-      )
+    // Neither `worktree` nor `branch` is sent: the daemon's `auto` default decides.
+    const create = (name: string, attempts: number): Promise<{ session: SessionSnapshot }> =>
+      daemon
+        .createSession(
+          picked.kind === "custom"
+            ? { agent: "", customAgent: picked.id, ...where, nickname: name }
+            : { agent: picked.id, ...where, nickname: name },
+        )
+        .catch((cause: unknown) => {
+          // A rolled name is ours to replace; one somebody typed is refused as typed.
+          if (!ApiError.isApiError(cause) || cause.code !== "nickname_taken") throw cause;
+          if (nicknameDraft?.rolled !== true || nicknameDraft.text !== name || attempts <= 1) throw cause;
+          refusedNicknames.add(name);
+          const next = randomNickname(seenNicknames(state));
+          editNickname(next, true);
+          return create(next, attempts - 1);
+        });
+    void create(nickname, ROLL_ATTEMPTS)
       .then((result) => {
         nicknameDraft = null;
         noFolderDraft = false;

@@ -3,7 +3,7 @@ import { LinkSync, linkCandidate, type LinkCandidate, type LinkScope, type LinkS
 import { forgetAttachments } from "./attach";
 import { drawnInNoList } from "./boardAgent";
 import { forgetAllConfig, rememberConfig, rememberedConfig } from "./configMemory";
-import { claimEcho, clearEcho, landEcho, settleEcho, type PendingEcho } from "./echo";
+import { claimEcho, clearEcho, echoVersion, landEcho, settleEcho, type PendingEcho } from "./echo";
 import { forgetHiddenFinished } from "./finishedTasks";
 import { forgetAsks } from "./ask";
 import { forgetChoices } from "./choices";
@@ -60,9 +60,24 @@ import {
 import { machineDisplayName, machineOrder, machineOrderVersion, orderMachines } from "./machineOrder";
 import { mergeOptimistic } from "./sessionOrder";
 import { provideSignInAuth } from "./signInAuth";
+import {
+  dropConversation,
+  forgetRemembered,
+  keepConversations,
+  keptPart,
+  lastingMachine,
+  lastingRow,
+  readConversations,
+  readList,
+  REMEMBER_FOR_MS,
+  rememberedAccount,
+  writeList,
+  type KeptConversation,
+  type RememberedMachine,
+} from "./remembered";
 import { confirmDue } from "./slot";
 import { SessionStream, type StreamSink, type StreamStatus } from "./stream";
-import { monotonicNow, raiseSuspicion, trusted } from "./wake";
+import { drawnNow, isAway, monotonicNow, raiseSuspicion, seenSince, trusted } from "./wake";
 import {
   countsAsLive,
   hasLiveAgent,
@@ -99,6 +114,22 @@ export const MAX_TRANSCRIPT_BYTES = 16 * 1024 * 1024;
 export const MAX_AUTO_HISTORY = 5_000;
 /** Mirrors the daemon's `EVENTS_PAGE_LIMIT`; its byte cap still governs heavy pages. */
 export const HISTORY_PAGE = 5_000;
+/** What a conversation with nothing drawn yet asks for: about a screen, in one answer rather than several (Q3.773). */
+export const HISTORY_FIRST = 200;
+/** And the step between that and a whole page, for an opening whose newest events draw little. */
+export const HISTORY_SECOND = 1_000;
+/** Past any frame a visible window waits for, so only a hidden one is published by it. */
+const FRAME_BACKSTOP_MS = 200;
+/** Between two publishes of a streamed answer, whose text is let out no faster than this (`REVEAL_TICK_MS`). */
+const STREAM_PACE_MS = 48;
+/** At most one part in this many of the time goes to drawing one: a long log is walked whole for each. */
+const DRAW_SHARE = 4;
+
+/** Between two writes of what the next launch draws first; a hidden window writes at once. */
+const REMEMBER_EVERY_MS = 10_000;
+/** A conversation opened at launch waits this long for its kept copy, and is then read from its machine as before. */
+const RECALL_PATIENCE_MS = 500;
+
 /** Mirrors the daemon's `ATTACH_REPLAY_MAX`: asking for more silently gets less. */
 export const ATTACH_REPLAY_MAX = 2_000;
 const PRIME_WINDOW = 60;
@@ -181,6 +212,11 @@ export function gapPlan(reason: LaggedFrame["reason"], to: number): GapPlan {
   return { kind: "record", reason };
 }
 
+/** How far back the next window reaches, by what is already held: the first is drawn at once and the rest arrive above it. */
+export function historySpan(held: number): number {
+  return held === 0 ? HISTORY_FIRST : held < HISTORY_SECOND ? HISTORY_SECOND : HISTORY_PAGE;
+}
+
 export interface HistoryWindow {
   block: StoredEvent[];
   /** Null when no page answered, which must never read as a floor of zero. */
@@ -194,10 +230,11 @@ export async function fillWindow(
   fetchPage: (since: number) => Promise<{ events: readonly StoredEvent[]; firstSeq: number }>,
   loadedFrom: number,
   budget: number,
+  reach = HISTORY_PAGE,
 ): Promise<HistoryWindow> {
   const top = loadedFrom - 1;
   const block: StoredEvent[] = [];
-  let cursor = Math.max(0, top - HISTORY_PAGE);
+  let cursor = Math.max(0, top - reach);
   let firstSeq: number | null = null;
   let fetched = 0;
 
@@ -561,6 +598,17 @@ class AppStore implements StreamSink {
   private connections = new Map<MachineId, MachineConnection>();
   private daemons = new Map<MachineId, DaemonClient>();
   private listed = new Set<MachineId>();
+  /** What a conversation begun again is still drawn as, until its first page lands or its replay does. */
+  private standing = new Map<SessionKey, { was: Transcript; until: "page" | "replay" }>();
+  /** The registry as last listed, which the next launch draws before it can ask. */
+  private records: readonly MachineRecord[] = [];
+  private unsaved = new Set<SessionKey>();
+  private keptKeys = new Set<SessionKey>();
+  private rememberTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Only while signed in: nothing is written for an account that has just been forgotten. */
+  private mayRemember = false;
+  private recalling: Promise<void> | null = null;
+  private rootsAsked = new Set<MachineId>();
   private sessionsFailed = new Set<MachineId>();
   private pluginsRead = new Map<MachineId, "known" | "failed">();
   private rows = new Map<SessionKey, SessionRow>();
@@ -670,6 +718,11 @@ class AppStore implements StreamSink {
   private commandsCache: ReadonlyMap<SessionKey, AgentCommandList> | null = null;
 
   private emit(): void {
+    this.uncache();
+    this.publish();
+  }
+
+  private uncache(): void {
     this.machinesCache = null;
     this.sessionsCache = null;
     this.rowsByKeyCache = null;
@@ -678,7 +731,6 @@ class AppStore implements StreamSink {
     this.pluginsReadCache = null;
     this.transcriptsCache = null;
     this.commandsCache = null;
-    this.publish();
   }
 
   private emitTranscripts(): void {
@@ -686,7 +738,41 @@ class AppStore implements StreamSink {
     this.publish();
   }
 
+  /** What a streamed batch is waiting on: its turn, then a frame. */
+  private pending: { raf: number | null; timer: ReturnType<typeof setTimeout> } | null = null;
+  private publishedAt = -Infinity;
+  /** What the last publish took to draw. */
+  private drawCost = 0;
+
+  /**
+   * Published on a frame, however much lands before it and at a pace the device can draw: an agent sends a dozen tokens between two
+   * frames, and a render for each left a phone three times behind the answer (Q3.765). Any other publish carries what was waiting.
+   */
+  private publishSoon(): void {
+    if (this.pending !== null) return;
+    // No frames in node, where the drivers read each publish as it lands.
+    if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+      this.publish();
+      return;
+    }
+    const run = (): void => this.publish();
+    const onFrame = (): void => {
+      // A hidden window is given no frames, and its transcript still has to be there when it is shown.
+      this.pending = { raf: window.requestAnimationFrame(run), timer: setTimeout(run, FRAME_BACKSTOP_MS) };
+    };
+    const wait = this.publishedAt + Math.max(STREAM_PACE_MS, this.drawCost * DRAW_SHARE) - monotonicNow();
+    if (wait > 0) this.pending = { raf: null, timer: setTimeout(onFrame, wait) };
+    else onFrame();
+  }
+
   private publish(): void {
+    if (this.pending !== null) {
+      if (this.pending.raf !== null) window.cancelAnimationFrame(this.pending.raf);
+      clearTimeout(this.pending.timer);
+      this.pending = null;
+    }
+    const began = monotonicNow();
+    this.publishedAt = began;
     if (this.machinesCache === null) {
       const raw = [...this.connections.values()].map((c) => c.state());
       const now = monotonicNow();
@@ -696,7 +782,7 @@ class AppStore implements StreamSink {
       const was = this.downAt;
       this.downAt = wireDownSince(was, raw, now, retriedDown);
       this.held = new Set();
-      this.machinesCache = raw.map((machine) => this.drawnMachine(machine, now));
+      this.machinesCache = raw.map((machine) => this.drawnMachine(machine, drawnNow()));
       this.doubtedCache = null;
       this.listFailingCache = new Map(this.listFailing);
       // Up by whatever door it came back through: the next time it is found down is a first failure again, asked about at once.
@@ -716,7 +802,7 @@ class AppStore implements StreamSink {
     this.listedCache ??= new Set(this.listed);
     this.sessionsFailedCache ??= new Set(this.sessionsFailed);
     this.pluginsReadCache ??= new Map(this.pluginsRead);
-    this.transcriptsCache ??= new Map(this.transcripts);
+    this.transcriptsCache ??= this.drawnTranscripts();
     this.commandsCache ??= new Map(
       [...this.commandLists].map(([key, entry]) => [key, { commands: entry.commands, dropped: entry.dropped }] as const),
     );
@@ -739,6 +825,18 @@ class AppStore implements StreamSink {
     };
     this.armHold();
     for (const listener of this.listeners) listener();
+    // React draws a store's change in a microtask the listeners asked for, so ahead of this one.
+    queueMicrotask(() => (this.drawCost = monotonicNow() - began));
+  }
+
+  /** Each as it is held, but for one begun again, which is drawn as it stood until what replaces it is here. */
+  private drawnTranscripts(): Map<SessionKey, Transcript> {
+    const drawn = new Map(this.transcripts);
+    for (const [key, { was }] of this.standing) {
+      const now = drawn.get(key);
+      if (now !== undefined) drawn.set(key, { ...was, stream: now.stream, loadingHistory: true });
+    }
+    return drawn;
   }
 
   private drawnMachine(machine: MachineState, now: number): MachineState {
@@ -755,6 +853,11 @@ class AppStore implements StreamSink {
 
   /** One timer for the earliest hold to run out; what it publishes then is the fact as it stands. */
   private armHold(): void {
+    // Nothing runs out unseen: the clock this is weighed on stands still, and `noteReturn` arms it again (Q3.764).
+    if (isAway()) {
+      this.disarmHold();
+      return;
+    }
     let due: number | null = this.serverRaw !== this.snapshot.server ? serverDrawnAt(this.serverRaw, this.serverLearnedAt) : null;
     for (const id of this.held) {
       const since = this.downAt.get(id);
@@ -764,6 +867,28 @@ class AppStore implements StreamSink {
     this.holdDue = due;
     if (this.holdTimer !== null) clearTimeout(this.holdTimer);
     this.holdTimer = due === null ? null : setTimeout(() => this.releaseHolds(), Math.max(0, due - monotonicNow()));
+  }
+
+  private disarmHold(): void {
+    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.holdDue = null;
+  }
+
+  noteAway(): void {
+    this.disarmHold();
+    this.remember();
+  }
+
+  /** What is still held is dated from the return, so a reader coming back is given the whole quiet window; what was drawn before stands (Q3.764). */
+  noteReturn(): void {
+    this.downAt = new Map([...this.downAt].map(([id, at]) => [id, this.held.has(id) ? seenSince(at) : at]));
+    const { state, since } = this.serverRaw;
+    if (since !== null && this.snapshot.server.state !== state) {
+      this.serverRaw = { state, since: seenSince(since) };
+      if (this.serverLearnedAt !== null) this.serverLearnedAt = seenSince(this.serverLearnedAt);
+    }
+    this.releaseHolds();
   }
 
   /** Weighs again what is held: a timer that fired a hair early finds it still held, and `publish` sets it again. */
@@ -856,6 +981,8 @@ class AppStore implements StreamSink {
       return;
     }
     // Asked afresh: an answer left over from before a sign-in is not this account's.
+    this.mayRemember = true;
+    this.recall();
     this.patch({ phase: "loading", cpError: null, ...this.serverFacts("unknown", monotonicNow()) });
 
     const began = monotonicNow();
@@ -869,6 +996,7 @@ class AppStore implements StreamSink {
         }),
         this.refreshLocalMachine(),
       ]);
+      this.records = machines;
       for (const record of machines) {
         const id = machineId(record.id);
         const existing = this.connections.get(id);
@@ -905,7 +1033,106 @@ class AppStore implements StreamSink {
     this.startPolling();
     // A first listing that failed before the poll existed is asked again as soon as any other.
     if (this.listingFailures > 0) this.soon(this.listingWait());
-    await this.resume("bootstrap");
+    // Since the launch, so a route a remembered conversation has just dialled is not suspected of being an old one.
+    await this.resume("bootstrap", began);
+  }
+
+  /** Draws what this account last saw here, before anything is asked: a launch is a list and its conversations, not a wait (Q3.767). */
+  private recall(): void {
+    const account = rememberedAccount();
+    if (account === null || this.connections.size > 0) return;
+    const machines = readList(account) ?? [];
+    this.records = machines.map((machine) => machine.record);
+    for (const { record, roots, rows } of machines) {
+      const id = machineId(record.id);
+      const connection = this.connect(record);
+      this.connections.set(id, connection);
+      this.daemons.set(id, new DaemonClient(connection));
+      this.rootsByMachine.set(id, roots);
+      // No process of it has answered this sitting, so its first listing outranks these rows, whatever their logs' lengths (Q3.711).
+      this.instances.set(id, "");
+      for (const { snapshot, daemonNow, fetchedAt } of rows) {
+        const ref = refOf(id, sessionId(snapshot.id));
+        const key = keyOf(ref);
+        this.rows.set(key, { key, ref, machineName: record.name, snapshot, daemonNow, fetchedAt, heldConfig: rememberedConfig(key) });
+      }
+    }
+    if (this.rows.size === 0) return;
+
+    const recalling = Promise.race([readConversations(account), sleep(RECALL_PATIENCE_MS)]).then((kept) => {
+      if (this.recalling !== recalling) return;
+      this.recalling = null;
+      // Oldest first, since what is held past the bound goes in the order it came.
+      for (const one of (kept ?? []).reverse()) this.recallConversation(account, one);
+      this.emit();
+      for (const { record } of machines) this.attachWanted(machineId(record.id));
+    });
+    this.recalling = recalling;
+  }
+
+  /** Settled once what a launch draws is held; in the shell that is after the host has said whose it is. */
+  async recalled(): Promise<void> {
+    await hostReady;
+    await this.recalling;
+  }
+
+  private recallConversation(account: string, kept: KeptConversation): void {
+    if (!this.rows.has(kept.key)) {
+      void dropConversation(account, kept.key);
+      return;
+    }
+    this.keptKeys.add(kept.key);
+    if (this.transcripts.has(kept.key)) return;
+    const { events, gaps, heldBytes, loadedFrom, daemonFirstSeq, clearedAt } = kept;
+    this.transcripts.set(kept.key, { ...EMPTY_TRANSCRIPT, events, gaps, heldBytes, loadedFrom, daemonFirstSeq, clearedAt });
+  }
+
+  private rememberSoon(key?: SessionKey): void {
+    if (!this.mayRemember) return;
+    if (key !== undefined) this.unsaved.add(key);
+    this.rememberTimer ??= setTimeout(() => this.remember(), REMEMBER_EVERY_MS);
+  }
+
+  private remember(): void {
+    if (this.rememberTimer !== null) clearTimeout(this.rememberTimer);
+    this.rememberTimer = null;
+    const account = rememberedAccount();
+    if (!this.mayRemember || account === null) return;
+    const now = Date.now();
+    // Before the registry answers this sitting, what is on disk is as good as what is held.
+    if (this.registryKnown) {
+      const machines = this.records.map((record): RememberedMachine => ({
+        record: lastingMachine(record),
+        roots: [...(this.rootsByMachine.get(machineId(record.id)) ?? [])],
+        rows: [...this.rows.values()]
+          .filter((row) => row.ref.machineId === record.id && now - row.fetchedAt < REMEMBER_FOR_MS)
+          .map((row) => ({ snapshot: lastingRow(row.snapshot), daemonNow: row.daemonNow, fetchedAt: row.fetchedAt })),
+      }));
+      writeList(account, machines, now);
+    }
+    const kept: KeptConversation[] = [];
+    for (const key of this.unsaved) {
+      const held = this.transcripts.get(key);
+      const part = held === undefined || !this.rows.has(key) ? null : keptPart(held, sizeOfEvent);
+      if (part === null) continue;
+      kept.push({ key, savedAt: now, ...part });
+      this.keptKeys.add(key);
+    }
+    this.unsaved.clear();
+    void keepConversations(account, kept, now);
+  }
+
+  /** Every way out of an account ends here: what it left on this device goes with it. */
+  private async forgetKept(): Promise<void> {
+    this.mayRemember = false;
+    this.recalling = null;
+    this.unsaved.clear();
+    this.keptKeys.clear();
+    this.records = [];
+    if (this.rememberTimer !== null) clearTimeout(this.rememberTimer);
+    this.rememberTimer = null;
+    const account = rememberedAccount();
+    if (account !== null) await forgetRemembered(account);
   }
 
   private async ensureDevice(): Promise<void> {
@@ -1006,7 +1233,6 @@ class AppStore implements StreamSink {
 
       this.patch({ setup: { step: "creating", said: null } });
       const created = await this.createForThisComputer(boot);
-      if (created === null) return;
 
       this.patch({ setup: { step: "starting", said: null } });
       await startLocalDaemon(created.enrollment.code, created.machine.id);
@@ -1093,7 +1319,6 @@ class AppStore implements StreamSink {
     if (boot === null || !mayAddMachine(this.snapshot.me)) return false;
     this.patch({ setup: { step: "creating", said: null } });
     const created = await this.createForThisComputer(boot);
-    if (created === null) return false;
     this.patch({ setup: { step: "starting", said: null } });
     await startLocalDaemon(created.enrollment.code, created.machine.id);
     await this.machinesChanged("machine-added");
@@ -1122,7 +1347,7 @@ class AppStore implements StreamSink {
     return "used";
   }
 
-  private async createForThisComputer(boot: NativeBoot): Promise<CreatedMachine | null> {
+  private async createForThisComputer(boot: NativeBoot): Promise<CreatedMachine> {
     // The host name, never `local`: every client reads this label.
     const base = machineLabelFor(boot.hostName);
     try {
@@ -1211,6 +1436,7 @@ class AppStore implements StreamSink {
 
   /** One tap, no confirmation: the device id, key and daemon root are kept, so signing in again restores everything (Q7.149). */
   async forgetAccount(): Promise<void> {
+    await this.forgetKept();
     const moved = await forgetNativeAccount();
     if (moved.reload) window.location.replace("/");
   }
@@ -1292,6 +1518,7 @@ class AppStore implements StreamSink {
     if (failure === "device_revoked") cp.forgetDevice();
     // Both sign-out paths sweep remembered controls.
     forgetAllConfig();
+    void this.forgetKept();
     this.registryKnown = false;
     this.serverRaw = SERVER_UNASKED;
     this.serverLearnedAt = null;
@@ -1317,6 +1544,7 @@ class AppStore implements StreamSink {
   async signOut(): Promise<void> {
     await cp.logout();
     forgetAllConfig();
+    await this.forgetKept();
     if (this.snapshot.host === null) {
       window.location.href = "/";
       return;
@@ -1379,7 +1607,7 @@ class AppStore implements StreamSink {
 
   /** What is drawn of the server, and what that makes of the registry: unreachable only once it has outlasted the quiet window. */
   private serverDrawn(): Pick<AppState, "server" | "registry"> {
-    const server = drawnServer(this.serverRaw, this.snapshot.server, monotonicNow(), this.snapshot.device, this.serverLearnedAt);
+    const server = drawnServer(this.serverRaw, this.snapshot.server, drawnNow(), this.snapshot.device, this.serverLearnedAt);
     return { server, registry: registryOf(this.registryKnown, server.state) };
   }
 
@@ -1502,6 +1730,7 @@ class AppStore implements StreamSink {
       const machines = await cp.machines();
       if (epoch === this.epoch && asked > this.listingLanded) {
         this.listingLanded = asked;
+        this.records = machines;
         let dialled = false;
         // The fleet itself moved under a registry already read: the machine count and limit are `me`'s.
         let changed = false;
@@ -1747,7 +1976,8 @@ class AppStore implements StreamSink {
   private async fetchRoots(id: MachineId): Promise<void> {
     const daemon = this.daemons.get(id);
     if (daemon === undefined) return;
-    this.rootsByMachine.set(id, []);
+    this.rootsAsked.add(id);
+    if (!this.rootsByMachine.has(id)) this.rootsByMachine.set(id, []);
     try {
       const listing = await daemon.roots();
       this.rootsByMachine.set(id, listing.roots);
@@ -1814,7 +2044,7 @@ class AppStore implements StreamSink {
     this.sessionsFailed.delete(connection.id);
     this.listFailing.delete(connection.id);
     this.noteDevicesWaiting(connection.id, typeof listed.devicesPending === "number" ? listed.devicesPending : 0);
-    if (!this.rootsByMachine.has(connection.id)) void this.fetchRoots(connection.id);
+    if (!this.rootsAsked.has(connection.id)) void this.fetchRoots(connection.id);
     if (!this.pluginsByMachine.has(connection.id)) void this.fetchPlugins(connection.id);
 
     const name = connection.state().name;
@@ -1848,9 +2078,15 @@ class AppStore implements StreamSink {
         if ((this.rowAsOf.get(key) ?? 0) > asked) continue;
         this.forgetSession(key);
       }
+    } else {
+      // A row only remembered, and past what the cut list holds: nothing has said it is still there, and nothing would ever take it back.
+      for (const [key, row] of this.rows) {
+        if (row.ref.machineId === connection.id && !this.rowAsOf.has(key) && !this.streamOrder.includes(key)) this.rows.delete(key);
+      }
     }
 
     this.emit();
+    this.rememberSoon();
 
     this.attachWanted(connection.id);
 
@@ -1947,11 +2183,13 @@ class AppStore implements StreamSink {
       if (connection === undefined) return;
       const row = this.rows.get(key);
       if (row === undefined) return;
+      // Its kept copy is a moment away, and `attachWanted` opens it then: dialled first, it would be read from nothing.
+      if (this.recalling !== null) return;
       const { since, keepHeld } = reattachSince(
         this.transcripts.get(key)?.events.at(-1)?.seq ?? null,
         row.snapshot.lastSeq,
       );
-      if (!keepHeld) this.replaceTranscript(key, { ...EMPTY_TRANSCRIPT, loadedFrom: since + 1, gaps: [] });
+      if (!keepHeld) this.restartTranscript(key, since + 1, "page");
 
       const stream = new SessionStream(ref, connection, this, since);
       this.streams.set(key, stream);
@@ -1960,6 +2198,7 @@ class AppStore implements StreamSink {
 
     // Outside the branch, so history resumes on every open.
     void this.loadAll(ref);
+    this.rememberSoon(key);
 
     while (this.streamOrder.length > MAX_LIVE_STREAMS) {
       const evict = this.streamOrder.shift();
@@ -1999,17 +2238,30 @@ class AppStore implements StreamSink {
     const clearedAt = nextCut(current.clearedAt, events);
 
     this.transcripts.set(key, { ...current, events: merged, heldBytes, loadedFrom, clearedAt });
+    if (this.standing.get(key)?.until === "replay") this.standing.delete(key);
+    this.rememberSoon(key);
+    const drawn = echoVersion();
     claimEcho(key, events);
     settleEcho(key, merged.at(-1)?.seq ?? 0);
-    this.emitTranscripts();
+    this.transcriptsCache = null;
+    // An echo leaves in the commit its own event lands in, so that one waits for no frame (Q3.653).
+    if (echoVersion() !== drawn) this.publish();
+    else this.publishSoon();
   }
 
   onSnapshot(ref: SessionRef, session: SessionSnapshot): void {
+    if (!this.landSnapshot(ref, session)) return;
+    this.uncache();
+    this.publishSoon();
+  }
+
+  /** Whether it changed anything drawn. */
+  private landSnapshot(ref: SessionRef, session: SessionSnapshot): boolean {
     const key = keyOf(ref);
     const existing = this.rows.get(key);
     // Stamped either way: an answer about a session says it exists. One that took the slow way round changes nothing else (Q3.711).
     this.rowAsOf.set(key, (this.readClock += 1));
-    if (existing !== undefined && session.lastSeq < existing.snapshot.lastSeq) return;
+    if (existing !== undefined && session.lastSeq < existing.snapshot.lastSeq) return false;
     // Keep the poll's clock pair: it records an offset, and anchoring to ours would draw the drift.
     const unanchored = Date.now();
     this.rows.set(key, {
@@ -2026,7 +2278,7 @@ class AppStore implements StreamSink {
     if (transcript !== undefined) {
       this.transcripts.set(key, { ...transcript, daemonFirstSeq: session.firstSeq });
     }
-    this.emit();
+    return true;
   }
 
   onGap(ref: SessionRef, from: number, to: number, reason: LaggedFrame["reason"]): void {
@@ -2036,7 +2288,7 @@ class AppStore implements StreamSink {
 
     const plan = gapPlan(reason, to);
     if (plan.kind === "restart") {
-      this.replaceTranscript(key, { ...EMPTY_TRANSCRIPT, loadedFrom: plan.loadedFrom });
+      this.restartTranscript(key, plan.loadedFrom, "replay");
       this.emitTranscripts();
       void this.loadAll(ref);
       return;
@@ -2068,6 +2320,9 @@ class AppStore implements StreamSink {
     this.rows.delete(key);
     this.rowAsOf.delete(key);
     this.replaceTranscript(key, null);
+    this.unsaved.delete(key);
+    const account = rememberedAccount();
+    if (this.keptKeys.delete(key) && account !== null) void dropConversation(account, key);
     this.primed.delete(key);
     // transcriptGen is kept: it must stay monotonic per key, or a stale page passes the guard.
     this.commandLists.delete(key);
@@ -2087,7 +2342,10 @@ class AppStore implements StreamSink {
     const daemon = this.daemons.get(ref.machineId);
     if (daemon === undefined) return;
     // Before the latch, so the per-poll re-drive costs one map read and no emit.
-    if (stopFor(this.transcripts.get(key)) !== null) return;
+    if (stopFor(this.transcripts.get(key)) !== null) {
+      if (this.standing.delete(key)) this.emitTranscripts();
+      return;
+    }
     const gen = this.transcriptGen.get(key) ?? 0;
 
     this.setTranscript(key, (held) => ({ ...held, loadingHistory: true }));
@@ -2101,12 +2359,13 @@ class AppStore implements StreamSink {
         if (current === undefined) return;
         if (stopFor(current) !== null) break;
 
-        // `HISTORY_PAGE` never binds inside a window. Named `filled`: `window` is a global.
+        const span = historySpan(current.events.length);
+        // `span` never binds inside a window. Named `filled`: `window` is a global.
         const filled = await fillWindow(
           async (since) => {
             for (let attempt = 0; ; attempt += 1) {
               try {
-                const page = await daemon.events(ref.sessionId, since, HISTORY_PAGE);
+                const page = await daemon.events(ref.sessionId, since, span);
                 if (this.transcripts.get(key) === undefined) return { events: [], firstSeq: page.firstSeq };
                 return page;
               } catch (error) {
@@ -2119,7 +2378,8 @@ class AppStore implements StreamSink {
             }
           },
           current.loadedFrom,
-          HISTORY_PAGE,
+          span,
+          span,
         );
         fetched += filled.fetched;
 
@@ -2129,6 +2389,7 @@ class AppStore implements StreamSink {
         if ((this.transcriptGen.get(key) ?? 0) !== gen) return;
         // Unclosed means the daemon's floor is above this window: record it and prepend nothing.
         if (!filled.closed) {
+          this.standing.delete(key);
           this.setTranscript(key, (held) => ({ ...held, daemonFirstSeq: filled.firstSeq ?? held.daemonFirstSeq }));
           this.emitTranscripts();
           break;
@@ -2152,6 +2413,8 @@ class AppStore implements StreamSink {
           daemonFirstSeq: filled.firstSeq ?? latest.daemonFirstSeq,
           clearedAt: cleared,
         });
+        this.standing.delete(key);
+        this.rememberSoon(key);
         // A conversation opened after its message was taken finds that message here, not on the socket.
         claimEcho(key, block);
         this.emitTranscripts();
@@ -2164,6 +2427,12 @@ class AppStore implements StreamSink {
       }
     } catch {
       // Keep what landed; attachWanted re-drives this on the next poll.
+      // What stood is not waited on past a page that did not come: the first the stream brings takes its place.
+      const stood = this.standing.get(key);
+      if (stood !== undefined && (this.transcriptGen.get(key) ?? 0) === gen) {
+        if ((this.transcripts.get(key)?.events.length ?? 0) > 0) this.standing.delete(key);
+        else this.standing.set(key, { ...stood, until: "replay" });
+      }
     } finally {
       // In `finally`, or an early return leaves the latch on; guarded so a replacement keeps its own latch.
       if ((this.transcriptGen.get(key) ?? 0) === gen) {
@@ -2179,8 +2448,16 @@ class AppStore implements StreamSink {
     this.transcripts.set(key, update(held));
   }
 
+  /** Begun again above more than a replay carries. What was drawn stands meanwhile: a conversation reopened is never a wait (Q3.767). */
+  private restartTranscript(key: SessionKey, loadedFrom: number, until: "page" | "replay"): void {
+    const was = this.standing.get(key)?.was ?? this.transcripts.get(key);
+    this.replaceTranscript(key, { ...EMPTY_TRANSCRIPT, loadedFrom });
+    if (was !== undefined && was.events.length > 0) this.standing.set(key, { was, until });
+  }
+
   /** Every discard goes through here, so an in-flight loadAll cannot prepend into the new life. */
   private replaceTranscript(key: SessionKey, next: Transcript | null): void {
+    this.standing.delete(key);
     this.transcriptGen.set(key, (this.transcriptGen.get(key) ?? 0) + 1);
     if (next === null) this.transcripts.delete(key);
     else {
@@ -2198,6 +2475,7 @@ class AppStore implements StreamSink {
       if (key === just || live.has(key) || this.streams.has(key)) continue;
       this.transcriptGen.set(key, (this.transcriptGen.get(key) ?? 0) + 1);
       this.transcripts.delete(key);
+      this.standing.delete(key);
       // `primed` goes with it, or this row can never be primed again.
       this.primed.delete(key);
     }
@@ -2208,7 +2486,7 @@ class AppStore implements StreamSink {
   }
 
   applySnapshot(ref: SessionRef, session: SessionSnapshot): void {
-    this.onSnapshot(ref, session);
+    if (this.landSnapshot(ref, session)) this.emit();
   }
 
   /** Drawn now, errors through `report`; returns whether the write was issued. */

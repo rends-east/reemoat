@@ -95,13 +95,12 @@ import { RenameField, SessionMenu, type MenuPoint } from "./SessionMenu";
 import { Unreachable } from "./Unreachable";
 import { WorkingMark } from "./Mark";
 
-/** Mounted twice, in the desktop aside and the phone wrapper; the breakpoint lives only in those two class strings. */
+/** Mounted once, in the desktop's aside or in the phone's own layer (Q3.770). */
 export function SessionBrowser({
   state,
   activeKey = null,
   activeTask = null,
   onMenu,
-  rows = null,
 }: {
   state: AppState;
   activeKey?: SessionKey | null;
@@ -109,8 +108,6 @@ export function SessionBrowser({
   activeTask?: ActiveTask["task"];
   /** Opens the menu drawer. Drawn only below `lg`; see `SidebarHeader`. */
   onMenu: () => void;
-  /** Cut to one screen while it is drawn under a conversation for a back swipe (Q3.663). */
-  rows?: number | null;
 }): ReactNode {
   const groups = sessionGroups(state);
   const drag = useRowDrag(state);
@@ -154,8 +151,9 @@ export function SessionBrowser({
   useEffect(() => {
     if (view.board) setSpeaks(false);
   }, [view.board]);
-  // Nothing can be started on a machine nobody has heard of: a registry that was read and is empty opens the sheet that says so.
-  const nowhere = state.machines.length === 0 && state.registry !== "known";
+  // Nothing can be started on a machine nobody has heard from: a registry that was read and is empty opens the sheet that says so,
+  // and what this device remembers of an earlier sitting is no answer (Q3.767).
+  const nowhere = state.registry !== "known" && state.listed.size === 0;
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -200,7 +198,7 @@ export function SessionBrowser({
             </div>
           )}
           {view.board ? (
-            <TaskListBody state={state} view={view} active={active} rows={rows} />
+            <TaskListBody state={state} view={view} active={active} rows={null} />
           ) : (
             <ListBody
               state={state}
@@ -208,7 +206,7 @@ export function SessionBrowser({
               view={view}
               activeKey={activeKey}
               drag={drag}
-              rows={rows}
+              rows={null}
               onSpeaks={setSpeaks}
               onConnected={connected}
             />
@@ -1015,7 +1013,8 @@ function SessionLine({
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <StatusDot session={row.snapshot} />
+            {/* A row remembered from an earlier sitting says nothing of now: its slot is kept, and the dot lands with the answer (Q3.767). */}
+            {state.listed.has(row.ref.machineId) ? <StatusDot session={row.snapshot} /> : <span className="h-2.5 w-2.5 shrink-0" />}
             {renaming ? (
               // `data-no-drag`: otherwise selecting in the field arms the row drag.
               <span data-no-drag className="flex min-w-0 flex-1">

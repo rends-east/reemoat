@@ -90,7 +90,7 @@ moves a task lives here or nowhere; `boardcheck` drives it by table, with no dae
   it gets the brief, and the hint rides in the note wherever it is not the message
   (`runMessage`, `runNote`, Q2.280). The note is not drawn: what the chat shows is the message.
 - **It ends on `turnsEnded` past the turns it began after, over a settled session**
-  (`parkable` without its age, or parked, or a turn a restart cut): with a report
+  (`parkable` without its age, or parked, or a turn a restart cut with no message waiting): with a report
   (`done_when: report`) or the turn alone (`turn`). Without one it stops, once per turn
   (`stoppedAt`), and the agent's last message goes to the feed. A person stopping its
   conversation, or one that cannot come back, fails it (sticky until a person moves it).

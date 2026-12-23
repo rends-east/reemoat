@@ -1,5 +1,5 @@
 import { store } from "./store";
-import { monotonicNow, raiseSuspicion, WakeClock } from "./wake";
+import { monotonicNow, noteBack, noteHidden, raiseSuspicion, WakeClock } from "./wake";
 
 // Detection only: every trigger funnels into `store.wake`, coalesced. The watchdog is the only one that fires for a locked phone.
 
@@ -11,6 +11,7 @@ export function installWakeDetection(): () => void {
   let pending: ReturnType<typeof setTimeout> | null = null;
   // The latest absence the events in one coalescing window reported; null, none that may have killed a socket.
   let pendingSince: number | null = null;
+  if (document.visibilityState !== "visible") noteHidden(monotonicNow());
   const clock = new WakeClock(Date.now(), monotonicNow(), document.visibilityState === "visible");
 
   const wake = (reason: string, since: number | null): void => {
@@ -27,9 +28,13 @@ export function installWakeDetection(): () => void {
   const onVisibility = (): void => {
     if (document.visibilityState !== "visible") {
       clock.hide(Date.now(), monotonicNow());
+      noteHidden(monotonicNow());
+      store.noteAway();
       return;
     }
     const back = clock.show(Date.now(), monotonicNow());
+    noteBack(monotonicNow());
+    store.noteReturn();
     if (back.wake) wake("visible", back.since);
     else void store.poll();
   };
@@ -49,7 +54,12 @@ export function installWakeDetection(): () => void {
 
   const watchdog = setInterval(() => {
     const slept = clock.tick(Date.now(), monotonicNow());
-    if (slept !== null) wake("slept", slept);
+    if (slept === null) return;
+    if (document.visibilityState === "visible") {
+      noteBack(monotonicNow());
+      store.noteReturn();
+    }
+    wake("slept", slept);
   }, WATCHDOG_INTERVAL_MS);
 
   document.addEventListener("visibilitychange", onVisibility);

@@ -46,6 +46,7 @@ import {
   tokenBlockFor,
   type AgentStance,
 } from "../agentCard";
+import { rosterChanged } from "../board/assignees";
 import { toast } from "../Toast";
 import { CopyButton } from "../kit/CopyButton";
 import { Field } from "../kit/Field";
@@ -126,6 +127,7 @@ export function AgentDetail({
   const { listing, error, loading, refresh } = useAgentAuth(machineId);
   const changed = (): void => {
     refresh();
+    rosterChanged(machineId);
     onChanged?.();
   };
 

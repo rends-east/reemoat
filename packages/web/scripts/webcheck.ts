@@ -60,6 +60,7 @@ await import("./webcheck.device-trust.js");
 await import("./webcheck.typography.js");
 await import("./webcheck.kit.js");
 await import("./webcheck.theme.js");
+await import("./webcheck.remembered.js");
 // Last: it drives the one store through hundreds of listings, and sections above read what a store that never listed says.
 await import("./webcheck.bad-network.js");
 

@@ -22,3 +22,30 @@ export function commandRefusal(command: string): CommandRefusal | null {
   }
   return found;
 }
+
+/** The prompts a block may carry in front of a command: a terminal's `$`, and `!`, which Claude Code's box runs. */
+export const COMMAND_PROMPTS = ["$ ", "! "] as const;
+
+/** A block whose every non-blank line opens with the same prompt runs without it; anything else runs as written. */
+export function withoutPrompt(text: string): string {
+  const lines = text.split("\n");
+  const written = lines.filter((line) => line.trim() !== "");
+  if (written.length === 0) return text;
+  const prompt = COMMAND_PROMPTS.find((candidate) => written.every((line) => line.trimStart().startsWith(candidate)));
+  if (prompt === undefined) return text;
+  return lines
+    .map((line) => {
+      if (line.trim() === "") return line;
+      const indent = line.length - line.trimStart().length;
+      return line.slice(0, indent) + line.slice(indent + prompt.length);
+    })
+    .join("\n");
+}
+
+/** `withoutPrompt`'s inverse for one prompt, flush-left: what the message must hold for a stripped command to be the agent's. */
+export function withPrompt(flushLeftCommand: string, prompt: (typeof COMMAND_PROMPTS)[number]): string {
+  return flushLeftCommand
+    .split("\n")
+    .map((line) => (line.trim() === "" ? line : `${prompt}${line}`))
+    .join("\n");
+}

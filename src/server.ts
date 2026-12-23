@@ -171,6 +171,7 @@ export const EVENTS_PAGE_LIMIT = 5_000;
 // Must stay below STREAM_WINDOW_BYTES: a relayed page larger than one h2 window can wedge (Q6.104). Never raise it alone.
 const EVENTS_PAGE_BYTES = 768 * 1024;
 const MAX_PROMPT_CHARS = 100_000;
+const SEND_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_CREDENTIAL_CHARS = 8_192;
 
 const MAX_MODEL_CHARS = 256;
@@ -2197,6 +2198,28 @@ export function createApp(options: ServerOptions): AppBundle {
     }
 
     const body = await readJsonObject(c);
+    const key = body?.["key"];
+    if (key === undefined || key === null) return await acceptPrompt(c, managed, body, () => {});
+    if (typeof key !== "string" || !SEND_KEY.test(key)) {
+      return jsonError(c, 400, "bad_request", "key must be 1 to 64 letters, digits, hyphens or underscores");
+    }
+    // Ahead of every other check: a repeat is answered as its first was, whatever has become of the session since (Q5.123).
+    const once = await managed.sendOnce(key, () => acceptPrompt(c, managed, body, (answer) => managed.recordAnsweredSend(key, answer)));
+    if ("sent" in once) return once.sent;
+    return c.json({ ...once.answered, repeat: true, session: managed.snapshot() }, 202);
+  }));
+
+  /** The one way a message is taken from a person. `taken` is told each 202 before it is written, so a repeat can be given the same. */
+  const acceptPrompt = async (
+    c: Context,
+    managed: ManagedSession,
+    body: Record<string, unknown> | null,
+    taken: (answer: Record<string, unknown>) => void,
+  ): Promise<Response> => {
+    const accepted = (answer: Record<string, unknown>): Response => {
+      taken(answer);
+      return c.json({ ...answer, session: managed.snapshot() }, 202);
+    };
     const attachments = body?.["attachments"];
     const ids: string[] = [];
     if (attachments !== undefined) {
@@ -2251,7 +2274,7 @@ export function createApp(options: ServerOptions): AppBundle {
       const cleared = await managed.clearContext(text.trim());
       switch (cleared.kind) {
         case "cleared":
-          return c.json({ accepted: true, cleared: true, seq: cleared.seq, session: managed.snapshot() }, 202);
+          return accepted({ accepted: true, cleared: true, seq: cleared.seq });
         case "busy":
           return jsonError(c, 409, "turn_in_flight", "a turn is already in flight", {
             status: cleared.status,
@@ -2271,19 +2294,15 @@ export function createApp(options: ServerOptions): AppBundle {
     }
 
     // To a task that waits on a comment, the message is that comment: the run it wakes sends it, here or where it runs (Q2.282).
-    const taken = tasks === null ? null : await tasks.chatMessage(managed, text, staged);
-    if (taken !== null) {
-      if ("ok" in taken) return taskFilesRefused(c, taken);
+    const comment = tasks === null ? null : await tasks.chatMessage(managed, text, staged);
+    if (comment !== null) {
+      if ("ok" in comment) return taskFilesRefused(c, comment);
       // A seq either way, so a client that reads only seq settles its echo; `here` says whether this conversation got it.
-      return c.json(
-        {
-          accepted: true,
-          seq: taken.seq ?? managed.log.stats().lastSeq,
-          taskComment: { taskId: taken.taskId, commentId: taken.comment.id, column: taken.column, columnTitle: taken.columnTitle, here: taken.seq !== null },
-          session: managed.snapshot(),
-        },
-        202,
-      );
+      return accepted({
+        accepted: true,
+        seq: comment.seq ?? managed.log.stats().lastSeq,
+        taskComment: { taskId: comment.taskId, commentId: comment.comment.id, column: comment.column, columnTitle: comment.columnTitle, here: comment.seq !== null },
+      });
     }
 
     // Resolved from what this daemon already holds, so a machine that is slow to list never delays a message (Q2.246).
@@ -2291,30 +2310,17 @@ export function createApp(options: ServerOptions): AppBundle {
     const result = managed.prompt(text, staged, null, note);
     switch (result.kind) {
       case "accepted":
-        return c.json({ accepted: true, turn: result.turn, seq: result.seq, session: managed.snapshot() }, 202);
+        return accepted({ accepted: true, turn: result.turn, seq: result.seq });
       // A running turn is not a refusal: sendMidTurn steers or queues, both a 202 carrying the seq.
       case "turn_in_flight": {
         const mid = await managed.sendMidTurn(text, staged, null, note);
         switch (mid.kind) {
           case "steered":
-            return c.json(
-              { accepted: true, steered: true, turn: mid.turn, seq: mid.seq, session: managed.snapshot() },
-              202,
-            );
+            return accepted({ accepted: true, steered: true, turn: mid.turn, seq: mid.seq });
           case "queued":
-            return c.json(
-              {
-                accepted: true,
-                queued: true,
-                id: mid.id,
-                seq: mid.seq,
-                position: mid.position,
-                session: managed.snapshot(),
-              },
-              202,
-            );
+            return accepted({ accepted: true, queued: true, id: mid.id, seq: mid.seq, position: mid.position });
           case "accepted":
-            return c.json({ accepted: true, turn: mid.turn, seq: mid.seq, session: managed.snapshot() }, 202);
+            return accepted({ accepted: true, turn: mid.turn, seq: mid.seq });
           case "queue_full":
             return jsonError(c, 429, "prompt_queue_full", "too many messages are already waiting or in flight for this session", {
               limit: mid.limit,
@@ -2352,7 +2358,7 @@ export function createApp(options: ServerOptions): AppBundle {
           exit: result.exit,
         });
     }
-  }));
+  };
 
   // No body is read. no_turn is a 200 with cancelled false, a lost race; terminal and not_ready stay 409.
   app.post("/sessions/:id/cancel", write, withSession(async (c, managed) => {
@@ -2887,7 +2893,7 @@ export function createApp(options: ServerOptions): AppBundle {
       const result = await removeWorkspace({
         runner: git,
         workspace: managed.workspace,
-        // The root POST /sessions created it under, so the containment check guarding the rmSync agrees with creation.
+        // The root POST /sessions created it under, so the containment check guarding the rm agrees with creation.
         worktreeRoot: registry.workspacePolicy.worktreeRoot,
         force: c.req.query("force") === "1",
         deleteBranch: c.req.query("deleteBranch") === "1",
@@ -3724,7 +3730,11 @@ function removalRefusalAnswer(refusals: readonly RemoveRefusal[]): { code: strin
       message: "could not tell whether removing this worktree would lose work; force removes it anyway",
     };
   }
-  const holdsWork = definite.some((refusal) => refusal.code !== "locked");
+  const work = definite.filter((refusal) => refusal.code !== "locked");
+  const [first] = work;
+  // Alone, it says which files: they are in no list git would show whoever is asked.
+  if (first?.code === "ignored_files" && work.length === 1) return { code: "workspace_dirty", message: first.message };
+  const holdsWork = work.length > 0;
   return {
     code: "workspace_dirty",
     message: holdsWork ? "this worktree still holds work" : "this worktree is locked",

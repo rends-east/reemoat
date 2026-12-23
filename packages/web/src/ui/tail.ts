@@ -312,9 +312,11 @@ export function supersedes(block: string, previous: string): boolean {
 /** The call's arguments restated as JSON; judged after the fold, since the copies precede `rawInput`. */
 export function restatesInput(block: string, rawInput: unknown): boolean {
   if (!hasInput(rawInput)) return false;
+  const head = block.trimStart();
+  // Asked first: most blocks are output, and writing the input out for each was a third of drawing a long log.
+  if (typeof rawInput === "object" && head[0] !== "{" && head[0] !== "[") return false;
   const want = JSON.stringify(rawInput);
   if (want === undefined) return false;
-  const head = block.trimStart();
   if (head.length === 0 || head[0] !== want[0]) return false;
   if (head === want) return true;
   try {
@@ -1188,6 +1190,27 @@ export function buildTail(
     if (node.kind === "tool" && !node.backgrounded && node.seq < lastEdge && stillRunning(node)) node.turnEnded = true;
   }
   return { rows: foldRuns(rows, decisions), hidden: index + 1, taskFloor, turnEdges: turnEdges.reverse() };
+}
+
+interface Built {
+  readonly gaps: readonly Gap[];
+  readonly cut: number;
+  readonly waiting: ReadonlySet<number>;
+  readonly decisions: ReadonlyMap<string, PermissionOptionKind>;
+  readonly tail: Tail;
+}
+
+/** By the log itself, which is a new array for every event: a conversation opened again is drawn from what it was closed with (Q3.772). */
+const built = new WeakMap<readonly StoredEvent[], Built>();
+
+export function tailOf(events: readonly StoredEvent[], gaps: readonly Gap[], cut: number, waiting: ReadonlySet<number>): Built {
+  const held = built.get(events);
+  const same = held !== undefined && held.gaps === gaps && held.cut === cut && (held.waiting === waiting || held.waiting.size + waiting.size === 0);
+  if (same) return held;
+  const decisions = held?.decisions ?? permissionDecisions(events);
+  const next = { gaps, cut, waiting, decisions, tail: buildTail(events, gaps, cut, decisions, waiting) };
+  built.set(events, next);
+  return next;
 }
 
 /** The calls a question's or a sent file's card stands for (Q2.251, Q2.252), read whole: codex may announce one after its card. */

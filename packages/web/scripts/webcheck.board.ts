@@ -959,7 +959,7 @@ process.stdout.write("\nthe task board: gathered by this client, drawn in the co
     [
       /const lead = leadTab\(groups, view, useBoardWaiting\(state\)\);/.test(browser),
       /tabs: \[lead, \.\.\.tabs\],/.test(browser),
-      /\{view\.board \? \(\s*<TaskListBody state=\{state\} view=\{view\} active=\{active\} rows=\{rows\} \/>/.test(browser),
+      /\{view\.board \? \(\s*<TaskListBody state=\{state\} view=\{view\} active=\{active\} rows=\{null\} \/>/.test(browser),
       /\{beside\.id === BOARD \? \(\s*<TaskListBody state=\{state\} view=\{pageView\(beside\.id\)\} active=\{active\} rows=\{beside\.rows\} \/>/.test(browser),
     ],
     [true, true, true, true],
@@ -1104,7 +1104,7 @@ process.stdout.write("\nthe task board: gathered by this client, drawn in the co
   const app = stripComments(srcFile("App.tsx"));
   check(
     "at lg the pane with nothing open in it is the board while the board is the list's page, and what it always said otherwise",
-    [/if \(currentView\(sessionGroups\(state\)\)\.board && state\.machines\.length > 0\)/.test(app), /<HomePane key="nothing" state=\{state\} \/>/.test(app), /<NothingSelected state=\{state\} \/>/.test(app)],
+    [/if \(currentView\(sessionGroups\(state\)\)\.board && state\.machines\.length > 0\)/.test(app), /beside=\{wide && <HomePane state=\{state\} \/>\}/.test(app), /<NothingSelected state=\{state\} \/>/.test(app)],
     [true, true, true],
   );
   const header = stripComments(srcFile("ui/Header.tsx"));
@@ -1396,12 +1396,11 @@ process.stdout.write("\nthe task board: gathered by this client, drawn in the co
     [true, true, true],
   );
   const { keptScroll } = await import("../src/ui/keptScroll.js");
-  const scroller = (under: boolean) => {
+  const scroller = () => {
     const heard: (() => void)[] = [];
     return {
       scrollTop: 0,
       scrollLeft: 0,
-      closest: () => (under ? {} : null),
       addEventListener: (_kind: string, listener: () => void) => void heard.push(listener),
       scroll(top: number) {
         this.scrollTop = top;
@@ -1409,18 +1408,15 @@ process.stdout.write("\nthe task board: gathered by this client, drawn in the co
       },
     };
   };
-  const first = scroller(false);
+  const first = scroller();
   keptScroll("webcheck")(first as never);
   first.scroll(420);
-  const picture = scroller(true);
-  keptScroll("webcheck")(picture as never);
-  picture.scroll(7);
-  const back = scroller(false);
+  const back = scroller();
   keptScroll("webcheck")(back as never);
   check(
-    "a scroller that went away with its screen is put back where it stood, and the list a back swipe draws neither takes nor writes a place (Q3.747)",
-    [back.scrollTop, picture.scrollTop, keptScroll("webcheck") === keptScroll("webcheck")],
-    [420, 7, true],
+    "a scroller that went away with its screen is put back where it stood (Q3.747)",
+    [back.scrollTop, keptScroll("webcheck") === keptScroll("webcheck")],
+    [420, true],
   );
   const shellSrc = stripComments(srcFile("ui/SessionBrowser.tsx"));
   const wideSrc = stripComments(srcFile("ui/board/Board.tsx"));

@@ -87,8 +87,8 @@ fence, so it revives neither a long-crashed agent nor one that cannot authentica
 - **Sending resumes first**, in `POST /sessions/:id/prompt`, not `ManagedSession.prompt`
   (synchronous). `resume()` is memoised like `stopping`: two prompts join one launch,
   not `409 session_not_ready`; failure → `409 session_terminal`. Q2.11.
-- **The interrupted turn is not re-run**; a pending approval is gone (its `resolve`
-  closure cannot be serialized). Q2.12.
+- **The interrupted turn is not re-run**, a queued message is delivered (Q2.291); a
+  pending approval is gone (a live closure). Q2.12.
 - `REEMOAT_AUTO_RESUME=0` turns off both paths.
 
 ## Stopping a turn

@@ -57,10 +57,6 @@ function decodeSegment(part: string): string {
 }
 
 export function parsePath(pathname: string): Route {
-  return parse(pathname);
-}
-
-function parse(pathname: string): Route {
   const parts = pathname.split("/").filter((part) => part.length > 0);
   if (parts[0] === "new") {
     return {
@@ -148,7 +144,7 @@ function readOrigin(): string | null {
 }
 
 function read(): Location {
-  return { route: parse(window.location.pathname), under: readUnder(), origin: readOrigin() };
+  return { route: parsePath(window.location.pathname), under: readUnder(), origin: readOrigin() };
 }
 
 let current: Location = read();
@@ -159,21 +155,30 @@ function tell(): void {
 
 let navToken = 0;
 
+let moved: "push" | "pop" | null = null;
+
+/** How the last navigation went between two screens, for the stack that slides them (Q3.770); null where a finger drew it. */
+export function screenMove(): "push" | "pop" | null {
+  return moved;
+}
+
 /**
- * View transition keyed on data-nav, skipped when a finger drew the move, navMove is null, unsupported or reduced motion; flushSync must land the DOM inside the callback.
+ * A sheet's own moves are view transitions keyed on data-nav, skipped when unsupported or under reduced motion; flushSync must land the DOM inside the callback.
  * Only the navigation that set data-nav clears it, so a second tap mid-animation keeps its own.
  */
 function announce(alongside?: () => void, drawn = false): void {
   const previous = current.route;
   current = read();
   const move = navMove(previous, current.route);
+  moved = !drawn && (move === "push" || move === "pop") ? move : null;
   if (
     drawn ||
     move === null ||
+    // Two screens are both in the document and slide by themselves: a transition holds the old frame until the new one is drawn (Q3.770).
+    move === "push" ||
+    move === "pop" ||
     typeof document.startViewTransition !== "function" ||
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-    // At lg a push or a pop slides nothing (index.css), yet WebKit holds the old frame while it captures one: none is begun (Q3.729).
-    ((move === "push" || move === "pop") && window.matchMedia("(min-width: 64rem)").matches)
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
   ) {
     tell();
     alongside?.();

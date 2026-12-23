@@ -84,12 +84,12 @@ Shaped around **does anything anywhere need me**, answered on the rows:
   tasks (Q3.724). Reverses Q3.211.
 - **The menu is a left drawer, the only non-route**: `MenuDrawer`, portaled,
   `useDismissible("sheet")`, never `"menu"` (`j`/`k` would walk the list behind). Two
-  triggers and a pull (Q3.657), state in `App`; `usePathname()` lets Android's Back close
+  triggers and a pull (Q3.657), state in `Menu`; `usePathname()` lets Android's Back close
   it. No ✕ (owner's call; VoiceOver on iOS has no exit), pinned. Q3.628.
 - **`visibleRows` in `groups.ts` is the single render order**, shared with `keyboard.ts`,
   deduplicated by key, empty on the board; `orderSessions` in `rowsOf`, `underFilter`. The
   JSX must call `pinnedFor` and `orphansFor` (asserted off `SessionBrowser.tsx`, mounted
-  twice: `lg` aside and `lg:hidden` screen); a new group owes the same. Q3.101.
+  once: `lg` aside or phone layer); a new group owes the same. Q3.101.
 - **Pinning moves**: `place` in `store.ts` pushes to `pinned`, returns `null`;
   `blockedCount` skips it; a pinned orphan is in `pinned` only. Q3.11. List filters are
   `groups.ts` module state, never component `useState`. Q3.15.

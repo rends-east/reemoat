@@ -1,10 +1,9 @@
-// A conversation dragged back to the list below lg, as Telegram's is (Q3.663). App draws the list under it for the gesture as
-// the same element the list's own route draws, cut to one screen, so landing there remounts nothing; inline writes move both.
+// A conversation dragged back to the list below lg, as Telegram's is (Q3.663). The list stands under every conversation, unseen
+// (Q3.770): the gesture shows it, inline writes move both, and landing there mounts nothing.
 
 import { useEffect, useRef, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { navigate, navigateDrawn } from "../router";
-import { ROW_FLOOR_PX } from "./machineSwipe";
 import { currentLayers } from "./overlay";
 import { PRESS_MS, PRESS_SLOP, useTouchGesture } from "./rowDrag";
 import { letGo, settleTransition, snap } from "./sheetDrag";
@@ -18,7 +17,7 @@ import {
   type Sample,
 } from "./sheetMotion";
 
-let under: number | null = null;
+let under = false;
 const listeners = new Set<() => void>();
 
 export function subscribeBack(listener: () => void): () => void {
@@ -26,12 +25,12 @@ export function subscribeBack(listener: () => void): () => void {
   return () => void listeners.delete(listener);
 }
 
-/** How many rows the list draws under the conversation for a back swipe, or null while there is none. */
-export function backRows(): number | null {
+/** Whether the list under the conversation is on screen for a back swipe. */
+export function backDrawn(): boolean {
   return under;
 }
 
-function announce(next: number | null): void {
+function announce(next: boolean): void {
   if (under === next) return;
   under = next;
   for (const listener of listeners) listener();
@@ -96,8 +95,11 @@ export function useBackSwipe(): {
   const pending = useRef<{ offset: number; width: number } | null>(null);
   const settling = useRef<{ timer: number; done: () => void; home: boolean } | null>(null);
 
+  /** What moves is the whole screen, the layer a press slides too; the conversation only hears the finger. */
+  const screen = (): HTMLElement | null => root.current?.closest<HTMLElement>("[data-screen]") ?? null;
+
   const draw = (offset: number, width: number): void => {
-    const node = root.current;
+    const node = screen();
     if (node !== null) node.style.transform = `translate3d(${String(snap(offset))}px, 0, 0)`;
     const beneath = list.current;
     if (beneath === null) return;
@@ -115,15 +117,14 @@ export function useBackSwipe(): {
     if (next !== null) draw(next.offset, next.width);
   };
 
-  /** Draws the list under the conversation, found by what it is, and promotes both for the gesture. */
+  /** Shows the list under the conversation, found by what it is, and promotes both for the gesture. */
   const engage = (going: Going): boolean => {
-    const node = root.current;
+    const node = screen();
     if (node === null) return false;
-    // One screen of rows: the rest mount when it lands, below the fold.
-    flushSync(() => announce(Math.ceil(node.offsetHeight / ROW_FLOOR_PX)));
+    flushSync(() => announce(true));
     const beneath = document.querySelector<HTMLElement>("[data-back-under]");
     if (beneath === null) {
-      flushSync(() => announce(null));
+      flushSync(() => announce(false));
       return false;
     }
     list.current = beneath;
@@ -140,15 +141,16 @@ export function useBackSwipe(): {
     list.current = null;
     flushSync(() => {
       navigateDrawn("/");
-      announce(null);
+      announce(false);
     });
     if (beneath !== null) restore(beneath);
   };
 
   const giveBack = (): void => {
     list.current = null;
-    flushSync(() => announce(null));
-    if (root.current !== null) restore(root.current);
+    flushSync(() => announce(false));
+    const node = screen();
+    if (node !== null) restore(node);
   };
 
   const settle = (going: Going, wanted: boolean): void => {
@@ -158,7 +160,7 @@ export function useBackSwipe(): {
       if (home) navigate("/");
       return;
     }
-    const node = root.current;
+    const node = screen();
     const beneath = list.current;
     if (node !== null) node.style.transition = settleTransition(["transform"]);
     if (beneath !== null) beneath.style.transition = settleTransition(["transform", "opacity"]);
@@ -187,7 +189,7 @@ export function useBackSwipe(): {
       // Left by another door mid-gesture, Android's Back included: the list that route draws keeps nothing of this one.
       if (list.current !== null) restore(list.current);
       list.current = null;
-      announce(null);
+      announce(false);
     },
     [],
   );
@@ -212,6 +214,8 @@ export function useBackSwipe(): {
         // The press that closes a menu closes it and does nothing else.
         if (pressedCovered.current || covered()) return;
         if (settling.current?.home === true) return;
+        // A slide under way is let arrive: its layers are the ones this would move.
+        if ((screen()?.getAnimations().length ?? 0) > 0) return;
         land();
         live.current = {
           x: finger.clientX,

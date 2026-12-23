@@ -245,6 +245,19 @@ process.stdout.write("\nwhat a wake suspects: the start of the latest absence, n
   view.hide(50_000, 300);
   check("a long absence is one, counted from the hide", view.show(50_000 + WAKE_AFTER_HIDDEN_MS, 400), { wake: true, since: 300 });
 
+  // Q3.764: what is drawn is weighed on a clock that stops while nobody is looking.
+  const { drawnNow, isAway, monotonicNow, noteBack, noteHidden, seenSince } = await import("../src/wake.js");
+  const left = monotonicNow();
+  noteHidden(left);
+  noteHidden(left + 500);
+  check("the clock what is drawn is weighed on stands still from the first hide", [isAway(), drawnNow()], [true, left]);
+  noteBack(left + 1);
+  check(
+    "a wait begun before the return is as old as the return, and one begun after it is as old as it is",
+    [isAway(), seenSince(left - 60_000), seenSince(left), seenSince(left + 5)],
+    [false, left + 1, left + 1, left + 5],
+  );
+
   const net = new WakeClock(0, 0, true);
   check("online with no offline seen suspects nothing: it is the duplicate a wake fires", net.online(), null);
   net.offline(500);

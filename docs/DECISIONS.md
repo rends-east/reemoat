@@ -57,19 +57,19 @@ bug in the file.
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 157 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 147 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 509 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 71 | `###` |
-| [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 117 | `####` |
-| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 90 | `###` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 150 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 520 | `####` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 72 | `###` |
+| [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 118 | `####` |
+| [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 91 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1257** | |
+| | | **1274** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1257 rather than the 631
+dividers. So the count is over **both** depths, and it says 1274 rather than the 636
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -8195,7 +8195,8 @@ Whether a taken message is still waiting rides the **snapshot**
 (`queuedPrompts`), which is `cancelRequestedAt`'s arrangement from Q2.42 and is
 here for the identical reason.
 
-**In memory, and the cost is written down rather than hidden.** A daemon restart
+**In memory, and the cost is written down rather than hidden.** *(Amended by Q2.291: the queue
+is on the session's row and is delivered after a restart.)* A daemon restart
 drops the queue — the same standing the interrupted turn itself has (Q2.12) — and
 what survives is the transcript showing the message with no answer under it. A
 **stop** is the case that can be reported, and is: `doStop` writes one `error`
@@ -11529,6 +11530,72 @@ gone.**
 **Not built.** A message at the start of a run: a turn the agent spends saying it will wait.
 
 **Status.** Current. Amends Q1.664's point 10.
+
+### Q2.290 — Is a night with the lid shut three hours of silence?
+
+**Question.** The owner's list, 2026-12-23. `abandonWedgedTurns` ends a turn whose agent has
+said nothing for `TURN_SILENCE_MS` (Q2.231), measured on the wall clock, which goes on while the
+machine sleeps. Read in the code, not reproduced live: close the lid in the middle of a turn,
+open it more than three hours later, and the first sweep ends the turn as `abandoned` before the
+agent has had a second to go on.
+
+**Decision. Silence is counted from the last wake at the earliest.** `IdleParking` holds the
+clock, so it is what knows: its timer is due a minute after the last one, and a tick that comes
+more than two sweeps late (`SLEPT_SWEEPS`) means nothing ran in between. That tick's own time is
+handed to the reap as `awakeSince`, and `wedged` and `unpromptedGoneQuiet` take the later of it
+and what they had. It is worked out before the judging, in the same tick, since that is the tick
+that would have ended the turn.
+
+- **A short wake in a long sleep** (macOS wakes for seconds, many times a night) only moves the
+  floor forward, which is the harmless side: an agent that is truly stuck is given up three
+  waking hours later.
+- **Parking is not changed.** An idle agent let go after a sleep comes back on the next message.
+
+**Rejected.** *The operating system's own sleep notice*: a native dependency per platform, for a
+fact the late timer already tells. *A monotonic clock*: whether it stops in sleep is each
+platform's to decide, and nothing here could check it.
+
+**Status.** Current.
+
+### Q2.291 — Does a message waiting its turn survive a restart of the daemon?
+
+**Question.** The same list. The queue of Q2.226 was in memory, so a daemon restarted while an
+agent worked lost what was waiting, and the transcript showed a message nobody answered. The
+agent itself comes back by itself, so there is somebody to give it to.
+
+**Decision. The queue is on the session's row, by reference.** `queued_json` holds, for each
+message, the seq of its `prompt` event, when it was taken, its note, and whether another agent
+sent it. The words and the files are read back from the log (`restoreQueue`), where they already
+are whole: a row is written at every change of state and eight messages may be 800 000 characters.
+
+- **Delivered once the agent is back**, at the end of `doResume`, after its settings are restored
+  and ahead of the message that may have woken it. The turn the restart cut is still not run
+  again (Q2.12).
+- **A person's Stop still drops it**, and so does every ending that does not come back: a session
+  given up on (`abandonResume`), or one restored with an exit the boot pass never revives
+  (`settleRestoredQueue`). Each writes the one line of Q2.218. So does a message the log no
+  longer holds, under an operator's own bound on it.
+- **The row carries the turn counter it was written under.** An older build leaves an unknown
+  column alone and goes on running turns, so after a rollback and an update the column names
+  messages that were lost or answered long ago. Another counter means it is not delivered.
+- **The board reads a cut run with a message waiting as unfinished** (`waitingMessages`): the
+  message is about to go into that conversation, so its run has not ended.
+
+**Status.** Current. Amends Q2.226's *In memory*.
+
+### Q2.292 — What runs when a block is written behind a prompt sign?
+
+**Question.** The owner, 2026-12: an agent writes `$ pnpm check`, or `! pnpm check` for Claude
+Code's own box, and ▷ ran the sign with the command.
+
+**Decision. A block whose every written line opens with the same sign runs without it**
+(`withoutPrompt`, `COMMAND_PROMPTS`), and any other block runs as written: a block with one such
+line among others is a transcript, or a script in which `!` means *not*. The client strips, the
+card shows what ran, and the daemon still accepts only what the agent wrote: `commandInMessage`
+looks for the command and then for the same command behind either sign (`withPrompt`), so nothing
+the message does not hold can be asked for (Q1.664).
+
+**Status.** Current.
 
 ## The web client
 
@@ -15800,7 +15867,8 @@ page is clamped to what one request may carry" asked for `limit=5000` and expect
 because the whole live log was smaller than one page. Its cap and seed are derived
 from `EVENTS_PAGE_LIMIT` now, which is exported for that reason.
 
-**Status.** Reversed an earlier decision
+**Status.** Reversed an earlier decision. What is loaded stands; how much is asked for first is Q3.773 and what of
+it is drawn at once Q3.772
 
 #### Q3.113 — How long should a failed history page be retried?
 
@@ -17113,7 +17181,8 @@ edge to have come from. It carries **no exit animation**, deliberately: that nee
 the panel held mounted past `navigate()`, which is the machinery this entry
 declined for the horizontal case.
 
-**Status.** Current
+**Status.** Superseded by Q3.770 for a push and a pop between screens: the snapshot held the old frame until
+the new screen was drawn. The sheet, and what moves between sections, stand.
 
 #### Q3.439 — "It asks for a name" — the sign-up form's first field is a username
 
@@ -27800,8 +27869,8 @@ timing differs and the flaw does not, as the pin-then-growth fact above shows.
 1. **"At the bottom" was re-derived from geometry on every scroll event**, in
    `measure` in `SessionView.tsx`: `scrollHeight − scrollTop − clientHeight < 48`.
    A scroll event cannot say who moved the box. The send's own pin raised one.
-   While the agent was still talking, `Markdown`'s trailing settle (`useSettledText`,
-   150ms) landed in a later task of the same frame, grew the run *above* the echo
+   While the agent was still talking, `Markdown`'s trailing settle (150ms,
+   gone since Q3.766) landed in a later task of the same frame, grew the run *above* the echo
    by more than 48px, and the pin's event read that growth as the reader leaving.
    `atBottom` went false, the button appeared, and every later pin was gated on it.
    That is the mid-turn send, which is the ordinary send since 0.8.0 (Q3.600).
@@ -29257,7 +29326,7 @@ list the chevron would have landed on, without remounting it.
 - ⚠ **The list under it is the list's own element.** `App` renders `PhoneList` with
   the same key on both routes.
   - On the conversation's route it renders nothing until a swipe engages. A store
-    (`backRows`) then mounts it, absolutely positioned under the conversation: inert,
+    then mounts it, absolutely positioned under the conversation: inert,
     unread and untouchable, and cut to one screen of rows (`ROW_FLOOR_PX`, as the
     neighbouring machine's page is, through `SessionBrowser`'s new `rows`).
   - The conversation's roots are `bg-surface`, so nothing shows through them.
@@ -29358,7 +29427,8 @@ list the chevron would have landed on, without remounting it.
   unmeasured on a device.
 - **Not verified on a real Android device or in WebKit.**
 
-**Status.** Current. Amends Q3.655 and Q3.657: the edge band is one shared number.
+**Status.** Current. Amends Q3.655 and Q3.657: the edge band is one shared number. Amended by Q3.770: the list
+is there already, so nothing is mounted for the gesture and nothing is cut.
 
 #### Q3.664 — a window that grows keeps the conversation on its foot, and the offset is written through after a resize
 
@@ -31244,8 +31314,8 @@ back as if the message were lost, and left it there when the message turned up.
   changed since is left alone.
 - **Sending again spends the doubt**: the next event is the new echo's.
 
-**Not built, and what would close it.** Exactly-once is the daemon's to give: a key the
-client mints per send, which `POST /sessions/:id/prompt` answers a second time with the
+**Not built, and what would close it.** *(Built since: Q3.769 and Q5.123.)* Exactly-once is the
+daemon's to give: a key the client mints per send, which `POST /sessions/:id/prompt` answers a second time with the
 first acceptance. A send could then be asked again instead of given back. Until then a
 reader who resends straight after the failure sentence can send a message twice, and the
 doubt only withdraws the invitation once the log has spoken.
@@ -32091,7 +32161,7 @@ since it slides nothing there and WebKit holds the old frame while it captures o
 last could not be measured: WebKit skips a transition in a hidden page, and the stand's
 was hidden.
 
-**Status.** Current.
+**Status.** Current. Q3.770 takes the view transition away at every width.
 
 #### Q3.730 — How is the dispatcher drawn?
 
@@ -32567,7 +32637,8 @@ not found it: each task opened sent the list back to its top, and a cut title sa
 - **A task's card and line carry its whole title in `title`**, which the platform shows on a
   long hover: the board's card, the list's line, For you, and the band above its conversation.
 
-**Status.** Current. Amends Q3.728 and Q3.733.
+**Status.** Current. Amends Q3.728 and Q3.733. Since Q3.770 the phone's list is one element that is never
+taken down, so a back swipe has no picture of it to draw.
 
 #### Q3.748 — Does the board have a search of its own?
 
@@ -33013,6 +33084,310 @@ rows, so a command split by a subagent's step is joined whole, as the transcript
 - A message logged before this is drawn whole too: the fix is on the draw path.
 
 **Status.** Current.
+
+#### Q3.763 — Why could a slow scroll not leave the foot while the agent was talking?
+
+**Symptom.** The owner: while the agent works, scrolling up tugs the conversation back every
+so often, on the Mac and on the phone.
+
+**Measurement.** The real `SessionView` with a real answer replayed at its own pace, asked to
+move 60px up in 2px steps, three runs each. Playwright WebKit under a wheel: 32, 0 and 44px.
+Chromium under a finger with the CPU slowed four times: 0px in all three. After: 58px and
+64px, every run, and nothing thrown back once the reader had moved.
+
+**Cause.** Two, both in the first pixels, where the reader is still on the foot.
+
+1. `followsAfterScroll` answered "on the foot" for a gap of `FOOT_EXACT_PX` before it looked
+   at the move, so a 1 or 2px step was pinned back and the next one began from zero.
+2. With the move judged first, the next event still rejoined: no move since the last look, and
+   a gap of 2px. A wheel's own `decide(false)` was undone the same way.
+
+**Decision.** The move is judged first, and `LEAVE_PX` (1px) of it is the reader's. What the
+clamp explains now counts a shorter page as well as a taller box, or a list that shrinks at the
+foot would read as a reader leaving. For `LEAVE_HOLD_MS` after a move up, standing on the foot
+rejoins nothing; coming down to it still does. One look when the hold runs out puts a stray
+notch back on the foot, so an answer after it is followed. Part of a pixel up with nothing new
+below is left to add up (`creeping`). The *latest* button is drawn only for a foot out of sight.
+
+**Rejected.** A touch listener on the box: Q3.648's reason stands, and the scroll event was enough.
+
+**Amends.** Q3.648, whose threshold for a move up was `FOOT_EXACT_PX`.
+
+**Status.** Current. The table is `webcheck.follow-and-wrap.ts`'s; the bench is outside the tree.
+
+#### Q3.764 — Why did the reconnect circle come at once on every return to the app?
+
+**Symptom.** The owner: the loading circle on every re-entry to the app is the worst of it.
+
+**Measurement.** The pill over a conversation whose link dropped: 5.0 s after a drop just now,
+0.12 s after one that happened a minute ago in the background. Q3.714 counts from the cause's
+own start, and a phone's socket dies while nobody is looking, so the window was spent before
+the return.
+
+**Decision.** The window is the reader's, so it runs only while they look. `seenSince` dates a
+cause from the return where that is later, and `drawnNow` stands still while the window is
+hidden: `noteAway` arms nothing, `noteReturn` re-dates what is still held. What had been drawn
+before they left stays drawn. After ten minutes away, in WebKit and Chromium: a link back within
+5 s draws nothing, one that stays away draws the circle at 5.0 s.
+
+A launch waits 1 s before its own circle (`STARTING_SPINNER_MS`) and a screen's code 300 ms
+(`WAITING_SPINNER_MS`); the box is reserved, so nothing moves.
+
+**Rejected.** A longer window: a real outage would be named later for a reader who never left.
+Forgetting every date on the return: a trouble already drawn would vanish and come back.
+
+**Amends.** Q3.714, for the start it counts from.
+
+**Status.** Current. `webcheck.accounts-and-credentials.ts` and `webcheck.stream-and-http.ts`.
+
+#### Q3.765 — How often is the page drawn while an answer arrives?
+
+**Measurement.** Two real answers replayed at their own pace. Every event drew the whole page: 200
+events in 2.8 s, up to several in one frame. In a conversation of 48 000 events, where one
+draw walks the log for about 14 ms, a phone (CPU slowed four times) took 8.6 s to draw the
+first 500 events of an answer, and the text arrived in lumps.
+
+**Decision.** What the stream brings is published at most once a frame (`publishSoon`), no
+sooner than `STREAM_PACE_MS` (48 ms) after the last, and not until four times what the last
+draw cost has gone by (`DRAW_SHARE`), so a slow phone keeps three quarters of its time for the
+finger. The same answer: 3.5 s, and 0.9 s of script where there was 6.5 s.
+
+Whatever a person did is still drawn at once: a press, a send, and an event that claims a
+message they sent. `FRAME_BACKSTOP_MS` (200 ms) publishes where no frame comes, a hidden window
+say, and without `requestAnimationFrame` at all it is synchronous.
+
+**Rejected.** A React transition round the store: `useSyncExternalStore` draws synchronously
+whatever it is wrapped in. Not walking the whole log for each draw is the larger answer and is
+not built.
+
+**Status.** Current. `webcheck.history-and-cursor.ts`.
+
+#### Q3.766 — Why did arriving text throw the whole conversation upwards?
+
+**Measurement.** The distance the page jumped between two frames while following an answer,
+median, 95th percentile and worst: 24, 277 and 277px in WebKit at desktop width, 48, 233 and
+243px in a phone's Chromium. Two causes: an agent sends its text in bursts, so several lines
+landed in one commit, and `Markdown` held a growing paragraph for 150 ms and drew it whole.
+
+**Decision.** Three things.
+
+1. **Text is let out evenly** (`useArriving`): each step shows a share of what is waiting, in
+   whole words, about `REVEAL_LAG_MS` (250 ms) behind the newest. Finished text, and text seen
+   for the first time, is drawn whole. A last line of bare marks is held, since a `-` under a
+   paragraph turns it into a heading for one step.
+2. **The foot is glided to** (`glideFrame`, a critically damped spring), while the agent works
+   or did within `LIVE_TAIL_MS`. A jump of more than a screen, an opening, a resize and a send
+   are still at once, and so is everything under `prefers-reduced-motion`. A finger on the glass
+   stops it (`TOUCH_HOLD_MS`).
+3. **A fence is coloured every 250 ms**, its new lines plain until then, instead of losing its
+   colour at each event.
+
+After: 2, 23 and 36px in WebKit, 3, 24 and 80px on the phone. The text ends within a second of
+the answer.
+
+**Rejected.** CSS `scroll-behavior: smooth`: each new target restarts it, so it never catches up
+with an answer, and it fires the same scroll events a reader does. Fading words in: it doubles
+the commits and reads as slow on a long answer.
+
+**Amends.** Q3.648, which pinned the foot in the same frame in every case.
+
+**Status.** Current. `webcheck.follow-and-wrap.ts`.
+
+#### Q3.767 — What does a launch draw before anything has answered?
+
+**Question.** The owner: draw at once, and show a circle only for a real problem with the
+network; keep the conversations on the device too.
+
+**Decision.** What the account last saw on this device, then the answers over it.
+
+- **The list**: machines, their folders' roots and their rows, in local storage under the
+  account's own name (`rememberedAccount`: the shell's opaque key, or a browser's origin).
+  Written after a listing, at most every 10 s, and when the window is hidden.
+- **Conversations**: the last 12 opened, the newest 512 K characters of each and never from
+  before a `/clear` (`keptPart`), in IndexedDB, one database per account. Drawn before the
+  server is asked, then the stream is dialled from where the copy ends.
+- **A remembered row claims nothing about now** (`lastingRow`): no status, no turn, no question,
+  so nothing counts it, and its dot's slot stays empty until its machine has answered. New
+  session waits for the registry or for one machine.
+- **Any first answer outranks it**, whatever its log's length: a remembered machine is held as
+  of a process that has not answered (`instances`, Q3.711). A row nothing confirms goes with the
+  first listing, one cut at 60 rows included, or a deleted conversation would stand for ever.
+- **A conversation begun again above a gap stands as it was** (`standing`) until its first page
+  or replay is here, where it used to fall back to a skeleton. A page that fails gives it up to
+  the first events.
+- **Forgotten by every way out**: a sign-out, a sign-in ended elsewhere, a deleted account, a
+  forgotten one; `forgetKept` runs before the page is left. After 30 days, on a version or a
+  shape this build cannot read, it is deleted unread. No credential is in either, and the
+  machine's key the server named is dropped, since the one held is the only one dialled by
+  (Q1.657).
+
+**Measurement.** The whole app against a server and a machine that take 1.5 s each: the list is
+in the first commit and the conversation at 67 ms in WebKit and 107 ms on a slowed phone. With a
+server that never answers both stay, and the circle comes at 5.0 s.
+
+**Rejected.** Keeping the status as last seen: a session that finished an hour ago would read as
+working. Everything in local storage: 5 MB for an origin, written synchronously. Encrypting the
+copy: its key would sit beside it, and the shell's storage is the app's own.
+
+**Status.** Current. `webcheck.remembered.ts`. The privacy policy says where conversations are kept
+and does not name this copy; its words are the owner's.
+
+#### Q3.768 — Why did opening a conversation take a third of a second with everything on the device?
+
+**Measurement.** The first press on a row, everything local: 325 to 337 ms, on a desktop and on a
+phone slowed four times alike. The screen's code arrived in 5 ms. React keeps a fallback it has
+once drawn for 300 ms, so that two do not flash after one another, and every screen but the list
+and the board is a lazy one.
+
+**Decision.** `chunk`: a screen whose code is already here is drawn by the render that asks, through a
+thenable that settles as React subscribes. `warm` fetches them one at a time after the first
+commit, once somebody is signed in, the conversation first. A launch straight into a conversation
+waits for its code and its kept copy, `OPENING_PATIENCE_MS` (150 ms) at most, and draws once.
+After: 26 to 56 ms for the press; 350 to 380 ms became 67 to 107 for the launch.
+
+**Rejected.** Importing the screens outright: the sign-in path would carry the markdown pipeline,
+which is why they were split.
+
+**Status.** Current. `webcheck.remembered.ts`.
+
+#### Q3.769 — What does a message do while the link is down?
+
+**Question.** Q3.713 left a message whose request failed to its reader: the words back in the box
+under a sentence saying nobody knows whether it arrived. On a bad link that is every other
+message, and pressing Send again could deliver it twice. The owner asked for what t3code does,
+where every message has an id and a repeat makes no second one. The daemon's half is Q5.123.
+
+**Decision. The app asks again by itself, under the key the message was sent with, and gives the
+words back only when that has not worked.** `askAgain`, used by the box, the messages composed
+beside it and the config agent's first.
+
+- **A request that died on the wire** is asked again after 1, 2 and 4 seconds and then every 5,
+  for a minute (`ASK_AGAIN_FOR_MS`): a daemon restarting, a lift, Wi-Fi giving way to LTE.
+- **One that never left**, because the machine was not reachable when Send was pressed, waits
+  for the link as long as a request takes to time out (`HOLD_UNSENT_FOR_MS`, 15 s). A machine
+  that is switched off is said to be no later than a dead link always was. Not where no link can
+  help: a device its owner has not let in, a changed machine key.
+- **It stops the moment the message's own event is seen** (`echoClaimed`), and at any answer: a
+  refusal is an answer.
+- **What is thrown at the end is the first failure on the wire**, so a message that may have
+  arrived is never reported as one that did not.
+- **The same words sent again after that keep the key** (`sendKeyFor`), so a daemon that did take
+  them answers and does nothing. Changed words or files are another message.
+- **Only where the snapshot says `keyedSends`.** An older daemon would run the message again, so
+  there Q3.713 stands as it was.
+- **What was typed meanwhile is kept.** The box is free while a message is on its way, and giving
+  the words back used to replace what had been written in it. They now go ahead of it, and leave
+  it alone if the message turns out to have arrived.
+
+**Measured** in `webcheck.bad-network.ts`, on 480 runs over a good, slow, lossy and flapping
+link, half of them against a daemon that knows keys: in those no message went back to the box and
+none reached the agent twice. Before the 15-second hold, eight of them came back at once, all
+with "not reachable", on a link that was up again seconds later.
+
+**Rejected.** *Keeping unsent messages on the device and sending them whenever the machine is
+back*: an instruction written an hour ago may no longer be wanted, and it would run with nobody
+looking.
+
+**Status.** Current. Closes what Q3.713 named as not built.
+
+#### Q3.770 — Why did opening and closing a conversation stutter when the list was already there?
+
+**Question.** The owner: *"Opening and closing chats, and the menu on the left, open very slowly and
+not smoothly. Why is Telegram fast and our app not?"*
+
+**Measurement.** The phone build in Chromium at a sixth of this machine's speed, over the owner's own
+conversations, from the press to the first frame in which anything moves:
+
+| | Before | After |
+|---|---|---|
+| Open the longest conversation, everything on the device | 969 ms | 107 ms |
+| Open the same one for the first time | 252 ms | 153 ms |
+| Back to the list | 118 to 208 ms | 46 to 66 ms |
+| Open the menu, the first time and after | 134 and 87 ms | 43 and 22 ms |
+
+Four causes, one entry each: the view transition here, the menu in Q3.771, the rows in Q3.772, the
+history in Q3.773. **A view transition holds the old frame on the glass until the whole new screen has
+been drawn**, so a press showed nothing for as long as the draw took. A phone was also drawing the
+desktop's rail, hidden, on every publish; and going back built the whole list again.
+
+**Decision. The screens slide themselves** (`ScreenStack`), as Telegram's do: layers already drawn,
+moved by the compositor.
+
+- **The list is one element for as long as the app stands**, under whatever is open
+  (`PhoneList`), so going back builds nothing and its scroll is where it was. Covered it is
+  `content-visibility: hidden`, which costs no layout or paint, and is brought up to date every
+  `COVERED_MS` rather than at each event.
+- **The screen being left stays as it last stood until it is off**, under a clear layer that takes the
+  presses. One turned round half way goes back from where it is.
+- **It is the sheets' clock and curve and the back swipe's own geometry** (`underAt`), so a press and a
+  finger are one movement. A finger is not heard while a layer is sliding.
+- **Neither `inert` nor `visibility` is put on a screen as it starts to move**: both are inherited, and
+  changing one restyled two to three thousand elements in the frame of the press, 25 to 36 ms.
+- **Which layout is mounted is read in JavaScript** (`useWide`), the one thing here that is; how either
+  is laid out stays in the stylesheet. A window dragged across the width keeps what is open, its
+  scroll included.
+
+**Rejected.** *Making the draw faster and keeping the view transition*: the freeze is the whole of the
+draw whatever it costs, so the longest conversation always shows it. *A router that keeps every screen
+visited*: each would hold a conversation's rows, and there is one place to go back to.
+
+**Status.** Current. Supersedes Q3.438 for a push and a pop, which kept no second screen mounted; what
+moves between sections still uses it. Amends Q3.663, Q3.729 and Q3.747. `webcheck.sheets.ts`.
+
+#### Q3.771 — Why did the menu open late, and what is it while it is shut?
+
+**Measurement.** 134 ms to its first moving frame at a sixth of the speed, 87 the second time. The
+state was `App`'s, so a press drew the whole app before it drew the drawer; the drawer was built by
+that press; and `inert` on the app behind it restyled every element of it in the same frame.
+
+**Decision.** The state is the menu's own (`Menu`), so a press draws the drawer and nothing else. The
+drawer is built a second after launch and stands shut and unseen (`ready`), a new one after each
+closing, since a drag leaves its styles on the one it closed. The app behind any sheet goes `inert`
+300 ms after it opens, once the sheet has slid; what held the focus loses it at once, and presses land
+on the scrim meanwhile. Closing lifts it immediately.
+
+**Rejected.** *Leaving the app live behind a sheet*: Tab would walk into it (Q3.628).
+
+**Status.** Current. `webcheck.shell-and-enrollment.ts`.
+
+#### Q3.772 — Does a conversation draw all its rows?
+
+**Question.** Q3.114 loads a conversation whole and draws it whole. The longest one here is 565 rows and
+7616 elements, built on the press that opened it.
+
+**Decision. It draws the end first and the rest above it, and still holds and loads all of it.**
+
+- **The press draws the last 8 rows** (`FIRST_ROWS`), then as many as fill a screen and a quarter,
+  before anything is painted (`useRowWindow`).
+- **The rest is drawn once the slide is over and nothing is being scrolled**, in batches of about 8 ms
+  sized by what the last one cost (`nextBatch`). A computer draws it all; a phone keeps 8 screens ahead
+  of the reader and goes on as they climb.
+- **What is above says nothing until it is drawn**: the line about a missing beginning appears with the
+  first row. A screen reader is told it either way.
+- **A reader away from the foot is held by the row they are reading** (`keep`), by where it stands in the
+  content, not by how much taller the page became. The height was enough while only whole pages arrived
+  above; a row that settles to another height a frame after it is drawn threw the reader by the
+  difference, 97px and 873px in two of the owner's conversations. Flung upwards for 12 000px through
+  every batch, no frame now moves the other way.
+- **Its rows are built once** (`tailOf`) and kept with the log they were built from, so opening it again
+  walks nothing.
+
+**Rejected.** *A true virtual list, which removes what has gone off the screen*: a selection, Find and a
+screen reader would lose what they were on, and nothing here is slow once drawn.
+*`content-visibility: auto` on each row*: the first draw is still of every row, and a guessed height
+moves the scroll bar as it is corrected.
+
+**Status.** Current. Amends Q3.114, which stands for what is loaded. `webcheck.follow-and-wrap.ts`.
+
+#### Q3.773 — How much of a conversation is asked for before any of it is drawn?
+
+**Measurement.** A conversation not on the device asked for its last 5000 events, in pages of 768 KiB
+one after another, and drew nothing until the last of them was in.
+
+**Decision.** `historySpan`: the first window is `HISTORY_FIRST` (200 events), drawn at once; the next
+reaches `HISTORY_SECOND` (1000); every one after is a whole page. The same loop, the same end.
+
+**Status.** Current. Amends Q3.114. `webcheck.history-and-cursor.ts`.
 
 ## Deployment, packaging and code layout
 
@@ -35834,6 +36209,23 @@ compare that zip to, and releases were unsigned with nothing beside the artifact
 
 **Status.** Current.
 
+### Q4.133 — Should one build killed for memory take the daemon with it?
+
+**Question.** The owner's list, 2026-12-23. Every agent and everything it builds runs inside
+`reemoat.service`. When the kernel kills one of them for memory, systemd by default
+(`OOMPolicy=stop`) stops the whole unit: the daemon goes, and every other agent on the machine
+with it, because one of them started a build too big for the box.
+
+**Decision. `OOMPolicy=continue`** in `deploy/systemd/reemoat.service.in`. The build dies, its
+agent reads the exit code, and nothing else notices. If the kernel picks the daemon itself,
+`Restart=always` brings it back as it does after any crash. `deploy.sh` renders the unit again
+and reloads one that changed, so a machine gets this on its next update; a systemd older than
+243 does not know the line and ignores it with a note in the journal. `deploycheck` holds it.
+
+Not measured on a machine that ran out of memory: this is systemd's documented behaviour.
+
+**Status.** Current.
+
 ## Invariants — rules that were defects first
 
 These are load-bearing. Each was a real defect before it was a rule, and none of
@@ -36048,6 +36440,32 @@ person sees not arriving, where it cost a login or a message there.
 
 **Bounds.** 64 KiB per inbound message, on the socket's own limit; anything that is not `in` or
 `resize`, or arrives after the run ended, is ignored rather than closing the socket.
+
+**Status.** Current.
+
+#### Q5.123 — A message asked again is the same message
+
+`POST /sessions/:id/prompt` was the one write a client could not repeat: a lost answer left it to
+choose between losing the message and sending it twice (Q3.713).
+
+**Rule. A prompt may carry a `key`, and one session takes one message per key.** `sendOnce` reads
+it before every other check, so a repeat is answered as its first was, whatever the session has
+become since: the same body, `repeat: true`, and the session as it stands now.
+
+- **A repeat that overtakes its own first waits for it**: a steer or a wake may take seconds, and
+  the client gives up on the first request before the daemon does.
+- **Only an acceptance is remembered.** A refusal took nothing, so its repeat is a new try.
+- **Every way a message is taken goes through the one `accepted`** in `acceptPrompt`: a turn, a
+  steer, the queue, a `/clear` and a comment on a waiting task.
+- **It outlives the process**: `recordAnsweredSend` writes the answer to the session's row in the
+  tick the message was taken, because a daemon restarting is the commonest reason an answer is
+  lost. The newest `MAX_ANSWERED_SENDS` (8) per session are kept, without the snapshot.
+- **A client asks again by itself only where the snapshot says `keyedSends`.** An older daemon
+  ignores the field and would run the message twice, so daemons ship first.
+- **No key, no change**: a body without one is taken as it always was.
+
+**Rejected.** *Comparing the words*: "continue" sent twice is two messages. *Holding the keys on
+the `prompt` event*: a repeat after a restart would have to search a log that has no bound.
 
 **Status.** Current.
 
@@ -41073,6 +41491,29 @@ claude agent that daemon starts afterwards, with no restart; agents already runn
 the copy they loaded.
 
 **Status.** Current. Amends Q6.121: the patch carries two things.
+
+### Q6.132 — What does removing a worktree delete without saying so?
+
+**Measured**, 2026-12-23, on a temporary repository: `git worktree remove`, without `--force`,
+refuses a tree with modified or untracked files and says nothing about ignored ones. An `.env`
+written in the worktree is deleted by a command that calls the tree clean. `removeWorkspace`
+counted ignored files and refused over none of them.
+
+**Decision. Ignored files that nothing would rebuild are a refusal, `ignored_files`, and it names
+them** (the first eight, then how many more). `?force=1` removes them, as it does any other
+refusal; `removalRefusalAnswer` keeps `workspace_dirty`, so `scripts/client.ts` offers `--force`,
+and where this is the only reason the sentence is the list itself.
+
+- **What an install, a build or a cache puts back is no reason to refuse** (`REBUILT_DIRS`,
+  `REBUILT_FILES`: `node_modules`, `dist`, `target`, `.venv`, `*.pyc` and the like), or every
+  removal in a JavaScript repository would be refused and `--force` would mean nothing.
+- **The list says what is safe to lose, never what is precious**: `.env`, a local database, a key
+  and a folder of data share no name, so anything unknown counts as the only copy.
+- `--ignored=matching` names an ignored directory once (Q6.33), so `data/` is one entry.
+
+No screen has a button for this yet. The route and `pnpm client` do.
+
+**Status.** Current.
 
 ## Open questions and deliberate non-goals
 
@@ -48054,3 +48495,4 @@ are its edges.
 - **`GET /tasks/:id`.** The client reads one task off the listing.
 
 **Status.** Not built.
+

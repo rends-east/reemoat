@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { rm } from "node:fs/promises";
 
 import { probeExists, probeRealpath } from "./stall.js";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -101,14 +102,24 @@ export interface WorkspaceStatus {
   hasRemote: boolean;
   /** Commits reachable from HEAD but from no remote-tracking ref. Null with no remotes. */
   unpushed: number | null;
-  dirty: { tracked: number; untracked: number; ignored: number } | null;
+  /** `kept` counts the ignored paths nothing would rebuild, and `keptPaths` names the first of them. */
+  dirty: StatusCounts | null;
   locked: boolean;
+}
+
+interface StatusCounts {
+  tracked: number;
+  untracked: number;
+  ignored: number;
+  kept: number;
+  keptPaths: string[];
 }
 
 /** Why a removal did not happen; `force` cures every one, and a count we could not take is never read as zero. */
 export type RemoveRefusal =
   | { code: "dirty"; message: string; tracked: number; untracked: number; ignored: number }
   | { code: "unpushed_commits"; message: string; count: number; hasRemote: boolean }
+  | { code: "ignored_files"; message: string; paths: string[]; count: number }
   | { code: "locked"; message: string }
   | { code: "counts_unknown"; message: string; about: "dirty" | "commits" }
   | { code: "remove_refused"; message: string; stderr: string };
@@ -452,7 +463,7 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     );
   }
 
-  // Refuse a symlinked repo directory before the checkout: repoKey is guessable, and a link would redirect the checkout the guarded rmSync later deletes.
+  // Refuse a symlinked repo directory before the checkout: repoKey is guessable, and a link would redirect the checkout the guarded rm later deletes.
   if (existsSync(repoDir)) {
     let link = false;
     try {
@@ -730,6 +741,18 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
         about: "dirty",
       });
     }
+    // git itself removes these without a word, and nothing brings back an env file or a local database (Q6.132).
+    if (dirty && dirty.kept > 0) {
+      const more = dirty.kept - dirty.keptPaths.length;
+      refusals.push({
+        code: "ignored_files",
+        message:
+          `${workspace.root} holds files git ignores and nothing would rebuild: ` +
+          `${dirty.keptPaths.join(", ")}${more > 0 ? ` and ${more} more` : ""}`,
+        paths: dirty.keptPaths,
+        count: dirty.kept,
+      });
+    }
     if (status.locked) {
       refusals.push({ code: "locked", message: `${workspace.root} is locked` });
     }
@@ -805,7 +828,7 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
     // Only inside the managed root: never delete a directory we did not create.
     if (containedIn(workspace.root, options.worktreeRoot)) {
       try {
-        rmSync(workspace.root, { recursive: true, force: true });
+        await rm(workspace.root, { recursive: true, force: true });
       } catch (error) {
         warnings.push(`could not remove ${workspace.root}: ${describeError(error)}`);
       }
@@ -872,7 +895,7 @@ async function countStatus(
   dir: string,
   includeIgnored: boolean,
   runner: GitExec,
-): Promise<{ tracked: number; untracked: number; ignored: number }> {
+): Promise<StatusCounts> {
   const args = ["status", "--porcelain=v2", "-z", "--untracked-files=all"];
   if (includeIgnored) args.push("--ignored=matching");
   const run = await runner.readCapped(args, {
@@ -884,6 +907,8 @@ async function countStatus(
   let tracked = 0;
   let untracked = 0;
   let ignored = 0;
+  let kept = 0;
+  const keptPaths: string[] = [];
   const tokens = splitNul(run.stdout);
   for (let i = 0; i < tokens.length; i += 1) {
     const kind = tokens[i]?.[0];
@@ -892,9 +917,33 @@ async function countStatus(
       tracked += 1;
       i += 1; // a rename record spans two NUL-separated tokens
     } else if (kind === 0x3f /* ? */) untracked += 1;
-    else if (kind === 0x21 /* ! */) ignored += 1;
+    else if (kind === 0x21 /* ! */) {
+      ignored += 1;
+      const path = tokens[i]!.subarray(2).toString("utf8");
+      if (isRebuilt(path)) continue;
+      kept += 1;
+      if (keptPaths.length < NAMED_IGNORED) keptPaths.push(path);
+    }
   }
-  return { tracked, untracked, ignored };
+  return { tracked, untracked, ignored, kept, keptPaths };
+}
+
+const NAMED_IGNORED = 8;
+
+/** What an install, a build or a cache puts back by itself. Anything else git ignores may be the only copy, so a name joins only if it is always one of those. */
+const REBUILT_DIRS: ReadonlySet<string> = new Set([
+  "node_modules", ".pnpm-store", "bower_components", "dist", "build", "out", "target", "coverage", ".nyc_output",
+  ".next", ".nuxt", ".svelte-kit", ".astro", ".turbo", ".vite", ".parcel-cache", ".cache", ".angular",
+  "__pycache__", ".venv", "venv", ".tox", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+  ".gradle", ".kotlin", "DerivedData", "Pods", ".dart_tool",
+]);
+/** The three directories that are often a link, which git names without the slash. */
+const REBUILT_FILES = /^(?:node_modules|\.venv|venv|\.DS_Store|Thumbs\.db|\.eslintcache|.+\.(?:pyc|pyo|class|o|tsbuildinfo))$/;
+
+function isRebuilt(path: string): boolean {
+  const parts = path.split("/");
+  const last = parts.pop() ?? "";
+  return parts.some((part) => REBUILT_DIRS.has(part)) || (last !== "" && REBUILT_FILES.test(last));
 }
 
 async function count(dir: string, args: readonly string[], runner: GitExec): Promise<number | null> {

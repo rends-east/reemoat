@@ -853,13 +853,37 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   );
   check("so a drawer on the stack silences the bare-letter shortcuts", shortcutsEnabled([{ id: 91, kind: "sheet" }]), false);
   const layerActive = /useDismissible\("sheet",\s*onClose,\s*([A-Za-z_$][\w$]*)\)/.exec(drawer)?.[1] ?? "";
-  const mountGuard = /if \(!([A-Za-z_$][\w$]*) && !pulled\) return null;/.exec(drawer)?.[1] ?? "";
+  const mountGuard = /const up = ([A-Za-z_$][\w$]*) \|\| pulled;/.exec(drawer)?.[1] ?? "";
   report(
     "the layer's lifetime and the panel's were both found",
     layerActive.length > 0 && mountGuard.length > 0,
     `layer on ${layerActive}, mounted on ${mountGuard} or while pulled`,
   );
   check("the sheet layer lives exactly as long as the panel it covers the app with", layerActive, mountGuard);
+  // Q3.771: built once a launch has settled and kept shut, so its first opening builds nothing. Shut it is unseen, untouched by
+  // anything the app does, and new after each closing, since a drag leaves its own styles on the panel it closed.
+  check(
+    "it stands ready while shut, unseen, one picture whatever the app does and a new one after each closing",
+    [
+      /if \(!up && !ready\) return null;/.test(drawer),
+      /if \(up\) shut\.current\.drawn = null;\s+else if \(shut\.current\.drawn !== null\) return shut\.current\.drawn;\s+else shut\.current\.times \+= 1;/.test(drawer),
+      (drawer.match(/!up \? "invisible" : leaving \?/g) ?? []).length,
+      /document\.body,\s+String\(shut\.current\.times\),/.test(drawer),
+      /ready=\{ready\}/.test(stripComments(readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8"))),
+    ],
+    [true, true, 2, true, true],
+  );
+  const overlaySrc = stripComments(readFileSync(new URL("../src/ui/overlay.ts", import.meta.url), "utf8"));
+  check(
+    "the app behind a sheet goes inert once it has slid, loses the focus at once, and is live again the moment it has gone",
+    [
+      /inertTimer = window\.setTimeout\(\(\) => root\.setAttribute\("inert", ""\), INERT_AFTER_MS\);/.test(overlaySrc),
+      Number(/const INERT_AFTER_MS = (\d+);/.exec(overlaySrc)?.[1]) > 260,
+      /if \(held instanceof HTMLElement && root\.contains\(held\)\) held\.blur\(\);/.test(overlaySrc),
+      /window\.clearTimeout\(inertTimer\);\s+if \(!covering\) \{\s+root\.removeAttribute\("inert"\);/.test(overlaySrc),
+    ],
+    [true, true, true, true],
+  );
   // Q3.657: pulled from the list it is drawn and not yet a layer, so nothing goes inert under a finger that may give it back.
   check(
     "and the one other time it is drawn, a pull, it is not a layer",

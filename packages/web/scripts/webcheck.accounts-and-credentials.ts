@@ -309,6 +309,9 @@ process.stdout.write("\nleaving the loading screen without a reload\n");
     stopPolling(): void;
     connections: Map<string, unknown>;
     serverRaw: { state: string; since: number | null };
+    serverLearnedAt: number | null;
+    holdTimer: unknown;
+    holdDue: number | null;
   };
   const { RECONNECT_QUIET_MS } = await import("../src/reach.js");
   // The store's waits are on the monotonic clock and the wall clock; a check moves them rather than sleeping through them.
@@ -329,11 +332,12 @@ process.stdout.write("\nleaving the loading screen without a reload\n");
   // never set one, or set it for the wrong moment, fails a check rather than waiting on some other publish to hide it.
   const realTimeout = globalThis.setTimeout;
   const holds: { run: () => void; ms: number }[] = [];
-  (globalThis as Record<string, unknown>)["setTimeout"] = (run: () => void, ms?: number, ...rest: unknown[]) => {
+  const holding = (run: () => void, ms?: number, ...rest: unknown[]): unknown => {
     if (ms === undefined || ms <= RECONNECT_QUIET_MS - 1_000 || ms > RECONNECT_QUIET_MS) return (realTimeout as (...args: unknown[]) => unknown)(run, ms, ...rest);
     holds.push({ run, ms });
     return 0;
   };
+  (globalThis as Record<string, unknown>)["setTimeout"] = holding;
   cp.setSession("rs_boot");
   await store.bootstrap();
   (globalThis as Record<string, unknown>)["setTimeout"] = realTimeout;
@@ -355,7 +359,32 @@ process.stdout.write("\nleaving the loading screen without a reload\n");
     [{ state: "unknown", since: null }, "unknown"],
   );
   report("the hold set its own release, for when the window is spent", holds.length >= 1, holds.map((timer) => `${String(Math.round(timer.ms))}ms`).join(", "));
-  await later(RECONNECT_QUIET_MS, () => holds.at(-1)?.run());
+  const release = holds.at(-1);
+  // Q3.764: the same window, spent behind a hidden app. The store is put back as it was, since the clock moved for it here only.
+  {
+    const wake = await import("../src/wake.js");
+    const facts = { serverRaw: internals.serverRaw, serverLearnedAt: internals.serverLearnedAt };
+    wake.noteHidden(performance.now());
+    store.noteAway();
+    await later(RECONNECT_QUIET_MS, () => release?.run());
+    check(
+      "a window that runs out while nobody is looking draws nothing, and sets no other timer",
+      [store.getSnapshot().server.state, internals.holdTimer],
+      ["unknown", null],
+    );
+    (globalThis as Record<string, unknown>)["setTimeout"] = holding;
+    const armed = holds.length;
+    await later(60_000, () => {
+      wake.noteBack(performance.now());
+      store.noteReturn();
+    });
+    (globalThis as Record<string, unknown>)["setTimeout"] = realTimeout;
+    check("on the return what was lost meanwhile is still held, with the whole window ahead of it", [store.getSnapshot().server.state, holds.length - armed], ["unknown", 1]);
+    report("counted from the return and not from the loss", (holds.at(-1)?.ms ?? 0) > RECONNECT_QUIET_MS - 200, `${String(Math.round(holds.at(-1)?.ms ?? 0))}ms`);
+    wake.noteBack(performance.now());
+    Object.assign(internals, facts, { holdTimer: null, holdDue: null });
+  }
+  await later(RECONNECT_QUIET_MS, () => release?.run());
   check(
     "and once it has outlasted the quiet window it is drawn as what it is, dated from the attempt that failed",
     [store.getSnapshot().server.state, store.getSnapshot().registry, store.getSnapshot().server === internals.serverRaw],
@@ -368,6 +397,16 @@ process.stdout.write("\nleaving the loading screen without a reload\n");
     // Q3.708: the only wait with no shell is the one before the host has named an account, and no request is out during it.
     const loadingArm = app.slice(app.indexOf("function Starting()"), app.indexOf("function StartFailed()"));
     report("the one wait with nothing known was found", loadingArm.includes("<Spinner />"), `${loadingArm.length} chars`);
+    check(
+      "and it shows no circle for a second, since a launch answers inside that; nor does a screen whose code is still loading, for a moment (Q3.764)",
+      [
+        /const STARTING_SPINNER_MS = 1_000;/.test(app),
+        /const waited = useOutlasted\(STARTING_SPINNER_MS\);/.test(loadingArm) && /className=\{waited \? "" : "invisible"\}/.test(loadingArm),
+        /return useOutlasted\(WAITING_SPINNER_MS\) \? <Spinner \/> : null;/.test(app),
+        (app.match(/<Spinner \/>/g) ?? []).length,
+      ],
+      [true, true, true, 2],
+    );
     const gates = app.slice(app.indexOf('if (state.phase === "signed_out")'), app.indexOf("<MenuDrawer"));
     check(
       "a signed-in launch draws the shell at once, loading or not, so the drawer and its accounts are never out of reach",

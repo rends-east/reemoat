@@ -554,21 +554,6 @@ kbd {
   mix-blend-mode: normal;
 }
 
-:root[data-nav="push"]::view-transition-old(root) {
-  animation: nav-under 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-:root[data-nav="push"]::view-transition-new(root) {
-  animation: nav-enter 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-
-:root[data-nav="pop"]::view-transition-old(root) {
-  animation: nav-enter 220ms cubic-bezier(0.32, 0.72, 0, 1) both reverse;
-  z-index: 1;
-}
-:root[data-nav="pop"]::view-transition-new(root) {
-  animation: nav-under 220ms cubic-bezier(0.32, 0.72, 0, 1) both reverse;
-}
-
 /* SHEET_BODY's bg-surface (bits.tsx) is what hides the pane being replaced. */
 :root[data-nav="section-push"]::view-transition-old(root),
 :root[data-nav="section-push"]::view-transition-new(root),

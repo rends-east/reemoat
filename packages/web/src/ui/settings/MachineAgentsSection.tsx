@@ -28,6 +28,7 @@ import { installElapsed, installFailure } from "../agentInstall";
 import { AgentGlyph } from "../AgentIcons";
 import { Badge, Button, Empty, Icon, NotReachable, RowAction, RowMenu, SkeletonRow, Spinner, TwoStep } from "../bits";
 import { ActionRow, EmptyRow, Group } from "../kit/List";
+import { rosterChanged } from "../board/assignees";
 import { AgentDetail } from "./AgentsPanel";
 
 // Stored per machine on the daemon, and lists every harness that can ever have a tile, wider than the strip draws (Q3.640).
@@ -218,6 +219,7 @@ function StripEditor({ machineId }: { machineId: MachineId }): ReactNode {
       .catch(() => undefined)
       .then(() => daemon.saveAgentStrip(stripEntries(next)))
       .then(() => {
+        rosterChanged(machineId);
         // Un-mark on the newest issued write settling, before the confirmed guard returns early.
         if (mine === writes.current) setPending(null);
         // Any answer newer than the newest confirmed advances the restore target, since the daemon holds this list.
@@ -347,6 +349,7 @@ function StripEditor({ machineId }: { machineId: MachineId }): ReactNode {
       .removeCustomAgent(id)
       .then(() => {
         rememberRemoval(machineId, id);
+        rosterChanged(machineId);
         // Drop it from the restore target too, or a failed write repaints a deleted row.
         saved.current = saved.current.filter((row) => !(row.kind === "custom" && row.id === id));
         // And from the listing, or the next merge brings the deleted preset back.

@@ -260,9 +260,9 @@ process.stdout.write("\nwhat a navigation moves\n");
     "sheet-swap": true,
   };
   check(
-    "and every movement the router can name is a movement this stylesheet declares",
+    "and every movement the router can name is one this stylesheet declares, but the two the screens slide by themselves (Q3.770)",
     Object.keys(movements).filter((one) => !transitionCss.includes(`:root[data-nav="${one}"]`)),
-    [],
+    ["push", "pop"],
   );
   check(
     "and every one is keyed on data-nav, so a width gate can overrule it",

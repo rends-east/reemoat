@@ -5,7 +5,7 @@ import { controlPlaneOrigin } from "../native";
 import { SERVER_NAMED_AFTER_MS } from "../reach";
 import { serverLabel } from "../slot";
 import type { AppState } from "../store";
-import { monotonicNow } from "../wake";
+import { drawnNow, isAway, monotonicNow, seenSince } from "../wake";
 import { Icon } from "./bits";
 import {
   connectionSpell,
@@ -45,8 +45,8 @@ export function ConnectionPill({
   const row = openKey === null ? undefined : state.rowsByKey.get(openKey);
   // Every wait here is on the monotonic clock, as each cause's own start is; the timer below renders again at the next one.
   const [turn, setTurn] = useState(0);
-  const at = monotonicNow();
-  const spell = silent
+  const at = drawnNow();
+  const found = silent
     ? null
     : connectionSpell(
         state,
@@ -56,10 +56,12 @@ export function ConnectionPill({
         },
         at,
       );
+  // Lost while nobody was looking, it is given its window from the return (Q3.764).
+  const spell = found === null || found.since === null ? found : { ...found, since: seenSince(found.since) };
   const trouble = spell?.trouble ?? null;
 
   const seen = useRef<number | null>(null);
-  seen.current = troubleSince(seen.current, spell !== null, at);
+  seen.current = troubleSince(seen.current === null ? null : seenSince(seen.current), spell !== null, at);
   const due = spell === null || seen.current === null ? null : troubleDue(spell, seen.current);
   // Whether the trouble on screen is this spell's own, and not the last one's kept through its minimum.
   const drawing = useRef(false);
@@ -73,12 +75,14 @@ export function ConnectionPill({
   const next = [live ? null : due, shown && !live && shownAt.current !== null ? shownAt.current + TROUBLE_MIN_SHOWN_MS : null, naming]
     .filter((wait): wait is number => wait !== null && wait > at)
     .reduce<number | null>((first, wait) => (first === null || wait < first ? wait : first), null);
+  const away = isAway();
   useEffect(() => {
-    if (next === null) return;
+    // The clock stands still in a hidden window, so a timer there would find nothing due and set itself again for ever.
+    if (next === null || away) return;
     const timer = window.setTimeout(() => setTurn((count) => count + 1), Math.max(0, next - monotonicNow()));
     return () => window.clearTimeout(timer);
     // `turn` too: a timer that fires a hair early leaves `next` as it was, and has to be set again.
-  }, [next, turn]);
+  }, [next, turn, away]);
 
   // The words stay through the exit, after the trouble that named them has cleared.
   const said = useRef<Trouble | null>(null);

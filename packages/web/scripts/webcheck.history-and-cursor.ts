@@ -10,12 +10,15 @@ import {
 } from "./webcheck.ws.js";
 import {
   ATTACH_REPLAY_MAX,
+  HISTORY_FIRST,
   HISTORY_PAGE,
+  HISTORY_SECOND,
   hugWidth,
   MAX_AUTO_HISTORY,
   MAX_HELD_TRANSCRIPTS,
   MAX_TRANSCRIPT_BYTES,
   fillWindow,
+  historySpan,
   gapPlan,
   loadStop,
   nextCut,
@@ -222,7 +225,9 @@ process.stdout.write("\nthe whole conversation arrives without being asked for\n
     await store.loadAll(ref);
     check("a conversation past the old budget loads in one call", held().loadedFrom, 1);
     check("and every event of it is there, in one run", spanOf(held().events), "1..7000");
-    check("in one request per window", stub.asked(), Math.ceil(7_000 / HISTORY_PAGE));
+    // Q3.773: a screen first, in one short answer, then a step, then whole pages.
+    check("in one request per window, the first of them a screen's", [stub.asked(), HISTORY_FIRST, HISTORY_SECOND], [2 + Math.ceil((7_000 - HISTORY_FIRST - HISTORY_SECOND) / HISTORY_PAGE), 200, 1_000]);
+    check("and how far each reaches is only what is held already", [0, 1, HISTORY_SECOND - 1, HISTORY_SECOND, 90_000].map(historySpan), [HISTORY_FIRST, HISTORY_SECOND, HISTORY_SECOND, HISTORY_PAGE, HISTORY_PAGE]);
   }
 
   {
@@ -977,4 +982,60 @@ process.stdout.write("\na /clear arriving down the socket\n");
   check("the newest marker in a batch wins", nextCut(null, [cut(3), ev(4), cut(5)]), 5);
   // Last, not highest: Math.max agrees with every case above and fails this one.
   check("what the batch last said decides, rather than the largest seq in it", nextCut(9, [cut(5)]), 5);
+}
+
+process.stdout.write("\nan answer arriving is drawn once a frame\n");
+{
+  const { store } = await import("../src/store.js");
+  const { keyOf, machineId, sessionId } = await import("../src/ids.js");
+  const { echoesFor, setEcho } = await import("../src/echo.js");
+  const ref = { machineId: machineId("m_frame"), sessionId: sessionId("s_frame") };
+  const key = keyOf(ref);
+  const internals = store as unknown as { transcripts: Map<string, unknown> };
+  const page = window as unknown as Record<string, unknown>;
+  const said = (seq: number): StoredEvent => ({ seq, ts: seq, event: { type: "text", role: "agent", thought: false, text: `#${seq} ` } });
+  const held = (): number => store.getSnapshot().transcripts.get(key)?.events.length ?? 0;
+
+  const pace = store as unknown as { publishedAt: number; drawCost: number; pending: { raf: number | null } | null };
+  const rested = (): void => void Object.assign(pace, { publishedAt: -Infinity, drawCost: 0 });
+  let frame: (() => void) | null = null;
+  let asked = 0;
+  page["requestAnimationFrame"] = (run: () => void): number => {
+    asked += 1;
+    frame = run;
+    return asked;
+  };
+  page["cancelAnimationFrame"] = (): void => void (frame = null);
+  let published = 0;
+  const watching = store.subscribe(() => void (published += 1));
+  try {
+    internals.transcripts.set(key, { events: [], gaps: [], heldBytes: 0, loadedFrom: 1, daemonFirstSeq: 1, clearedAt: null, loadingHistory: false, stream: null });
+    rested();
+    // Q3.765: tokens land a dozen between two frames, and a render for each left a slow phone behind the answer.
+    for (let seq = 1; seq <= 12; seq += 1) store.onEvents(ref, [said(seq)]);
+    check("a dozen tokens between two frames ask for one frame and publish nothing before it", [asked, published, held()], [1, 0, 0]);
+    (frame as (() => void) | null)?.();
+    check("which draws all of them at once", [published, held()], [1, 12]);
+
+    // A publish is a walk of the whole log, so on a slow phone the next one waits its turn as well as a frame.
+    store.onEvents(ref, [said(13)]);
+    check("the next batch waits out the pace before it asks for a frame", [asked, published, pace.pending?.raf], [1, 1, null]);
+    store.forgetMachine(machineId("m_nobody"));
+    check("any other publish carries what was waiting, and nothing is left waiting", [published, held(), pace.pending], [2, 13, null]);
+
+    // Q3.653: the message and its echo must not both be drawn, nor neither, so the event that settles one waits for nothing.
+    setEcho(key, { text: "hello", seq: Number.MAX_SAFE_INTEGER, after: 13, attachments: [] });
+    store.onEvents(ref, [{ seq: 14, ts: 14, event: { type: "prompt", text: "hello", attachments: [], from: null } } as unknown as StoredEvent]);
+    check("the event that takes a sent message's echo is published with it, not a frame later", [published, held(), echoesFor(key).length], [3, 14, 0]);
+
+    rested();
+    store.onEvents(ref, [said(15)]);
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    check("a hidden window is given no frames, and is published all the same", [published, held()], [4, 15]);
+  } finally {
+    watching();
+    internals.transcripts.delete(key);
+    delete page["requestAnimationFrame"];
+    delete page["cancelAnimationFrame"];
+  }
 }

@@ -39,6 +39,7 @@ import { store } from "../store";
 import { AGENT_IDS, type AgentCapabilities, type AgentId, type AgentAvailability, type CustomAgent, type SystemInfo } from "../wire";
 import { AgentGlyph } from "./AgentIcons";
 import { harnessName } from "./agentCard";
+import { rosterChanged } from "./board/assignees";
 import {
   Button,
   ChoiceRow,
@@ -472,6 +473,7 @@ export function AgentBuilder({
       : daemon.updateCustomAgent(preset, body, controller.signal)
     )
       .then((result) => {
+        rosterChanged(machineId);
         if (!alive.current) return;
         // Handed off only for a new row: on an edit it would blank the strip to one tile before the listing answers.
         const out = leave();
@@ -498,6 +500,7 @@ export function AgentBuilder({
     return daemon
       .removeCustomAgent(going)
       .then(() => {
+        rosterChanged(machineId);
         if (!alive.current) return;
         // Unconditional, unlike the pick: only this hand-off clears the strip's standing pick of a deleted row.
         rememberRemoval(machineId, going);

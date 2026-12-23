@@ -37,6 +37,7 @@ import {
   echoFor,
   echoVersion,
   sendFloor,
+  sendKeyFor,
   setEcho,
   subscribeEchoes,
   takeArrived,
@@ -57,9 +58,11 @@ import {
 } from "../mentions";
 import { formatBytes } from "../paths";
 import { previewable } from "../preview";
+import { askAgain } from "../resend";
 import { store, type AgentCommandList, type AppState } from "../store";
 import {
   acceptsMidTurn,
+  answersRepeats,
   canCancelTurn,
   cancelInFlight,
   MAX_PROMPT_ATTACHMENTS,
@@ -145,6 +148,13 @@ function afterStop(key: SessionKey): Promise<void> {
   );
 }
 
+/** One message under one key, asked again while only the link is failing, where the daemon would know it for the same one (Q3.769). */
+export function deliver(ref: SessionRef, daemon: DaemonClient, echo: PendingEcho, files: readonly string[] = []): ReturnType<DaemonClient["prompt"]> {
+  const ask = (): ReturnType<DaemonClient["prompt"]> => daemon.prompt(ref.sessionId, echo.text, files, echo.key);
+  const row = store.getSnapshot().rowsByKey.get(keyOf(ref))?.snapshot;
+  return answersRepeats(row) ? askAgain(ask, () => echoClaimed(echo)) : ask();
+}
+
 /**
  * A message composed for the person and sent as theirs, beside the box rather than through it: the draft and its chips stay.
  * The same door as Send (the echo, a Stop still landing, the answer settling the echo); a refusal is a toast, nothing to put back.
@@ -159,10 +169,11 @@ export function sendBeside(sessionRef: SessionRef, body: string): Promise<boolea
     seq: Number.MAX_SAFE_INTEGER,
     after: sendFloor(key, held.transcripts.get(key)?.events.at(-1)?.seq ?? 0, held.rowsByKey.get(key)?.snapshot.lastSeq ?? 0),
     attachments: [],
+    key: sendKeyFor(key, body, []),
   };
   setEcho(key, echo);
   const inFlight: Promise<void> = afterStop(key)
-    .then(() => daemon.prompt(sessionRef.sessionId, body))
+    .then(() => deliver(sessionRef, daemon, echo))
     .then((result) => {
       store.promptLanded(sessionRef, echo, result.seq);
       store.applySnapshot(sessionRef, result.session);
@@ -493,10 +504,12 @@ export function Composer({
   useEffect(() => {
     if (arrived === null) return;
     takeArrived(key, arrived);
-    if ((drafts.get(key) ?? "") === arrived.text) {
-      drafts.delete(key);
-      setText("");
-    }
+    const held = drafts.get(key) ?? "";
+    // Alone, or ahead of what was typed while it was on its way.
+    const left = held === arrived.text ? "" : held.startsWith(`${arrived.text}\n\n`) ? held.slice(arrived.text.length + 2) : held;
+    if (left.length === 0) drafts.delete(key);
+    else drafts.set(key, left);
+    setText(left);
     for (const chip of attachmentsFor(key)) {
       if (chip.uploadId !== null && arrived.attachments.some((file) => file.uploadId === chip.uploadId)) removeAttachment(key, chip.localId);
     }
@@ -659,6 +672,7 @@ export function Composer({
       seq: Number.MAX_SAFE_INTEGER,
       after: sendFloor(key, held.transcripts.get(key)?.events.at(-1)?.seq ?? 0, held.rowsByKey.get(key)?.snapshot.lastSeq ?? 0),
       attachments: echoAttachments(sent),
+      key: sendKeyFor(key, body, echoAttachments(sent)),
     };
     setEcho(key, echo);
     if (!late || onScreen()) {
@@ -677,7 +691,7 @@ export function Composer({
       : afterStop(key);
 
     const flight: Promise<void> = settled
-      .then(() => daemon.prompt(sessionRef.sessionId, body, sending))
+      .then(() => deliver(sessionRef, daemon, echo, sending))
       .then((result) => {
         // `promptLanded` also settles the echo, since the prompt event often beats this answer.
         store.promptLanded(sessionRef, echo, result.seq);
@@ -692,12 +706,14 @@ export function Composer({
         clearEcho(key, echo);
         // A dead link says nothing about whether it arrived: if its prompt event turns up, the copy given back here is taken back (Q3.713).
         if (isTransportFailure(cause)) doubtSend(key, echo);
+        // Ahead of whatever was typed while it was on its way, which is nobody's to erase.
+        const back = [body, drafts.get(key) ?? ""].filter((part) => part.length > 0).join("\n\n");
         if (onScreen()) {
-          update(body);
-        } else if (body.length === 0) {
+          update(back);
+        } else if (back.length === 0) {
           drafts.delete(key);
         } else {
-          drafts.set(key, body);
+          drafts.set(key, back);
         }
         restoreAttachments(key, sent);
         // Every refusal toasts: the box is unconditional and `onAuthFailure` no longer ends the session.
