@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { readVouches, type Vouch } from "@reemoat/protocol";
 import { isBuiltinAgentId } from "../acp/agents.js";
 import { MAX_TRACKED_ASYNC_TASKS, readKeptTask } from "../acp/asynctasks.js";
 import {
@@ -347,6 +348,11 @@ function migrate(db: DatabaseSync): void {
   if (!hasSession("ultracode")) db.exec("ALTER TABLE sessions ADD COLUMN ultracode INTEGER");
 
   if (!hasSession("rank")) db.exec("ALTER TABLE sessions ADD COLUMN rank REAL");
+
+  const linkColumns = db.prepare("PRAGMA table_info(peer_links)").all();
+  if (linkColumns.length > 0 && !linkColumns.some((column) => column["name"] === "vouches")) {
+    db.exec("ALTER TABLE peer_links ADD COLUMN vouches TEXT");
+  }
 
   if (!hasSession("custom_agent")) db.exec("ALTER TABLE sessions ADD COLUMN custom_agent TEXT");
 
@@ -1812,6 +1818,12 @@ export class SqliteMachineKeyStore {
 
 /** The lock rides machine_settings under a key PATCH /settings cannot name, as the peer policy does. */
 const DEVICE_LOCK_KEY = "deviceLock";
+const LOCAL_ONLY_KEY = "localOnly";
+const FIRST_DEVICE_KEY = "firstDeviceOpen";
+const LOCK_DEFAULTED_KEY = "deviceLockDefaulted";
+
+/** Past it the oldest is forgotten: it could come back only on an approval its owner made. */
+const MAX_PUT_OUT_DEVICES = 1024;
 
 export class SqliteKnownDeviceStore implements KnownDeviceStore {
   private readonly getStmt: StatementSync;
@@ -1821,8 +1833,18 @@ export class SqliteKnownDeviceStore implements KnownDeviceStore {
   private readonly pendingStmt: StatementSync;
   private readonly lockStmt: StatementSync;
   private readonly setLockStmt: StatementSync;
+  private readonly putOutStmt: StatementSync;
+  private readonly addPutOutStmt: StatementSync;
+  private readonly trimPutOutStmt: StatementSync;
+  private readonly dropPutOutStmt: StatementSync;
 
   constructor(db: DatabaseSync) {
+    this.putOutStmt = db.prepare("SELECT 1 FROM put_out_devices WHERE kth = ?");
+    this.addPutOutStmt = db.prepare("INSERT INTO put_out_devices (kth, at) VALUES (?, ?) ON CONFLICT(kth) DO UPDATE SET at = excluded.at");
+    this.trimPutOutStmt = db.prepare(
+      "DELETE FROM put_out_devices WHERE kth NOT IN (SELECT kth FROM put_out_devices ORDER BY at DESC, kth ASC LIMIT ?)",
+    );
+    this.dropPutOutStmt = db.prepare("DELETE FROM put_out_devices WHERE kth = ?");
     const columns = "kth, public_key, kind, label, platform, subject, ref, state, first_seen, last_seen";
     this.getStmt = db.prepare(`SELECT ${columns} FROM known_devices WHERE kth = ?`);
     this.listStmt = db.prepare(`SELECT ${columns} FROM known_devices ORDER BY last_seen DESC, kth ASC`);
@@ -1881,6 +1903,47 @@ export class SqliteKnownDeviceStore implements KnownDeviceStore {
 
   setLocked(on: boolean): void {
     this.setLockStmt.run(DEVICE_LOCK_KEY, on ? "1" : "0");
+  }
+
+  lockChosen(): boolean {
+    return this.lockStmt.get(DEVICE_LOCK_KEY) !== undefined;
+  }
+
+  lockDefaulted(): boolean {
+    return this.lockStmt.get(LOCK_DEFAULTED_KEY)?.["value"] === "1";
+  }
+
+  setLockDefaulted(on: boolean): void {
+    this.setLockStmt.run(LOCK_DEFAULTED_KEY, on ? "1" : "0");
+  }
+
+  firstOpen(): boolean {
+    return this.lockStmt.get(FIRST_DEVICE_KEY)?.["value"] === "1";
+  }
+
+  setFirstOpen(on: boolean): void {
+    this.setLockStmt.run(FIRST_DEVICE_KEY, on ? "1" : "0");
+  }
+
+  putOut(kth: string): boolean {
+    return this.putOutStmt.get(kth) !== undefined;
+  }
+
+  setPutOut(kth: string, on: boolean, now = Date.now()): void {
+    if (!on) {
+      this.dropPutOutStmt.run(kth);
+      return;
+    }
+    this.addPutOutStmt.run(kth, now);
+    this.trimPutOutStmt.run(MAX_PUT_OUT_DEVICES);
+  }
+
+  localOnly(): boolean {
+    return this.lockStmt.get(LOCAL_ONLY_KEY)?.["value"] === "1";
+  }
+
+  setLocalOnly(on: boolean): void {
+    this.setLockStmt.run(LOCAL_ONLY_KEY, on ? "1" : "0");
   }
 }
 
@@ -2165,6 +2228,8 @@ export interface PeerLink {
   relayUrl: string | null;
   token: string;
   expiresAt: number;
+  /** What the owner's app says of this machine's key to the target, offered in HELLO; absent from an app that predates it. */
+  vouches?: Vouch[];
   updatedAt: number;
 }
 
@@ -2176,13 +2241,13 @@ export class SqlitePeerLinkStore {
 
   constructor(private readonly db: DatabaseSync) {
     this.listStmt = db.prepare(
-      "SELECT id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at " +
+      "SELECT id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at, vouches " +
         "FROM peer_links ORDER BY target_name ASC, id ASC",
     );
     this.deleteAllStmt = db.prepare("DELETE FROM peer_links");
     this.insertStmt = db.prepare(
-      "INSERT INTO peer_links (id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO peer_links (id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at, vouches) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
   }
 
@@ -2195,6 +2260,7 @@ export class SqlitePeerLinkStore {
       relayUrl: row["relay_url"] === null ? null : String(row["relay_url"]),
       token: String(row["token"]),
       expiresAt: Number(row["expires_at"]),
+      vouches: readVouches(row["vouches"] == null ? null : parseStored(String(row["vouches"]))),
       updatedAt: Number(row["updated_at"]),
     }));
   }
@@ -2213,6 +2279,7 @@ export class SqlitePeerLinkStore {
           link.token,
           link.expiresAt,
           now,
+          link.vouches === undefined || link.vouches.length === 0 ? null : JSON.stringify(link.vouches),
         );
       }
       this.db.exec("COMMIT");

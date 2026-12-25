@@ -53,9 +53,8 @@ const EMPTY_CONVERSATION = (
 );
 
 /**
- * Edit board is the config agent's conversation (Q3.743): its history and its composer under a header of its own, the YAML
- * docked beside it, and starting it over a screen of its own. With no conversation yet the screen says what a board is, and the
- * first message starts one on the agent its chip names.
+ * The config agent's conversation (Q3.743), the YAML docked beside it. With no conversation yet, the first message starts one on
+ * the agent its chip names.
  */
 export function BoardChat({ state, pane }: { state: AppState; pane: BoardPane }): ReactNode {
   const { configured } = useBoard();
@@ -252,9 +251,8 @@ function BoardActions({
 }
 
 /**
- * The composer before there is a conversation: the first message starts the config agent on the agent its chip names, then goes
- * to it as any message does. Nothing typed is lost to a refusal: a start refused leaves it here, a send refused hands it to the
- * conversation's own box.
+ * The first message starts the config agent, then goes to it as any message does. Nothing typed is lost to a refusal: a refused
+ * start leaves it here, a refused send hands it to the conversation's own box.
  */
 function FirstMessage({
   state,

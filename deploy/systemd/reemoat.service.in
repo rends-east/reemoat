@@ -1,11 +1,5 @@
-# The daemon's unit, rendered by deploy/install.sh.
-#
-# A --user unit, not a system one: the daemon keeps its state under homedir() and
-# runs your agents as whoever it runs as. Running it as root would run every agent
-# as root, on your files.
-#
-# The cost of --user is that it starts at boot only for a user with lingering on,
-# which install.sh turns on before the first start, or names (Q4.106).
+# The daemon's unit, rendered by deploy/install.sh. A --user unit: a system one would run every agent as root. It starts at boot
+# only with lingering on, which install.sh turns on (Q4.106).
 
 [Unit]
 Description=@DESC@
@@ -17,44 +11,25 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@REPO_ROOT@
-# systemd starts a unit with a minimal PATH that will not contain a Nix, nvm,
-# fnm or corepack install of node. Resolved at install time from the operator's
-# own PATH rather than written down here.
+# systemd's own PATH holds no Nix, nvm or fnm node, so this is the operator's at install time.
 Environment=PATH=@PATH@
-# The wrapper resolves its environment file from REEMOAT_ENV_FILE on every start,
-# and `systemctl --user` propagates nothing from the shell that installed the
-# unit — so a packaged install pointing that variable at /etc configured one file
-# and supervised another. It either exited 2 into the Restart=always loop below
-# because the default path held nothing, or found a stale default file and came up
-# on the wrong token and the wrong database while the health probe, reading the
-# port out of the file install.sh had just written, reported it fine.
-#
-# Quoted where PATH is not: systemd splits Environment= on whitespace, and this
-# value is a path under $HOME, which on a desktop install is allowed to contain a
-# space. A PATH holding one is already broken everywhere else.
+# The wrapper reads it on every start, and nothing passes on the installing shell's: without it the unit reads the default file.
+# Quoted: systemd splits on whitespace, and a path under $HOME may hold a space.
 Environment="REEMOAT_ENV_FILE=@ENV_FILE@"
 ExecStart=@EXEC@
 
-# Always, not on-failure: a clean exit is still an outage. The daemon exits 0
-# on SIGTERM, which is also what a shutdown looks like, so systemd's own stop
-# path is what distinguishes the two — not the exit code.
+# Always and not on-failure: the daemon exits 0 on SIGTERM, and a clean exit is still an outage.
 Restart=always
 RestartSec=10
 
-# The daemon's graceful shutdown has a 20s budget for closing sessions and a 25s
-# hard exit after it. Anything below that turns an orderly stop into a SIGKILL
-# and strands whatever was mid-flight; this leaves a margin over the hard exit.
+# Above the daemon's own 25s hard exit, or an orderly stop becomes a SIGKILL.
 TimeoutStopSec=30
 
-# SIGTERM to the main process only, SIGKILL to anything left after the timeout.
-# The wrapper `exec`s tsx, so the main process really is the service and it gets
-# to run its own shutdown — while the daemon's children, which are now the agent
-# process groups themselves, are still guaranteed to go at the end.
+# SIGTERM to the daemon alone, so that it runs its own shutdown; SIGKILL to what is left, the agents' process groups included.
 KillMode=mixed
 
-# One build the kernel kills for memory is that build's failure. By default systemd
-# answers it by stopping the unit: the daemon and every other agent with it.
-# Ignored, with a line in the journal, by a systemd older than 243.
+# A build killed for memory is that build's failure: by default systemd stops the daemon and every agent with it (Q4.133).
+# A systemd older than 243 ignores this.
 OOMPolicy=continue
 
 [Install]

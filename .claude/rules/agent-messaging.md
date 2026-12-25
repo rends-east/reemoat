@@ -179,6 +179,8 @@ Account, machine, conversation — each only narrows; all three and the env must
   `401` reads to claude as a sign-in).
 - Off drops what waits — queued peer prompts (mid-steer too, `peerDrop`), idle-notice
   subscriptions, the outbox — with one quiet line per sender, no wake.
+- A machine whose *Agents on other machines* is off is no link's target and still a source, so its
+  agents write out and hear nothing back; hidden machines start so (`visibility.agents`, Q1.665).
 - Isolated (`reachesOthers`, `messaging_isolated`): local only; the Authority revokes and
   mints no links; going isolated empties the outbox.
 - Link sync reads the listing's `agentMessaging`, never `me`'s, re-syncs on

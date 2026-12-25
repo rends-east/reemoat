@@ -322,16 +322,16 @@ process.stdout.write("\nwhich settings screen a URL names\n");
     ["account", "devices", "keys", "machines"],
   );
   check(
-    "and Logs as a fifth where this app can run a daemon",
+    "and Privacy and Logs besides where this app can run a daemon: both are about this computer",
     visibleSections(plain, true).map((s) => s.id),
-    ["account", "devices", "keys", "machines", "logs"],
+    ["account", "devices", "privacy", "keys", "machines", "logs"],
   );
   check(
-    "an admin sees seven, or eight with Logs",
+    "an admin sees seven, or nine with those two",
     [visibleSections(admin).map((s) => s.id), visibleSections(admin, true).length],
-    [["account", "devices", "keys", "machines", "server", "email", "users"], 8],
+    [["account", "devices", "keys", "machines", "server", "email", "users"], 9],
   );
-  check("and the table has exactly eight entries", SECTION_SPECS.length, 8);
+  check("and the table has exactly nine entries", SECTION_SPECS.length, 9);
   // Permissions was one switch; it heads Machines now, above the per-machine switches it locks.
   check("Permissions is gone as a section", SECTION_SPECS.some((spec) => (spec.id as string) === "permissions"), false);
   check("and Logs is not an admin section", SECTION_SPECS.find((spec) => spec.id === "logs")?.adminOnly, false);
@@ -360,7 +360,7 @@ process.stdout.write("\nwhich settings screen a URL names\n");
     ["password", "email", "new-key"],
   );
   {
-    const { machineLeafPath, machineListPath, userLimitPath } = await import("../src/settings.js");
+    const { endSignInPath, machineLeafPath, machineListPath, retireDevicePath, userLimitPath } = await import("../src/settings.js");
     const back = (path: string) => parseSettingsRoute(path.split("/").slice(2), decodeURIComponent);
     const sectionLeaves = ["domains", "machine-limit", "provisioning-key", "smtp", "test-mail", "new-user"] as const;
     check("and so does every leaf a section holds", sectionLeaves.map((leaf) => back(settingsLeafPath(leaf)).leaf), [...sectionLeaves]);
@@ -376,6 +376,20 @@ process.stdout.write("\nwhich settings screen a URL names\n");
       "and both of a machine's lists",
       (["systems", "plugins"] as const).map((list) => back(machineListPath("m_1" as never, list)).list),
       ["systems", "plugins"],
+    );
+    check(
+      "and the screens that end a device or a sign-in, each carrying which",
+      [back(retireDevicePath("dv_1")), back(endSignInPath("ses/1")), back(settingsLeafPath("end-sign-ins"))].map((one) => [one.section, one.leaf, one.rowId ?? null]),
+      [
+        ["devices", "retire-device", "dv_1"],
+        ["account", "end-sign-in", "ses/1"],
+        ["account", "end-sign-ins", null],
+      ],
+    );
+    check(
+      "while an id that cannot be one names nothing, and never everybody",
+      [["devices", "x".repeat(65), "retire"], ["devices", "dv_1"], ["account", "sign-ins", "x".repeat(65)], ["account", "sign-ins", ""]].map((parts) => parseSettingsRoute(parts).leaf),
+      [null, null, null, null],
     );
     check(
       "and a person's machine limit, carrying who it is about",
@@ -400,11 +414,11 @@ process.stdout.write("\nwhich settings screen a URL names\n");
   check("the keys screen is a table", /<KeyTable>/.test(keysSrc), true);
   check("whose New key leaves the screen rather than opening under itself", /navigate\(settingsLeafPath\("new-key"\)\)/.test(keysSrc) && !/setAsking/.test(keysSrc), true);
   const newKeyScreen = keysSrc.slice(keysSrc.indexOf("export function NewKeyScreen"));
-  check("and the New key screen mints nothing itself", /mintMyKey\(/.test(newKeyScreen), false);
-  check("peeks the handoff in its state initialiser", /useState<string \| null>\(peekHandoff\)/.test(newKeyScreen), true);
-  check("clears it from the effect, first", /useEffect\(\(\) => \{\s*clearHandoff\(\);/.test(newKeyScreen), true);
-  check("and clearing nulls the handoff", /function clearHandoff\(\): void \{\s*handoff = null;\s*\}/.test(keysSrc), true);
-  check("and walks back when there is nothing to show", /if \(minted === null\) back\(\);/.test(newKeyScreen), true);
+  check(
+    "which mints on a password and keeps the key in its own state, so leaving is the end of it",
+    [/cp\.mintMyKey\(current\)\.then\(\(answer\) => setMinted\(answer\.apiKey\)\)/.test(newKeyScreen), /^let /m.test(keysSrc), (keysSrc.match(/mintMyKey\(/g) ?? []).length],
+    [true, false, 1],
+  );
   check("and the minted key is drawn once, with no second box of the same bytes", /CommandLine/.test(keysSrc), false);
   // One placeholder row per settings list, at the height of the row it stands in for (Q3.548).
   const bitsSrc = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
@@ -1069,11 +1083,12 @@ process.stdout.write("\nthe two-step confirmation is one primitive\n");
     "and every Cancel left, counted as a token, is a form's way back or an abort",
     swept.map(([name, src]) => [name, (src.match(/\bCancel\b/g) ?? []).length] as const).filter(([, n]) => n > 0),
     [
-      ["AccountSection.tsx", 3],
+      ["AccountSection.tsx", 2],
       ["AgentsPanel.tsx", 1],
       ["EmailSection.tsx", 1],
       ["MachineSection.tsx", 1],
       ["PluginsPanel.tsx", 1],
+      ["ProvenAct.tsx", 1],
       ["ServerSection.tsx", 2],
       ["SystemsPanel.tsx", 1],
       ["UsersSection.tsx", 2],
@@ -1085,10 +1100,9 @@ process.stdout.write("\nthe two-step confirmation is one primitive\n");
     .filter(([, n]) => n > 0)
     .sort(([a], [b]) => (a < b ? -1 : 1));
   check(
-    "the nineteen confirmations are the primitive's, by file",
+    "the twenty-two confirmations are the primitive's, by file",
     sites,
     [
-      ["AccountSection.tsx", 1],
       ["AgentBuilder.tsx", 1],
       ["AgentsPanel.tsx", 2],
       ["DevicesSection.tsx", 1],
@@ -1096,13 +1110,15 @@ process.stdout.write("\nthe two-step confirmation is one primitive\n");
       ["MachineAgentsSection.tsx", 1],
       ["MachineDevicesSection.tsx", 2],
       ["MachineSection.tsx", 2],
+      ["MachinesSection.tsx", 1],
       ["PluginsPanel.tsx", 1],
       ["ServerSection.tsx", 3],
       ["SystemsPanel.tsx", 1],
       ["UsersSection.tsx", 3],
+      ["VisibleTo.tsx", 3],
     ],
   );
-  check("nineteen in all", sites.reduce((sum, [, n]) => sum + n, 0), 19);
+  check("twenty-two in all", sites.reduce((sum, [, n]) => sum + n, 0), 22);
   check(
     "and every one of those files imports it from bits",
     sites.filter(([name]) => !/import \{[^}]*\bTwoStep\b[^}]*\} from "\.\.?\/bits"/.test(swept.find(([n]) => n === name)?.[1] ?? "")).map(([name]) => name),

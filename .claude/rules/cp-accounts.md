@@ -32,6 +32,7 @@ pnpm cpctl admin settings <secret k> # no <v>: prompted with echo off, or one st
 pnpm cpctl admin mail | testmail [<addr>]   # what went out and failed; queue a test
 pnpm cpctl sessions [--all]          # where you are signed in; --all signs them all out
 pnpm cpctl addmachine <name>         # a machine of your own, enrolled in one step
+pnpm cpctl show <machineId>          # shown to every device again, when each it was kept to is gone
 pnpm cpctl shares <machineId> | share <machineId> <userId> | unshare <machineId> <userId>
                                      # the owner's verbs, through ownership. No `admin grant`: a grant
                                      #   is full access, so only the owner writes one. Ids from `me`
@@ -129,7 +130,7 @@ same `removeUser`, behind the current password, refusing a server's last enabled
 `disabled_at` read. Q1.308.
 
 **Recovery is `POST /v1/forgot` alone, to a confirmed address.** An API key is not a way
-back (`cp-credentials.md` has which routes ask the current password; Q1.630, amended).
+back (`cp-credentials.md` has which routes ask the current password; Q1.667).
 **Without SMTP a forgotten password has no remedy** but deleting and recreating the
 account; `GET /v1/admin/users` reports `emailVerified` per row to show who is exposed.
 Q7.76, Q1.310.

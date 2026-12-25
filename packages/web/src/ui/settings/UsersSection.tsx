@@ -2,7 +2,7 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import * as cp from "../../cp";
 import type { AdminUserRow } from "../../cp";
-import { userState, userStateText } from "../../account";
+import { changePasswordError, userState, userStateText } from "../../account";
 import { errorText } from "../../http";
 import { adminMayInvite, type InstanceConfig } from "../../instance";
 import { machineLimitChangeNotice, machineLimitProblem } from "../../quota";
@@ -11,10 +11,12 @@ import { settingsLeafPath, settingsPath, userLimitPath } from "../../settings";
 import type { Me } from "../../wire";
 import { Badge, Button, Empty, FIELD, RowAction, RowMenu, SkeletonRow, Spinner, SwitchRow, TWO_STEP_BOX, TwoStep } from "../bits";
 import { toast } from "../Toast";
+import { MeUnread } from "../Unreachable";
 import { Field } from "../kit/Field";
 import { Group, TABLE, TD, TH } from "../kit/List";
 import { Pending } from "../kit/Status";
 import { OneTimeSecret } from "./OneTimeSecret";
+import { CurrentPassword, hasPassword } from "./ProvenAct";
 
 const back = (): void => navigate(settingsPath("users"), true);
 
@@ -224,10 +226,12 @@ function UserRow({
 }
 
 function CreateUser({
+  me,
   canInvite,
   onCreated,
   onCancel,
 }: {
+  me: Me;
   /** The email field is drawn only when the address can be confirmed; an unverified one would invite takeover. */
   canInvite: boolean;
   onCreated: (user: { name: string; password?: string; email?: string }) => void;
@@ -236,18 +240,23 @@ function CreateUser({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
+  const [current, setCurrent] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // An admin can delete the one who made it, so making one is proved; an ordinary account is not (Q1.667).
+  const proves = isAdmin && hasPassword(me);
+  const ready = !busy && name.trim().length > 0 && (!proves || current.length > 0);
+
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (busy || name.trim().length === 0) return;
+    if (!ready) return;
     setBusy(true);
     setError(null);
     void cp
-      .adminCreateUser(name.trim(), isAdmin, canInvite ? email : undefined)
+      .adminCreateUser(name.trim(), isAdmin, canInvite ? email : undefined, proves ? current : undefined)
       .then((user) => onCreated({ name: user.name, password: user.password, email: user.email }))
-      .catch((cause: unknown) => setError(errorText(cause)))
+      .catch((cause: unknown) => setError(changePasswordError(cause)))
       .finally(() => setBusy(false));
   };
 
@@ -296,12 +305,13 @@ function CreateUser({
           onToggle={() => setIsAdmin(!isAdmin)}
         />
       </Group>
+      {isAdmin && <CurrentPassword me={me} label="Your password" value={current} onChange={setCurrent} />}
       {error !== null && <p className="text-sm text-danger">{error}</p>}
       <div className="flex items-center gap-2">
         <Button
           tone="primary"
           type="submit"
-          disabled={busy || name.trim().length === 0}
+          disabled={!ready}
         >
           {busy ? <Spinner /> : "Create"}
         </Button>
@@ -451,10 +461,11 @@ function MachineLimitPanel({
 }
 
 /** Adding a person is a screen of its own, which then shows the one-time password or where the invitation went. */
-export function NewUserScreen({ config }: { config: InstanceConfig | null }): ReactNode {
+export function NewUserScreen({ me, config }: { me: Me | null; config: InstanceConfig | null }): ReactNode {
   const [created, setCreated] = useState<{ name: string; password?: string; email?: string } | null>(null);
 
-  if (created === null) return <CreateUser canInvite={adminMayInvite(config)} onCreated={setCreated} onCancel={back} />;
+  if (me === null) return <MeUnread />;
+  if (created === null) return <CreateUser me={me} canInvite={adminMayInvite(config)} onCreated={setCreated} onCancel={back} />;
   // With mail configured the server invites and no password ever exists, so there is nothing to copy.
   if (created.password !== undefined) {
     return (

@@ -1,6 +1,5 @@
-//! Where a local daemon listens, read from the file `src/announce.ts` writes in its `0700` root
-//! rather than probed, since a probe hands a machine token to whoever answered (Q7.137, Q7.148).
-//! Loopback is enforced here, out of the page's reach.
+//! Where a local daemon listens, read from the file `src/announce.ts` writes and never probed: a probe hands a machine token to
+//! whoever answers (Q7.137, Q7.148). Loopback is enforced here, out of the page's reach.
 
 use std::path::{Path, PathBuf};
 

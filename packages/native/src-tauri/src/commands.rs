@@ -1,16 +1,5 @@
-//! Everything the webview may ask this process to do. An app-defined command is not ACL-gated,
-//! so this file is the capability surface; `nativecheck` holds it to what `native.ts` calls.
-//!
-//! The host decides which account a command is about, from the calling webview's label and the
-//! generation its document presents (Q1.651, Q5.120); a stale document is refused
-//! `stale_document`. Hidden webviews are refused `not_shown` for anything that surfaces.
-//!
-//! Lock rule: no `Host` mutex but `changing` is held across a `Window` or `Webview` call, and the
-//! main thread never takes `changing` (it runs `on_page_load`, which takes `seats`).
-//!
-//! A bare `#[tauri::command]` runs on the main thread. Anything that waits (a socket, a disk
-//! flush, a platform panel, a child process, a webview change) or sits on a hot path carries
-//! `(async)`; only `host_copy_text` and `host_open_external` are bare. Nothing flags a lost `(async)`.
+//! Everything the webview may ask this process to do: an app-defined command is not ACL-gated, so this file is the surface.
+//! One that waits carries `(async)`, since a bare one runs on the main thread, and only `changing` is held across a webview call.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -376,10 +365,8 @@ fn new_generation() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Separate from `host_local_daemon`, which answers `None` to every failure; this one must not
-/// hide a daemon this app started that exited. About the calling account's root; a pending seat
-/// is `absent`. `foreign` is adopted, never raced. `(async)`: a poll, and the `foreign` branch
-/// probes `/health` on every tick.
+/// Says why there is no daemon, where `host_local_daemon` answers `None` to every failure. A pending seat is `absent`;
+/// `foreign` is adopted, never raced. `(async)`: a poll, and `foreign` probes `/health` on every tick.
 #[tauri::command(async)]
 pub fn host_daemon_state(
     app: AppHandle,
@@ -480,10 +467,8 @@ fn daemon_state(app: &AppHandle, host: &Host, slot: &Slot) -> daemon::DaemonStat
     state
 }
 
-/// A code provisions, writing this host's own origin and keeping keys it does not own; no code
-/// adopts a file naming this server; a file naming another is refused (Q7.148, Q7.149).
-/// `lock_roots` is held from the root's choice to the start, so two servers cannot both take an
-/// empty `~/.reemoat`.
+/// A code provisions, keeping keys it does not own; no code adopts a file naming this server, and one naming another is refused
+/// (Q7.148, Q7.149). `lock_roots` is held until the start, so two servers cannot both take an empty `~/.reemoat`.
 #[tauri::command(async)]
 pub fn host_daemon_start(
     enroll_code: String,
@@ -877,9 +862,8 @@ pub fn host_boot(app: AppHandle, webview: tauri::Webview, host: State<'_, Host>)
     }
 }
 
-/// A DH oracle scoped to the page and this account's key: less than holding the key, and the same
-/// boundary `host_boot` already sits on. `(async)`: a keyring read, twice per Noise handshake. A
-/// cache of the static would belong in `device.rs`, beside the at-rest policy.
+/// A DH oracle scoped to the page and this account's key: less than holding the key, and `host_boot`'s own boundary.
+/// `(async)`: a keyring read, twice per Noise handshake.
 #[tauri::command(async)]
 pub fn host_device_dh(
     peer: String,
@@ -908,10 +892,8 @@ pub fn host_device_key_reset(
     device::reset_key(&host.config_dir, &scope)
 }
 
-/// Not on `Boot`: a daemon may start after the app. `None` for every failure. `is_alive` before
-/// the base leaves this process, because the page spends a 300-second machine token on it and an
-/// announce can outlive its daemon. This account's root, then `~/.reemoat`, which keeps a client
-/// build finding an `install.sh` daemon; a guest gets its own root alone. Not memoised.
+/// Not on `Boot`: a daemon may start after the app. `is_alive` before the base leaves this process, because the page spends a
+/// machine token on it. This account's root, then `~/.reemoat`; a guest gets its own root alone. Not memoised.
 #[tauri::command(async)]
 pub fn host_local_daemon(
     app: AppHandle,
@@ -962,9 +944,8 @@ pub fn host_set_server(
     Ok(origin)
 }
 
-/// The host asks `GET /v1/me` whose token it is and keys the account on that (Q1.651). It revokes
-/// the new session itself on `existing` and `refused`. A failed `/v1/me` is an `Err` and nothing is
-/// adopted; a keyring write that does not land is `durable: false`, not a refusal.
+/// The host keys the account on whose token `GET /v1/me` says it is (Q1.651), and revokes the new session itself on `existing`
+/// and `refused`. A failed `/v1/me` adopts nothing; a keyring write that does not land is `durable: false`, not a refusal.
 #[tauri::command]
 pub async fn host_credential_set(
     value: String,
@@ -1237,9 +1218,8 @@ pub fn host_account_add(
     })
 }
 
-/// Sign out and Remove account, for the caller only. Keeps the device id, key and root record;
-/// stops the account's daemon unless another listed account shares its root (Q7.149). A pending
-/// caller with no account anywhere is refused: a first run stays uncancellable.
+/// For the caller only. Keeps the device id, key and root record; stops the daemon unless another account shares its root
+/// (Q7.149). A pending caller with no account anywhere is refused: a first run stays uncancellable.
 #[tauri::command(async)]
 pub fn host_account_forget(
     app: AppHandle,
@@ -1310,9 +1290,8 @@ pub fn host_account_forget(
     })
 }
 
-/// A legacy seat's bare credential is moved to the account `/v1/me` names, and its device, claim
-/// and root follow only by proof (`accounts::gather`). An account refreshes its name and retries
-/// an unreached proof. Reads a credential and returns none; `nativecheck` pins both.
+/// Moves a legacy seat's bare credential to the account `/v1/me` names; its device, claim and root follow only by proof
+/// (`accounts::gather`). Reads a credential and returns none; `nativecheck` pins both.
 #[tauri::command]
 pub async fn host_account_confirm(
     app: AppHandle,
@@ -1437,9 +1416,8 @@ fn confirm_signin(
     }
 }
 
-/// The base is the calling seat's own server; the page names a path, never an address. A probe
-/// of a candidate `origin`, and a pending seat, may send no credential. Defence in depth against a
-/// page that is wrong, not one that is hostile (Q5.116).
+/// The base is the calling seat's own server: the page names a path, never an address. A probe and a pending seat may send no
+/// credential. Defence against a page that is wrong, not one that is hostile (Q5.116).
 #[tauri::command]
 pub async fn host_cp(
     req: CpRequest,
@@ -1501,10 +1479,8 @@ pub fn host_open_external(
         .map_err(|e| e.to_string())
 }
 
-/// Base64 in JSON, never a raw body, which only `ipc://` carries (Q3.690). `saved: false` for a
-/// dismissed panel, which is not a failure; `opens` is what `host_open_saved` takes, absent where the
-/// panel answered no path (Android's `content://`). `(async)`: `blocking_save_file` deadlocks on the main thread.
-/// Written through `tauri-plugin-fs`: Android's `ACTION_CREATE_DOCUMENT` answers a `content://` URI with no path.
+/// Base64 in JSON, never a raw body, which only `ipc://` carries (Q3.690). `saved: false` is a dismissed panel, not a failure.
+/// `(async)`: `blocking_save_file` deadlocks on the main thread. `tauri-plugin-fs`, since Android answers a `content://` URI.
 #[tauri::command(async)]
 pub fn host_save_file(
     app: AppHandle,

@@ -25,14 +25,29 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+### Added
+
+- **A new device waits until you let it in from one you already use.** Sign in on a new phone and it shows a code; your other devices show the phone, the same code, *Not me* and *Let in*. One press opens all your machines to it, including those that are switched off at the moment. Until then it sees their names and can open none, so a stolen password alone no longer reaches them. Devices that have already opened a machine stay in, and nothing is asked about the ones you have now. A machine too old to have kept a list of them locks at its second start, with whoever opened it in between. The same is asked about an API key used from a new place, and before a newly added machine's agents may message the ones on your others.
+- **Ask about new devices**, a switch under *All my devices* in Privacy and Device access, turns that off for one machine. `REEMOAT_DEVICE_APPROVAL=off` in a machine's environment does it before the first start, for a machine whose owner has no terminal on it: if every device you had let in is lost, a machine is opened again only from its own terminal, with `pnpm client devices approve`. Update the server first, then the machines, then the apps.
+- **Say which of your devices can see a computer.** Settings → Privacy, on the computer itself: *Only this computer*, *Selected devices* or *All my devices*. The same choice is under Device access on every machine of yours. A device that is not let in stops listing the machine, is refused by the machine itself, and deletes the conversations it had kept from it. **A computer set up by the app from now on is visible only to itself** until you say otherwise; computers already set up, and machines installed with the command, stay visible to all your devices.
+- **A computer visible only to itself cannot be reached from outside at all.** *Only this computer* now also takes it off the server's relay: no phone, no other machine and not the server either can open a connection to it, while the app on that computer goes on as before. To let a phone in, change the setting on the computer. `pnpm client devices open` does it from a terminal there.
+- **Agents on other machines** can be kept from messaging a machine's agents, with a switch beside that choice. It starts off on a computer that is hidden.
+- **A hidden machine can still be retired from any device**, under Settings → Machines.
+- **Your device's own approval code** is under Settings → Devices, to compare when another machine asks whether to let it in.
+
 ### Changed
 
+- **Your password is asked for before anything that could take the account from you**: changing the email address, creating an API key, retiring another device, signing another one out, sharing a machine with another account and making another admin. A stolen sign-in could do all of them. Signing yourself out asks for nothing. An app older than this is told to update when it tries. `cpctl key`, `email`, `devices --revoke`, `sessions --all`, `share` and `admin adduser --admin` ask too.
+- **Retiring a machine, or ending a share, closes what was open**: its connections within ten seconds and its own link to the server within twenty, where they used to last until their token died.
+- **Privacy and Device access say what they show**: one line on top, what each choice means under it, and the devices after that. Remove is offered only while the machine is kept to the devices listed, since otherwise a removed device was simply listed again.
+- **Android phones are listed by model** instead of all being called "localhost".
 - **An agent's answer takes far less room on disk, and a long conversation opens from fewer pieces.** Words that arrive together are stored together instead of one row each. Conversations already stored stay as they are.
 - **An agent that reports on a task is told what is still missing**: that the column waits for an outcome, and which ones there are. An agent writing to one that waits for its person is told that too, and an idle notice comes after background work rather than in the middle of it.
 - **The app opens on what it last showed.** The list and the conversations opened most recently (the last 12) are kept on this device and drawn at once, then brought up to date; a launch no longer waits for the server. A remembered session shows no status until its machine has answered. The copy is deleted when you sign out, wherever that was done from.
 - **A circle means trouble with the network.** Coming back to the app gives the connection five seconds before anything is drawn about it, however long you were away, and a launch no longer opens on one.
 - **An answer arrives evenly.** Text is let out at a steady pace and the conversation glides after it, instead of jumping several lines at a time; under a finger nothing moves. Drawing a long answer costs a phone much less.
 - **Conversations, screens and the menu open and close at once, and slide.** The list stays alive under an open conversation and is where you left it; a long conversation draws its end first and the rest above it. On a slow phone the longest one took a second to start moving after a press and now takes a tenth.
+- **Send and Stop are slightly larger on a phone.**
 
 ### Fixed
 

@@ -23,6 +23,8 @@ export interface RelayProxyOptions {
   registry: TunnelRegistry;
   onEvent?: (event: string, detail: string) => void;
   channelTimeoutMs?: number;
+  /** A seam so a driver need not wait ten seconds for a revoked channel to end. */
+  channelRecheckMs?: number;
   /** Absent, a tunnel this relay does not hold is a 503; present, one a named sibling holds is a 421 naming where. */
   siblings?: SiblingRelays | null;
 }
@@ -44,6 +46,9 @@ export interface RelayProxy {
 /** Bounds the wait for the daemon's 200, which comes before the WebSocket handshake; one h2 round trip, so short. */
 const CHANNEL_OPEN_TIMEOUT_MS = 10_000;
 
+/** How long an open channel may outlive the grant, link or machine it was opened on: a retired machine would hold its own for a link's 90 days. */
+export const CHANNEL_RECHECK_MS = 10_000;
+
 /** A valve behind the real backpressure, for a socket that neither drains nor errors (a dead phone on a live connection). */
 const MAX_CHANNEL_BUFFERED_BYTES = 8 * 1024 * 1024;
 
@@ -51,6 +56,7 @@ export function createRelayProxy(options: RelayProxyOptions): RelayProxy {
   const { db, registry } = options;
   const onEvent = options.onEvent ?? ((): void => {});
   const channelTimeoutMs = options.channelTimeoutMs ?? CHANNEL_OPEN_TIMEOUT_MS;
+  const channelRecheckMs = options.channelRecheckMs ?? CHANNEL_RECHECK_MS;
   const authorizer = createRelayAuthorizer(db, options.issuer);
   const channels = new WebSocketServer({ noServer: true, maxPayload: MAX_TUNNEL_MESSAGE_BYTES });
   const linkOpens = new LinkConnectBudget();
@@ -166,8 +172,21 @@ export function createRelayProxy(options: RelayProxyOptions): RelayProxy {
           }, 1_000);
           valve.unref();
 
+          const recheck = setInterval(() => {
+            try {
+              if (auth.stillLive()) return;
+            } catch {
+              // SQLITE_BUSY on the shared file is no answer about the grant; the next tick asks again.
+              return;
+            }
+            onEvent("channel_ended", auth.machineId);
+            ws.terminate();
+          }, channelRecheckMs);
+          recheck.unref();
+
           const done = (): void => {
             clearInterval(valve);
+            clearInterval(recheck);
             carrier.destroy();
             stream.destroy();
           };

@@ -28,9 +28,8 @@ function pickedAgent(edited: Edited): PickedAgent | null {
 }
 
 /**
- * What propose_tasks left in the conversation: one row per task, each created when its person presses and never before, on
- * the machine it was proposed for, unassigned unless an agent is picked, which then starts on it (Q3.725, Q3.727). A row is
- * settled by the board, so another device sees the same task as made (Q3.723).
+ * One row per proposed task, created only when its person presses, on the machine it was proposed for (Q3.725, Q3.727).
+ * Settled by the board, so another device sees the same task as made (Q3.723).
  */
 export function ProposalsCard({ proposals }: { proposals: readonly TaskProposal[] }): ReactNode {
   // The conversation's own machine: a proposal that names none is for it.

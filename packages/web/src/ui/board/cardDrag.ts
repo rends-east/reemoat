@@ -1,8 +1,5 @@
-// The board's card drag (Q3.728), and the list's (Q3.733). A mouse arms on movement, as the rail's row drag does; the card is
-// lifted into a copy that follows the pointer above every scroller, the column under it opens a slot under the pointer, its own
-// included, where its daemon keeps a place (Q2.278), else where the board's own order will put it, and on release the copy
-// settles into that slot or back where it came from. A finger does not drag a card. Once armed the pointer is followed on
-// window, since the card it left may unmount.
+// The board's card drag (Q3.728) and the list's (Q3.733). A mouse arms on movement; a finger does not drag a card.
+// Once armed the pointer is followed on window, since the card it left may unmount.
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { columnById } from "@reemoat/board";
@@ -92,9 +89,8 @@ export function slotHolder(board: Board, card: DragCard, column: string): TaskHo
 }
 
 /**
- * The ghost stays where the card was lifted until it would go elsewhere; the slot opens under the pointer, or where the board's
- * order puts a card its daemon keeps no place for, drawn as it will be there (Q3.732, Q2.278). A conversation made a task is
- * the newest task there, so it opens at the top.
+ * The ghost stays where the card was lifted until it would go elsewhere; the slot opens under the pointer, or in the board's own
+ * order where its daemon keeps no place (Q3.732, Q2.278). A conversation made a task opens at the top, as the newest there.
  */
 export function laneItems(column: string, cards: readonly DragCard[], carried: Carried | null, board: Board, view: string): DragItem[] {
   const place = carried === null ? null : placesAt(carried, view);

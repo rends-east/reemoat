@@ -622,9 +622,8 @@ export function executorName(executor: Executor, machines: readonly MachineOffer
 }
 
 /**
- * One executor for a run, deterministically: the conversation it continues, else the first machine the role is
- * pinned to (code goes to work), else where the code is (work goes to code) for a run that needs it, else the owner, the least
- * busy, by name.
+ * One executor for a run, deterministically: the conversation it continues, else the first machine the role is pinned to, else
+ * where the code is for a run that needs it, else the owner, the least busy, by name.
  */
 export function place(input: PlaceInput): Placement {
   const { role, task, world } = input;

@@ -32,7 +32,7 @@ export function Group({
   /** A consequence at rest, six words at most (Q3.544); never an explanation of the rows above it. */
   footer?: ReactNode;
   /** A failure about these rows, drawn under the box rather than inside it as another row. */
-  error?: string | null;
+  error?: ReactNode;
   still?: boolean;
   /** For content that is itself one bordered control, such as a command line or a log: no box around a box. */
   unboxed?: boolean;
@@ -56,7 +56,7 @@ export function Group({
           {children}
         </div>
       )}
-      {error !== null && <p className="mt-2 px-4 text-xs text-danger">{error}</p>}
+      {error !== null && <div className="mt-2 px-4 text-xs text-danger">{error}</div>}
       {footer !== undefined && <p className="mt-2 px-4 text-xs text-muted">{footer}</p>}
     </section>
   );
@@ -171,9 +171,8 @@ export function ActionRow({
 }
 
 /**
- * The resting control of a destructive TwoStep, sized to its label. It never spans the row: the act lands to the right
- * of the question when armed, and a double tap on a full-width rest could land on it (Q3.218). `whole` is the whole of a
- * box as wide as it (`Group`'s `fit`), drawn as a row is, and the box widens for the question (Q3.738).
+ * A destructive TwoStep at rest, sized to its label: across a whole row a double tap would land on the act (Q3.218). `whole`
+ * fills a box as wide as it (`Group`'s `fit`), which widens for the question (Q3.738).
  */
 export function DangerRow({
   label,

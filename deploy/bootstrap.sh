@@ -880,9 +880,7 @@ write_env_file() {
     _env=$(env_file daemon)
     _dir=$(dirname -- "$_env")
     if [ -d "$_dir" ]; then
-      # Deliberately not re-permissioned. install.sh makes the same choice for
-      # the same reason: this may be a directory somebody chose, and silently
-      # tightening it is a change nobody asked for.
+      # Not re-permissioned, as in install.sh: this may be a directory somebody chose.
       case "$(ls -ld "$_dir" | cut -c1-10)" in drwx------) : ;; *) echo "note: $_dir is readable by more than you." >&2 ;; esac
     else
       mkdir -p "$_dir" && chmod 700 "$_dir"
@@ -891,9 +889,7 @@ write_env_file() {
     set_env REEMOAT_AUTH           signed "$_env"
     set_env REEMOAT_CONTROL_PLANE  "$1"     "$_env"
     set_env REEMOAT_ENROLL_CODE    "$_code" "$_env"
-    # Only the non-default is written, so an env file says what somebody chose and
-    # nothing else; the daemon reads an absent value as `vendor`, and an absent
-    # channel as `latest`.
+    # Only a non-default is written, so an env file says what somebody chose; absent reads as `vendor` and `latest`.
     if [ "$2" = npm ]; then set_env REEMOAT_AGENT_SOURCE npm "$_env"; fi
     if [ "$3" = stable ]; then set_env REEMOAT_AGENT_CHANNEL stable "$_env"; fi
     printf "%s" "$_env"

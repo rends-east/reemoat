@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { MAX_DAEMON_VERSION_CHARS, formatAgentClis, parseAgentClis } from "../../../src/relay/protocol.js";
 import { newId } from "./keys.js";
+import { writeVisibility } from "./visibility.js";
 
 export const MACHINE_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -106,6 +107,8 @@ export function createOwnedMachine(
   scopes: readonly string[],
   limit: number,
   now = Date.now(),
+  /** The one device it is shown to from its first moment, or null for every one of its owner's (Q1.665). */
+  only: string | null = null,
 ): { id: string; name: string } | { error: CreateRefusal } {
   const owned = Number(
     db.prepare("SELECT COUNT(*) AS n FROM machine_owners WHERE user_id = ?").get(userId)?.["n"] ?? 0,
@@ -130,6 +133,7 @@ export function createOwnedMachine(
       scopes.join(" "),
       now,
     );
+    if (only !== null) writeVisibility(db, id, { mode: "listed", devices: [only], agents: null }, now);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

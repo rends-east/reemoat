@@ -8,9 +8,8 @@ export function reducedMotion(): boolean {
 }
 
 /**
- * Slides every `[data-flip]` inside it from where it was drawn to where the next render puts it, across columns included: a
- * card a drag, a press or a read moves glides there rather than jumping (Q3.728). A class, for the one hook that measures
- * before the DOM changes; it measures only when `order` does, since the board redraws on every event of every conversation.
+ * Slides every `[data-flip]` from where it was drawn to where the next render puts it, across columns (Q3.728). A class, for the
+ * one hook that measures before the DOM changes; only when `order` does, since the board redraws on every event.
  */
 export class FlipBoundary extends Component<{ order: string; className?: string; children: ReactNode }> {
   private node: HTMLDivElement | null = null;

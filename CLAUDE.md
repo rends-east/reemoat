@@ -76,7 +76,7 @@ context never carried it), and missing from the Dockerfile it fails later with
 
 Deploying is a *separate* act from checking, and nothing does it on a push.
 
-> **Why any of this is the way it is lives in `docs/DECISIONS.md`** — 1280 entries
+> **Why any of this is the way it is lives in `docs/DECISIONS.md`** — 1289 entries
 > as question → decision, with the measurement behind each and the alternatives
 > that were tried and taken back out. **The count is asserted by `docscheck`
 > rather than restated here from memory**, which is the whole reason it is right:
@@ -186,7 +186,9 @@ pnpm relaycheck                      # framing, flow control, authorization, tun
                                      #   refusal to start, the oldest key as the one that signs, and
                                      #   rotate then retire against a real tunnel — the daemon end
                                      #   taking the statement on the dial and on the ping, and a token
-                                     #   under the retired key no longer verifying
+                                     #   under the retired key no longer verifying. And who a machine is
+                                     #   shown to: every route refused to a device it is hidden from, the
+                                     #   two that are not, and what ends when its rows go
 pnpm webcheck                        # packages/web: the cursor, rotation, replay, the tail,
                                      #   the credential, the settings routes, admin visibility,
                                      #   the password rules, the gate (registration, confirmation
@@ -264,6 +266,8 @@ pnpm webcheck                        # packages/web: the cursor, rotation, repla
                                      #   key held and the key the server names, a connection through
                                      #   a changed key and through a wait to be let in, and the
                                      #   shipped channel against the real responder with its lock on.
+                                     #   And who a machine is visible to: every press as the writes it
+                                     #   becomes, their order, and what a hidden machine leaves behind
                                      #   And the task board: what is gathered, grouped, remembered and
                                      #   skipped as pure functions, and a status settled by the task's
                                      #   own sessions; that the board is the pager's first page, where
@@ -391,10 +395,11 @@ a daemon that has not been updated stops dialling in until `deploy/deploy.sh` ru
 on its host. `.claude/rules/e2ee.md` is the area; Q7.37 and Q7.143 are the
 argument. ⚠ It removes the **relay** from the trusted path and defends against
 nothing else — the Authority still mints every capability and still ships the
-client. **Two things narrow that, neither on by itself for the first:** a daemon
-keeps its own list of the keys that reached it, and its owner can lock the machine
-to that list, after which a signed capability for an unknown key is refused
-(Q1.655); and the app keeps the key it first reached a machine with, and never
+client. **Two things narrow that:** a daemon keeps its own list of the keys that
+reached it and is locked to that list unless its owner says otherwise, so a signed
+capability for an unknown key is refused (Q1.655) until a device already trusted lets it
+in, by one press in an app, for every machine at once, in words the server carries and
+cannot make (Q1.668); and the app keeps the key it first reached a machine with, and never
 dials a different one the server names later (Q1.657). A script's device key is a `0600` file
 bound to its API key, and the shared secret opens no channel (Q1.661, Q1.662).
 
@@ -592,7 +597,7 @@ was a real defect before it was a rule, and **none is enforced by the compiler**
 | `cp-devices.md` | `packages/control-plane/src/devices.ts`, `sessions.ts`, `packages/web/src/ui/settings/DevicesSection.tsx`, `packages/native/src-tauri/src/config.rs` | What a device is and what it deliberately decides nothing about · why a retired id is ignored rather than refused · why the device check is a second statement and never a join · where the id lives on the client, why not the keyring, and why per account |
 | `cp-accounts.md` | `packages/control-plane/src/app.ts`, `settings.ts`, `registration.ts`, `packages/web/src/ui/gate/` | Who may exist and who may sign up · disable against delete · the settings table and which side won · every `cpctl` verb |
 | `cp-credentials.md` | `packages/control-plane/src/password.ts`, `sessions.ts`, `throttle.ts`, `net.ts` | The positional gate · what a password change must prove · what a guessing counter is keyed on and what the address half is worth · which 401 signs you out |
-| `cp-machines.md` | `packages/control-plane/src/machines.ts`, `quota.ts`, `packages/web/src/quota.ts` | Who owns a machine and what a name may collide with · the ceiling against the limit · what a revoke gives back · adding a daemon for somebody else |
+| `cp-machines.md` | `packages/control-plane/src/machines.ts`, `quota.ts`, `visibility.ts`, `packages/web/src/quota.ts` | Who owns a machine and what a name may collide with · the ceiling against the limit · what a revoke gives back · adding a daemon for somebody else |
 | `cp-mail.md` | `packages/control-plane/src/mail/`, `emails.ts` | Why a mail outage must never become a sign-in outage · what sits in the outbox and for how long · what a mailed link may carry |
 | `web-shell.md` | `packages/web/src/ui/AppShell.tsx`, `SessionBrowser.tsx`, `groups.ts`, `overlay.ts`, `settings/`, `packages/web/src/store.ts` | The one question this screen is shaped around, and the rules that keep it answerable · who owns Escape · what a folder is · what a client may not draw optimistically |
 | `web-transcript.md` | `packages/web/src/ui/tail.ts`, `EventList.tsx`, `DiffView.tsx`, `packages/web/src/diff.ts` | What a conversation may leave out and what it must say instead · what folds into a run and what may never · how a diff is drawn, and what refuses to draw one · what a `/clear` leaves behind |
@@ -622,7 +627,7 @@ was a real defect before it was a rule, and **none is enforced by the compiler**
 | `deployment.md` | `deploy/`, `.github/workflows/` | Two deployments and three services · what a restart costs and what decides one · every rule about writing a value into an env file |
 | `compatibility.md` | `src/version.ts`, `src/relay/protocol.ts`, `packages/control-plane/src/store.ts`, `schema.sql`, `packages/web/src/wire.ts`, `packages/protocol/src/frames.ts` | What ships with what, and why a client nobody can push decides the rest · negotiated against announced · which way an unknown value must fail · which side ships first, and the one rule that produces both orders · how to make a breaking change without a flag day · what is still one |
 | `cli.md` | `packages/cli/src/`, `scripts/relaycheck.cli-e2e.ts` | How a script reaches a machine with an API key, and what each hop sees · where its key lives and why never under `REEMOAT_HOME` · the machine key it holds and the silence that means it changed · what it sends again and what it never does · its exit codes |
-| `e2ee.md` | `packages/protocol/`, `src/e2ee.ts`, `machinekey.ts`, `devices.ts`, `packages/web/src/e2ee.ts`, `machinePins.ts`, `deviceAccess.ts`, `packages/control-plane/src/machinekeys.ts`, `packages/native/src-tauri/src/device.rs` | What the relay can read and what it cannot · which static key each end holds, where it is kept and who may touch it · why the capability may not ride the handshake · what a tag failure may not do, and the one refusal that cannot say why · what the device binding proves, and the two paths it deliberately does not reach · what a machine's own list of devices is, what the lock over it refuses, and what it grandfathers · what two screens compare before a device is let in · which key the app dials when the server names another |
+| `e2ee.md` | `packages/protocol/`, `src/e2ee.ts`, `machinekey.ts`, `devices.ts`, `packages/web/src/e2ee.ts`, `machinePins.ts`, `deviceAccess.ts`, `packages/control-plane/src/machinekeys.ts`, `packages/native/src-tauri/src/device.rs` | What the relay can read and what it cannot · which static key each end holds, where it is kept and who may touch it · why the capability may not ride the handshake · what a tag failure may not do, and the one refusal that cannot say why · what the device binding proves, and the two paths it deliberately does not reach · what a machine's own list of devices is, what the lock over it refuses, and what it grandfathers · how one press in an app lets a device in to every machine, and why the server cannot · which devices a machine is shown to, and why that list is not a door · what two screens compare before a device is let in · which key the app dials when the server names another |
 
 **Keeping this file small is `docscheck`'s job, not a preference.** It fails the
 build past a ceiling this file deliberately does not restate — the number lives in
@@ -654,7 +659,8 @@ print.
 
 ## Comments
 
-- Default to no comment. Write one only when a reader would get the code wrong without it: hidden constraint, invariant, workaround, surprising behaviour. One line, two at most.
+- Default to no comment. Write one only when a reader would get the code wrong without it: hidden constraint, invariant, workaround, surprising behaviour. One line, two at most: `docscheck` fails on a third, in configs and scripts too (Q4.134).
+- Put it beside the line it guards, never at the head of the file: an agent edits by what is next to the edit.
 - The why, with its measurements and alternatives, lives in docs/DECISIONS.md. In code, cite it as Q<group>.<n> instead of retelling it.
 - No history of past versions, no restating code, no banners, no ⚠ or bold emphasis, no commented-out code, no TODO without a ticket.
 - An empty catch carries a one-line reason.

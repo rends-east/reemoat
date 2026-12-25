@@ -195,7 +195,8 @@ class SecureSession {
         this.destroy("bad ciphertext");
         return;
       }
-      this.dispatch(frame);
+      if (this.authorized) this.dispatch(frame);
+      else await this.greet(frame);
     }
   }
 
@@ -217,21 +218,11 @@ class SecureSession {
     }
   }
 
-  /** Nothing here may unwind the frame loop: a throw would silently discard every frame behind it. */
-  private dispatch(frame: Uint8Array): void {
+  /** The first frame, on its own because an approval is checked against a key exchange. Answers its failures as dispatch does. */
+  private async greet(frame: Uint8Array): Promise<void> {
     try {
-      this.handle(frame);
-    } catch (error) {
-      this.emit("refused", error instanceof Error ? error.message : String(error));
-      this.fail(400, "unusable frame");
-    }
-  }
-
-  private handle(frame: Uint8Array): void {
-    const decoded = decodeFrame(frame);
-    if (decoded === null) return this.fail(400, "empty frame");
-
-    if (!this.authorized) {
+      const decoded = decodeFrame(frame);
+      if (decoded === null) return this.fail(400, "empty frame");
       if (decoded.type !== FRAME.HELLO) return this.fail(401, "the first frame must present a capability");
       const hello = decodeJson<HelloFrame>(decoded.payload);
       if (hello === null || typeof hello.capability !== "string") return this.fail(400, "unreadable capability");
@@ -248,7 +239,10 @@ class SecureSession {
       const gate = this.options.devices;
       if (gate !== undefined && this.peerKey !== null && this.peerThumbprint !== null) {
         const peer = { kth: this.peerThumbprint, publicKey: this.peerKey };
-        if (!gate.admit(peer, verified.principal, readDeviceDescription(hello.device))) {
+        const described = readDeviceDescription(hello.device);
+        await gate.takeVouches(peer, verified.principal, described, hello.vouches, this.options.staticKey);
+        if (this.closed) return;
+        if (!gate.admit(peer, verified.principal, described)) {
           this.emit("refused", DEVICE_NOT_APPROVED);
           return this.fail(403, DEVICE_NOT_APPROVED);
         }
@@ -258,8 +252,25 @@ class SecureSession {
       this.capability = hello.capability;
       this.write(encodeFrame(FRAME.READY));
       this.emit("opened", verified.principal.deviceId ?? verified.principal.subject);
-      return;
+    } catch (error) {
+      this.emit("refused", error instanceof Error ? error.message : String(error));
+      this.fail(400, "unusable frame");
     }
+  }
+
+  /** Nothing here may unwind the frame loop: a throw would silently discard every frame behind it. */
+  private dispatch(frame: Uint8Array): void {
+    try {
+      this.handle(frame);
+    } catch (error) {
+      this.emit("refused", error instanceof Error ? error.message : String(error));
+      this.fail(400, "unusable frame");
+    }
+  }
+
+  private handle(frame: Uint8Array): void {
+    const decoded = decodeFrame(frame);
+    if (decoded === null) return this.fail(400, "empty frame");
 
     switch (decoded.type) {
       case FRAME.REQUEST:

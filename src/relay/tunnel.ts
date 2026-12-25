@@ -1,4 +1,4 @@
-import { createServer as createH2Server, type Http2Server, type ServerHttp2Stream } from "node:http2";
+import { createServer as createH2Server, type Http2Server, type ServerHttp2Session, type ServerHttp2Stream } from "node:http2";
 import { WebSocket, createWebSocketStream } from "ws";
 import {
   AGENT_CLIS_HEADER,
@@ -47,6 +47,8 @@ import type { SessionRuntime } from "../runtime/types.js";
 export type TunnelEventKind =
   | "connecting"
   | "connected"
+  | "checked_in"
+  | "closed"
   | "disconnected"
   | "rejected"
   | "stream_error"
@@ -71,6 +73,10 @@ export interface TunnelOptions {
   rotateMachineKey?: () => { kth: string; machineKey: string; staticKey: StaticKey } | null;
   verifier?: TokenVerifier;
   devices?: DeviceGate;
+  /** Whether this machine is kept to its own computer: then a dial takes the key set and serves nothing (Q1.666). Read at each dial. */
+  localOnly?: () => boolean;
+  checkInMs?: number;
+  checkInGapMs?: number;
   upstreamTimeoutMs?: number;
   announceTimeoutMs?: number;
   keysetRetryMs?: number;
@@ -81,6 +87,12 @@ export const ANNOUNCE_TIMEOUT_MS = 3_000;
 
 /** How soon a statement whose taking threw may be redialled for again. A redial cuts every stream, so never once per ping. */
 export const KEYSET_RETRY_MS = 5 * 60_000;
+
+/** How often a machine kept to its own computer asks for a newer key set, with no ping to name one. Jittered down to half. */
+export const CHECK_IN_MS = 6 * 60 * 60_000;
+
+/** An unknown signing key asks for one sooner, but anybody on the computer can send nonsense, so never more often than this. */
+export const CHECK_IN_GAP_MS = 60_000;
 
 export async function announcedAgentClis(runtime: Pick<SessionRuntime, "agentCli">): Promise<AgentClis> {
   const chosen = await Promise.all(AGENT_IDS.map((agent) => runtime.agentCli(agent)));
@@ -98,9 +110,11 @@ export class RelayTunnel {
   private h2: Http2Server | null = null;
   /** Reset to v1 on every dial: a reconnect may reach a different relay, and a silent peer predates negotiation. */
   private agreedVersion: number = PRE_NEGOTIATION_PROTOCOL_VERSION;
+  private session: ServerHttp2Session | null = null;
   private timer: NodeJS.Timeout | null = null;
   private heartbeat: NodeJS.Timeout | null = null;
   private attempt = 0;
+  private dialledAt = 0;
   private stopped = false;
   private stopping: Promise<void> | null = null;
 
@@ -137,6 +151,47 @@ export class RelayTunnel {
     await Promise.resolve();
   }
 
+  /** Null when it cannot be read. */
+  private readLocalOnly(): boolean | null {
+    try {
+      return this.options.localOnly?.() === true;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Unreadable reads as closed: an open door is the worse mistake. */
+  private get localOnly(): boolean {
+    return this.readLocalOnly() ?? true;
+  }
+
+  /** `localOnly` may have moved: closed, every open stream ends with the socket; opened, the wait for the next check-in is over. */
+  reconsider(): void {
+    if (this.stopped) return;
+    if (this.localOnly) {
+      // Through the session, which takes the socket with it: cut from under a live one, Node's own write asserts on the way out.
+      this.session?.destroy();
+      return;
+    }
+    // No timer is a dial already out, which reads the answer when it opens, or a tunnel that is up.
+    if (this.timer === null) return;
+    this.attempt = 0;
+    this.redial();
+  }
+
+  /** A token came under a signing key this machine does not hold: a served tunnel is told by its ping, one kept closed has to ask. */
+  checkInSoon(): void {
+    if (this.stopped || this.timer === null || !this.localOnly) return;
+    if (Date.now() - this.dialledAt < (this.options.checkInGapMs ?? CHECK_IN_GAP_MS)) return;
+    this.redial();
+  }
+
+  private redial(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    this.dial();
+  }
+
   private emit(kind: TunnelEventKind, detail: string): void {
     this.options.onEvent?.(kind, detail);
   }
@@ -155,6 +210,7 @@ export class RelayTunnel {
     const { ws, h2 } = this;
     this.ws = null;
     this.h2 = null;
+    this.session = null;
     try {
       h2?.close();
     } catch {
@@ -171,13 +227,29 @@ export class RelayTunnel {
   private scheduleRetry(): void {
     if (this.stopped) return;
     this.attempt += 1;
-    const delay = reconnectDelayMs(this.attempt, this.options.random ?? Math.random);
-    this.timer = setTimeout(() => this.dial(), delay);
+    this.redialIn(reconnectDelayMs(this.attempt, this.options.random ?? Math.random));
+  }
+
+  private redialIn(delay: number): void {
+    this.timer = setTimeout(() => this.redial(), delay);
     this.timer.unref?.();
+  }
+
+  /** What a statement that could not be stored is owed is a second dial soon, not one in hours. */
+  private scheduleCheckIn(): void {
+    if (this.stopped) return;
+    this.attempt = 0;
+    const every = this.options.checkInMs ?? CHECK_IN_MS;
+    this.redialIn(
+      this.keysetThrewAt === null
+        ? every * (0.5 + (this.options.random ?? Math.random)() / 2)
+        : Math.min(every, this.options.keysetRetryMs ?? KEYSET_RETRY_MS),
+    );
   }
 
   private dial(): void {
     if (this.stopped) return;
+    this.dialledAt = Date.now();
 
     let target: URL;
     try {
@@ -343,6 +415,12 @@ export class RelayTunnel {
     let connectedAt = 0;
     ws.on("open", () => {
       connectedAt = Date.now();
+      if (this.localOnly) {
+        // What the dial is for came on the 101. Nothing is served, so a stream the relay opens meanwhile is refused with the socket.
+        this.emit("checked_in", target.toString());
+        ws.close(1000, "kept to its own computer");
+        return;
+      }
       this.emit("connected", `${target.toString()} (protocol v${this.agreedVersion})`);
       this.serve(ws);
     });
@@ -359,9 +437,14 @@ export class RelayTunnel {
       if (connectedAt !== 0 && Date.now() - connectedAt >= TUNNEL_STABLE_AFTER_MS) {
         this.attempt = 0;
       }
+      const served = this.h2 !== null;
       this.teardown();
-      this.emit("disconnected", why);
-      this.scheduleRetry();
+      // Only a definite yes waits hours; unreadable is tried again soon, and still serves nothing until it can be read.
+      const kept = connectedAt !== 0 && this.readLocalOnly() === true;
+      if (served) this.emit(kept ? "closed" : "disconnected", why);
+      else if (!kept) this.emit("disconnected", why);
+      if (kept) this.scheduleCheckIn();
+      else this.scheduleRetry();
     });
   }
 
@@ -379,6 +462,7 @@ export class RelayTunnel {
     this.h2 = h2;
 
     h2.on("session", (session) => {
+      this.session = session;
       try {
         // The shared connection window defaults to 64 KiB, which would throttle every stream.
         session.setLocalWindowSize(CONNECTION_WINDOW_BYTES);

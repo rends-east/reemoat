@@ -108,6 +108,9 @@ try {
 const DEFAULT_DB = join(stateHome, "reemoat.db");
 const DAY_MS = 86_400_000;
 
+/** How a switch in the environment says no. */
+const SWITCHED_OFF: ReadonlySet<string> = new Set(["off", "0", "false", "no", "never"]);
+
 const authMode = resolveAuthMode(process.env["REEMOAT_AUTH"]);
 
 const token = process.env["REEMOAT_TOKEN"];
@@ -196,7 +199,9 @@ console.log(
 // The live key, not the one booted on: a refused dial can promote another.
 const liveMachineKey = (): string | null => stores.machineKeys.active()?.publicKey ?? null;
 const deviceGate = new DeviceGate(stores.knownDevices, liveMachineKey);
-if (deviceGate.locked) console.log("devices: locked to the ones this machine already knows");
+const usedBefore = stores.sessions.list().length > 0;
+if (deviceGate.localOnly) console.log("devices: kept to this computer; the relay is asked for signing keys and nothing is served through it");
+else if (deviceGate.locked) console.log("devices: locked to the ones this machine already knows");
 // The lock is over keys that opened a channel through the relay; a listener reachable any other way is outside it.
 const listensOn = bindIsLoopback(host) ? "loopback" : "beyond";
 if (deviceGate.locked && listensOn === "beyond") {
@@ -237,6 +242,15 @@ const {
   controlPlane: enrolledControlPlane,
   keyset: keysetAnnouncements,
 } = await buildVerifier();
+
+// Before the listener and the dial: nobody arrives while it is still undecided whether they are asked about (Q1.668).
+if (authMode !== "shared_secret" && listensOn === "loopback" && !SWITCHED_OFF.has((process.env["REEMOAT_DEVICE_APPROVAL"] ?? "").trim().toLowerCase())) {
+  if (deviceGate.lockByDefault(usedBefore)) {
+    console.log("devices: a new one now waits to be let in from an app already here; REEMOAT_DEVICE_APPROVAL=off, or the app, turns that off");
+  } else if (!deviceGate.locked && usedBefore && !deviceGate.list().some((device) => device.kind === "device")) {
+    console.log("devices: this machine has kept no list of them yet, so whoever opens it now is written down, and a new one waits after the next start");
+  }
+}
 
 let workspacePolicy;
 try {
@@ -378,10 +392,9 @@ const registry = new SessionRegistry(
   (detail: string) => console.error(`session: ${detail}`),
 );
 // Listening before anything launches: the endpoint is handed to every agent after its initialize.
-const PEER_MESSAGES_OFF: ReadonlySet<string> = new Set(["off", "0", "false", "no", "never"]);
-const peerMessages = !PEER_MESSAGES_OFF.has((process.env["REEMOAT_PEER_MESSAGES"] ?? "").trim().toLowerCase());
+const peerMessages = !SWITCHED_OFF.has((process.env["REEMOAT_PEER_MESSAGES"] ?? "").trim().toLowerCase());
 // Off here is for good: no stored setting can lift it, and the settings screen shows it locked (Q1.664).
-registry.setRunCommandsLocked(PEER_MESSAGES_OFF.has((process.env["REEMOAT_RUN_COMMANDS"] ?? "").trim().toLowerCase()));
+registry.setRunCommandsLocked(SWITCHED_OFF.has((process.env["REEMOAT_RUN_COMMANDS"] ?? "").trim().toLowerCase()));
 const commandRuns = new CommandRuns();
 const peers = new PeerHub({
   registry,
@@ -394,8 +407,6 @@ const peers = new PeerHub({
   policy: stores.machineSettings,
   onWarning: (detail: string) => console.error(`peers: ${detail}`),
 });
-// Always, whatever the env and the policy: a switch turned back on needs no restart, and ask_question needs neither (Q2.250).
-// The board is the session's own person's, so its tools are served whatever the messaging switches say (Q2.259).
 // Declared before the board, whose judges read it; opened after restore, below.
 let pluginHost: PluginHost | null = null;
 const tasks = new TaskDesk({
@@ -421,6 +432,7 @@ const tasks = new TaskDesk({
   },
 });
 peers.serveTasks();
+// Whatever the env and the policy say: ask_question and the board's tools need no messaging switch (Q2.250, Q2.259).
 const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks);
 peers.setEndpoint(peerEndpoint.url);
 registry.setPeerMcpServers((sessionId, capabilities, launch) => peers.mcpServersFor(sessionId, capabilities, launch));
@@ -743,13 +755,17 @@ function startRelayTunnel(local: { host: string; port: number }): void {
     rotateMachineKey: machineKeyRotation(stores.machineKeys, machineKey),
     verifier,
     devices: deviceGate,
+    localOnly: () => deviceGate.localOnly,
     onEvent: (kind, detail) => {
       if (kind === "connected") console.log(`relay: tunnel up (${detail})`);
+      else if (kind === "checked_in") console.log("relay: asked for signing keys; this machine is kept to this computer");
       else if (kind === "rejected") console.error(`relay: ${detail}`);
+      else if (kind === "closed") console.log("relay: tunnel closed; this machine is kept to this computer");
       else if (kind === "disconnected") console.error(`relay: tunnel down (${detail}); retrying`);
       else if (kind === "backpressure" || kind === "stream_error") console.error(`relay: ${detail}`);
     },
   });
+  deviceGate.onReachChanged(() => tunnel?.reconsider());
   console.log(`relay: dialing ${enrolledRelay.relayUrl} (local ${local.host}:${local.port})`);
 }
 
@@ -903,6 +919,12 @@ async function buildVerifier(): Promise<AuthSetup> {
         keysetVersion: result.keysetVersion,
       };
       stores.identity.save(identity);
+      // Before the first dial, so there is no moment another device could open a channel in. Beyond loopback the lock covers nothing.
+      if (result.deviceLock && listensOn === "loopback") {
+        deviceGate.setLocked(true);
+        console.log("devices: locked from the start; let one in from the app on this computer, or with pnpm client devices");
+      }
+      if (!result.deviceApproval && !result.deviceLock) deviceGate.leaveOpen();
       console.log(`enrolled as ${identity.machineId} (${identity.keys.length} key(s), issuer ${identity.issuer})`);
       if (identity.relayUrl !== null) {
         console.log(`relay: ${identity.relayUrl} (every client reaches this daemon through it)`);
@@ -942,6 +964,7 @@ async function buildVerifier(): Promise<AuthSetup> {
   const signed = new SignedTokenVerifier({
     identity,
     onSuspectedClockSkew: (detail) => console.error(`clock skew: ${detail}`),
+    onUnknownKey: () => tunnel?.checkInSoon(),
   });
   if (signed.keyCount === 0) {
     console.error(

@@ -54,6 +54,9 @@ export const WRITE_THROTTLE: ThrottleOptions = {
   maxEntries: 10_000,
 };
 
+/** All of one account's credentials together. Above what one may spend, so a single stolen sign-in never reaches it. */
+export const ACCOUNT_WRITE_THROTTLE: ThrottleOptions = { ...WRITE_THROTTLE, threshold: 240 };
+
 const PRUNE_EVERY = 256;
 
 interface Entry {
@@ -217,8 +220,9 @@ export function addressKey(address: string): string {
   return [ADDRESS_NS, field(address, MAX_ADDRESS_CHARS)].join(SEPARATOR);
 }
 
-export function passwordChangeKey(userId: string): string {
-  return [PASSWORD_CHANGE_NS, field(userId, MAX_NAME_KEY_CHARS)].join(SEPARATOR);
+/** The session's or API key's own id, never the account's: a thief guessing would lock the owner out of ending them (Q1.667). */
+export function passwordChangeKey(credentialId: string): string {
+  return [PASSWORD_CHANGE_NS, field(credentialId, MAX_NAME_KEY_CHARS)].join(SEPARATOR);
 }
 
 /** Never succeed(): the recorded fail() is what bounds how many accounts one host may create. */
@@ -257,6 +261,6 @@ export function provisionKey(address: string): string {
 }
 
 /** `what` must be a fixed literal at the call site, never derived from the request. */
-export function writeKey(userId: string, what: string): string {
-  return [WRITE_NS, field(what, MAX_NAME_KEY_CHARS), field(userId, MAX_NAME_KEY_CHARS)].join(SEPARATOR);
+export function writeKey(who: string, what: string): string {
+  return [WRITE_NS, field(what, MAX_NAME_KEY_CHARS), field(who, MAX_NAME_KEY_CHARS)].join(SEPARATOR);
 }

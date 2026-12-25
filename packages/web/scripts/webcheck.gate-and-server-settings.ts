@@ -783,10 +783,13 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     4,
   );
 
-  // The email change takes the session alone (Q1.630); `relaycheck` pins the route for both credentials.
-  check("the email form asks no proof of its own", /emailChangeNeedsProof|account-email-proof/.test(
-    readFileSync(new URL("../src/ui/settings/AccountSection.tsx", import.meta.url), "utf8"),
-  ), false);
+  // `relaycheck` pins the route for both credentials (Q1.667).
+  const emailForm = /function EmailForm\([\s\S]*?\n\}\n/.exec(readFileSync(new URL("../src/ui/settings/AccountSection.tsx", import.meta.url), "utf8"))?.[0] ?? "";
+  check(
+    "the email form asks for the password and waits for it, unless the account has none",
+    [/<CurrentPassword me=\{me\} value=\{current\}/.test(emailForm), /\(!hasPassword\(me\) \|\| current\.length > 0\)/.test(emailForm), /setMyEmail\(address\.trim\(\), hasPassword\(me\) \? current : undefined\)/.test(emailForm)],
+    [true, true, true],
+  );
 
   // The three dead-link causes must read the same: they are indistinguishable without the token.
   const dead = linkError(new ApiError(409, "token_unusable", "unknown, used or expired"));
@@ -798,14 +801,14 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
 
   const own = ["account", "devices", "keys", "machines"];
   check("a non-admin sees four rows", navRows(plain).map((row) => row.spec.id), own);
-  check("and Logs after them only where this app can run a daemon", navRows(plain, true).map((row) => row.spec.id), [...own, "logs"]);
+  check("with Privacy and Logs among them only where this app can run a daemon", navRows(plain, true).map((row) => row.spec.id), ["account", "devices", "privacy", "keys", "machines", "logs"]);
   check("and no heading floats over nothing", navRows(plain, true).every((row) => row.heading === null), true);
   check("an unknown viewer is treated as a non-admin", navRows(null).map((row) => row.spec.id), own);
   check("an admin sees seven", navRows(admin).map((row) => row.spec.id), [...own, "server", "email", "users"]);
   check(
     "with the heading on the first row of its group only",
     navRows(admin, true).map((row) => row.heading),
-    [null, null, null, null, null, "server", null, null],
+    [null, null, null, null, null, null, "server", null, null],
   );
   const adminIndex = (id: string): number => navRows(admin).findIndex((row) => row.spec.id === id);
   check("and Server sits above Users", adminIndex("server") < adminIndex("users"), true);

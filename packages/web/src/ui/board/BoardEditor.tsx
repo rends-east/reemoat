@@ -13,9 +13,8 @@ import { useBoard, useBoardWatch } from "./useBoard";
 type Result = WriteResult;
 
 /**
- * The account's board as its YAML, pasted or typed (Q3.742): Edit board's second surface, beside its config agent (Q3.743).
- * Saving writes it to every reachable machine that runs the board, each against the revision it was read at, and says what each
- * answered. The frame it sits in, a panel or a whole screen, is the caller's.
+ * The account's board as its YAML (Q3.742), beside its config agent (Q3.743). Saving writes it to every reachable machine that
+ * runs the board, each against the revision it was read at, and says what each answered.
  */
 export function BoardEditor({ state, onClose }: { state: AppState; onClose: () => void }): ReactNode {
   const snap = useBoard();

@@ -1,5 +1,5 @@
 import { WebSocket } from "ws";
-import { ChannelExchange, type StaticKey } from "@reemoat/protocol";
+import { ChannelExchange, type StaticKey, type Vouch } from "@reemoat/protocol";
 import { RELAY_URL_HEADER } from "../relay/protocol.js";
 
 /** The relay's app-facing path. A copy, since src/ may not import the relay's; relaycheck compares the two. */
@@ -12,6 +12,8 @@ export interface PeerTarget {
   /** The target's machine key, base64url: this handshake fails unless it is the one answering. */
   machineKey: string;
   token: string;
+  /** What the owner's app says of this machine's key to that one (Q1.668). */
+  vouches?: readonly Vouch[];
 }
 
 export type PeerAnswer =
@@ -19,9 +21,8 @@ export type PeerAnswer =
   | { ok: false; status: number; code: string; relayUrl: string | null };
 
 /**
- * One request to another machine's daemon, exactly as an app makes one: a Noise_IK initiator whose static is this
- * machine's key, the link capability in HELLO, then one REQUEST. One connection per request, so the relay reads the
- * link's row again every time (Q7.38 is why a pool would outlive a revocation).
+ * One request to another machine's daemon, as an app makes one: Noise_IK with this machine's key as the static, the capability in
+ * HELLO. One connection per request, so the relay reads the link's row again: a pool would outlive a revocation (Q7.38).
  */
 export async function peerRequest(
   target: PeerTarget,
@@ -47,7 +48,7 @@ export async function peerRequest(
     const exchange = ChannelExchange.start({
       staticKey,
       remoteStatic: remote,
-      hello: { capability: target.token },
+      hello: { capability: target.token, ...(target.vouches === undefined || target.vouches.length === 0 ? {} : { vouches: [...target.vouches] }) },
       request: { method: request.method, path: request.path, headers: body === null ? {} : { "content-type": "application/json" }, body },
       carrier: { send: (bytes) => ws.send(bytes) },
       maxResponseBytes: MAX_PEER_RESPONSE_BYTES,

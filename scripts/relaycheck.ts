@@ -15,6 +15,10 @@ import { describeError } from "../src/http.js";
 import { RelayTunnel } from "../src/relay/tunnel.js";
 import { cliEndToEnd } from "./relaycheck.cli-e2e.js";
 import { peerEndToEnd } from "./relaycheck.peer-e2e.js";
+import { passwordProof } from "./relaycheck.password-proof.js";
+import { approvals } from "./relaycheck.approvals.js";
+import { localOnly } from "./relaycheck.local-only.js";
+import { visibility } from "./relaycheck.visibility.js";
 import { signingKeysAndRoot } from "./relaycheck.keys.js";
 import { SignedTokenVerifier } from "../src/auth.js";
 import { DeviceGate } from "../src/devices.js";
@@ -2839,8 +2843,13 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     const everywhere = (await (await login("ada", made.password)).json()) as { token: string };
     check(
       "signing out everywhere stays reachable too",
-      (await send("/v1/me/sessions", { method: "DELETE", headers: { authorization: `Bearer ${everywhere.token}` } }))
-        .status,
+      (
+        await send("/v1/me/sessions", {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${everywhere.token}`, "content-type": "application/json" },
+          body: JSON.stringify({ currentPassword: made.password }),
+        })
+      ).status,
       200,
     );
 
@@ -3087,12 +3096,12 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     db.prepare("INSERT INTO machines (id, name, created_at) VALUES ('m_quitter', 'quitters-laptop-quitter', ?)").run(now);
     db.prepare("INSERT INTO machine_owners (machine_id, user_id, label, created_at) VALUES ('m_quitter', ?, 'quitters-laptop', ?)").run(quitter.id, now);
     db.prepare("INSERT INTO grants (user_id, machine_id, scopes, created_at) VALUES (?, 'm_quitter', 'session:read', ?)").run(quitter.id, now);
-    const theirKey = (await (await post("/v1/me/keys", {}, quitter.headers)).json()) as { apiKey: string };
+    const theirKey = (await (await post("/v1/me/keys", { currentPassword: quitter.password }, quitter.headers)).json()) as { apiKey: string };
 
     check("deleting an account needs somebody signed in to it", (await send("/v1/me/delete", { method: "POST" })).status, 401);
-    check("and their current password", await outcome(await post("/v1/me/delete", {}, quitter.headers)), [400, "bad_request"]);
+    check("and their current password", await outcome(await post("/v1/me/delete", {}, quitter.headers)), [400, "password_required"]);
     check("a wrong one is refused as a wrong password, not as a dead credential", await outcome(await post("/v1/me/delete", { currentPassword: "nope" }, quitter.headers)), [401, "invalid_password"]);
-    check("an API key is no way round it", await outcome(await post("/v1/me/delete", {}, bearer(theirKey.apiKey))), [400, "bad_request"]);
+    check("an API key is no way round it", await outcome(await post("/v1/me/delete", {}, bearer(theirKey.apiKey))), [400, "password_required"]);
     check("and no refusal removed anything", [still(quitter.id), (await send("/v1/me", { headers: quitter.headers })).status], [quitter.id, 200]);
 
     const owing = (await (await post("/v1/admin/users", { name: "owing" }, admin)).json()) as { id: string; password: string };
@@ -3146,7 +3155,7 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
 
   const laptop = (await (await login("ada", made.password)).json()) as { token: string };
   const tablet = (await (await login("ada", made.password)).json()) as { token: string };
-  check("changing a password needs the current one", await outcome(await post("/v1/me/password", { newPassword: "a-fine-new-password" }, bearer(laptop.token))), [400, "bad_request"]);
+  check("changing a password needs the current one", await outcome(await post("/v1/me/password", { newPassword: "a-fine-new-password" }, bearer(laptop.token))), [400, "password_required"]);
   check("a wrong current password is refused", await outcome(await post("/v1/me/password", { currentPassword: "nope", newPassword: "a-fine-new-password" }, bearer(laptop.token))), [401, "invalid_password"]);
   check("a short new one is refused with a reason", await outcome(await post("/v1/me/password", { currentPassword: made.password, newPassword: "short" }, bearer(laptop.token))), [400, "weak_password"]);
 
@@ -3191,7 +3200,7 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     typeof ((await (await send("/v1/me", { headers: legacy })).json()) as { passwordChangedAt?: number | null }).passwordChangedAt,
     "number",
   );
-  check("and then the current one is required", await outcome(await post("/v1/me/password", { newPassword: "another-new-password" }, legacy)), [400, "bad_request"]);
+  check("and then the current one is required", await outcome(await post("/v1/me/password", { newPassword: "another-new-password" }, legacy)), [400, "password_required"]);
   check("they can now sign in", (await login("oldtimer", "an-entirely-new-password")).status, 200);
 
   check(
@@ -3215,7 +3224,7 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   const bobSession = bearer(((await (await login("bob", withKey.password)).json()) as { token: string }).token);
   const bobMinted = (await (await post(
     "/v1/me/keys",
-    {},
+    { currentPassword: withKey.password },
     { ...bobSession, "content-type": "application/json" },
   )).json()) as { apiKey: string };
   check("and with it, a key that looks like every other one here", bobMinted.apiKey.slice(0, 3), "rk_");
@@ -3809,7 +3818,7 @@ process.stdout.write("\nguessing, under concurrency\n");
     const elsewhere = await on(fresh).post("/v1/login", { name: "grace", password: grace.password }, json({ "x-forwarded-for": "203.0.113.42" }));
     check("but she still signs in from her own", elsewhere.status, 200);
     const session = (await elsewhere.json()) as { token: string };
-    // The remedy must survive the attack: passwordChangeKey is namespaced on the user id.
+    // The remedy must survive the attack: passwordChangeKey is namespaced on the credential's id.
     const changed = await on(fresh).post(
       "/v1/me/password",
       { currentPassword: grace.password, newPassword: "a-brand-new-password" },
@@ -4073,7 +4082,8 @@ process.stdout.write("\ndevices, and retiring one\n");
   check("and still works", typeof bare["token"], "string");
   check("and did not invent a row", (await listed(macbookToken)).length, 2);
 
-  const revoked = await json(await send(`/v1/me/devices/${iphoneId}`, { method: "DELETE", headers: bearer(macbookToken) }));
+  const proof = JSON.stringify({ currentPassword: PASSWORD });
+  const revoked = await json(await send(`/v1/me/devices/${iphoneId}`, { method: "DELETE", headers: bearer(macbookToken), body: proof }));
   check("retiring one device answers what it ended", revoked, { revoked: true, sessionsRevoked: 1 });
   check(
     "⭐ the other device's session is untouched",
@@ -4183,7 +4193,7 @@ process.stdout.write("\ndevices, and retiring one\n");
     check("the long-named device is in the list at all", row !== undefined, true);
     check("a caller-supplied name is clamped where it enters the database", row?.name.length, MAX_DEVICE_NAME_CHARS);
     check("and so is the platform it came with", row?.platform.length, MAX_DEVICE_PLATFORM_CHARS);
-    void (await send(`/v1/me/devices/${String(long["deviceId"])}`, { method: "DELETE", headers: bearer(macbookToken) }));
+    void (await send(`/v1/me/devices/${String(long["deviceId"])}`, { method: "DELETE", headers: bearer(macbookToken), body: proof }));
   }
 
   {
@@ -4200,7 +4210,8 @@ process.stdout.write("\ndevices, and retiring one\n");
       await outcome(
         await send("/v1/me/devices", {
           method: "POST",
-          headers: bearer(token),
+          // With no device yet: one that has a device stays on it (Q1.667).
+          headers: bearer(mintSession(db, capped, { ip: null, userAgent: null }, null).token),
           body: JSON.stringify({ name: "one too many", platform: "linux" }),
         }),
       ),
@@ -6106,19 +6117,8 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
   };
   const bystander = (await (await post("/v1/admin/users", { name: "bystander" }, superAdmin)).json()) as { id: string };
 
-  // A session alone mints a key, and a stray currentPassword is ignored rather than verified (Q1.630).
-  const second = await post("/v1/me/keys", {}, hers);
-  check("minting yourself a key needs only your session", second.status, 201);
-  check(
-    "and a password in the body is ignored, not verified",
-    (await post("/v1/me/keys", { currentPassword: "not-my-password" }, hers)).status,
-    201,
-  );
-  const bodiless = await send("/v1/me/keys", {
-    method: "POST",
-    headers: { authorization: hers.authorization },
-  });
-  check("and a request carrying no body mints too", bodiless.status, 201);
+  const second = await post("/v1/me/keys", { currentPassword: hopper.password }, hers);
+  check("minting yourself a key takes your session and your password", second.status, 201);
   check(
     "an admin cannot reset a stranger's password",
     (await post(`/v1/admin/users/${bystander.id}/password`, {}, hers)).status,
@@ -6157,8 +6157,8 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
     keys: { id: string; prefix: string; revokedAt: number | null }[];
   };
   check("you can list your own keys", own.keys.length, 1);
-  // Whether a key is bound and since when, never the key it is bound to (Q1.661).
-  check("and the row carries nothing secret", Object.keys(own.keys[0] ?? {}).sort(), ["bound", "createdAt", "id", "keySetAt", "lastUsedAt", "prefix", "revokedAt"]);
+  // The public half of a script's key is its owner's to read, so a hidden computer can be told to let it in (Q1.665).
+  check("and the row carries nothing secret", Object.keys(own.keys[0] ?? {}).sort(), ["approved", "bound", "createdAt", "id", "keySetAt", "lastUsedAt", "prefix", "publicKey", "revokedAt"]);
 
   process.stdout.write("  a device key bound to an API key (Q1.661)\n");
   {
@@ -6187,9 +6187,9 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
     );
     const listedKeys = await (await send("/v1/me/keys", { headers: theirs })).text();
     check(
-      "the listing says it is bound and never what to",
+      "the listing says it is bound, and the public half of what to",
       [(JSON.parse(listedKeys) as { keys: { bound: boolean }[] }).keys[0]?.bound, listedKeys.includes(second)],
-      [true, false],
+      [true, true],
     );
     const meKey = ((await (await send("/v1/me", { headers: theirs })).json()) as { apiKey: { id: string; bound: boolean } | null }).apiKey;
     check("and /v1/me names the asking key", [meKey?.id, meKey?.bound], [own.keys[0]?.id, true]);
@@ -6251,7 +6251,7 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     );
     check("and its usage says so out loud", source.includes("There is no 'admin passwd' and no 'admin key'"), true);
 
-    // cpctl key reads no password and cpctl email still asks an API-key caller for one (Q1.630).
+    // Every verb whose route asks for the password asks a person for it (Q1.667).
     // Read with comments stripped: a comment naming a call would satisfy a positive pin.
     const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
     const code = stripComments(source);
@@ -6260,19 +6260,22 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
       if (start === -1) throw new Error(`cpctl.ts has no case "${name}"`);
       return code.slice(start, code.indexOf("\n    }\n", start));
     };
-    check("cpctl key sends no password, because the route reads none", /currentPasswordBody\(/.test(caseOf("key")), false);
-    check("and no body at all", /body:/.test(caseOf("key")), false);
-    check("cpctl email still asks for it, because the route asks an API-key caller", /currentPasswordBody\(/.test(caseOf("email")), true);
+    check(
+      "cpctl asks for the password at each verb whose route does",
+      ["key", "email", "devices", "sessions"].map((name) => /currentPasswordBody\(/.test(caseOf(name))),
+      [true, true, true, true],
+    );
+    check(
+      "and at neither that ends only what is the caller's own",
+      ["keys", "logout"].map((name) => /currentPasswordBody\(/.test(caseOf(name))),
+      [false, false],
+    );
     const helperAt = code.indexOf("async function currentPasswordBody(");
     const helperBody = code.slice(helperAt, code.indexOf("\n}\n", helperAt));
     check(
-      "and the helper sends nothing under a session token, which the route ignores, before it could prompt",
-      [
-        helperAt !== -1 && /"\/v1\/me"/.test(helperBody),
-        /if \(me\.via === "session"\) return JSON\.stringify\(\{\}\);/.test(helperBody),
-        helperBody.indexOf('me.via === "session"') < helperBody.indexOf("readSecret("),
-      ],
-      [true, true, true],
+      "an account with none is not asked, and that is settled before the prompt",
+      [helperAt !== -1 && /"\/v1\/me"/.test(helperBody), helperBody.indexOf("!me.hasPassword") !== -1 && helperBody.indexOf("!me.hasPassword") < helperBody.indexOf("readSecret(")],
+      [true, true],
     );
     check("cpctl keys prints when each was last used", /usedText\(key\.lastUsedAt\)/.test(caseOf("keys")), true);
     const usedTextAt = code.indexOf("function usedText(");
@@ -6394,7 +6397,7 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
 
     // No await between the ownership check and the insert; only checkable as text, since no request can win that race on demand.
     const sharing = bodyOfRoute('put("/v1/machines/:id/grants"');
-    const resolvedAt = sharing.indexOf("ownedMachine(c)");
+    const resolvedAt = sharing.lastIndexOf("ownedMachine(c)");
     const sharingInsert = sharing.search(GRANT_INSERT);
     report(
       "the share handler resolves ownership and then inserts",
@@ -6408,9 +6411,10 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
     const WRITTEN: Record<string, number> = {
       two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
       eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
-      seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+      seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, "twenty-one": 21,
+      "twenty-two": 22, "twenty-three": 23, "twenty-four": 24,
     };
-    const stated = /There are \*\*([a-z]+)\*\*/.exec(appSource)?.[1] ?? "";
+    const stated = /There are \*\*([a-z-]+)\*\*/.exec(appSource)?.[1] ?? "";
     report("spendWrite's docblock still states its count as a word", stated in WRITTEN, `"${stated}"`);
     check(
       "and that is how many call sites there are",
@@ -7909,7 +7913,11 @@ await cliEndToEnd({ db, issuer: ISSUER, relayUrl, relayPort, registry, check, wa
 relayListener.close();
 daemon.close();
 
+await visibility({ db, issuer: ISSUER, check });
+await approvals({ db, issuer: ISSUER, check });
+await passwordProof({ db, issuer: ISSUER, check });
 await signingKeysAndRoot({ issuer: ISSUER, check, report });
+await localOnly({ issuer: ISSUER, check });
 
 process.stdout.write("\nthe SMTP client, against a fake server\n");
 {
@@ -9746,7 +9754,7 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
   }
 
   {
-    // Repointing the address: a session needs nothing, an API key on an account with a password must present it (Q1.630, Q1.403).
+    // Repointing the address takes the password, whichever credential asks (Q1.667, Q1.403).
     const pia = seedUser("u_pia", "pia", null, false);
     const piaPassword = "pia's own long password";
     gdb
@@ -9761,7 +9769,7 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     check(
       "an API key on an account with a password is refused without it",
       await codeOf(await gput("/v1/me/email", { email: "pia@example.com" }, piaKey)),
-      [400, "bad_request"],
+      [400, "password_required"],
     );
     check(
       "and refused with the wrong one, as the password route refuses it",
@@ -9784,13 +9792,18 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
       200,
     );
     check(
-      "a session adds or changes the address alone (Q1.630 stands for a person signed in)",
-      (await gput("/v1/me/email", { email: "pia2@example.com" }, piaSession)).status,
-      200,
+      "a session is refused without it too, or with a wrong one: whoever holds a stolen one would take the account by mail",
+      [
+        await codeOf(await gput("/v1/me/email", { email: "pia2@example.com" }, piaSession)),
+        await codeOf(await gput("/v1/me/email", { email: "pia2@example.com", currentPassword: "not it" }, piaSession)),
+        gdb.prepare("SELECT email FROM user_emails WHERE user_id = ?").get(pia)?.["email"],
+        mailed.filter((m) => m.to === "pia2@example.com").length,
+      ],
+      [[400, "password_required"], [401, "invalid_password"], "pia@example.com", 0],
     );
     check(
-      "and a password in a session's body is ignored, not verified",
-      (await gput("/v1/me/email", { email: "pia3@example.com", currentPassword: "not it" }, piaSession)).status,
+      "and changes it with the right one",
+      (await gput("/v1/me/email", { email: "pia2@example.com", currentPassword: piaPassword }, piaSession)).status,
       200,
     );
 

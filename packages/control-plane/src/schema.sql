@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS api_keys (
   last_used_at INTEGER,
   -- The X25519 key a script holding this key dials with (Q1.661). Not unique: a refusal would say another account holds it.
   public_key TEXT,
-  key_set_at INTEGER
+  key_set_at INTEGER,
+  -- As on devices, about the key it is bound to.
+  approved   INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys (prefix);
@@ -72,7 +74,9 @@ CREATE TABLE IF NOT EXISTS devices (
   revoked_at INTEGER,
   -- X25519 public key (base64url), named in every capability minted for this device.
   public_key TEXT,
-  key_set_at INTEGER
+  key_set_at INTEGER,
+  -- 0: nobody has said from an approved device that it is theirs (Q1.668). The default is for rows older than the question.
+  approved   INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_devices_user ON devices (user_id, created_at);
@@ -342,6 +346,36 @@ CREATE TABLE IF NOT EXISTS machine_permissions (
   -- Whether a task's run may move to or from it (Q2.269). Also added by migrate().
   tasks_move_off      INTEGER NOT NULL DEFAULT 0
 );
+
+-- Which of its owner's devices a machine is shown to (Q1.665). No row means every one of them.
+CREATE TABLE IF NOT EXISTS machine_visibility (
+  machine_id TEXT PRIMARY KEY,
+  listed     INTEGER NOT NULL,   -- 1: only those in machine_visible_devices
+  -- Whether the owner's other machines may message its agents; NULL is nobody said, which is yes only while it is not listed.
+  agents     INTEGER,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS machine_visible_devices (
+  machine_id TEXT NOT NULL,
+  ref        TEXT NOT NULL,      -- a device's id, or an API key's
+  PRIMARY KEY (machine_id, ref)
+);
+
+-- One device's word that a key is its owner's, for one machine to check (Q1.668). Nothing here can make or read one.
+CREATE TABLE IF NOT EXISTS approvals (
+  user_id     TEXT    NOT NULL,
+  ref         TEXT    NOT NULL,  -- a device's id, an API key's, or a machine's for its agents
+  asker_key   TEXT    NOT NULL,  -- the key it was said of; a ref that changed its key is offered nothing
+  machine_id  TEXT    NOT NULL,
+  machine_key TEXT    NOT NULL,  -- the machine's key as the approving app holds it
+  by_key      TEXT    NOT NULL,
+  at          INTEGER NOT NULL,
+  mac         TEXT    NOT NULL,
+  PRIMARY KEY (ref, machine_id, by_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_by ON approvals (user_id, by_key);
 
 CREATE TABLE IF NOT EXISTS machine_last_seen (
   machine_id TEXT PRIMARY KEY,

@@ -3,6 +3,7 @@ paths:
   - packages/control-plane/src/machines.ts
   - packages/control-plane/src/quota.ts
   - packages/control-plane/src/permissions.ts
+  - packages/control-plane/src/visibility.ts
   - packages/web/src/quota.ts
   - packages/web/src/enrollment.ts
   - packages/web/src/ui/settings/MachinesSection.tsx
@@ -75,6 +76,18 @@ machines (`machinesRevoked`) and `ownerId` is required on `POST /v1/admin/machin
 Revoked ownerless rows are inert. **Legacy rows are the residue**: working, visible
 (`owner: null`, `no owner` in `cpctl admin machines`), adopted with `PUT …/owner`. Q7.95,
 reversed.
+
+## Hidden from its owner's devices
+
+**No row is visible to all.** `visibilityOf` is the one reader, `writeVisibility` the one writer
+(Q1.665). A hidden machine is in `hidden`, never in `machines`, which is what an older app reads.
+**One positional gate**: `app.use("/v1/machines/:id/*")` answers `403 machine_hidden` to its owner's
+unlisted device for everything but `POST …/revoke` and `POST …/visibility/me`, and `POST /v1/tokens`
+asks for itself. Never the unknown machine's 404: the app would create a second machine. It applies
+to the **owner** alone; a grantee is listed whatever the owner's devices are shown. The asking
+device is always kept on a list it writes. **`agents` null means on only while not hidden**; off, the
+links targeting it are revoked in the same transaction and none is minted. A revoke, a transfer to
+another owner and a deleted account drop the rows (`dropVisibility`); a re-label keeps them.
 
 ## The limit
 

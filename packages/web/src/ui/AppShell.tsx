@@ -7,6 +7,7 @@ import { machineQuotaNotice, mayAddMachine } from "../quota";
 import type { Route } from "../router";
 import type { AppState } from "../store";
 import { CommandLine } from "./CommandLine";
+import { HiddenHere } from "./HiddenHere";
 import { Icon } from "./bits";
 import { boardListOpen, boardSelected, groupsVersion, listBody, settingUp, subscribeGroups, toggleBoardList } from "./groups";
 import { MachineColumn } from "./MachineColumn";
@@ -82,8 +83,7 @@ export function AppShell({
         </aside>
       )}
 
-      {/* `min-w-0` stops long lines widening this pane; screens stretch inside it rather than using `h-full`. */}
-      {/* Clipped below lg, where screens slide past its edge: each grew its scroll width and repainted it every frame (Q3.663). */}
+      {/* `min-w-0`: long lines must not widen it. Clipped below lg, where screens slide past its edge and grew its scroll width (Q3.663). */}
       {/* `overscroll-contain`: a scroll that reaches its end stops here rather than carrying the app with it (Q3.739). */}
       <main className="flex min-w-0 flex-1 flex-col overscroll-contain overflow-y-auto bg-surface max-lg:overflow-hidden">
         {children}
@@ -127,6 +127,9 @@ export function NothingSelected({ state }: { state: AppState }): ReactNode {
     }
     // Not read yet: the rail draws the shape, and this pane claims nothing.
     if (body.kind !== "no_machines") return null;
+    if (state.hidden.length > 0) {
+      return <HiddenHere hidden={state.hidden} className="flex flex-1 flex-col items-center justify-center p-8 text-center" />;
+    }
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <p className="text-sm text-muted">No machines yet.</p>

@@ -15,9 +15,8 @@ function asChange(before: string | null, after: string): FileChangeEvent {
 }
 
 /**
- * A board an agent wrote, in its conversation: applied by the config agent, with an Undo, or proposed by any agent, with an Apply
- * (Q2.268, Q2.270). Either press writes every machine as Save does, and only while the account's board is still the one the card
- * was written against: anything newer is the person's or another agent's, and a press here would quietly undo it.
+ * A board an agent wrote: applied by the config agent with an Undo, or proposed by any agent with an Apply (Q2.268, Q2.270).
+ * Either press works only while the board is the one the card was written against, or it would quietly undo a newer one.
  */
 export function BoardChangeCard({ event }: { event: BoardAppliedEvent | BoardProposedEvent }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);

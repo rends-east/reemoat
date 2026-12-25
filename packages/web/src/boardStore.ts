@@ -155,9 +155,8 @@ class BoardStore {
   }
 
   /**
-   * Draws a task as a press asked, in a column or with an assignee, until that press is answered, whatever a read in between
-   * says; the returned release is called once the answer is applied, or the refusal toasted. A later press on the same task
-   * outlives an earlier release.
+   * Draws a task as a press asked until that press is answered, whatever a read in between says. Call the release once the answer
+   * is applied or the refusal toasted; a later press on the same task outlives an earlier release.
    */
   hold(machine: MachineId, taskId: string, change: Omit<Asked, "at">): () => void {
     const key = taskRefKey(machine, taskId);

@@ -25,9 +25,8 @@ export const LEAVE_PX = 1;
 export const LEAVE_HOLD_MS = 300;
 
 /**
- * Against where the box was last left. Growth landing after a pin is a gap with no move, which is nobody leaving; only a move up
- * leaves, asked before the foot is: a slow finger's first pixels are still on it, and pinned they never add up (Q3.763). Not a move
- * the clamp explains, which a shorter page makes and a taller box, however much streamed in after it (Q3.664).
+ * Only a move up since the box was last left is leaving, asked before the foot is: a slow finger's first pixels are still on it
+ * (Q3.763). Growth after a pin is no move, and neither is what the clamp explains (Q3.664).
  */
 export function followsAfterScroll(
   atBottom: boolean,

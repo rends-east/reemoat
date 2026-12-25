@@ -70,9 +70,7 @@ fn entry(account: &str) -> Result<Entry, String> {
     Entry::new(SERVICE, account).map_err(|e| format!("no credential store: {e}"))
 }
 
-/// From `MainActivity.onCreate`, before Tauri's `setup`: nothing else sets `ndk-context` or
-/// initialises `rustls-platform-verifier`, and both panic unset. One `catch_unwind` per half, so
-/// an abort in the store's half cannot take the TLS one with it.
+/// Before Tauri's `setup`: `ndk-context` and `rustls-platform-verifier` panic unset. One `catch_unwind` each, so neither takes the other.
 ///
 /// # Safety
 /// Called by the JVM. Nulls are refused here; both halves are idempotent.
@@ -128,6 +126,30 @@ fn adopt_context(env: &jni::JNIEnv<'_>, context: &jni::objects::JObject<'_>) {
         }
         Some(held)
     });
+}
+
+/// What the maker calls this phone, `Pixel 8` say: the one name an app may read without asking for a permission.
+#[cfg(target_os = "android")]
+pub fn device_model() -> Option<String> {
+    // `android_context` panics where `initNdkContext` never ran.
+    let context = std::panic::catch_unwind(ndk_context::android_context).ok()?;
+    let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast()) }.ok()?;
+    let mut env = vm.attach_current_thread().ok()?;
+    let read = |env: &mut jni::JNIEnv<'_>| -> jni::errors::Result<String> {
+        let model = env
+            .get_static_field("android/os/Build", "MODEL", "Ljava/lang/String;")?
+            .l()?;
+        let text: String = env.get_string(&jni::objects::JString::from(model))?.into();
+        Ok(text)
+    };
+    match read(&mut env) {
+        Ok(model) => Some(model.trim().to_string()).filter(|name| !name.is_empty()),
+        Err(_) => {
+            // A pending exception would abort the next call this thread makes into the JVM.
+            let _ = env.exception_clear();
+            None
+        }
+    }
 }
 
 /// Caches only the success, so an `Err` from before `initNdkContext` is retried; the `Mutex`

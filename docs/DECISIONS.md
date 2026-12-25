@@ -56,20 +56,20 @@ bug in the file.
 
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
-| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 157 | `###` |
+| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
 | [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 153 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 522 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 72 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 524 | `####` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 75 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 118 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1280** | |
+| | | **1289** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1280 rather than the 640
+dividers. So the count is over **both** depths, and it says 1289 rather than the 647
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -648,7 +648,7 @@ an empty file; it must never delete one". All correct, all about a container.
 ### Q1.37 — What is a login throttle keyed on?
 
 **Rule.** A composed key, built only by `loginKey(name, address)`,
-`addressKey(address)` and `passwordChangeKey(userId)` in `throttle.ts`. Never the
+`addressKey(address)` and `passwordChangeKey(credentialId)` in `throttle.ts`. Never the
 bare submitted name, which is what it was.
 
 **Why.** Keyed on the name alone the defence was a **weapon**: anyone who could
@@ -658,7 +658,7 @@ guesser rather than the name they typed, and being throttled still proves nothin
 about whether the account exists — which is what lets the refusal be an honest
 `429` instead of another indistinguishable `401`.
 
-`passwordChangeKey` is namespaced on the *user id* because that route and the
+`passwordChangeKey` is namespaced on the *user id* (the credential's own id since Q1.667) because that route and the
 login route shared one key space and one instance, so the remedy was blocked by
 the attack it is the remedy for. Every builder is namespaced, including the login
 one, and that is not decoration: the address half is caller-supplied, so with a
@@ -819,7 +819,8 @@ looked, and it is the evidence for removing them rather than hardening them.
 `proveCurrentPassword` on `/v1/me/keys` and `/v1/me/email`, on 2026-09-04
 left `/v1/me/keys` again by the owner's decision (Q1.630), and on 2026-09-05
 `proveCurrentPassword` went too: `/v1/me/password` and the API-key arm of
-`/v1/me/email` share `verifyCurrentPassword` (Q1.630, amended)
+`/v1/me/email` share `verifyCurrentPassword` (Q1.630, amended); both routes ask again
+whichever credential presents, since 2026-12-23 (Q1.667)
 
 ### Q1.611 — Can an API key be revoked?
 
@@ -896,7 +897,7 @@ account at all.
 
 Two consequences the earlier text has backwards. The way back from a revoked key
 is **not** `POST /v1/admin/users/:id/keys`, which is deleted — it is `POST
-/v1/me/keys`, self-service, behind the session alone since Q1.630, which is also the first
+/v1/me/keys`, self-service, behind the current password again since Q1.667, which is also the first
 thing in this service that ever bounded the table (**10 live per account**, because
 until now only an admin could write to it). And "somebody who thinks their key
 leaked revokes the key" stopped being advice and became the only mechanism: the
@@ -1725,7 +1726,8 @@ key exists at all.
 
 **Decision.** A composed key from an exported pure builder and nothing else:
 `loginKey` is `<name, address>`, `addressKey` is the per-address backstop under the
-looser `ADDRESS_THROTTLE`, and `passwordChangeKey` is namespaced on the *user id*.
+looser `ADDRESS_THROTTLE`, and `passwordChangeKey` is namespaced on the *user id*,
+the asking credential's own since Q1.667.
 
 **Why.** Keyed on the bare name it was a lockout weapon: eleven unauthenticated
 `POST /v1/login` requests locked somebody out of their own sign-in **with the
@@ -1943,7 +1945,7 @@ same rule; changing one side without the other was a `400` on screen.
 route asks nothing again, the client predicate is deleted, and the chain above is
 open by choice rather than by accident. Amended 2026-09-05 (Q1.630's amendment):
 the route asks an API-key caller again, reading `caller.via`, so the chain is open
-by choice for a session and closed for a key.
+by choice for a session and closed for a key. Closed for both since 2026-12-23 (Q1.667).
 
 ### Q1.403 — Should an admin be able to reset somebody's password?
 
@@ -2123,7 +2125,7 @@ returns `null`, and so does `401 invalid_password`.
 to every non-admin — so merely opening the Users section would have signed a non-admin out
 of the whole app. The mirror case is `401 invalid_password`, a 401 about the request
 *body* rather than about the credential that carried it, reachable from two routes
-(`/v1/me/password`, `PUT /v1/me/email`; `/v1/me/keys` stopped asking, Q1.630): mistyping your own password on the
+(`/v1/me/password`, `PUT /v1/me/email`; since Q1.667 every act that asks for it): mistyping your own password on the
 screen that fixes a suspected leak must not be what ends the tab.
 
 **Status.** Current
@@ -2145,8 +2147,8 @@ lingered for its full thirty days.
 
 ### Q1.413 — Why does an account that is signed in need a write throttle at all?
 
-**Decision.** 60 writes per minute per `<user, route>`, then a flat 10s —
-`writeKey(userId, what)`, namespaced, with `what` a fixed literal per route so hammering
+**Decision.** 60 writes per minute per `<credential, route>` and 240 per `<user, route>`
+(`ACCOUNT_WRITE_THROTTLE`, Q1.667; it was the user alone), then a flat 10s — `writeKey(who, what)`, namespaced, with `what` a fixed literal per route so hammering
 one cannot lock the other.
 
 **Why.** Below THE LINE there were three middlewares and no counter, so an ordinary
@@ -3301,7 +3303,8 @@ server never read.
 with a wrong password in the body; the password gate stays pinned on
 `POST /v1/me/password` and on the API-key arm of `PUT /v1/me/email` — refused
 without the password, refused with a wrong one, through with the right one,
-and the session and no-password-row arms through with none.
+and the session and no-password-row arms through with none. **Reversed 2026-12-23 by Q1.667**: both
+routes ask, whichever credential presents, and so do retiring another device and ending another sign-in.
 
 ### Q1.631 — May an admin see or retire somebody else's API key?
 
@@ -4680,7 +4683,8 @@ is somebody's way in.
 `machine:admin`: nobody else can answer the request, and their bell led to a refusal.
 A list that cannot be read costs the field, never the listing.
 
-**Status.** Current.
+**Status.** Current. Amended by Q1.668: the lock is on by itself where nobody has said, and one press in an
+app lets a device in to every machine.
 
 ### Q1.656 — What does somebody compare before letting a device in, and why ten characters?
 
@@ -5109,6 +5113,286 @@ a second click proves nothing the first did not. *Running in a login shell's int
 — a run is one command, `-lc`; an interactive shell belongs to a terminal feature this is not.
 
 **Status.** Current (Q2.287, Q3.757, Q5.122), point 10 amended by Q2.289.
+
+### Q1.665 — Who may see a computer of yours, when every device you own is signed in as you?
+
+**Question.** The owner, 2026-12-23: a phone should not see my computer unless I say so. Until now
+every device signed in to an account listed every machine of that account and could open it; the
+only door was the machine's own lock (Q1.655), off by default and two screens deep.
+
+**Decision. A machine has a list of devices it is shown to, and the machine keeps the lock.** Two
+halves, each worth something alone and written by one press:
+
+- **The server's list decides what is shown.** `machine_visibility` and `machine_visible_devices`
+  (`visibility.ts`); no row is what every machine was before, shown to all. Hidden, a machine
+  leaves `machines` in `GET /v1/machines` and is named under `hidden` instead; every route under
+  its id, and `POST /v1/tokens`, answers `403 machine_hidden`. An app from before any of this reads
+  `machines` alone, so it stops showing the computer without an update.
+- **The machine's lock decides who enters.** A server that lies about its list, or a stolen sign-in,
+  gets as far as the lock and waits there with a code. The app writes the machine first and the
+  server after it, and takes the lock *off* last of all (`applyAccess`), so a press that fails half
+  way leaves the machine shut to more than it says and never open to more. `relay/authorize.ts`
+  still reads no row about a device.
+
+**A press is worked out from what is true now, not from what the screen holds** (`changeAccess`): the
+machine's list, the account's devices and the server's list are read again first, and one that cannot
+be read ends the press with nothing written. It then moves only what it names. Built the other way at
+first, a read of the API keys that failed for a moment read as *no keys* and the next press dropped
+them, and a device let in from another screen was put out by whoever pressed next.
+
+**Hidden from birth, and only where the app itself sets the computer up.** The owner's words: what
+exists stays visible, a new installation does not. `POST /v1/machines {private: true}` lists the one
+device that asked, `POST /v1/enroll` answers `deviceLock`, and the daemon turns its lock on before
+its first dial, so there is no moment when it is open. A server installed with the command stays
+visible: a headless box hidden from every device would have nobody left who could show it.
+
+**`403 machine_hidden`, never the unknown machine's 404.** The caller owns it and is told it exists by
+`hidden`; an app that read "gone" would create a second machine for the same computer.
+
+**What a hidden machine's owner may still do from anywhere.** *Retire it*, since a computer that is
+lost or taken over is the one that is not at hand. And *ask to be shown it* (`POST
+…/visibility/me`), which is how a computer whose device id was replaced finds its own machine: the
+app asks only for the machine this computer runs. It opens nothing. Driven 2026-12-23 with a phone
+that asked for itself: it listed the computer, was refused by it, and stood under Waiting there.
+`cpctl show` is the same door for a server whose every listed device is gone: a key minted by a new
+sign-in shows it to all, and `pnpm client devices` on the machine lets one in.
+
+**A sign-in that names no device yet is not told the truth about a hidden machine.** `/v1/login` binds
+none, so the first listing after it hides the very computer it is asked from. Taken as it stood, the
+app dropped its own machine and said this computer could not be set up. That listing now drops nothing
+(`unplaced`) and is asked again once `ensureDevice` has run; and where the server is too busy to show a
+computer its own machine, the listing counts as failed rather than as news that the machine is gone.
+
+**A device can be let in before it asks.** `POST /devices` takes a key named by a device already in,
+so a switch beside *Pixel 8* works while that phone is off. For that the owner's own devices now
+carry `publicKey` in `/v1/me/devices` and `/v1/me/keys`; the switch asks for the same code to be
+compared, and Settings → Devices shows a device its own, since a machine it is not shown has no
+screen to show it on.
+
+**Agents on the owner's other machines are kept out too, unless said otherwise.** `agents` is null
+until somebody chooses, and null means *only while the machine is not hidden*. Off, the links that
+target it are revoked and none is minted; its own agents can still write to others and are not
+answered.
+
+**What was open ends.** A relay channel was authorized once and stood until its token died, which for
+a link is 90 days, so retiring a machine left its channels up. `CHANNEL_RECHECK_MS` (10 s) asks the
+same live rows again and the 20 s heartbeat ends a retired machine's tunnel. A key put out of a
+machine is not filed as asking again for `PUT_OUT_QUIET_MS`: its app redials at once on the
+capability it holds and would stand under Waiting a second after being removed.
+
+**What the device forgets.** The remembered list, the kept conversations, their controls and the
+board's tasks of that machine go when a listing no longer holds it. Measured in WebKit: gone from an
+open phone in 2.5 to 5 seconds. Its pinned key stays, or the next first contact would be believed.
+
+**Every Android phone was called "localhost"**, which is what `gethostname` answers there, and a list
+of devices to choose from cannot hold two of those. The app now says the model (`Build.MODEL`) and
+registers once more when its name changed (`deviceNameOwed`).
+
+**Rejected.** *Hiding on the client alone*: an older app, or anybody with the sign-in, sees it still.
+*The lock alone*: the phone keeps listing a computer it cannot open. *Hiding existing machines too*:
+asked and refused by the owner. *End-to-end naming of hidden machines*: the name is already the
+server's.
+
+**Not defended against**: the server's operator still knows the machine exists, and a script with an
+API key is a device here and is let in like one.
+
+**Status.** Current. `relaycheck.visibility.ts`, `daemoncheck.devices.ts`, `webcheck.visibility.ts`,
+`webcheck.remembered.ts`; walked in WebKit as a computer and a phone through a real relay. Amended by
+Q1.666: *Only this computer* now closes the relay as well as the lock, and by Q1.668:
+*All my devices* keeps the lock, and a new one waits.
+
+### Q1.666 — Does a computer only its owner sits at need a way in from outside at all?
+
+**Question.** The owner, 2026-12-23: could a computer and a server be two different things, the one
+reached locally and the other from afar? A hidden computer (Q1.665) was still on the relay all day: its
+lock refused everybody, but the door was there, and whoever held the server could try it.
+
+**Decision. *Only this computer* takes no connection from the relay.** The daemon keeps `localOnly`
+beside its lock. Closed, it holds no tunnel and serves no stream; the app on the same computer reaches
+it over loopback, as it already did. Servers do not change.
+
+- **It is never without the lock** (`DeviceGate.localOnly` reads both). The lock off opens it, by a
+  build that has never heard of this too, and the next lock does not close it again: turning the lock on
+  clears `localOnly` unless the same request asks for it.
+- **Letting somebody in opens it** (`openToList`): a device let in to a machine it has no way to is let
+  in to nothing. So the app never has to remember to, and `pnpm client devices approve` is enough.
+- **The app closes it first and opens it last** (`applyAccess`), and only where it has just reached the
+  machine directly (`reachedDirectly`), or the press would shut out whoever made it. Its *direct
+  connection* switch is held on meanwhile: there is no other way in.
+- **Agents of the owner's other machines come in through the relay**, so with them on it stays open to
+  them, under the lock, and the choice still reads *Only this computer*. Its own agents write out as
+  before: a link is a call this machine makes.
+- **Only the machine this app runs on can be closed.** Pressed on a phone, *Selected devices* with
+  nobody selected is the lock alone.
+- **A computer the app sets up starts closed** (`vouchHere`), once it has answered directly.
+
+**It still visits the relay, for a moment, every few hours.** A daemon learns that the server's signing
+key changed on its dial and nowhere else (Q1.659), and the app's own token is signed by that key: a
+computer that never dialled would one day refuse the app beside it. So it dials, takes the key set off
+the answer and hangs up without starting its HTTP/2 end: `CHECK_IN_MS`, six hours, jittered down to
+half. A token under a key it does not know sends it at once (`checkInSoon`), at most once in
+`CHECK_IN_GAP_MS`, a minute, since any program on the computer can send nonsense. A setting that cannot
+be read serves nothing and is retried in seconds: waiting hours on it took an open machine off the air.
+
+**Measured.** The relay reads its key set at most once a second, so a check-in in the same second as a
+rotation takes the old one and the next bad token brings another. And ending a served tunnel with
+`ws.terminate()` throws `ERR_INTERNAL_ASSERTION` out of Node's own stream wrapper, twice for every one of 200
+closes on v26.3.0, while destroying the HTTP/2 session first gave none in 600: `reconsider` does the second.
+
+**Rejected.** *Refusing at the server alone*: the server is the party this is about. *Never dialling*:
+above. *Asking the server for keys over HTTP*: a second kind of request from a daemon that makes one,
+ever. *A computer with no account at all*, which was offered and not recommended: sign-in, the task
+board across machines and updates all hang off the account, and what it would add over this is that the
+server does not know the computer's name.
+
+**Not defended against.** The server still knows the computer exists and when it last checked in. A
+program running on the computer is on loopback already. From outside nobody can open it, its owner
+included: that takes sitting at it, or `ssh` and `pnpm client devices open`.
+
+**Status.** Current. `relaycheck.local-only.ts` (a real relay: nothing served, a stream asked for in the
+moment it is there, a rotation while closed), `daemoncheck.devices.ts`, `webcheck.visibility.ts`. The
+app reads `localOnly` as absent from an older daemon and offers it the lock alone.
+
+### Q1.667 — What may a sign-in alone not do to the account it is signed in to?
+
+**Question.** The owner, 2026-12-23: what if somebody on a machine that was taken over disconnects all
+my other devices? The app's sign-in on that machine could do that, and more: Q1.630 let a session
+change the address (and so, through a mailed reset, the password) and mint a key that never expires.
+
+**Decision. Whatever lets a thief stay, or puts the owner out, takes the current password.** Changing
+the address, minting an API key, retiring another device, ending another sign-in or all of them, sharing
+a machine with another account, making another admin, and, as before, changing the password and deleting
+the account. It reverses Q1.630, on the owner's word; the share and the admin were added the day after,
+once a review showed that both outlive a changed password.
+
+- **Whichever credential asks**, a session or an API key: `provePassword` reads the account and not
+  `caller.via`. An account with no password has nothing to prove and is asked for nothing.
+- **What is the caller's own stays free**: signing out here, and giving up this device while nobody else
+  is signed in on it. So a sign-in **stays on the device it has** (`adoptable`): registering used to move
+  it to any device of the account, and the one it then "held" was the owner's phone, retired with no
+  password, while retiring the stolen computer ended nothing. One with no device yet takes only a device
+  nobody is signed in on.
+- **Nothing is learnt by asking.** A device or a sign-in that is not there, or not yours, is the same
+  404 before any password.
+- **Wrong passwords and writes are counted per credential** (`credentialOf`), one counter for every
+  route that asks. Counted per account, as both were, six wrong guesses from the stolen sign-in kept the owner
+  from ending it: measured, the right password got `429` for as long as the thief went on. An account has
+  ten sign-ins and ten keys, each made with the password, so that is what the guesses are bounded by; the
+  cost of writes has a second counter over the whole account, four times what one credential may spend.
+- **`400 password_required`, with a sentence for the app that does not ask yet**: *update the app if it
+  does not ask for it*. The app that does says it in its own words.
+- **Each is a screen of its own** (`ProvenAct`), because nothing in Settings opens in place (Q3.549). So
+  *Sign out* beside a sign-in is no longer one tap. A danger does nothing on Enter.
+
+**What it does not cover**, each driven against the real routes the same day. A stolen sign-in still
+reaches every machine shown to it, can retire a machine and revoke an API key. It can hide a machine from
+the owner's other devices (`cpctl show` brings it back). It can **add a machine of its own**, linked to
+the others, which outlives a password change: a row the owner has to find under Machines. Adding one is
+what every new computer does, so it is not asked for; a machine's own lock refuses what a link lets in.
+**An admin's sign-in can point the server's mail at a host of its own** and read the reset it then asks
+for, so it is still worth the server. Whoever reads the mailbox still has the account (Q1.310).
+
+**Status.** Current. Reverses Q1.630. `relaycheck.password-proof.ts` drives every act as a session and as
+a key, without a password, with a wrong one and with the right one; `cpctl` prompts where a route asks.
+
+### Q1.668 — Why may a new sign-in open everything, when a device already trusted could be asked?
+
+**Question.** The owner, 2026-12-23: why is a new device not approved from one that is already trusted?
+The lock could do it (Q1.655), one machine at a time, off by default, and two screens deep. Asked how it
+should look: *yes, and the approvals must come from the apps, not from the daemons*.
+
+**Decision. Every machine locks itself, and one press in an app lets a new device in to all of them.** A
+sign-in on a new phone lists the machines and opens none. Each app already trusted shows a card over its
+list: the device's name, its code, *Not me* and *Let in*. The code is compared (Q1.656), and the phone is
+in within seconds, on every machine it may be shown, including those that are switched off.
+
+**What a press writes is a vouch**, `{by, at, mac}` (`vouch.ts`): BLAKE2s keyed with the secret the
+approving device and one machine share by Diffie-Hellman, over both their keys, the key let in, whether it
+is a device or a machine, whether a code was compared, and the time. One a machine. The server keeps them (`approvals`) and hands them to
+the device they are about with its token; the device shows them inside the channel, in the hello, and the
+machine checks them with no request to anybody (`takeVouches`).
+
+- **The server carries it and cannot make one**, nor change whom it is about. It can withhold one, as it
+  can refuse to route.
+- **A machine believes only a device it already knows**, of the same account. So a machine nobody has
+  reached yet, a guest's device and another machine can let nobody in.
+- **Out by hand stays out.** A key removed at a machine is remembered there (`put_out_devices`) and no
+  vouch, made before or after, brings it back; letting it in at that machine does. One only refused while
+  it waited may still be approved.
+- **They last 90 days** and an app renews its own at 30 (`VOUCH_TTL_MS`, `VOUCH_RENEW_MS`): once let in, a
+  key is on the machine's list and needs none.
+
+**The app keeps its own list of whom it trusts** (`trust.ts`), and speaks for them at every machine that
+joins later, with nobody asked. It is never read from the server, or a server could add itself to it.
+
+- **A device the server has just named starts with an empty one.** It speaks for nobody until somebody
+  presses. That includes whoever let it in: where the new device is the first to reach a new machine, the
+  older one waits there and is let in from the new one, by its code. Rejected: the machine telling a device
+  whose word let it in. A server with one planted machine would name a key of its own there, and the new
+  device would vouch for it everywhere.
+- **A device older than this takes the server's word once** (`seedTrust`), or everybody would be asked
+  about every device they own on the day of the update. What it took that way is marked (`seeded`), and is
+  spoken for only at a machine that locked itself. **At one whose owner turned the lock on, it is not**: a
+  thief who signed in before the update was waiting outside exactly that door. Found while the tests were
+  being changed, and it is why a machine says whether its lock was somebody's choice (`lockedByHand`). The
+  vouch says it too, inside its proof (`VouchWord`, `"told"`), and the machine refuses such a one under a
+  lock of its owner's: one made while the lock was the machine's own could be shown after it was not.
+- **It is what a press lets in, too.** *All my devices* and *Ask about new devices* bring in at once only the
+  keys on it, never whoever the server says is approved. And letting one in carries the key whose code was on
+  the screen: a server that names another by the time of the press is refused (`KeyMovedError`).
+
+**The lock is on where nobody has said** (`lockByDefault`), with every key that ever opened the machine
+let in. A machine whose owner had it off by hand keeps it off.
+
+- **One used before it kept a list stays open until its next start.** It knows nobody, and locked, it would
+  shut out every device that opened it yesterday. Meanwhile it writes down who comes, and the app on that
+  computer writes itself down over loopback (`speakHere`), so the next start has somebody to let in.
+
+- **A machine nobody has reached takes the first device at its word** (`firstOpen`), one that may
+  administer it, never a guest, a machine or an API key. Somebody has to be first, and it is whoever ran the installer.
+  A thief with the password who is there within that minute is the first; the owner's own app then waits,
+  which is how they would know.
+- **Not under `REEMOAT_DEVICE_APPROVAL=off`**, nor on a machine provisioned for somebody with no terminal
+  on it (`deviceApproval: false` from `POST /v1/enroll` for a `pk_` code): with every device lost nobody
+  could open that one again.
+- **Not on a daemon bound beyond loopback**, where the lock does not apply.
+
+**The server's half is a mark, `approved`, and it opens nothing.** It is what tells an app who waits
+(`GET /v1/me/approvals`), and a device that waits can say nothing for another (`403 device_waiting`). The
+first device of an account is approved by itself, and so is one that signs in when none approved is left:
+the machines still ask. An approved device may sign a waiting one out with no password, since that one got
+as far as it did with the password.
+
+**What a stolen password may not do with the mark.** A device's id is on every sign-in's list, so an id alone
+would have been the owner's phone and its approval. A sign-in is that device only under the key it holds
+(`adoptableAtSignIn`), and the keys are listed to approved devices alone. Nor may a waiting one hide a machine
+or quiet its agents, which would hide it from whoever turns that device away; showing one to every device
+stays open, being the way back. Found by an independent read of the change, with most of what is said above
+about presses, about a machine used before, and about `"told"`.
+
+**API keys and machines ask too.** A script's key is a device here. And a machine's agents reach the
+others only once somebody has said so: with the stolen password alone, a thief could otherwise add a
+machine of their own and write to every agent on the rest. *Not now* leaves it at that.
+
+**All my devices keeps the lock.** It used to take it off. Under it there is one switch, *Ask about new
+devices*, whose off is confirmed and gives back what was there before.
+
+**Measured** 2026-12-24 in WebKit, a computer, a phone and a second machine through a real relay: the phone
+opened both within two seconds of the press; one refused was signed out, and gone from both lists.
+
+**Rejected.** *The machines ask, each for itself*: what was there, and what the owner ruled out. *The
+server's `approved` as the door*: the server is one of the parties this is about. *A signature by a key of
+the account's own*: a key every device holds is one no device can lose. *A daemon that asks the server who
+is approved*: it makes one request, ever.
+
+**Not defended against.** The first device, above. A device seeded on the server's word at a machine that
+locked itself. A trusted device that is stolen: it can let others in, until it is retired and removed.
+Somebody who presses *Let in* without looking. With every trusted device gone, a machine is opened only
+from its own terminal (`pnpm client devices approve`).
+
+**Status.** Current. Amends Q1.655 (off by default, one machine at a time) and Q1.665 (*All my devices*).
+`protocolcheck` pins the vectors, `daemoncheck.approvals.ts` the gate, `relaycheck.approvals.ts` the server
+with real gates behind it, `webcheck.approvals.ts` the app's list and card, `relaycheck.cli-e2e.ts` a script.
 
 ## Session lifecycle, questions and attachments
 
@@ -22313,7 +22597,8 @@ plane's refusal rather than the screen's choice, and the owner dropped it
 there (Q1.630), so New key is one tap on the list — the mint runs from the
 button — and the leaf screen only shows what came back, once, from a
 module-level handoff it reads and clears; arriving there with nothing in hand
-walks back to the table without minting.
+walks back to the table without minting. (Since Q1.667 the leaf asks for the password and mints; the
+handoff is gone with the button that filled it.)
 
 **Status.** Applied. `webcheck` pins the three leaves parsing, their way up, their
 titles, that Account holds no `editing` toggle above Devices, that the keys screen is a
@@ -28684,6 +28969,12 @@ brief described.
   because the count keeps rising while the clicks keep coming. The hazard predates
   this entry: the sending spinner covers the round trip, and nothing here widens it.
 
+**Amended 2026-12-23: 36px under a finger.** The owner found the button slightly
+smaller than Claude's on a phone (nobody measured Claude's). The slot is `SEND_BOX`:
+32px under a mouse, 36px with a 16px glyph under a coarse pointer, for all four
+occupants and the cell, so a swap still moves nothing. The control row, and so the
+message box, is 4px taller there; the chips stay 32px.
+
 **Status.** Current. Amended by Q3.700.
 
 #### Q3.655 — swiping between machines turns a page, as Telegram's folders do
@@ -33496,6 +33787,62 @@ thousand list markers took the parser 2.5 to 3.9 seconds.
 
 **Status.** Current. `webcheck.as-written.ts`.
 
+#### Q3.776 — Where does a person say who sees their computer?
+
+**Decision. Settings → Privacy, about this computer, and the same controls as *Device access* on any
+machine's screen.** Privacy is offered only where the app runs a daemon, as Logs is.
+
+- **One choice, three answers**: *Only this computer*, *Selected devices*, *All my devices*
+  (`accessMode`). The first is offered only on the computer itself: anywhere else it would shut out
+  the machine being named. It is read from both halves, so a machine locked before this existed reads
+  as *Selected devices* without anybody having chosen it, and *Only this computer* is said only where
+  neither half holds anybody else. A list with no lock behind it, which `pnpm client devices unlock`
+  or an older app's switch leaves, reads *Not locked*: each of the three can then be pressed.
+- **A press that failed stays said, with itself to press again.** The choice drawn is what landed, and
+  a choice already drawn cannot be picked, so without *Try again* a half-made one had no way on.
+- **Only the widening is confirmed.** *All my devices* asks; every other choice shows the machine to
+  fewer. Letting one device in asks for its code; putting one out is one tap.
+- **The list is the account's devices**, off ones included, since a device that must first ask is one
+  the reader cannot find. *Selected devices* with none selected is a state of this screen and nothing
+  is written.
+- **Rows the account does not explain** (a grantee's device, a linked machine) stand apart, *Also let
+  in*, drawn only while there is a lock to be let through.
+- **A hidden machine is named where "No machines yet." would be untrue** (`HiddenHere`), and in
+  Settings → Machines with Retire and nothing else. A conversation open when its machine was hidden
+  says so by name (`hiddenMachineText`), not that a grant was withdrawn.
+
+A server that keeps no list, and a machine shared with the reader, draw the lock's own switch as
+before.
+
+**Status.** Current. `webcheck.visibility.ts`, `webcheck.device-trust.ts`.
+
+#### Q3.777 — How does the Privacy screen say what its list is a list of?
+
+**Decision. The rule first, saying what is true now, and under it the devices the rule is about.** One
+line opens the screen (`AccessLead`): *Which devices see this computer and its chats.* Then the
+choice, with what it means under it and beside each other answer in the menu (`modeMeans`), then
+the list, titled *Who can open it*.
+
+**Why.** The owner met it on a server that keeps no list: a title of one word, *Known*, over a phone
+and a second name of the same phone, each with **Remove**, and the lock last. It was read as the list
+of computers. So a phone in it looked like a mistake, since no agent runs on one, and removing the
+MacBook's row was expected to take the MacBook off the phone.
+
+- **Without the lock there is no Remove.** The row came back at the device's next connection, so the
+  button did nothing a person could see. The list then says *Who has opened it*, never *can*.
+- **The switch under it says both its states**: *Any device you sign in on gets in*, or *A new device
+  waits here for approval*. It read as if new devices waited while it was off.
+
+**Compared with.** T3 Code puts *Network access* first with the state as a sentence ("Only this machine
+can connect, plus your own devices when T3 Connect is on.") and *Authorized clients* after it. Paseo
+puts *Access control* first ("Only invited accounts can connect"), then the devices, and its verb is
+*Revoke*, offered where it takes something away.
+
+**Rejected.** A paragraph of help, or a "?" that opens one: the 14 words Q3.544 allows a screen were
+enough once the order and the titles were right.
+
+**Status.** Current. Amends Q3.776's wording. `webcheck.device-trust.ts`, `webcheck.visibility.ts`.
+
 ## Deployment, packaging and code layout
 
 ### Q4.1 — Is this one deployment or two, and why can the two services not be checked out separately?
@@ -36333,6 +36680,114 @@ Not measured on a machine that ran out of memory: this is systemd's documented b
 
 **Status.** Current.
 
+### Q4.134 — How long may a code comment be, and where does it stand?
+
+**Rule.** Two lines of text at most, beside the code it guards and not at the head of the file. The why, with its
+measurements, is an entry here, which the comment cites. `docscheck` fails on a longer block in any source, script,
+stylesheet, workflow, Dockerfile, unit template or plist. The two `.env.example` files are outside it, being instructions a
+person edits by, and so is `gradlew`, which carries its licence.
+
+**Question.** The owner, 2026-12-23: many people advise leaving comments out of code written for an AI, as tokens spent on
+what it can read for itself. Is that so?
+
+**What was found.** Half of it. A comment that retells the code is worth nothing; one that holds a fact the code cannot is
+sometimes the only thing standing between an agent and the wrong edit.
+
+- *Comment Bench* (Caio Pizzol, May 2026; one agent, one task, three runs an arm, so small): a rule that lived only in a
+  comment was kept 3 times of 3 with the comment beside the edit, and 0 of 3 with none, with a paraphrase of the code, with a
+  stale one, and with the same words at the head of the file. Where the code already held the rule, comments changed nothing.
+- *Code Comments as an Alignment Surface* (NeurIPS 2026 workshop, abstract only): taking the comments out of SWE-bench
+  Verified helped one model and hurt another.
+- arXiv 2601.23059 (small fine-tuned models, one method at a time): comments that match the code helped them fix bugs, and
+  comments written from the buggy version did not.
+- Anthropic replaced Claude Code's "default to writing no comments" with "match the surrounding code" for its newer models,
+  as a rule that was over-constraining them (24 July 2026).
+
+**Here.** In one long session comments were 14% of the code an agent read and 3.9% of everything in it; Q4.130 measured about
+5% on other tasks. That is the ceiling on what removing every one could save. Of 60 drawn at random about five said nothing.
+
+**What changed.** 272 blocks ran past two lines, most of them in the workflows, the Dockerfile, the compose file and the
+Android project, which the September cut had not reached. All were shortened: 135K characters in 87 files, the code proven
+identical by stripping the comments from both versions. What only a comment recorded moved to Q4.135 and Q4.136.
+
+**Rejected.** Removing comments altogether, for the first finding. A limit on a line's width: the check counts lines, so one
+very long line would pass, and nothing here has needed more.
+
+**Status.** Current.
+
+### Q4.135 — What do the workflow files depend on that they cannot say in two lines?
+
+**Question.** `check.yml` and `release.yml` were seven tenths comment. These are the reasons that stood nowhere else.
+
+**The checks.**
+- The steps are listed one by one because an aggregate stops at its first failure, and a first run on a new platform wants
+  all of them. `harness` is left out: it drives a real agent and needs a login. "No agent" is what a driver breaks most easily,
+  by reaching `registry.create` with a real agent id: green on a laptop, red on a runner.
+- The `image`, `gitfloor`, `secrets` and native jobs wait for nothing: each is the only signal for its class, so gating one
+  behind the drivers only delays it.
+- `deploycheck` greps `check.yml` for `target:` keys before a platform may join `RELEASE_APP_TARGETS`, so each leg has to be
+  the build a release makes: a real bundle, with no list of bundle kinds of its own. `native-android` therefore carries no such
+  key, since clippy proves no artifact, and `android-apk` does.
+- **gitleaks.** The allowlist names secrets by content. An entry with `paths` reads as "this secret, in this file" and is not
+  what gitleaks does: a path in a global allowlist drops the file before any regex runs, even under an AND. Measured: such an
+  entry with a regex matching nothing still silenced both findings of the file it named. Fingerprints name a commit, and this
+  history was published fresh.
+- **The Android compile leg exists because that arm was compiled by nothing.** `--all-targets` means every crate target on the
+  host. On 2026-09-19 two defects sat there at once: the TLS verifier was never initialised, so every HTTPS call would have
+  panicked, and R8 had deleted its five Kotlin classes from the signed APK. Everything compiled clean. A keep rule that is
+  present and does nothing reads the same to a regex, so `android-apk` looks inside the dex.
+- **A cached NDK lies.** A restored one kept `aarch64-linux-android24-clang`, a four-line wrapper, and had lost the compiler it
+  calls, so an existence check passed. The cache is off and the compiler is run.
+- `packages/web/dist` has to exist for a Rust build that carries no daemon, because Tauri embeds it at compile time. It passed
+  on the author's machine only because an old build lay there.
+
+**The release.**
+- There is no button beside the tag: a second way in is a second answer to which commit a version is.
+- Every verb of `ci-release.sh` runs every gate, so each job needs `actions: read`. Without it the run list comes back empty and
+  the release refuses. `packages: read` fails the other way: "unauthorized" looks like "not published", and a tag somebody has
+  pulled could move. Only `plan` asks, logged in.
+- **v0.10.0 was spent.** The job that names the image waited for the image alone. A Linux app leg died, for want of a system
+  library that `check.yml` installed and `release.yml` did not, and the tag and `latest` moved a minute later: no release page,
+  and a version that could never be built again. Now naming waits for every app, and the packages are one action.
+- An empty matrix is an error in GitHub Actions, and a job whose `needs` holds a skipped job is skipped too. The `if:` lines
+  answer the first and `!cancelled()` the second.
+- Android is a job and not a matrix leg because a matrix cannot scope a secret to one entry.
+
+**Status.** Current.
+
+### Q4.136 — What do the build files depend on that they cannot say in two lines?
+
+**The macOS signatures.** The bundled Node runtime has five exceptions to the hardened runtime, read off nodejs.org's own
+signed build and not chosen: V8 writes and then runs machine code (allow-jit, allow-unsigned-executable-memory,
+disable-executable-page-protection), Node loads native addons, which a plugin may bring (disable-library-validation), and it
+reads DYLD variables for its diagnostics. The sixth it carries, get-task-allow, is left out: it lets another process read this
+one's memory, which holds every transcript and the machine's keys. The app has one entitlement and stays there, because the
+five on the window that holds the credential would let any library in.
+
+**The local network.** Measured 2026-09-15 on macOS 15: the daemon is a child of the app, so the app answers for it, and
+without the usage key a connect to a private address fails with "no route to host" while ping and curl reach it from a terminal.
+
+**Android's build.**
+- The TLS verifier's Kotlin half comes out of the crate's own directory, which cargo is asked for. Upstream suggests taking the
+  latest release, which is safe only where that directory is the only repository. Here Google's and Maven Central are asked
+  first, so whoever published the same name with a higher version would have their code loaded into the process that holds the
+  credential. A pin alone does not close it, since the same version could be published there; the exclusive repository says who
+  may answer and the pin says which version.
+- The file provider names one directory. Tauri's template shared all of external storage and the app's cache with any app handed
+  a URI. The one real user is wry's generated chrome client, which gives a camera app somewhere to write.
+- Back closed the app from every screen: Tauri switches off the handler wry ships. Turning it back on is the whole edit; a
+  callback of our own would stack ahead of wry's, and the two would disagree about who finishes. Predictive back is not opted
+  into, being unmeasured.
+- The cleartext attribute in the manifest is gone because the platform ignores it beside a network security config from API 24
+  up; it only read as if a release forbade cleartext. Trust anchors are Q7.144.
+
+**The control plane's image.** What Q4.18, Q4.26 and Q4.114 do not say: main.ts is PID 1 because tsx's own command line spawns a
+child, which would take the stop signal through code that is not ours; the install path and the run path are one string because
+pnpm writes it into its shims; and the state directory is made in the image, 0700 and owned by the service's user, because the
+store's own chmod fails silently and the signing key lives there.
+
+**Status.** Current.
+
 ## Invariants — rules that were defects first
 
 These are load-bearing. Each was a real defect before it was a rule, and none of
@@ -37966,7 +38421,7 @@ a clock.
 | Agent login | one run per agent (a second supersedes), 64 KiB of transcript, 10 minute TTL. Pasted credentials capped at 8 KiB, which is far above an OAuth token and far below an argv |
 | Passwords | scrypt N=2^15 r=8 p=1 — ~51ms on the machine this was measured on (Node 26, 2026-08-07), against ~25ms at 2^14 and ~103ms at 2^16 — holding `128·N·r` = 32 MiB for the duration of each. `maxmem` is passed explicitly at **128 MiB**, because Node's default ceiling is 32 MiB and OpenSSL refuses *at* the boundary: measured, N=2^15 r=8 throws `memory limit exceeded` while N=2^14 succeeds, and a KDF that throws for some parameter sets looks like a wrong password on one deployment rather than a configuration error. 12–256 characters, NFKC and never trimmed; the maximum is not about KDF cost (scrypt passes the input through one PBKDF2 iteration, so bcrypt's folklore does not apply) but about not storing a string somebody else sized. **4 concurrent hashes, at most 2 of them public** (Q1.39); wait lists per lane, 32 authenticated and 16 public, then `503 overloaded` with `Retry-After: 1` |
 | Sessions | No absolute lifetime; **180 days** unused ends one (Telegram's default, Q1.663), its end moved with `last_seen_at`, which is written at most once per 15 minutes — the guard that makes idle expiry affordable at all, since the alternative is an fsync per request on a `synchronous = FULL` database in the process carrying every tunnel. 10 per user, the **oldest revoked** rather than the newest refused, evicted inside the mint's own transaction. Each records what it said about itself, clamped at ingest: 256 characters of `User-Agent`, 64 of address. A revoked row is kept **7 days** and swept at startup with its origin — short because no reader surfaces it (`listSessions` and the admin count both filter `revoked_at IS NULL`), non-zero because deleting on revoke would make the day something does read it unanswerable |
-| Login throttle | **5 failures per 15 minutes per `<name, address>` pair** (Q1.37), then 30s doubling to a 15-minute ceiling, the *exponent* clamped at 30 so `Infinity` is unreachable. A second instance under `ADDRESS_THROTTLE` counts **30 per address** — looser because that key is shared by everybody who appears to be at one address, and 5 would make one person's bad afternoon an office lockout; a `429` reports the longer of the two blocks. A password change is `passwordChangeKey(userId)`, its own namespace. 10 000 keys per instance, and past it settled entries go first and then the map is cleared outright — which lets somebody buy one reset for ten thousand requests, stated rather than hidden, because an unbounded map keyed by a caller-chosen string is the worse failure. `MAX_KEY_CHARS` per composed key (325 today, derived from the builders' field caps so no built key is cut), 254 for a login identifier or a mail recipient, 120 for other name halves, 64 for an address. In memory: a restart clears it |
+| Login throttle | **5 failures per 15 minutes per `<name, address>` pair** (Q1.37), then 30s doubling to a 15-minute ceiling, the *exponent* clamped at 30 so `Infinity` is unreachable. A second instance under `ADDRESS_THROTTLE` counts **30 per address** — looser because that key is shared by everybody who appears to be at one address, and 5 would make one person's bad afternoon an office lockout; a `429` reports the longer of the two blocks. A password change is `passwordChangeKey(credentialId)`, its own namespace. 10 000 keys per instance, and past it settled entries go first and then the map is cleared outright — which lets somebody buy one reset for ten thousand requests, stated rather than hidden, because an unbounded map keyed by a caller-chosen string is the worse failure. `MAX_KEY_CHARS` per composed key (325 today, derived from the builders' field caps so no built key is cut), 254 for a login identifier or a mail recipient, 120 for other name halves, 64 for an address. In memory: a restart clears it |
 | Machines per user | **50 is the ceiling, not the limit.** It is the anti-abuse bound — creating one is reachable by anybody with a password, and each is a row plus an enrollment code plus a tunnel credential, against a `synchronous = FULL` file in the process carrying every tunnel. The *limit* is `machines.per_user`, a setting (env-seeded, database-owned) overridable per person in `user_machine_limits`, refused above the ceiling on both write paths and clamped again on read. **Unset resolves to 50**, which is the behaviour before the setting existed and deliberately not 0 — nothing seeds `instance_settings`, so a 0 default would take the whole fleet offline on deploy. Over the limit is **derived** from rank among `machine_owners` ordered by `(created_at, machine_id)`, never stored, so lowering switches off the newest and raising switches them back on with no recompute (Q1.51). Still counted with no revoked filter, which is why a revoke has to `releaseOwner` (Q1.43); `PUT …/owner` counts rows for *other* machines, so re-labelling one you already own is never your fifty-first — and it preserves `created_at` when the owner is unchanged, or an admin re-label would move a machine to the back of its own queue |
 | Control-plane bodies | 64 KiB above THE LINE and 256 KiB below it. The two public routes are the only places in this service where somebody with **no credential** decides how many bytes it reads, and neither had ever bounded it; below the line there was no bound at all, on the reasoning that a caller past the gate has a credential — a statement about *who* is asking and not about *how much*, when every route calls `readJsonObject`, which buffers before it looks. Both answer `413 payload_too_large` in the envelope every client here parses, because `bodyLimit`'s default `onError` is `text/plain` and none of them can read it. `currentPassword`/`newPassword` are refused over 512 characters |
 | Agent commands | 256 per session; 64 characters of name, 200 of description, 100 of hint — clamped at **ingest** in `session.ts`, like `MAX_PARENT_ID_CHARS`: the agent chooses the strings, the list rides no event so `truncateEvent` never sees it, and "bounded by what the agent sent" is not a bound. Measured 2026-08-03, claude publishes **100 commands / 18.7 KiB**, longest name 24, longest hint exactly 64, descriptions median 68 and max 1135. So 256 is for an MCP server publishing hundreds of prompts rather than for trimming a real list; the hint cap sits *above* the longest real one; the description cap is the only one that bites. **The name cap is a refusal and the other two are truncations** — `clip` appends `…[truncated N bytes]`, right for prose and wrong for a name, since a command is invoked by *sending* `/<name>`; dedup running on the unclipped name while the clipped one was stored made two long names collide with `dropped` reporting none. What is cut is *counted* into `dropped`, and the menu draws that count. Off the snapshot entirely; only `commandsRevision`, a number, rides the poll |
@@ -44111,7 +44566,7 @@ then the whole gate was, by the owner's decision (Q1.630). The measurement stand
 as what a stolen session can do again; `relaycheck` now pins the route taking the
 session alone — and, since 2026-09-05, asking an API key for the password
 (Q1.630's amendment), because the gate's absence had been read as applying to a
-credential the decision was never about.
+credential the decision was never about. Since 2026-12-23 it asks both (Q1.667).
 
 ### Q7.82 — Two fields rode the snapshot with no bound, behind a comment saying they did
 

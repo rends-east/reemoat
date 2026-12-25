@@ -1,4 +1,4 @@
-import { approvalCode, keyFingerprint } from "@reemoat/protocol";
+import { approvalCode, keyFingerprint, readVouches, type Vouch } from "@reemoat/protocol";
 import { mintToken, registerDevice } from "./cp";
 import {
   ChannelRefused,
@@ -29,7 +29,7 @@ import { runAttachPath } from "./runs";
 import { nativeBoot } from "./native";
 import type { MachineId } from "./ids";
 import { monotonicNow } from "./wake";
-import type { DaemonHealth, MachineRecord, Scope } from "./wire";
+import type { DaemonHealth, MachineRecord, MachineVisibility, Scope } from "./wire";
 
 /** Renew this far ahead of expiry. Larger than the daemon's 60s clock leeway. */
 export const TOKEN_RENEW_MARGIN_MS = 90_000;
@@ -135,6 +135,8 @@ export interface MachineState {
   agentMessaging: boolean | undefined;
   agentMessagingMachine: boolean | undefined;
   agentMessagingIsolated: boolean | undefined;
+  /** Undefined on a machine not yours or from a control plane that hides none (Q1.665). */
+  visibility: MachineVisibility | undefined;
   scopes: Scope[];
   route: Route | null;
   reach: Reach;
@@ -150,6 +152,8 @@ export interface MachineState {
   offeredKeyFingerprint: string | null;
   /** What this device shows while it waits to be let in; the machine's owner sees the same beside the request. */
   approvalCode: string | null;
+  /** Kept to the computer it runs on, as it last said: it is never dialled in at the relay, and that is no outage (Q1.666). */
+  localOnly: boolean;
 }
 
 /** What a connection reads from outside itself, as parameters so a driver holds real values without a shell. */
@@ -217,9 +221,10 @@ export class MachineConnection {
   private agentMessaging: boolean | undefined;
   private agentMessagingMachine: boolean | undefined;
   private agentMessagingIsolated: boolean | undefined;
+  private visibility: MachineVisibility | undefined;
   private scopes: Scope[];
 
-  private token: { value: string; expiresAt: number } | null = null;
+  private token: { value: string; expiresAt: number; vouches: readonly Vouch[] } | null = null;
   private minting: Promise<string> | null = null;
   private machineKey: string | null = null;
   /** Another key the server names for this machine while a different one is pinned; never dialled until accepted. */
@@ -269,6 +274,7 @@ export class MachineConnection {
     this.agentMessaging = record.agentMessaging;
     this.agentMessagingMachine = record.agentMessagingMachine;
     this.agentMessagingIsolated = record.agentMessagingIsolated;
+    this.visibility = record.visibility;
     this.scopes = record.scopes;
     this.onChange = onChange;
     if (record.key !== undefined) this.takeOfferedKey(readMachineKey(record.key));
@@ -280,6 +286,24 @@ export class MachineConnection {
     this.agentMessaging = answer.agentMessaging;
     this.agentMessagingIsolated = answer.isolated;
     this.onChange();
+  }
+
+  /** As `PUT …/visibility` answered, ahead of the next listing. */
+  noteVisibility(answer: MachineVisibility): void {
+    this.visibility = answer;
+    this.onChange();
+  }
+
+  /** As the machine answered a press, ahead of its next probe. */
+  noteLocalOnly(on: boolean): void {
+    if (this.health === null || (this.health.localOnly === true) === on) return;
+    this.health = { ...this.health, localOnly: on };
+    this.onChange();
+  }
+
+  /** The key this device reaches the machine with, for letting it in to another of yours; null until one is held. */
+  heldKey(): string | null {
+    return this.pins.get(this.id) ?? this.machineKey;
   }
 
   update(record: MachineRecord): void {
@@ -294,6 +318,7 @@ export class MachineConnection {
     this.agentMessaging = record.agentMessaging;
     this.agentMessagingMachine = record.agentMessagingMachine;
     this.agentMessagingIsolated = record.agentMessagingIsolated;
+    this.visibility = record.visibility;
     // Going over drops token and route (the relay refuses); coming back resets reach so the next resume re-probes.
     const was = this.switchedOff();
     this.overLimit = record.overLimit === true;
@@ -329,6 +354,7 @@ export class MachineConnection {
       agentMessaging: this.agentMessaging,
       agentMessagingMachine: this.agentMessagingMachine,
       agentMessagingIsolated: this.agentMessagingIsolated,
+      visibility: this.visibility,
       scopes: this.scopes,
       route: this.chosen,
       reach: this.reach,
@@ -340,6 +366,7 @@ export class MachineConnection {
       keyFingerprint: fingerprintOf(this.machineKey),
       offeredKeyFingerprint: fingerprintOf(this.offeredKey),
       approvalCode: this.offlineReason === "device_pending" ? approvalCodeOf(this.devicePublicKey()) : null,
+      localOnly: this.health?.localOnly === true,
     };
   }
 
@@ -406,7 +433,7 @@ export class MachineConnection {
     // serverTime turns the absolute expiry into a duration, so device clock drift cannot skew renewal.
     const lifetimeMs =
       typeof issued.serverTime === "number" ? issued.expiresAt - issued.serverTime : issued.expiresAt - Date.now();
-    this.token = { value: issued.token, expiresAt: Date.now() + lifetimeMs };
+    this.token = { value: issued.token, expiresAt: Date.now() + lifetimeMs, vouches: readVouches(issued.vouches) };
     this.tokenDegraded = false;
     this.lastError = null;
 
@@ -489,6 +516,11 @@ export class MachineConnection {
     return this.chosen;
   }
 
+  /** Reached on this computer, with no relay between. */
+  isDirect(): boolean {
+    return this.chosen?.kind === "local";
+  }
+
   /** Monotonic, when the newest probe began: one that fails says nothing of anything that answered after that. */
   probedSince(): number {
     return this.probeBegan;
@@ -525,7 +557,8 @@ export class MachineConnection {
 
     let token: string;
     try {
-      token = await this.ensureToken();
+      // Refused last time for want of somebody's word: that comes with a capability, so the one held cannot have it (Q1.668).
+      token = await this.ensureToken(this.pendingApproval);
     } catch {
       // `mint` has already recorded why and notified.
       return null;
@@ -651,7 +684,7 @@ export class MachineConnection {
       this.channel = this.channels({
         relayUrl: route.base,
         machineKey: key,
-        credential: async () => ({ token: await this.ensureToken(), expiresAt: this.token?.expiresAt ?? 0 }),
+        credential: async () => ({ token: await this.ensureToken(), expiresAt: this.token?.expiresAt ?? 0, vouches: this.token?.vouches ?? [] }),
         // Register before minting, or the new capability repeats the stale device binding.
         onWrongDevice: async () => {
           await registerDevice();

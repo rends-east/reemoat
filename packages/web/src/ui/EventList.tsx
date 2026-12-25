@@ -185,9 +185,8 @@ export function EventList({
   const footSpoken = foot?.spoken ?? null;
 
   return (
-    // One padding for both: the parked ask card is out of flow, so the room past it comes from here only.
-    // sel-root covers selection in the space between messages, which no message owns.
-    // select-text because the app's body refuses selection, and this column is the conversation (Q3.717).
+    // One padding for both: the parked ask card is out of flow, so the room past it comes from here only. sel-root covers selection
+    // between messages, which no message owns; select-text because the app's body refuses selection (Q3.717).
     <div
       ref={ref}
       className={`sel-root ${COLUMN} px-4 pt-2 select-text`}

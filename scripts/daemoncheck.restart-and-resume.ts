@@ -804,7 +804,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const sent = busy?.prompt("keep working");
     check("the busy one is working", [sent?.kind, busy?.status], ["accepted", "running"]);
 
-    const later = now + 31 * 60_000;
+    const later = Date.now() + 31 * 60_000;
     const parked = await own.parkIdleSessions(later);
     check("the quiet one is released", parked, ["s_quiet"]);
     check("and the working one is not, however long the turn runs", busy?.status, "running");
@@ -998,7 +998,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and still reads as an ordinary quiet session", bg?.status, "idle");
 
     // The control: the two sessions are identical bar the announcement, so a clause that never parks claude fails here.
-    check("the one with nothing running is still released", await own.parkIdleSessions(now + 31 * 60_000), ["s_plain"]);
+    check("the one with nothing running is still released", await own.parkIdleSessions(Date.now() + 31 * 60_000), ["s_plain"]);
 
     check("a session with work still running is not released", await own.parkIdleSessions(now + 24 * 60 * 60_000), []);
     check("and it still holds its agent", own.liveSessionCount, 1);
@@ -1143,7 +1143,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       });
       rig.notify(`a_${word}`, { sessionUpdate: "async_task_state_update", asyncTaskId: "t", state: word });
       await settle();
-      const parked = await own.parkIdleSessions(now + 31 * 60_000);
+      const parked = await own.parkIdleSessions(Date.now() + 31 * 60_000);
       if (parked.length > 0) released.push(word);
       await own.shutdown();
     }
@@ -1280,7 +1280,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     );
     rig.notify("a_carry", ended("sh_new", "completed"));
     await settle();
-    check("rows an earlier agent left hold nobody back from release", await own.parkIdleSessions(now + 31 * 60_000), ["s_carry"]);
+    check("rows an earlier agent left hold nobody back from release", await own.parkIdleSessions(Date.now() + 31 * 60_000), ["s_carry"]);
     check("and the release keeps all four", rowsOf().length, 4);
     check("which is what the row on disk now holds", rows.get("s_carry")?.agentState?.tasks?.length, 4);
     await own.shutdown();
@@ -1414,7 +1414,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("a live session publishes its commands", hush?.agentCommands.commands.map((c) => c.name), ["clear"]);
     const revisionBefore = hush?.snapshot().commandsRevision;
 
-    check("it is released after a quiet spell", await own.parkIdleSessions(now + 31 * 60_000), ["s_hush"]);
+    check("it is released after a quiet spell", await own.parkIdleSessions(Date.now() + 31 * 60_000), ["s_hush"]);
     check("and the menu it offers is the one it had", hush?.agentCommands.commands.map((c) => c.name), ["clear"]);
     check("with no revision bump, since nothing about the list changed", hush?.snapshot().commandsRevision, revisionBefore);
     check("its controls are still there, which is the rule this follows", hush?.snapshot().agentConfig, liveCommands);
@@ -1936,7 +1936,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const first = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
     first.restore({ reapOrphans: false });
     await first.autoResume({ ...options, concurrency: 1 });
-    check("released after a quiet spell", await first.parkIdleSessions(now + 31 * 60_000), ["s_wake"]);
+    check("released after a quiet spell", await first.parkIdleSessions(Date.now() + 31 * 60_000), ["s_wake"]);
     check("and written down that way", saved.get("s_wake")?.exit?.reason, "parked");
     await first.shutdown();
 
@@ -1998,7 +1998,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     own.restore({ reapOrphans: false });
     await own.autoResume({ ...options, concurrency: 1 });
     // `s_new` wakes after `s_old`, so least recently active has something to be wrong about.
-    await own.parkIdleSessions(now + 31 * 60_000);
+    await own.parkIdleSessions(Date.now() + 31 * 60_000);
     await own.get("s_old")?.resume();
     await own.get("s_new")?.resume();
     check("two agents resident, one conversation still released", [own.liveSessionCount, own.get("s_want")?.status], [2, "parked"]);
@@ -2172,7 +2172,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const cfg = own.get("s_cfg");
     check("the agent offers a model", cfg?.snapshot().agentConfig?.options.map((o) => o.id), ["model"]);
 
-    await own.parkIdleSessions(now + 31 * 60_000);
+    await own.parkIdleSessions(Date.now() + 31 * 60_000);
     check("released", cfg?.status, "parked");
     // Parking keeps the controls published; cleared, the client would refuse the tap.
     check("and its controls are still offered", cfg?.snapshot().agentConfig?.options.map((o) => o.id), ["model"]);
@@ -2311,7 +2311,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     // Set live, so a replay of it onto the next model would be visible on the wire.
     for (const one of [cur, off, kimi]) await one?.setConfigOption("effort", "high");
     await off?.stop("stopped");
-    await own.parkIdleSessions(now + 31 * 60_000);
+    await own.parkIdleSessions(Date.now() + 31 * 60_000);
     check("two released and one stopped", [cur?.status, kimi?.status, off?.status], ["parked", "parked", "exited"]);
 
     const launched = rig.launches();
@@ -2591,7 +2591,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.autoResume({ ...options, concurrency: 1 });
     check("the agent says it has forgotten them", own.get("s_lost")?.resumeAbandoned, "forgotten");
 
-    const later = now + 31 * 60_000;
+    const later = Date.now() + 31 * 60_000;
     check("a session with no agent to release is not released", await own.parkIdleSessions(later), []);
     check("and it keeps the verdict rather than gaining an exit nobody wrote", own.get("s_lost")?.status, "interrupted");
 

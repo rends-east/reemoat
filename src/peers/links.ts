@@ -1,3 +1,4 @@
+import { readVouches } from "@reemoat/protocol";
 import { announceableMachineKey } from "../machinekey.js";
 import type { PeerLink, SqliteMachineKeyStore, SqlitePeerLinkStore } from "../store/sqlite.js";
 import { peerRequest, type PeerAnswer } from "./channel.js";
@@ -21,7 +22,7 @@ export function createPeerNetwork(
       if (active === null) return { ok: false, status: 0, code: "no_machine_key", relayUrl: null };
       if (link.relayUrl === null) return { ok: false, status: 0, code: "no_relay_url", relayUrl: null };
       const staticKey = announceableMachineKey(active).staticKey;
-      const target = { relayUrl: link.relayUrl, machineKey: link.targetKey, token: link.token };
+      const target = { relayUrl: link.relayUrl, machineKey: link.targetKey, token: link.token, ...(link.vouches === undefined ? {} : { vouches: link.vouches }) };
       let answer: PeerAnswer = await peerRequest(target, staticKey, request, timeoutMs);
       // Once: a second 421 is a relay pointing in a circle, and the refusal is the honest answer.
       if (!answer.ok && answer.status === 421 && answer.relayUrl !== null) {
@@ -66,6 +67,7 @@ export function linksFromBody(body: unknown): LinkInput[] | string {
       relayUrl: relayUrl as string | null,
       token,
       expiresAt,
+      vouches: readVouches(link["vouches"]),
     });
   }
   return out;

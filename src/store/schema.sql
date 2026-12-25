@@ -216,6 +216,13 @@ CREATE TABLE IF NOT EXISTS known_devices (
 );
 
 
+-- Keys somebody here put out: an approval made in an app does not bring one back, only letting it in here does (Q1.668).
+CREATE TABLE IF NOT EXISTS put_out_devices (
+  kth TEXT PRIMARY KEY,
+  at  INTEGER NOT NULL
+);
+
+
 -- Capabilities another machine's Authority minted for this one's agents to reach it (Q7.150). Replaced whole by the owner's app.
 CREATE TABLE IF NOT EXISTS peer_links (
   id                TEXT PRIMARY KEY,
@@ -227,7 +234,9 @@ CREATE TABLE IF NOT EXISTS peer_links (
   expires_at        INTEGER NOT NULL,
   updated_at        INTEGER NOT NULL,
   last_error        TEXT,
-  last_error_at     INTEGER
+  last_error_at     INTEGER,
+  -- JSON: what the owner's app says of this machine's key to the target (Q1.668). Also added by migrate().
+  vouches           TEXT
 );
 
 

@@ -223,7 +223,7 @@ export function MachineSection({
       )}
 
       {/* Outside the listable and owner gates: loopback can reach a machine the relay reports offline. */}
-      <LocalPath machineId={machineId} />
+      <LocalPath machineId={machineId} only={machine.localOnly} />
 
       {owned && (
         <Group fit>
@@ -354,7 +354,14 @@ function RenameMachine({ machine, onDone }: { machine: AppState["machines"][numb
 }
 
 /** A routing preference held in this client: drawn in a browser too, where it only refuses, and never gated on reachability. */
-function LocalPath({ machineId }: { machineId: MachineId }): ReactNode {
+function LocalPath({
+  machineId,
+  only,
+}: {
+  machineId: MachineId;
+  /** Kept to this computer, the machine has no other way in, so the switch is held on (Q1.666). */
+  only: boolean;
+}): ReactNode {
   const native = inNativeShell();
   const [announced, setAnnounced] = useState<string | null>(null);
   const [reading, setReading] = useState(native);
@@ -391,9 +398,9 @@ function LocalPath({ machineId }: { machineId: MachineId }): ReactNode {
       <SwitchRow
         title="Direct connection"
         subline={subline}
-        on={here && !off}
+        on={here && (only || !off)}
         busy={reading}
-        disabled={!here}
+        disabled={!here || only}
         onToggle={() => {
           const next = !off;
           setLocalOff(machineId, next);

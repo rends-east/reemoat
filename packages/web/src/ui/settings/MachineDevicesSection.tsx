@@ -1,9 +1,18 @@
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { deviceName, deviceRows, removable } from "../../deviceAccess";
+import {
+  deviceName,
+  deviceRows,
+  KeyMovedError,
+  letIn,
+  otherRows,
+  removable,
+  type AccessChange,
+  type AccessPerson,
+} from "../../deviceAccess";
 import { errorText, meansRouteAbsent } from "../../http";
 import type { MachineId } from "../../ids";
-import { daemonRead } from "../../machine";
+import { daemonRead, type MachineState } from "../../machine";
 import { deviceLabel, nativeBoot } from "../../native";
 import { platformName } from "../../platform";
 import { MACHINE_GONE } from "../../plugins";
@@ -13,6 +22,8 @@ import { Badge, Button, Empty, NotReachable, SkeletonRow, Spinner, SwitchRow, Tw
 import { EmptyRow, Group, TABLE, TD, TWO_STEP_ROW } from "../kit/List";
 import { toast } from "../Toast";
 import { registryUnread } from "../Unreachable";
+import { CODE, approveOnly } from "./approveOnly";
+import { VisibleTo, WHO_CAN_OPEN } from "./VisibleTo";
 
 /** Which keys may open a channel to this machine. The list is the machine's own, read through the channel, never the server's. */
 export function MachineDevicesSection({ state, machineId }: { state: AppState; machineId: MachineId }): ReactNode {
@@ -39,40 +50,57 @@ export function MachineDevicesSection({ state, machineId }: { state: AppState; m
   return (
     <DeviceAccess
       key={machineId}
-      machineId={machineId}
-      machineName={machine.name}
+      machine={machine}
+      local={state.localMachineId === machineId}
       waiting={state.devicesWaiting.get(machineId) ?? 0}
     />
   );
 }
 
 function DeviceAccess({
-  machineId,
-  machineName,
+  machine,
+  local,
   waiting,
 }: {
-  machineId: MachineId;
-  machineName: string;
+  machine: MachineState;
+  local: boolean;
   /** As the machine's last listing said: a change is the cue to read the list again. */
   waiting: number;
 }): ReactNode {
+  const machineId = machine.id;
+  const machineName = machine.name;
+  /** The owner's, from a server that keeps it: with neither, the lock below is the whole of what can be chosen. */
+  const visibility = machine.visibility;
+  const managed = visibility !== undefined;
   const [answer, setAnswer] = useState<DevicesAnswer | null>(null);
+  /** The server's half as it stood when `answer` was read: a newer one beside an older lock would draw a shut machine as open. */
+  const [seen, setSeen] = useState(visibility);
+  const latest = useRef(visibility);
+  latest.current = visibility;
+  const listKey = visibility === undefined ? "" : [visibility.mode, ...visibility.devices].join(" ");
+  const [people, setPeople] = useState<readonly AccessPerson[] | null>(null);
   const [unread, setUnread] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Kept with the press it is about until another is made: reading the list again does not make it done. */
+  const [failed, setFailed] = useState<{ change: AccessChange; text: string } | null>(null);
   const [absent, setAbsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
   /** The count this component last wrote to the store: coming back as `waiting`, it is no cue to read the list again. */
   const wrote = useRef<number | null>(null);
   const asking = useRef(0);
+  const peopled = useRef(false);
 
-  const take = (next: DevicesAnswer): void => {
+  const take = (next: DevicesAnswer, beside = latest.current): void => {
+    // One still out was asked before this answer, and would put the older state back.
+    asking.current += 1;
     const count = deviceRows(next).waiting.length;
     wrote.current = count;
     setAnswer(next);
+    setSeen(beside);
     setUnread(false);
-    setError(null);
     store.noteDevicesWaiting(machineId, count);
+    store.noteLocalOnly(machineId, next);
   };
 
   const ask = (): void => {
@@ -92,6 +120,30 @@ function DeviceAccess({
     );
   };
 
+  const askPeople = (): void => {
+    void store.accessPeople().then(
+      (next) => {
+        peopled.current = true;
+        setPeople(next);
+      },
+      // Asked again beside a list already drawn, it leaves that list standing: a press reads its own.
+      () => {
+        if (!peopled.current) setUnread(true);
+      },
+    );
+  };
+
+  const askAgain = (): void => {
+    setUnread(false);
+    ask();
+    if (managed) askPeople();
+  };
+
+  // With the list, or a device that signed in since would wait here as a stranger and be let in to a machine it is not shown.
+  useEffect(() => {
+    if (managed) askPeople();
+  }, [machineId, managed, waiting]);
+
   useEffect(() => {
     const own = wrote.current === waiting;
     wrote.current = null;
@@ -101,14 +153,22 @@ function DeviceAccess({
     };
   }, [machineId, waiting]);
 
+  // Narrowed or widened on another device: the machine's half is read again with it.
+  const readFor = useRef(listKey);
+  useEffect(() => {
+    if (readFor.current === listKey) return;
+    readFor.current = listKey;
+    ask();
+  }, [listKey]);
+
   if (absent) return <Empty>{machineName} needs a newer daemon to list its devices.</Empty>;
   if (unread) {
     return (
-      <Group title="Known">
+      <Group title={WHO_CAN_OPEN}>
         <Empty
           failed
           action={
-            <Button size="sm" onClick={ask}>
+            <Button size="sm" onClick={askAgain}>
               Try again
             </Button>
           }
@@ -125,6 +185,7 @@ function DeviceAccess({
     const label = deviceLabel();
     const key = nativeBoot()?.devicePublicKey ?? null;
     setBusy(true);
+    setError(null);
     return daemon
       .setDeviceLock(on, label === null || key === null ? null : { publicKey: key, ...label })
       .then(take)
@@ -132,31 +193,97 @@ function DeviceAccess({
   };
 
   const rows = answer === null ? null : deviceRows(answer);
+  const lead = <AccessLead place={local ? "this computer" : machineName} hides={managed} />;
+
+  /** One press at a time; what is drawn is only ever what the machine and the server answered. */
+  const change = async (next: AccessChange): Promise<void> => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      const after = await store.changeAccess(machineId, next);
+      if (after === null) return;
+      take(after.answer, after.visibility);
+      setPeople(after.people);
+      const joined = next.what === "person" && next.on ? after.people.find((person) => person.ref === next.ref) : undefined;
+      if (joined !== undefined) {
+        toast("ok", letIn(after.answer, after.visibility, joined) ? `${joined.name} is let in.` : `${joined.name} can ask to be let in now.`);
+      }
+    } catch (cause) {
+      // Part of it may have landed, so the list is read rather than guessed at.
+      ask();
+      if (cause instanceof KeyMovedError) {
+        // Pressed again as it was, it would be refused again: the new code is drawn, and compared from the start.
+        askPeople();
+        toast("error", errorText(cause));
+        return;
+      }
+      setFailed({ change: next, text: errorText(cause) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (managed) {
+    if (answer === null || people === null || rows === null || seen === undefined) {
+      return (
+        <>
+          {lead}
+          <Group>
+            <SkeletonRow />
+          </Group>
+        </>
+      );
+    }
+    const others = answer.lock ? otherRows(answer, people).filter((row) => row.state === "known") : [];
+    return (
+      <>
+        {lead}
+        {rows.waiting.length > 0 && (
+          <Group title="Waiting">
+            <DeviceTable
+              machineId={machineId}
+              rows={rows.waiting}
+              you={answer.you}
+              locked
+              onChanged={take}
+              // One of the account's own is let in at the server too, or it would be let in to a machine it is not shown.
+              onLetIn={(row) => {
+                const person = people.find((one) => one.publicKey !== null && one.publicKey === row.publicKey);
+                return person?.publicKey == null ? null : change({ what: "person", ref: person.ref, on: true, publicKey: person.publicKey });
+              }}
+            />
+          </Group>
+        )}
+        <VisibleTo
+          machine={machine}
+          local={local}
+          answer={answer}
+          visibility={seen}
+          people={people}
+          busy={busy}
+          failed={failed}
+          onChange={change}
+        />
+        {others.length > 0 && (
+          <Group title="Also let in">
+            <DeviceTable machineId={machineId} rows={others} you={answer.you} locked onChanged={take} />
+          </Group>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
+      {lead}
       {rows !== null && rows.waiting.length > 0 && (
         <Group title="Waiting">
           <DeviceTable machineId={machineId} rows={rows.waiting} you={answer?.you ?? null} locked onChanged={take} />
         </Group>
       )}
 
-      <Group title="Known" error={error}>
-        {rows === null && <SkeletonRow />}
-        {rows !== null && rows.known.length === 0 && <EmptyRow>No device has connected through the relay yet.</EmptyRow>}
-        {rows !== null && rows.known.length > 0 && (
-          <DeviceTable
-            machineId={machineId}
-            rows={rows.known}
-            you={answer?.you ?? null}
-            locked={answer?.lock === true}
-            onChanged={take}
-          />
-        )}
-      </Group>
-
       {answer !== null && (
-        <Group>
+        <Group error={error}>
           {/* Only the widening is confirmed: locking narrows who gets in, unlocking hands that back to the server. */}
           <TwoStep
             armed={unlocking}
@@ -165,8 +292,8 @@ function DeviceAccess({
             className={unlocking ? TWO_STEP_ROW : ""}
             rest={
               <SwitchRow
-                title="Only these devices"
-                subline="A new device waits here for approval."
+                title="Only the devices below"
+                subline={answer.lock ? "A new device waits here for approval." : "Any device you sign in on gets in."}
                 on={answer.lock}
                 busy={busy}
                 onToggle={() => {
@@ -182,19 +309,31 @@ function DeviceAccess({
           />
         </Group>
       )}
+
+      {/* Unlocked, this is who came by and holds nobody out, so its title may not say "can" (Q3.777). */}
+      <Group title={answer?.lock === true ? WHO_CAN_OPEN : "Who has opened it"}>
+        {rows === null && <SkeletonRow />}
+        {rows !== null && rows.known.length === 0 && <EmptyRow>No other device has opened it yet.</EmptyRow>}
+        {rows !== null && rows.known.length > 0 && (
+          <DeviceTable
+            machineId={machineId}
+            rows={rows.known}
+            you={answer?.you ?? null}
+            locked={answer?.lock === true}
+            onChanged={take}
+          />
+        )}
+      </Group>
     </>
   );
 }
 
-/** A code is compared character by character: mono, a step under the sans around it, and never broken at its hyphen. */
-const CODE = "font-mono text-2xs whitespace-nowrap";
-
-function approveOnly(code: string | null): ReactNode {
-  if (code === null) return "Only if it shows this same code.";
+/** The one line this screen carries: a list of devices beside a list of machines reads as more machines without it (Q3.777). */
+function AccessLead({ place, hides }: { place: string; hides: boolean }): ReactNode {
   return (
-    <>
-      Only if it shows <span className={CODE}>{code}</span>.
-    </>
+    <p className="px-4 text-sm text-muted">
+      Which devices {hides ? "see" : "can open"} <bdi>{place}</bdi> and its chats.
+    </p>
   );
 }
 
@@ -205,22 +344,26 @@ function DeviceTable({
   you,
   locked,
   onChanged,
+  onLetIn,
 }: {
   machineId: MachineId;
   rows: DeviceView[];
   you: string | null;
+  /** Off, nothing here holds a device out: taking a row away would only have it listed again, so none is offered. */
   locked: boolean;
   onChanged: (next: DevicesAnswer) => void;
+  /** Lets the row in by more than this machine's word, or null where that is all there is to it. */
+  onLetIn?: (row: DeviceView) => Promise<void> | null;
 }): ReactNode {
   return (
     <table className={`${TABLE} table-fixed`}>
       <colgroup>
         <col />
-        <col className="w-44" />
+        {locked && <col className="w-44" />}
       </colgroup>
       <tbody>
         {rows.map((row) => (
-          <DeviceRow key={row.id} machineId={machineId} row={row} you={you} locked={locked} onChanged={onChanged} />
+          <DeviceRow key={row.id} machineId={machineId} row={row} you={you} locked={locked} onChanged={onChanged} onLetIn={onLetIn} />
         ))}
       </tbody>
     </table>
@@ -233,12 +376,14 @@ function DeviceRow({
   you,
   locked,
   onChanged,
+  onLetIn,
 }: {
   machineId: MachineId;
   row: DeviceView;
   you: string | null;
   locked: boolean;
   onChanged: (next: DevicesAnswer) => void;
+  onLetIn: ((row: DeviceView) => Promise<void> | null) | undefined;
 }): ReactNode {
   const [confirming, setConfirming] = useState<"approve" | "remove" | null>(null);
   const name = deviceName(row);
@@ -247,6 +392,8 @@ function DeviceRow({
   const now = Date.now();
 
   const approve = (): Promise<void> => {
+    const more = onLetIn?.(row) ?? null;
+    if (more !== null) return more;
     const daemon = store.daemonFor(machineId);
     if (daemon === undefined) return Promise.resolve();
     return daemon.approveDevice(row.id).then((next) => {
@@ -281,9 +428,7 @@ function DeviceRow({
           ? approveOnly(row.code)
           : pending
             ? "It can ask again."
-            : locked
-              ? "It has to be let in again."
-              : "It is listed again when it connects."
+            : "It has to be let in again."
       }
       act={
         confirming === "approve"
@@ -351,10 +496,10 @@ function DeviceRow({
             ? `asked ${shortDuration(Math.max(0, now - row.lastSeenAt))} ago`
             : own
               ? "in use"
-              : `last used ${shortDuration(Math.max(0, now - row.lastSeenAt))} ago`}
+              : `opened it ${shortDuration(Math.max(0, now - row.lastSeenAt))} ago`}
         </span>
       </td>
-      <td className={`${TD} text-right`}>{!own && decision}</td>
+      {locked && <td className={`${TD} text-right`}>{!own && decision}</td>}
     </tr>
   );
 }

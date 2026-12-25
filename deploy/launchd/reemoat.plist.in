@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!--
-  The daemon's LaunchAgent, rendered by deploy/install.sh.
-
-  A user agent (~/Library/LaunchAgents), not a system daemon: its state is under
-  homedir() and agent credentials are in the login keychain, so it starts when
-  that user logs in and never before (Q4.106).
--->
+<!-- The daemon's LaunchAgent, rendered by deploy/install.sh. A user agent: its state and the agents' credentials are that user's,
+     so it starts when they log in and never before (Q4.106). -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -20,27 +15,8 @@
   <key>WorkingDirectory</key>
   <string>@REPO_ROOT@</string>
 
-  <!--
-    launchd starts a job with almost no environment: no profile is read, and PATH
-    is a bare default that will not contain a Homebrew, Nix, nvm or corepack
-    install of node. This value is resolved at install time from the operator's
-    own PATH, which is why nothing here is written down.
-
-    HOME is set explicitly for the same class of reason. It is normally present
-    for a gui/ agent, but everything either service stores is under it.
-
-    REEMOAT_ENV_FILE is here because it is a *runtime* override — the wrapper
-    reads it on every start — and nothing propagates the installing shell's
-    environment to a bootstrapped job. Without this line a packaged install run as
-    `REEMOAT_ENV_FILE=/etc/reemoat/d.env install.sh daemon` configured one file
-    and supervised another: either the wrapper found nothing at the default path
-    and exited 2 into the KeepAlive/ThrottleInterval retry below, for ever, or —
-    worse — it found a leftover default file and came up on the wrong token,
-    the wrong REEMOAT_AUTH and the wrong database, while `wait_healthy` probed
-    the port it read from the file it wrote and reported health: ok. Rendered
-    unconditionally rather than only when the variable is set, so the unit names
-    the file it reads instead of relying on the wrapper's fallback agreeing.
-  -->
+  <!-- launchd reads no profile, so PATH is the operator's at install time. The wrapper reads REEMOAT_ENV_FILE on every start, and
+       nothing else would pass on the installing shell's. -->
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
@@ -54,29 +30,13 @@
   <key>RunAtLoad</key>
   <true/>
 
-  <!--
-    Restart whenever it stops, for any reason; RunAtLoad above starts it at login.
-
-    ThrottleInterval bounds the retry when the daemon is failing at startup rather
-    than running — a wrong REEMOAT_TOKEN, a port in use, or a second daemon
-    against a database the first one still holds. Without it a misconfigured
-    daemon busy-loops.
-  -->
+  <!-- Restart whenever it stops. ThrottleInterval keeps a daemon that fails at startup from busy-looping. -->
   <key>KeepAlive</key>
   <true/>
   <key>ThrottleInterval</key>
   <integer>10</integer>
 
-  <!--
-    Both streams to one file, because that is the order things actually happened
-    in. Nothing in src/ prints; the startup banner and every warning come from
-    scripts/, and splitting them across two files interleaves them wrongly.
-
-    Deliberately no ProcessType: the default is Standard, while "Background"
-    tells macOS this job may be throttled — which is a reasonable thing to say
-    about an indexer and a bad thing to say about a process holding a relay
-    tunnel.
-  -->
+  <!-- One file, so lines stay in the order they happened. No ProcessType: "Background" would let macOS throttle a relay tunnel. -->
   <key>StandardOutPath</key>
   <string>@LOG_DIR@/@SERVICE@.log</string>
   <key>StandardErrorPath</key>

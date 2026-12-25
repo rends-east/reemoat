@@ -1321,10 +1321,6 @@ function refuse(code: PeerRefusal, message: string): { ok: false; code: PeerRefu
   return { ok: false, code, message };
 }
 
-/**
- * Anything unreadable is the default, on and not isolated at 0: the state before this feature, and what a machine nobody
- * has set is. A value written before isolation existed has no `isolated`, and reads as not isolated.
- */
 /** Whether a link's capability names a scope, read off its own claims: the relay and the target hold the same token. */
 function carriesScope(token: string, scope: string): boolean {
   try {

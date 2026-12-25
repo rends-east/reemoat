@@ -618,6 +618,17 @@ process.stdout.write("\nthe machine limit\n");
     const createButton = create.indexOf('type="submit"');
     check("the admin choice is a switch, and no checkbox is left", [adminSwitch >= 0, /type="checkbox"/.test(src)], [true, false]);
     check("and so is Create", createButton >= 0, true);
+    // Making an admin is proved with the asker's own password, and an ordinary account is not (Q1.667).
+    check(
+      "an admin takes your password, drawn only then and sent only then",
+      [
+        /\{isAdmin && <CurrentPassword me=\{me\} label="Your password"/.test(create),
+        /const proves = isAdmin && hasPassword\(me\);/.test(create),
+        /proves \? current : undefined/.test(create),
+        /\(!proves \|\| current\.length > 0\)/.test(create),
+      ],
+      [true, true, true, true],
+    );
     check("and the switch comes first", adminSwitch >= 0 && createButton >= 0 && adminSwitch < createButton, true);
     check("the grant sentence has left the screen", /cpctl admin grant/.test(src), false);
     check("and the empty arm is one somebody can reach", /Only you so far\./.test(src), true);

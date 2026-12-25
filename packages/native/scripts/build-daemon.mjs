@@ -1,13 +1,6 @@
 /**
- * Stages the daemon (runtime, dependencies, source) into `target/Helpers` and `target/daemon`.
- * Its own step rather than a `beforeBuildCommand`: `build.rs` reads both, so every cargo
- * invocation, clippy and test included, needs them first (`pnpm native:stage`).
- *
- * npm builds the tree because the bundler copies no symlink and pnpm's shims bake absolute
- * paths. Versions are the ones the root `pnpm install` chose, read off `node_modules`.
- * `--omit=optional` drops the agents' platform packages (Q4.114), esbuild's binary and the pty's,
- * which are added back per target. The runtime is nodejs.org's, checksum-verified: Homebrew's node links
- * Homebrew dylibs.
+ * Stages the daemon into `target/Helpers` and `target/daemon`; `build.rs` reads both, so every cargo call needs it first.
+ * npm, since pnpm's shims bake absolute paths and the bundler copies no symlink; nodejs.org's runtime, since Homebrew's links dylibs.
  */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -373,9 +366,8 @@ function regenerateShims() {
 const AGENT_CLIS = ["claude", "kimi", "codex", "opencode", "grok", "cursor-agent"];
 
 /**
- * npm writes a `.bin/codex` whose platform package `--omit=optional` dropped, and `.bin` is
- * first on the daemon's PATH, so it shadowed the person's own CLI (Q4.114). A denylist: what
- * the adapters need may be renamed.
+ * npm leaves `.bin/codex` without its platform package, first on the daemon's PATH, where it shadowed the person's own CLI
+ * (Q4.114). A denylist: what the adapters need may be renamed.
  */
 function pruneAgentClis() {
   const binDir = join(stageDir, "node_modules", ".bin");

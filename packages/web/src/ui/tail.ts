@@ -746,9 +746,8 @@ export interface AgentContext {
 const NO_CALLS: ReadonlySet<string> = new Set();
 
 /**
- * Every delegation in the window, running or finished, read from the log. A detached one has no end on the wire, so it runs
- * until its own closing step, a turn end or agent start after its newest step, or a moment when neither the session nor any
- * step of its own is doing anything (Q3.699, Q6.119).
+ * Every delegation in the window. A detached one has no end on the wire, so it runs until its own closing step, a later turn end
+ * or agent start, or a moment when neither the session nor any step of its own is doing anything (Q3.699, Q6.119).
  */
 export function agentTasks(rows: readonly TailNode[], context: AgentContext): AgentTask[] {
   const out: AgentTask[] = [];

@@ -472,7 +472,7 @@ function mintsWith(key: () => string | null): () => void {
   check("the two new states are two sentences", OFFLINE_TEXT.machine_key_changed === OFFLINE_TEXT.device_pending, false);
   report(
     "each ending where it is acted on",
-    /Settings → Machines$/.test(OFFLINE_TEXT.machine_key_changed) && /Settings → Machines$/.test(OFFLINE_TEXT.device_pending),
+    /Settings → Machines$/.test(OFFLINE_TEXT.machine_key_changed) && /Settings → Devices$/.test(OFFLINE_TEXT.device_pending),
     `${OFFLINE_TEXT.machine_key_changed} / ${OFFLINE_TEXT.device_pending}`,
   );
   // The server that names the other key carries the relay as well, so a change is its claim and never this app's.
@@ -512,8 +512,25 @@ function mintsWith(key: () => string | null): () => void {
 
   const screen = stripComments(srcFile("ui/settings/MachineDevicesSection.tsx"));
   check("turning the lock on is one tap, and only unlocking is confirmed", /if \(answer\.lock\) setUnlocking\(true\);\s*else void setLock\(true\)/.test(screen), true);
+  const lockAt = screen.indexOf('title="Only the devices below"');
+  check(
+    "the rule stands above the list it is about, and the switch says what is true in each state",
+    [
+      lockAt > 0 && lockAt < screen.indexOf('"Who has opened it"'),
+      /subline=\{answer\.lock \? "A new device waits here for approval\." : "Any device you sign in on gets in\."\}/.test(screen),
+      /title=\{answer\?\.lock === true \? WHO_CAN_OPEN : "Who has opened it"\}/.test(screen),
+    ],
+    [true, true, true],
+  );
+  check(
+    "a row is taken away only under the lock: without it the device is listed again at its next connection",
+    [/\{locked && <td className=\{`\$\{TD\} text-right`\}>\{!own && decision\}<\/td>\}/.test(screen), /listed again/.test(screen), (screen.match(/locked=\{answer\?\.lock === true\}/g) ?? []).length],
+    [true, false, 1],
+  );
+  check("every drawing of it opens with the line saying what the list is", [(screen.match(/^ +\{lead\}$/gm) ?? []).length, /place=\{local \? "this computer" : machineName\}/.test(screen)], [3, true]);
   // The name is the device's own claim, so the code shares a line with none of it: armed or at rest.
-  const CODE = /const CODE = "([^"]+)";/.exec(screen)?.[1] ?? "";
+  const named = stripComments(srcFile("ui/settings/approveOnly.tsx"));
+  const CODE = /const CODE = "([^"]+)";/.exec(named)?.[1] ?? "";
   check("a code is mono and never broken at its hyphen, nor cut short", [CODE.split(" ").includes("font-mono"), CODE.split(" ").includes("whitespace-nowrap"), /truncate|line-clamp|overflow-hidden/.test(CODE)], [true, true, false]);
   const nameLine = /<span className="flex min-w-0 items-center gap-2">([\s\S]*?)\n {8}<\/span>/.exec(screen)?.[1] ?? "";
   report("the waiting row's name line was found", nameLine.includes("<Badge"), `${String(nameLine.length)} chars`);
@@ -535,20 +552,21 @@ function mintsWith(key: () => string | null): () => void {
     "letting a device in names the code to compare before it happens, as a code and not as prose",
     [
       /confirming === "approve"\s*\? approveOnly\(row\.code\)/.test(screen),
-      /Only if it shows <span className=\{CODE\}>\{code\}<\/span>\./.test(screen),
-      /Only if it shows \$\{/.test(screen),
+      /Only if it shows <span className=\{CODE\}>\{code\}<\/span>\./.test(named),
+      /Only if it shows \$\{/.test(screen + named),
     ],
     [true, true, false],
   );
   check(
     "a list that could not be read says so with a way to ask again, and is never drawn as an empty one",
     [
-      /<Empty\s+failed\s+action=\{\s*<Button size="sm" onClick=\{ask\}>\s*Try again\s*<\/Button>\s*\}\s*>\s*Could not read this machine's devices\.\s*<\/Empty>/.test(screen),
+      /<Empty\s+failed\s+action=\{\s*<Button size="sm" onClick=\{askAgain\}>\s*Try again\s*<\/Button>\s*\}\s*>\s*Could not read this machine's devices\.\s*<\/Empty>/.test(screen),
       /if \(meansRouteAbsent\(cause\)\) setAbsent\(true\);\s*else setUnread\(true\);/.test(screen),
-      screen.indexOf("if (unread) {") !== -1 && screen.indexOf("if (unread) {") < screen.indexOf("No device has connected through the relay yet."),
+      screen.indexOf("if (unread) {") !== -1 && screen.indexOf("if (unread) {") < screen.indexOf("No other device has opened it yet."),
       (screen.match(/setError\(errorText\(cause\)\)/g) ?? []).length,
       /else void setLock\(true\)\.catch\(\(cause: unknown\) => setError\(errorText\(cause\)\)\);/.test(screen),
     ],
+    // The managed screen keeps its own, with the press it is about (webcheck.visibility).
     [true, true, true, 1, true],
   );
   check(
@@ -611,8 +629,11 @@ function mintsWith(key: () => string | null): () => void {
 
   const browser = stripComments(srcFile("ui/SessionBrowser.tsx"));
   check(
-    "the bell leads to a waiting device only when no session waits, and only on a machine this account may let it in to",
-    /const asking = waiting\.length === 0 \? waitingMachine\(state\.machines, state\.devicesWaiting\) : null;/.test(browser),
-    true,
+    "the bell leads to a waiting device only when no session waits, to the card that lets it in everywhere before any one machine's own list, and past a card that is only about agents",
+    [
+      /const answered = state\.asking\.some\(\(ask\) => ask\.kind !== "machine"\);\s*const asking = waiting\.length === 0 && !answered \? waitingMachine\(state\.machines, state\.devicesWaiting\) : null;/.test(browser),
+      /if \(first !== undefined\) navigate\(sessionPath\(first\.ref\)\);\s*else if \(asking !== null\) navigate\(machineListPath\(asking, "devices"\)\);\s*else if \(cards\) navigate\(settingsPath\("devices"\)\);/.test(browser),
+    ],
+    [true, true],
   );
 }

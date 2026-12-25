@@ -22,9 +22,8 @@ function everyAgent(board: Board): MachineOffer {
 }
 
 /**
- * Script lines: `report` (the run's agent reports and its turn ends), `outcome <exit>` (it names an exit), `silent` (its turn
- * ends with no report), `<role> <exit|stay|none> [confidence]` (a role's answer when it is asked), `move <column>`,
- * `press <exit>` and `comment [words]` (a person). A task starts in the intake, owned by an agent every machine runs.
+ * Script lines: `report`, `outcome <exit>`, `silent` (the turn ends with no report), `<role> <exit|stay|none> [confidence]`,
+ * `move <column>`, `press <exit>`, `comment [words]`. A task starts in the intake, owned by an agent every machine runs.
  */
 export function simulate(board: Board, script: readonly string[], title = "A task"): Simulated {
   const trail: string[] = [];

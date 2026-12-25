@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { serve } from "@hono/node-server";
 import { WebSocket } from "ws";
-import { ChannelExchange, approvalCode, generateStaticKey, keyFingerprint, localStaticKey, type ChannelOutcome } from "@reemoat/protocol";
+import { ChannelExchange, approvalCode, generateStaticKey, keyFingerprint, localStaticKey, makeVouch, type ChannelOutcome } from "@reemoat/protocol";
 import { DeviceNotApproved, MachineKeyChanged, ReemoatError, reemoat, type ReemoatClient } from "../packages/cli/src/index.js";
 import { RELAY_CHANNEL_PATH as CLIENT_CHANNEL_PATH, RELAY_URL_HEADER as CLIENT_RELAY_URL_HEADER, channelRequest } from "../packages/cli/src/channel.js";
 import { CompositeVerifier, SharedSecretVerifier, SignedTokenVerifier } from "../src/auth.js";
@@ -227,9 +227,19 @@ export async function cliEndToEnd(ctx: PeerEndToEnd & { relayPort: number }): Pr
   gate.approve(pending?.id ?? "");
   check("and let in, it is answered", (await secondClient.tasks.list(machineId)).length, 104);
   const third = keyRow();
-  const held = await run(["task", "list"], { REEMOAT_API_KEY: third.key, REEMOAT_CLIENT_HOME: tmp("cli-home-four-"), REEMOAT_DEVICE_NAME: "third script" });
+  const asThird = { REEMOAT_API_KEY: third.key, REEMOAT_CLIENT_HOME: tmp("cli-home-four-"), REEMOAT_DEVICE_NAME: "third script" };
+  const held = await run(["task", "list"], asThird);
   const heldRow = gate.list().find((row) => row.state === "pending" && row.label === "third script");
   check("the command waiting to be let in exits 3 and prints the machine's code", [held.code, heldRow !== undefined && held.stderr.includes(heldRow.code ?? "?")], [3, true]);
+  // Let in from an app rather than at the machine: what the app said of the key comes with the capability, and the command sends it on (Q1.668).
+  const laptop = generateStaticKey();
+  const thirdKey = heldRow?.publicKey ?? "";
+  gate.add({ publicKey: Buffer.from(laptop.publicKey).toString("base64url"), kth: jwkThumbprint(x25519Jwk(laptop.publicKey)), kind: "device", ref: "dv_laptop", subject: ownerId }, { name: "Laptop", platform: "macos" });
+  const word = await makeVouch(localStaticKey(laptop.secretKey), machineStatic.publicKey, new Uint8Array(Buffer.from(thirdKey, "base64url")), "device", Date.now());
+  db.prepare("INSERT INTO devices (id, user_id, name, platform, created_at, public_key, key_set_at) VALUES ('dv_laptop', ?, 'Laptop', 'macos', ?, ?, ?)").run(ownerId, word.at, word.by, word.at);
+  db.prepare("INSERT INTO approvals (user_id, ref, asker_key, machine_id, machine_key, by_key, at, mac) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(ownerId, third.id, thirdKey, machineId, machinePublic(), word.by, word.at, word.mac);
+  const letIn = await run(["task", "list"], asThird);
+  check("and approved in an app it is let in, with nobody at the machine", [letIn.code, gate.list().find((row) => row.id === heldRow?.id)?.state], [0, "known"]);
   gate.setLocked(false);
 
   process.stdout.write("  channels the daemon refuses\n");
@@ -237,7 +247,7 @@ export async function cliEndToEnd(ctx: PeerEndToEnd & { relayPort: number }): Pr
   const unboundToken = ((await (await fetch(`${server}/v1/tokens`, { method: "POST", headers: { authorization: `Bearer ${unbound.key}`, "content-type": "application/json" }, body: JSON.stringify({ machine: machineId }) })).json()) as { token: string }).token;
   const stranger = generateStaticKey();
   const refusedUnbound = await channelRequest(
-    { relayUrl: tapUrl, token: unboundToken, machineKey: machinePublic(), staticKey: localStaticKey(stranger.secretKey), device: { name: "x", platform: "x" } },
+    { relayUrl: tapUrl, token: unboundToken, machineKey: machinePublic(), staticKey: localStaticKey(stranger.secretKey), vouches: [], device: { name: "x", platform: "x" } },
     { method: "GET", path: "/tasks" },
   );
   check(

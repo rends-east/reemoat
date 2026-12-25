@@ -1,6 +1,5 @@
-//! Nothing puts this app in the login items: a daemon it runs lives and stops with it, and only a
-//! daemon `install.sh` set up starts at login. An earlier build registered the app by itself; this
-//! takes that back, once (Q7.161). `SMAppService` is named here to unregister, never to register.
+//! Nothing puts this app in the login items; an earlier build did, and this takes that back, once (Q7.161).
+//! `SMAppService` is named here to unregister, never to register.
 
 use std::path::Path;
 

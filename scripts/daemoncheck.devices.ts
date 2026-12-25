@@ -68,6 +68,15 @@ function counting(inner: SqliteKnownDeviceStore): KnownDeviceStore & { saves: nu
     remove: (kth) => inner.remove(kth),
     locked: () => inner.locked(),
     setLocked: (on) => inner.setLocked(on),
+    lockChosen: () => inner.lockChosen(),
+    lockDefaulted: () => inner.lockDefaulted(),
+    setLockDefaulted: (on) => inner.setLockDefaulted(on),
+    firstOpen: () => inner.firstOpen(),
+    setFirstOpen: (on) => inner.setFirstOpen(on),
+    putOut: (kth) => inner.putOut(kth),
+    setPutOut: (kth, on, at) => inner.setPutOut(kth, on, at),
+    localOnly: () => inner.localOnly(),
+    setLocalOnly: (on) => inner.setLocalOnly(on),
     countPending: (seenAfter) => inner.countPending(seenAfter),
   };
 }
@@ -81,6 +90,15 @@ function uncounted(inner: KnownDeviceStore): KnownDeviceStore {
     remove: (kth) => inner.remove(kth),
     locked: () => inner.locked(),
     setLocked: (on) => inner.setLocked(on),
+    lockChosen: () => inner.lockChosen(),
+    lockDefaulted: () => inner.lockDefaulted(),
+    setLockDefaulted: (on) => inner.setLockDefaulted(on),
+    firstOpen: () => inner.firstOpen(),
+    setFirstOpen: (on) => inner.setFirstOpen(on),
+    putOut: (kth) => inner.putOut(kth),
+    setPutOut: (kth, on, at) => inner.setPutOut(kth, on, at),
+    localOnly: () => inner.localOnly(),
+    setLocalOnly: (on) => inner.setLocalOnly(on),
   };
 }
 
@@ -293,8 +311,19 @@ const peerOf = (key: { publicKey: Uint8Array }) => ({ kth: kthOf(key.publicKey),
   check("and it is refused at its next dial", gate.admit(peerOf(phone), principal({ deviceId: "dv_two" }), null, at + 8), false);
   forget();
   other();
-  gate.remove(kthOf(laptop.publicKey));
+  const outAt = Date.now();
+  gate.remove(kthOf(laptop.publicKey), outAt);
   check("a watcher that was given back is not called", ended, 1);
+
+  // Its app redials at once on the capability it still holds: refused either way, and only later is that somebody asking (Q1.665).
+  const laptopKth = kthOf(laptop.publicKey);
+  const asks = (after: number): unknown[] => [gate.admit(peerOf(laptop), principal(), null, outAt + after), store.get(laptopKth)?.state ?? null];
+  check("one put out does not stand as asking again while it may hold a capability", asks(5 * 60_000), [false, null]);
+  check("and does once none it held is good", asks(6 * 60_000), [false, "pending"]);
+  gate.approve(laptopKth);
+  gate.remove(laptopKth, outAt + 7 * 60_000);
+  gate.add({ kth: laptopKth, publicKey: b64(laptop.publicKey), kind: "device", ref: null, subject: "u_ab" }, { name: "Laptop", platform: "macos" }, outAt + 7 * 60_000 + 1);
+  check("while letting it back in needs no waiting", asks(7 * 60_000 + 2), [true, "known"]);
 }
 
 {
@@ -380,6 +409,18 @@ const peerOf = (key: { publicKey: Uint8Array }) => ({ kth: kthOf(key.publicKey),
     remove: (kth) => store.remove(kth),
     locked: () => store.locked(),
     setLocked: (on) => store.setLocked(on),
+    lockChosen: () => store.lockChosen(),
+    lockDefaulted: () => store.lockDefaulted(),
+    setLockDefaulted: (on) => store.setLockDefaulted(on),
+    firstOpen: () => store.firstOpen(),
+    setFirstOpen: (on) => {
+      if (broken === "write") throw new Error("SQLITE_BUSY");
+      store.setFirstOpen(on);
+    },
+    putOut: (kth) => store.putOut(kth),
+    setPutOut: (kth, on, at) => store.setPutOut(kth, on, at),
+    localOnly: () => store.localOnly(),
+    setLocalOnly: (on) => store.setLocalOnly(on),
   };
   const gate = new DeviceGate(flaky, () => b64(machine.publicKey));
   broken = "write";
@@ -576,8 +617,54 @@ async function call(
   check("a daemon with no device list says so rather than answering an empty one", [without.status, ((await without.json()) as { error: { code: string } }).error.code], [503, "devices_unavailable"]);
 
   check("the list is machine:admin's", (await call("GET", "/devices", reader)).status, 403);
-  for (const [method, path] of [["PUT", "/devices/lock"], ["POST", "/devices/x/approve"], ["DELETE", "/devices/x"]] as const) {
+  for (const [method, path] of [["PUT", "/devices/lock"], ["POST", "/devices"], ["POST", "/devices/x/approve"], ["DELETE", "/devices/x"]] as const) {
     check(`and so is ${method} ${path}`, (await call(method, path, reader, method === "PUT" ? { on: false } : undefined)).status, 403);
+  }
+
+  // A key let in before it ever dialled, named by a device that may already approve one (Q1.665).
+  {
+    const early = generateStaticKey();
+    const earlyKth = kthOf(early.publicKey);
+    const before = channelStore.list().length;
+    const phone = { publicKey: b64(early.publicKey), name: "Pixel", platform: "android", ref: "dv_early" };
+    const refusals = [
+      { ...phone, publicKey: "short" },
+      { name: "Pixel" },
+      { ...phone, kind: "person" },
+      { ...phone, ref: "" },
+      { ...phone, ref: 7 },
+      { ...phone, ref: "d".repeat(65) },
+    ];
+    const answers = [];
+    for (const body of refusals) answers.push(await call("POST", "/devices", admin, body));
+    check("a key that is not one, a kind or an id that is neither is refused", answers.map((one) => [one.status, one.body.error.code]), [
+      [400, "invalid_device"],
+      [400, "invalid_device"],
+      [400, "bad_request"],
+      [400, "bad_request"],
+      [400, "bad_request"],
+      [400, "bad_request"],
+    ]);
+    check("and files nothing", channelStore.list().length, before);
+    const added = await call("POST", "/devices", admin, phone);
+    const row = added.body.devices.find((one: { id: string }) => one.id === earlyKth);
+    check("a named device is let in under its own id, with the code its screen shows", [added.status, added.body.id, row.state, row.kind, row.ref, row.label, row.code, row.publicKey], [
+      201,
+      earlyKth,
+      "known",
+      "device",
+      "dv_early",
+      "Pixel",
+      approvalCode(early.publicKey),
+      b64(early.publicKey),
+    ]);
+    check("so its first dial is not a wait", channelGate.admit({ kth: earlyKth, publicKey: early.publicKey }, principal(), null, Date.now()), true);
+    check("named again, it is one row", [(await call("POST", "/devices", admin, phone)).status, channelStore.list().length], [201, before + 1]);
+    const peer = generateStaticKey();
+    await call("POST", "/devices", admin, { publicKey: b64(peer.publicKey), kind: "machine", name: "server", ref: "m_peer" });
+    check("another machine is let in as one", [channelStore.get(kthOf(peer.publicKey))?.kind, channelStore.get(kthOf(peer.publicKey))?.ref], ["machine", "m_peer"]);
+    channelStore.remove(earlyKth);
+    channelStore.remove(kthOf(peer.publicKey));
   }
 
   const listed = await call("GET", "/devices", admin);
@@ -641,6 +728,68 @@ async function call(
   check("and a replayed removal is a 200 that removed nothing", [again.status, again.body.removed], [200, false]);
 }
 
+// Kept to this computer: the lock, and no way in through the relay for anybody it might let in (Q1.666).
+{
+  const { store, db } = realStore();
+  const gate = new DeviceGate(store, () => b64(machine.publicKey));
+  const { app } = createApp({ registry, verifier, instanceId: "i_devices_kept", startedAt: now, devices: gate, listensOn: "loopback" });
+  const desk = generateStaticKey();
+  const token = boundToken("u_ab", kthOf(desk.publicKey));
+  const own = { publicKey: b64(desk.publicKey), name: "Desk", platform: "macos" };
+  let moves = 0;
+  const unwatch = gate.onReachChanged(() => (moves += 1));
+  const here = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
+    const response = await app.fetch(
+      new Request(`http://d${path}`, {
+        method,
+        headers: { host: "127.0.0.1:7887", authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+    return { status: response.status, body: await response.json() };
+  };
+  const kept = async (): Promise<unknown> => (await here("GET", "/health")).body.localOnly;
+
+  check("a machine is not kept to its computer until somebody says so", [(await here("GET", "/devices")).body.localOnly, await kept()], [false, undefined]);
+  const refused = [
+    await here("PUT", "/devices/lock", { on: true, localOnly: "yes" }),
+    await here("PUT", "/devices/lock", { on: false, localOnly: true }),
+  ];
+  check("nor by a word that is not a switch, nor with the lock off", [refused.map((one) => [one.status, one.body.error.code]), gate.locked, moves], [[[400, "bad_request"], [400, "bad_request"]], false, 0]);
+  const plain = await here("PUT", "/devices/lock", { on: true, device: own });
+  check("the lock alone does not close it", [plain.body.lock, plain.body.localOnly], [true, false]);
+  const closed = await here("PUT", "/devices/lock", { on: true, device: own, localOnly: true });
+  check("closed, both answers say so, and so does the one an app here reads with no credential", [closed.status, closed.body.lock, closed.body.localOnly, await kept()], [200, true, true, true]);
+  check("whoever holds the tunnel is told at each write", moves, 2);
+  check("it is in the file, where a restart finds it", new DeviceGate(new SqliteKnownDeviceStore(db), () => null).localOnly, true);
+  check("an older app's press, which names only the lock, leaves it closed", (await here("PUT", "/devices/lock", { on: true, device: own })).body.localOnly, true);
+  check("and opened by name, the lock stays", [((one) => [one.lock, one.localOnly])((await here("PUT", "/devices/lock", { on: true, localOnly: false })).body), await kept()], [[true, false], undefined]);
+
+  const close = (): void => gate.setLocked(true, true);
+  close();
+  check("the lock off opens it", [((one) => [one.lock, one.localOnly])((await here("PUT", "/devices/lock", { on: false })).body)], [[false, false]]);
+  gate.setLocked(true);
+  check("and the next lock does not close it by surprise", gate.localOnly, false);
+  close();
+  store.setLocked(false);
+  check("a lock taken off by a build that knows nothing of this opens it too", gate.localOnly, false);
+  gate.setLocked(true);
+  check("and turned on again after it, the lock alone does not close it", [gate.locked, gate.localOnly], [true, false]);
+  close();
+  const early = generateStaticKey();
+  check("a device let in opens it, being let in to nothing otherwise", [(await here("POST", "/devices", { publicKey: b64(early.publicKey), name: "Pixel", platform: "android" })).body.localOnly, gate.locked], [false, true]);
+  close();
+  gate.admit(peerOf(phone), principal(), null);
+  const asked = gate.list().find((one) => one.state === "pending");
+  check("and so does one approved, from before it was closed", (await here("POST", `/devices/${encodeURIComponent(asked?.id ?? "none")}/approve`)).body.localOnly, false);
+  close();
+  check("while one put out changes nothing", [(await here("DELETE", `/devices/${kthOf(early.publicKey)}`)).body.localOnly], [true]);
+  const before = moves;
+  unwatch();
+  gate.setLocked(false);
+  check("and nobody is told once they stopped listening", moves, before);
+}
+
 {
   const { store } = realStore();
   let broken: "none" | "lock" | "count" = "none";
@@ -676,6 +825,7 @@ async function call(
   check("a device list that cannot be counted leaves the session listing a 200, with no count", await listing(), [200, true, null]);
   broken = "lock";
   check("and so does a lock that cannot be read", await listing(), [200, true, null]);
+  check("nor does it cost the route every probe asks", (await app.fetch(new Request("http://d/health"))).status, 200);
   broken = "none";
 
   gate.setLocked(false);

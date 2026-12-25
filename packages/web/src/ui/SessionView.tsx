@@ -16,6 +16,7 @@ import { RECONNECT_QUIET_MS } from "../reach";
 import { drawnInNoList } from "../boardAgent";
 import { keyOf, type SessionRef } from "../ids";
 import { ApiError } from "../http";
+import { hiddenMachineText } from "../deviceAccess";
 import { describe, missingRowReason } from "../machine";
 import { displayCwd, downloadablePath, INLINE_DOWNLOADS, relativeTo } from "../paths";
 import { boardConfigPath, navigate } from "../router";
@@ -190,7 +191,7 @@ export function SessionView({
         ) : (
           <p className="p-6 text-center text-sm text-muted">
             {why === "no_machine"
-              ? "That machine is no longer granted to you."
+              ? (hiddenMachineText(state.hidden, sessionRef.machineId) ?? "That machine is no longer granted to you.")
               : why === "unreachable"
                 ? `${machine?.name ?? "That machine"} is not reachable right now.`
                 : "That session is not on this daemon."}

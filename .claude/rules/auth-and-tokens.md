@@ -35,7 +35,8 @@ tunnel. Q1.10.
 - **A restart with the same enrollment code makes no network call** (codes are
   single-use).
 - **The daemon makes exactly one control-plane *request*, ever**: enrollment, in
-  `enroll.ts`. The tunnel is a connection, never asked anything. No code may *read
+  `enroll.ts`; its `deviceLock` locks the machine before the first dial (Q1.665). The tunnel is a
+  connection, never asked anything. No code may *read
   something it needs* from the control plane. A rotation arrives on the dial and is taken
   or not; absent or refused, the keys held go on verifying.
 - **A key set is replaced whole, by a statement the held root signed, at a higher `v`.**

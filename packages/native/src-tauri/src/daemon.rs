@@ -1,7 +1,5 @@
-//! The daemon this app carries: a child process that dies with the app, one state root per
-//! account (Q7.148, Q7.149). Unlike `local.rs` it says *why* there is no daemon, since this
-//! app caused it. It never starts a daemon that is already there and never kills one it did
-//! not start.
+//! The daemon this app carries: a child that dies with it, one state root per account (Q7.148, Q7.149).
+//! It never starts one that is already there, never kills one it did not start, and says why there is none.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -629,7 +627,12 @@ fn write_claims(dir: &Path, claims: &Claims) -> Result<(), String> {
 
 /// Unsanitised: what a machine name may contain is the control plane's rule.
 pub fn host_name() -> Option<String> {
-    #[cfg(unix)]
+    // Every Android phone's own answer is `localhost`, which names none of them on a list of devices (Q1.665).
+    #[cfg(target_os = "android")]
+    {
+        crate::credential::device_model()
+    }
+    #[cfg(all(unix, not(target_os = "android")))]
     {
         let mut buf = vec![0u8; 256];
         // SAFETY: the pointer and length describe `buf`, which outlives the call.

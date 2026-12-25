@@ -159,9 +159,8 @@ export function phaseOf(task: Pick<TaskSnapshot, "phase" | "status">): TaskPhase
 }
 
 /**
- * The daemon's status, settled again by what this client last heard of the task's own sessions (Q3.726): a session's
- * stream and the list poll are fresher than the board's read, so a turn that ended or a request that came is drawn at once.
- * Done is its person's word and only the board says it, and so is a task put back for nobody (Q3.727). An older daemon's alone.
+ * The daemon's status, settled by this client's fresher word of the task's own sessions (Q3.726). Done, and a task put back for
+ * nobody, are the board's to say (Q3.727). An older daemon's alone.
  */
 export function liveTaskStatus(task: TaskSnapshot, live: (sessionId: string) => string | null): TaskStatus {
   const said = shownStatus(task.status);
@@ -194,9 +193,8 @@ export function placeTask(
 }
 
 /**
- * Every task this account's machines hold or last said they held, in the order the machines are drawn, on the drawn board.
- * A task two machines hold is the copy of the greater epoch (stage 6's handoff), and a copy its own machine's tombstone names
- * as gone is not drawn at all.
+ * Every task this account's machines hold or last said they held, in the machines' drawn order. Held by two, the greater epoch
+ * wins; one its own machine's tombstone names is not drawn.
  */
 export function boardTasks(machines: readonly BoardMachine[], held: ReadonlyMap<MachineId, HeldBoard>, board: Board = DEFAULT_BOARD): BoardTask[] {
   const out: BoardTask[] = [];
@@ -295,9 +293,8 @@ function answers(entry: BoardTask, pressed: Asked): boolean {
 }
 
 /**
- * The board with every phase settled by the sessions this client last heard, an older daemon's column by `liveTaskStatus`,
- * then by what a press asked for and nobody has answered yet, which wins: a card let go in a column stays there until its
- * daemon says otherwise (Q3.728). An entry nothing changed keeps its identity.
+ * Phases settled by the sessions this client last heard, then by presses nobody has answered yet, which win (Q3.728).
+ * An entry nothing changed keeps its identity.
  */
 export function liveBoard(
   tasks: readonly BoardTask[],
@@ -495,9 +492,8 @@ export function leadRef(entry: Pick<BoardTask, "machineId" | "task">): SessionRe
 }
 
 /**
- * Who holds a task as the board draws it (Q3.727, Q3.732): in the intake the agent somebody named, its person or nobody, since
- * that is who its next run is; anywhere else its daemon's word, `you`, `nobody` or the executor of its run (`claude@mac`). An
- * older daemon's is read off its status: the agent working on it, else its person.
+ * Who holds a task as drawn (Q3.727, Q3.732): in the intake whoever its next run is, anywhere else its daemon's word.
+ * An older daemon's is read off its status.
  */
 export type TaskHolder =
   | { kind: "nobody" }

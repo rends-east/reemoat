@@ -24,6 +24,9 @@ stays 7887 for `pnpm client` and the deploy `/health` probe. The app reads the p
 the announcement, so `REEMOAT_PORT=0` works and is what it gives every daemon it runs for
 a server other than `~/.reemoat/daemon.env`'s; that one keeps 7887. Q1.22, Q7.148.
 
+**A machine kept to its own computer holds no tunnel** (`localOnly`, Q1.666): it dials for
+the key set and hangs up, serving nothing (`CHECK_IN_MS`, `checkInSoon`; `reconsider`).
+
 **One exception: the desktop app reaches a daemon on the same computer over
 loopback.** Nothing a server names is dialled, nothing is discovered, and
 `localRoute.ts` answers `null` outside the shell. Q7.137. Four rules:
@@ -56,8 +59,7 @@ take it. **A Unix socket would not remove the TCP port** (`tunnel.ts`, `pnpm cli
 **`REEMOAT_CP_RELAY_URL` is required** (`main.ts` refuses without it): the name daemons
 dial, stored in `identity.relay_url` at enrollment, so a name, not an address; changing
 it re-enrolls every machine. `REEMOAT_CP_RELAY_URLS` maps `relay_id → URL` for
-**browsers**; read `deploy/RELAYS.md` before the first enrollment. `REEMOAT_RELAY=0` is
-gone. Both warned about in an old env file. Q1.23, Q7.92.
+**browsers**; read `deploy/RELAYS.md` before the first enrollment. Q1.23, Q7.92.
 
 **Two relays may not share `REEMOAT_CP_RELAY_ID`** (refused: `sweep` deletes rows of
 this name its flush did not stamp). The slot in `relay_instances` is claimed with a
@@ -65,7 +67,7 @@ this name its flush did not stamp). The slot in `relay_instances` is claimed wit
 `RELAY_CLAIM_STALE_MS`. An id missing from the map shows as `unmapped` in
 `GET /v1/admin/relay`. Q7.93.
 
-**`new URL` says nothing about a scheme**: `RelayTunnel.dial` checks it and emits
+**`new URL` ignores the scheme**: `RelayTunnel.dial` checks it and emits
 `rejected` (`target.protocol = "ws:"` is a silent no-op on a non-special scheme);
 `ws`/`wss` allowed beside `http`/`https`. Q1.47.
 
@@ -73,11 +75,10 @@ this name its flush did not stamp). The slot in `relay_instances` is claimed wit
 plane permanently on the data path. Q1.24. **The relay is its own process for restart
 cost**: `REEMOAT_CP_RELAY_MODE` `embedded` (default, `pnpm cp`, offline drivers) or
 `external` (`compose.yml`), one relay either way, two containers sharing SQLite under
-WAL on one host and a real filesystem; a remote relay was rejected. Q4.33.
+WAL on one host and a real filesystem. Q4.33.
 
-**A live tunnel cannot move between processes** (no zero-downtime relay restart); only
-presence can: `relay_tunnels` via `dbRelayView`, the second `RelayView`, whose staleness
-**errs toward present** (a stale `true` costs a probe and a `503 no_tunnel` the client
+**A live tunnel cannot move between processes**; only presence can: `relay_tunnels` via
+`dbRelayView`, the second `RelayView`, whose staleness **errs toward present** (a stale `true` costs a probe and a `503 no_tunnel` the client
 turns into `forgetRoute()`; a stale `false` cannot be corrected). `relay_id` is a slot;
 a replacement clears a dead relay's rows at boot. Q4.35.
 
@@ -155,9 +156,11 @@ cursor. The poll's re-probe leaves a live one alone.
   `synchronous = FULL` docblock must say. Q4.35.
 - **Newest tunnel wins; unregister is identity-checked** in map **and** row;
   `presence.down` below the guard; `closeAll` deletes explicitly. Q5.22, Q1.101.
-- **CORS is `*` because there are no cookies**; `Access-Control-Allow-Credentials` is
-  never sent. Preflights answered before `authorize`, never touching `requestsProxied`.
-  Q5.25.
+- **An open channel is asked about again** (`stillLive`, `CHANNEL_RECHECK_MS`, 10 s): live
+  rows, never the expiry; an unreadable row ends nothing. A retired machine's tunnel ends
+  on the ping. Q1.665.
+- **CORS is `*`: no cookies**, so never `Access-Control-Allow-Credentials`. Preflights
+  come before `authorize`, outside `requestsProxied`. Q5.25.
 
 **The socket**
 
@@ -167,8 +170,7 @@ cursor. The poll's re-probe leaves a live one alone.
   `upgrade: websocket`, keyed on the header, not the path. The relay's `readToken` reads it on both
   paths, so the daemon refuses a relayed non-upgrade query token. Q1.45.
 - **Token-bounded lifetime, client rotates first**: daemon closes `4401` past
-  `exp + leeway`; relay authorizes at CONNECT only; browser opens a replacement at `exp − 60s`,
-  waits for `hello`, closes the old. No second timer, no re-auth over the socket. Q5.24.
+  `exp + leeway`; browser opens a replacement at `exp − 60s`, waits for `hello`, closes the old. No second timer, no re-auth over the socket. Q5.24.
   **Expiry re-checked on the ping tick**; `expiresAt` is `null` under the shared secret.
   Q5.26.
 - **Rotation never rewinds the cursor**: `frame.since` takes `Math.max`.
@@ -204,20 +206,18 @@ cursor. The poll's re-probe leaves a live one alone.
 | | |
 |---|---|
 | Relay streams | `STREAM_WINDOW_BYTES` 1 MiB per stream, **the flow control**, granted on consumption (Q6.104). 256 per tunnel, **64 per caller** (`MAX_STREAMS_PER_SUBJECT`, verified `sub`; Q1.100), `CONNECTION_WINDOW_BYTES` 8 MiB. **4 per link**, 32 across links per tunnel (`MAX_STREAMS_PER_LINK`, `MAX_LINK_STREAMS_PER_TUNNEL`), not the owner's; 20 link channels at once then one a second (`LINK_CONNECT_BURST`, `LINK_CONNECT_REFILL_MS`). Q5.121 |
-| Tunnel | `MAX_TUNNEL_BUFFERED_BYTES` 8 MiB (should be unreachable), 20s ping / 2 misses, reconnect 1s→30s **full** jitter, reset after 60s up (`TUNNEL_STABLE_AFTER_MS`) |
+| Tunnel | `MAX_TUNNEL_BUFFERED_BYTES` 8 MiB, 20s ping / 2 misses, reconnect 1s→30s **full** jitter, reset after 60s up (`TUNNEL_STABLE_AFTER_MS`) |
 
 ## Known gotchas
 
-- **`yamux-js` has no real flow control** (window refilled on arrival); h2's
-  `WINDOW_UPDATE` follows consumption. Q6.36.
-- **h2 over a WebSocket needs no shim** (`http2.connect(url, {createConnection})`,
-  `server.emit("connection", duplex)`); the hand-written part is replaying a 101. Q6.37.
+- **h2 over a WebSocket needs no shim** (Q6.37), but is ended through its session:
+  `ws.terminate()` under a live one throws inside Node. Q1.666.
 - **`server.address()` is `null` synchronously after `serve()`**: `RelayTunnel.start`
   runs in the listening callback; `port: 0` refuses to dial. Q6.38.
 - **The h2 connection window defaults to 64 KiB**: both ends call
   `setLocalWindowSize`. Q6.39.
-- **A response over one stream window can wedge** (Node withholds an unread stream's
-  window): `STREAM_WINDOW_BYTES` and `EVENTS_PAGE_BYTES` (768 KiB pre-gzip) are a
+- **A response over one stream window can wedge** (an unread stream's window is
+  withheld): `STREAM_WINDOW_BYTES` and `EVENTS_PAGE_BYTES` (768 KiB pre-gzip) are a
   **coupled pair**. Q6.104. Relayed downloads come in `DOWNLOAD_PIECE_BYTES` ranges, each
   on its own connection (`ChannelRequest.alone`); loopback is one request. Q6.120.
 - **`ClientRequest.destroy()` emits no `'error'`** and `pipe` forwards no premature

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Holds the documentation to what it claims: the CLAUDE.md budget, Q-citations, DECISIONS.md symbols against source, the index counts, and rule globs. */
+/** Holds the documentation to what it claims: the CLAUDE.md budget, Q-citations, DECISIONS.md symbols against source, the index counts, rule globs, and comments of two lines at most. */
 
 const root = new URL("../", import.meta.url);
 const ROOT = fileURLToPath(root);
@@ -154,6 +154,10 @@ process.stdout.write("\nevery symbol the decision record cites\n");
 
 /** Names from outside this repository, listed rather than found by searching node_modules, where a stale internal name could match a dependency's. */
 const FOREIGN = new Set([
+  // The platforms' own names.
+  "ACTION_CREATE_DOCUMENT",
+  "GtkBox",
+  "WKWebsiteDataStore",
   "API_KEY_INVALID", // gemini's error string, quoted in the session/authenticate entry
   "AvailableCommandInput", // the ACP schema's own type name, quoted from the spec
   "CLAUDE_CONFIG_DIR", // claude's own env var, named as the remedy for a bypassed permission path
@@ -222,6 +226,12 @@ const FOREIGN = new Set([
   // The OpenAI SDK's variable and kimi's own retry bound, cited in Q6.124 and Q6.125 for what each did not and did move.
   "OPENAI_BASE_URL",
   "KIMI_LOOP_MAX_RETRIES_PER_STEP",
+  // Node's own error code, quoted in Q1.666.
+  "ERR_INTERNAL_ASSERTION",
+  // This tree's own, deleted: Q1.402, Q1.610 and Q1.630 tell what each asked, and Q1.667 what asks now.
+  "emailChangeNeedsProof",
+  "proveCurrentPassword",
+  "selfProof",
 ]);
 
 // Cited by DECISIONS.md and greps to nothing. Pinned by equality so the list can only shrink; triage is outstanding.
@@ -419,6 +429,73 @@ for (const [p, skipped] of [
 ] as const) {
   check(`the walk ${skipped ? "refuses" : "enters"} ${p}`, SKIP_PATH.test(p), skipped);
 }
+
+process.stdout.write("\nhow long a comment is\n");
+
+type CommentSyntax = { line: RegExp | null; open: RegExp | null; close: string };
+const C_LIKE: CommentSyntax = { line: /^\/\//, open: /^\{?\/\*/, close: "*/" };
+const HASH: CommentSyntax = { line: /^#(?!!)/, open: null, close: "" };
+const MARKUP: CommentSyntax = { line: null, open: /^<!--/, close: "-->" };
+
+function commentSyntax(path: string): CommentSyntax | null {
+  const name = basename(path);
+  if (/^(?:Dockerfile|\.dockerignore|\.gitignore|\.gitattributes)$|\.(?:sh|ya?ml|toml|pro|service\.in|timer\.in)$/.test(name)) return HASH;
+  if (/\.(?:html|xml|plist|plist\.in)$/.test(name)) return MARKUP;
+  if (/\.sql$/.test(name)) return { ...C_LIKE, line: /^--/ };
+  if (/\.css$/.test(name)) return { ...C_LIKE, line: null };
+  return /\.(?:tsx?|mts|m?js|cjs|rs|kts?)$/.test(name) ? C_LIKE : null;
+}
+
+/** The first line of every run of comment lines holding more than two lines of text; a bare delimiter and rustdoc's `# Safety` are not text. */
+function longComments(text: string, { line, open, close }: CommentSyntax): number[] {
+  const long: number[] = [];
+  let start = 0;
+  let count = 0;
+  let inside = false;
+  [...text.split("\n"), ""].forEach((raw, i) => {
+    const s = raw.trim();
+    const opens = !inside && open !== null && open.test(s);
+    if (!inside && !opens && !(line !== null && line.test(s))) {
+      if (count > 2) long.push(start);
+      count = 0;
+      start = 0;
+      return;
+    }
+    if (start === 0) start = i + 1;
+    if (/\w/.test(s) && !/^\/\/\/ # \w+$/.test(s)) count += 1;
+    if (inside || opens) inside = !s.includes(close);
+  });
+  return long;
+}
+
+for (const [what, syntax, text, want] of [
+  ["two lines pass", C_LIKE, "// a\n// b\ncode", []],
+  ["a third does not", C_LIKE, "code\n// a\n// b\n// c\ncode", [2]],
+  ["a block's delimiters are not text", C_LIKE, "/**\n * a\n * b\n */", []],
+  ["nor is a docblock over a line comment a way round", C_LIKE, "/** a */\n// b\n// c", [1]],
+  ["one in JSX counts", C_LIKE, "{/* a\n b\n c */}", [1]],
+  ["a shebang is not a comment", HASH, "#!/bin/sh\n# a\n# b", []],
+  ["a workflow's is", HASH, "      # a\n      #\n      # b\n      # c", [1]],
+  ["and a plist's", MARKUP, "<!--\na\nb\nc\n-->", [1]],
+] as const) {
+  check(what, longComments(text, syntax), want);
+}
+
+const ROOT_CONFIG = [".dockerignore", ".gitattributes", ".gitignore", ".gitleaks.toml", "pnpm-workspace.yaml"];
+// Tauri writes gen/android's `generated`, and a build writes `dist-gate`: both are ignored by git and absent on CI.
+const commented = [...allFiles, ...ROOT_CONFIG.map((f) => join(ROOT, f))].filter(
+  (p) => existsSync(p) && !/\/(?:generated|dist-gate)\//.test(p),
+);
+const tooLong: string[] = [];
+let commentFiles = 0;
+for (const p of commented) {
+  const syntax = commentSyntax(p);
+  if (syntax === null) continue;
+  commentFiles += 1;
+  for (const at of longComments(readFileSync(p, "utf8"), syntax)) tooLong.push(`${relative(ROOT, p)}:${at}`);
+}
+check("the sweep read the tree", commentFiles > 400, true);
+check("no comment runs past two lines (Q4.134)", tooLong, []);
 
 process.stdout.write(failures === 0 ? "\nall green\n\n" : `\n${failures} FAILED\n\n`);
 process.exit(failures === 0 ? 0 : 1);

@@ -1,34 +1,5 @@
-# What a secret scanner is allowed to stay quiet about, and why each one.
-#
-# This file exists because the thing it replaced was decoration. `.gitleaksignore`
-# named `scripts/relaycheck.ts` and `scripts/deploycheck.ts` **whole** — 8 900 and
-# 2 100 lines — and nothing anywhere ran gitleaks, so the suppression was never
-# exercised and the breadth never cost anything. Both halves were wrong in the
-# same direction: a real credential pasted into either file would have been
-# silently excused the moment a scan was added, which is the failure this
-# repository names elsewhere as *a property the code appears to have and nothing
-# enforces*. So the scan is a job in `check.yml` now, and this list names the
-# **exact secrets** rather than the files that hold them.
-#
-# **Every entry is a `regexes` and nothing else, and that is measured rather than
-# stylistic.** The obvious form is `paths` plus `regexes` under
-# `condition = "AND"`, which reads as "this secret, in this file". It is not what
-# gitleaks does: a `paths` entry in a global allowlist filters the *file* out
-# before any finding is compared against the regexes, so the `AND` never runs.
-# Measured — an allowlist naming `scripts/deploycheck.ts` alongside a regex
-# matching a string that appears nowhere in the tree still suppressed both of
-# that file's findings. That is the old whole-file breadth arriving through a
-# form that reads as narrow, which is worse than the honest version. Content
-# alone is genuinely narrow: a different secret in the same file fires, and so
-# does the same secret moved somewhere new.
-#
-# **Not fingerprints**, which are gitleaks' own unit for this. A fingerprint is
-# `commit:file:rule:startline`, and this repository is published with fresh
-# history — every commit hash a fingerprint could name stops existing on the day
-# of publication, and the suppression would expire into a red scan nobody could
-# explain.
-#
-# Adding an entry means pasting the literal that fires, not the file it is in.
+# The exact secrets a scan may stay quiet about, by content; adding one means pasting the literal that fires (Q4.135).
+# Never `paths`, which drops the whole file before any regex runs, and never a fingerprint, which names a commit.
 
 title = "reemoat"
 

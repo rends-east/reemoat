@@ -5,29 +5,16 @@ import type { ApiKeyRecord } from "../../cp";
 import { navigate } from "../../router";
 import { settingsLeafPath, settingsPath } from "../../settings";
 import type { Me } from "../../wire";
-import { errorText } from "../../http";
-import { Button, Empty, SkeletonRow, Spinner } from "../bits";
-import { toast } from "../Toast";
+import { Button, Empty, SkeletonRow } from "../bits";
 import { MeUnread } from "../Unreachable";
 import { EmptyRow, Group } from "../kit/List";
 import { KeyRow, KeyTable } from "./KeyRow";
 import { OneTimeSecret } from "./OneTimeSecret";
+import { ProvenAct } from "./ProvenAct";
 
-// The minted secret, handed over in module state rather than the URL; peeked in state, cleared on mount.
-let handoff: string | null = null;
-
-function peekHandoff(): string | null {
-  return handoff;
-}
-
-function clearHandoff(): void {
-  handoff = null;
-}
-
-/** The only place a key is minted; your own keys are one tap to revoke (Q3.219), and revoking this browser's signs it out. */
+/** Your own keys are one tap to revoke (Q3.219), and revoking this browser's signs it out. */
 export function KeysSection({ me }: { me: Me | null }): ReactNode {
   const [keys, setKeys] = useState<ApiKeyRecord[] | "failed" | null>(null);
-  const [minting, setMinting] = useState(false);
 
   const load = (): void => {
     void cp
@@ -60,20 +47,9 @@ export function KeysSection({ me }: { me: Me | null }): ReactNode {
     };
   };
 
-  const mint = (): void => {
-    setMinting(true);
-    void cp
-      .mintMyKey()
-      .then((answer) => {
-        handoff = answer.apiKey;
-        navigate(settingsLeafPath("new-key"));
-      })
-      .catch((cause: unknown) => toast("error", errorText(cause)))
-      .finally(() => setMinting(false));
-  };
   const newKey = (
-    <Button tone="primary" size="sm" disabled={newKeyWaits || atCeiling || minting} onClick={mint}>
-      {minting ? <Spinner /> : "New key"}
+    <Button tone="primary" size="sm" disabled={newKeyWaits || atCeiling} onClick={() => navigate(settingsLeafPath("new-key"))}>
+      New key
     </Button>
   );
 
@@ -109,17 +85,15 @@ export function KeysSection({ me }: { me: Me | null }): ReactNode {
   );
 }
 
-/** Shows the handed-off key once and never mints; with nothing in hand it walks back. No password on the way (Q1.630). */
-export function NewKeyScreen(): ReactNode {
-  const [minted] = useState<string | null>(peekHandoff);
+/** Mints on a password, then shows the key once: it is in this screen's state and nowhere else, so leaving is the end of it. */
+export function NewKeyScreen({ me }: { me: Me | null }): ReactNode {
+  const [minted, setMinted] = useState<string | null>(null);
   const back = (): void => navigate(settingsPath("keys"), true);
 
-  useEffect(() => {
-    clearHandoff();
-    if (minted === null) back();
-  }, [minted]);
-
-  if (minted === null) return null;
+  if (me === null) return <MeUnread />;
+  if (minted === null) {
+    return <ProvenAct me={me} label="Create key" run={(current) => cp.mintMyKey(current).then((answer) => setMinted(answer.apiKey))} onCancel={back} />;
+  }
   return (
     <OneTimeSecret
       label="Your new API key"

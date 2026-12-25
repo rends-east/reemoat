@@ -2164,8 +2164,7 @@ export class ManagedSession {
       }
     }
 
-    // Before dispose, not after: a permission parked here keeps the turn alive,
-    // which burns the whole cancel grace and pushes teardown onto the kill path.
+    // Before dispose: a permission parked here keeps the turn alive, burns the cancel grace and pushes teardown onto the kill path.
     // An ask_question outlives every stop its answer could revive, bar the person's own (Q2.250).
     this.sweepPending("session_stopped", reason !== "stopped" && revivableByPrompt(reason, this.agentSessionId));
 

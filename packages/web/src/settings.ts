@@ -6,6 +6,7 @@ import type { Me } from "./wire";
 export type SettingsSection =
   | "account"
   | "devices"
+  | "privacy"
   | "keys"
   | "machines"
   | "logs"
@@ -21,6 +22,9 @@ export type SettingsLeaf =
   | "email"
   | "delete-account"
   | "new-key"
+  | "retire-device"
+  | "end-sign-in"
+  | "end-sign-ins"
   | "machine-name"
   | "setup-code"
   | "plugin-install"
@@ -53,6 +57,8 @@ export interface SettingsRoute {
   list?: SettingsList;
   /** Present only on a Users leaf about one person. */
   userId?: string;
+  /** Present only on the leaf that ends one device or one sign-in: which. */
+  rowId?: string;
 }
 
 export interface SectionSpec {
@@ -67,6 +73,7 @@ export interface SectionSpec {
 export const SECTION_SPECS: readonly SectionSpec[] = [
   { id: "account", title: "Account", adminOnly: false, hostOnly: false, group: null },
   { id: "devices", title: "Devices", adminOnly: false, hostOnly: false, group: null },
+  { id: "privacy", title: "Privacy", adminOnly: false, hostOnly: true, group: null },
   { id: "keys", title: "API keys", adminOnly: false, hostOnly: false, group: null },
   { id: "machines", title: "Machines", adminOnly: false, hostOnly: false, group: null },
   { id: "logs", title: "Logs", adminOnly: false, hostOnly: true, group: null },
@@ -99,6 +106,20 @@ export function parseSettingsRoute(
     const user = segments[1] === undefined ? "" : decode(segments[1]);
     const named = user.length > 0 && user.length <= MAX_USER_ID_CHARS;
     return segments[2] === "limit" && named ? { ...bare, leaf: "user-limit", userId: user } : bare;
+  }
+  const row = (segment: string | undefined): string | null => {
+    const id = segment === undefined ? "" : decode(segment);
+    return id.length > 0 && id.length <= MAX_ROW_ID_CHARS ? id : null;
+  };
+  if (section === "devices") {
+    const device = row(segments[1]);
+    return device !== null && segments[2] === "retire" ? { ...bare, leaf: "retire-device", rowId: device } : bare;
+  }
+  if (section === "account" && segments[1] === "sign-ins") {
+    if (segments[2] === undefined) return { ...bare, leaf: "end-sign-ins" };
+    // An id that cannot be one falls to the account, never to the screen that ends them all.
+    const signIn = row(segments[2]);
+    return signIn === null ? bare : { ...bare, leaf: "end-sign-in", rowId: signIn };
   }
   if (section !== "machines") return { ...bare, leaf: leafOf(section, segments[1]) };
   if (segments[1] === undefined) return bare;
@@ -142,7 +163,7 @@ function leafOf(section: SettingsSection | null, segment: string | undefined): S
 }
 
 /** The leaves a section holds directly; the machine, system and user ones need an id and have builders of their own. */
-export type SectionLeaf = Exclude<SettingsLeaf, MachineLeaf | "user-limit" | "routing-key">;
+export type SectionLeaf = Exclude<SettingsLeaf, MachineLeaf | "user-limit" | "routing-key" | "retire-device" | "end-sign-in">;
 
 export function settingsLeafPath(leaf: SectionLeaf): string {
   switch (leaf) {
@@ -152,6 +173,8 @@ export function settingsLeafPath(leaf: SectionLeaf): string {
       return `${settingsPath("account")}/email`;
     case "delete-account":
       return `${settingsPath("account")}/delete`;
+    case "end-sign-ins":
+      return `${settingsPath("account")}/sign-ins`;
     case "new-key":
       return `${settingsPath("keys")}/new`;
     case "domains":
@@ -190,6 +213,17 @@ export function machineListPath(machine: MachineId, list: SettingsList): string 
 export function userLimitPath(user: string): string {
   return `${settingsPath("users")}/${encodeURIComponent(user)}/limit`;
 }
+
+export function retireDevicePath(device: string): string {
+  return `${settingsPath("devices")}/${encodeURIComponent(device)}/retire`;
+}
+
+export function endSignInPath(signIn: string): string {
+  return `${settingsLeafPath("end-sign-ins")}/${encodeURIComponent(signIn)}`;
+}
+
+/** Device and sign-in ids, by the same measure as a user's. */
+const MAX_ROW_ID_CHARS = 64;
 
 /** Control-plane user ids are at most 64 characters (`accounts::is_user_id`). */
 const MAX_USER_ID_CHARS = 64;
@@ -269,6 +303,9 @@ const LEAF_TITLES: Record<SettingsLeaf, string> = {
   email: "Your email",
   "delete-account": "Delete account",
   "new-key": "New key",
+  "retire-device": "Retire a device",
+  "end-sign-in": "Sign out a device",
+  "end-sign-ins": "Sign out the others",
   "machine-name": "Name",
   "setup-code": "Setup command",
   "plugin-install": "Install a plugin",

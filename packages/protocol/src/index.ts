@@ -44,5 +44,19 @@ export {
   type NoiseTransport,
   type StaticKey,
 } from "./noise.js";
+export {
+  keyThumbprint,
+  makeVouch,
+  MAX_VOUCHES,
+  readVouches,
+  VOUCH_RENEW_MS,
+  VOUCH_SKEW_MS,
+  VOUCH_TTL_MS,
+  readVouch,
+  type Vouch,
+  type VouchKind,
+  type VouchWord,
+} from "./vouch.js";
+export { drawable } from "./drawable.js";
 export { COMMAND_PROMPTS, commandRefusal, drawnRuns, MAX_RUN_COMMAND_BYTES, withoutPrompt, withPrompt, type CommandRefusal } from "./command.js";
 export { lastUtf8, outputMessage, screenText, SENT_OUTPUT_BYTES } from "./runText.js";

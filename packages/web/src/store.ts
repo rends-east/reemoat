@@ -1,17 +1,23 @@
+import { keyThumbprint } from "@reemoat/protocol";
+import { trustOf, type TrustList } from "./trust";
 import { authFailure, signedOutText, type AuthFailure } from "./account";
 import { LinkSync, linkCandidate, type LinkCandidate, type LinkScope, type LinkSyncStatus } from "./agentLinks";
+import { ApprovalDesk, seedTrust, type Asking, type VouchTarget } from "./approvals";
 import { forgetAttachments } from "./attach";
 import { drawnInNoList } from "./boardAgent";
-import { forgetAllConfig, rememberConfig, rememberedConfig } from "./configMemory";
+import { forgetAllConfig, forgetMachineConfig, rememberConfig, rememberedConfig } from "./configMemory";
 import { claimEcho, clearEcho, echoVersion, landEcho, settleEcho, type PendingEcho } from "./echo";
 import { forgetHiddenFinished } from "./finishedTasks";
 import { forgetAsks } from "./ask";
 import { forgetChoices } from "./choices";
 import * as cp from "./cp";
 import { DaemonClient } from "./daemon";
-import { ApiError, errorText, isTransportFailure, meansLater } from "./http";
+import { accessPeople, accessPlan, applyAccess, deviceRows, type AccessChange, type AccessPerson, type AccessState, type OtherMachine } from "./deviceAccess";
+import { deviceStaticKey } from "./e2ee";
+import { ApiError, errorText, isTransportFailure, meansLater, meansRouteAbsent } from "./http";
 import type { InstanceConfig } from "./instance";
 import { keyOf, machineId, refOf, sessionId, type MachineId, type SessionKey, type SessionRef } from "./ids";
+import { localOff, setLocalOff } from "./localRoute";
 import { describe, MachineConnection, type MachineState, type Reach, type Route } from "./machine";
 import {
   addNativeAccount,
@@ -20,6 +26,7 @@ import {
   DAEMON_CONFIG,
   DAEMON_EXIT,
   daemonState,
+  deviceLabel,
   forgetNativeAccount,
   hostBootFailed,
   hostReady,
@@ -87,6 +94,8 @@ import {
   type AgentCommand,
   type AgentConfig,
   type CreatedMachine,
+  type DevicesAnswer,
+  type HiddenMachine,
   type LaggedFrame,
   type MachineRecord,
   type Me,
@@ -107,6 +116,8 @@ const LISTING_HEDGE_MS = 1_000;
 const AWAY_RETRY_MS = 60_000;
 /** How long the registry goes unread while every machine answers: what finds a machine an installer added elsewhere. */
 const FLEET_LISTING_MS = 15_000;
+/** While this device waits to be let in, with somebody holding the other one: the press is seen in seconds. */
+const WAITING_LISTING_MS = 4_000;
 const MAX_LIVE_STREAMS = 3;
 export const MAX_HELD_TRANSCRIPTS = 12;
 /** Bytes, never an event count: the only ceiling a tab has, per session. */
@@ -503,6 +514,8 @@ export interface AppState {
   localMachineId: MachineId | null;
   me: Me | null;
   machines: MachineState[];
+  /** Yours, and not shown to this device: named so one can be retired, never opened (Q1.665). */
+  hidden: readonly HiddenMachine[];
   rootsByMachine: ReadonlyMap<MachineId, readonly string[]>;
   pluginsByMachine: ReadonlyMap<MachineId, readonly PluginSummary[]>;
   sessions: SessionRow[];
@@ -521,6 +534,8 @@ export interface AppState {
   pluginsRead: ReadonlyMap<MachineId, "known" | "failed">;
   /** Devices asking to be let in to a machine, as its last listing said; a machine with none is absent. */
   devicesWaiting: ReadonlyMap<MachineId, number>;
+  /** Waiting for this account to say they are its own: new devices, scripts' keys, and machines whose agents would message others (Q1.668). */
+  asking: readonly Asking[];
   transcripts: ReadonlyMap<SessionKey, Transcript>;
   commands: ReadonlyMap<SessionKey, AgentCommandList>;
   /** Never written to `cpError`, which would take over the whole app. */
@@ -569,6 +584,7 @@ class AppStore implements StreamSink {
     localMachineId: null,
     me: null,
     machines: [],
+    hidden: [],
     rootsByMachine: new Map(),
     pluginsByMachine: new Map(),
     sessions: [],
@@ -580,6 +596,7 @@ class AppStore implements StreamSink {
     listFailingSince: new Map(),
     pluginsRead: new Map(),
     devicesWaiting: new Map(),
+    asking: [],
     transcripts: new Map(),
     commands: new Map(),
     cpError: null,
@@ -641,6 +658,30 @@ class AppStore implements StreamSink {
     },
     now: () => Date.now(),
   });
+  private readonly desk = new ApprovalDesk({
+    device: () => cp.currentDevice(),
+    self: () => deviceStaticKey(),
+    read: () => cp.approvals(),
+    send: (ref, publicKey, vouches) => cp.approve(ref, publicKey, vouches),
+    seed: async () => {
+      const [{ devices }, keys] = await Promise.all([cp.devices(), cp.myKeys()]);
+      const machines = this.vouchTargets().flatMap((one) => (one.owned && one.key !== null ? [{ id: one.id, key: one.key }] : []));
+      return seedTrust(devices, keys, machines);
+    },
+    targets: () => this.vouchTargets(),
+    here: () => {
+      const connection = this.hereDirect();
+      const key = connection?.heldKey() ?? null;
+      return connection === null || key === null ? null : { id: connection.id, key };
+    },
+    asking: (asking) => this.patch({ asking }),
+    linksOwed: () => void this.permissionsChanged(),
+    gone: (error) => ApiError.isApiError(error) && (error.code === "approval_not_found" || error.code === "approval_key_changed"),
+    now: () => Date.now(),
+  });
+  /** Whether the server has said of this device that it is its owner's; what a wait ends on. */
+  private approvedHere: boolean | null = null;
+  private spokenHere: MachineId | null = null;
   private resumeInFlight: Promise<void> | null = null;
   private resumeQueued = false;
   /** Monotonic: what was proved before it may be a slept socket. Only ever raised (`raiseSuspicion`). */
@@ -669,6 +710,8 @@ class AppStore implements StreamSink {
   private readonly rootsByMachine = new Map<MachineId, readonly string[]>();
   /** Replaced, never mutated, so a screen holding the old one sees a new identity. */
   private devicesWaiting: ReadonlyMap<MachineId, number> = new Map();
+  /** As each machine last said; one that has not is nowhere in it. */
+  private readonly lockedByHand = new Map<MachineId, boolean>();
 
   // Chained per session, because meta assigns rather than merges.
   private readonly metaWrites = new Map<
@@ -900,9 +943,8 @@ class AppStore implements StreamSink {
   }
 
   /**
-   * A machine that answers again is the first word that the link is back, so a server still held unreachable is asked now
-   * and its count starts over. Once for that spell: a machine that comes and goes under a server that is really down would
-   * otherwise be a pace of its own (Q3.716). Its own sessions, if they could not be read, are read now too.
+   * The first word that the link is back, so a server still held unreachable is asked now, once per spell: a flapping machine would
+   * otherwise set a pace of its own (Q3.716). Sessions that could not be read are read now too.
    */
   private machinesBack(ids: readonly MachineId[]): void {
     if (ids.length === 0) return;
@@ -986,35 +1028,43 @@ class AppStore implements StreamSink {
     this.patch({ phase: "loading", cpError: null, ...this.serverFacts("unknown", monotonicNow()) });
 
     const began = monotonicNow();
+    /** A sign-in tied to no device yet is shown no machine kept to one: that answer drops nothing and is not drawn, and is asked for again below (Q1.665). */
+    let unplaced = false;
     try {
-      const [me, machines] = await Promise.all([
+      const [me, { machines, hidden, approval }] = await Promise.all([
         cp.me(),
         // Only the password wall is tolerated, keyed on the code, so the screen that fixes it can draw.
-        cp.machines().catch((error: unknown) => {
-          if (ApiError.isApiError(error) && error.code === "password_change_required") return [];
+        this.readMachines().catch((error: unknown): cp.MachineListing => {
+          if (ApiError.isApiError(error) && error.code === "password_change_required") return { machines: [], hidden: [], approval: null };
           throw error;
         }),
         this.refreshLocalMachine(),
       ]);
-      this.records = machines;
-      for (const record of machines) {
-        const id = machineId(record.id);
-        const existing = this.connections.get(id);
-        if (existing) {
-          existing.update(record);
-        } else {
-          this.connections.set(id, this.connect(record));
+      unplaced = hidden.length > 0 && !this.devicePlaced();
+      if (unplaced) {
+        this.patch({ me, meRead: "known", cpError: null, authError: null, ...this.serverFacts("ok", began) });
+      } else {
+        this.records = machines;
+        for (const record of machines) {
+          const id = machineId(record.id);
+          const existing = this.connections.get(id);
+          if (existing) {
+            existing.update(record);
+          } else {
+            this.connections.set(id, this.connect(record));
+          }
         }
+        for (const id of [...this.connections.keys()]) {
+          if (!machines.some((m) => m.id === id)) this.dropMachine(id);
+        }
+        for (const [id, connection] of this.connections) {
+          if (!this.daemons.has(id)) this.daemons.set(id, new DaemonClient(connection));
+        }
+        this.registryKnown = true;
+        this.weighLocalMachine();
+        this.patch({ phase: "ready", me, hidden, meRead: "known", cpError: null, authError: null, ...this.serverFacts("ok", began) });
+        this.noteApproval(approval);
       }
-      for (const id of [...this.connections.keys()]) {
-        if (!machines.some((m) => m.id === id)) this.dropMachine(id);
-      }
-      for (const [id, connection] of this.connections) {
-        if (!this.daemons.has(id)) this.daemons.set(id, new DaemonClient(connection));
-      }
-      this.registryKnown = true;
-      this.weighLocalMachine();
-      this.patch({ phase: "ready", me, meRead: "known", cpError: null, authError: null, ...this.serverFacts("ok", began) });
     } catch (error) {
       // `authFailure` keys on the code: a non-admin's 403 is not a sign-out.
       if (authFailure(error) !== null) return;
@@ -1027,6 +1077,7 @@ class AppStore implements StreamSink {
     // Host order: confirm the account, register the device, then set up. True means this document is leaving.
     if (await this.confirmAccount()) return;
     await this.ensureDevice();
+    if (unplaced) await this.listMachines(this.epoch);
 
     await this.beginSetUp();
 
@@ -1135,8 +1186,30 @@ class AppStore implements StreamSink {
     if (account !== null) await forgetRemembered(account);
   }
 
+  /** The registry, asked again once this computer's own machine has been shown to the device it is asked from (Q1.665). */
+  private async readMachines(): Promise<cp.MachineListing> {
+    const listing = await cp.machines();
+    if (listing.hidden.length === 0 || !this.devicePlaced()) return listing;
+    await this.refreshLocalMachine();
+    const here = this.announcedMachine ?? this.snapshot.localMachineId;
+    if (here === null || !listing.hidden.some((one) => one.id === here)) return listing;
+    try {
+      await cp.showMachineHere(here);
+    } catch (error) {
+      // The server does not know this device yet; bootstrap lists again once it does.
+      if (ApiError.isApiError(error) && error.code === "device_required") return listing;
+      // Any other failure is the listing's: believed as it stands, it would wipe what this computer keeps of its own machine.
+      throw error;
+    }
+    return cp.machines();
+  }
+
+  private devicePlaced(): boolean {
+    return cp.currentDevice() !== null && cp.deviceBound();
+  }
+
   private async ensureDevice(): Promise<void> {
-    if (cp.currentDevice() !== null && cp.deviceBound()) return;
+    if (this.devicePlaced() && !cp.deviceNameOwed()) return;
     try {
       await cp.registerDevice();
     } catch {
@@ -1239,6 +1312,7 @@ class AppStore implements StreamSink {
       await this.machinesChanged("machine-added");
       this.weighLocalMachine(machineId(created.machine.id));
       await this.settleDaemon(created.machine.id);
+      await this.vouchHere(machineId(created.machine.id));
     } catch (error) {
       this.patch({ setup: { step: "failed", said: describe(error) } });
     }
@@ -1324,7 +1398,25 @@ class AppStore implements StreamSink {
     await this.machinesChanged("machine-added");
     this.weighLocalMachine(machineId(created.machine.id));
     await this.settleDaemon(created.machine.id, true);
+    await this.vouchHere(machineId(created.machine.id));
     return true;
+  }
+
+  /** A machine kept to this device starts with its lock on and nobody on its list; loopback needs neither, and the relay path does (Q1.665). */
+  private async vouchHere(id: MachineId): Promise<void> {
+    const label = deviceLabel();
+    const key = nativeBoot()?.devicePublicKey ?? null;
+    const connection = this.connections.get(id);
+    const held = connection?.state().visibility;
+    if (label === null || key === null || connection === undefined || held?.mode !== "listed") return;
+    try {
+      // Shown to nobody else, it takes nothing from the relay either; one set up again for more devices keeps its way in.
+      const alone = held.devices.length <= 1 && !held.agents && (await this.reachedDirectly(connection));
+      const answer = await this.daemons.get(id)?.setDeviceLock(true, { publicKey: key, ...label }, alone ? true : undefined);
+      if (answer !== undefined) this.noteLocalOnly(id, answer);
+    } catch {
+      // Not up yet, or an older build: the first press on Privacy writes it.
+    }
   }
 
   /** `dead` only on a named refusal; `later` after reporting any other failure. */
@@ -1344,20 +1436,23 @@ class AppStore implements StreamSink {
     await startLocalDaemon(again.code, machineId);
     await this.machinesChanged("machine-added");
     await this.settleDaemon(machineId, true);
+    await this.vouchHere(machineId as MachineId);
     return "used";
   }
 
   private async createForThisComputer(boot: NativeBoot): Promise<CreatedMachine> {
+    // Shown to this device alone, so the server has to know which one that is before it can be asked for.
+    await this.ensureDevice();
     // The host name, never `local`: every client reads this label.
     const base = machineLabelFor(boot.hostName);
     try {
-      return await cp.createMachine(base);
+      return await cp.createMachine(base, { private: true });
     } catch (error) {
       if (!ApiError.isApiError(error) || error.code !== "machine_exists") throw error;
       // Sliced first because machineLabelFor truncates last (webcheck pins it).
       const named = machineLabelFor(`${base.slice(0, 61)}-2`);
       if (named === base) throw error;
-      return await cp.createMachine(named);
+      return await cp.createMachine(named, { private: true });
     }
   }
 
@@ -1368,6 +1463,10 @@ class AppStore implements StreamSink {
   }
 
   private dropMachine(id: MachineId): void {
+    // What was kept of it on this device goes too, though no other machine is ever listed again to write the rest.
+    this.records = this.records.filter((record) => record.id !== id);
+    this.rememberSoon();
+    forgetMachineConfig(id);
     for (const [key, row] of this.rows) {
       if (row.ref.machineId === id) {
         this.forgetSession(key);
@@ -1379,6 +1478,7 @@ class AppStore implements StreamSink {
     this.sessionsFailed.delete(id);
     this.pluginsRead.delete(id);
     this.noteDevicesWaiting(id, 0);
+    this.lockedByHand.delete(id);
     this.nextProbeAt.delete(id);
     this.probeFailures.delete(id);
     this.probing.delete(id);
@@ -1523,8 +1623,12 @@ class AppStore implements StreamSink {
     this.serverRaw = SERVER_UNASKED;
     this.serverLearnedAt = null;
     this.listingFailures = 0;
+    this.approvedHere = null;
+    this.spokenHere = null;
     this.patch({
       phase: "signed_out",
+      asking: [],
+      hidden: [],
       me: null,
       meRead: "unknown",
       cpError: null,
@@ -1727,7 +1831,7 @@ class AppStore implements StreamSink {
     this.listingOut = Date.now();
     this.listingAskedAt = this.listingOut;
     try {
-      const machines = await cp.machines();
+      const { machines, hidden, approval } = await this.readMachines();
       if (epoch === this.epoch && asked > this.listingLanded) {
         this.listingLanded = asked;
         this.records = machines;
@@ -1768,7 +1872,8 @@ class AppStore implements StreamSink {
         const firstListing = !this.registryKnown;
         this.registryKnown = true;
         const facts = this.serverFacts("ok", began);
-        this.patch(promote ? { cpError: null, phase: "ready", ...facts } : { cpError: null, ...facts });
+        this.patch(promote ? { cpError: null, phase: "ready", hidden, ...facts } : { cpError: null, hidden, ...facts });
+        this.noteApproval(approval);
         if (promote || this.snapshot.me === null || changed) void this.refreshMe();
         if (firstListing) void this.beginSetUp();
         // Only while unknown: settings screens re-read it through refreshConfig.
@@ -1786,6 +1891,91 @@ class AppStore implements StreamSink {
       }
     } finally {
       if (this.listingAsked === asked) this.listingOut = null;
+    }
+  }
+
+  /** Who waits, and whether this device still does. Its own wait over, a machine that refused it is asked again now, not at its next turn. */
+  private noteApproval(approval: cp.Approval | null): void {
+    const was = this.approvedHere;
+    this.approvedHere = approval?.approved ?? null;
+    if (this.approvedHere === true && was !== true && this.letInAwaited()) {
+      this.nextProbeAt.clear();
+      this.probeFailures.clear();
+      this.soon(0);
+    }
+    if (this.approvedHere === true) void this.speakHere();
+    void this.desk.landed(approval);
+  }
+
+  private letInAwaited(): boolean {
+    return [...this.connections.values()].some((connection) => connection.state().offlineReason === "device_pending");
+  }
+
+  private vouchTargets(): VouchTarget[] {
+    return [...this.connections.values()].map((connection) => {
+      const machine = connection.state();
+      return {
+        id: machine.id,
+        key: connection.heldKey(),
+        owned: machine.owned,
+        enrolled: machine.enrolled,
+        visibility: machine.visibility,
+        linked: machine.agentMessaging !== false && machine.agentMessagingIsolated !== true,
+        lockedByHand: this.lockedByHand.get(machine.id) ?? null,
+      };
+    });
+  }
+
+  /** This account's machine on this computer, while it is reached with nothing in between. */
+  private hereDirect(): MachineConnection | null {
+    const id = this.snapshot.localMachineId;
+    const connection = id === null ? undefined : this.connections.get(id);
+    return connection !== undefined && connection.isDirect() && connection.state().owned ? connection : null;
+  }
+
+  /**
+   * Over loopback this device never showed that machine a key, and its word about others is worth nothing there until it does (Q1.668).
+   * With the lock off too: a machine that knows somebody turns it on at its next start.
+   */
+  private async speakHere(): Promise<void> {
+    const connection = this.hereDirect();
+    const label = deviceLabel();
+    const key = nativeBoot()?.devicePublicKey ?? null;
+    if (connection === null || label === null || key === null || this.spokenHere === connection.id) return;
+    this.spokenHere = connection.id;
+    try {
+      const daemon = this.daemons.get(connection.id);
+      const answer = await daemon?.devices();
+      if (daemon === undefined || answer === undefined || answer.localOnly === true) return;
+      if (answer.devices.some((row) => row.publicKey === key && row.state === "known")) return;
+      await daemon.addDevice({ publicKey: key, name: label.name, platform: label.platform, ref: cp.currentDevice(), kind: "device" });
+    } catch (error) {
+      // Not up yet: asked again after the next listing. An older daemon has nowhere to say it.
+      if (!meansRouteAbsent(error)) this.spokenHere = null;
+    }
+  }
+
+  /** Somebody compared the code on both screens. The listing is asked again, since the bell and the machines' own lists follow it. */
+  async letIn(ask: Pick<Asking, "ref" | "kind" | "publicKey">): Promise<void> {
+    await this.desk.letIn(ask);
+    void this.listMachines(this.epoch, true);
+  }
+
+  askLater(ask: Asking): void {
+    this.desk.later(ask);
+  }
+
+  /** Not theirs: signed out and gone from the account, which an approved device may do to one still waiting. */
+  async turnAway(ask: Asking): Promise<void> {
+    if (ask.kind === "key") await cp.revokeMyKey(ask.ref);
+    else await cp.revokeDevice(ask.ref);
+    this.desk.gone(ask.ref);
+    const kth = keyThumbprint(ask.publicKey);
+    if (kth === null) return;
+    // It asked at the machines as well, and would stand there for a day after it was answered for here.
+    for (const [id, daemon] of this.daemons) {
+      if ((this.devicesWaiting.get(id) ?? 0) === 0) continue;
+      void daemon.removeDevice(kth).then((answer) => this.noteDevicesWaiting(id, deviceRows(answer).waiting.length), () => undefined);
     }
   }
 
@@ -1816,6 +2006,84 @@ class AppStore implements StreamSink {
     const answer = await cp.saveMachinePermissions(id, patch);
     this.connections.get(id)?.noteOwnMessaging(answer);
     void this.permissionsChanged();
+  }
+
+  /** Who a machine is shown to and who it lets in, written in the order `applyAccess` keeps (Q1.665). */
+  async changeAccess(id: MachineId, change: AccessChange): Promise<AccessState | null> {
+    const daemon = this.daemons.get(id);
+    if (daemon === undefined) return null;
+    // Asked afresh: worked out from what the screen held, a press would put out whoever was let in elsewhere since. One unread, nothing is written.
+    const [answer, people, { machines }] = await Promise.all([daemon.devices(), this.accessPeople(), cp.machines()]);
+    const held = machines.find((machine) => machine.id === id)?.visibility;
+    if (held === undefined) throw new Error("This machine is not shown on this device any more.");
+    const connection = this.connections.get(id);
+    const local = this.snapshot.localMachineId === id;
+    const plan = accessPlan({ answer, visibility: held, people, machines: this.otherMachines(id), trust: this.trustHere(), local, change });
+    // Closed to the relay, the machine is reached over loopback or not at all: proved before anything is written.
+    if (plan.localOnly === true && (connection === undefined || !(await this.reachedDirectly(connection)))) {
+      throw new Error("This computer did not answer directly, so nothing was changed.");
+    }
+    const label = deviceLabel();
+    const key = nativeBoot()?.devicePublicKey ?? null;
+    let visibility = held;
+    let after = await applyAccess(plan, daemon, label === null || key === null ? null : { publicKey: key, ...label }, async (patch) => {
+      ({ visibility } = await cp.saveVisibility(id, patch));
+      // A listing asked before this was written may carry the old answer, and would draw the press as undone.
+      this.listingLanded = this.listingAsked;
+      connection?.noteVisibility(visibility);
+    });
+    this.noteLocalOnly(id, after);
+    if (typeof after.lockedByHand === "boolean") this.lockedByHand.set(id, after.lockedByHand);
+    if (change.what === "mode" && after.lock && visibility.agents && !held.agents) {
+      // The server's silence means yes under "all": its agents are open to the other machines again, and those have to be let in too.
+      const agents = accessPlan({ answer: after, visibility, people, machines: this.otherMachines(id), trust: this.trustHere(), local, change: { what: "agents", on: true } });
+      after = await applyAccess({ ...agents, patch: {} }, daemon, null, () => Promise.resolve());
+    }
+    if (plan.patch.agents !== undefined) void this.permissionsChanged();
+    const joined = change.what === "person" && change.on ? people.find((person) => person.ref === change.ref) : undefined;
+    if (joined !== undefined && joined.publicKey !== null && this.approvedHere === true) {
+      // The code compared here is the whole question: said for the other machines too, it is not asked again at each (Q1.668).
+      // Failing, this machine has let it in all the same, and the card goes on asking for the rest.
+      await this.letIn({ ref: joined.ref, kind: joined.kind, publicKey: joined.publicKey }).catch(() => undefined);
+    }
+    return { answer: after, people, visibility };
+  }
+
+  noteLocalOnly(id: MachineId, answer: DevicesAnswer): void {
+    this.connections.get(id)?.noteLocalOnly(answer.localOnly === true);
+  }
+
+  /** Whether this app reaches a machine without the relay, turning its direct connection back on where somebody had it off. */
+  private async reachedDirectly(connection: MachineConnection): Promise<boolean> {
+    if (connection.isDirect()) return true;
+    const off = localOff(connection.id);
+    setLocalOff(connection.id, false);
+    connection.forgetRoute();
+    await this.probe(connection);
+    if (!connection.isDirect()) setLocalOff(connection.id, off);
+    return connection.isDirect();
+  }
+
+  /** The account's devices and the keys its scripts hold. A read that failed is a failure, never an account with no keys. */
+  async accessPeople(): Promise<AccessPerson[]> {
+    const [{ devices }, keys] = await Promise.all([cp.devices(), cp.myKeys()]);
+    return accessPeople(devices, keys);
+  }
+
+  /** Read whatever the server says of this device: one that stopped speaking of approvals would else have its word taken again. */
+  private trustHere(): TrustList | null {
+    const device = cp.currentDevice();
+    return device === null ? null : trustOf(device);
+  }
+
+  /** The owner's other machines, each with the key this device reaches it by. One still asked about is left to its card (Q1.668). */
+  otherMachines(id: MachineId): OtherMachine[] {
+    const trust = this.trustHere();
+    return [...this.connections.values()].flatMap((connection) => {
+      const machine = connection.state();
+      const key = connection.heldKey();
+      return machine.id === id || !machine.owned || key === null || (trust !== null && trust.keys[machine.id]?.key !== key) ? [] : [{ id: machine.id, name: machine.name, publicKey: key }];
+    });
   }
 
   /** Every machine is handed the new policy past its backoff, since a switch left unapplied for fifteen minutes is a lie. */
@@ -1907,9 +2175,8 @@ class AppStore implements StreamSink {
   private async tick(early = false): Promise<void> {
     const epoch = this.epoch;
 
-    // A listing a wake tried before the network was back would otherwise hold "Connecting…" until the next wake (Q3.703).
-    // Not awaited, and paced by `listingPace`: reachable machines keep their poll through a control-plane outage.
-    // A daemon the server says is not dialled in is asked after here too: nothing on the wire would say it is back.
+    // A listing tried before the network was back would hold "Connecting…" until the next wake (Q3.703). Not awaited, so reachable
+    // machines keep their poll; and a daemon not dialled in is asked after here, since nothing on the wire says it is back.
     const troubled = this.snapshot.cpError !== null || this.awayAsks !== null || serverEvidence([...this.connections.values()].map((c) => c.state()));
     // A machine newly down on the wire is asked about at once: which of the two it is decides what the reader is told.
     // Only one the server has not answered since: after that it is a probe the doubt waits for, and another listing settles nothing.
@@ -1924,7 +2191,7 @@ class AppStore implements StreamSink {
       this.connections.size > 0 &&
       cp.currentCredential() !== null &&
       this.listingFree() &&
-      Date.now() - this.listingAskedAt >= FLEET_LISTING_MS
+      Date.now() - this.listingAskedAt >= (this.letInAwaited() ? WAITING_LISTING_MS : FLEET_LISTING_MS)
     ) {
       void this.listMachines(epoch, true);
     }
@@ -2044,6 +2311,8 @@ class AppStore implements StreamSink {
     this.sessionsFailed.delete(connection.id);
     this.listFailing.delete(connection.id);
     this.noteDevicesWaiting(connection.id, typeof listed.devicesPending === "number" ? listed.devicesPending : 0);
+    if (typeof listed.lockedByHand === "boolean") this.lockedByHand.set(connection.id, listed.lockedByHand);
+    else this.lockedByHand.delete(connection.id);
     if (!this.rootsAsked.has(connection.id)) void this.fetchRoots(connection.id);
     if (!this.pluginsByMachine.has(connection.id)) void this.fetchPlugins(connection.id);
 

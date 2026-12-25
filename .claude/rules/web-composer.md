@@ -53,12 +53,12 @@ is a session nothing revives.
 
 **Send** is a circle holding an arrow, one of two exceptions to the radius rule:
 `IconButton`'s `shape` prop in `bits.tsx`, a prop and not a `className` (Tailwind emission
-order). `size="chip"`: 32px of ink, 44px of target. No paper plane; a filled square is
+order). `SEND_BOX`: 32px of ink, 36 under a finger. No paper plane; a filled square is
 Stop's. All four slot occupants take the circle. Q3.560. On the control row its `ml-auto` matters when a
 live agent publishes no controls; at 390px chip values truncate. Q3.563.
 
 **`SendSlot`**: Stop while the box is empty, Send once it is not (`mid-turn-messages.md`).
-The four occupants stack in one 32px cell; a swap fades the old one out, shrinking, under
+The four occupants stack in one cell; a swap fades the old one out, shrinking, under
 the new, on `rise`'s clock (`SWAP_MS`). The arriving layer only fades (its glyph scales, its
 box never), so a first-frame tap lands; a leaving layer is `inert`, `aria-hidden`, and its
 Send is not a submit. `slotSwap.ts` is the pure state: one live occupant, none drawn twice,

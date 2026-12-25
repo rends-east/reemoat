@@ -165,9 +165,8 @@ screen (`GET /sessions/:id/changes` never called). It polls `GET /sessions` per 
 holds sockets for the three newest sessions.
 
 **Every settings-row confirmation is `TwoStep`** (Q3.552): `grep -c '<TwoStep'` over
-`ui/settings/*.tsx` and `AgentBuilder.tsx` is nineteen, two each in `MachineLimitPanel` and
-`AgentsPanel`, per file in `webcheck`. Revoking your own API key (`KeysSection`) is one
-tap, its one consequence the `this browser` row's (`thisBrowsersKey`), never under a
+`ui/settings/*.tsx` and `AgentBuilder.tsx` is twenty-two, per file in `webcheck`. Revoking
+your own API key (`KeysSection`) is one tap, its one consequence the `this browser` row's (`thisBrowsersKey`), never under a
 session credential (Q3.219, Q3.545, Q3.546). Registration (`ServerSection`) is a
 `SwitchRow` in a `TwoStep`: only widening authority is confirmed (Q3.220, Q3.686). Removing
 an assembled agent wears no `danger` (`agent-strip.md`). Every confirmation names its
@@ -202,7 +201,7 @@ returns `null` for Escape; focus to the `aria-selected` row, then back to the tr
 | `settings.ts` | Not the guard (`requireAdmin` is). `SECTION_SPECS` is draw order; `navRows` heads a group once, on its first visible row |
 | `ui/Sheet.tsx` | One element (`OverlaySheet`) serves all, so two cross-dissolve (Q3.484); `sheetTitle`/`sheetUpLabel` decide the head, ◀ only when railless (Q3.432, Q3.473). Several screens draw bars in `SHEET_BODY` via `SHEET_SCREEN` (Q3.472). `SHEET_PANEL` is a definite height, never `max-h`; `SHEET_BODY` a flex column; both pinned. Q3.223 |
 | `ui/MenuDrawer.tsx` | The foot draws the build; `<Mark` pinned absent |
-| `ui/settings/` | Account, Devices, API keys, Machines, Logs, then "Admin": Server, Email, Users (`adminOnly`); Logs only where the shell runs a daemon (Q3.543, Q3.687). At `sm`+ pane and rail use `DEFAULT_SECTION` (never `adminOnly`), never fed to `settingsUp`. `EmailSection` keeps no delivery log (Q3.225). `LogsSection` alone lists program output: this app's daemon, a sentence for a `foreign` one (Q7.140). Server and Email call `store.refreshConfig()` beside `setAnswer`. A loading list draws one `SkeletonRow` (Q3.548, Q3.544). Forms and secrets are leaves (`SettingsLeaf`, Q3.549); keys a `KeyTable` |
+| `ui/settings/` | Account, Devices, Privacy, API keys, Machines, Logs, then "Admin": Server, Email, Users (`adminOnly`); Privacy (`e2ee.md`, Q3.776, Q3.777) and Logs only where the shell runs a daemon (Q3.543, Q3.687). At `sm`+ pane and rail use `DEFAULT_SECTION` (never `adminOnly`), never fed to `settingsUp`. `EmailSection` keeps no delivery log (Q3.225). `LogsSection` alone lists program output: this app's daemon, a sentence for a `foreign` one (Q7.140). Server and Email call `store.refreshConfig()` beside `setAnswer`. A loading list draws one `SkeletonRow` (Q3.548, Q3.544). Forms and secrets are leaves (`SettingsLeaf`, Q3.549); keys a `KeyTable` |
 
 `webcheck`'s own `tsconfig.check.json` is the only place `@types/node` and the DOM lib
 coexist; the NodeNext root cannot type-check this package. Every pure function it imports

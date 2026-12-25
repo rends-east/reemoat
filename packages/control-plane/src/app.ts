@@ -13,7 +13,8 @@ import {
   parseMachineKey,
 } from "../../../src/relay/protocol.js";
 import { MAX_STATEMENT_KEYS, jwkThumbprint, signToken, x25519Jwk, type TokenClaims } from "../../../src/token.js";
-import { deviceKeyFor } from "./devices.js";
+import { approvalsBy, approvalsFor, isApproved, keepApprovals, keyOfRef, readApprovals, waitingFor } from "./approvals.js";
+import { deviceKeyFor, liveDeviceFor, startsApproved } from "./devices.js";
 import { machineKeyFor, setMachineKey } from "./machinekeys.js";
 import {
   activePublicKeys,
@@ -129,6 +130,17 @@ import {
   writeMachineMessaging,
 } from "./permissions.js";
 import {
+  MAX_VISIBLE_DEVICES,
+  addVisibleDevice,
+  agentsChoice,
+  callerRef,
+  dropVisibility,
+  ownRefs,
+  shownTo,
+  visibilityOf,
+  writeVisibility,
+} from "./visibility.js";
+import {
   clearMachineLimit,
   effectiveLimit,
   instanceMachineLimit,
@@ -151,12 +163,15 @@ import {
 import {
   DeviceLimitError,
   MAX_DEVICES_PER_USER,
+  adoptable,
+  adoptableAtSignIn,
   adoptDevice,
   listDevices,
   readDeviceId,
   readDeviceInput,
   readDevicePublicKey,
   revokeDevice,
+  signedInBeside,
 } from "./devices.js";
 import { listSessions, mintSession, resolveSession, revokeAllSessions, revokeSession, touchSession } from "./sessions.js";
 import {
@@ -175,6 +190,7 @@ import {
   RESET_MAIL_THROTTLE,
   resetKey,
   resetMailKey,
+  ACCOUNT_WRITE_THROTTLE,
   WRITE_THROTTLE,
   writeKey,
 } from "./throttle.js";
@@ -286,6 +302,12 @@ interface Caller {
 
 type AppEnv = { Variables: { caller: Caller } };
 
+const MACHINE_HIDDEN =
+  "this machine is hidden from this device. Let the device in on that computer, under Settings → Privacy";
+
+const DEVICE_WAITING = "this device is waiting to be approved itself — approve it from one you already use";
+const NO_DEVICE_TO_SHOW = "this sign-in names no device, so the machine would be hidden from it too";
+
 export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv> {
   const { db, issuer, tokenTtlSeconds } = options;
   const relayUrl = options.relayUrl ?? null;
@@ -379,15 +401,22 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const resetMailThrottle = new LoginThrottle(RESET_MAIL_THROTTLE);
 
   const writeThrottle = new LoginThrottle(WRITE_THROTTLE);
+  const accountWriteThrottle = new LoginThrottle(ACCOUNT_WRITE_THROTTLE);
+  const credentialOf = (caller: Caller): string => caller.sessionId ?? caller.apiKeyId ?? caller.userId;
 
   // Null means carry on. Recorded with fail, since a legitimate write is still a write.
-  // There are **nineteen** call sites; relaycheck compares that word with the calls.
+  // There are **twenty-four** call sites; relaycheck compares that word with the calls.
   const spendWrite = (c: Context, what: string): Response | null => {
     const caller = c.get("caller");
-    const key = writeKey(caller.userId, what);
-    const decision = writeThrottle.check(key);
-    if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
-    writeThrottle.fail(key);
+    // The credential's own first: a stolen sign-in that floods a route must not hold its owner out of it (Q1.667).
+    for (const [counter, key] of [
+      [writeThrottle, writeKey(credentialOf(caller), what)],
+      [accountWriteThrottle, writeKey(caller.userId, what)],
+    ] as const) {
+      const decision = counter.check(key);
+      if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
+      counter.fail(key);
+    }
     return null;
   };
 
@@ -569,7 +598,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       let deviceId: string | null = null;
       if (offered !== null) {
         try {
-          deviceId = adoptDevice(db, String(user["id"]), readDeviceId((body["device"] as Record<string, unknown>)["id"]), offered);
+          const userId = String(user["id"]);
+          const offeredId = readDeviceId((body["device"] as Record<string, unknown>)["id"]);
+          deviceId = adoptDevice(db, userId, adoptableAtSignIn(db, userId, offeredId, offered.publicKey ?? null), offered);
         } catch (error) {
           if (!(error instanceof DeviceLimitError)) throw error;
         }
@@ -684,6 +715,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       keyset: announcedKeyset(db).statement,
       tunnelKey,
       relay: relayUrl === null ? null : { url: relayUrl },
+      // Said here because it must stand before the first dial: a machine hidden from its owner's devices starts with its lock on (Q1.665).
+      deviceLock: visibilityOf(db, machineId).mode === "listed",
+      // A provisioned machine's owner has no terminal on it: with every device lost, nobody could open it again (Q1.668).
+      deviceApproval: !(typeof enroller === "string" && enroller.startsWith("pk_")),
       serverTime: now,
     });
   });
@@ -1288,21 +1323,20 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     });
   });
 
-  // Null when verified, else the refusal. Both callers spend passwordChangeKey, keyed on user id so a login spray cannot block it.
-  // The caller decides whether to ask; narrower than the deleted proveCurrentPassword, it cannot grow its own exemption (Q1.630, Q7.81).
+  // Null when verified, else the refusal. Counted per credential: a login spray cannot block it, nor a stolen sign-in its owner.
   const verifyCurrentPassword = async (
-    c: Context,
-    userId: string,
+    c: Context<AppEnv>,
     current: unknown,
     storedHash: string,
   ): Promise<Response | null> => {
     if (current === undefined || current === null || current === "") {
-      return jsonError(c, 400, "bad_request", "currentPassword is required");
+      // Read by whoever holds an app from before the question was asked, whose press lands here with nothing in it.
+      return jsonError(c, 400, "password_required", "this needs your current password; update the app if it does not ask for it");
     }
     if (typeof current !== "string" || current.length > MAX_PASSWORD_FIELD_CHARS) {
       return jsonError(c, 400, "bad_request", "currentPassword must be a string");
     }
-    const key = passwordChangeKey(userId);
+    const key = passwordChangeKey(credentialOf(c.get("caller")));
     const decision = throttle.check(key);
     if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
     throttle.fail(key);
@@ -1312,6 +1346,20 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     }
     throttle.succeed(key);
     return null;
+  };
+
+  // For the acts that lock an owner out or outlast their sign-in (Q1.667): the credential alone is what a thief would hold.
+  // Null when proved, and for an account with no password row, whose API key is all the proof there is.
+  const provePassword = async (c: Context<AppEnv>, current: unknown): Promise<Response | null> => {
+    const userId = c.get("caller").userId;
+    const stored = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(userId);
+    if (stored === undefined) return null;
+    try {
+      return await verifyCurrentPassword(c, current, String(stored["hash"]));
+    } catch (error) {
+      if (error instanceof PasswordBusyError) return passwordBusy(c);
+      throw error;
+    }
   };
 
   // Between here and THE SECOND LINE: the routes an account owing a password change can still reach.
@@ -1343,7 +1391,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     try {
       if (stored !== undefined) {
         // Whichever credential presents: a key is no way round the password on the route that replaces it.
-        const refused = await verifyCurrentPassword(c, caller.userId, current, String(stored["hash"]));
+        const refused = await verifyCurrentPassword(c, current, String(stored["hash"]));
         if (refused !== null) return refused;
       }
 
@@ -1390,8 +1438,16 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   });
 
   // revokedCount, not revoked: the single-session deletes answer a boolean under that name.
-  app.delete("/v1/me/sessions", (c) => {
+  app.delete("/v1/me/sessions", async (c) => {
+    const writeGuard = spendWrite(c, "session_revoke");
+    if (writeGuard !== null) return writeGuard;
+
     const caller = c.get("caller");
+    // Your own sign-in is yours to end; any other is ended with the password (Q1.667).
+    if (listSessions(db, caller.userId).some((row) => row.id !== caller.sessionId)) {
+      const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
+      if (refused !== null) return refused;
+    }
     const keep = c.req.query("keepCurrent") === "1" ? caller.sessionId : null;
     return c.json({ revokedCount: revokeAllSessions(db, caller.userId, keep) });
   });
@@ -1414,7 +1470,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
     let deviceId: string;
     try {
-      deviceId = adoptDevice(db, caller.userId, readDeviceId(body["id"]), input);
+      deviceId = adoptDevice(db, caller.userId, adoptable(db, caller, readDeviceId(body["id"]), input.publicKey ?? null), input);
     } catch (error) {
       if (error instanceof DeviceLimitError) {
         return jsonError(
@@ -1466,6 +1522,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
   app.get("/v1/me/devices", (c) => {
     const caller = c.get("caller");
+    const mayRead = isApproved(db, caller) === true;
     return c.json({
       devices: listDevices(db, caller.userId).map((row) => ({
         id: row.id,
@@ -1474,39 +1531,103 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         createdAt: row.createdAt,
         revokedAt: row.revokedAt,
         lastSeenAt: row.lastSeenAt,
-        // A boolean, never the key: false for a row from before keys and for a lost key alike.
+        // False for a row from before keys and for a lost key alike.
         hasKey: row.hasKey,
         keySetAt: row.keySetAt,
+        // The public half, so a computer can be told which key to let in; what it lets in is compared by eye there (Q1.665).
+        // To an approved caller, or of its own: whoever can name a device's key may sign in as that device (adoptable).
+        publicKey: mayRead || row.id === caller.deviceId ? row.publicKey : null,
+        // False until somebody says from an approved device that it is theirs (Q1.668).
+        approved: row.approved,
         current: caller.deviceId !== null && row.id === caller.deviceId,
       })),
       limit: MAX_DEVICES_PER_USER,
     });
   });
 
-  // Scoped to the caller inside revokeDevice; missing and not yours are both 404. Retiring the device you hold is allowed.
-  app.delete("/v1/me/devices/:id", (c) => {
+  // Scoped to the caller; missing, retired and not yours are all 404, before a password is asked for. None is asked for
+  // to give up the device you hold (Q1.667), or from an approved device to turn away one still waiting (Q1.668).
+  app.delete("/v1/me/devices/:id", async (c) => {
     const writeGuard = spendWrite(c, "device_revoke");
     if (writeGuard !== null) return writeGuard;
 
     const caller = c.get("caller");
-    const revoked = revokeDevice(db, caller.userId, c.req.param("id"));
+    const id = c.req.param("id");
+    const own = id === caller.deviceId && !signedInBeside(db, caller.userId, id, caller.sessionId);
+    const turnedAway = caller.via === "session" && isApproved(db, caller) === true && isApproved(db, { userId: caller.userId, apiKeyId: null, deviceId: id }) === false;
+    if (!own && !turnedAway && liveDeviceFor(db, caller.userId, id) !== null) {
+      const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
+      if (refused !== null) return refused;
+    }
+    const revoked = revokeDevice(db, caller.userId, id);
     if (revoked === null) return jsonError(c, 404, "device_not_found", "no such device");
     return c.json({ revoked: true, sessionsRevoked: revoked.sessionsRevoked });
   });
 
-  app.delete("/v1/me/sessions/:id", (c) => {
+  // What an approved app has to say about the account's other keys, and what it has said (Q1.668).
+  app.get("/v1/me/approvals", (c) => {
+    const caller = c.get("caller");
+    const key = caller.deviceId === null ? null : deviceKeyFor(db, caller.deviceId);
+    const approved = isApproved(db, caller);
+    return c.json({
+      approved,
+      // Another waiting device is nobody's to answer for, so it is not told who else waits.
+      waiting: approved === true ? waitingFor(db, caller.userId) : [],
+      made: key === null ? [] : approvalsBy(db, caller.userId, key),
+    });
+  });
+
+  // Marks a key as the account's and keeps what this device says of it to each machine. The server can make no such word itself.
+  app.post("/v1/me/approvals", async (c) => {
+    const writeGuard = spendWrite(c, "approval");
+    if (writeGuard !== null) return writeGuard;
+
+    const caller = c.get("caller");
+    const by = caller.deviceId === null ? null : deviceKeyFor(db, caller.deviceId);
+    if (caller.via !== "session" || by === null) {
+      return jsonError(c, 409, "device_required", "only a signed-in device can approve another");
+    }
+    if (isApproved(db, caller) !== true) {
+      return jsonError(c, 403, "device_waiting", DEVICE_WAITING);
+    }
+    const body = await readJsonObject(c);
+    const ref = body?.["ref"];
+    const publicKey = readDevicePublicKey(body?.["publicKey"]);
+    const entries = readApprovals(body?.["vouches"]);
+    if (typeof ref !== "string" || publicKey === null || entries === null) {
+      return jsonError(c, 400, "bad_request", "ref, publicKey and vouches are required");
+    }
+    const held = keyOfRef(db, caller.userId, ref);
+    if (held === null) return jsonError(c, 404, "approval_not_found", "nothing of yours is waiting under that id");
+    // The code compared on two screens is of the key: another key since is another code.
+    if (held !== publicKey) return jsonError(c, 409, "approval_key_changed", "it has another key since — compare its code again");
+    return c.json({ approved: true, kept: keepApprovals(db, caller.userId, by, { ref, publicKey }, entries) });
+  });
+
+  app.delete("/v1/me/sessions/:id", async (c) => {
+    const writeGuard = spendWrite(c, "session_revoke");
+    if (writeGuard !== null) return writeGuard;
+
     const caller = c.get("caller");
     const id = c.req.param("id");
     // Scoped to the caller, so another account's session id is 404, never 403.
     const row = db.prepare("SELECT id FROM user_sessions WHERE id = ? AND user_id = ?").get(id, caller.userId);
     if (!row) return jsonError(c, 404, "session_not_found", "no such session");
+    if (id !== caller.sessionId) {
+      const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
+      if (refused !== null) return refused;
+    }
     revokeSession(db, id);
     return c.json({ revoked: true });
   });
 
   // Your own API keys: only the holder lists and revokes them (Q1.631).
 
-  app.get("/v1/me/keys", (c) => c.json({ keys: apiKeyRows(db, c.get("caller").userId) }));
+  app.get("/v1/me/keys", (c) => {
+    const caller = c.get("caller");
+    const mayRead = isApproved(db, caller) === true;
+    return c.json({ keys: apiKeyRows(db, caller.userId).map((row) => (mayRead || row.id === caller.apiKeyId ? row : { ...row, publicKey: null })) });
+  });
 
   app.delete("/v1/me/keys/:keyId", (c) => {
     const writeGuard = spendWrite(c, "key_revoke");
@@ -1518,13 +1639,16 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({ revoked: true });
   });
 
-  // A session is enough, no password asked (Q1.630): every key is listed and one tap to revoke. Capped at MAX_KEYS_PER_USER.
+  // With the password, whichever credential asks: a key outlives the sign-in it was made from (Q1.667). Capped at MAX_KEYS_PER_USER.
   app.post("/v1/me/keys", async (c) => {
     const writeGuard = spendWrite(c, "key");
     if (writeGuard !== null) return writeGuard;
 
     const caller = c.get("caller");
+    const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
+    if (refused !== null) return refused;
 
+    // Counted after the wait above, or two requests at once would both find room for the last key.
     const live = Number(
       db.prepare("SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ? AND revoked_at IS NULL").get(caller.userId)?.[
         "n"
@@ -1580,7 +1704,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({ keyId: caller.apiKeyId, bound: true, keySetAt: bound.keySetAt, replaced: bound.kind === "replaced" });
   });
 
-  // A session is enough; an API key must prove the password first, since the address is the reset channel (Q1.630, Q1.403).
+  // With the password, whichever credential asks: the address is what a password is reset through (Q1.667, Q1.403).
   // An address somebody else verified is stored as an unverified claim, not refused: the verification answers 409.
   app.put("/v1/me/email", async (c) => {
     // Spends a write slot: every call enqueues two mails into the shared outbox, and mayMail follows the recipient (Q1.413, Q7.79).
@@ -1596,19 +1720,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const checked = checkEmailAddress(body?.["email"]);
     if (!checked.ok) return jsonError(c, 400, "bad_request", checked.message);
 
-    // An API key proves the password before any write or mail; an account with no password row is exempt, its key being the proof.
-    if (caller.via === "api_key") {
-      const stored = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(caller.userId);
-      if (stored !== undefined) {
-        try {
-          const refused = await verifyCurrentPassword(c, caller.userId, body?.["currentPassword"], String(stored["hash"]));
-          if (refused !== null) return refused;
-        } catch (error) {
-          if (error instanceof PasswordBusyError) return passwordBusy(c);
-          throw error;
-        }
-      }
-    }
+    // Before any write or mail.
+    const refused = await provePassword(c, body?.["currentPassword"]);
+    if (refused !== null) return refused;
 
     const existing = emailOf(db, caller.userId);
 
@@ -1621,7 +1735,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     }
 
     const now = Date.now();
-    // The old address is notified before the row is overwritten, verified or not: for a session it is the owner's only warning.
+    // The old address is notified before the row is overwritten, verified or not: whoever still reads it may be the owner.
     if (existing !== null && existing.emailFolded !== checked.folded) {
       send(
         existing.email,
@@ -1716,18 +1830,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       jsonError(c, 409, "last_admin", "you are this server's only admin; add another before deleting this account");
     if (soleAdmin(caller.userId)) return lastAdmin();
 
-    const stored = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(caller.userId);
-    if (stored !== undefined) {
-      try {
-        const refused = await verifyCurrentPassword(c, caller.userId, body["currentPassword"], String(stored["hash"]));
-        if (refused !== null) return refused;
-      } catch (error) {
-        if (error instanceof PasswordBusyError) return passwordBusy(c);
-        throw error;
-      }
-      // Two admins leaving at once both passed the first check.
-      if (soleAdmin(caller.userId)) return lastAdmin();
-    }
+    const refused = await provePassword(c, body["currentPassword"]);
+    if (refused !== null) return refused;
+    // Two admins leaving at once both passed the first check.
+    if (soleAdmin(caller.userId)) return lastAdmin();
 
     const removed = removeUser(db, caller.userId, Date.now());
     return c.json({
@@ -1758,6 +1864,11 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           "ORDER BY m.name ASC",
       )
       .all(caller.userId);
+    // An owner's alone to hide: a machine shared with this caller is listed whatever its owner's devices are shown (Q1.665).
+    const ref = callerRef(caller);
+    const hiddenIds = new Set(
+      rows.filter((row) => row["label"] !== null && !shownTo(db, String(row["id"]), ref)).map((row) => String(row["id"])),
+    );
     // Over-limit machines are listed, not filtered, so the owner can still retire one.
     const overLimit = overLimitMachineIds(db);
     const ownerDisabled = ownerDisabledMachineIds(db);
@@ -1785,8 +1896,19 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       if (id.startsWith("pk_")) return "a provisioning key";
       return enrolledByName.get(id) ?? "a deleted account";
     };
+    const approved = isApproved(db, caller);
     return c.json({
-      machines: rows.map((row) => ({
+      // On the listing every app already asks for, so nothing else is polled: whether this one waits, and how many wait for it.
+      approval: { approved, waiting: approved === true && caller.via === "session" ? waitingFor(db, caller.userId).length : 0 },
+      // Named so the owner can still retire one, and so the computer itself can ask to be shown again.
+      hidden: rows
+        .filter((row) => hiddenIds.has(String(row["id"])))
+        .map((row) => ({
+          id: String(row["id"]),
+          name: String(row["label"]),
+          lastSeenAt: lastSeenAt(String(row["id"])),
+        })),
+      machines: rows.filter((row) => !hiddenIds.has(String(row["id"]))).map((row) => ({
         id: String(row["id"]),
         name: labelOrName(row["label"], String(row["name"])),
         enrolled: row["enrolled_at"] !== null,
@@ -1808,6 +1930,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
               agentMessaging: accountOn && !messagingOff.has(String(row["id"])),
               agentMessagingMachine: !messagingOff.has(String(row["id"])),
               agentMessagingIsolated: isolated.has(String(row["id"])),
+              visibility: visibilityOf(db, String(row["id"])),
             }),
       })),
     });
@@ -1825,6 +1948,11 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const named = readLabel(body["name"]);
     if (!named.ok) return jsonError(c, 400, "bad_request", named.message);
     const label = named.label;
+    const hidden = body["private"] ?? false;
+    if (typeof hidden !== "boolean") return jsonError(c, 400, "bad_request", "private must be true or false");
+    const only = hidden ? callerRef(caller) : null;
+    // Hidden with nobody named it would be hidden from the computer creating it.
+    if (hidden && only === null) return jsonError(c, 409, "device_required", NO_DEVICE_TO_SHOW);
 
     ensureSigningKey(db);
 
@@ -1833,7 +1961,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     }
 
     const quota = effectiveLimit(db, caller.userId);
-    const created = createOwnedMachine(db, caller.userId, label, ALL_SCOPES, quota.limit);
+    const created = createOwnedMachine(db, caller.userId, label, ALL_SCOPES, quota.limit, Date.now(), only);
     if ("error" in created) {
       if (created.error === "too_many") {
         return jsonError(
@@ -1866,6 +1994,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           agentMessaging: accountMessaging(db, caller.userId).on,
           agentMessagingMachine: true,
           agentMessagingIsolated: false,
+          visibility: visibilityOf(db, created.id),
         },
         enrollment: { code: enrollment.code, expiresAt: enrollment.expiresAt },
         // From the server, not the browser's origin: in dev that is Vite's proxy port, which a machine cannot reach.
@@ -1881,6 +2010,80 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (owner === null) return null;
     return owner.userId === c.get("caller").userId ? owner : null;
   };
+
+  // A machine not shown to the asking device is that device's to give up or to ask back, and nothing else (Q1.665).
+  // Its own code, never the unknown machine's 404: the owner is told it exists by `hidden` above, and an app that read "gone" would buy another.
+  app.use("/v1/machines/:id/*", async (c, next) => {
+    const caller = c.get("caller");
+    const id = resolveMachineRef(db, caller.userId, c.req.param("id") ?? "");
+    const owner = id === null ? null : ownerOf(db, id);
+    const open = c.req.method === "POST" && /\/(?:revoke|visibility\/me)$/.test(c.req.path);
+    if (!open && owner !== null && owner.userId === caller.userId && !shownTo(db, owner.id, callerRef(caller))) {
+      return jsonError(c, 403, "machine_hidden", MACHINE_HIDDEN);
+    }
+    return next();
+  });
+
+  // Whom a machine is shown to. The machine's own lock decides who enters; the app writes both, and takes that lock off only after this.
+  app.put("/v1/machines/:id/visibility", async (c) => {
+    const writeGuard = spendWrite(c, "visibility");
+    if (writeGuard !== null) return writeGuard;
+
+    const caller = c.get("caller");
+    const body = await readJsonObject(c);
+    const owned = ownedMachine(c);
+    if (owned === null) return jsonError(c, 404, "machine_not_found", "no such machine");
+    const given = { mode: body?.["mode"], devices: body?.["devices"], agents: body?.["agents"] };
+    const wellTyped =
+      (given.mode === undefined || given.mode === "all" || given.mode === "listed") &&
+      (given.agents === undefined || given.agents === null || typeof given.agents === "boolean") &&
+      (given.devices === undefined ||
+        (Array.isArray(given.devices) &&
+          given.devices.length <= MAX_VISIBLE_DEVICES &&
+          given.devices.every((ref) => typeof ref === "string" && ref.length <= 64)));
+    if (!wellTyped || Object.values(given).every((value) => value === undefined)) {
+      return jsonError(c, 400, "bad_request", "give mode (all or listed), devices (a list of ids) or agents (true, false or null)");
+    }
+    const held = visibilityOf(db, owned.id);
+    const mode = given.mode === undefined ? held.mode : (given.mode as "all" | "listed");
+    const ref = callerRef(caller);
+    if (mode === "listed" && ref === null) return jsonError(c, 409, "device_required", NO_DEVICE_TO_SHOW);
+    // Else it could hide every machine from the devices that would turn it away; showing one to all is the way back (Q1.668).
+    const showsOnly = given.mode === "all" && given.devices === undefined && given.agents === undefined;
+    if (!showsOnly && isApproved(db, caller) !== true && !startsApproved(db, caller.userId, null)) {
+      return jsonError(c, 403, "device_waiting", DEVICE_WAITING);
+    }
+    const named = Array.isArray(given.devices) ? (given.devices as string[]) : held.devices;
+    const agents = given.agents === undefined ? agentsChoice(db, owned.id) : (given.agents as boolean | null);
+    const now = Date.now();
+    db.exec("BEGIN");
+    try {
+      // The asking device is always on the list, or this request would hide the machine from whoever made it.
+      writeVisibility(db, owned.id, { mode, devices: ref === null ? [] : ownRefs(db, owned.userId, [ref, ...named]), agents }, now);
+      // Ended here, so the relay refuses the other machines before their daemons hear, as isolating does (Q1.654).
+      if (!visibilityOf(db, owned.id).agents) {
+        db.prepare("UPDATE machine_links SET revoked_at = ? WHERE revoked_at IS NULL AND target_machine_id = ?").run(now, owned.id);
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return c.json({ machineId: owned.id, visibility: visibilityOf(db, owned.id) });
+  });
+
+  // The computer itself, asking under a device id the list does not hold. It opens nothing: the machine still lets in only the keys it knows.
+  app.post("/v1/machines/:id/visibility/me", (c) => {
+    const writeGuard = spendWrite(c, "visibility");
+    if (writeGuard !== null) return writeGuard;
+
+    const owned = ownedMachine(c);
+    if (owned === null) return jsonError(c, 404, "machine_not_found", "no such machine");
+    const ref = callerRef(c.get("caller"));
+    if (ref === null) return jsonError(c, 409, "device_required", NO_DEVICE_TO_SHOW);
+    if (!shownTo(db, owned.id, ref)) addVisibleDevice(db, owned.id, ref);
+    return c.json({ machineId: owned.id, visibility: visibilityOf(db, owned.id) });
+  });
 
   app.patch("/v1/machines/:id", async (c) => {
     const writeGuard = spendWrite(c, "machine_rename");
@@ -1954,6 +2157,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       if (changed === 1) {
         burned = burnMachineCodes(db, owned.id, now);
         releaseOwner(db, owned.id);
+        dropVisibility(db, owned.id);
       }
       db.exec("COMMIT");
     } catch (error) {
@@ -1995,7 +2199,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const writeGuard = spendWrite(c, "machine_share");
     if (writeGuard !== null) return writeGuard;
 
-    // Every await precedes ownedMachine, so the ownership check and the insert run in one synchronous turn.
     const body = await readJsonObject(c);
     if (!body) return jsonError(c, 400, "bad_request", "expected a JSON object body");
     const userId = body["userId"];
@@ -2007,6 +2210,12 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       return jsonError(c, 400, "bad_request", `scopes must be an array drawn from ${ALL_SCOPES.join(", ")}`);
     }
 
+    // A share outlives the sign-in it was made from and a password change after it (Q1.667).
+    if (ownedMachine(c) === null) return jsonError(c, 404, "machine_not_found", "no such machine");
+    const refused = await provePassword(c, body["currentPassword"]);
+    if (refused !== null) return refused;
+
+    // Read again after the last await, so the ownership check and the insert run in one synchronous turn.
     const owned = ownedMachine(c);
     if (owned === null) return jsonError(c, 404, "machine_not_found", "no such machine");
     if (userId === owned.userId) {
@@ -2101,6 +2310,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     // The same 404 as an unknown machine. A user with no grant should not be
     // able to enumerate the fleet by watching 403s come back instead of 404s.
     if (!grant) return jsonError(c, 404, "machine_not_found", "no such machine");
+    if (ownerOf(db, machineId)?.userId === caller.userId && !shownTo(db, machineId, callerRef(caller))) {
+      return jsonError(c, 403, "machine_hidden", MACHINE_HIDDEN);
+    }
 
     if (machine["revoked_at"] !== null) {
       return jsonError(c, 403, "machine_revoked", "this machine has been revoked");
@@ -2182,6 +2394,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         // The static key the machine must answer with; null until it announces one, and the client never falls back without it.
         key: machineKeyFor(db, machineId),
       },
+      // What the account's other devices said of the key named above, for the machine to weigh (Q1.668).
+      vouches: deviceKey === null ? [] : approvalsFor(db, caller.userId, { ref: callerRef(caller) ?? "", publicKey: deviceKey }, machineId),
       // So a client can tell "my clock is wrong" from "the token was refused".
       serverTime: Date.now(),
     });
@@ -2350,7 +2564,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       })
       .filter((target) => {
         const held = machineMessaging(db, target.id);
-        return held.on && !held.isolated;
+        return held.on && !held.isolated && visibilityOf(db, target.id).agents;
       });
 
     const now = Date.now();
@@ -2402,6 +2616,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           token: signToken(claims, signing.kid, signing.privateKey),
           expiresAt: claims.exp * 1000,
           target: { id: target.id, name: target.name, key: target.key, relayUrl: relayUrlFor(target.id) },
+          vouches: approvalsFor(db, caller.userId, { ref: source.id, publicKey: sourceKey }, target.id),
         };
       }),
       messaging: true,
@@ -2441,6 +2656,12 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
     const existing = db.prepare("SELECT id FROM users WHERE name = ?").get(trimmed);
     if (existing) return jsonError(c, 409, "user_exists", "a user with that name already exists");
+
+    // Another admin may delete the one who made it, so a stolen admin sign-in may not make one (Q1.667).
+    if (isAdmin) {
+      const refused = await provePassword(c, body["currentPassword"]);
+      if (refused !== null) return refused;
+    }
 
     const password = invite === null ? generatePassword() : null;
     let hash: string | null = null;
@@ -3321,6 +3542,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       if (changed === 1) {
         burned = burnMachineCodes(db, machineId, now);
         releaseOwner(db, machineId);
+        dropVisibility(db, machineId);
       }
       db.exec("COMMIT");
     } catch (error) {
@@ -3432,7 +3654,11 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       ).run(userId, machineId, ALL_SCOPES.join(" "), now);
       // Burn outstanding codes: the mint guard does not stop redeeming a code kept from before the adoption.
       // Only on an acquisition: burning on a re-label would kill the owner's in-flight code.
-      if (isAcquisition) codesInvalidated = burnMachineCodes(db, machineId, now);
+      if (isAcquisition) {
+        codesInvalidated = burnMachineCodes(db, machineId, now);
+        // The previous owner's devices mean nothing to the next one; a re-label keeps what its owner chose.
+        dropVisibility(db, machineId);
+      }
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
@@ -3655,6 +3881,7 @@ function removeUser(
     );
     if (marked !== 1) return;
     codesInvalidated += burnMachineCodes(db, machineId, removedAt);
+    dropVisibility(db, machineId);
     machinesRevoked += 1;
   };
 
@@ -3763,7 +3990,7 @@ function readLabel(raw: unknown): { ok: true; label: string } | { ok: false; mes
 // Never key_hash, nor the bound key itself; revoked rows are listed rather than filtered, so a leaked key can be seen dead.
 function apiKeyRows(db: DatabaseSync, userId: string): Record<string, unknown>[] {
   return db
-    .prepare("SELECT id, prefix, created_at, revoked_at, last_used_at, public_key, key_set_at FROM api_keys WHERE user_id = ? ORDER BY created_at ASC")
+    .prepare("SELECT id, prefix, created_at, revoked_at, last_used_at, public_key, key_set_at, approved FROM api_keys WHERE user_id = ? ORDER BY created_at ASC")
     .all(userId)
     .map((row) => ({
       id: String(row["id"]),
@@ -3772,7 +3999,9 @@ function apiKeyRows(db: DatabaseSync, userId: string): Record<string, unknown>[]
       revokedAt: row["revoked_at"] === null ? null : Number(row["revoked_at"]),
       lastUsedAt: row["last_used_at"] === null ? null : Number(row["last_used_at"]),
       bound: row["public_key"] !== null,
+      publicKey: row["public_key"] === null ? null : String(row["public_key"]),
       keySetAt: row["key_set_at"] === null ? null : Number(row["key_set_at"]),
+      approved: Number(row["approved"]) === 1,
     }));
 }
 
@@ -3790,8 +4019,8 @@ function bindApiKey(db: DatabaseSync, userId: string, keyId: string, publicKey: 
   if (held === publicKey && heldAt !== null) return { kind: "same", keySetAt: heldAt };
   if (held !== null && !replace) return { kind: "elsewhere", keySetAt: heldAt };
   const changed = db
-    .prepare("UPDATE api_keys SET public_key = ?, key_set_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND public_key IS ?")
-    .run(publicKey, now, keyId, userId, held);
+    .prepare("UPDATE api_keys SET public_key = ?, key_set_at = ?, approved = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND public_key IS ?")
+    .run(publicKey, now, startsApproved(db, userId, null) ? 1 : 0, keyId, userId, held);
   if (Number(changed.changes) !== 1) return { kind: "elsewhere", keySetAt: null };
   return { kind: held === null ? "bound" : "replaced", keySetAt: now };
 }

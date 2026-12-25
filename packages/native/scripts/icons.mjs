@@ -1,7 +1,6 @@
 /**
- * Draws the app icon at every size a bundle asks for. Replaces `tauri icon`, which rewrites the
- * launcher XMLs and the adaptive foreground: this writes only TARGETS and ANDROID, and no XML.
- * The mark is read off `favicon.svg` and inset to the platforms' grids (native-packaging.md, Q4.128).
+ * Draws the app icon at every size a bundle asks for, off `favicon.svg` (Q4.128). Not `tauri icon`, which rewrites the launcher
+ * XMLs and the adaptive foreground: this writes only TARGETS and ANDROID, and no XML.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

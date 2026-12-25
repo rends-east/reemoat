@@ -29,7 +29,7 @@ pnpm client diff <id> <path>         # patch on stdout, header on stderr
 pnpm client workspace <id> | rmworkspace <id> [--force] [--delete-branch]
 pnpm client plugins | plugin install <archive> | plugin remove <id>   # .tar.gz or .zip
 pnpm client devices | devices approve <code> | devices remove <id>     # the machine's own list (e2ee.md)
-pnpm client devices lock | devices unlock
+pnpm client devices lock | devices unlock | devices open     # open: back on the relay, the lock kept
 pnpm client plugin enable <id> | disable <id> | view <id> [screen|settings]
 # a remote machine's tasks and board, by API key: pnpm reemoat (cli.md); this one is loopback
 ```

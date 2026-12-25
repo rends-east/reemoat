@@ -81,6 +81,8 @@ const USAGE = `Reemoat client — drive the daemon from a terminal
   devices approve <code>           let a waiting one in, by the code it shows
   devices remove <id>              forget one; its open connections end
   devices lock | unlock            only these may connect | whoever the server vouches for
+  devices open                     take the relay's connections again, the lock kept: for a
+                                   machine kept to its own computer
 
   plugins                          what is installed, and what each may reach
   plugin install <archive>         install or update one; a .tar.gz or a .zip.
@@ -876,7 +878,15 @@ async function main(): Promise<void> {
     case "devices": {
       const verb = positionals[1];
       const show = (answer: DevicesAnswer): void => {
-        out(`lock: ${answer.lock ? "on — only the devices below may connect" : "off"}`);
+        out(
+          `lock: ${
+            answer.localOnly
+              ? "on — kept to this computer; nothing connects through the relay"
+              : answer.lock
+                ? "on — only the devices below may connect"
+                : "off"
+          }`,
+        );
         if (answer.fingerprint !== null) out(`this machine: ${answer.fingerprint}`);
         if (answer.devices.length === 0) out("no device has connected through the relay yet");
         for (const device of answer.devices) {
@@ -892,12 +902,12 @@ async function main(): Promise<void> {
         show(await api<DevicesAnswer>("/devices"));
         return;
       }
-      if (verb === "lock" || verb === "unlock") {
+      if (verb === "lock" || verb === "unlock" || verb === "open") {
         show(
           await api<DevicesAnswer>("/devices/lock", {
             method: "PUT",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ on: verb === "lock" }),
+            body: JSON.stringify(verb === "open" ? { on: true, localOnly: false } : { on: verb === "lock" }),
           }),
         );
         return;
@@ -911,7 +921,7 @@ async function main(): Promise<void> {
         show(await api<DevicesAnswer>(`/devices/${encodeURIComponent(wanted)}`, { method: "DELETE" }));
         return;
       }
-      fail("usage: devices | devices approve <code> | devices remove <id> | devices lock | devices unlock");
+      fail("usage: devices | devices approve <code> | devices remove <id> | devices lock | devices unlock | devices open");
     }
 
     // Paste-a-token only: the login wizard wants a screen holding the run open, and a printed login code is lost.

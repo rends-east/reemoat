@@ -274,12 +274,8 @@
   }
 }
 
-/*
- * The dark palette: the same names, so no component knows which one is on. Each token keeps its light
- * twin's job and its ratio to surface; elevation reads lighter, text stops short of white (Q3.669).
- * Unlayered, like the :root block it overrides. data-theme is set before the first paint by public/theme.js
- * and afterwards by theme.ts.
- */
+/* The dark palette: the same names, each at its light twin's job and ratio to surface (Q3.669). Unlayered, like the :root block it
+ * overrides. data-theme is set before the first paint by public/theme.js and afterwards by theme.ts. */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --color-ink: #11100e;

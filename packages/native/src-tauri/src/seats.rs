@@ -1,9 +1,5 @@
-//! The webviews, and the only file that builds one (Q7.149). macOS: one window, a child webview
-//! per account, a switch hides one and shows another; every page shares one `WKWebsiteDataStore`,
-//! so `localStorage` is shared. Elsewhere: one `WebviewWindow` rebound and reloaded (tao packs
-//! Linux children into a `GtkBox` and ignores their bounds). Every webview is `main`'s config,
-//! which carries `dragDropEnabled: false`, with `on_navigation(is_our_own)`. Nothing here holds a
-//! `Host` lock across a webview call: the main thread takes `seats` on every page load.
+//! The only file that builds a webview (Q7.149): on macOS a child per account in one window, elsewhere one rebound and reloaded.
+//! Nothing here holds a `Host` lock across a webview call: the main thread takes `seats` on every page load.
 
 use std::error::Error;
 

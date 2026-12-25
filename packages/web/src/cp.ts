@@ -1,5 +1,6 @@
 import type { AuthFailure } from "./account";
 import { authFailure, WrongAccount } from "./account";
+import type { Asking, MadeVouch, SentVouch } from "./approvals";
 import { ApiError, readJson, withTimeout } from "./http";
 import { parseInstanceConfig } from "./instance";
 import type { CpInit } from "./native";
@@ -12,6 +13,7 @@ import {
   nativeBoot,
   setNativeDevice,
 } from "./native";
+import { dropTrust, startTrust } from "./trust";
 import type { ConfigField, InstanceConfig } from "./instance";
 import type {
   AdminUser,
@@ -22,7 +24,9 @@ import type {
   IssuedToken,
   MachineLinkAnswer,
   MachinePermissions,
+  HiddenMachine,
   MachineRecord,
+  MachineVisibility,
   Me,
   SessionRecord,
   SessionToken,
@@ -30,53 +34,11 @@ import type {
 
 const CREDENTIAL_STORAGE = "reemoat.credential";
 
-/**
- * What previous builds wrote, read once and adopted under the name above.
- *
- * Two of them now, and both are read for the same reason: **a rename must not sign
- * anybody out.** `remoslop.credential` is the same credential under the old
- * product name, and `remoslop.apiKey` is older still — an `rk_` key, which is a
- * valid bearer either way, since `callerAuth` on the control plane takes both
- * kinds. A deploy that stopped reading either would have logged out every open tab
- * in the fleet for no reason at all.
- *
- * Adopted rather than merely tolerated: the value moves to the new name and the
- * old one is removed, so these have an end date rather than being extra names that
- * have to keep working for ever. Ordered newest-first, so a tab holding both takes
- * the session token over the older key.
- */
-/*
- * ⚠ **These are historical literals and must never be renamed with the product.**
- *
- * A blanket rename caught them once and the failure was immediate and total:
- * `setSession` writes `CREDENTIAL_STORAGE` and then sweeps this list, so with the
- * same string in both, signing in deleted the credential it had just written and
- * every request went out unauthenticated. `webcheck` caught it on the first run.
- *
- * What these name is not this product — it is **what is already sitting in
- * somebody's browser**, written by a build that shipped under the old name. They
- * stop being useful only once no tab in the fleet has been signed in since before
- * the rename, and then they are deleted rather than updated.
- */
+/** What earlier builds left in a browser, newest first: adopted under the name above and swept, so a rename signs nobody out. */
+// Never renamed with the product: with one string in both, `setSession` deletes the credential it has just written (Q7.71).
 const LEGACY_STORAGE = ["remoslop.credential", "remoslop.apiKey"];
 
-/**
- * Which device this browser is registered as, on this origin.
- *
- * **Deliberately a separate key rather than a field beside the credential**, and
- * not merely for tidiness: it survives a sign-out. That is the whole behaviour —
- * signing out ends a session, and the computer you signed out of is still the same
- * computer, so the next sign-in re-binds the same row rather than registering a
- * second one for one machine.
- *
- * `LEGACY_STORAGE` has no twin here and never will: nothing wrote this under an
- * older name, so there is nothing to adopt and nothing to sweep.
- *
- * A browser origin scopes this for free, which is why it needs no origin in the
- * key — the asymmetry with the native shell, where one webview origin serves every
- * server and `config.rs` keys the same value by origin, is `native-shell.md`'s and
- * is not an inconsistency.
- */
+/** This browser's device on this origin. A key of its own because it outlives a sign-out: the next sign-in re-binds its row. */
 const DEVICE_STORAGE = "reemoat.device";
 
 const CP_TIMEOUT_MS = 10_000;
@@ -202,6 +164,8 @@ export function rememberDevice(id: string): void {
 }
 
 export function forgetDevice(): void {
+  const held = currentDevice();
+  if (held !== null) dropTrust(held);
   if (inNativeShell()) {
     setNativeDevice(null);
     return;
@@ -342,16 +306,43 @@ async function registerOnce(): Promise<string | null> {
     body: JSON.stringify(device),
   });
   rememberDevice(body.id);
+  // Named for the first time, it speaks for nobody until somebody presses here; one it already was keeps what it had.
+  if (device.id !== body.id) startTrust(body.id);
+  noteDeviceNamed(body.id, device.name);
   return body.id;
+}
+
+const DEVICE_NAMED = "reemoat.deviceNamed.";
+
+function noteDeviceNamed(id: string, name: string): void {
+  try {
+    window.localStorage.setItem(DEVICE_NAMED + id, name);
+  } catch {
+    // Unwritten means the next launch says the name again, which changes nothing.
+  }
+}
+
+/** The server was last told another name than this device goes by now: every Android phone was "localhost" to it (Q1.665). */
+export function deviceNameOwed(): boolean {
+  const held = currentDevice();
+  const label = deviceLabel();
+  if (held === null || label === null) return false;
+  try {
+    return window.localStorage.getItem(DEVICE_NAMED + held) !== label.name;
+  } catch {
+    return false;
+  }
 }
 
 export async function devices(): Promise<{ devices: DeviceRecord[]; limit: number }> {
   return await cpFetch<{ devices: DeviceRecord[]; limit: number }>("/v1/me/devices");
 }
 
-export function revokeDevice(id: string): Promise<{ revoked: boolean; sessionsRevoked: number }> {
+/** `current` is asked for every device but this one, by the server too (Q1.667). */
+export function revokeDevice(id: string, current?: string): Promise<{ revoked: boolean; sessionsRevoked: number }> {
   return cpFetch<{ revoked: boolean; sessionsRevoked: number }>(`/v1/me/devices/${encodeURIComponent(id)}`, {
     method: "DELETE",
+    body: JSON.stringify({ currentPassword: current }),
   });
 }
 
@@ -391,12 +382,19 @@ export async function sessions(): Promise<SessionRecord[]> {
   return body.sessions;
 }
 
-export function revokeSession(id: string): Promise<{ revoked: boolean }> {
-  return cpFetch<{ revoked: boolean }>(`/v1/me/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+/** Somebody else's sign-in, never this one: that is `logout`, which asks for nothing. */
+export function revokeSession(id: string, current: string | undefined): Promise<{ revoked: boolean }> {
+  return cpFetch<{ revoked: boolean }>(`/v1/me/sessions/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    body: JSON.stringify({ currentPassword: current }),
+  });
 }
 
-export async function revokeOtherSessions(): Promise<number> {
-  const body = await cpFetch<{ revokedCount: number }>("/v1/me/sessions?keepCurrent=1", { method: "DELETE" });
+export async function revokeOtherSessions(current: string | undefined): Promise<number> {
+  const body = await cpFetch<{ revokedCount: number }>("/v1/me/sessions?keepCurrent=1", {
+    method: "DELETE",
+    body: JSON.stringify({ currentPassword: current }),
+  });
   return body.revokedCount;
 }
 
@@ -406,6 +404,9 @@ export interface ApiKeyRecord {
   createdAt: number;
   revokedAt: number | null;
   lastUsedAt?: number | null;
+  // The key a script reaches machines with; undefined from an older control plane, null while it holds none.
+  publicKey?: string | null;
+  approved?: boolean;
 }
 
 export async function myKeys(): Promise<ApiKeyRecord[]> {
@@ -418,27 +419,19 @@ export function revokeMyKey(keyId: string): Promise<{ revoked: boolean }> {
   return cpFetch<{ revoked: boolean }>(`/v1/me/keys/${encodeURIComponent(keyId)}`, { method: "DELETE" });
 }
 
-export function mintMyKey(): Promise<{ apiKey: string }> {
-  return cpFetch<{ apiKey: string }>("/v1/me/keys", { method: "POST" });
+/** `current` is undefined only for an account that has no password to give (Q1.667). */
+export function mintMyKey(current: string | undefined): Promise<{ apiKey: string }> {
+  return cpFetch<{ apiKey: string }>("/v1/me/keys", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword: current }),
+  });
 }
 
-/**
- * Set or change it. A confirmation goes out; nothing is verified until it is used.
- *
- * A session is the whole proof (Q1.630): the route asked for the current
- * password until 2026-09-04 and the owner took that out, knowing the chain the
- * control plane's own docblock on `PUT /v1/me/email` records. An API key is not
- * (Q1.630, amended 2026-09-05): the route asks a key holder with a password for
- * `currentPassword`, which this call never sends — `SignIn` takes no key, so the
- * one browser that presents one is the legacy adoption from `LEGACY_STORAGE`,
- * and on the email leaf it draws the server's 400 sentence with no field to
- * answer it. Whether that adoption should drop an `rk_` key rather than adopt
- * it as a bearer is an owner's call, recorded here rather than decided.
- */
-export function setMyEmail(email: string): Promise<{ email: string; verified: boolean }> {
+/** A confirmation goes out; nothing is verified until it is used. */
+export function setMyEmail(email: string, current: string | undefined): Promise<{ email: string; verified: boolean }> {
   return cpFetch<{ email: string; verified: boolean }>("/v1/me/email", {
     method: "PUT",
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, currentPassword: current }),
   });
 }
 
@@ -449,9 +442,56 @@ export function verifyMyEmail(token: string): Promise<{ email: string; verified:
   });
 }
 
-export async function machines(): Promise<MachineRecord[]> {
-  const body = await cpFetch<{ machines: MachineRecord[] }>("/v1/machines");
-  return body.machines;
+export interface MachineListing {
+  machines: MachineRecord[];
+  /** Yours, and not shown to this device; empty from a control plane that hides none (Q1.665). */
+  hidden: HiddenMachine[];
+  /** Whether this device waits to be said for, and how many wait for it; null from a control plane that asks nobody. */
+  approval: Approval | null;
+}
+
+export interface Approval {
+  /** Null for a sign-in with no device key, about which there is nothing to say. */
+  approved: boolean | null;
+  waiting: number;
+}
+
+export async function machines(): Promise<MachineListing> {
+  const body = await cpFetch<{ machines: MachineRecord[]; hidden?: HiddenMachine[]; approval?: Approval }>("/v1/machines");
+  return { machines: body.machines, hidden: Array.isArray(body.hidden) ? body.hidden : [], approval: body.approval ?? null };
+}
+
+export interface ApprovalsAnswer {
+  approved: boolean | null;
+  waiting: Asking[];
+  made: MadeVouch[];
+}
+
+/** Who waits to be said for, and what this device has already said. Empty to a device that is waiting itself (Q1.668). */
+export function approvals(): Promise<ApprovalsAnswer> {
+  return cpFetch<ApprovalsAnswer>("/v1/me/approvals");
+}
+
+export function approve(ref: string, publicKey: string, vouches: readonly SentVouch[]): Promise<{ approved: true; kept: number }> {
+  return cpFetch<{ approved: true; kept: number }>("/v1/me/approvals", { method: "POST", body: JSON.stringify({ ref, publicKey, vouches }) });
+}
+
+/** Only what is named changes. The asking device is always kept on the list, so this can never hide a machine from itself. */
+export function saveVisibility(
+  id: string,
+  patch: { mode?: MachineVisibility["mode"]; devices?: string[]; agents?: boolean | null },
+): Promise<{ machineId: string; visibility: MachineVisibility }> {
+  return cpFetch<{ machineId: string; visibility: MachineVisibility }>(`/v1/machines/${encodeURIComponent(id)}/visibility`, {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  });
+}
+
+/** For the computer the machine runs on, signed in under a device the list does not hold. */
+export function showMachineHere(id: string): Promise<{ machineId: string; visibility: MachineVisibility }> {
+  return cpFetch<{ machineId: string; visibility: MachineVisibility }>(`/v1/machines/${encodeURIComponent(id)}/visibility/me`, {
+    method: "POST",
+  });
 }
 
 export function renameMachine(id: string, name: string): Promise<{ id: string; name: string; owned: boolean }> {
@@ -465,11 +505,11 @@ export function mintEnrollment(id: string): Promise<EnrollmentCode> {
   return cpFetch<EnrollmentCode>(`/v1/machines/${encodeURIComponent(id)}/enrollments`, { method: "POST" });
 }
 
-/** Every call permanently spends one of the owner's machine slots, so check the limit first. */
-export function createMachine(name: string): Promise<CreatedMachine> {
+/** Every call permanently spends one of the owner's machine slots, so check the limit first. `private` shows it to this device alone. */
+export function createMachine(name: string, only: { private: boolean }): Promise<CreatedMachine> {
   return cpFetch<CreatedMachine>("/v1/machines", {
     method: "POST",
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, ...only }),
   });
 }
 
@@ -567,10 +607,11 @@ export async function adminUsers(): Promise<AdminUserRow[]> {
   return body.users;
 }
 
-export function adminCreateUser(name: string, isAdmin: boolean, email?: string): Promise<CreatedUser> {
+export function adminCreateUser(name: string, isAdmin: boolean, email?: string, current?: string): Promise<CreatedUser> {
+  const address = email?.trim();
   return cpFetch<CreatedUser>("/v1/admin/users", {
     method: "POST",
-    body: JSON.stringify({ name, isAdmin, email: email !== undefined && email.trim().length > 0 ? email.trim() : undefined }),
+    body: JSON.stringify({ name, isAdmin, email: address === "" ? undefined : address, currentPassword: current }),
   });
 }
 

@@ -10,23 +10,20 @@ import {
 } from "../../account";
 import * as cp from "../../cp";
 import { agentWasRecorded, describeAgent, deviceLine } from "../../device";
-import { errorText } from "../../http";
 import { mailUsable, type InstanceConfig } from "../../instance";
 import { nativeBoot } from "../../native";
 import { navigate } from "../../router";
-import { settingsLeafPath, settingsPath } from "../../settings";
+import { endSignInPath, settingsLeafPath, settingsPath } from "../../settings";
 import { store } from "../../store";
 import type { Me, SessionRecord } from "../../wire";
 import {
   Badge,
   Button,
-  DangerButton,
   Empty,
   FIELD,
   Monogram,
   SkeletonRow,
   Spinner,
-  TwoStep,
   personEmoji,
   shortDuration,
 } from "../bits";
@@ -34,6 +31,7 @@ import { toast } from "../Toast";
 import { MeUnread } from "../Unreachable";
 import { Field } from "../kit/Field";
 import { ActionRow, EmptyRow, Group, LinkRow, TABLE, TD, TWO_STEP_ROW, ValueRow } from "../kit/List";
+import { CurrentPassword, hasPassword, ProvenAct } from "./ProvenAct";
 import { TaskBoardSetting } from "./TaskBoardSetting";
 
 /** Your own account as grouped rows; each form is its own leaf route that walks back here by replace (Q3.549). */
@@ -121,7 +119,7 @@ function PasswordForm({ me, onDone }: { me: Me; onDone: () => void }): ReactNode
   const [error, setError] = useState<string | null>(null);
 
   // An account from before passwords sets a first one with no current password; its API key is the proof.
-  const firstTime = me.hasPassword === false;
+  const firstTime = !hasPassword(me);
   const problem = next.length > 0 || confirm.length > 0 ? passwordProblem(current, next, confirm) : null;
   const ready = !busy && next.length > 0 && confirm.length > 0 && problem === null && (firstTime || current.length > 0);
 
@@ -144,32 +142,7 @@ function PasswordForm({ me, onDone }: { me: Me; onDone: () => void }): ReactNode
 
   return (
     <form onSubmit={submit} className={fieldCol}>
-      {/* A hidden username field, so a password manager updates the right saved entry. */}
-      <input
-        type="text"
-        name="username"
-        autoComplete="username"
-        value={me.name}
-        readOnly
-        tabIndex={-1}
-        className="sr-only"
-      />
-
-      {!firstTime && (
-        <Field label="Current password">
-          {({ id }) => (
-            <input
-              id={id}
-              type="password"
-              autoComplete="current-password"
-              value={current}
-              onChange={(event) => setCurrent(event.target.value)}
-              autoFocus
-              className={FIELD}
-            />
-          )}
-        </Field>
-      )}
+      <CurrentPassword me={me} label="Current password" value={current} onChange={setCurrent} autoFocus />
 
       {/* The rule is said once: as the hint until it is broken, then as the problem under the fields. */}
       <Field label="New password" hint={problem === null ? `At least ${PASSWORD_MIN} characters.` : undefined}>
@@ -218,65 +191,6 @@ function PasswordForm({ me, onDone }: { me: Me; onDone: () => void }): ReactNode
   );
 }
 
-function DeleteAccountForm({ me, onDone }: { me: Me; onDone: () => void }): ReactNode {
-  const [current, setCurrent] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // As on the password form: an account its API key signs in has no password to ask for.
-  const keyOnly = me.hasPassword === false;
-  const ready = !busy && (keyOnly || current.length > 0);
-
-  const remove = (): void => {
-    if (!ready) return;
-    setBusy(true);
-    setError(null);
-    // No `finally`: a success leaves this page, and the button must not come back for a second press.
-    void store.deleteAccount(keyOnly ? undefined : current).catch((cause: unknown) => {
-      setError(deleteAccountError(cause));
-      setBusy(false);
-    });
-  };
-
-  return (
-    // Enter deletes nothing; only the button does.
-    <form onSubmit={(event) => event.preventDefault()} className={fieldCol}>
-      <p className="text-xs text-muted">
-        {`This deletes the account ${me.name}, its sign-ins and API keys, and takes its machines off this server. Conversations and files stay on those machines. It cannot be undone.`}
-      </p>
-
-      <input type="text" name="username" autoComplete="username" value={me.name} readOnly tabIndex={-1} className="sr-only" />
-
-      {!keyOnly && (
-        <Field label="Password">
-          {({ id }) => (
-            <input
-              id={id}
-              type="password"
-              autoComplete="current-password"
-              value={current}
-              onChange={(event) => setCurrent(event.target.value)}
-              autoFocus
-              className={FIELD}
-            />
-          )}
-        </Field>
-      )}
-
-      {error !== null && <p className="text-sm text-danger">{error}</p>}
-
-      <div className="flex items-center gap-2">
-        <DangerButton icon={Trash2} disabled={!ready} onClick={remove}>
-          {busy ? <Spinner /> : "Delete account"}
-        </DangerButton>
-        <Button disabled={busy} onClick={onDone}>
-          Cancel
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 /** Unconfirmed is said aloud because it cannot receive a reset; with mail unusable the row goes to Email settings or nowhere. */
 function EmailRow({ me, config }: { me: Me; config: InstanceConfig | null }): ReactNode {
   const address = typeof me.email === "string" && me.email.length > 0 ? me.email : null;
@@ -308,18 +222,21 @@ function EmailRow({ me, config }: { me: Me; config: InstanceConfig | null }): Re
   );
 }
 
-function EmailForm({ onDone }: { onDone: () => void }): ReactNode {
+function EmailForm({ me, onDone }: { me: Me; onDone: () => void }): ReactNode {
   const [address, setAddress] = useState("");
+  const [current, setCurrent] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const ready = !busy && address.trim().length > 0 && (!hasPassword(me) || current.length > 0);
+
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (busy || address.trim().length === 0) return;
+    if (!ready) return;
     setBusy(true);
     setError(null);
     void cp
-      .setMyEmail(address.trim())
+      .setMyEmail(address.trim(), hasPassword(me) ? current : undefined)
       .then(() => {
         toast("ok", "Check that address for a link.");
         void store.refreshMe();
@@ -331,12 +248,10 @@ function EmailForm({ onDone }: { onDone: () => void }): ReactNode {
 
   return (
     <form onSubmit={submit} className={fieldCol}>
-      {/* No password asked: the session is the proof (Q1.630). */}
-      <Field label="Address" error={error}>
-        {({ id, describedBy }) => (
+      <Field label="Address">
+        {({ id }) => (
           <input
             id={id}
-            aria-describedby={describedBy}
             type="email"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
@@ -349,12 +264,10 @@ function EmailForm({ onDone }: { onDone: () => void }): ReactNode {
           />
         )}
       </Field>
+      <CurrentPassword me={me} value={current} onChange={setCurrent} />
+      {error !== null && <p className="text-sm text-danger">{error}</p>}
       <div className="flex items-center gap-2">
-        <Button
-          type="submit"
-          tone="primary"
-          disabled={busy || address.trim().length === 0}
-        >
+        <Button type="submit" tone="primary" disabled={!ready}>
           {busy ? <Spinner /> : "Send a link"}
         </Button>
         <Button onClick={onDone} disabled={busy}>
@@ -369,7 +282,6 @@ function EmailForm({ onDone }: { onDone: () => void }): ReactNode {
 function SignIns(): ReactNode {
   const [rows, setRows] = useState<SessionRecord[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [confirming, setConfirming] = useState(false);
 
   const refresh = (): void => {
     void cp
@@ -384,15 +296,6 @@ function SignIns(): ReactNode {
   useEffect(refresh, []);
 
   const others = rows === null ? 0 : rows.filter((row) => !row.current).length;
-
-  // Handed to `TwoStep`, which owns the wait: the question closes on the 200 and
-  // stands beside the toast on a failure.
-  const signOutOthers = (): Promise<void> =>
-    cp.revokeOtherSessions().then((count) => {
-      // The count the server actually revoked; sign-in, not device, since a device survives this.
-      toast("ok", count === 1 ? "1 other sign-in ended." : `${count} other sign-ins ended.`);
-      refresh();
-    });
 
   return (
     <Group title="Signed in" count={rows === null || rows.length === 0 ? undefined : String(rows.length)}>
@@ -417,34 +320,28 @@ function SignIns(): ReactNode {
         <table className={TABLE}>
           <tbody>
             {rows.map((row) => (
-              <SignInRow key={row.id} row={row} onChanged={refresh} />
+              <SignInRow key={row.id} row={row} />
             ))}
           </tbody>
         </table>
       )}
-      {/* One act over N rows, so it confirms in place (Q3.218); the per-row Sign out stays one tap. */}
       {!failed && others > 0 && (
-        <TwoStep
-          armed={confirming}
-          onArm={setConfirming}
-          align="end"
-          className={TWO_STEP_ROW}
-          question={`Sign out ${others} other device${others === 1 ? "" : "s"}?`}
-          act={{ label: "Sign out", danger: true, icon: LogOut }}
-          onAct={signOutOthers}
-          rest={
-            <Button size="sm" onClick={() => setConfirming(true)} className="ml-auto">
-              {`Sign out ${others} other${others === 1 ? "" : "s"}`}
-            </Button>
-          }
-        />
+        <div className={`flex items-center ${TWO_STEP_ROW}`}>
+          <Button size="sm" onClick={() => navigate(settingsLeafPath("end-sign-ins"))} className="ml-auto">
+            {`Sign out ${others} other${others === 1 ? "" : "s"}`}
+          </Button>
+        </div>
       )}
     </Group>
   );
 }
 
-function SignInRow({ row, onChanged }: { row: SessionRecord; onChanged: () => void }): ReactNode {
-  const [busy, setBusy] = useState(false);
+/** A device name was chosen by the person, the fallback is a User-Agent guess; neither is evidence. */
+function signInName(row: SessionRecord): string {
+  return row.deviceName ?? deviceLine(row.userAgent);
+}
+
+function SignInRow({ row }: { row: SessionRecord }): ReactNode {
   const now = Date.now();
   const ip = row.ip !== null && row.ip !== undefined && row.ip !== "unknown" ? row.ip : null;
 
@@ -457,8 +354,7 @@ function SignInRow({ row, onChanged }: { row: SessionRecord; onChanged: () => vo
             className="min-w-0 truncate font-medium"
             title={agentWasRecorded(row.userAgent) && describeAgent(row.userAgent) === null ? (row.userAgent ?? undefined) : undefined}
           >
-            {/* A device name was chosen by the person, the fallback is a User-Agent guess; neither is evidence. */}
-            {row.deviceName ?? deviceLine(row.userAgent)}
+            {signInName(row)}
           </span>
           {row.current && (
             <span className="shrink-0">
@@ -476,19 +372,8 @@ function SignInRow({ row, onChanged }: { row: SessionRecord; onChanged: () => vo
       {/* Absent on your own row: Sign out at the bottom is the one way to end this session. Plain, since one danger control per view. */}
       <td className={`${TD} w-px text-right whitespace-nowrap`}>
         {!row.current && (
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void cp
-                .revokeSession(row.id)
-                .then(onChanged)
-                .catch((cause: unknown) => toast("error", errorText(cause)))
-                .finally(() => setBusy(false));
-            }}
-          >
-            {busy ? <Spinner /> : "Sign out"}
+          <Button size="sm" onClick={() => navigate(endSignInPath(row.id))}>
+            Sign out
           </Button>
         )}
       </td>
@@ -497,18 +382,73 @@ function SignInRow({ row, onChanged }: { row: SessionRecord; onChanged: () => vo
 }
 
 /** Done and Cancel navigate back with replace, so Back pops out of the form rather than through it. */
+function backToAccount(): void {
+  navigate(settingsPath("account"), true);
+}
+
 export function PasswordScreen({ me }: { me: Me | null }): ReactNode {
   if (me === null) return <MeUnread />;
-  return <PasswordForm me={me} onDone={() => navigate(settingsPath("account"), true)} />;
+  return <PasswordForm me={me} onDone={backToAccount} />;
 }
 
 export function DeleteAccountScreen({ me }: { me: Me | null }): ReactNode {
   if (me === null) return <MeUnread />;
-  return <DeleteAccountForm me={me} onDone={() => navigate(settingsPath("account"), true)} />;
+  return (
+    <ProvenAct
+      me={me}
+      consequence={`This deletes the account ${me.name}, its sign-ins and API keys, and takes its machines off this server. Conversations and files stay on those machines. It cannot be undone.`}
+      label="Delete account"
+      danger={Trash2}
+      run={(current) => store.deleteAccount(current)}
+      failureText={deleteAccountError}
+      onCancel={backToAccount}
+    />
+  );
+}
+
+/** `signIn` names one sign-in, and null every one but this. */
+export function EndSignInScreen({ me, signIn }: { me: Me | null; signIn: string | null }): ReactNode {
+  const [rows, setRows] = useState<SessionRecord[] | "failed" | null>(null);
+  useEffect(() => {
+    void cp.sessions().then(setRows, () => setRows("failed"));
+  }, []);
+
+  const others = rows === null || rows === "failed" ? [] : rows.filter((row) => !row.current && (signIn === null || row.id === signIn));
+  // Ended elsewhere meanwhile, there is nothing here to press.
+  const gone = Array.isArray(rows) && others.length === 0;
+  useEffect(() => {
+    if (gone) backToAccount();
+  }, [gone]);
+
+  if (me === null) return <MeUnread />;
+  if (rows === "failed") return <Empty failed>Could not read your sessions.</Empty>;
+  const [one] = others;
+  if (one === undefined) return <SkeletonRow />;
+  const run = (current: string | undefined): Promise<void> =>
+    signIn !== null
+      ? cp.revokeSession(signIn, current).then(() => {
+          toast("ok", "Signed out.");
+          backToAccount();
+        })
+      : cp.revokeOtherSessions(current).then((count) => {
+          // The count the server actually revoked; sign-in, not device, since a device survives this.
+          toast("ok", count === 1 ? "1 other sign-in ended." : `${count} other sign-ins ended.`);
+          backToAccount();
+        });
+  return (
+    <ProvenAct
+      me={me}
+      consequence={signIn !== null || others.length === 1 ? `Sign out ${signInName(one)}?` : `Sign out ${others.length} other devices?`}
+      label="Sign out"
+      danger={LogOut}
+      run={run}
+      onCancel={backToAccount}
+    />
+  );
 }
 
 export function EmailScreen({ me, config }: { me: Me | null; config: InstanceConfig | null }): ReactNode {
   if (me === null) return <MeUnread />;
   if (!mailUsable(config)) return <p className="text-xs text-muted">This server cannot send mail.</p>;
-  return <EmailForm onDone={() => navigate(settingsPath("account"), true)} />;
+  return <EmailForm me={me} onDone={backToAccount} />;
 }

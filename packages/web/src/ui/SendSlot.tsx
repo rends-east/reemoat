@@ -1,6 +1,6 @@
 import { ArrowUp, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { IconButton, Spinner } from "./bits";
+import { IconButton, SEND_BOX, Spinner } from "./bits";
 import {
   exitEnded,
   refocusBox,
@@ -13,7 +13,7 @@ import {
 
 const STOPPING = "Stopping — the agent has not finished yet";
 
-/** Send, Stop and the two spinners in one 32px slot: a swap fades the old one out under the new one (Q3.654). */
+/** Send, Stop and the two spinners in one slot: a swap fades the old one out under the new one (Q3.654). */
 export function SendSlot({
   occupant,
   scope,
@@ -63,7 +63,7 @@ export function SendSlot({
     switch (one) {
       case "sending":
         return (
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-brand text-on-brand">
+          <span className={`inline-flex ${SEND_BOX} items-center justify-center rounded-full bg-brand text-on-brand`}>
             <Spinner />
           </span>
         );
@@ -74,7 +74,7 @@ export function SendSlot({
             role="status"
             aria-label={STOPPING}
             title={STOPPING}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-edge-strong bg-surface text-fg"
+            className={`inline-flex ${SEND_BOX} items-center justify-center rounded-full border border-edge-strong bg-surface text-fg`}
           >
             <Spinner />
           </span>
@@ -85,7 +85,7 @@ export function SendSlot({
             icon={Square}
             label="Stop the agent"
             tone="plain"
-            size="chip"
+            size="send"
             shape="round"
             type="button"
             onClick={live ? onStop : undefined}
@@ -98,7 +98,7 @@ export function SendSlot({
             icon={ArrowUp}
             label={shown.label}
             tone="primary"
-            size="chip"
+            size="send"
             shape="round"
             // A leaving Send must not stay the form's default button.
             type={live ? "submit" : "button"}
@@ -111,7 +111,7 @@ export function SendSlot({
 
   const { shown, leaving } = held.slot;
   return (
-    <div ref={here} className="grid h-8 w-8 shrink-0 place-items-center">
+    <div ref={here} className={`grid ${SEND_BOX} shrink-0 place-items-center`}>
       {SLOT_ORDER.map((one) => {
         if (one === shown) {
           // On top, and only its opacity moves: a tap during the swap lands here at full size.

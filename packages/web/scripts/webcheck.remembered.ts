@@ -132,6 +132,8 @@ process.stdout.write("\nwhat a launch draws before anything answers\n");
     epoch: number;
     refreshMachineSessions(connection: unknown, epoch: number): Promise<void>;
     remember(): void;
+    rememberTimer: unknown;
+    listMachines(epoch: number): Promise<void>;
     restartTranscript(key: string, from: number, until: "page" | "replay"): void;
     publish(): void;
   };
@@ -247,6 +249,32 @@ process.stdout.write("\nwhat a launch draws before anything answers\n");
     check("and what is on screen now is what the next launch is given", written?.events.map((stored) => stored.seq), [9_000, 9_001]);
     report("with nothing in either store that signs anybody in", !/rs_kept/.test([...storage.entries()].filter(([name]) => name !== "reemoat.credential").join() + JSON.stringify([...(databases.values() ?? [])].map((rows) => [...rows.values()]))), "no credential");
 
+    // Kept from this device on another one: the machine leaves the listing, and what this device held of it leaves with it (Q1.665).
+    globalThis.fetch = (async (input: RequestInfo | URL): Promise<Response> => {
+      if (String(input) === "/v1/machines") {
+        return new Response(JSON.stringify({ machines: [], hidden: [{ id: "m_kept", name: "studio", lastSeenAt: null }] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    const lasting = [...internals.connections.values()].map((one) => (one as { state(): { id: string } }).state().id);
+    const { rememberConfig, rememberedConfig } = await import("../src/configMemory.js");
+    const controls = { modes: null, options: [{ id: "model", name: "Model", category: "model", current: "a", choices: [{ value: "a", name: "A" }] }] };
+    for (const one of ["m_kept/s_kept", "m_other/s_kept"]) rememberConfig(one as never, controls as never);
+    internals.rememberTimer = null;
+    await internals.listMachines(internals.epoch);
+    check(
+      "a machine this device is no longer shown is gone from the screen, and named as one it is kept from",
+      [lasting.includes("m_kept"), store.getSnapshot().machines.length, store.getSnapshot().sessions.length, store.getSnapshot().hidden.map((one) => one.name)],
+      [true, 0, 0, ["studio"]],
+    );
+    check("with its conversations' controls, and no other machine's", ["m_kept/s_kept", "m_other/s_kept"].map((one) => rememberedConfig(one as never) === undefined), [true, false]);
+    check("the list on disk is due to be written though no machine is left to list", internals.rememberTimer !== null, true);
+    internals.remember();
+    await sleep(20);
+    check("and holds neither it nor its conversation", [(storage.get(LIST) ?? "").includes("m_kept"), names().includes(key)], [false, false]);
+
+    kept.writeList(ACCOUNT, [{ record: kept.lastingMachine(record), roots: [], rows: [] }], now);
+    await kept.keepConversations(ACCOUNT, [{ key, savedAt: now, events: [said(1)], gaps: [], heldBytes: 1, loadedFrom: 1, daemonFirstSeq: 1, clearedAt: null }]);
     store.handleSignedOut("session_revoked" as never);
     await sleep(20);
     check("a sign-in ended by anybody takes both with it", [storage.has(LIST), databases.has(`reemoat.kept.${ACCOUNT}`)], [false, false]);

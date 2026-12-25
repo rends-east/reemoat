@@ -177,6 +177,18 @@ export function rememberConfig(key: SessionKey, config: AgentConfig | undefined)
   markDirty();
 }
 
+/** One machine's rows, once this device is no longer shown it. */
+export function forgetMachineConfig(machine: string): void {
+  const entries = read();
+  const gone = Object.keys(entries).filter((key) => key.startsWith(`${machine}/`));
+  if (gone.length === 0) return;
+  for (const key of gone) {
+    delete entries[key];
+    signatures.delete(key);
+  }
+  markDirty();
+}
+
 export function forgetAllConfig(): void {
   // Reset the cache and the dirty flag first, or a pending flush writes the file straight back.
   cache = {};

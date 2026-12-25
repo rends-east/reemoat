@@ -35,6 +35,7 @@ import { recordDaemonBuild, readAgentClisHeader, readDaemonVersionHeader } from 
 import { pinMachineKey, type MachineKeyPin } from "../machinekeys.js";
 import { resolveTunnelKey } from "../keys.js";
 import { machineStanding } from "../quota.js";
+import { machineById } from "../store.js";
 import { announcedKeyset, type AnnouncedKeyset } from "../trustroot.js";
 import { RelayTunnel, type TunnelRegistry } from "./registry.js";
 
@@ -78,6 +79,15 @@ export function createTunnelEndpoint(options: TunnelEndpointOptions): TunnelEndp
       // SQLITE_BUSY on the shared file, or a database older than the tables.
     }
     return announced;
+  };
+
+  // A dial is refused by its key; a tunnel already up when its machine was retired has only this. Unreadable is not retired.
+  const retired = (machineId: string): boolean => {
+    try {
+      return machineById(db, machineId)?.revoked === true;
+    } catch {
+      return false;
+    }
   };
 
   // The agreed version rides the 101 itself; this event is the only place ws lets a header be added.
@@ -209,6 +219,11 @@ export function createTunnelEndpoint(options: TunnelEndpointOptions): TunnelEndp
         return;
       }
       if (misses >= TUNNEL_PING_MAX_MISSES) {
+        ws.terminate();
+        return;
+      }
+      if (retired(machineId)) {
+        onEvent("tunnel_retired", machineId);
         ws.terminate();
         return;
       }

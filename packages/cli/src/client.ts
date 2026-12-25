@@ -181,7 +181,7 @@ export class Reemoat {
     };
 
     const result = await channelRequest(
-      { relayUrl, token: minted.token, machineKey: weighed.key, staticKey: device.staticKey, device: this.description() },
+      { relayUrl, token: minted.token, machineKey: weighed.key, staticKey: device.staticKey, vouches: minted.vouches, device: this.description() },
       request,
       this.options.timeoutMs,
     );
@@ -216,6 +216,8 @@ export class Reemoat {
             return await again({ reminted: true });
           }
           if (result.reason === "device_not_approved") {
+            // Let in, the word comes with the next capability, never with this one.
+            this.tokens.delete(machine);
             throw new DeviceNotApproved(name, approvalCode(new Uint8Array(Buffer.from(device.publicKey, "base64url"))));
           }
         }

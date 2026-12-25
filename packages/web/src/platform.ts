@@ -47,7 +47,7 @@ export function platformName(raw: string): string {
     case "linux":
       return "Linux";
     case "other":
-      return raw;
+      return raw === "android" ? "Android" : raw;
     default: {
       const exhaustive: never = platform;
       return exhaustive;

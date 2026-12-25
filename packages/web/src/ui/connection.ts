@@ -79,9 +79,8 @@ export function connectionTrouble(state: Watching, scope: ConnectionScope, now: 
 }
 
 /**
- * The server first, by name once its spell has outlasted a reconnect, since nothing else can be asked without it; then a
- * machine that cannot be reached, by name; then the open conversation's stream reconnecting, which is end-to-end encrypted
- * only over the relay (e2ee.md); then a first probe. `now` is monotonic, as every `since` is.
+ * The server first, by name once its spell has outlasted a reconnect; then an unreachable machine; then the open conversation's
+ * stream, end-to-end encrypted only over the relay (e2ee.md); then a first probe. `now` is monotonic, as every `since` is.
  */
 function spellOf(state: Watching, scope: ConnectionScope, now: number): Spell | null {
   const since = state.server.since;

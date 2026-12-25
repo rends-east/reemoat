@@ -3,9 +3,8 @@ import { check, report } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
 import { snapshot as baseSnapshot } from "./webcheck.ws.js";
 
-// The real store, `MachineConnection`, `DaemonClient` and `SessionStream` over a daemon and a link that live on a virtual
-// clock: every answer is delayed on its own, so answers overtake each other, get lost, and sockets die mid-conversation.
-// Only the Noise channel and React are stood in for; the channel keeps `MachineChannel`'s rule that `dispose` ends what is in use.
+// The real store, connection, client and stream over a daemon and a link on a virtual clock: answers overtake and get lost.
+// Only React and the Noise channel are stood in for; the channel keeps `MachineChannel`'s rule that `dispose` ends what is in use.
 
 interface Stored {
   seq: number;

@@ -42,6 +42,7 @@ import {
   SwitchRow,
   reachText,
 } from "./bits";
+import { HiddenHere } from "./HiddenHere";
 import { registryUnread } from "./Unreachable";
 import { CHECKBOX, Field, FIELD_LABEL } from "./kit/Field";
 import { Group } from "./kit/List";
@@ -455,6 +456,7 @@ function NewSession({
             fromRoute={fromRoute}
             me={state.me}
             unread={registryUnread(state)}
+            hidden={state.hidden}
             onChange={setMachine}
           />
         </div>
@@ -899,6 +901,7 @@ function MachineLine({
   fromRoute,
   me,
   unread,
+  hidden,
   onChange,
 }: {
   machines: readonly DrawnMachine[];
@@ -909,6 +912,7 @@ function MachineLine({
   me: Me | null;
   /** Drawn in place of "No machines yet." while the list has not been read; null once it has (Q3.709). */
   unread: ReactNode | null;
+  hidden: AppState["hidden"];
   onChange: (id: MachineId) => void;
 }): ReactNode {
   const settled = fromRoute !== null || reachable.length === 1;
@@ -920,6 +924,15 @@ function MachineLine({
       <div>
         <FieldLabel>Machine</FieldLabel>
         {unread}
+      </div>
+    );
+  }
+
+  if (machines.length === 0 && hidden.length > 0) {
+    return (
+      <div>
+        <FieldLabel>Machine</FieldLabel>
+        <HiddenHere hidden={hidden} />
       </div>
     );
   }

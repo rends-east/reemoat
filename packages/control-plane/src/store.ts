@@ -178,6 +178,9 @@ function migrate(db: DatabaseSync): void {
   const hasDevice = (name: string): boolean => deviceColumns.some((column) => column["name"] === name);
   addColumn(db, hasDevice("public_key"), "ALTER TABLE devices ADD COLUMN public_key TEXT");
   addColumn(db, hasDevice("key_set_at"), "ALTER TABLE devices ADD COLUMN key_set_at INTEGER");
+  // Everything registered before the question was asked is taken as approved, by the default and in the one statement.
+  addColumn(db, hasDevice("approved"), "ALTER TABLE devices ADD COLUMN approved INTEGER NOT NULL DEFAULT 1");
+  addColumn(db, apiKeys.has("approved"), "ALTER TABLE api_keys ADD COLUMN approved INTEGER NOT NULL DEFAULT 1");
   addColumn(db, has("machine_key"), "ALTER TABLE machines ADD COLUMN machine_key TEXT");
   addColumn(db, has("machine_key_set_at"), "ALTER TABLE machines ADD COLUMN machine_key_set_at INTEGER");
   addColumn(db, users.has("password_changed_at"), "ALTER TABLE users ADD COLUMN password_changed_at INTEGER");

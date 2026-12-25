@@ -12,6 +12,7 @@ import {
   type Board,
   type BoardTask,
 } from "../../board";
+import { hiddenMachineText } from "../../deviceAccess";
 import { errorText } from "../../http";
 import { keyOf, refOf, sessionId, type MachineId } from "../../ids";
 import { entered } from "../../keys";
@@ -76,7 +77,7 @@ export function TaskScreen({ state, machineId, taskId }: { state: AppState; mach
         ) : (
           <p className="p-6 text-center text-sm text-muted">
             {machine === undefined
-              ? "That machine is no longer granted to you."
+              ? (hiddenMachineText(state.hidden, machineId) ?? "That machine is no longer granted to you.")
               : machine.reach === "offline"
                 ? `${machine.name} is not reachable right now.`
                 : "That task is not on this machine any more."}
@@ -381,9 +382,8 @@ function reviewColumn(drawn: Board): string {
 }
 
 /**
- * Every column that holds tasks. A configured daemon weighs a move itself, so none is refused here: one it refuses while the
- * agent works is offered again as Stop and move. An older daemon's rules stay: a column that works starts the agent the task
- * holds, so a task no agent holds reaches it through its assignee, and while one works only a closing column may be said over it.
+ * A configured daemon weighs a move itself, so no column is refused here. An older daemon's rules stay: a working column needs an
+ * agent on the task, and while one works only a closing column may be said over it.
  */
 function columnItem(
   drawn: Board,

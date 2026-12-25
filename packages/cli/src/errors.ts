@@ -31,7 +31,7 @@ export class DeviceNotApproved extends ReemoatError {
       "device_not_approved",
       `${machine} only lets in devices its owner approved, and this one is waiting`,
       { approvalCode },
-      `compare the code ${approvalCode} and let it in from the Reemoat app (the machine's Device access), or on ${machine} itself run ` +
+      `let it in from the Reemoat app, if it shows the code ${approvalCode}, or on ${machine} itself run ` +
         `pnpm client devices approve ${approvalCode}. Nothing was sent; run this again once it is let in`,
     );
     this.name = "DeviceNotApproved";

@@ -96,9 +96,8 @@ async function startOn(entry: BoardTask, body: { agent?: string; customAgent?: s
 export type MoveTo = { to: string } | { exit: string; to: string };
 
 /**
- * A person's move on a daemon that runs the board: from the column they saw it in, drawn there at once until the answer
- * (Q3.728). `stop` stops the agent's turn first, the answer to `409 task_working`. Rejects with the daemon's refusal: the
- * caller offers Stop and move on `task_working`, and reads the board again on `task_moved`.
+ * A move from the column the person saw it in, drawn at once (Q3.728). Rejects with the daemon's refusal: the caller offers Stop
+ * and move on `task_working` (`stop` ends the turn first) and reads the board again on `task_moved`.
  */
 export async function moveTo(entry: BoardTask, target: MoveTo, stop = false): Promise<void> {
   const daemon = store.daemonFor(entry.machineId);
@@ -174,11 +173,8 @@ export interface Assigned {
 }
 
 /**
- * Hands a task to whoever was picked (Q3.727, Q3.732, Q3.736). In the intake that names who will do it, an agent or its
- * person, and moves nothing; so does every pick on a daemon that runs the board, where the column says who holds it and a
- * person moves it. On an older daemon anywhere else nobody puts it back in the backlog, its person takes it for review, and
- * an agent starts on it at once. Drawn as it is going to be until its daemon answers, on the machine it is going to (Q3.728).
- * An agent on another machine moves a task nobody has started there.
+ * Names who will do it and moves nothing, in the intake and on a daemon that runs the board; on an older one an agent starts at
+ * once and its person takes it for review (Q3.727, Q3.732, Q3.736). An agent elsewhere moves an unstarted task to its machine.
  */
 export async function assignTask(entry: BoardTask, to: AssignTo, cwd: string): Promise<Assigned> {
   const here: Assigned = { machineId: entry.machineId, taskId: entry.task.id, session: null };
@@ -349,9 +345,8 @@ export function detachSession(entry: BoardTask, ref: SessionRef): Promise<void> 
 }
 
 /**
- * A conversation with no task, let go in a column, becomes a task holding it (stage 7). Made where it is, attached, then moved:
- * a column that works starts a run on its own, which would open a conversation of its own were the chat not on the task first.
- * An older daemon takes the column's status.
+ * Attached before it is moved: a working column starts a run on its own, which would open a conversation of its own were the
+ * chat not on the task first. An older daemon takes the column's status.
  */
 export async function taskFromChat(
   chat: { ref: SessionRef; title: string; agent: string; cwd: string },

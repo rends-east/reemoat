@@ -16,6 +16,7 @@ import {
   type HelloFrame,
   type ResponseFrame,
   type StaticKey,
+  type Vouch,
 } from "@reemoat/protocol";
 // Import cycle with machine.ts: read MAX_DOWNLOAD_BYTES only inside handlers, since a module-level alias would throw in the TDZ.
 import { MAX_DOWNLOAD_BYTES } from "./machine";
@@ -41,9 +42,8 @@ const CHANNEL_READY_TIMEOUT_MS = 20_000;
 const STREAM_PROBATION_MS = 4_000;
 
 /**
- * This client's own close of a stream it means to dial again. Never on the wire: the daemon's codes are its own. It is a
- * code apart from 1006 because that close is no evidence about the route, and a stream that took it for evidence would
- * suspect its siblings in turn, each probation closing the next for ever.
+ * This client's own close of a stream it will dial again, never on the wire. Not 1006, because it says nothing about the route:
+ * taken for evidence, streams would suspect and close each other for ever.
  */
 export const CLOSE_REDIAL = 4990;
 
@@ -150,7 +150,7 @@ export interface ChannelOptions {
   relayUrl: string;
   machineKey: string;
   /** A live capability and the instant it dies, on this device's clock. */
-  credential: () => Promise<{ token: string; expiresAt: number }>;
+  credential: () => Promise<{ token: string; expiresAt: number; vouches?: readonly Vouch[] }>;
   /** Called at most once per channel, and only for wrong_device. */
   onWrongDevice: () => Promise<void>;
   /** Defaults to deviceStaticKey; a parameter only so a driver can hold a real key. */
@@ -162,7 +162,7 @@ export interface ChannelOptions {
 }
 
 /** Only dh crosses the bridge: the private half stays in the shell. */
-function deviceStaticKey(): StaticKey | null {
+export function deviceStaticKey(): StaticKey | null {
   const boot = nativeBoot();
   const encoded = boot?.devicePublicKey ?? null;
   if (encoded === null) return null;
@@ -226,6 +226,7 @@ class Connection {
     remoteStatic: Uint8Array,
     private readonly capability: string,
     private readonly device: DeviceDescription | null,
+    private readonly vouches: Vouch[],
     readonly expiresAt: number,
     // Pool bookkeeping hangs off this one callback, because there are too many close sites to maintain it at each.
     private readonly onClosed: () => void,
@@ -365,7 +366,7 @@ class Connection {
     this.send = transport.send;
     this.receive = transport.receive;
     // The capability rides the first transport message, not IK's replayable first message.
-    const hello: HelloFrame = { capability: this.capability, ...(this.device === null ? {} : { device: this.device }) };
+    const hello: HelloFrame = { capability: this.capability, ...(this.device === null ? {} : { device: this.device }), ...(this.vouches.length === 0 ? {} : { vouches: this.vouches }) };
     this.write(encodeJsonFrame(FRAME.HELLO, hello));
   }
 
@@ -607,10 +608,8 @@ export class MachineChannel implements Channel {
   constructor(private readonly options: ChannelOptions) {}
 
   /**
-   * One request's dead link is no verdict on another request, whose outcome nobody could then tell. An idle connection may have
-   * died with it, so those go; a connection still dialling is left to whatever it is for (Q3.712). A stream that still delivers
-   * is the one thing here known to be alive, so each is closed only if nothing arrives on it within the probation, and then
-   * resumes from its cursor: a browser socket reports a dead link in minutes, if at all (Q3.714).
+   * One request's dead link is no verdict on another request. Idle connections go, one still dialling stays (Q3.712), and a stream
+   * is closed only if nothing arrives within the probation: a browser socket reports a dead link in minutes, if at all (Q3.714).
    */
   dropRedialable(): void {
     // A forgotten route owes the one wrong_device recovery again.
@@ -729,14 +728,14 @@ export class MachineChannel implements Channel {
       throw new Error("this machine has not announced a usable key");
     }
 
-    const { token, expiresAt } = await this.options.credential();
+    const { token, expiresAt, vouches } = await this.options.credential();
     const url = new URL(RELAY_CHANNEL_PATH, this.options.relayUrl);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     // The credential rides the query on this hop only; inside the channel it is a frame.
     url.searchParams.set("token", token);
 
     const device = (this.options.describe ?? deviceLabel)();
-    const connection: Connection = new Connection(url.toString(), staticKey, remoteStatic, token, device, expiresAt, () =>
+    const connection: Connection = new Connection(url.toString(), staticKey, remoteStatic, token, device, [...(vouches ?? [])], expiresAt, () =>
       this.live.delete(connection),
     );
     this.live.add(connection);

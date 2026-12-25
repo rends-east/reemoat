@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { WebSocket } from "ws";
-import { ChannelExchange, type ChannelOutcome, type ChannelRequest, type DeviceDescription, type StaticKey } from "@reemoat/protocol";
+import { ChannelExchange, type ChannelOutcome, type ChannelRequest, type DeviceDescription, type StaticKey, type Vouch } from "@reemoat/protocol";
 
 /** The relay's app-facing path; the app's and the daemon's copies say the same. */
 export const RELAY_CHANNEL_PATH = "/__relay/channel";
@@ -17,6 +17,7 @@ export interface ChannelTarget {
   token: string;
   machineKey: string;
   staticKey: StaticKey;
+  vouches: readonly Vouch[];
   device: DeviceDescription;
 }
 
@@ -39,7 +40,7 @@ export async function channelRequest(target: ChannelTarget, request: ChannelRequ
     const exchange = ChannelExchange.start({
       staticKey: target.staticKey,
       remoteStatic: remote,
-      hello: { capability: target.token, device: target.device },
+      hello: { capability: target.token, device: target.device, ...(target.vouches.length === 0 ? {} : { vouches: [...target.vouches] }) },
       request: { ...request, headers: { ...request.headers, "accept-encoding": "gzip" } },
       carrier: { send: (bytes) => ws.send(bytes) },
       maxResponseBytes: MAX_RESPONSE_BYTES,

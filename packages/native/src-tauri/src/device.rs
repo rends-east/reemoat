@@ -1,6 +1,5 @@
-//! The device's X25519 static, one per account (`<origin>#<user id>`): one key on two users'
-//! device rows would link them as one computer (Q1.651). The private half never crosses the bridge;
-//! the page gets the public key and DH outputs only.
+//! The device's X25519 static, one per account: one key on two users' device rows would link them as one computer (Q1.651).
+//! The private half never crosses the bridge; the page gets the public key and DH outputs only.
 
 use std::path::Path;
 

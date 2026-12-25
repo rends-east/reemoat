@@ -902,6 +902,18 @@ process.stdout.write("\nthe send slot swaps rather than jumps\n");
     [true, true],
   );
   check("nothing in the slot is a hand-rolled button", /<button\b/.test(slotSrc), false);
+  const bitsSrc = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
+  check(
+    "every occupant and the cell are one box, larger under a finger",
+    [
+      /export const SEND_BOX = "h-8 w-8 \[@media\(pointer:coarse\)\]:h-9 \[@media\(pointer:coarse\)\]:w-9";/.test(bitsSrc),
+      /^ {2}send: `relative \$\{SEND_BOX\} /m.test(bitsSrc),
+      (slotSrc.match(/\$\{SEND_BOX\}/g) ?? []).length,
+      (slotSrc.match(/size="send"/g) ?? []).length,
+      /\b[hw]-\d/.test(slotSrc),
+    ],
+    [true, true, 3, 2, false],
+  );
 
   const composerCode = readFileSync(new URL("../src/ui/Composer.tsx", import.meta.url), "utf8");
   check(

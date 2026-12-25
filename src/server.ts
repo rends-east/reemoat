@@ -270,6 +270,14 @@ export function createApp(options: ServerOptions): AppBundle {
   const tasks = options.tasks ?? null;
   const devices = options.devices ?? null;
   const machineKey = options.machineKey ?? ((): string | null => null);
+  const keptHere = (): boolean => {
+    try {
+      return devices?.localOnly === true;
+    } catch {
+      // A busy database costs an app one switch's state, never this answer.
+      return false;
+    }
+  };
   const runs = options.runs ?? new CommandRuns();
   const maxChangedFiles = options.maxChangedFiles ?? DEFAULT_MAX_CHANGED_FILES;
   const maxDiffBytes = options.maxDiffBytes ?? DEFAULT_MAX_DIFF_BYTES;
@@ -435,6 +443,8 @@ export function createApp(options: ServerOptions): AppBundle {
       protocol: RELAY_PROTOCOL_VERSION,
       // Public, and only loopback reads it here unencrypted: an app on this computer learns the key from the machine itself (Q1.657).
       ...(machineKey() === null ? {} : { machineKey: machineKey() }),
+      // An app here has no other way in then, so it may not switch its direct connection off (Q1.666).
+      ...(keptHere() ? { localOnly: true } : {}),
     });
   });
 
@@ -827,6 +837,8 @@ export function createApp(options: ServerOptions): AppBundle {
   // Who may open an encrypted channel to this machine. machine:admin throughout: the list is who can reach this computer.
   const devicesAnswer = (c: Context<AppEnv>, gate: DeviceGate): DevicesAnswer => ({
     lock: gate.locked,
+    lockedByHand: gate.lockedByHand,
+    localOnly: gate.localOnly,
     fingerprint: gate.fingerprint(),
     you: c.get("principal").keyThumbprint,
     devices: gate.list(),
@@ -845,6 +857,11 @@ export function createApp(options: ServerOptions): AppBundle {
     if (body instanceof Response) return body;
     const on = body["on"];
     if (typeof on !== "boolean") return jsonError(c, 400, "bad_request", "on must be true or false");
+    const localOnly = body["localOnly"];
+    if (localOnly !== undefined && typeof localOnly !== "boolean") {
+      return jsonError(c, 400, "bad_request", "localOnly must be true or false");
+    }
+    if (!on && localOnly === true) return jsonError(c, 400, "bad_request", "localOnly needs the lock on");
     // The list is of keys that opened a channel; a listener reachable without the relay lets a signed token in with none.
     if (on && options.listensOn === "beyond") {
       return jsonError(
@@ -867,8 +884,27 @@ export function createApp(options: ServerOptions): AppBundle {
         kth !== null && kth === principal.keyThumbprint && devices.vouch(key, kth, principal, readDeviceDescription(offered));
       if (!vouched) return jsonError(c, 400, "invalid_device", "that key is not the one this capability was issued to");
     }
-    devices.setLocked(on);
+    devices.setLocked(on, localOnly);
     return c.json(devicesAnswer(c, devices));
+  });
+
+  // A key named by a device already let in, for one that has not asked yet; the asker compared its code on the other screen (Q1.665).
+  app.post("/devices", admin, async (c) => {
+    if (devices === null) return noDevices(c);
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const publicKey = typeof body["publicKey"] === "string" ? body["publicKey"] : "";
+    const bytes = decodeDeviceKey(publicKey);
+    const kind = body["kind"] ?? "device";
+    const ref = body["ref"] ?? null;
+    if (bytes === null) return jsonError(c, 400, "invalid_device", "publicKey is an X25519 public key, 43 characters of unpadded base64url");
+    if (kind !== "device" && kind !== "machine") return jsonError(c, 400, "bad_request", "kind is device or machine");
+    if (ref !== null && (typeof ref !== "string" || ref.length === 0 || ref.length > 64)) {
+      return jsonError(c, 400, "bad_request", "ref is an id of at most 64 characters");
+    }
+    const kth = jwkThumbprint(x25519Jwk(bytes));
+    devices.add({ publicKey, kth, kind, ref, subject: c.get("principal").subject }, readDeviceDescription(body));
+    return c.json({ added: true, id: kth, ...devicesAnswer(c, devices) }, 201);
   });
 
   // Takes the id or the code somebody read off the waiting screen.
@@ -2124,14 +2160,13 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ task: tasks.snapshot(task) });
   });
 
-  // With a limit, rows are ranked by listRank so a cut only drops what nobody waits on; total and truncated are always present.
   // Rides the poll every app already makes, so a device asking to be let in is noticed without a second request.
-  // Absent at zero, and for a caller without machine:admin, who could do nothing about it.
-  const waitingDevices = (c: Context<AppEnv>): { devicesPending?: number } => {
+  // Absent for a caller without machine:admin, who could do nothing about it; the count absent at zero.
+  const waitingDevices = (c: Context<AppEnv>): { devicesPending?: number; lockedByHand?: boolean } => {
     if (devices === null || !hasScope(c.get("principal"), "machine:admin")) return {};
     try {
       const waiting = devices.pendingCount();
-      return waiting === 0 ? {} : { devicesPending: waiting };
+      return { lockedByHand: devices.lockedByHand, ...(waiting === 0 ? {} : { devicesPending: waiting }) };
     } catch {
       // A device list that cannot be read is no reason to fail the session listing.
       return {};
@@ -2147,6 +2182,7 @@ export function createApp(options: ServerOptions): AppBundle {
       return c.json({ sessions: all, total: all.length, truncated: false, now: Date.now(), instanceId, ...waitingDevices(c) });
     }
 
+    // Ranked, so a cut only drops what nobody waits on; `total` and `truncated` are always present.
     const ranked = [...all].sort((a, b) => listRank(a) - listRank(b) || b.createdAt - a.createdAt);
     const sessions = ranked.slice(0, limit);
     return c.json({

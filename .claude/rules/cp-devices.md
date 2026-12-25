@@ -2,6 +2,7 @@
 paths:
   - packages/control-plane/src/devices.ts
   - packages/control-plane/src/sessions.ts
+  - packages/control-plane/src/approvals.ts
   - packages/web/src/ui/settings/DevicesSection.tsx
   - packages/web/src/device.ts
   - packages/native/src-tauri/src/config.rs
@@ -27,9 +28,20 @@ unlike everything in `keys.ts`, because every request still carries the session 
 the id is read only after it resolves, only to ask whether the installation is retired.
 Hence ordinary configuration on the client, not a keyring.
 
-**Not an authorization subject**: a grant stays `(user_id, machine_id)`, so one person's
-devices reach the same fleet; `relay/authorize.ts` reads no device row and must not learn
-to.
+**Not an authorization subject**: a grant stays `(user_id, machine_id)`; `relay/authorize.ts`
+reads no device row and must not learn to. What a device may be *shown* is another matter:
+`visibility.ts` keeps, per machine, the devices and API keys it is listed to, and who enters
+is the machine's own lock (Q1.665, `e2ee.md`). `callerRef` is a key's id or a device's, null
+for a sign-in with neither, which no hidden machine is shown to.
+
+**`publicKey` is on every row of `/v1/me/devices` and `/v1/me/keys`** for an approved device, so a
+computer can be told which key to let in. A waiting one reads its own alone: a sign-in is a device only
+under the key it holds (`adoptableAtSignIn`, `adoptable`), and an id by itself would carry its approval.
+
+**`approved` is 0 on a sign-in nobody has said is the owner's** (`approvals.ts`, Q1.668), and it is a
+mark, not a door: it tells the apps whom to ask about, and a waiting device may say nothing for another
+(`device_waiting`), nor hide a machine. The first of an account is approved, a re-keyed one asks again, and with no approved
+one left the next request promotes (`isApproved`). What lets a device in is a vouch the machine checks.
 
 ## Invariants
 

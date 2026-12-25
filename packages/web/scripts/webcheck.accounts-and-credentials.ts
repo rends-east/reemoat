@@ -435,7 +435,7 @@ process.stdout.write("\nleaving the loading screen without a reload\n");
     );
     check(
       "and the list does not call an unread registry empty",
-      [/\{body\.kind === "no_machines" && \(/.test(browser), /state\.machines\.length === 0 && !probing/.test(browser)],
+      [/\{body\.kind === "no_machines" && state\.hidden\.length === 0 && \(/.test(browser), /state\.machines\.length === 0 && !probing/.test(browser)],
       [true, false],
     );
     check("and the wait before the host answers says nothing about an outage, which never reaches it", /cpError|state\.server/.test(loadingArm), false);
@@ -1550,7 +1550,7 @@ process.stdout.write("\nyour own API keys\n");
   check("and DangerButton forwards the name", /ariaLabel=\{ariaLabel\}/.test(read("../bits.tsx")), true);
 
   // Failed is deliberately not an arm: minting does not need the list.
-  check("New key is disabled while the list is unread, at the ceiling, and while minting", /disabled=\{newKeyWaits \|\| atCeiling \|\| minting\}/.test(keys), true);
+  check("New key is disabled while the list is unread and at the ceiling", /disabled=\{newKeyWaits \|\| atCeiling\}/.test(keys), true);
   check("where waiting is the list being unread", /newKeyWaits = keys === null;/.test(keys), true);
   check("and a failed read is not a reason to wait", /newKeyWaits = [^;]*"failed"/.test(keys), false);
   const ceiling = /^const MAX_KEYS = (\d+);$/m.exec(keys)?.[1] ?? null;
@@ -1617,19 +1617,30 @@ process.stdout.write("\nyour own API keys\n");
   check("and mints none", /mintMyKey\(/.test(account), false);
   // Both arms share one TwoStep box so the last child keeps its pixels (Q3.218, Q3.552).
   check("a failed device read says so with Try again wired to refresh", /<Empty\s+failed\s+action=\{\s*<Button size="sm" onClick=\{refresh\}>\s*Try again\s*<\/Button>\s*\}\s*>\s*Could not read your sessions\.\s*<\/Empty>/.test(account), true);
-  const othersQuestion = account.indexOf("Sign out ${others} other device${others === 1 ? \"\" : \"s\"}?");
-  check("signing out the other devices asks, naming the count", othersQuestion >= 0, true);
-  const othersBox = othersQuestion >= 0 ? account.lastIndexOf("<TwoStep", othersQuestion) : -1;
-  // Where the element closes: its own `/>` on a line of its own, since a `<>…</>` fragment inside `question` carries a `/>` too.
-  const others = othersBox >= 0 ? account.slice(othersBox, othersQuestion + account.slice(othersQuestion).search(/^\s*\/>/m)) : "";
-  check("inside one box, the primitive's, with the resting button as its rest", othersBox >= 0 && /rest=\{\s*<Button size="sm" onClick=\{\(\) => setConfirming\(true\)\}[^>]*>/.test(others), true);
   check(
-    "with the DangerButton acting on the request itself, and Cancel last the primitive's",
-    [/act=\{\{ label: "Sign out", danger: true, icon: LogOut \}\}/.test(others), /onAct=\{signOutOthers\}/.test(others), /setConfirming\(false\)/.test(account)],
+    "no sign-in is ended on the list: one, and all but this, each have a screen that asks for the password",
+    [/navigate\(endSignInPath\(row\.id\)\)/.test(account), /navigate\(settingsLeafPath\("end-sign-ins"\)\)/.test(account), account.slice(0, account.indexOf("function EndSignInScreen(")).includes("cp.revoke")],
     [true, true, false],
   );
+  const ending = account.slice(account.indexOf("function EndSignInScreen("));
+  check(
+    "which hands it to the request, names whom it signs out, and walks back where there is nobody left to",
+    [/cp\.revokeSession\(signIn, current\)/.test(ending), /cp\.revokeOtherSessions\(current\)/.test(ending), /Sign out \$\{signInName\(one\)\}\?/.test(ending), /if \(gone\) backToAccount\(\);/.test(ending)],
+    [true, true, true, true],
+  );
+  const devicesSrc = read("DevicesSection.tsx");
+  const deviceRow = devicesSrc.slice(devicesSrc.indexOf("function DeviceRow("), devicesSrc.indexOf("export function RetireDeviceScreen("));
+  check(
+    "another device is retired on its own screen, with the password, and only this one on its row, without",
+    [
+      /onClick=\{\(\) => \(row\.current \? setConfirming\("retire"\) : navigate\(retireDevicePath\(row\.id\)\)\)\}/.test(deviceRow),
+      /await cp\.revokeDevice\(row\.id\);/.test(deviceRow),
+      /cp\.revokeDevice\(row\.id, current\)/.test(devicesSrc.slice(devicesSrc.indexOf("export function RetireDeviceScreen("))),
+    ],
+    [true, true, true],
+  );
   check("the keys screen does both", /myKeys\(/.test(keys) && /mintMyKey\(/.test(keys), true);
-  check("the device list draws one skeleton row", account.split("<SkeletonRow").length - 1, 1);
+  check("the sign-in list draws one skeleton row, and so does the screen that ends one", account.split("<SkeletonRow").length - 1, 2);
   check("and no longer narrates its own loading", /reading your sessions/.test(account), false);
 
   check("the constant is the sentence", CONTROL_PLANE_UNREACHABLE, "Cannot reach the control plane.");
@@ -1649,7 +1660,7 @@ process.stdout.write("\nyour own API keys\n");
       /me === null[^;]{0,120}<Empty failed/.test(src),
   );
   check("both screens hand an unread account to the one guard, and hold no sentence of their own", draws.map(([name]) => name), []);
-  check("the account screen does on all four of its arms", account.split("<MeUnread />").length - 1, 4);
+  check("the account screen does on all five of its arms", account.split("<MeUnread />").length - 1, 5);
   const unreadSrc = stripComments(srcFile("ui/Unreachable.tsx"));
   const meUnread = unreadSrc.slice(unreadSrc.indexOf("export function MeUnread()"), unreadSrc.indexOf("function AskAgain("));
   report("the guard's body was found", meUnread.length > 0, `${meUnread.length} chars`);
@@ -1667,7 +1678,7 @@ process.stdout.write("\nyour own API keys\n");
 process.stdout.write("\ndeleting your own account\n");
 {
   const { ApiError } = await import("../src/http.js");
-  const { authFailure, CONTROL_PLANE_UNREACHABLE, deleteAccountError, tooManyAttemptsText } = await import("../src/account.js");
+  const { authFailure, changePasswordError, CONTROL_PLANE_UNREACHABLE, deleteAccountError, tooManyAttemptsText } = await import("../src/account.js");
   const { parseSettingsRoute, settingsLeafPath, settingsPaneTitle, settingsUp } = await import("../src/settings.js");
 
   const route = parseSettingsRoute(settingsLeafPath("delete-account").split("/").slice(2));
@@ -1696,31 +1707,50 @@ process.stdout.write("\ndeleting your own account\n");
   const account = stripComments(srcFile("ui/settings/AccountSection.tsx"));
   const row = /<LinkRow title="Delete account" onClick=\{\(\) => navigate\(settingsLeafPath\("delete-account"\)\)\} \/>/;
   check("the account screen's row is a plain way in, below Sign out", [row.test(account), account.indexOf('title="Sign out"') < account.search(row)], [true, true]);
-  const formAt = account.indexOf("function DeleteAccountForm(");
+  const formAt = account.indexOf("export function DeleteAccountScreen(");
   const form = account.slice(formAt, account.indexOf("\n}\n", formAt));
-  report("the form's body was found", formAt !== -1 && form.length > 0, `${form.length} chars`);
   check(
-    "the one danger control is the leaf's button, and Enter deletes nothing",
-    [
-      /<DangerButton icon=\{Trash2\} disabled=\{!ready\} onClick=\{remove\}>/.test(form),
-      /<form onSubmit=\{\(event\) => event\.preventDefault\(\)\}/.test(form),
-      /type="submit"/.test(form),
-    ],
-    [true, true, false],
+    "it is one act that takes the password, a danger, in its own words for a refusal",
+    [/<ProvenAct/.test(form), /danger=\{Trash2\}/.test(form), /run=\{\(current\) => store\.deleteAccount\(current\)\}/.test(form), /failureText=\{deleteAccountError\}/.test(form)],
+    [true, true, true, true],
+  );
+  check("what it costs is said on the leaf, naming the account", /This deletes the account \$\{me\.name\}[^`]*It cannot be undone\./.test(form), true);
+
+  const proven = stripComments(srcFile("ui/settings/ProvenAct.tsx"));
+  check(
+    "a danger is its button alone: Enter sends only an act that is not one",
+    [/event\.preventDefault\(\);\s*if \(danger === undefined\) act\(\);/.test(proven), /<DangerButton icon=\{danger\} disabled=\{!ready\} onClick=\{act\}>/.test(proven), (proven.match(/type="submit"/g) ?? []).length],
+    [true, true, 1],
   );
   check(
     "it asks the password unless the account has none, and waits for one",
     [
-      /const keyOnly = me\.hasPassword === false;/.test(form),
-      /const ready = !busy && \(keyOnly \|\| current\.length > 0\);/.test(form),
-      /store\.deleteAccount\(keyOnly \? undefined : current\)/.test(form),
+      /return me\.hasPassword !== false;/.test(proven),
+      /const ready = !busy && \(!hasPassword\(me\) \|\| current\.length > 0\);/.test(proven),
+      /void run\(hasPassword\(me\) \? current : undefined\)/.test(proven),
+      /\{hasPassword\(me\) && \(\s*<Field/.test(proven),
     ],
-    [true, true, true],
+    [true, true, true, true],
   );
-  check("a refusal puts the button back, and a success never does", [/\.catch\(\(cause: unknown\) => \{\s*setError\(deleteAccountError\(cause\)\);\s*setBusy\(false\);/.test(form), /\.finally\(/.test(form)], [true, false]);
-  check("what it costs is said on the leaf, naming the account", /This deletes the account \$\{me\.name\}[^`]*It cannot be undone\./.test(form), true);
+  check("a refusal puts the button back, and a success never does", [/\.catch\(\(cause: unknown\) => \{\s*setError\(failureText\(cause\)\);\s*setBusy\(false\);/.test(proven), /\.finally\(/.test(proven)], [true, false]);
+  check("a password manager is told whose it is, and that it is the one in use", [/name="username" autoComplete="username" value=\{me\.name\}/.test(proven), /type="password"\s*autoComplete="current-password"/.test(proven)], [true, true]);
+  check(
+    "a server that asks and was given none is answered in this app's words, not in the ones it has for an older app",
+    changePasswordError(new ApiError(400, "password_required", "this needs your current password; update the app if it does not ask for it")),
+    "This needs your current password.",
+  );
 
   const cp = stripComments(srcFile("cp.ts"));
+  const bodyOf = (name: string): string => {
+    const at = cp.search(new RegExp(`export (?:async )?function ${name}\\(`));
+    return at === -1 ? "" : cp.slice(at, cp.indexOf("\n}\n", at));
+  };
+  check(
+    "every call the server asks the password for carries it (Q1.667)",
+    ["mintMyKey", "setMyEmail", "revokeDevice", "revokeSession", "revokeOtherSessions"].filter((name) => !/body: JSON\.stringify\(\{[^}]*currentPassword: current \}\)/.test(bodyOf(name))),
+    [],
+  );
+  check("and signing out of this one asks for nothing", /currentPassword/.test(bodyOf("logout")), false);
   const callAt = cp.indexOf("export async function deleteAccount(");
   const call = cp.slice(callAt, cp.indexOf("\n}\n", callAt));
   check(

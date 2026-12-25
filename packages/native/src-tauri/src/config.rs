@@ -1,7 +1,5 @@
-//! `server.json`: the accounts, their device ids and the chosen server. Preferences, not
-//! secrets, so not in the keyring, which also cannot be listed (Q7.149, Q1.651). The file is
-//! `0600` because `device_keys` may hold a private key; `read_stored` decides, per unreadable
-//! state, whether anything may be written over it.
+//! `server.json`: the accounts, their device ids and the chosen server; not in the keyring, which cannot be listed (Q7.149).
+//! `0600`, since `device_keys` may hold a private key; `read_stored` decides whether an unreadable one may be written over.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -283,9 +281,8 @@ pub fn temp_name(name: &str) -> String {
     )
 }
 
-/// A `0600` temporary, flushed, renamed over (which narrows a file an older build left `0644`),
-/// then the directory flushed. Mode set at creation and again on the handle, since `mode()` is
-/// masked by the umask. Refuses outright when `replaceable` is `false`.
+/// A `0600` temporary, flushed, renamed over, then the directory flushed. The mode is set at creation and again on the handle,
+/// since `mode()` is masked by the umask. Refuses outright when `replaceable` is `false`.
 fn write_stored(dir: &Path, stored: &Guarded) -> Result<(), String> {
     use std::io::Write;
 

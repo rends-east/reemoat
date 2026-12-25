@@ -32,6 +32,9 @@ import { toast } from "./Toast";
 export const TAP_GROW_Y =
   "[@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:-top-1 [@media(pointer:coarse)]:after:-bottom-2 [@media(pointer:coarse)]:after:content-['']";
 
+/** The composer's Send slot, every occupant and the cell: 32px under a mouse, 36 under a thumb (Q3.654). */
+export const SEND_BOX = "h-8 w-8 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9";
+
 export const COLUMN = "mx-auto w-full max-w-[45rem]";
 
 /** A complete string rather than FIELD plus a left padding, which would race FIELD's own padding by stylesheet order. */
@@ -262,9 +265,9 @@ export const OFFLINE_TEXT: Record<NonNullable<OfflineReason>, string> = {
   no_machine_key: "needs a newer daemon",
   // About this device, not the row's machine: only a keyless shell reaches it, and Re-key under Devices clears it.
   no_device_key: "re-key this device under Settings → Devices",
-  // Both end under the machine's own settings: one is compared there, the other shows the code to read out.
+  // The first is compared under the machine's own settings, the second let in from another device by the code this one shows.
   machine_key_changed: "not answering on the key this device holds, and the server names another; see Settings → Machines",
-  device_pending: "waiting to be let in; its code is under Settings → Machines",
+  device_pending: "waiting for this device to be let in; its code is under Settings → Devices",
 };
 
 /** A phrase for inside a sentence, so unknown reads as words, never a bare ellipsis. */
@@ -694,10 +697,11 @@ export const SHEET_SCREEN = "flex min-h-0 flex-1 flex-col";
 export const SHEET_SCROLL =
   "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-5";
 
-// sm, chip and nav grow to 44px only under a coarse pointer; lg is a 44px box everywhere.
+// sm, chip, send and nav grow to 44px only under a coarse pointer; lg is a 44px box everywhere.
 const ICON_BUTTON_SIZE = {
   sm: "relative h-6 w-6 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-2.5 [@media(pointer:coarse)]:after:content-['']",
   chip: `relative h-8 w-8 ${TAP_GROW_Y}`,
+  send: `relative ${SEND_BOX} [@media(pointer:coarse)]:[&_svg]:size-4 ${TAP_GROW_Y}`,
   // One per row edge: two adjacent overlap by 12px of invisible target.
   nav: "relative h-8 w-8 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-1.5 [@media(pointer:coarse)]:after:content-['']",
   lg: "h-11 w-11",
@@ -708,6 +712,7 @@ const ICON_BUTTON_SIZE = {
 const ICON_BUTTON_GLYPH: Record<keyof typeof ICON_BUTTON_SIZE, number> = {
   sm: 12,
   chip: 14,
+  send: 14,
   nav: 16,
   lg: 16,
   bar: 20,

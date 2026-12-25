@@ -1,3 +1,4 @@
+import { readVouches, type Vouch } from "@reemoat/protocol";
 import { ReemoatError, serverError } from "./errors.js";
 
 // The Authority sees who is asking, which machine, and a public key: never a task, which goes over the channel (Q1.661).
@@ -24,6 +25,8 @@ export interface Minted {
   expiresAt: number;
   scopes: string[];
   machine: { id: string; name: string; relayUrl: string | null; relayOnline: boolean; key: string | null };
+  /** What the account's apps said of this key to that machine (Q1.668); empty until one has. */
+  vouches: Vouch[];
   serverTime: number;
 }
 
@@ -111,6 +114,7 @@ export class Authority {
         relayOnline: about["relayOnline"] === true,
         key: typeof about["key"] === "string" ? about["key"] : null,
       },
+      vouches: readVouches(body["vouches"]),
       serverTime: Number(body["serverTime"]),
     };
   }
