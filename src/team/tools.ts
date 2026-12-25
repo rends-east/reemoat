@@ -19,6 +19,9 @@ const ANSWER_BYTES = 8 * 1024 * 1024;
 const TRANSFER_MS = 10 * 60_000;
 const FILE_BYTES = 100 * 1024 * 1024;
 const FILES_MAX = 20;
+const LIST_MAX = 100;
+const NAMED_MAX = 30;
+const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
 /** A file system takes 255 bytes of a name, and a suffix is still to be added. */
 const NAME_BYTES = 200;
 const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled"];
@@ -37,12 +40,27 @@ function tool(name: string, description: string, properties: Record<string, unkn
   };
 }
 
+const PLACE = {
+  priority: { type: "string", enum: PRIORITIES },
+  parentId: { type: ["string", "null"], description: "The task this is a part of." },
+  stage: { type: ["integer", "null"], description: "Its step under the parent; a lower one is done first." },
+  blockedBy: { type: "array", items: { type: "string" }, description: "Ids of the tasks it waits for; replaces the list." },
+  labels: { type: "array", items: { type: "string" }, description: "Label names; replaces the list." },
+};
+
 export const TEAM_TOOLS = [
   tool(
     "team_read",
     "Read a task of your team's workspace: the task with its runs, and its comments, oldest first.",
     { taskId: TASK, thread: text("Only the thread of this top-level comment."), since: { type: "integer", description: "Only comments since this time, in milliseconds." } },
     [],
+    true,
+  ),
+  tool(
+    "team_search",
+    "Find tasks by words in their title, description or comments.",
+    { q: { type: "string" }, closed: { type: "boolean", description: "Also done and cancelled ones." }, projectId: { type: "string" }, limit: { type: "integer" } },
+    ["q"],
     true,
   ),
   tool("team_people", "List the workspace's members and agents, each with the `mention` to paste into a comment or a description to name them.", {}, [], true),
@@ -61,16 +79,17 @@ export const TEAM_TOOLS = [
     },
     ["text"],
   ),
-  tool("team_task_update", "Change a task's title, description or status.", {
+  tool("team_task_update", "Change a task.", {
     taskId: TASK,
     title: { type: "string" },
     description: { type: "string" },
     status: { type: "string", enum: STATUSES },
+    ...PLACE,
   }),
   tool(
     "team_task_create",
     "Make a new task in the workspace. Given an agentId and a status that is not parked or finished, that agent starts on it.",
-    { title: { type: "string" }, description: { type: "string" }, status: { type: "string", enum: STATUSES }, agentId: text("An agent's id, from team_people."), projectId: { type: "string" } },
+    { title: { type: "string" }, description: { type: "string" }, status: { type: "string", enum: STATUSES }, agentId: text("An agent's id, from team_people."), projectId: { type: "string" }, ...PLACE },
     ["title"],
   ),
 ];
@@ -105,6 +124,20 @@ function required(value: string | undefined, name: string): string {
 }
 
 const given = (args: Args, names: string[]): Args => Object.fromEntries(names.flatMap((name) => (string(args, name) === undefined ? [] : [[name, args[name]]])));
+
+function ids(value: unknown, name: string): string[] {
+  if (!Array.isArray(value) || value.length > LIST_MAX || !value.every((one) => typeof one === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(one))) {
+    throw new Refused(`bad_request: ${name} must be a list of ids`);
+  }
+  return value as string[];
+}
+
+function whole(args: Args, name: string): number | null | undefined {
+  const value = args[name];
+  if (value === undefined || value === null) return value;
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) throw new Refused(`bad_request: ${name} must be a whole number`);
+  return value;
+}
 
 /** A mention is a link whose name may not close it early. */
 const mention = (kind: "member" | "agent", name: string, to: string): string => `[@${name.replace(/[[\]\\\r\n]+/g, " ").trim() || to}](mention://${kind}/${to})`;
@@ -250,6 +283,22 @@ export class TeamDesk {
         const [read, said] = await Promise.all([this.ask(held, "GET", at), this.ask(held, "GET", `${at}/comments${query.size === 0 ? "" : `?${query}`}`)]);
         return { task: read, comments: said["comments"], truncated: said["truncated"] };
       }
+      case "team_search": {
+        const query = new URLSearchParams({ q: required(string(args, "q"), "q") });
+        const closed = args["closed"];
+        if (closed !== undefined && closed !== null && typeof closed !== "boolean") throw new Refused("bad_request: closed must be true or false");
+        if (closed === true) query.set("closed", "1");
+        const project = id(args, "projectId");
+        if (project !== undefined) query.set("projectId", project);
+        const limit = whole(args, "limit");
+        if (typeof limit === "number") query.set("limit", String(limit));
+        const found = await this.ask(held, "GET", `/search?${query}`);
+        const tasks = rows(found["tasks"]).map(({ task: one, where, excerpt }) => {
+          const { key, id: taskId, title, status } = (one ?? {}) as Args;
+          return { key, id: taskId, title, status, where, excerpt };
+        });
+        return { tasks, more: found["more"] };
+      }
       case "team_people": {
         const [members, agents] = await Promise.all([this.ask(held, "GET", "/members"), this.ask(held, "GET", "/agents")]);
         return {
@@ -268,17 +317,42 @@ export class TeamDesk {
         return this.ask(held, "POST", at, fileIds.length === 0 ? body : { ...body, fileIds }, { "idempotency-key": randomUUID() });
       }
       case "team_task_update": {
-        const { outcome, ...changed } = await this.ask(held, "PATCH", `/tasks/${task()}`, given(args, ["title", "description", "status"]));
+        const at = `/tasks/${task()}`;
+        const change = { ...given(args, ["title", "description", "status"]), ...(await this.placed(held, args)) };
+        const { outcome, ...changed } = await this.ask(held, "PATCH", at, change);
         return { task: changed, outcome: outcome ?? null };
       }
       case "team_task_create": {
         required(string(args, "title"), "title");
-        const { outcome, ...made } = await this.ask(held, "POST", "/tasks", given(args, ["title", "description", "status", "agentId", "projectId"]));
+        const wanted = { ...given(args, ["title", "description", "status", "agentId", "projectId"]), ...(await this.placed(held, args)) };
+        const { outcome, ...made } = await this.ask(held, "POST", "/tasks", wanted);
         return { task: made, outcome: outcome ?? null };
       }
       default:
         throw new Refused(`bad_request: no tool called ${name}`);
     }
+  }
+
+  /** Where a task stands among the others; a null clears, and labels go as the ids their names have. */
+  private async placed(held: Held, args: Args): Promise<Args> {
+    const out: Args = {};
+    const priority = string(args, "priority");
+    if (priority !== undefined) out["priority"] = priority;
+    if (args["parentId"] !== undefined) out["parentId"] = id(args, "parentId") ?? null;
+    const stage = whole(args, "stage");
+    if (stage !== undefined) out["stage"] = stage;
+    if (args["blockedBy"] !== undefined && args["blockedBy"] !== null) out["blockedBy"] = ids(args["blockedBy"], "blockedBy");
+    const labels = args["labels"];
+    if (labels === undefined || labels === null) return out;
+    if (!Array.isArray(labels) || labels.length > LIST_MAX || !labels.every((one) => typeof one === "string")) throw new Refused("bad_request: labels must be a list of names");
+    const known = labels.length === 0 ? [] : rows((await this.ask(held, "GET", "/labels"))["labels"]);
+    out["labelIds"] = (labels as string[]).map((name) => {
+      const label = known.find((one) => String(one["name"]).toLowerCase() === name.trim().toLowerCase());
+      if (label !== undefined) return label["id"];
+      const some = known.slice(0, NAMED_MAX).map((one) => String(one["name"])).join(", ");
+      throw new Refused(`bad_request: there is no label called ${JSON.stringify(name)}; ${some === "" ? "there are none" : `there are: ${some}`}`);
+    });
+    return out;
   }
 
   private async upload(held: Held, files: unknown): Promise<string[]> {

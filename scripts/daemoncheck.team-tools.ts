@@ -81,6 +81,8 @@ const server = createServer((request, response) => {
       if (content === undefined) return say(200, { id: fileId, name: file.name, size: file.bytes.length, type: "text/plain" });
       return void response.writeHead(200).end(file.bytes);
     }
+    if (path === "/labels") return say(200, { labels: [{ id: "l_1", name: "Bug", color: "red" }, { id: "l_2", name: "docs", color: "blue" }] });
+    if (path.startsWith("/search?")) return say(200, { tasks: [{ task: { id: "t_4", key: "AB-4", title: "found", status: "todo", description: "long" }, where: "comment", excerpt: "…word…" }], more: false });
     if (path === "/tasks/t_1") return say(200, { id: "t_1", title: "a task", echo: token, runs: [] });
     if (path.startsWith("/tasks/t_1/comments") && request.method === "GET") return say(200, { comments: [{ id: "c_1", text: "hello" }], truncated: false });
     if (path === "/tasks/t_1/comments") return say(201, { comment: { id: "c_2", text: body.text }, outcomes: [] });
@@ -190,6 +192,17 @@ const changed = await run(command("team_task_update", { taskId: "t_2", status: "
 check("team_task_update patches what was given", [wire(asked.at(-1)), told(changed)], [["PATCH", "/tasks/t_2", { status: "in_review" }], { task: { id: "t_2", status: "in_review" }, outcome: null }]);
 const made = await run(command("team_task_create", { title: "next", agentId: "g_2" }));
 check("team_task_create makes a task", [wire(asked.at(-1)), (told(made) as any)?.outcome?.status], [["POST", "/tasks", { title: "next", agentId: "g_2" }], "queued"]);
+
+const found = await run(command("team_search", { q: "a word & more", closed: true, limit: 5 }));
+check("team_search asks with what was given", wire(asked.at(-1)), ["GET", "/search?q=a+word+%26+more&closed=1&limit=5", null]);
+check("and answers a short line a task", told(found), { tasks: [{ key: "AB-4", id: "t_4", title: "found", status: "todo", where: "comment", excerpt: "…word…" }], more: false });
+await run(command("team_task_update", { taskId: "t_2", priority: "high", parentId: null, stage: 2, blockedBy: ["t_5"], labels: ["bug", "Docs"] }));
+check("a task is placed, its labels named and sent by id", wire(asked.at(-1)), ["PATCH", "/tasks/t_2", { priority: "high", parentId: null, stage: 2, blockedBy: ["t_5"], labelIds: ["l_1", "l_2"] }]);
+await run(command("team_task_create", { title: "part", parentId: "t_1", labels: [] }));
+check("a new task takes them too", wire(asked.at(-1)), ["POST", "/tasks", { title: "part", parentId: "t_1", labelIds: [] }]);
+const writes = asked.filter((one) => one.method !== "GET").length;
+check("an unknown label is refused with those there are", told(await run(command("team_task_update", { taskId: "t_2", labels: ["ui"] }))), 'bad_request: there is no label called "ui"; there are: Bug, docs');
+check("and nothing is written", asked.filter((one) => one.method !== "GET").length, writes);
 
 check("a refusal is a tool error of the server's code and words", told(await run(command("team_task_update", { taskId: "t_9", title: "x" }))), "run_forbidden: not for a run");
 const before = asked.length;
