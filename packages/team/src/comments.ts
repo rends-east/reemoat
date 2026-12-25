@@ -3,13 +3,15 @@ import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { chosenFor, dispatch, personActed, withdraw, type Outcome } from "./dispatch.js";
 import { enter, type Feed, type Unit } from "./feed.js";
+import { attach, discard } from "./files.js";
 import type { Tell } from "./members.js";
 import { mentionsOf, type Mention } from "./mentions.js";
 import { notFound, Refusal } from "./refusal.js";
 import { guest, need, seenComment, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
+import type { Store } from "./store.js";
 import { longText } from "./text.js";
-import { announceComment, announceTask, commentOf, commentRow, writeComment, type Comment } from "./thread.js";
+import { announceComment, announceTask, commentRow, commentsOf, fullComment, writeComment, type Comment } from "./thread.js";
 
 const PAGE = 2_000;
 const KEY_MS = 7 * 24 * 60 * 60_000;
@@ -33,15 +35,16 @@ export async function listComments(
         `SELECT * FROM comments WHERE task_id = $1 AND created_at >= $2 AND ($3::text IS NULL OR top_id = $3) ORDER BY ord DESC LIMIT ${PAGE + 1}`,
         [taskId, wanted.since, wanted.thread],
       );
-      return { comments: rows.slice(0, PAGE).reverse().map((row) => seenComment(sight, commentOf(row))), truncated: rows.length > PAGE, seq };
+      return { comments: (await commentsOf(db, rows.slice(0, PAGE).reverse())).map((comment) => seenComment(sight, comment)), truncated: rows.length > PAGE, seq };
     },
     reading,
   );
 }
 
-function written(value: unknown, before = ""): string {
+/** `carries` says the comment has files, which may be all it says. */
+function written(value: unknown, before = "", carries = false): string {
   const text = longText(value, "text", before);
-  if (text.trim() === "") throw new Refusal(400, "bad_request", "text must not be empty");
+  if (text.trim() === "" && !carries) throw new Refusal(400, "bad_request", "text must not be empty");
   return text;
 }
 
@@ -71,6 +74,7 @@ export interface NewComment {
   kind: string;
   suppress: string[];
   key: string | null;
+  fileIds: string[];
 }
 
 export interface Posted {
@@ -96,19 +100,19 @@ export async function postComment(feed: Feed, workspaceId: string, actor: Actor,
   return feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);
     await heldTask(unit.db, sight, taskId);
-    const text = written(wanted.text);
+    const text = written(wanted.text, "", wanted.fileIds.length > 0);
     const who = authorOf(actor);
     const author = `${who.type}:${who.id}`;
     if (wanted.key !== null) {
       const made = await replay(unit, workspaceId, author, taskId, wanted);
-      if (made !== null) return { comment: seenComment(sight, commentOf(made)), outcomes: [], replayed: true };
+      if (made !== null) return { comment: seenComment(sight, await fullComment(unit.db, made)), outcomes: [], replayed: true };
     }
     const mentions = mentionsOf(text);
     guestMayNot(sight, mentions);
     const parent = await parentOf(unit.db, taskId, wanted.parentId);
     await requireMayReply(unit.db, actor, taskId, wanted.parentId);
     if (actor.run === null && !guest(sight)) await personActed(unit.db, taskId);
-    const row = await writeComment(unit, workspaceId, { taskId, parent, author: who, kind: wanted.kind, text, mentions, runId: actor.run?.id ?? null });
+    const row = await writeComment(unit, workspaceId, { taskId, parent, author: who, kind: wanted.kind, text, mentions, runId: actor.run?.id ?? null, fileIds: wanted.fileIds });
     if (wanted.key !== null) {
       await unit.db.query(
         "INSERT INTO comment_keys (workspace_id, author, key, comment_id, task_id, parent_id, kind, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) " +
@@ -117,7 +121,7 @@ export async function postComment(feed: Feed, workspaceId: string, actor: Actor,
       );
     }
     const outcomes = await dispatch(unit, workspaceId, row, tell, { suppress: wanted.suppress });
-    return { comment: seenComment(sight, commentOf(row)), outcomes };
+    return { comment: seenComment(sight, await fullComment(unit.db, row)), outcomes };
   });
 }
 
@@ -133,12 +137,13 @@ export async function previewComment(
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin", "member");
     await heldTask(unit.db, sight, taskId);
-    const text = written(wanted.text);
     let edited: pg.QueryResultRow | null = null;
     if (wanted.commentId !== null) {
       edited = (await commentRow(unit.db, wanted.commentId)) ?? null;
       if (edited === null || edited.task_id !== taskId) throw notFound();
     }
+    const carries = edited !== null && (await fullComment(unit.db, edited)).files.length > 0;
+    const text = written(wanted.text, "", carries);
     const parent = await parentOf(unit.db, taskId, edited === null ? wanted.parentId : edited.parent_id);
     const draft = {
       id: edited?.id ?? "",
@@ -173,10 +178,11 @@ async function carrying(db: pg.PoolClient, commentId: string): Promise<pg.QueryR
 
 export async function editComment(
   feed: Feed,
+  store: Store | null,
   workspaceId: string,
   userId: string,
   commentId: string,
-  wanted: { text: unknown; expectedRevision: number | null; suppress: string[] },
+  wanted: { text: unknown; expectedRevision: number | null; suppress: string[]; fileIds: string[] | null },
   tell: Tell,
 ): Promise<{ comment: Comment; outcomes: Outcome[] }> {
   return feed.write(async (unit) => {
@@ -184,11 +190,19 @@ export async function editComment(
     const held = await heldComment(unit.db, sight, commentId);
     if (held.deleted) throw notFound();
     if (held.author_type !== "person" || held.author_id !== userId) throw new Refusal(403, "comment_author_required", "only its author changes a comment");
-    const text = written(wanted.text, held.text);
+    const before = (await fullComment(unit.db, held)).files.map((file) => file.id);
+    const files = wanted.fileIds === null ? before : [...new Set(wanted.fileIds)];
+    const text = written(wanted.text, held.text, files.length > 0);
     const mentions = mentionsOf(text);
     guestMayNot(sight, mentions);
     if (wanted.expectedRevision !== null && wanted.expectedRevision !== held.revision) throw new Refusal(409, "revision_conflict", "the comment has changed since it was read");
-    if (text === held.text) return { comment: seenComment(sight, commentOf(held)), outcomes: [] };
+    const refiled = files.length !== before.length || files.some((id) => !before.includes(id));
+    const reworded = text !== held.text;
+    if (!reworded && !refiled) return { comment: seenComment(sight, await fullComment(unit.db, held)), outcomes: [] };
+    if (refiled) {
+      await attach(unit.db, workspaceId, { type: "person", id: userId }, files, held.task_id, commentId);
+      await discard(unit, store, "comment_id = $1 AND NOT id = ANY($2)", [commentId, files]);
+    }
     const { rows } = await unit.db.query("UPDATE comments SET text = $2, mentions = $3, revision = revision + 1, edited_at = $4 WHERE id = $1 RETURNING *", [
       commentId,
       text,
@@ -196,18 +210,22 @@ export async function editComment(
       Date.now(),
     ]);
     await announceComment(unit, rows[0], "comment.changed");
-    if (!guest(sight)) await personActed(unit.db, held.task_id);
-    await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
-    await withdraw(unit, workspaceId, await carrying(unit.db, commentId), commentId, tell);
-    const outcomes = await dispatch(unit, workspaceId, rows[0], tell, { suppress: wanted.suppress });
-    return { comment: seenComment(sight, commentOf(rows[0])), outcomes };
+    let outcomes: Outcome[] = [];
+    // Other files under the same words start nobody again.
+    if (reworded) {
+      if (!guest(sight)) await personActed(unit.db, held.task_id);
+      await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
+      await withdraw(unit, workspaceId, await carrying(unit.db, commentId), commentId, tell);
+      outcomes = await dispatch(unit, workspaceId, rows[0], tell, { suppress: wanted.suppress });
+    }
+    return { comment: seenComment(sight, await fullComment(unit.db, rows[0])), outcomes };
   });
 }
 
 const answered = async (db: pg.PoolClient, commentId: string): Promise<boolean> => (await db.query("SELECT 1 FROM comments WHERE parent_id = $1 LIMIT 1", [commentId])).rowCount !== 0;
 
 /** An answered comment stays as an empty place; one that is not goes, and takes the empty places it leaves unanswered. */
-export async function deleteComment(feed: Feed, workspaceId: string, userId: string, commentId: string, tell: Tell): Promise<void> {
+export async function deleteComment(feed: Feed, store: Store | null, workspaceId: string, userId: string, commentId: string, tell: Tell): Promise<void> {
   await feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
     const held = await heldComment(unit.db, sight, commentId);
@@ -215,6 +233,7 @@ export async function deleteComment(feed: Feed, workspaceId: string, userId: str
     if (!(held.author_type === "person" && held.author_id === userId)) need(sight, "owner", "admin");
     const runs = await carrying(unit.db, commentId);
     await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
+    await discard(unit, store, "comment_id = $1", [commentId]);
     if (await answered(unit.db, commentId)) {
       const { rows } = await unit.db.query("UPDATE comments SET deleted = true, text = '', mentions = '[]', resolved_at = NULL, resolved_by = NULL WHERE id = $1 RETURNING *", [commentId]);
       await announceComment(unit, rows[0], "comment.changed");
@@ -245,6 +264,6 @@ export async function resolveComment(feed: Feed, workspaceId: string, userId: st
     }
     const { rows } = await unit.db.query("UPDATE comments SET resolved_at = $2, resolved_by = $3 WHERE id = $1 RETURNING *", [commentId, resolved ? Date.now() : null, resolved ? userId : null]);
     await announceComment(unit, rows[0], "comment.changed");
-    return seenComment(sight, commentOf(rows[0]));
+    return seenComment(sight, await fullComment(unit.db, rows[0]));
   });
 }

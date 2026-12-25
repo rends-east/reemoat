@@ -8,11 +8,13 @@ import { errorEnvelope } from "../../../src/http.js";
 import { createTeamApp, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
 import { Feed } from "./feed.js";
+import { sweep } from "./files.js";
 import { Hub } from "./hub.js";
 import { Identity } from "./identity.js";
 import { Live, type LiveTicket } from "./live.js";
 import { rememberPerson } from "./people.js";
 import { Refusal } from "./refusal.js";
+import { folderStore } from "./store.js";
 import { Tickets } from "./tickets.js";
 
 export interface TeamOptions {
@@ -26,6 +28,8 @@ export interface TeamOptions {
   identityTtlMs?: number;
   /** How long to wait for a database that is not answering yet; none by default. */
   waitForDatabaseMs?: number;
+  /** The folder files are kept in; null keeps none. */
+  filesDir: string | null;
 }
 
 export interface TeamServer {
@@ -36,6 +40,7 @@ export interface TeamServer {
 const LIVE_PATH = /^\/team\/v1\/machines\/(\w{1,100})\/live(\/.*)$/;
 const FEED_PATH = /^\/team\/v1\/workspaces\/([\w-]{1,100})\/feed$/;
 const FEED_RECHECK_MS = 30_000;
+const SWEEP_MS = 60 * 60_000;
 
 /** A refused upgrade answers a real status before the socket goes. */
 function refuse(socket: Duplex, refusal: Refusal): void {
@@ -49,6 +54,8 @@ function refuse(socket: Duplex, refusal: Refusal): void {
 export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const onWarning = options.onWarning ?? ((): void => {});
   const host = options.host ?? "127.0.0.1";
+  // Before anything is opened, so a folder that cannot be made leaves nothing running.
+  const store = options.filesDir === null ? null : await folderStore(options.filesDir);
   const pool = await openDatabase(options.databaseUrl, onWarning, options.waitForDatabaseMs);
   const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs);
   const feed = Feed.create(pool, onWarning);
@@ -57,7 +64,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const liveTickets = new Tickets<LiveTicket>();
   const live = Live.create({ pool, identity, hub, tickets: liveTickets });
   hub.onGone = (machineId) => live.drop(machineId);
-  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning });
+  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store });
   const answer = getRequestListener(app.fetch);
   const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
 
@@ -134,9 +141,18 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   }
   const { port } = server.address() as AddressInfo;
 
+  let sweeping: Promise<void> = Promise.resolve();
+  const clear = (): void => {
+    if (store !== null) sweeping = sweeping.then(() => sweep(pool, store)).catch((error: unknown) => onWarning(`files: ${String(error)}`));
+  };
+  clear();
+  const sweeper = setInterval(clear, SWEEP_MS);
+
   let closing: Promise<void> | null = null;
   const shut = async (): Promise<void> => {
     const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
+    clearInterval(sweeper);
+    await sweeping;
     live.close();
     await hub.close();
     for (const socket of sockets) socket.destroy();

@@ -9,6 +9,8 @@ import { changeAgent, createAgent, listAgents, listMachines, restoreAgent } from
 import { previewStarts } from "./assign.js";
 import { deleteComment, editComment, listComments, postComment, previewComment, resolveComment } from "./comments.js";
 import type { Feed } from "./feed.js";
+import { fileRoutes, fileTickets, ticketedContent } from "./fileroutes.js";
+import { requireStore } from "./files.js";
 import { timeline } from "./history.js";
 import type { Hub } from "./hub.js";
 import type { Identity, Person } from "./identity.js";
@@ -25,6 +27,7 @@ import { ROLES, type Role } from "./sight.js";
 import { usablePrefix, usableSlug } from "./slugs.js";
 import { changeTask, createTask, listTasks, readTask, TASK_STATUSES, type TaskChange } from "./tasks.js";
 import { longText } from "./text.js";
+import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
 import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange } from "./workspaces.js";
 
@@ -43,11 +46,15 @@ export interface AppOptions {
   feedTickets: Tickets<FeedTicket>;
   liveTickets: Tickets<LiveTicket>;
   onWarning: (message: string) => void;
+  /** Null for a server that keeps no files. */
+  store: Store | null;
 }
 
 type Env = { Variables: { person: Person; credential: string; actor: Actor } };
 
 const BODY_BYTES = 1024 * 1024;
+const UPLOAD_PATH = /^\/team\/v1\/workspaces\/[^/]+\/files$/;
+const COMMENT_FILES = 20;
 const NAME_MAX = 80;
 const TITLE_MAX = 500;
 const WORKSPACE_TEXT_MAX = 32_000;
@@ -156,6 +163,12 @@ function suppressed(value: unknown): string[] {
   return read;
 }
 
+function fileIds(value: unknown): string[] {
+  const read = ids(value);
+  if (read === null) throw badRequest("fileIds must be a list of at most 100 file ids");
+  return read;
+}
+
 export function createTeamApp(options: AppOptions): Hono<Env> {
   const { pool, feed, hub, identity } = options;
   const online = (machineId: string): boolean => hub.online(machineId);
@@ -169,10 +182,14 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.notFound((c) => jsonError(c, 404, "not_found", "not found"));
 
-  app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type", "idempotency-key"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], maxAge: 600 }));
+  app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type", "idempotency-key", "range", "if-none-match", "if-range"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], exposeHeaders: ["content-disposition", "content-range", "etag"], maxAge: 600 }));
 
   app.get("/team/v1/health", (c) => c.json({ ok: true, version }));
   app.get("/team/v1/links/:code", async (c) => c.json(await showLink(pool, linkCode(c))));
+
+  const files = { pool, feed, store: options.store };
+  const tickets = fileTickets();
+  ticketedContent(app, files, "/team/v1/workspaces/:w/files/:f/content", tickets);
 
   // THE LINE: every route registered below needs a person.
   app.use("/team/v1/*", async (c, next) => {
@@ -186,7 +203,9 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     c.set("credential", credential ?? "");
     return next();
   });
-  app.use("/team/v1/*", bodyLimit({ maxSize: BODY_BYTES, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") }));
+  const limited = bodyLimit({ maxSize: BODY_BYTES, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") });
+  // A file's bytes are counted as they are written instead.
+  app.use("/team/v1/*", (c, next) => (c.req.method === "POST" && UPLOAD_PATH.test(c.req.path) ? next() : limited(c, next)));
   // An agent's token opens only what its list names.
   app.use("/team/v1/*", async (c, next) => {
     const run = c.get("actor").run;
@@ -236,7 +255,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.delete(W, async (c) => {
     const workspaceId = await member(c);
-    await deleteWorkspace(feed, workspaceId, me(c), (await body(c))["name"], tell.cancel);
+    await deleteWorkspace(feed, options.store, workspaceId, me(c), (await body(c))["name"], tell.cancel);
     return c.body(null, 204);
   });
   app.put(`${W}/pin`, async (c) => {
@@ -430,6 +449,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       kind: oneOf(wanted["kind"] ?? "comment", COMMENT_KINDS, "bad_request", "kind"),
       suppress: suppressed(wanted["suppressAgentIds"]),
       key,
+      fileIds: commentFiles(wanted["fileIds"]) ?? [],
     };
     const { replayed, ...posted } = await postComment(feed, workspaceId, actor(c), taskId, comment, tell);
     return replayed === undefined ? c.json(posted, 201) : c.json({ ...posted, replayed }, 200);
@@ -448,11 +468,12 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       text: wanted["text"],
       expectedRevision: count(wanted["expectedRevision"], "expectedRevision", Number.MAX_SAFE_INTEGER),
       suppress: suppressed(wanted["suppressAgentIds"]),
+      fileIds: commentFiles(wanted["fileIds"]),
     };
-    return c.json(await editComment(feed, workspaceId, me(c), commentId, change, tell));
+    return c.json(await editComment(feed, options.store, workspaceId, me(c), commentId, change, tell));
   });
   app.delete(`${W}/comments/:c`, async (c) => {
-    await deleteComment(feed, await member(c), me(c), param(c, "c"), tell);
+    await deleteComment(feed, options.store, await member(c), me(c), param(c, "c"), tell);
     return c.body(null, 204);
   });
   app.post(`${W}/comments/:c/resolve`, async (c) => c.json(await resolveComment(feed, await member(c), me(c), param(c, "c"), true)));
@@ -467,6 +488,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     return c.json(await retryRun(feed, workspaceId, me(c), param(c, "r"), flag((await body(c))["fresh"], "fresh", false), tell), 202);
   });
   app.post(`${W}/runs/:r/cancel`, async (c) => c.json(await cancelRun(feed, await member(c), me(c), param(c, "r"), tell.cancel)));
+
+  fileRoutes(app, files, W, tickets, { member: (c) => member(c as Context<Env>), actor: (c) => actor(c as Context<Env>), param, ids: fileIds, body });
 
   app.post(`${W}/tickets`, async (c) => {
     const workspaceId = await member(c);
@@ -487,6 +510,14 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
 
   return app;
+
+  function commentFiles(value: unknown): string[] | null {
+    if (value === undefined) return null;
+    const read = fileIds(value);
+    if (read.length > COMMENT_FILES) throw badRequest(`a comment has at most ${COMMENT_FILES} files`);
+    if (read.length > 0) requireStore(options.store);
+    return read;
+  }
 }
 
 function linkCode(c: Context): string {

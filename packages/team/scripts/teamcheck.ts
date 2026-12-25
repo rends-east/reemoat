@@ -4,6 +4,7 @@ import { access } from "./teamcheck.access.js";
 import { comments } from "./teamcheck.comments.js";
 import { edges } from "./teamcheck.edges.js";
 import { feed } from "./teamcheck.feed.js";
+import { files } from "./teamcheck.files.js";
 import { folders } from "./teamcheck.folders.js";
 import { live } from "./teamcheck.live.js";
 import { people } from "./teamcheck.people.js";
@@ -14,7 +15,7 @@ import { failed, world, type World } from "./teamcheck.world.js";
 
 /** The team server and the daemon's half of it from outside: HTTP, WebSocket and a stand-in agent CLI, against a real PostgreSQL. */
 
-const PARTS: Record<string, (w: World) => Promise<void>> = { access, queue, edges, feed, work, live, people, folders, comments, retries };
+const PARTS: Record<string, (w: World) => Promise<void>> = { access, queue, edges, feed, work, live, people, folders, comments, retries, files };
 
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((name) => PARTS[name] === undefined);

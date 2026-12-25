@@ -16,6 +16,7 @@ try {
     identityUrl: required("REEMOAT_TEAM_IDENTITY_URL"),
     host: process.env["REEMOAT_TEAM_HOST"] || "127.0.0.1",
     port,
+    filesDir: process.env["REEMOAT_TEAM_FILES"] || null,
     waitForDatabaseMs: 60_000,
     onWarning: (message) => process.stderr.write(`team: ${message}\n`),
   });

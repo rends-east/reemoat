@@ -13,10 +13,18 @@ async function planLines(db: pg.PoolClient, plan: string[]): Promise<string[]> {
   return rows.map((row) => `[${row.id}] ${row.author_type === "system" ? "System" : row.name || row.author_type}:\n${row.text}`);
 }
 
+/** The files of the task and of its comments, the newest if there are very many. */
+async function fileLines(db: pg.PoolClient, taskId: string): Promise<string[]> {
+  const { rows } = await db.query("SELECT id, name, size FROM files WHERE task_id = $1 ORDER BY ord DESC LIMIT 100", [taskId]);
+  return rows.reverse().map((row) => `- ${row.name} (${row.size} bytes, id ${row.id})`);
+}
+
 export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const comments = await planLines(db, row.plan);
   const task = [row.instructions, `Task #${row.number}: ${row.title}`, row.description];
   if (comments.length > 0) task.push("Comments to answer, oldest first:", ...comments);
+  const files = await fileLines(db, row.task_id);
+  if (files.length > 0) task.push(["Files on this task (team_file_get fetches one by its id):", ...files].join("\n"));
   const guide = [
     "You work on a shared task board. Tools: team_read (the task and its comments), team_people (who can be mentioned), team_comment, team_task_update and team_task_create.",
     row.trigger_id === null || comments.length === 0

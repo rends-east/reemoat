@@ -1,5 +1,6 @@
 import type pg from "pg";
 import type { Unit } from "./feed.js";
+import { attach, fileOf, type TeamFile } from "./files.js";
 import type { Mention } from "./mentions.js";
 import { newId } from "./refusal.js";
 import { loadTask } from "./tasks.js";
@@ -28,9 +29,10 @@ export interface Comment {
   resolved: { at: number; by: string } | null;
   deleted: boolean;
   system: SystemLine | null;
+  files: TeamFile[];
 }
 
-export function commentOf(row: pg.QueryResultRow): Comment {
+function commentOf(row: pg.QueryResultRow, files: TeamFile[]): Comment {
   return {
     id: row.id,
     taskId: row.task_id,
@@ -46,8 +48,18 @@ export function commentOf(row: pg.QueryResultRow): Comment {
     resolved: row.resolved_at === null ? null : { at: Number(row.resolved_at), by: row.resolved_by },
     deleted: row.deleted,
     system: row.system,
+    files,
   };
 }
+
+/** Comment rows with their files. */
+export async function commentsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<Comment[]> {
+  const found = await db.query("SELECT * FROM files WHERE comment_id = ANY($1) ORDER BY ord", [rows.map((row) => row.id)]);
+  const files = found.rows.map(fileOf);
+  return rows.map((row) => commentOf(row, files.filter((file) => file.commentId === row.id)));
+}
+
+export const fullComment = async (db: pg.PoolClient, row: pg.QueryResultRow): Promise<Comment> => (await commentsOf(db, [row]))[0] as Comment;
 
 export async function commentRow(db: pg.PoolClient, id: string): Promise<pg.QueryResultRow | undefined> {
   return (await db.query("SELECT * FROM comments WHERE id = $1", [id])).rows[0];
@@ -58,7 +70,7 @@ export async function projectOf(db: pg.PoolClient, taskId: string): Promise<stri
 }
 
 export async function announceComment(unit: Unit, row: pg.QueryResultRow, kind: "comment.created" | "comment.changed" | "comment.deleted"): Promise<void> {
-  const data = kind === "comment.deleted" ? { id: row.id, taskId: row.task_id } : commentOf(row);
+  const data = kind === "comment.deleted" ? { id: row.id, taskId: row.task_id } : await fullComment(unit.db, row);
   await unit.emit(row.workspace_id, kind, data, { project: await projectOf(unit.db, row.task_id) });
 }
 
@@ -76,6 +88,7 @@ export interface NewComment {
   mentions: Mention[];
   runId?: string | null;
   system?: SystemLine | null;
+  fileIds?: string[];
 }
 
 /** Writes it, moves the task's time on, lifts a settled thread's mark and says all of that. */
@@ -103,6 +116,7 @@ export async function writeComment(unit: Unit, workspaceId: string, wanted: NewC
     ],
   );
   const row = rows[0] as pg.QueryResultRow;
+  await attach(unit.db, workspaceId, wanted.author, wanted.fileIds ?? [], wanted.taskId, id);
   await unit.db.query("UPDATE tasks SET updated_at = $2 WHERE id = $1", [wanted.taskId, now]);
   await announceComment(unit, row, "comment.created");
   if (wanted.parent !== null && wanted.system == null) {

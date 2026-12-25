@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 
 const TTL_MS = 30_000;
 
-/** One use each; held in memory, so a restart spends them all. */
+/** Held in memory, so a restart spends them all. */
 export class Tickets<T> {
   private readonly held = new Map<string, { until: number; value: T }>();
+
+  constructor(private readonly ttlMs = TTL_MS) {}
 
   mint(value: T): string {
     const now = Date.now();
@@ -13,10 +15,17 @@ export class Tickets<T> {
       this.held.delete(ticket);
     }
     const ticket = randomBytes(24).toString("base64url");
-    this.held.set(ticket, { until: now + TTL_MS, value });
+    this.held.set(ticket, { until: now + this.ttlMs, value });
     return ticket;
   }
 
+  /** For a ticket good for many uses. */
+  peek(ticket: string): T | null {
+    const one = this.held.get(ticket);
+    return one === undefined || one.until < Date.now() ? null : one.value;
+  }
+
+  /** For a ticket good once. */
   take(ticket: string | null): T | null {
     if (ticket === null) return null;
     const one = this.held.get(ticket);

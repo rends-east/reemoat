@@ -20,6 +20,8 @@ import { startTeam } from "../src/index.js";
 import { testDatabase } from "./teamcheck.db.js";
 
 export const LOST_AFTER_MS = 2_500;
+/** Where the server under test keeps its files. */
+export const FILES = tmp("team-files-");
 const ISSUER = "teamcheck";
 
 let failures = 0;
@@ -148,7 +150,7 @@ export async function world(): Promise<World> {
   });
   const identityUrl = `http://127.0.0.1:${portOf(identity)}`;
   const boot = (port: number): ReturnType<typeof startTeam> =>
-    startTeam({ databaseUrl: database.url, identityUrl, port, lostAfterMs: LOST_AFTER_MS, identityTtlMs: 200, onWarning: (message) => void (process.env["TEAMCHECK_WARN"] === "1" && process.stdout.write(`  warn  ${message}\n`)) });
+    startTeam({ databaseUrl: database.url, identityUrl, port, lostAfterMs: LOST_AFTER_MS, identityTtlMs: 200, filesDir: FILES, onWarning: (message) => void (process.env["TEAMCHECK_WARN"] === "1" && process.stdout.write(`  warn  ${message}\n`)) });
   let team = await boot(0);
   const port = Number(new URL(team.url).port);
   const closers: (() => Promise<void>)[] = [];

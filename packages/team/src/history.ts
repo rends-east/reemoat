@@ -5,7 +5,7 @@ import type { Unit } from "./feed.js";
 import { newId } from "./refusal.js";
 import { seenComment, seenEntry, visibleProjects } from "./sight.js";
 import { heldTask } from "./tasks.js";
-import { commentOf, projectOf } from "./thread.js";
+import { commentsOf, projectOf } from "./thread.js";
 
 export interface Entry {
   type: "event";
@@ -51,7 +51,7 @@ export async function timeline(pool: pg.Pool, workspaceId: string, actor: Actor,
           at: Number(row.at),
           entry: seenEntry(visible, { type: "event", id: row.id, at: Number(row.at), kind: row.kind, actor: { type: row.actor_type, id: row.actor_id }, data: row.data } as Entry),
         })),
-        ...comments.slice(0, PAGE).reverse().map((row) => ({ at: Number(row.created_at), entry: { type: "comment", comment: seenComment(sight, commentOf(row)) } })),
+        ...(await commentsOf(db, comments.slice(0, PAGE).reverse())).map((comment) => ({ at: comment.createdAt, entry: { type: "comment", comment: seenComment(sight, comment) } })),
       ];
       entries.sort((a, b) => a.at - b.at);
       return { entries: entries.map((one) => one.entry), truncated: { comments: comments.length > PAGE, events: events.length > PAGE } };

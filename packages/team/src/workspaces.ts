@@ -1,9 +1,11 @@
 import type pg from "pg";
 import { transaction } from "./db.js";
 import { enter, FEED_DELETED, type Feed } from "./feed.js";
+import { discard } from "./files.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, seenWorkspace, sightOf } from "./sight.js";
 import { defaultPrefix, slugsFor } from "./slugs.js";
+import type { Store } from "./store.js";
 
 export interface Workspace {
   id: string;
@@ -95,13 +97,14 @@ export async function pinWorkspace(feed: Feed, workspaceId: string, userId: stri
 }
 
 /** Everything of it in one transaction; its runs are stopped on their machines and its feeds closed once that is in. */
-export async function deleteWorkspace(feed: Feed, workspaceId: string, userId: string, name: unknown, tell: (machineId: string, runId: string) => void): Promise<void> {
+export async function deleteWorkspace(feed: Feed, store: Store | null, workspaceId: string, userId: string, name: unknown, tell: (machineId: string, runId: string) => void): Promise<void> {
   await feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner");
     if (typeof name !== "string") throw badRequest("name is required");
     const held = (await unit.db.query("SELECT name FROM workspaces WHERE id = $1 FOR UPDATE", [workspaceId])).rows[0];
     if (held.name !== name) throw new Refusal(400, "name_mismatch", "that is not this workspace's name");
     const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE workspace_id = $1 AND status IN ('claimed', 'waiting_folder', 'running')", [workspaceId]);
+    await discard(unit, store, "workspace_id = $1", [workspaceId]);
     for (const table of [
       "comment_keys WHERE workspace_id = $1",
       "comments WHERE workspace_id = $1",
