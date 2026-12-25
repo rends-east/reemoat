@@ -1,0 +1,28 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "../index.css";
+import { installTheme } from "../theme";
+import { RootErrorBoundary } from "../ui/ErrorBoundary";
+import { toast } from "../ui/Toast";
+import { createRealClient } from "./api";
+import { App, provideSignIn } from "./App";
+import { createDemoClient } from "./demo";
+import { TeamStore } from "./store";
+
+const root = document.getElementById("root");
+if (root === null) throw new Error("no #root");
+
+installTheme();
+const demo = new URLSearchParams(window.location.search).get("demo") === "1";
+// Outside React: StrictMode's double mount would open two feeds.
+const store = TeamStore.create(demo ? createDemoClient() : createRealClient(), (text) => toast("error", text));
+provideSignIn(store);
+void store.start();
+
+createRoot(root).render(
+  <StrictMode>
+    <RootErrorBoundary>
+      <App store={store} />
+    </RootErrorBoundary>
+  </StrictMode>,
+);

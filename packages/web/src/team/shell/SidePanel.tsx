@@ -1,0 +1,190 @@
+import { AlertCircle, Archive, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Pin, Plus, UserRound } from "lucide-react";
+import { useState, type ComponentType, type ReactNode } from "react";
+import { Icon, IconButton, tabPill } from "../../ui/bits";
+import { useApp } from "../context";
+import { ago, AgentAvatar, StatusMark } from "../parts";
+import { rightsOf } from "../roles";
+import { go, href, type Route, type Section } from "../route";
+import { isActive, type Task } from "../types";
+
+function Title({ children, action }: { children: ReactNode; action?: ReactNode }): ReactNode {
+  return (
+    <div className="mt-3 flex min-h-8 items-center gap-2 px-2 first:mt-0">
+      <h3 className="min-w-0 flex-1 truncate text-2xs font-semibold text-faint">{children}</h3>
+      {action}
+    </div>
+  );
+}
+
+function Row({
+  icon,
+  lead,
+  children,
+  to,
+  active = false,
+  trailing,
+}: {
+  icon?: ComponentType<{ size?: number | string; className?: string }>;
+  lead?: ReactNode;
+  children: ReactNode;
+  to: string;
+  active?: boolean;
+  trailing?: ReactNode;
+}): ReactNode {
+  return (
+    <button
+      type="button"
+      onClick={() => go(to)}
+      aria-current={active ? "page" : undefined}
+      className={`tap flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm [@media(pointer:coarse)]:min-h-11 ${
+        active ? "bg-raised font-medium" : "hover:bg-raised"
+      }`}
+    >
+      {icon !== undefined && <Icon as={icon} size={15} className="text-muted" />}
+      {lead}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {trailing}
+    </button>
+  );
+}
+
+const soon = href.page;
+
+export function SidePanel({ route }: { route: Route }): ReactNode {
+  if (route.section === "work") return <WorkPanel route={route} />;
+  if (route.section === "team") return <TeamPanel />;
+  const rows: Partial<Record<Section, [string, string][]>> = {
+    automations: [["All", "all"], ["List", "list"], ["Templates", "templates"]],
+    docs: [["All documents", "all"]],
+  };
+  return (
+    <>
+      {(rows[route.section] ?? [["Overview", ""]]).map(([name, page]) => (
+        <Row key={name} to={soon(route.section, page)} active={route.page === page}>
+          {name}
+        </Row>
+      ))}
+    </>
+  );
+}
+
+const INBOX_TABS = ["Inbox", "Snoozed", "Archive"] as const;
+
+function WorkPanel({ route }: { route: Route }): ReactNode {
+  const { state, extras, ui } = useApp();
+  const [tab, setTab] = useState<(typeof INBOX_TABS)[number]>("Inbox");
+  const [closed, setClosed] = useState<readonly string[]>([]);
+  const notices = tab === "Inbox" ? (extras?.notices() ?? []) : [];
+  const current = (task: Task): boolean => route.page === "task" && route.id === task.id;
+  const writes = rightsOf(state.workspace?.role).write;
+  const pinned = extras === null ? [] : state.tasks.filter((task) => task.priority === "urgent");
+  return (
+    <>
+      <Row icon={LayoutGrid} to={href.board} active={route.page === ""}>Board</Row>
+      {pinned.length > 0 && <Title>Pinned</Title>}
+      {pinned.map((task) => (
+        <Row key={task.id} icon={Pin} to={href.task(task.id)} active={current(task)}>{task.title}</Row>
+      ))}
+      {extras === null ? (
+        <Row icon={Inbox} to={soon("work", "inbox")} active={route.page === "inbox"}>Inbox</Row>
+      ) : (
+        <>
+          <div role="tablist" aria-label="Inbox" className="mt-3 mb-1 flex items-center gap-1 px-1">
+            {INBOX_TABS.map((one) => (
+              <button key={one} type="button" role="tab" aria-selected={tab === one} onClick={() => setTab(one)} className={tabPill(tab === one)}>
+                {one}
+              </button>
+            ))}
+          </div>
+          {notices.map((notice) => (
+            <button
+              key={notice.id}
+              type="button"
+              onClick={() => go(href.task(notice.taskId))}
+              className="tap flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-raised"
+            >
+              <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${notice.unread ? "bg-brand" : ""}`} />
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-xs ${notice.unread ? "font-semibold" : ""}`}>{state.tasks.find((task) => task.id === notice.taskId)?.title}</span>
+                <span className="block truncate text-2xs text-muted">{notice.text}</span>
+              </span>
+              <span className="text-2xs text-faint">{ago(notice.at)}</span>
+            </button>
+          ))}
+          {notices.length === 0 && <p className="px-2 py-2 text-xs text-faint">Nothing here.</p>}
+        </>
+      )}
+      <Title>Views</Title>
+      <Row icon={UserRound} to={soon("work", "mine")} active={route.page === "mine"}>My tasks</Row>
+      <Row icon={Archive} to={soon("work", "saved")} active={route.page === "saved"}>Saved views</Row>
+      <Title>Projects</Title>
+      {state.projects.map((project) => {
+        const open = !closed.includes(project.id);
+        const own = state.tasks.filter((task) => task.projectId === project.id && task.status !== "done" && task.status !== "cancelled");
+        return (
+          <div key={project.id}>
+            <div className="flex items-center">
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setClosed(open ? [...closed, project.id] : closed.filter((one) => one !== project.id))}
+                className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-raised"
+              >
+                <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
+                <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                {project.access === "private" && <Icon as={Lock} size={11} className="text-faint" />}
+                <span className="text-2xs text-faint tabular-nums">{own.length}</span>
+              </button>
+              {writes && <IconButton icon={Plus} label={`New task in ${project.name}`} size="sm" onClick={() => ui.newTask({ projectId: project.id })} />}
+            </div>
+            {open &&
+              own.map((task) => (
+                <Row key={task.id} to={href.task(task.id)} active={current(task)} lead={<span className="ml-4 flex"><StatusMark status={task.status} size={12} /></span>}>
+                  {task.title}
+                </Row>
+              ))}
+          </div>
+        );
+      })}
+      {state.projects.length === 0 && <p className="px-2 py-1 text-xs text-faint">No projects yet.</p>}
+      <Row icon={FolderCog} to={soon("work", "projects")} active={route.page === "projects"}>{writes ? "Manage projects" : "All projects"}</Row>
+    </>
+  );
+}
+
+function TeamPanel(): ReactNode {
+  const { state, ui } = useApp();
+  const waiting = state.tasks.filter((task) => task.status === "in_review" || task.status === "blocked");
+  const working = state.tasks.filter((task) => isActive(task.run) && task.run?.status === "running");
+  return (
+    <>
+      <Title>Needs attention</Title>
+      {waiting.map((task) => (
+        <Row key={task.id} icon={AlertCircle} to={href.task(task.id)}>{task.title}</Row>
+      ))}
+      {waiting.length === 0 && <p className="px-2 py-1 text-xs text-faint">Nobody is waiting.</p>}
+      <Title>Working now</Title>
+      {working.map((task) => (
+        <Row key={task.id} to={href.task(task.id)} lead={<AgentAvatar agent={state.agents.find((one) => one.id === task.run?.agentId)} size={20} />}>{task.title}</Row>
+      ))}
+      {working.length === 0 && <p className="px-2 py-1 text-xs text-faint">Nobody is working.</p>}
+      <Title action={rightsOf(state.workspace?.role).write && <IconButton icon={Plus} label="New agent" size="sm" onClick={ui.newAgent} />}>Agents</Title>
+      {state.agents.map((agent) => (
+        <Row
+          key={agent.id}
+          to={href.section("team")}
+          lead={<AgentAvatar agent={agent} size={20} dim={!agent.online} />}
+          trailing={!agent.online && <span className="text-2xs text-faint">offline</span>}
+        >
+          {agent.name}
+        </Row>
+      ))}
+      {state.agents.length === 0 && <p className="px-2 py-1 text-xs text-faint">No agents yet.</p>}
+      <Title>Resources</Title>
+      <Row to={href.section("team")}>Members</Row>
+      {["Skills", "Runtimes", "Analytics", "Apps"].map((name) => (
+        <Row key={name} to={soon("team", name.toLowerCase().replaceAll(" ", "-"))}>{name}</Row>
+      ))}
+    </>
+  );
+}

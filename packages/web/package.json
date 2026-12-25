@@ -18,6 +18,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:gate": "vite build --config vite.gate.config.ts",
+    "build:team": "vite build --config vite.team.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.check.json"
   },

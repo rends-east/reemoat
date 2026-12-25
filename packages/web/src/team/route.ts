@@ -1,0 +1,70 @@
+import { useSyncExternalStore } from "react";
+
+export type Section = "work" | "docs" | "team" | "chat" | "automations" | "settings" | "help";
+
+export interface Route {
+  /** The workspace the address names; null until one is put in it. */
+  slug: string | null;
+  section: Section;
+  /** Under work: "" is the board and "task" one task; anything else is a page of its own. */
+  page: string;
+  id: string | null;
+  /** A page that stands outside any workspace. */
+  outside: { kind: "invite" | "join"; code: string } | null;
+}
+
+const SECTIONS: readonly Section[] = ["work", "docs", "team", "chat", "automations", "settings", "help"];
+
+export function parseRoute(hash: string): Route {
+  let parts = hash.replace(/^#\/?/, "").split("/");
+  let slug: string | null = null;
+  let outside: Route["outside"] = null;
+  const [head = "", value = ""] = parts;
+  if ((head === "invite" || head === "join") && value !== "") outside = { kind: head, code: value };
+  if (head === "w" && value !== "") {
+    slug = value;
+    parts = parts.slice(2);
+  }
+  const [first = "", second = "", third = ""] = parts;
+  const section = SECTIONS.find((one) => one === first) ?? "work";
+  if (section === "chat") return { slug, section, page: "", id: second || null, outside };
+  return { slug, section, page: outside === null ? second : "", id: third || null, outside };
+}
+
+let current: string | null = null;
+
+/** The address of the open workspace, which every link inside it carries. */
+export function nameAddresses(slug: string | null): void {
+  current = slug;
+}
+
+export const at = (path: string, slug: string | null = current): string => (slug === null ? `#/${path}` : `#/w/${slug}/${path}`);
+
+export const href = {
+  get board(): string {
+    return at("work");
+  },
+  task: (id: string): string => at(`work/task/${id}`),
+  section: (section: Section): string => at(section),
+  page: (section: Section, page: string): string => at(page === "" ? section : `${section}/${page}`),
+  chat: (id: string): string => at(`chat/${id}`),
+  workspace: (slug: string): string => at("work", slug),
+  invite: (id: string): string => `#/invite/${id}`,
+  join: (code: string): string => `#/join/${code}`,
+};
+
+/** A link to hand to somebody else, on this page's own origin. */
+export const shareable = (hash: string): string => `${window.location.origin}${window.location.pathname}${window.location.search}${hash}`;
+
+export function go(to: string): void {
+  window.location.hash = to;
+}
+
+function subscribe(listener: () => void): () => void {
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
+
+export function useRoute(): Route {
+  return parseRoute(useSyncExternalStore(subscribe, () => window.location.hash));
+}

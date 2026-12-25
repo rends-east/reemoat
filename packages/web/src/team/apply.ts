@@ -1,0 +1,86 @@
+import type { Agent, FeedEvent, Member, Project, Run, Task, Workspace } from "./types";
+
+export interface Held {
+  workspace: Workspace | null;
+  workspaces: Workspace[];
+  tasks: Task[];
+  agents: Agent[];
+  members: Member[];
+  projects: Project[];
+  runs: Map<string, Run[]>;
+  /** Bumped when who is where changed, for the pages that read their own lists. */
+  peopleTick: number;
+}
+
+export interface Applied {
+  patch: Partial<Held>;
+  /** The tasks are to be read again. */
+  reread?: true;
+}
+
+export function upsert<T extends { id: string }>(list: T[], item: T): T[] {
+  return list.some((one) => one.id === item.id) ? list.map((one) => (one.id === item.id ? item : one)) : [...list, item];
+}
+
+function without(held: Held, gone: (task: Task) => boolean): Partial<Held> {
+  const runs = new Map(held.runs);
+  for (const task of held.tasks) if (gone(task)) runs.delete(task.id);
+  return { tasks: held.tasks.filter((task) => !gone(task)), runs };
+}
+
+/** What one feed event does to what the page holds. */
+export function applyEvent(held: Held, event: FeedEvent): Applied {
+  switch (event.kind) {
+    case "hidden":
+      return { patch: {} };
+    case "workspace.changed": {
+      const before = held.workspace;
+      if (before === null || before.id !== event.data.id) return { patch: {} };
+      const workspace = { ...before, ...event.data, role: before.role, pinned: before.pinned };
+      const patch = { workspace, workspaces: upsert(held.workspaces, workspace) };
+      // Every task's key carries the prefix.
+      return workspace.prefix === before.prefix ? { patch } : { patch, reread: true };
+    }
+    case "member.added":
+    case "member.changed": {
+      const known = held.members.some((one) => one.userId === event.data.userId);
+      const members = known ? held.members.map((one) => (one.userId === event.data.userId ? event.data : one)) : [...held.members, event.data];
+      return { patch: { members, peopleTick: held.peopleTick + 1 } };
+    }
+    case "member.removed":
+      return { patch: { members: held.members.filter((one) => one.userId !== event.data.userId), peopleTick: held.peopleTick + 1 } };
+    case "project.created":
+    case "project.changed":
+    case "project.people": {
+      const { people: _people, ...project } = event.data;
+      const before = held.projects.find((one) => one.id === project.id);
+      const patch = { projects: upsert(held.projects, project), peopleTick: held.peopleTick + 1 };
+      const appeared = event.kind !== "project.created" && (before === undefined || (project.mine && !before.mine));
+      return appeared ? { patch, reread: true } : { patch };
+    }
+    case "project.gone":
+      return {
+        patch: {
+          ...without(held, (task) => task.projectId === event.data.id),
+          projects: held.projects.filter((one) => one.id !== event.data.id),
+          peopleTick: held.peopleTick + 1,
+        },
+      };
+    case "task.gone":
+      return { patch: without(held, (task) => task.id === event.data.id) };
+    case "agent.created":
+      return { patch: { agents: upsert(held.agents, event.data) } };
+    case "task.created":
+    case "task.changed":
+      return { patch: { tasks: upsert(held.tasks, event.data) } };
+    case "run.changed": {
+      const run = event.data;
+      const known = held.runs.get(run.taskId) ?? [];
+      const next = known.some((one) => one.id === run.id) ? upsert(known, run) : [run, ...known];
+      const tasks = held.tasks.map((task) => (task.id === run.taskId && (task.run === null || task.run.queuedAt <= run.queuedAt) ? { ...task, run } : task));
+      return { patch: { runs: new Map(held.runs).set(run.taskId, next), tasks } };
+    }
+    default:
+      return { patch: {} };
+  }
+}

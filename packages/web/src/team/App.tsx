@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { provideSignInAuth } from "../signInAuth";
+import { SignIn } from "../ui/SignIn";
+import { isTypingInto, isBareKey } from "../keys";
+import { Button, Empty, Skeleton } from "../ui/bits";
+import { currentLayers, shortcutsEnabled } from "../ui/overlay";
+import { ToastHost } from "../ui/Toast";
+import { TeamContext, type Ui } from "./context";
+import { NotBuilt } from "./parts";
+import { rightsOf } from "./roles";
+import { at, go, href, useRoute, type Route, type Section } from "./route";
+import { useTeam, type TeamStore } from "./store";
+import type { TaskStatus } from "./types";
+import { Board } from "./board/Board";
+import { NewAgent } from "./board/NewAgent";
+import { NewTask } from "./board/NewTask";
+import { ChatPage } from "./chat/ChatPage";
+import { JoinPage } from "./join/JoinPage";
+import { TeamPage } from "./people/TeamPage";
+import { ProjectsPage } from "./projects/ProjectsPage";
+import { SettingsPage } from "./settings/SettingsPage";
+import { NewWorkspace, WorkspaceForm } from "./shell/NewWorkspace";
+import { Palette } from "./shell/Palette";
+import { PageHeader } from "./shell/PageHeader";
+import { SECTION_NAME } from "./shell/Rail";
+import { Shell } from "./shell/Shell";
+import { TaskPage } from "./task/TaskPage";
+
+const JUMPS: Record<string, string> = { i: "work/inbox", c: "chat", m: "work/mine", t: "work", p: "work/projects", a: "team" };
+
+/** The app's own sign-in form, served by this page's store: no device is named and the shell's doors do not exist here. */
+export function provideSignIn(store: TeamStore): void {
+  provideSignInAuth({
+    login: (name, password) => store.signIn(name, password),
+    pickServer: () => {},
+    switchBack: async () => {},
+    forgetAccount: async () => {},
+  });
+}
+
+export function App({ store }: { store: TeamStore }): ReactNode {
+  const state = useTeam(store);
+  const route = useRoute();
+  const [creating, setCreating] = useState<{ status?: TaskStatus; parentId?: string; projectId?: string } | null>(null);
+  const [founding, setFounding] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [agent, setAgent] = useState(false);
+  const ui = useMemo<Ui>(
+    () => ({ newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
+    [],
+  );
+  const value = useMemo(() => ({ store, ui }), [store, ui]);
+
+  const writes = rightsOf(state.workspace?.role).write;
+  const here = state.workspace;
+  // The address leads: naming another workspace opens it, and one naming none is given the open one's.
+  const elsewhere = route.outside === null && here !== null && route.slug !== null && route.slug !== here.slug;
+  const named = elsewhere ? state.workspaces.find((one) => one.slug === route.slug) : undefined;
+  useEffect(() => {
+    if (named !== undefined) void store.open(named);
+  }, [store, named?.id]);
+  useEffect(() => {
+    if (state.phase !== "ready" || here === null || route.outside !== null || route.slug !== null) return;
+    const rest = window.location.hash.replace(/^#\/?/, "") || "work";
+    window.history.replaceState(null, "", at(rest, here.slug));
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  }, [state.phase, here?.slug, route]);
+
+  useEffect(() => {
+    let prefix = 0;
+    const onKey = (event: KeyboardEvent): void => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+        event.preventDefault();
+        setSearching(true);
+        return;
+      }
+      if (!isBareKey(event) || isTypingInto(event.target) || !shortcutsEnabled(currentLayers())) return;
+      const key = event.key.toLowerCase();
+      if (Date.now() - prefix < 1000 && JUMPS[key] !== undefined) {
+        prefix = 0;
+        go(at(JUMPS[key]));
+      } else if (key === "g") {
+        prefix = Date.now();
+      } else if (key === "c" && writes) {
+        event.preventDefault();
+        setCreating({});
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [writes]);
+
+  return (
+    <TeamContext.Provider value={value}>
+      {route.outside !== null ? (
+        <JoinPage key={route.outside.code} outside={route.outside} />
+      ) : elsewhere && named === undefined && state.phase === "ready" ? (
+        <Unknown own={here.slug} />
+      ) : state.phase === "ready" ? (
+        <Shell route={route}>
+          <Page route={route} />
+        </Shell>
+      ) : (
+        <Gate store={store} />
+      )}
+      {founding && <NewWorkspace onClose={() => setFounding(false)} />}
+      {creating !== null && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
+      {searching && state.phase === "ready" && <Palette onClose={() => setSearching(false)} />}
+      {agent && state.phase === "ready" && <NewAgent onClose={() => setAgent(false)} />}
+      <ToastHost />
+    </TeamContext.Provider>
+  );
+}
+
+function Page({ route }: { route: Route }): ReactNode {
+  const { section, page, id } = route;
+  if (section === "work" && page === "") return <Board />;
+  if (section === "work" && page === "task" && id !== null) return <TaskPage key={id} id={id} />;
+  if (section === "work" && page === "projects") return <ProjectsPage />;
+  if (section === "team" && page === "") return <TeamPage />;
+  if (section === "settings" && page === "") return <SettingsPage />;
+  if (section === "chat") return <ChatPage id={id} />;
+  const title = section === "work" || page !== "" ? pageName(section, page) : SECTION_NAME[section];
+  return (
+    <>
+      <PageHeader title={title} />
+      <NotBuilt title={title} />
+    </>
+  );
+}
+
+function pageName(section: Section, page: string): string {
+  if (page === "") return SECTION_NAME[section];
+  const words = page.replaceAll("-", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function Unknown({ own }: { own: string }): ReactNode {
+  return (
+    <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-ink p-6 text-center">
+      <h1 className="text-lg font-semibold">No such workspace</h1>
+      <p className="max-w-sm text-sm text-muted">It does not exist, or you are not a member of it. Ask its owner for an invitation.</p>
+      <Button onClick={() => go(href.workspace(own))}>Open your workspace</Button>
+    </div>
+  );
+}
+
+/** Everything before the workspace is on screen. */
+function Gate({ store }: { store: TeamStore }): ReactNode {
+  const state = useTeam(store);
+  if (state.phase === "signedout") {
+    return (
+      <div className="h-dvh overflow-y-auto bg-ink">
+        <SignIn notice={null} config={null} />
+      </div>
+    );
+  }
+  if (state.phase === "loading") {
+    return (
+      <div aria-busy="true" className="flex h-dvh gap-2 bg-ink p-2">
+        <div className="hidden w-12 md:block" />
+        <div className="flex-1 overflow-hidden rounded-lg border border-edge bg-surface">
+          <Skeleton rows={5} />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-dvh flex-col items-center justify-center bg-ink p-4">
+      <div className="w-full max-w-sm rounded-xl border border-edge bg-surface p-6 shadow-lg">
+        {state.phase === "error" && (
+          <Empty failed action={<Button onClick={() => void store.start()}>Retry</Button>}>{state.error}</Empty>
+        )}
+        {state.phase === "noworkspace" && (
+          <>
+            <h1 className="text-lg font-semibold">Create a workspace</h1>
+            <p className="mt-1 mb-3 text-sm text-muted">A workspace holds your tasks and the agents that do them.</p>
+            {state.invitations.map((one) => (
+              <Button key={one.id} className="mb-2 w-full" onClick={() => go(href.invite(one.id))}>
+                See the invitation to {one.workspace.name}
+              </Button>
+            ))}
+            <WorkspaceForm onDone={() => {}} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

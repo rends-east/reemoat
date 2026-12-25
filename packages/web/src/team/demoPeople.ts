@@ -1,0 +1,165 @@
+import type { TeamClient } from "./api";
+import { ApiError } from "../http";
+import { DEMO_PROJECTS, ME, T0 } from "./demoData";
+import type { Agent, Invitation, Link, Member, OwnInvitation, PrivateProject, Project, Workspace } from "./types";
+
+const DAY = 86_400_000;
+
+type PeopleCalls = Pick<
+  TeamClient,
+  | "workspaces" | "createWorkspace" | "patchWorkspace" | "pinWorkspace" | "leaveWorkspace" | "deleteWorkspace" | "members" | "changeMember" | "setGuestProjects" | "removeMember"
+  | "invitations" | "invite" | "withdrawInvitation" | "myInvitations" | "myInvitation" | "acceptInvitation" | "declineInvitation" | "links" | "createLink" | "revokeShareLink"
+  | "showLink" | "joinByLink" | "projects" | "createProject" | "patchProject" | "projectPeople" | "addPeople" | "removePerson" | "privateProjects" | "joinProject"
+  | "archivedAgents" | "restoreAgent"
+>;
+
+const person = (userId: string, name: string, role: Member["role"], projects?: string[]): Member => ({
+  userId, name, role, email: `${name.toLowerCase()}@example.com`, ...(projects !== undefined && { projects }),
+});
+
+/** People, projects and settings of the stand-in, kept for the life of the page. */
+export function demoPeople(agents: Agent[], rekey: (prefix: string) => void): PeopleCalls {
+  const workspaces: Workspace[] = [
+    { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done." },
+  ];
+  const members = [person(ME, ME, "owner"), person("u_mira", "Mira", "admin"), person("u_tom", "Tom", "member"), person("u_ana", "Ana", "guest", ["p_web"])];
+  const projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }));
+  const listed = new Map<string, string[]>([["p_daemon", [ME, "u_mira"]], ["p_web", ["u_ana"]], ["p_hiring", ["u_mira"]]]);
+  let hidden: Project[] = [{ id: "p_hiring", name: "Hiring", access: "private", mine: false, manager: "u_mira" }];
+  let waiting: Invitation[] = [{ id: "i_sent", email: "lee@example.com", role: "member", invitedBy: ME, createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY }];
+  let mine: OwnInvitation[] = [
+    { id: "i_demo", email: "rin@example.com", role: "member", invitedBy: "u_kim", createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY, workspace: { id: "w_hill", name: "Hillside", slug: "hillside" }, state: "pending" },
+  ];
+  let link: Link | null = { code: "demo", role: "member", expiresAt: T0 + 5 * DAY, usesLeft: 8, createdBy: ME };
+  let archived: Agent[] = [{ id: "g_old", name: "Nightly", machineId: "m_attic", harness: "codex", cwd: "/srv/nightly", instructions: "", online: false, busy: false, archived: true }];
+  let serial = 0;
+  const fresh = (prefix: string): string => `${prefix}_new${(serial += 1)}`;
+  const missing = (): ApiError => new ApiError(404, "not_found", "not found");
+  const workspaceOf = (id: string): Workspace => workspaces.find((one) => one.id === id) ?? workspaces[0]!;
+  const projectOf = (id: string): Project => projects.find((one) => one.id === id)!;
+  const memberOf = (id: string): Member => members.find((one) => one.userId === id)!;
+  const drop = <T>(list: T[], gone: (one: T) => boolean): void => {
+    const at = list.findIndex(gone);
+    if (at >= 0) list.splice(at, 1);
+  };
+  const joined = (name: string, slug: string, role: Workspace["role"]) => {
+    const known = workspaces.find((one) => one.slug === slug);
+    if (known !== undefined) throw new ApiError(409, "already_member", "you are already a member");
+    const workspace: Workspace = { id: fresh("w"), name, slug, prefix: slug.slice(0, 4).toUpperCase(), role, pinned: false, description: "", context: "" };
+    workspaces.push(workspace);
+    return { workspace: { id: workspace.id, name, slug }, role };
+  };
+
+  return {
+    workspaces: async () => [...workspaces].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+    createWorkspace: async (input) => {
+      const slug = input.slug ?? input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      if (workspaces.some((one) => one.slug === slug)) throw new ApiError(409, "slug_taken", "that address is taken");
+      joined(input.name, slug, "owner");
+      return workspaces[workspaces.length - 1]!;
+    },
+    patchWorkspace: async (w, patch) => {
+      Object.assign(workspaceOf(w), patch);
+      if (patch.prefix !== undefined) rekey(patch.prefix);
+    },
+    pinWorkspace: async (w, pinned) => {
+      workspaceOf(w).pinned = pinned;
+    },
+    leaveWorkspace: async (w) => drop(workspaces, (one) => one.id === w),
+    deleteWorkspace: async (w) => drop(workspaces, (one) => one.id === w),
+    members: async () => members.map((one) => ({ ...one })),
+    changeMember: async (_w, userId, role, given) => {
+      const member = memberOf(userId);
+      member.role = role;
+      if (role === "guest") member.projects = given;
+      else delete member.projects;
+    },
+    setGuestProjects: async (_w, userId, given) => {
+      memberOf(userId).projects = given;
+    },
+    removeMember: async (_w, userId) => drop(members, (one) => one.userId === userId),
+    invitations: async () => [...waiting],
+    invite: async (_w, email, role, given) => {
+      if (members.some((one) => one.email === email)) throw new ApiError(409, "already_member", "already a member");
+      if (waiting.some((one) => one.email === email)) throw new ApiError(409, "already_invited", "already invited");
+      const made: Invitation = { id: fresh("i"), email, role, ...(given !== undefined && { projects: given }), invitedBy: ME, createdAt: Date.now(), expiresAt: Date.now() + 7 * DAY };
+      waiting.push(made);
+      return made;
+    },
+    withdrawInvitation: async (_w, id) => {
+      waiting = waiting.filter((one) => one.id !== id);
+    },
+    myInvitations: async () => mine.filter((one) => one.state === "pending"),
+    myInvitation: async (id) => {
+      const found = mine.find((one) => one.id === id);
+      if (found === undefined) throw missing();
+      return { ...found };
+    },
+    acceptInvitation: async (id) => {
+      const found = mine.find((one) => one.id === id);
+      if (found === undefined) throw missing();
+      const answer = joined(found.workspace.name, found.workspace.slug, found.role);
+      found.state = "accepted";
+      return answer;
+    },
+    declineInvitation: async (id) => {
+      mine = mine.filter((one) => one.id !== id);
+    },
+    links: async () => (link === null ? [] : [link]),
+    createLink: async (_w, input) => {
+      link = { code: fresh("demo"), role: input.role, expiresAt: input.hours === undefined ? null : Date.now() + input.hours * 3_600_000, usesLeft: input.uses ?? null, createdBy: ME };
+      return link;
+    },
+    revokeShareLink: async () => {
+      link = null;
+    },
+    showLink: async (code) => {
+      if (code !== link?.code) throw missing();
+      return { workspace: { name: "Northshore", slug: "northshore" }, createdBy: { name: "Kim" }, role: link.role };
+    },
+    joinByLink: async () => joined("Northshore", "northshore", link?.role ?? "member"),
+    projects: async () => projects.map((one) => ({ ...one })),
+    createProject: async (_w, name, access) => {
+      const made: Project = { id: fresh("p"), name, access, mine: access === "private", manager: access === "private" ? ME : null };
+      projects.push(made);
+      if (made.mine) listed.set(made.id, [ME]);
+      return made;
+    },
+    patchProject: async (_w, id, patch) => {
+      const project = projectOf(id);
+      Object.assign(project, patch.name !== undefined && { name: patch.name }, patch.access !== undefined && { access: patch.access });
+      if (patch.access === "private") {
+        listed.set(id, [...new Set([...(listed.get(id) ?? []), ME])]);
+        Object.assign(project, { mine: true, manager: ME });
+      }
+      return { ...project };
+    },
+    projectPeople: async (_w, id) => (listed.get(id) ?? []).map(memberOf),
+    addPeople: async (_w, id, people) => {
+      listed.set(id, [...(listed.get(id) ?? []), ...people]);
+    },
+    removePerson: async (_w, id, userId) => {
+      listed.set(id, (listed.get(id) ?? []).filter((one) => one !== userId));
+    },
+    privateProjects: async () =>
+      [...projects.filter((one) => one.access === "private"), ...hidden].map((one): PrivateProject => ({ id: one.id, name: one.name, people: (listed.get(one.id) ?? []).map(memberOf) })),
+    joinProject: async (_w, id) => {
+      const found = hidden.find((one) => one.id === id);
+      if (found === undefined) return projectOf(id);
+      hidden = hidden.filter((one) => one.id !== id);
+      const project = { ...found, mine: true };
+      projects.push(project);
+      listed.set(id, [...(listed.get(id) ?? []), ME]);
+      return project;
+    },
+    archivedAgents: async () => [...archived],
+    restoreAgent: async (_w, id, machineId) => {
+      const found = archived.find((one) => one.id === id);
+      if (found === undefined) throw missing();
+      archived = archived.filter((one) => one.id !== id);
+      const agent = { ...found, machineId, archived: false, online: true };
+      agents.push(agent);
+      return agent;
+    },
+  };
+}

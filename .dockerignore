@@ -48,6 +48,7 @@
 **/dist
 # Built inside the image, where a developer's stale copy must not shadow it. `**/dist` does not match the name.
 **/dist-gate
+**/dist-team
 **/.env
 **/.env.*
 **/*.db

@@ -41,6 +41,7 @@ id_ed25519*
 # `dist` is the app, which Tauri compiles in; `dist-gate` is what the control plane serves, and `dist/` does not match it.
 dist/
 dist-gate/
+dist-team/
 
 # A packaged plugin: docs/PLUGINS.md has somebody build one in the root.
 *.tgz

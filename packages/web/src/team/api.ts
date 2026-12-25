@@ -1,0 +1,219 @@
+import { authHeader, clearSession, currentCredential, login, logout, me, mintToken } from "../cp";
+import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
+import { ApiError } from "../http";
+import type {
+  Access, Agent, Chat, Comment, Invitation, Joined, Link, Machine, Member, Notice, OwnInvitation, PrivateProject, Project, PublicLink, Role, Run, RunEvent, Task, TaskStatus, Workspace,
+} from "./types";
+
+export interface NewTaskInput {
+  title: string;
+  description?: string;
+  status?: TaskStatus;
+  agentId?: string;
+  projectId?: string;
+  parentId?: string;
+}
+
+export type TaskPatch = Partial<{ title: string; description: string; status: TaskStatus; agentId: string | null; projectId: string | null }>;
+
+export interface NewAgentInput {
+  name: string;
+  machineId: string;
+  harness: string;
+  cwd: string;
+  instructions?: string;
+}
+
+/** What the contract has no API for yet; absent against a real server. */
+export interface Extras {
+  me: string;
+  chats(): Chat[];
+  notices(): Notice[];
+  comments(taskId: string): Comment[];
+  history(taskId: string): { id: string; at: number; text: string }[];
+  addComment(taskId: string, parentId: string | null, body: string): void;
+  newChat(agentId: string): string;
+  send(chatId: string, text: string): void;
+  stop(chatId: string): void;
+  read(chatId: string): void;
+  onChange(listener: () => void): () => void;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+}
+
+export interface NewWorkspaceInput {
+  name: string;
+  slug?: string;
+  prefix?: string;
+}
+
+export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string }>;
+export type ProjectPatch = Partial<{ name: string; access: Access; people: string[] }>;
+
+export interface NewLinkInput {
+  role: Role;
+  hours?: number;
+  uses?: number;
+}
+
+export interface TeamClient {
+  extras: Extras | null;
+  me(): Promise<Person>;
+  signedIn(): boolean;
+  login(name: string, password: string): Promise<void>;
+  logout(): Promise<void>;
+  /** Drops a credential a server has refused. */
+  forget(): void;
+  workspaces(): Promise<Workspace[]>;
+  createWorkspace(input: NewWorkspaceInput): Promise<Workspace>;
+  patchWorkspace(w: string, patch: WorkspacePatch): Promise<void>;
+  pinWorkspace(w: string, pinned: boolean): Promise<void>;
+  leaveWorkspace(w: string): Promise<void>;
+  deleteWorkspace(w: string, name: string): Promise<void>;
+  members(w: string): Promise<Member[]>;
+  changeMember(w: string, userId: string, role: Role, projects?: string[]): Promise<void>;
+  setGuestProjects(w: string, userId: string, projects: string[]): Promise<void>;
+  removeMember(w: string, userId: string): Promise<void>;
+  invitations(w: string): Promise<Invitation[]>;
+  invite(w: string, email: string, role: Role, projects?: string[]): Promise<Invitation>;
+  withdrawInvitation(w: string, id: string): Promise<void>;
+  myInvitations(): Promise<OwnInvitation[]>;
+  myInvitation(id: string): Promise<OwnInvitation>;
+  acceptInvitation(id: string): Promise<Joined>;
+  declineInvitation(id: string): Promise<void>;
+  links(w: string): Promise<Link[]>;
+  createLink(w: string, input: NewLinkInput): Promise<Link>;
+  revokeShareLink(w: string): Promise<void>;
+  /** Needs no sign-in. */
+  showLink(code: string): Promise<PublicLink>;
+  joinByLink(code: string): Promise<Joined>;
+  projects(w: string): Promise<Project[]>;
+  createProject(w: string, name: string, access: Access): Promise<Project>;
+  patchProject(w: string, id: string, patch: ProjectPatch): Promise<Project>;
+  projectPeople(w: string, id: string): Promise<Member[]>;
+  addPeople(w: string, id: string, people: string[]): Promise<void>;
+  removePerson(w: string, id: string, userId: string): Promise<void>;
+  privateProjects(w: string): Promise<PrivateProject[]>;
+  joinProject(w: string, id: string): Promise<Project>;
+  archivedAgents(w: string): Promise<Agent[]>;
+  restoreAgent(w: string, id: string, machineId: string): Promise<Agent>;
+  machines(w: string): Promise<Machine[]>;
+  agents(w: string): Promise<Agent[]>;
+  createAgent(w: string, input: NewAgentInput): Promise<Agent>;
+  tasks(w: string): Promise<{ tasks: Task[]; seq: number }>;
+  task(w: string, id: string): Promise<Task & { runs: Run[] }>;
+  createTask(w: string, input: NewTaskInput): Promise<Task>;
+  patchTask(w: string, id: string, patch: TaskPatch): Promise<Task>;
+  run(w: string, id: string): Promise<Run>;
+  runEvents(w: string, id: string, after: number): Promise<{ events: RunEvent[]; last: number }>;
+  cancelRun(w: string, id: string): Promise<Run>;
+  workspaceTicket(w: string): Promise<string>;
+  /** One use, 30 s, for a live socket to the person's own machine at `path`. */
+  machineTicket(machineId: string, path: string): Promise<string>;
+  /** Stays caught up across breaks; the returned call ends it. */
+  subscribe(w: string, after: number, listener: FeedListener): () => void;
+}
+
+const enc = encodeURIComponent;
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { ...authHeader(currentCredential()) };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const response = await fetch(`/team/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (response.status === 204) return undefined as T;
+  const parsed = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+  if (!response.ok) {
+    throw new ApiError(response.status, parsed?.error?.code ?? `http_${response.status}`, parsed?.error?.message ?? `HTTP ${response.status}`);
+  }
+  if (parsed === null) throw new ApiError(response.status, "bad_response", "The team server sent an unreadable answer");
+  return parsed as T;
+}
+
+function feedDeps(client: TeamClient, w: string): FeedDeps {
+  return {
+    ticket: () => client.workspaceTicket(w),
+    open: (after, ticket) => {
+      const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+      // The ticket is one use and 30 s; no credential is ever in an address.
+      return new WebSocket(`${scheme}//${window.location.host}/team/v1/workspaces/${enc(w)}/feed?ticket=${enc(ticket)}&after=${after}`) as unknown as FeedSocket;
+    },
+    later: (run, ms) => {
+      const timer = window.setTimeout(run, ms);
+      return () => window.clearTimeout(timer);
+    },
+  };
+}
+
+/** A guest is told an agent's name and id alone. */
+export const filledAgent = (agent: Partial<Agent> & { id: string; name: string }): Agent => ({
+  machineId: "", harness: "", cwd: "", instructions: "", online: true, busy: false, ...agent,
+});
+
+export function createRealClient(): TeamClient {
+  const ws = (w: string): string => `/workspaces/${enc(w)}`;
+  const client: TeamClient = {
+    extras: null,
+    me: () => me(),
+    signedIn: () => currentCredential() !== null,
+    login: async (name, password) => {
+      await login(name, password);
+    },
+    logout: () => logout(),
+    forget: () => clearSession(),
+    workspaces: async () => (await call<{ workspaces: Workspace[] }>("GET", "/workspaces")).workspaces,
+    createWorkspace: (input) => call("POST", "/workspaces", input),
+    patchWorkspace: (w, patch) => call("PATCH", ws(w), patch),
+    pinWorkspace: (w, pinned) => call("PUT", `${ws(w)}/pin`, { pinned }),
+    leaveWorkspace: (w) => call("POST", `${ws(w)}/leave`),
+    deleteWorkspace: (w, name) => call("DELETE", ws(w), { name }),
+    members: async (w) => (await call<{ members: Member[] }>("GET", `${ws(w)}/members`)).members,
+    changeMember: (w, u, role, projects) => call("PATCH", `${ws(w)}/members/${enc(u)}`, { role, projects }),
+    setGuestProjects: (w, u, projects) => call("PUT", `${ws(w)}/members/${enc(u)}/projects`, { projects }),
+    removeMember: (w, u) => call("DELETE", `${ws(w)}/members/${enc(u)}`),
+    invitations: async (w) => (await call<{ invitations: Invitation[] }>("GET", `${ws(w)}/invitations`)).invitations,
+    invite: (w, email, role, projects) => call("POST", `${ws(w)}/invitations`, { email, role, projects }),
+    withdrawInvitation: (w, id) => call("DELETE", `${ws(w)}/invitations/${enc(id)}`),
+    myInvitations: async () => (await call<{ invitations: OwnInvitation[] }>("GET", "/invitations")).invitations,
+    myInvitation: (id) => call("GET", `/invitations/${enc(id)}`),
+    acceptInvitation: (id) => call("POST", `/invitations/${enc(id)}/accept`),
+    declineInvitation: (id) => call("POST", `/invitations/${enc(id)}/decline`),
+    links: async (w) => (await call<{ links: Link[] }>("GET", `${ws(w)}/links`)).links,
+    createLink: (w, input) => call("POST", `${ws(w)}/links`, input),
+    revokeShareLink: (w) => call("DELETE", `${ws(w)}/links`),
+    showLink: (code) => call("GET", `/links/${enc(code)}`),
+    joinByLink: (code) => call("POST", `/links/${enc(code)}/join`),
+    projects: async (w) => (await call<{ projects: Project[] }>("GET", `${ws(w)}/projects`)).projects,
+    createProject: (w, name, access) => call("POST", `${ws(w)}/projects`, { name, access }),
+    patchProject: (w, id, patch) => call("PATCH", `${ws(w)}/projects/${enc(id)}`, patch),
+    projectPeople: async (w, id) => (await call<{ people: Member[] }>("GET", `${ws(w)}/projects/${enc(id)}/people`)).people,
+    addPeople: (w, id, people) => call("POST", `${ws(w)}/projects/${enc(id)}/people`, { people }),
+    removePerson: (w, id, u) => call("DELETE", `${ws(w)}/projects/${enc(id)}/people/${enc(u)}`),
+    privateProjects: async (w) => (await call<{ projects: PrivateProject[] }>("GET", `${ws(w)}/projects/private`)).projects,
+    joinProject: (w, id) => call("POST", `${ws(w)}/projects/${enc(id)}/join`),
+    archivedAgents: async (w) => (await call<{ agents: Agent[] }>("GET", `${ws(w)}/agents?archived=1`)).agents.filter((one) => one.archived).map(filledAgent),
+    restoreAgent: (w, id, machineId) => call("POST", `${ws(w)}/agents/${enc(id)}/restore`, { machineId }),
+    machines: async (w) => (await call<{ machines: Machine[] }>("GET", `${ws(w)}/machines`)).machines,
+    agents: async (w) => {
+      const answer = await call<{ agents: Agent[] } | Agent[]>("GET", `${ws(w)}/agents`);
+      return (Array.isArray(answer) ? answer : answer.agents).map(filledAgent);
+    },
+    createAgent: (w, input) => call("POST", `${ws(w)}/agents`, input),
+    tasks: (w) => call("GET", `${ws(w)}/tasks`),
+    task: (w, id) => call("GET", `${ws(w)}/tasks/${enc(id)}`),
+    createTask: (w, { parentId: _demoOnly, ...input }) => call("POST", `${ws(w)}/tasks`, input),
+    patchTask: (w, id, patch) => call("PATCH", `${ws(w)}/tasks/${enc(id)}`, patch),
+    run: (w, id) => call("GET", `${ws(w)}/runs/${enc(id)}`),
+    runEvents: (w, id, after) => call("GET", `${ws(w)}/runs/${enc(id)}/events?after=${after}`),
+    cancelRun: (w, id) => call("POST", `${ws(w)}/runs/${enc(id)}/cancel`),
+    workspaceTicket: async (w) => (await call<{ ticket: string }>("POST", `${ws(w)}/tickets`, {})).ticket,
+    machineTicket: async (machineId, path) => {
+      const { token } = await mintToken(machineId);
+      return (await call<{ ticket: string }>("POST", `/machines/${enc(machineId)}/tickets`, { machineToken: token, path })).ticket;
+    },
+    subscribe: (w, after, listener) => follow(feedDeps(client, w), after, listener),
+  };
+  return client;
+}

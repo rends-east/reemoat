@@ -1,0 +1,347 @@
+import { useSyncExternalStore } from "react";
+import { ApiError, errorText } from "../http";
+import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, TaskPatch, TeamClient } from "./api";
+import { applyEvent, upsert } from "./apply";
+import { rightsOf } from "./roles";
+import { go, href, nameAddresses, parseRoute } from "./route";
+import type { Agent, FeedEvent, Machine, Member, OwnInvitation, Project, Run, RunEvent, Task, Workspace } from "./types";
+
+export interface TeamState {
+  phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
+  error: string | null;
+  me: Person | null;
+  workspaces: Workspace[];
+  workspace: Workspace | null;
+  tasks: Task[];
+  agents: Agent[];
+  machines: Machine[];
+  members: Member[];
+  projects: Project[];
+  /** Waiting for this person, in any workspace. */
+  invitations: OwnInvitation[];
+  peopleTick: number;
+  runs: Map<string, Run[]>;
+  events: Map<string, RunEvent[]>;
+  live: boolean;
+  /** Bumped by the demo's extras, which live in the client and not here. */
+  extrasTick: number;
+}
+
+const WORKSPACE_KEY = "reemoat.team.workspace";
+
+const EMPTY: TeamState = {
+  phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], invitations: [], peopleTick: 0,
+  runs: new Map(), events: new Map(), live: false, extrasTick: 0,
+};
+
+export class TeamStore {
+  private state: TeamState = EMPTY;
+  private readonly listeners = new Set<() => void>();
+  private unsubscribe: (() => void) | null = null;
+  private generation = 0;
+
+  private constructor(
+    readonly client: TeamClient,
+    private readonly onFailure: (text: string) => void,
+  ) {
+    client.extras?.onChange(() => this.set({ extrasTick: this.state.extrasTick + 1 }));
+  }
+
+  static create(client: TeamClient, onFailure: (text: string) => void): TeamStore {
+    return new TeamStore(client, onFailure);
+  }
+
+  get = (): TeamState => this.state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  private set(patch: Partial<TeamState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+
+  async start(): Promise<void> {
+    this.set({ phase: "loading", error: null });
+    if (!this.client.signedIn()) return this.signedOut();
+    try {
+      const [workspaces, me] = await Promise.all([this.client.workspaces(), this.client.me()]);
+      this.set({ me });
+      void this.loadInvitations();
+      const addressed = parseRoute(typeof window === "undefined" ? "" : window.location.hash).slug;
+      let saved: string | null = null;
+      try {
+        saved = window.localStorage.getItem(WORKSPACE_KEY);
+      } catch {
+        // Storage refused: the first workspace is opened.
+      }
+      const workspace = workspaces.find((one) => one.slug === addressed) ?? workspaces.find((one) => one.id === saved) ?? workspaces[0] ?? null;
+      this.set({ workspaces });
+      if (workspace === null) this.set({ phase: "noworkspace" });
+      else await this.open(workspace);
+    } catch (cause) {
+      this.fail(cause);
+    }
+  }
+
+  private fail(cause: unknown): void {
+    if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    else this.set({ phase: "error", error: errorText(cause) });
+  }
+
+  /** The sign-in form, with nothing of the last account left behind it. */
+  signedOut(): void {
+    this.generation += 1;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.client.forget();
+    this.set({ ...EMPTY, phase: "signedout" });
+  }
+
+  async signIn(name: string, password: string): Promise<void> {
+    await this.client.login(name, password);
+    await this.start();
+  }
+
+  async signOut(): Promise<void> {
+    await this.client.logout();
+    this.signedOut();
+  }
+
+  async open(workspace: Workspace): Promise<void> {
+    const generation = (this.generation += 1);
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    nameAddresses(workspace.slug);
+    this.set({ ...EMPTY, me: this.state.me, workspaces: this.state.workspaces, invitations: this.state.invitations, workspace });
+    try {
+      window.localStorage.setItem(WORKSPACE_KEY, workspace.id);
+    } catch {
+      // Not remembered, which costs one press next time.
+    }
+    try {
+      const w = workspace.id;
+      const [list, agents, machines, members, projects] = await Promise.all([
+        this.client.tasks(w), this.client.agents(w), this.client.machines(w), this.client.members(w), this.client.projects(w),
+      ]);
+      if (generation !== this.generation) return;
+      this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects });
+      this.unsubscribe = this.client.subscribe(w, list.seq, {
+        event: (event) => this.apply(event),
+        state: (live) => this.set({ live }),
+        refused: () => this.signedOut(),
+        ended: (why) => void this.left(w, why),
+        restart: () => void this.reload(w),
+      });
+    } catch (cause) {
+      if (generation === this.generation) this.fail(cause);
+    }
+  }
+
+  /** The role changed: the list says the new one, and everything is read again. */
+  private async reload(w: string): Promise<void> {
+    try {
+      const workspaces = await this.client.workspaces();
+      this.set({ workspaces });
+      const workspace = workspaces.find((one) => one.id === w);
+      if (workspace === undefined) await this.left(w, "left");
+      else await this.open(workspace);
+    } catch (cause) {
+      this.fail(cause);
+    }
+  }
+
+  /** Gone from the open workspace, by one's own hand or somebody else's: the next one is opened. */
+  async left(w: string, why: "left" | "deleted" | "self"): Promise<void> {
+    const gone = this.state.workspaces.find((one) => one.id === w);
+    if (gone === undefined) return;
+    this.generation += 1;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    const workspaces = this.state.workspaces.filter((one) => one.id !== w);
+    if (why !== "self") this.onFailure(why === "deleted" ? `${gone.name} was deleted.` : `You are no longer a member of ${gone.name}.`);
+    nameAddresses(null);
+    this.set({ ...EMPTY, me: this.state.me, invitations: this.state.invitations, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
+    const next = workspaces[0];
+    if (next === undefined) return go("#/work");
+    go(href.workspace(next.slug));
+    await this.open(next);
+  }
+
+  reconnect(): void {
+    if (this.state.workspace !== null) void this.open(this.state.workspace);
+  }
+
+  /** Refusals are thrown, so the form can say them beside their field. */
+  async createWorkspace(input: NewWorkspaceInput): Promise<void> {
+    const workspace = await this.client.createWorkspace(input);
+    await this.enter(workspace.slug);
+  }
+
+  /** Reads the list again and opens the one named, as after making or joining it. */
+  async enter(slug: string): Promise<void> {
+    const workspaces = await this.client.workspaces();
+    this.set({ workspaces });
+    void this.loadInvitations();
+    const workspace = workspaces.find((one) => one.slug === slug);
+    if (workspace === undefined) return;
+    nameAddresses(slug);
+    go(href.workspace(slug));
+    await this.open(workspace);
+  }
+
+  async loadInvitations(): Promise<void> {
+    try {
+      this.set({ invitations: await this.client.myInvitations() });
+    } catch {
+      // Offered again the next time the list is opened.
+    }
+  }
+
+  async pin(w: string, pinned: boolean): Promise<void> {
+    await this.guard(async () => {
+      await this.client.pinWorkspace(w, pinned);
+      const workspaces = await this.client.workspaces();
+      this.set({ workspaces, workspace: workspaces.find((one) => one.id === this.state.workspace?.id) ?? this.state.workspace });
+    });
+  }
+
+  /** One action on the open workspace; a refusal is said in words and answers false. */
+  async act(work: (w: string) => Promise<unknown>): Promise<boolean> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return false;
+    let done = false;
+    await this.guard(async () => {
+      await work(w);
+      done = true;
+    });
+    return done;
+  }
+
+  /** What an action changed, without waiting for the feed to say it. */
+  async refreshPeople(): Promise<void> {
+    await this.act(async (w) => {
+      const [members, projects] = await Promise.all([this.client.members(w), this.client.projects(w)]);
+      this.set({ members, projects, peopleTick: this.state.peopleTick + 1 });
+    });
+  }
+
+  async refreshAgents(): Promise<void> {
+    await this.act(async (w) => this.set({ agents: await this.client.agents(w) }));
+  }
+
+  async refreshTasks(): Promise<void> {
+    const generation = this.generation;
+    await this.act(async (w) => {
+      const [list, agents] = await Promise.all([this.client.tasks(w), this.client.agents(w)]);
+      if (generation === this.generation) this.set({ tasks: list.tasks, agents });
+    });
+  }
+
+  private apply(event: FeedEvent): void {
+    // Only a run somebody has opened is read further.
+    if (event.kind === "run.events") {
+      if (this.state.events.has(event.data.run)) void this.loadEvents(event.data.run);
+      return;
+    }
+    const { patch, reread } = applyEvent(this.state, event);
+    this.set(patch);
+    if (reread) void this.refreshTasks();
+  }
+
+  async loadTask(id: string): Promise<void> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return;
+    await this.guard(async () => {
+      const { runs, ...task } = await this.client.task(w, id);
+      this.set({ tasks: upsert(this.state.tasks, task), runs: new Map(this.state.runs).set(id, runs) });
+    });
+  }
+
+  private readonly reading = new Set<string>();
+
+  async loadEvents(runId: string): Promise<void> {
+    const w = this.state.workspace?.id;
+    if (w === undefined || this.reading.has(runId) || !rightsOf(this.state.workspace?.role).runDetails) return;
+    this.reading.add(runId);
+    try {
+      for (;;) {
+        const have = this.state.events.get(runId) ?? [];
+        const after = have[have.length - 1]?.seq ?? 0;
+        const answer = await this.client.runEvents(w, runId, after);
+        this.set({ events: new Map(this.state.events).set(runId, [...have, ...answer.events]) });
+        if (answer.events.length === 0 || (answer.events[answer.events.length - 1]?.seq ?? 0) >= answer.last) break;
+      }
+    } catch (cause) {
+      this.refusal(cause);
+    } finally {
+      this.reading.delete(runId);
+    }
+  }
+
+  async createTask(input: NewTaskInput): Promise<Task | null> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return null;
+    let made: Task | null = null;
+    await this.guard(async () => {
+      made = await this.client.createTask(w, input);
+      this.set({ tasks: upsert(this.state.tasks, made) });
+    });
+    return made;
+  }
+
+  /** Drawn at once, and put back if the server refuses it. */
+  async patchTask(id: string, patch: TaskPatch): Promise<void> {
+    const w = this.state.workspace?.id;
+    const before = this.state.tasks.find((task) => task.id === id);
+    if (w === undefined || before === undefined) return;
+    this.set({ tasks: upsert(this.state.tasks, { ...before, ...patch, updatedAt: Date.now() }) });
+    try {
+      const task = await this.client.patchTask(w, id, patch);
+      this.set({ tasks: upsert(this.state.tasks, task) });
+      if (this.state.runs.has(id)) await this.loadTask(id);
+    } catch (cause) {
+      this.set({ tasks: upsert(this.state.tasks, before) });
+      this.refusal(cause);
+    }
+  }
+
+  async createAgent(input: NewAgentInput): Promise<Agent | null> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return null;
+    let made: Agent | null = null;
+    await this.guard(async () => {
+      made = await this.client.createAgent(w, input);
+      this.set({ agents: upsert(this.state.agents, made) });
+    });
+    return made;
+  }
+
+  async cancelRun(runId: string): Promise<void> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return;
+    await this.guard(async () => {
+      const run = await this.client.cancelRun(w, runId);
+      this.apply({ seq: 0, kind: "run.changed", data: run });
+    });
+  }
+
+  private async guard(act: () => Promise<void>): Promise<void> {
+    try {
+      await act();
+    } catch (cause) {
+      this.refusal(cause);
+    }
+  }
+
+  private refusal(cause: unknown): void {
+    if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    else this.onFailure(errorText(cause));
+  }
+}
+
+export function useTeam(store: TeamStore): TeamState {
+  return useSyncExternalStore(store.subscribe, store.get);
+}

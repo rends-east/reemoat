@@ -43,6 +43,7 @@ await import("./webcheck.board.js");
 await import("./webcheck.board-editor.js");
 await import("./webcheck.board-agent.js");
 await import("./webcheck.task-feed.js");
+await import("./webcheck.team.js");
 closeWss();
 await import("./webcheck.plugin-protocol.js");
 await import("./webcheck.plugin-consent.js");

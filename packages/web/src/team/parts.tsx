@@ -1,0 +1,232 @@
+import {
+  CalendarDays, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleEllipsis, CircleX, Construction, TriangleAlert,
+} from "lucide-react";
+import { useEffect, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { isBuiltinAgentId } from "../wire";
+import { AgentGlyph } from "../ui/AgentIcons";
+import { Icon, IconButton, Monogram, SHEET_FOOT, SHEET_HEAD } from "../ui/bits";
+import { copyText } from "../ui/clipboard";
+import { CHECKBOX } from "../ui/kit/Field";
+import { toast } from "../ui/Toast";
+import { LAYER, useDismissible } from "../ui/overlay";
+import { X } from "lucide-react";
+import { href } from "./route";
+import type { Agent, Priority, Project, Role, Task, TaskStatus } from "./types";
+
+export const STATUS_NAME: Record<TaskStatus, string> = {
+  backlog: "Backlog",
+  todo: "To do",
+  in_progress: "In progress",
+  in_review: "In review",
+  blocked: "Blocked",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+const STATUS_ICON = {
+  backlog: [CircleDashed, "text-faint"],
+  todo: [Circle, "text-muted"],
+  in_progress: [CircleDot, "text-fg"],
+  in_review: [CircleEllipsis, "text-brand"],
+  blocked: [CircleAlert, "text-danger"],
+  done: [CircleCheck, "text-muted"],
+  cancelled: [CircleX, "text-faint"],
+} as const;
+
+export function StatusMark({ status, size = 14 }: { status: TaskStatus; size?: number }): ReactNode {
+  const [shape, tone] = STATUS_ICON[status];
+  return (
+    <span className="inline-flex shrink-0" title={STATUS_NAME[status]}>
+      <Icon as={shape} size={size} className={tone} />
+      <span className="sr-only">{STATUS_NAME[status]}</span>
+    </span>
+  );
+}
+
+export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
+const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1 } as const;
+
+export function PriorityMark({ priority }: { priority: Priority }): ReactNode {
+  return (
+    <span className="inline-flex shrink-0" title={`${PRIORITY_NAME[priority]} priority`}>
+      {priority === "urgent" ? (
+        <Icon as={TriangleAlert} size={14} className="text-danger" />
+      ) : (
+        <svg viewBox="0 0 12 12" width={12} height={12} aria-hidden="true" className="fill-muted">
+          {[0, 1, 2].map((bar) => (
+            <rect key={bar} x={bar * 4.5} y={8 - bar * 3} width={3} height={4 + bar * 3} rx={1} opacity={bar < PRIORITY_BARS[priority] ? 1 : 0.3} />
+          ))}
+        </svg>
+      )}
+      <span className="sr-only">{PRIORITY_NAME[priority]} priority</span>
+    </span>
+  );
+}
+
+export const taskKey = (task: Task): string => task.key;
+
+export const ROLE_NAME: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
+
+export function copy(text: string, what: string): void {
+  void copyText(text).then((done) => toast(done ? "ok" : "error", done ? `${what} copied` : "Copying failed"));
+}
+
+export const day = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric" });
+
+/** A page of settings-like sections, centred and scrolling on its own. */
+export function PageBody({ children }: { children: ReactNode }): ReactNode {
+  return (
+    <div className="relative min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8">{children}</div>
+    </div>
+  );
+}
+
+export function ProjectChecks({ projects, chosen, onChange }: { projects: readonly Project[]; chosen: readonly string[]; onChange: (next: string[]) => void }): ReactNode {
+  if (projects.length === 0) return <p className="text-xs text-muted">There is no project to give a guest. Make one first.</p>;
+  return (
+    <fieldset className="flex flex-col">
+      <legend className="mb-1 text-xs text-muted">Projects this guest sees</legend>
+      {projects.map((project) => (
+        <label key={project.id} className="flex min-h-9 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className={CHECKBOX}
+            checked={chosen.includes(project.id)}
+            onChange={(event) => onChange(event.target.checked ? [...chosen, project.id] : chosen.filter((one) => one !== project.id))}
+          />
+          <span className="min-w-0 truncate">{project.name}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+export function AgentAvatar({ agent, size = 24, dim = false }: { agent: Agent | undefined; size?: number; dim?: boolean }): ReactNode {
+  const glyph = Math.round(size * 0.62);
+  return (
+    <span
+      title={agent?.name ?? "Unknown agent"}
+      style={{ width: size, height: size }}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-raised text-2xs font-semibold text-fg ${dim ? "opacity-50" : ""}`}
+    >
+      {agent !== undefined && isBuiltinAgentId(agent.harness) ? <AgentGlyph agent={agent.harness} size={glyph} /> : (agent?.name[0]?.toUpperCase() ?? "?")}
+      <span className="sr-only">{agent?.name ?? "Unknown agent"}</span>
+    </span>
+  );
+}
+
+export function PersonAvatar({ name, size = 24 }: { name: string; size?: number }): ReactNode {
+  return (
+    <span title={name} style={{ width: size, height: size }} className="inline-flex shrink-0 overflow-hidden rounded-full">
+      <Monogram name={name} className="h-full! w-full! rounded-full! bg-raised text-fg" />
+    </span>
+  );
+}
+
+export function DueDate({ at }: { at: number }): ReactNode {
+  return (
+    <span className="inline-flex items-center gap-1 text-2xs text-muted tabular-nums">
+      <Icon as={CalendarDays} size={12} />
+      {new Date(at).toLocaleDateString("en", { month: "short", day: "numeric" })}
+    </span>
+  );
+}
+
+export function ProgressRing({ done, total }: { done: number; total: number }): ReactNode {
+  const round = 2 * Math.PI * 5;
+  return (
+    <span className="inline-flex items-center gap-1 text-2xs text-muted tabular-nums" title={`${done} of ${total} subtasks done`}>
+      <svg viewBox="0 0 14 14" width={14} height={14} aria-hidden="true" className="-rotate-90">
+        <circle cx={7} cy={7} r={5} fill="none" strokeWidth={2} className="stroke-edge-strong/40" />
+        <circle cx={7} cy={7} r={5} fill="none" strokeWidth={2} strokeDasharray={`${(done / total) * round} ${round}`} className="stroke-brand" />
+      </svg>
+      {done}/{total}
+    </span>
+  );
+}
+
+export function ago(at: number): string {
+  const minutes = Math.round((Date.now() - at) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+export function duration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+export function NotBuilt({ title }: { title: string }): ReactNode {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-raised text-muted">
+        <Icon as={Construction} size={22} />
+      </span>
+      <h2 className="text-lg font-semibold">{title} is not built yet</h2>
+      <p className="max-w-sm text-sm text-muted">This section is part of the design and arrives in a later step.</p>
+      <a href={href.board} className="text-sm underline decoration-edge-strong underline-offset-2 hover:decoration-fg">
+        Back to the board
+      </a>
+    </div>
+  );
+}
+
+export function Modal({
+  title,
+  children,
+  footer,
+  onClose,
+  wide = false,
+  actions,
+}: {
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+  actions?: ReactNode;
+}): ReactNode {
+  useDismissible("sheet", onClose, true);
+  useEffect(() => {
+    const previous = document.activeElement;
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+  return createPortal(
+    <div
+      className={`fixed inset-0 ${LAYER.overlay} flex items-end justify-center bg-scrim sm:items-center sm:p-4`}
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`animate-sheet pb-safe flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-edge bg-surface shadow-2xl sm:animate-rise sm:rounded-2xl sm:pb-0 ${
+          wide ? "h-[88dvh] sm:max-w-4xl" : "sm:max-w-xl"
+        }`}
+      >
+        <div className={SHEET_HEAD}>
+          <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2>
+          {actions}
+          <IconButton icon={X} label="Close" size="nav" onClick={onClose} />
+        </div>
+        <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+        {footer !== undefined && <div className={SHEET_FOOT}>{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
