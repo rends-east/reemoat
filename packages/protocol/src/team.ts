@@ -61,7 +61,7 @@ export interface TeamHandover {
 }
 
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[] }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean }
   | { type: "claim"; id: string; max: number }
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string }
@@ -82,7 +82,10 @@ export interface TeamClaimedRun {
   token: string;
   /** Which workspace's routes the token works on. */
   workspace: string;
-  task: { id: string; number: number; title: string };
+  /** Null for a turn of a chat, which `chat` then names. */
+  task: { id: string; number: number; title: string } | null;
+  /** Sent only to a machine whose hello said `chats`; `number` counts in the workspace. */
+  chat?: { id: string; number: number; title: string };
   agent: { id: string; name: string };
 }
 
@@ -157,8 +160,10 @@ const attempt = (value: unknown): number => integer(value, 1, 2_147_483_647);
 
 function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
   switch (type) {
-    case "hello":
+    case "hello": {
       if (m["protocol"] !== TEAM_PROTOCOL) throw new Malformed();
+      const chats = m["chats"];
+      if (chats !== undefined && typeof chats !== "boolean") throw new Malformed();
       return {
         type,
         protocol: TEAM_PROTOCOL,
@@ -171,7 +176,9 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
           const one = object(value);
           return { run: id(one["run"]), attempt: attempt(one["attempt"]) };
         }),
+        ...(chats === undefined ? {} : { chats }),
       };
+    }
     case "claim":
       return { type, id: id(m["id"]), max: integer(m["max"], 1, TEAM_CLAIM_MAX) };
     case "run_waiting":
@@ -205,7 +212,14 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
 
 function claimedRun(value: unknown): TeamClaimedRun {
   const one = object(value);
-  const task = object(one["task"]);
+  const named = (value: unknown): { id: string; number: number; title: string } => {
+    const work = object(value);
+    return { id: id(work["id"]), number: integer(work["number"], 1), title: string(work["title"], TEAM_MAX_MESSAGE_BYTES) };
+  };
+  const task = one["task"] === null ? null : named(one["task"]);
+  const chat = one["chat"] === undefined ? undefined : named(one["chat"]);
+  // A run is of a task or of a chat.
+  if ((task === null) === (chat === undefined)) throw new Malformed();
   const agent = object(one["agent"]);
   const text = (field: unknown): string => string(field, TEAM_MAX_MESSAGE_BYTES);
   return {
@@ -219,7 +233,8 @@ function claimedRun(value: unknown): TeamClaimedRun {
     resume: one["resume"] === null ? null : string(one["resume"], TEAM_SESSION_MAX_CHARS),
     token: string(one["token"], TEAM_SESSION_MAX_CHARS, 1),
     workspace: id(one["workspace"]),
-    task: { id: id(task["id"]), number: integer(task["number"], 1), title: text(task["title"]) },
+    task,
+    ...(chat === undefined ? {} : { chat }),
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
   };
 }

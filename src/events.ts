@@ -627,6 +627,7 @@ export interface PersistedSession {
   /** A plain string, since a newer build may write other values; read through isSessionPurpose. */
   purpose?: string | null;
   teamRun?: boolean;
+  teamChat?: boolean;
   /** Absent, like the two above, on a row from before it. */
   queued?: QueuedRow | null;
   answeredSends?: readonly AnsweredSend[];

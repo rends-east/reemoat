@@ -151,7 +151,11 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
   const outsider = guest(sight);
   const seesTask = taskSeer(sight, projects);
   // Before anything else of the row is looked at: nobody, an owner included, hears of another's.
-  if (PERSONAL.has(kind)) return scope.to === sight.userId && (scope.project === undefined || seesTask(scope.project)) ? { kind, data } : HIDDEN;
+  if (PERSONAL.has(kind) || scope.to !== undefined) {
+    // A chat's rows go with being a member who may have chats.
+    if (scope.to !== sight.userId || (outsider && !PERSONAL.has(kind))) return HIDDEN;
+    return scope.project === undefined || seesTask(scope.project) ? { kind, data } : HIDDEN;
+  }
   const sawBefore = (): boolean => scope.before !== undefined && (scope.before.people.includes(sight.userId) || (scope.before.access === "workspace" && !outsider));
   switch (kind) {
     case "workspace.changed":

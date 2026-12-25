@@ -419,13 +419,15 @@ export class TeamRunner {
     try {
       // Given up while it waited its turn.
       if (run.orphaned) return;
+      // The protocol lets through only a run of a task or of a chat.
+      const about = (claimed.task ?? claimed.chat)!;
       const request = {
         run: claimed.run,
         path: claimed.cwd,
         mode: claimed.mode,
         agent: claimed.agent.name,
-        conversation: String(claimed.task.number),
-        owner: `${claimed.agent.id}/${claimed.task.id}`,
+        conversation: String(about.number),
+        owner: `${claimed.agent.id}/${about.id}`,
       };
       stay = await this.folders.enter(request, { signal: run.abort.signal, onWait: (wait) => this.waits(run, wait) });
       await this.takeSlot(run);
@@ -435,7 +437,7 @@ export class TeamRunner {
       run.managed = managed;
       run.handle = managed.agentHandle;
       run.wait = null;
-      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task.id, folder: stay.cwd }) ?? null;
+      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), folder: stay.cwd }) ?? null;
       this.changed();
       const prompt = stay.notice === null ? claimed.prompt : `${stay.notice}\n\n${claimed.prompt}`;
       end = await this.follow(run, managed, prompt);
@@ -493,7 +495,7 @@ export class TeamRunner {
       }
     }
     // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
-    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true });
+    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined });
   }
 
   private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {

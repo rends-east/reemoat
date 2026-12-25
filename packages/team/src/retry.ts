@@ -41,6 +41,7 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<bo
     retryOf: run.id,
     cause: "retry",
     resumeFrom: run.id,
+    ...(run.chat_id === null ? {} : { chatId: run.chat_id, messageId: run.message_id }),
     notBefore: delay === 0 ? null : Date.now() + delay,
   });
   await announceRun(unit, run.workspace_id, next);
@@ -52,7 +53,7 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<bo
 async function wake(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<void> {
   if (run.by_run === null || run.wake) return;
   const from = (await unit.db.query("SELECT r.task_id, r.agent_id, a.archived FROM runs r JOIN agents a ON a.id = r.agent_id WHERE r.id = $1", [run.by_run])).rows[0];
-  if (from === undefined || from.agent_id === run.agent_id || from.archived) return;
+  if (from === undefined || from.task_id === null || from.agent_id === run.agent_id || from.archived) return;
   const counted = await unit.db.query(
     "INSERT INTO wakes (workspace_id, task_id, agent_id, n) VALUES ($1, $2, $3, 1) ON CONFLICT (task_id, agent_id) DO UPDATE SET n = wakes.n + 1 RETURNING n",
     [run.workspace_id, from.task_id, run.agent_id],
@@ -73,6 +74,8 @@ async function wake(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<voi
 /** A run that just failed, `run` being its row as it now is, and it was not being cancelled. */
 export async function failed(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<void> {
   if (await again(unit, run, tell)) return;
+  // A chat says its failure itself.
+  if (run.chat_id !== null) return;
   const trigger = run.trigger_id === null ? undefined : await commentRow(unit.db, run.trigger_id);
   await systemLine(unit, run.workspace_id, run.task_id, trigger ?? null, "The agent's run failed.", {
     code: "run_failed",

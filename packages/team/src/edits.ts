@@ -130,7 +130,7 @@ export async function createTask(feed: Feed, workspaceId: string, actor: Actor, 
     const parentId = wanted.parentId ?? null;
     const parent = parentId === null ? null : await heldTask(unit.db, sight, parentId);
     // Where nothing is said a subtask goes where its parent is, and an agent's task where its own is.
-    const inherited = parent !== null ? (parent.project_id as string | null) : actor.run !== null ? await projectOf(unit.db, actor.run.taskId) : null;
+    const inherited = parent !== null ? (parent.project_id as string | null) : actor.run?.taskId != null ? await projectOf(unit.db, actor.run.taskId) : null;
     const projectId = wanted.projectId === undefined ? inherited : wanted.projectId;
     await requireProject(unit, sight, projectId);
     const agentId = wanted.agentId ?? null;

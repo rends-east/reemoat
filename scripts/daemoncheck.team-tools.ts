@@ -13,7 +13,7 @@ import { SessionRegistry } from "../src/registry.js";
 import { openStores } from "../src/store/sqlite.js";
 import { Folders } from "../src/team/folders.js";
 import { TeamRunner } from "../src/team/runner.js";
-import { TeamDesk, TEAM_TOOL_NAMES } from "../src/team/tools.js";
+import { TeamDesk, TEAM_TOOL_NAMES, teamTools } from "../src/team/tools.js";
 import { check } from "./daemoncheck.env.js";
 import { fakeRuntime } from "./fakecli.runtime.js";
 import { tmp } from "./tmp.js";
@@ -81,6 +81,7 @@ const server = createServer((request, response) => {
       if (content === undefined) return say(200, { id: fileId, name: file.name, size: file.bytes.length, type: "text/plain" });
       return void response.writeHead(200).end(file.bytes);
     }
+    if (path.startsWith("/chats/ch_1/messages")) return say(200, { messages: [{ id: "m_1", text: "earlier" }], next: null });
     if (path === "/labels") return say(200, { labels: [{ id: "l_1", name: "Bug", color: "red" }, { id: "l_2", name: "docs", color: "blue" }] });
     if (path.startsWith("/search?")) return say(200, { tasks: [{ task: { id: "t_4", key: "AB-4", title: "found", status: "todo", description: "long" }, where: "comment", excerpt: "…word…" }], more: false });
     if (path === "/tasks/t_1") return say(200, { id: "t_1", title: "a task", echo: token, runs: [] });
@@ -168,7 +169,7 @@ const wire = (from: Asked | undefined): unknown => [from?.method, from?.path, fr
 
 const listed = await run("fake:tool:list");
 const names = (answer(listed)?.tools ?? []).map((one: { name: string }) => one.name) as string[];
-check("a team run's agent is offered the team's tools", TEAM_TOOL_NAMES.filter((name) => !names.includes(name)), []);
+check("a team run's agent is offered the team's tools", teamTools(false).map((one) => one["name"] as string).filter((name) => !names.includes(name)), []);
 check("and none that writes to this machine's sessions or reads its board", names.filter((name) => ["send_message", "list_agents", "list_tasks", "task_update"].includes(name)), []);
 check("no description holds its token", listed.text.includes(listed.token), false);
 
@@ -314,6 +315,19 @@ keptHome = true;
 const sofar = asked.length;
 check("a machine kept to its own computer asks nobody", [told(await run(command("team_read"))), asked.length], ["unreachable: this machine is kept to its owner's own computer", sofar]);
 keptHome = false;
+
+const chat = { task: null, chat: { id: "ch_1", number: 7, title: "a talk" }, agent: { id: "g_1", name: "helper" } };
+const offeredInChat = ((answer(await run("fake:tool:list", chat))?.tools ?? []) as { name: string }[]).map((one) => one.name);
+check("a chat's agent is offered the chat's tools as well", offeredInChat.filter((name) => name.startsWith("team_chat_")), ["team_chat_history", "team_chat_file"]);
+check("which a task's run is not", names.filter((name) => name.startsWith("team_chat_")), []);
+const history = await run(command("team_chat_history", { before: "m_9" }), chat);
+check("team_chat_history reads its own chat", [asked.at(-1)?.path, (told(history) as any)?.messages?.length], ["/chats/ch_1/messages?before=m_9", 1]);
+check("a chat's run names the task it speaks of", told(await run(command("team_read"), chat)), "bad_request: taskId is required");
+writeFileSync(join(cwd, "answer.txt"), "for you");
+const sentFile = await run(command("team_chat_file", { path: "answer.txt" }), chat);
+check("team_chat_file sends a file with the answer", [asked.at(-1)?.path, String(uploaded.at(-1)?.bytes), (told(sentFile) as any)?.goes], ["/files?name=answer.txt&answer=1", "for you", "with your answer"]);
+await run(command("team_task_create", { title: "from the chat", files: ["answer.txt"] }), chat);
+check("a task made from a chat takes copies of files", [asked.at(-2)?.path, asked.at(-1)?.body], ["/files?name=answer.txt", { title: "from the chat", fileIds: [`f_${uploaded.length}`] }]);
 
 const environment = await run("fake:environment");
 const secrets = [...asked.map((one) => one.token), environment.token].filter((token) => token.startsWith("rt_secret"));

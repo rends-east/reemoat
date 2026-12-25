@@ -928,6 +928,7 @@ export interface ManagedSessionOptions {
   /** Messaging is off on a session that has one, whatever its row says (Q2.270). */
   purpose?: SessionPurpose | null;
   teamRun?: boolean;
+  teamChat?: boolean;
   sessionStore?: SessionStore | null;
   makeRoomForWake?: () => Promise<void>;
   restore?: ManagedSessionInit;
@@ -1072,6 +1073,8 @@ export class ManagedSession {
   private peerMessagesOffValue: boolean;
   private purposeValue: SessionPurpose | null;
   readonly teamRun: boolean;
+  /** A team run that is a turn of a chat, which the team tools differ for. */
+  readonly teamChat: boolean;
   private rankValue: number | null;
 
   private ultracodeChoice: boolean | null;
@@ -1165,6 +1168,7 @@ export class ManagedSession {
     this.rankValue = init.rank ?? null;
     this.purposeValue = options.purpose ?? null;
     this.teamRun = options.teamRun === true;
+    this.teamChat = options.teamChat === true;
     this.peerMessagesOffValue = (init.peerMessagesOff ?? false) || this.purposeValue !== null;
     // The one live-agent state restored from disk; the revision moves with it, since a client skips the fetch at revision 0.
     if (init.agentState != null) {
@@ -3473,6 +3477,7 @@ export class ManagedSession {
       openQuestion: this.openQuestionRow(),
       purpose: this.purposeValue,
       teamRun: this.teamRun,
+      teamChat: this.teamChat,
       queued:
         this.queuedPrompts.length === 0
           ? null
@@ -3525,6 +3530,7 @@ export interface CreateSessionOptions {
   purpose?: SessionPurpose | null;
   /** Its task lives on a team server, so it gets no task tools; its caller bounds how many it starts. Never read from a request body. */
   teamRun?: boolean;
+  teamChat?: boolean;
 }
 
 export type WorktreePolicy = "auto" | "require" | "never";
@@ -4129,6 +4135,7 @@ export class SessionRegistry {
       nickname,
       purpose: options.purpose ?? null,
       teamRun: options.teamRun === true,
+      teamChat: options.teamChat === true,
       customAgent: options.customAgent ?? null,
       // Re-read through `this` at every call, never captured — see the field.
       resolveCustomAgent: (id) => this.resolveCustomAgentBy(id),
@@ -4177,6 +4184,7 @@ export class SessionRegistry {
         nickname,
         purpose,
         teamRun: row.teamRun === true,
+        teamChat: row.teamChat === true,
         sessionStore: this.sessionStore,
         makeRoomForWake: () => this.makeRoomForWake(),
         runtime: this.runtime,

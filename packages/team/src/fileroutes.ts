@@ -103,7 +103,7 @@ export function fileRoutes(app: Hono<any>, options: FileRoutes, W: string, ticke
     try {
       const store = requireStore(options.store);
       const workspaceId = await member(c);
-      return c.json(await upload(feed, pool, store, workspaceId, actor(c), fileName(c.req.query("name") ?? ""), incoming), 201);
+      return c.json(await upload(feed, pool, store, workspaceId, actor(c), fileName(c.req.query("name") ?? ""), incoming, c.req.query("answer") === "1"), 201);
     } finally {
       incoming.resume();
     }

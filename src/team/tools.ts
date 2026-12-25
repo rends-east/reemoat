@@ -7,7 +7,9 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from "nod
 export interface TeamGrant {
   token: string;
   workspace: string;
-  task: string;
+  /** Null for a turn of a chat. */
+  task: string | null;
+  chat?: string;
   /** The agent's working folder: what it may attach lies under it. */
   folder: string;
 }
@@ -28,7 +30,7 @@ const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocke
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
 
 const text = (description: string): Record<string, unknown> => ({ type: "string", description });
-const TASK = text("A task's id; left out, the task you are working on.");
+const TASK = text("A task's id; left out, the task you are working on. In a chat there is none, so give it.");
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[] = [], readOnly = false): Record<string, unknown> {
   return {
@@ -89,16 +91,34 @@ export const TEAM_TOOLS = [
   tool(
     "team_task_create",
     "Make a new task in the workspace. Given an agentId and a status that is not parked or finished, that agent starts on it.",
-    { title: { type: "string" }, description: { type: "string" }, status: { type: "string", enum: STATUSES }, agentId: text("An agent's id, from team_people."), projectId: { type: "string" }, ...PLACE },
+    {
+      title: { type: "string" },
+      description: { type: "string" },
+      status: { type: "string", enum: STATUSES },
+      agentId: text("An agent's id, from team_people."),
+      projectId: { type: "string" },
+      files: { type: "array", items: { type: "string" }, maxItems: FILES_MAX, description: "Paths of files to copy to the task." },
+      ...PLACE,
+    },
     ["title"],
   ),
 ];
 
-export const TEAM_TOOL_NAMES: readonly string[] = TEAM_TOOLS.map((one) => one["name"] as string);
+const CHAT_TOOLS = [
+  tool("team_chat_history", "Read earlier messages of this chat, newest first; `next` of an answer is the `before` for older ones.", { before: { type: "string" } }, [], true),
+  tool("team_chat_file", "Send a file to your user: it goes with your answer in this chat.", { path: text("A file under your working folder or one team_file_get saved.") }, ["path"]),
+];
 
-export const TEAM_INSTRUCTIONS =
-  "You are working on a task of a team's workspace. The team_ tools read and write it: team_read for the task and its comments, team_people for who " +
-  "can be mentioned, team_comment to answer or report, team_task_update and team_task_create for tasks. They work only while this run lasts.";
+export const teamTools = (chat: boolean): Record<string, unknown>[] => (chat ? [...TEAM_TOOLS, ...CHAT_TOOLS] : TEAM_TOOLS);
+
+export const TEAM_TOOL_NAMES: readonly string[] = teamTools(true).map((one) => one["name"] as string);
+
+export const teamInstructions = (chat: boolean): string =>
+  (chat
+    ? "You are in a chat with a person of a team's workspace: what you say is the answer to them. team_chat_history reads earlier messages, team_chat_file sends " +
+      "them a file, and team_task_create makes a task when they ask for one. team_read, team_comment and team_task_update need a taskId here. "
+    : "You are working on a task of a team's workspace. The team_ tools read and write it: team_read for the task and its comments, team_people for who " +
+      "can be mentioned, team_comment to answer or report, team_task_update and team_task_create for tasks. ") + "They work only while this run lasts.";
 
 class Refused extends Error {}
 
@@ -268,7 +288,11 @@ export class TeamDesk {
   }
 
   private async run(held: Held, name: string, args: Args): Promise<Record<string, unknown>> {
-    const task = (): string => id(args, "taskId") ?? held.grant.task;
+    const task = (): string => required(id(args, "taskId") ?? held.grant.task ?? undefined, "taskId");
+    const chat = (): string => {
+      if (held.grant.chat === undefined) throw new Refused(`bad_request: no tool called ${name}`);
+      return held.grant.chat;
+    };
     switch (name) {
       case "team_read": {
         const query = new URLSearchParams();
@@ -306,6 +330,18 @@ export class TeamDesk {
           agents: rows(agents["agents"]).map((one) => ({ id: one["id"], name: one["name"], mention: mention("agent", String(one["name"]), String(one["id"])) })),
         };
       }
+      case "team_chat_history": {
+        const at = `/chats/${chat()}/messages`;
+        const before = args["before"];
+        if (before === undefined || before === null) return this.ask(held, "GET", at);
+        if (!/^[A-Za-z0-9_.:-]{1,100}$/.test(String(before))) throw new Refused("bad_request: before must be the `next` of an earlier answer");
+        return this.ask(held, "GET", `${at}?before=${encodeURIComponent(String(before))}`);
+      }
+      case "team_chat_file": {
+        chat();
+        const [fileId] = await this.upload(held, [required(string(args, "path"), "path")], "&answer=1");
+        return { fileId, goes: "with your answer" };
+      }
       case "team_file_get":
         return this.fetchFile(held, required(id(args, "fileId"), "fileId"));
       case "team_comment": {
@@ -325,7 +361,8 @@ export class TeamDesk {
       case "team_task_create": {
         required(string(args, "title"), "title");
         const wanted = { ...given(args, ["title", "description", "status", "agentId", "projectId"]), ...(await this.placed(held, args)) };
-        const { outcome, ...made } = await this.ask(held, "POST", "/tasks", wanted);
+        const fileIds = await this.upload(held, args["files"]);
+        const { outcome, ...made } = await this.ask(held, "POST", "/tasks", fileIds.length === 0 ? wanted : { ...wanted, fileIds });
         return { task: made, outcome: outcome ?? null };
       }
       default:
@@ -355,7 +392,7 @@ export class TeamDesk {
     return out;
   }
 
-  private async upload(held: Held, files: unknown): Promise<string[]> {
+  private async upload(held: Held, files: unknown, more = ""): Promise<string[]> {
     if (files === undefined || files === null) return [];
     if (!Array.isArray(files) || files.length > FILES_MAX || !files.every((one) => typeof one === "string" && one !== "")) {
       throw new Refused(`bad_request: files must be at most ${FILES_MAX} paths`);
@@ -371,7 +408,7 @@ export class TeamDesk {
         const body = one.handle.createReadStream({ start: 0, end: one.size - 1, autoClose: false });
         try {
           const headers = { "content-type": "application/octet-stream", "content-length": String(one.size) };
-          const made = await this.answer(held, await this.send(held, "POST", `/files?name=${encodeURIComponent(one.name)}`, { body, headers, ms: TRANSFER_MS }));
+          const made = await this.answer(held, await this.send(held, "POST", `/files?name=${encodeURIComponent(one.name)}${more}`, { body, headers, ms: TRANSFER_MS }));
           if (typeof made["id"] !== "string") throw new Refused("failed: the team server named no file");
           ids.push(made["id"]);
         } finally {

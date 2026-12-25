@@ -395,7 +395,7 @@ async function settle(unit: Unit, taskId: string): Promise<void> {
 
 /** A run has reached a final status; asked at the end of the write, when a retry of it would be queued. */
 export async function runEnded(unit: Unit, runId: string): Promise<void> {
-  const run = (await unit.db.query("SELECT task_id, status FROM runs r WHERE id = $1", [runId])).rows[0];
+  const run = (await unit.db.query("SELECT task_id, status FROM runs r WHERE id = $1 AND task_id IS NOT NULL", [runId])).rows[0];
   if (run === undefined) return;
   const retried = (await unit.db.query("SELECT 1 FROM runs WHERE retry_of = $1", [runId])).rowCount !== 0;
   if (run.status === "succeeded" || (run.status === "failed" && !retried)) {

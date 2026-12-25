@@ -7,7 +7,7 @@ import { guest, requireSight, ROLES, sightOf, type Sight } from "./sight.js";
 /** Who asks: a person, or an agent working for one with the token of its run. */
 export interface Actor {
   userId: string;
-  run: { id: string; agentId: string; taskId: string; workspaceId: string; ownerId: string; hash: string } | null;
+  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; workspaceId: string; ownerId: string; hash: string } | null;
 }
 
 export const personActor = (userId: string): Actor => ({ userId, run: null });
@@ -29,12 +29,12 @@ const LIVE = "r.status IN ('claimed', 'waiting_folder', 'running') AND NOT r.can
 export async function runActor(pool: pg.Pool, token: string): Promise<Actor> {
   const hash = hashed(token);
   const { rows } = await pool.query(
-    `SELECT r.id, r.agent_id, r.task_id, r.workspace_id, r.started_by, h.owner_id FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
+    `SELECT r.id, r.agent_id, r.task_id, r.chat_id, r.workspace_id, r.started_by, h.owner_id FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
     [hash],
   );
   const row = rows[0];
   if (row === undefined) throw expired();
-  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash } };
+  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, chatId: row.chat_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash } };
 }
 
 /** For an agent, what both the person it works for and its machine's owner see, with the lower of their roles. */
@@ -70,7 +70,8 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/files\/\w+\/content$/ },
   { method: "GET", path: /^\/tasks\/\w+\/files$/ },
   { method: "PATCH", path: /^\/tasks\/\w+$/, fields: ["title", "description", "status", "priority", "parentId", "stage", "blockedBy", "labelIds"] },
-  { method: "POST", path: /^\/tasks$/, fields: ["title", "description", "status", "agentId", "projectId", "priority", "parentId", "stage", "blockedBy", "labelIds"] },
+  { method: "POST", path: /^\/tasks$/, fields: ["title", "description", "status", "agentId", "projectId", "priority", "parentId", "stage", "blockedBy", "labelIds", "fileIds"] },
+  { method: "GET", path: /^\/chats\/\w+\/messages$/ },
   { method: "GET", path: /^\/search$/ },
   { method: "GET", path: /^\/labels$/ },
 ];

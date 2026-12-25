@@ -17,7 +17,7 @@ import { BOARD_APPLY_TOOL, TASK_TOOLS } from "../src/tasks/tools.js";
 import { TeamLink } from "../src/team/link.js";
 import { Folders } from "../src/team/folders.js";
 import { TeamRunner } from "../src/team/runner.js";
-import { TeamDesk, TEAM_TOOL_NAMES } from "../src/team/tools.js";
+import { TeamDesk, teamTools } from "../src/team/tools.js";
 import { check } from "./daemoncheck.env.js";
 import { fakeRuntime } from "./fakecli.runtime.js";
 import { tmp } from "./tmp.js";
@@ -73,6 +73,8 @@ check("a machine kept to its own computer does not dial", [dials, link.connected
 localOnly = false;
 link.reconsider();
 check("opened again, it links", (await until(() => link.connected)) !== null, true);
+const greeting = await until(() => heard.find((one) => one.type === "hello"));
+check("and says it can run a chat", greeting?.type === "hello" && greeting.chats, true);
 
 const cwd = tmp("daemoncheck-team-cwd-");
 const claimed = (run: string, attempt: number, prompt: string): TeamClaimedRun => ({
@@ -195,7 +197,7 @@ const notTheirs = new Set([...boardNames, "list_agents", "send_message"]);
 /** The team session's tools against an ordinary one's: no board and no messaging, the team's own added, and no words about the board. */
 const boardOf = async (one: (typeof tools)[number], id: string, ordinary: string[]): Promise<unknown> => {
   const got = await offered(one, id);
-  const expected = [...ordinary.filter((name) => !notTheirs.has(name)), ...TEAM_TOOL_NAMES];
+  const expected = [...ordinary.filter((name) => !notTheirs.has(name)), ...teamTools(false).map((tool) => tool["name"] as string)];
   return [got.tools.join() === expected.join(), got.tools.includes("send_message"), /\btask_update|board|send_message/.test(got.instructions)];
 };
 

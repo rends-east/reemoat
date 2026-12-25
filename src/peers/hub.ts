@@ -445,6 +445,10 @@ export class PeerHub {
     return this.registry.get(callerId)?.teamRun === true;
   }
 
+  listsTeamChat(callerId: string): boolean {
+    return this.registry.get(callerId)?.teamChat === true;
+  }
+
   /** Once a team desk is open: a team run's tools are injected whatever messaging says. */
   serveTeam(): void {
     this.teamServed = true;
