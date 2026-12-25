@@ -1,48 +1,56 @@
-import { ArrowDown, ArrowUp, ChevronRight, Copy, FilePen, FileSearch, FileText, Paperclip, Square, TerminalSquare } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ChevronRight, Copy } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, COLUMN, Icon, IconButton } from "../../ui/bits";
 import { UserBubble } from "../../ui/Bubble";
 import { copyText } from "../../ui/clipboard";
-import { VERBATIM_FIELD } from "../../ui/composing";
 import { Markdown } from "../../ui/Markdown";
 import { WorkingMark } from "../../ui/Mark";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
+import { FileList } from "../fileUi";
 import { useNow } from "../hooks";
 import { AgentAvatar, duration } from "../parts";
-import type { Agent, Chat, ChatMessage, Step } from "../types";
-
-const VERBS = { read: [FileText, "read"], edit: [FilePen, "edited"], run: [TerminalSquare, "ran"], search: [FileSearch, "searched"] } as const;
+import { foldRun } from "../steps";
+import { Steps } from "../task/Steps";
+import { RUN_WORD } from "../task/RunBlock";
+import type { Agent, Run } from "../types";
+import { ChatInput, type ChatInputHandle } from "./ChatInput";
+import { useChats } from "./box";
+import type { Chat, ChatMessage } from "./model";
+import { QueueList } from "./QueueList";
 
 const SUGGESTIONS = ["What is waiting for my review?", "Summarise what changed this week", "Which task should come next?"];
 
 export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undefined }): ReactNode {
-  const { extras } = useApp();
+  const { store } = useApp();
+  const { feeds, queues } = useChats(store.chat);
+  const feed = feeds.get(chat.id);
+  const queue = queues.get(chat.id);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const input = useRef<ChatInputHandle | null>(null);
   const following = useRef(true);
+  /** Height before older messages were put above, to keep the reader's place. */
+  const above = useRef<number | null>(null);
   const [away, setAway] = useState(false);
-  const key = `reemoat.team.chat.${chat.id}`;
-  const [text, setText] = useState(() => window.sessionStorage.getItem(key) ?? "");
-  const last = chat.messages[chat.messages.length - 1];
-  const answering = last?.role === "agent" && last.working;
+  const archived = chat.status === "archived";
+
+  useEffect(() => {
+    void store.chat.refresh(chat.id);
+  }, [store, chat.id]);
 
   const bottom = (): void => {
     const box = scroller.current;
     if (box !== null) box.scrollTop = box.scrollHeight;
   };
+  const first = feed?.messages[0]?.id;
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (above.current !== null && box !== null) box.scrollTop += box.scrollHeight - above.current;
+    above.current = null;
+  }, [first]);
   useLayoutEffect(() => {
     if (following.current) bottom();
   });
-  useEffect(() => {
-    window.sessionStorage.setItem(key, text);
-  }, [key, text]);
-
-  const send = (words: string): void => {
-    if (words.trim() === "" || answering) return;
-    following.current = true;
-    extras?.send(chat.id, words.trim());
-    setText("");
-  };
 
   return (
     <>
@@ -56,21 +64,37 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
         className="relative min-h-0 flex-1 overflow-y-auto"
       >
         <div className={`${COLUMN} px-4 py-4`}>
-          {chat.messages.length === 0 && (
+          {feed !== undefined && feed.next !== null && (
+            <div className="flex justify-center">
+              <Button
+                size="sm"
+                tone="ghost"
+                onClick={() => {
+                  following.current = false;
+                  above.current = scroller.current?.scrollHeight ?? null;
+                  void store.chat.older(chat.id);
+                }}
+              >
+                Show earlier messages
+              </Button>
+            </div>
+          )}
+          {feed !== undefined && feed.messages.length === 0 && (
             <div className="flex flex-col items-center gap-3 py-10 text-center">
               <AgentAvatar agent={agent} size={48} />
               <h2 className="text-lg font-semibold">Hi, this is {agent?.name ?? "your agent"}</h2>
               <p className="max-w-sm text-sm text-muted">{agent?.instructions || "Ask about the work, or hand over something small."}</p>
-              <div className="flex flex-col items-center gap-2">
-                {SUGGESTIONS.map((one) => (
-                  <Button key={one} size="sm" onClick={() => send(one)}>{one}</Button>
-                ))}
-              </div>
+              {!archived && (
+                <div className="flex flex-col items-center gap-2">
+                  {SUGGESTIONS.map((one) => (
+                    <Button key={one} size="sm" onClick={() => input.current?.say(one)}>{one}</Button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
-          {chat.messages.map((message) =>
-            message.role === "you" ? <UserBubble key={message.id} text={message.text} /> : <Answer key={message.id} message={message} />,
-          )}
+          {feed?.messages.map((message) => <Said key={message.id} message={message} />)}
+          {queue?.head && <Live run={queue.head.run} agent={agent} />}
         </div>
       </div>
       <div className={`${COLUMN} pb-safe relative shrink-0 px-4`}>
@@ -88,69 +112,40 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
             }}
           />
         )}
-        {agent?.online === false && <p className="mb-1.5 text-xs text-muted">{agent.name} is offline. You can write, it is delivered later.</p>}
-        <div className="rounded-2xl border border-edge-strong bg-surface p-2 shadow-sm">
-          <textarea
-            {...VERBATIM_FIELD}
-            rows={1}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) send(text);
-            }}
-            aria-label="Message"
-            placeholder={`Message ${agent?.name ?? "the agent"}…`}
-            className="block max-h-40 w-full resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
-          />
-          <div className="mt-1 flex items-center">
-            <IconButton icon={Paperclip} label="Attach" size="chip" onClick={() => toast("error", "Attachments are not built yet")} />
-            <span className="flex-1" />
-            {answering && text === "" ? (
-              <IconButton icon={Square} label="Stop" size="send" shape="round" tone="primary" onClick={() => extras?.stop(chat.id)} />
-            ) : (
-              <IconButton icon={ArrowUp} label="Send" size="send" shape="round" tone="primary" disabled={text.trim() === "" || answering} onClick={() => send(text)} />
-            )}
-          </div>
-        </div>
+        <QueueList chat={chat} waiting={queue?.waiting ?? []} />
+        <ChatInput ref={input} chat={chat} agent={agent} running={queue?.head?.run ?? chat.run} onSent={() => (following.current = true)} />
       </div>
     </>
   );
 }
 
-function Answer({ message }: { message: Extract<ChatMessage, { role: "agent" }> }): ReactNode {
-  const [open, setOpen] = useState(false);
-  const [all, setAll] = useState(false);
-  const now = useNow(message.working);
-  const shown = message.working || open;
-  const hidden = message.working && !all ? Math.max(0, message.steps.length - 3) : 0;
+function Said({ message }: { message: ChatMessage }): ReactNode {
+  if (message.by === "person") {
+    return (
+      <>
+        <UserBubble text={message.text} />
+        {message.files.length > 0 && (
+          <div className="mb-3 flex justify-end">
+            <FileList files={message.files} readOnly />
+          </div>
+        )}
+        {message.editedAt !== null && <p className="mb-2 text-right text-2xs text-faint">edited</p>}
+      </>
+    );
+  }
+  const error = message.error;
   return (
     <div className="my-4">
-      {message.working ? (
-        <p role="status" className="mb-2 flex items-center gap-2 text-xs font-medium text-brand">
-          <WorkingMark />
-          Working · {duration(now - message.at)}
+      {message.runId !== null && <PastSteps runId={message.runId} />}
+      {message.kind === "no_response" && <p className="text-sm text-muted">No reply: the agent finished without saying anything.</p>}
+      {message.kind === "stopped" && <p className="text-sm text-muted">Stopped before the answer was finished.</p>}
+      {message.kind === "error" && (
+        <p role="alert" className="rounded-md bg-del px-3 py-2 text-sm text-fg wrap-anywhere">
+          <strong className="text-del-ink">The agent could not answer</strong>
+          {error ? `: ${error.message} (${error.code.replaceAll("_", " ")})` : ""}
         </p>
-      ) : (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="tap mb-2 flex min-h-8 items-center gap-1.5 text-xs text-muted hover:text-fg">
-          <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
-          Worked {duration(message.workedMs)} · {message.steps.length} {message.steps.length === 1 ? "step" : "steps"}
-        </button>
       )}
-      {shown && message.steps.length > 0 && (
-        <div className="mb-3 border-l border-edge pl-3">
-          {hidden > 0 && (
-            <button type="button" onClick={() => setAll(true)} className="tap mb-1 text-xs text-muted underline underline-offset-2">
-              Show {hidden} more
-            </button>
-          )}
-          <ol className="flex flex-col gap-1">
-            {message.steps.slice(hidden).map((step) => (
-              <ToolStep key={step.id} step={step} />
-            ))}
-          </ol>
-        </div>
-      )}
-      {message.text !== "" && (
+      {message.kind === "message" && message.text !== "" && (
         <>
           <div className="text-base wrap-anywhere">
             <Markdown text={message.text} finished />
@@ -158,21 +153,65 @@ function Answer({ message }: { message: Extract<ChatMessage, { role: "agent" }> 
           <IconButton icon={Copy} label="Copy answer" size="chip" className="mt-1 -ml-2" onClick={() => void copyText(message.text).then((done) => toast(done ? "ok" : "error", done ? "Copied" : "Copying failed"))} />
         </>
       )}
+      {message.files.length > 0 && <FileList files={message.files} readOnly />}
     </div>
   );
 }
 
-function ToolStep({ step }: { step: Step }): ReactNode {
+/** The steps of a turn watched as it ran; the server gives them for the turn under way alone. */
+function PastSteps({ runId }: { runId: string }): ReactNode {
+  const { state } = useApp();
   const [open, setOpen] = useState(false);
-  const [icon, verb] = VERBS[step.verb];
+  const events = state.events.get(runId);
+  const folded = useMemo(() => foldRun(events ?? [], true), [events]);
+  if (folded.steps === 0) return null;
   return (
-    <li>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="tap flex min-h-6 w-full min-w-0 items-center gap-2 text-left text-xs text-muted hover:text-fg">
-        <Icon as={icon} size={13} className="text-faint" />
-        <span className="truncate">{step.title}</span>
-        <span className="sr-only">{verb}</span>
+    <>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="tap mb-2 flex min-h-8 items-center gap-1.5 text-xs text-muted hover:text-fg">
+        <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
+        {folded.steps} {folded.steps === 1 ? "step" : "steps"}
       </button>
-      {open && <p className="pl-5 text-2xs text-faint">{step.detail}</p>}
-    </li>
+      {open && (
+        <div className="mb-3 border-l border-edge pl-3">
+          <Steps rows={folded.rows} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode {
+  const { store, state } = useApp();
+  const [all, setAll] = useState(false);
+  const running = run.status === "running";
+  const now = useNow(running);
+  const events = state.events.get(run.id);
+  const rows = useMemo(() => foldRun(events ?? [], false).rows, [events]);
+  const hidden = all ? 0 : Math.max(0, rows.length - 3);
+
+  useEffect(() => {
+    void store.loadEvents(run.id);
+  }, [store, run.id, run.lastEvent]);
+
+  return (
+    <div className="my-4">
+      <p role="status" className={`mb-2 flex items-center gap-2 text-xs font-medium ${running ? "text-brand" : "text-muted"}`}>
+        {running && <WorkingMark />}
+        {run.cancelling ? "Stopping" : RUN_WORD[run.status]}
+        {running && run.startedAt !== null && ` · ${duration(now - run.startedAt)}`}
+        {run.status === "queued" && agent?.online === false && ", waiting for its machine"}
+        {run.status === "waiting_folder" && run.waiting != null && `: ${run.waiting.folder}`}
+      </p>
+      {rows.length > 0 && (
+        <div className="border-l border-edge pl-3">
+          {hidden > 0 && (
+            <button type="button" onClick={() => setAll(true)} className="tap mb-1 text-xs text-muted underline underline-offset-2">
+              Show {hidden} more
+            </button>
+          )}
+          <Steps rows={rows.slice(hidden)} />
+        </div>
+      )}
+    </div>
   );
 }

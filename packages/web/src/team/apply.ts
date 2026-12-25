@@ -112,6 +112,8 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
       return { patch: { tasks: upsert(held.tasks, filledTask(event.data)) } };
     case "run.changed": {
       const run = event.data;
+      // A turn of a chat has no task; the chat box reads it.
+      if (!run.taskId) return { patch: {} };
       const known = held.runs.get(run.taskId) ?? [];
       const next = known.some((one) => one.id === run.id) ? upsert(known, run) : [run, ...known];
       const tasks = held.tasks.map((task) => (task.id === run.taskId && (task.run === null || task.run.queuedAt <= run.queuedAt) ? { ...task, run } : task));

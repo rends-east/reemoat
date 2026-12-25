@@ -67,6 +67,11 @@ export function Card({
       )}
       <div className="flex min-h-4 items-center gap-1.5">
         <span className="text-2xs text-faint tabular-nums">{taskKey(task)}</span>
+        {state.marks.has(task.id) && (
+          <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand">
+            <span className="sr-only">New activity</span>
+          </span>
+        )}
         <PriorityMark priority={task.priority} />
         {task.waiting && (
           <span className="inline-flex items-center gap-1 text-2xs text-muted" title="Waiting for other tasks">

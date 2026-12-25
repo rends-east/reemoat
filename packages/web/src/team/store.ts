@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../http";
+import { ChatBox } from "./chat/box";
 import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, TaskMove, TaskPatch, TeamClient, WrittenTask } from "./api";
 import { applyEvent, upsert } from "./apply";
 import { Tickets, Uploads } from "./files";
@@ -34,15 +35,13 @@ export interface TeamState extends InboxState {
   /** Told to the sender alone, so kept by comment for as long as the page is. */
   outcomes: Map<string, Outcome[]>;
   live: boolean;
-  /** Bumped by the demo's extras, which live in the client and not here. */
-  extrasTick: number;
 }
 
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
   phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
-  runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false, extrasTick: 0,
+  runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
 export class TeamStore {
@@ -53,6 +52,7 @@ export class TeamStore {
   readonly uploads: Uploads;
   readonly tickets: Tickets;
   readonly box: InboxBox;
+  readonly chat: ChatBox;
 
   private constructor(
     readonly client: TeamClient,
@@ -75,7 +75,7 @@ export class TeamStore {
     });
     this.tickets = Tickets.create((w, id) => client.fileTicket(w, id));
     this.box = InboxBox.create({ client, get: () => this.state, set: (patch) => this.set(patch), refused: (cause) => this.refusal(cause), signedOut: () => this.signedOut() });
-    client.extras?.onChange(() => this.set({ extrasTick: this.state.extrasTick + 1 }));
+    this.chat = ChatBox.create({ api: client.chat, workspace: () => this.state.workspace?.id ?? null, refused: onFailure, signedOut: () => this.signedOut() });
   }
 
   static create(client: TeamClient, onFailure: (text: string) => void): TeamStore {
@@ -129,6 +129,7 @@ export class TeamStore {
     this.unsubscribe = null;
     this.uploads.reset();
     this.box.reset();
+    this.chat.reset();
     this.client.forget();
     this.set({ ...EMPTY, phase: "signedout" });
   }
@@ -148,8 +149,9 @@ export class TeamStore {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.box.reset();
+    this.chat.reset();
     nameAddresses(workspace.slug);
-    this.set({ ...EMPTY, me: this.state.me, workspaces: this.state.workspaces, invitations: this.state.invitations, workspace });
+    this.set({ ...EMPTY, me: this.state.me, workspaces: this.state.workspaces, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspace });
     try {
       window.localStorage.setItem(WORKSPACE_KEY, workspace.id);
     } catch {
@@ -163,6 +165,8 @@ export class TeamStore {
       if (generation !== this.generation) return;
       this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels });
       void this.box.load();
+      void this.box.loadMarks();
+      void this.chat.load();
       this.unsubscribe = this.client.subscribe(w, list.seq, {
         event: (event) => this.apply(event),
         state: (live) => this.set({ live }),
@@ -198,8 +202,9 @@ export class TeamStore {
     const workspaces = this.state.workspaces.filter((one) => one.id !== w);
     if (why !== "self") this.onFailure(why === "deleted" ? `${gone.name} was deleted.` : `You are no longer a member of ${gone.name}.`);
     this.box.reset();
+    this.chat.reset();
     nameAddresses(null);
-    this.set({ ...EMPTY, me: this.state.me, invitations: this.state.invitations, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
+    this.set({ ...EMPTY, me: this.state.me, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
     const next = workspaces[0];
     if (next === undefined) return go("#/work");
     go(href.workspace(next.slug));
@@ -283,6 +288,7 @@ export class TeamStore {
       return;
     }
     this.box.heard(event);
+    this.chat.heard(event);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
     if (reread) void this.refreshTasks();

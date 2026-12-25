@@ -531,7 +531,51 @@ process.stdout.write("\nthe team page: the inbox\n");
   check("and an undo offers no undo of its own", held.undo, null);
   await box.open(row("a", true));
   check("opening reads the task and remembers where to go", [calls, held.focus], [["task a"], { taskId: "a", commentId: "c" }]);
+  held = { ...held, marks: new Set(["a", "b"]) };
+  await box.readTask("a");
+  check("reading a task takes its dot off and no other", [...held.marks], ["b"]);
+  (client as { inboxSummary: unknown }).inboxSummary = async () => [{ id: "w", unread: 9 }, { id: "x", unread: 2 }];
+  const before = reads;
+  await box.loadSummary();
+  check("the summary marks other workspaces, and a count that differs reads the inbox again", [held.elsewhere.get("x"), reads - before], [2, 1]);
   box.heard({ seq: 1, kind: "task.deleted", data: { id: "a" } });
   check("a deleted task takes its row with it", held.inbox?.map((one) => one.taskId), ["b"]);
   box.reset();
+}
+
+process.stdout.write("\nthe team page: a chat's feed, queue, draft and send key\n");
+{
+  const { mergeNewest, addOlder, keyedSend, returned, EMPTY_INPUT } = await import("../src/team/chat/model.js");
+  const { demoChat } = await import("../src/team/chat/demo.js");
+  const said = (id: string): import("../src/team/chat/model.js").ChatMessage => ({ id, chatId: "c", by: "person", kind: "message", text: id, files: [], runId: null, at: 0, editedAt: null });
+  const ids = (feed: { messages: { id: string }[] }): string => feed.messages.map((one) => one.id).join("");
+  const first = mergeNewest(undefined, { messages: [said("d"), said("c")], next: "c" });
+  const whole = addOlder(first, { messages: [said("b"), said("a")], next: null });
+  check("a feed reads oldest first, older pages above", [ids(first), ids(whole)], ["cd", "abcd"]);
+  const again = mergeNewest(whole, { messages: [said("e"), said("c")], next: "c" });
+  check("a newest page replaces its part and keeps what is older", [ids(again), again.next], ["abce", null]);
+  check("after a gap the older part is read again", ids(mergeNewest(whole, { messages: [said("z"), said("y")], next: "y" })), "yz");
+
+  let made = 0;
+  const make = (): string => `k${(made += 1)}`;
+  const one = keyedSend({ ...EMPTY_INPUT, text: "hello" }, [], make);
+  check("the same content goes with the same key, other content with a new one", [keyedSend(one, [], make).key, keyedSend({ ...one, text: "other" }, [], make).key], ["k1", "k2"]);
+
+  const chat = demoChat({ me: "u", now: Date.now(), events: new Map(), script: [{ kind: "text", data: {} }], stepMs: 60_000, file: () => Promise.reject(new Error("no file")), changed: () => {}, deleted: () => {}, ran: () => {} });
+  const c = (await chat.create("w", "g")).id;
+  const send = (text: string, key: string): ReturnType<typeof chat.send> => chat.send("w", c, { text, key });
+  const head = await send("one", "1");
+  check("a repeat with its key answers the first message", (await send("one", "1")).message.id, head.message.id);
+  const second = await send("two", "2");
+  const third = await send("three", "3");
+  const texts = async (): Promise<string[]> => (await chat.queue("w", c)).waiting.map((each) => each.message.text);
+  check("messages wait in sending order, out of the feed", [second.waiting, await texts(), (await chat.messages("w", c, null)).messages.length], [true, ["two", "three"], 1]);
+  await chat.editWaiting("w", c, second.message.id, "two, better");
+  await chat.dropWaiting("w", c, third.message.id, true);
+  const drafts = await chat.drafts("w");
+  check("one is edited, one returned as a draft", [await texts(), drafts.map((each) => each.text)], [["two, better"], ["three"]]);
+  check("a draft goes into an empty input alone", [returned(drafts, c, EMPTY_INPUT, 0)?.text, returned(drafts, c, one, 0), returned(drafts, c, EMPTY_INPUT, 1)], ["three", null, null]);
+  await chat.stop("w", c);
+  check("stop before a word returns the message and starts the next", [(await chat.drafts("w")).map((each) => each.text), (await chat.queue("w", c)).head?.message.text], [["three", "one"], "two, better"]);
+  await chat.remove("w", c);
 }

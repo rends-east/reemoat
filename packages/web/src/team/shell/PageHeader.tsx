@@ -19,7 +19,7 @@ export const useShell = (): ShellState => useContext(ShellContext);
 /** The phone's rail is in a drawer, so what waits there is marked on its button. */
 function NavButton({ onClick }: { onClick: () => void }): ReactNode {
   const { state } = useApp();
-  const unread = state.inbox?.some((row) => row.unread) === true;
+  const unread = state.inbox?.some((row) => row.unread) === true || [...state.elsewhere].some(([id, count]) => id !== state.workspace?.id && count > 0);
   return (
     <span className="relative flex">
       <IconButton icon={MenuGlyph} label={unread ? "Open navigation, unread in the inbox" : "Open navigation"} size="bar" onClick={onClick} />

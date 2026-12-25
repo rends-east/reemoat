@@ -69,6 +69,21 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, [state.phase, here?.slug, route]);
 
+  // Asked when the page opens, when its tab is shown again, and every minute while shown.
+  useEffect(() => {
+    if (state.phase !== "ready") return;
+    const ask = (): void => {
+      if (document.visibilityState === "visible") void store.box.loadSummary();
+    };
+    ask();
+    const timer = window.setInterval(ask, 60_000);
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", ask);
+    };
+  }, [store, state.phase]);
+
   useEffect(() => {
     let prefix = 0;
     const onKey = (event: KeyboardEvent): void => {

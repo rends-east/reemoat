@@ -1,6 +1,6 @@
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
-import type { BulkAction, FeedEvent, InboxRow, RowAction } from "./types";
+import type { BulkAction, FeedEvent, Follower, InboxRow, Preferences, RowAction, Subscribing } from "./types";
 
 export interface InboxState {
   /** Every active row, newest first; null until read. */
@@ -12,9 +12,16 @@ export interface InboxState {
   /** Where the task page is to scroll to. */
   focus: { taskId: string; commentId?: string; runId?: string } | null;
   undo: { words: string; back: () => void } | null;
+  /** The tasks with something new on them. */
+  marks: ReadonlySet<string>;
+  /** Unread rows of each of the person's workspaces. */
+  elsewhere: ReadonlyMap<string, number>;
+  /** Of the tasks somebody has opened. */
+  followers: ReadonlyMap<string, Follower[]>;
+  preferences: Preferences | null;
 }
 
-export const NO_INBOX: InboxState = { inbox: null, snoozed: [], archived: null, inboxFailed: false, focus: null, undo: null };
+export const NO_INBOX: InboxState = { inbox: null, snoozed: [], archived: null, inboxFailed: false, focus: null, undo: null, marks: new Set(), elsewhere: new Map(), followers: new Map(), preferences: null };
 
 export interface InboxDeps {
   client: TeamClient;
@@ -51,6 +58,12 @@ export class InboxBox {
   heard(event: FeedEvent): void {
     const held = this.deps.get();
     if (event.kind === "inbox.changed") void this.load();
+    else if (event.kind === "unread.changed") void this.loadMarks();
+    else if (event.kind === "preferences.changed") {
+      if (held.preferences !== null) void this.loadPreferences();
+    } else if (event.kind === "subscribers.changed") {
+      if (event.data.taskId !== null && held.followers.has(event.data.taskId)) void this.loadFollowers(event.data.taskId);
+    }
     else if (event.kind === "task.deleted" || event.kind === "task.gone") {
       const keep = (row: InboxRow): boolean => row.taskId !== event.data.id;
       this.deps.set({
@@ -180,14 +193,83 @@ export class InboxBox {
 
   async open(row: InboxRow): Promise<void> {
     this.deps.set({ focus: { taskId: row.taskId, ...row.target } });
+    await this.readTask(row.taskId);
+    await this.load();
+  }
+
+  /** Quiet on failure, as with everything here that only decorates. */
+  private async quietly(work: (w: string) => Promise<Partial<InboxState>>): Promise<void> {
     const w = this.w;
     if (w === undefined) return;
     try {
-      await this.deps.client.readTask(w, row.taskId);
+      const patch = await work(w);
+      if (w === this.w) this.deps.set(patch);
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.deps.signedOut();
+    }
+  }
+
+  /** Opening a task reads it and its row. */
+  readTask(taskId: string): Promise<void> {
+    return this.quietly(async (w) => {
+      await this.deps.client.readTask(w, taskId);
+      const marks = new Set(this.deps.get().marks);
+      marks.delete(taskId);
+      return { marks };
+    });
+  }
+
+  loadMarks(): Promise<void> {
+    return this.quietly(async (w) => ({ marks: new Set(await this.deps.client.unreadTasks(w)) }));
+  }
+
+  /** The other workspaces tell this page nothing, so they are asked. */
+  async loadSummary(): Promise<void> {
+    try {
+      const workspaces = await this.deps.client.inboxSummary();
+      this.deps.set({ elsewhere: new Map(workspaces.map((one) => [one.id, one.unread])) });
+      const here = workspaces.find((one) => one.id === this.w);
+      const rows = this.deps.get().inbox;
+      if (here !== undefined && rows !== null && here.unread !== rows.filter((row) => row.unread).length) await this.load();
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.deps.signedOut();
+    }
+  }
+
+  loadFollowers(taskId: string): Promise<void> {
+    return this.quietly(async (w) => {
+      const list = await this.deps.client.subscribers(w, taskId);
+      return { followers: new Map(this.deps.get().followers).set(taskId, list) };
+    });
+  }
+
+  async subscription(taskId: string, what: Subscribing): Promise<boolean> {
+    const w = this.w;
+    if (w === undefined) return false;
+    let done = false;
+    try {
+      await this.deps.client.changeSubscription(w, taskId, what);
+      done = true;
     } catch (cause) {
       this.deps.refused(cause);
     }
-    await this.load();
+    await this.loadFollowers(taskId);
+    return done;
+  }
+
+  loadPreferences(): Promise<void> {
+    return this.quietly(async (w) => ({ preferences: await this.deps.client.preferences(w) }));
+  }
+
+  async prefer(patch: Preferences): Promise<void> {
+    const w = this.w;
+    if (w === undefined) return;
+    try {
+      const preferences = await this.deps.client.patchPreferences(w, patch);
+      if (w === this.w) this.deps.set({ preferences });
+    } catch (cause) {
+      this.deps.refused(cause);
+    }
   }
 
   focused(): void {

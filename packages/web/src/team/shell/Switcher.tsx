@@ -11,6 +11,8 @@ export function Switcher(): ReactNode {
   const { store, ui, state } = useApp();
   const current = state.workspace;
   const waiting = state.invitations.length;
+  const unreadIn = (id: string): boolean => id !== current?.id && (state.elsewhere.get(id) ?? 0) > 0;
+  const elsewhere = state.workspaces.some((one) => unreadIn(one.id));
   return (
     <Menu
       panelClassName="w-72"
@@ -22,11 +24,11 @@ export function Switcher(): ReactNode {
             toggle();
           }}
           aria-expanded={open}
-          aria-label={`Workspace: ${current?.name ?? "none"}${waiting > 0 ? ", an invitation waits" : ""}`}
+          aria-label={`Workspace: ${current?.name ?? "none"}${waiting > 0 ? ", an invitation waits" : ""}${elsewhere ? ", unread in another workspace" : ""}`}
           className="tap press relative mb-1 rounded-md"
         >
           <Monogram name={current?.name ?? "?"} size="rail" className="bg-fg text-ink" />
-          {waiting > 0 && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-ink bg-brand" />}
+          {(waiting > 0 || elsewhere) && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-ink bg-brand" />}
         </button>
       )}
     >
@@ -44,6 +46,7 @@ export function Switcher(): ReactNode {
                 className={`${menuRow("center")} min-w-0 flex-1 hover:bg-raised`}
               >
                 <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
+                {unreadIn(workspace.id) && <span title="Unread in the inbox" className="h-2 w-2 shrink-0 rounded-full bg-brand" />}
                 {workspace.id === current?.id && <Icon as={Check} size={14} />}
               </button>
               {rightsOf(workspace.role).pin && (

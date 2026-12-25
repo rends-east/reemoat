@@ -1,3 +1,4 @@
+import { useChats } from "../chat/box";
 import { BookOpen, CircleHelp, FileText, Gauge, Inbox, LogOut, MessageSquare, Moon, Plus, Repeat, Search, Settings, Sun, Users } from "lucide-react";
 import { useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { currentTheme, setTheme, subscribeTheme } from "../../theme";
@@ -32,9 +33,10 @@ function hasDraft(): boolean {
 
 /** The narrow strip of sections; in the phone's drawer every icon carries its name. */
 export function Rail({ section, labelled }: { section: Section; labelled: boolean }): ReactNode {
-  const { ui, state, extras } = useApp();
+  const { store, ui, state } = useApp();
+  const { chats } = useChats(store.chat);
   const unreadWork = state.inbox?.filter((row) => row.unread).length ?? 0;
-  const unreadChat = section === "chat" ? 0 : (extras?.chats().reduce((sum, chat) => sum + chat.unread, 0) ?? 0);
+  const unreadChat = section === "chat" ? 0 : (chats?.reduce((sum, chat) => sum + chat.unread, 0) ?? 0);
   const stuck = state.tasks.some((task) => task.run?.status === "queued" && state.agents.find((agent) => agent.id === task.run?.agentId)?.online === false);
   const badge = (one: Section): ReactNode => {
     const count = one === "work" ? unreadWork : one === "chat" ? unreadChat : 0;

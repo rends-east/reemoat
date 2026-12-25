@@ -1,5 +1,5 @@
 import { ApiError } from "../http";
-import type { Extras, TeamClient } from "./api";
+import type { TeamClient } from "./api";
 import { demoBoard } from "./demoBoard";
 import { demoFiles } from "./demoFiles";
 import { demoInbox } from "./demoInbox";
@@ -7,8 +7,9 @@ import { demoPeople } from "./demoPeople";
 import { demoTalk } from "./demoTalk";
 import type { FeedListener } from "./feed";
 import { filledTask } from "./ties";
-import { AGENTS, chats, LIVE_SCRIPT, MACHINES, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
-import { isActive, type Agent, type Chat, type ChatMessage, type FeedEvent, type Run, type RunEvent, type Task } from "./types";
+import { demoChat } from "./chat/demo";
+import { AGENTS, LIVE_SCRIPT, MACHINES, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
+import { isActive, type Agent, type FeedEvent, type Run, type RunEvent, type Task } from "./types";
 
 const STEP_MS = 2500;
 const REPLY_MS = 900;
@@ -90,70 +91,6 @@ export function createDemoClient(): TeamClient {
     }
   }, STEP_MS);
 
-  const chatList: Chat[] = chats();
-  const changed = new Set<() => void>();
-  const announce = (): void => {
-    for (const listener of changed) listener();
-  };
-  const replies = new Map<string, number>();
-  const chatOf = (chatId: string): Chat => chatList.find((one) => one.id === chatId)!;
-  const settle = (chat: Chat, text: string, started: number): void => {
-    chat.messages = chat.messages.map((message) =>
-      message.role === "agent" && message.working ? { ...message, working: false, text, workedMs: Date.now() - started } : message,
-    );
-    announce();
-  };
-
-  const extras: Extras = {
-    me: ME,
-    chats: () => chatList,
-    newChat: (agentId) => {
-      const chat: Chat = { id: id("h"), agentId, title: "New chat", unread: 0, pinned: false, messages: [] };
-      chatList.unshift(chat);
-      announce();
-      return chat.id;
-    },
-    send: (chatId, text) => {
-      const chat = chatOf(chatId);
-      const started = Date.now();
-      if (chat.messages.length === 0) chat.title = text.slice(0, 60);
-      const reply: ChatMessage = { id: id("m"), role: "agent", at: started + 1, text: "", steps: [], working: true, workedMs: 0 };
-      chat.messages = [...chat.messages, { id: id("m"), role: "you", at: started, text }, reply];
-      announce();
-      let count = 0;
-      const timer = window.setInterval(() => {
-        count += 1;
-        if (count > 4) {
-          window.clearInterval(timer);
-          settle(chat, "Done. I read the files involved and nothing else needs to change for that.", started);
-          return;
-        }
-        const step = LIVE_SCRIPT.filter((one) => one.kind === "tool_call")[count]!.data as { kind: string; title: string };
-        chat.messages = chat.messages.map((message) =>
-          message.id === reply.id && message.role === "agent"
-            ? { ...message, steps: [...message.steps, { id: `${reply.id}-${count}`, verb: step.kind === "execute" ? "run" : (step.kind as "read" | "edit" | "search"), title: step.title, detail: "ok" }] }
-            : message,
-        );
-        announce();
-      }, REPLY_MS);
-      replies.set(chatId, timer);
-    },
-    stop: (chatId) => {
-      window.clearInterval(replies.get(chatId));
-      settle(chatOf(chatId), "Stopped.", Date.now());
-    },
-    read: (chatId) => {
-      const chat = chatOf(chatId);
-      if (chat.unread === 0) return;
-      chat.unread = 0;
-      announce();
-    },
-    onChange: (listener) => {
-      changed.add(listener);
-      return () => changed.delete(listener);
-    },
-  };
-
   const files = demoFiles({ find, touch: (taskId) => void touch(find(taskId)) });
 
   return {
@@ -163,8 +100,19 @@ export function createDemoClient(): TeamClient {
       for (const task of tasks) task.key = `${prefix}-${task.number}`;
     }),
     ...demoTalk({ agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
-    ...demoInbox(tasks, (taskId) => publish({ kind: "inbox.changed", data: { taskId } })),
-    extras,
+    ...demoInbox(
+      tasks,
+      (taskId) => publish({ kind: "inbox.changed", data: { taskId } }),
+      (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
+    ),
+    extras: { me: ME },
+    chat: demoChat({
+      me: ME, now: Date.now(), events, script: LIVE_SCRIPT, stepMs: REPLY_MS,
+      file: (fileId) => files.calls.file("", fileId),
+      changed: (chatId) => publish({ kind: "chat.changed", data: { chatId } }),
+      deleted: (chatId) => publish({ kind: "chat.deleted", data: { chatId } }),
+      ran: (run, last) => publish({ kind: "run.events", data: { run, last } }),
+    }),
     me: async () => ({ id: ME, name: ME }),
     signedIn: () => true,
     login: async () => {},

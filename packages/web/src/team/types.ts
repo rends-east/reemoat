@@ -198,8 +198,10 @@ export type FeedEvent =
   | { seq: number; kind: "agent.created"; data: Agent }
   | { seq: number; kind: "task.created" | "task.changed"; data: Task }
   | { seq: number; kind: "run.changed"; data: Run }
+  | { seq: number; kind: "chat.changed" | "chat.deleted"; data: { chatId: string } }
   | { seq: number; kind: "run.events"; data: { run: string; last: number } }
-  | { seq: number; kind: "inbox.changed"; data: { taskId: string | null } };
+  | { seq: number; kind: "inbox.changed" | "unread.changed" | "subscribers.changed"; data: { taskId: string | null } }
+  | { seq: number; kind: "preferences.changed"; data: Record<string, never> };
 
 export type MentionType = "agent" | "member" | "all";
 
@@ -260,26 +262,6 @@ export interface Start {
   reason: "assign" | "status";
 }
 
-export interface Step {
-  id: string;
-  verb: "read" | "edit" | "run" | "search";
-  title: string;
-  detail: string;
-}
-
-export type ChatMessage =
-  | { id: string; role: "you"; at: number; text: string }
-  | { id: string; role: "agent"; at: number; text: string; steps: Step[]; working: boolean; workedMs: number };
-
-export interface Chat {
-  id: string;
-  agentId: string;
-  title: string;
-  unread: number;
-  pinned: boolean;
-  messages: ChatMessage[];
-}
-
 export interface InboxRow {
   taskId: string;
   key: string;
@@ -300,5 +282,16 @@ export interface InboxRow {
 
 export type RowAction = "read" | "unread" | "archive" | "unarchive";
 export type BulkAction = "read-all" | "archive-read";
+
+export interface Follower {
+  userId: string;
+  reason: string;
+  delivery: "all" | "key_updates" | "delegated";
+}
+
+export type Subscribing = "subscribe" | "unsubscribe" | "unsubscribe/subtree" | "unsubscribe/undo";
+
+/** Groups take "all" or "muted", `others_issues` "key_updates" or "all", the auto-archive switches a boolean. */
+export type Preferences = Record<string, string | boolean>;
 
 export const isActive = (run: Run | null): boolean => run !== null && (run.status === "queued" || run.status === "claimed" || run.status === "waiting_folder" || run.status === "running");

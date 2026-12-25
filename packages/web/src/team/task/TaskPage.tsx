@@ -45,6 +45,14 @@ export function TaskPage({ id }: { id: string }): ReactNode {
     void store.loadTask(id);
     void store.loadFiles(id);
   }, [store, id]);
+  // Read on arriving, and again if something new comes while the page is up.
+  const marked = state.marks.has(id);
+  useEffect(() => {
+    void store.box.readTask(id);
+  }, [store, id]);
+  useEffect(() => {
+    if (marked) void store.box.readTask(id);
+  }, [store, id, marked]);
   useDismissible("menu", () => setDrawer(false), drawer);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {

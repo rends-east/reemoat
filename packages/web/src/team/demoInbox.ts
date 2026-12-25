@@ -1,11 +1,17 @@
 import type { TeamClient } from "./api";
-import type { InboxRow, Task } from "./types";
+import { ME } from "./demoData";
+import type { Follower, InboxRow, Preferences, Task } from "./types";
 
-type Calls = Pick<TeamClient, "inbox" | "snoozedInbox" | "archivedInbox" | "inboxRow" | "inboxAll" | "snooze" | "unsnooze" | "readTask">;
+type Calls = Pick<TeamClient, "inbox" | "snoozedInbox" | "archivedInbox" | "inboxRow" | "inboxAll" | "snooze" | "unsnooze" | "readTask" | "unreadTasks" | "inboxSummary" | "subscribers" | "changeSubscription" | "preferences" | "patchPreferences">;
 
 const HOUR = 3_600_000;
 
-export function demoInbox(tasks: Task[], changed: (taskId: string | null) => void): Calls {
+export function demoInbox(tasks: Task[], changed: (taskId: string | null) => void, subscribed: (taskId: string) => void): Calls {
+  const left = new Set<string>();
+  let preferences: Preferences = {
+    assignments: "all", status_changes: "muted", comments: "all", mentions: "all", updates: "all", agent_activity: "all", new_issues: "all", others_issues: "key_updates",
+    auto_archive_completed: true, auto_archive_on_agent_trigger: true,
+  };
   const made = (ago: number, task: Task | undefined, kind: string, agentId: string, extra: Partial<InboxRow>): InboxRow[] =>
     task === undefined
       ? []
@@ -19,6 +25,7 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     ...made(9 * HOUR, second, "status_changed", "g_builder", { details: { from: "in_progress", to: "in_review" } }),
     ...made(25 * HOUR, third, "mentioned", "g_reviewer", { unread: false }),
   ];
+  const marks = new Set(rows.filter((row) => row.unread).map((row) => row.taskId));
   const awake = (row: InboxRow): boolean => row.archivedAt === null && (row.snoozedUntil === null || row.snoozedUntil <= Date.now());
   const edit = (taskId: string | null, which: (row: InboxRow) => boolean, patch: Partial<InboxRow>): void => {
     for (const row of rows) if ((taskId === null || row.taskId === taskId) && which(row)) Object.assign(row, patch);
@@ -35,7 +42,18 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
       action === "read-all" ? edit(null, awake, { unread: false }) : edit(null, (row) => awake(row) && !row.unread, { archivedAt: Date.now() }),
     snooze: async (_w, taskId, until) => edit(taskId, () => true, { snoozedUntil: until, unread: true }),
     unsnooze: async (_w, taskId, read) => edit(taskId, () => true, { snoozedUntil: null, ...(read && { unread: false }) }),
+    unreadTasks: async () => [...marks],
+    inboxSummary: async () => [],
+    subscribers: async (_w, taskId): Promise<Follower[]> => (left.has(taskId) ? [] : [{ userId: ME, reason: "creator", delivery: "all" }]),
+    changeSubscription: async (_w, taskId, what) => {
+      if (what === "subscribe" || what === "unsubscribe/undo") left.delete(taskId);
+      else left.add(taskId);
+      subscribed(taskId);
+    },
+    preferences: async () => ({ ...preferences }),
+    patchPreferences: async (_w, patch) => ({ ...(preferences = { ...preferences, ...patch }) }),
     readTask: async (_w, taskId) => {
+      marks.delete(taskId);
       if (rows.some((row) => row.taskId === taskId && row.unread && awake(row))) edit(taskId, awake, { unread: false });
     },
   };

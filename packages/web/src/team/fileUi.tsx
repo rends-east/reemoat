@@ -218,13 +218,13 @@ function Picture({ file, remove }: { file: TeamFile; remove: ReactNode }): React
 }
 
 /** The files of a task or a comment; `onTakeOut` takes one out of an edit instead of deleting it. */
-export function FileList({ files, onTakeOut }: { files: readonly TeamFile[]; onTakeOut?: (file: TeamFile) => void }): ReactNode {
+export function FileList({ files, onTakeOut, readOnly = false }: { files: readonly TeamFile[]; onTakeOut?: (file: TeamFile) => void; readOnly?: boolean }): ReactNode {
   const { state } = useApp();
   if (files.length === 0) return null;
   const remove = (file: TeamFile): ReactNode =>
     onTakeOut !== undefined ? (
       <IconButton icon={X} label={`Remove ${file.name}`} size="sm" onClick={() => onTakeOut(file)} />
-    ) : mayDelete(file, state.workspace?.role, state.me?.id) ? (
+    ) : !readOnly && mayDelete(file, state.workspace?.role, state.me?.id) ? (
       <DeleteFile file={file} />
     ) : null;
   return (

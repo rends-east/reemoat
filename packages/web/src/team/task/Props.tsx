@@ -1,13 +1,14 @@
 import { X } from "lucide-react";
-import { type ReactNode } from "react";
-import { Disclosure, Dropdown, FIELD, IconButton } from "../../ui/bits";
+import { type ReactNode, useEffect, useState } from "react";
+import { Button, Disclosure, Dropdown, FIELD, IconButton } from "../../ui/bits";
 import { AssigneeField, AssigneeLabel, personName } from "../board/Assign";
+import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { ago, PRIORITY_NAME, PriorityMark, STATUS_NAME, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
 import { href } from "../route";
 import { dayWords, overdue, under } from "../ties";
-import { STATUSES, type Priority, type Run, type Task } from "../types";
+import { STATUSES, type Priority, type Run, type Task, type Subscribing } from "../types";
 import { RUN_WORD } from "./RunBlock";
 import { StageField } from "./Subtasks";
 import { Labels, Links, TaskPicker } from "./Ties";
@@ -53,6 +54,43 @@ function DayField({ value, label, writes, onChange }: { value: string | null; la
 }
 
 /** Properties first, then the runs and what the record says about itself; an empty one is not drawn. */
+const FOLLOWS_AS: Record<string, string> = {
+  creator: "made it", assignee: "assigned", mentioned: "mentioned", commenter: "commented", manual: "following", delegated: "their agent made it",
+};
+
+function Followers({ task }: { task: Task }): ReactNode {
+  const { store, state } = useApp();
+  const names = useNames();
+  const [left, setLeft] = useState(false);
+  const list = state.followers.get(task.id);
+  useEffect(() => {
+    void store.box.loadFollowers(task.id);
+  }, [store, task.id]);
+  const mine = list?.some((one) => one.userId === state.me?.id) === true;
+  const act = (what: Subscribing): void => void store.box.subscription(task.id, what).then((done) => done && setLeft(what === "unsubscribe"));
+  return (
+    <Disclosure first defaultOpen label={list === undefined ? "Followers" : `Followers · ${list.length}`}>
+      {list !== undefined && (
+        <div className="pt-1">
+          <ul>
+            {list.map((one) => (
+              <li key={one.userId} className="flex min-h-7 items-center gap-2 px-1.5 text-xs">
+                <span className="min-w-0 flex-1 truncate">{names.person(one.userId)}</span>
+                <span className="text-faint">{FOLLOWS_AS[one.reason] ?? "following"}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <Button size="sm" onClick={() => act(mine ? "unsubscribe" : "subscribe")}>{mine ? "Unfollow" : "Follow"}</Button>
+            {mine && task.children.total > 0 && <Button size="sm" tone="ghost" onClick={() => act("unsubscribe/subtree")}>Unfollow with subtasks</Button>}
+            {left && !mine && <Button size="sm" tone="ghost" onClick={() => act("unsubscribe/undo")}>Undo</Button>}
+          </div>
+        </div>
+      )}
+    </Disclosure>
+  );
+}
+
 export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAssign: (agentId: string) => void }): ReactNode {
   const { store, state } = useApp();
   const writes = rightsOf(state.workspace?.role).write;
@@ -134,6 +172,7 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
         )}
       </section>
       <Links task={task} writes={writes} />
+      <Followers key={task.id} task={task} />
       {runs.length > 0 && (
         <Disclosure first defaultOpen label={`Run log · ${runs.length}`}>
           <ul className="pt-1">

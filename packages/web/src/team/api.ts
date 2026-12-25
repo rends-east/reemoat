@@ -1,10 +1,11 @@
+import { realChat, type ChatApi } from "./chat/api";
 import { authHeader, clearSession, currentCredential, login, logout, me, mintToken } from "../cp";
 import { fileRefusal, readFile, readFiles } from "./files";
 import { filledTask, sortedLabels } from "./ties";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, BulkAction, Chat, Comment, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, Link, Machine, Member, Outcome, OwnInvitation, Priority, PrivateProject, Project, PublicLink, Role, RowAction, Run, RunEvent, Start, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, Link, Machine, Member, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, PublicLink, Role, RowAction, Run, RunEvent, Start, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 
 export interface NewTaskInput {
@@ -86,15 +87,9 @@ export interface NewAgentInput {
   maxRuns?: number;
 }
 
-/** What the contract has no API for yet; absent against a real server. */
+/** Set by the demo alone, for what the contract has no API for yet. */
 export interface Extras {
   me: string;
-  chats(): Chat[];
-  newChat(agentId: string): string;
-  send(chatId: string, text: string): void;
-  stop(chatId: string): void;
-  read(chatId: string): void;
-  onChange(listener: () => void): () => void;
 }
 
 export interface Person {
@@ -119,6 +114,7 @@ export interface NewLinkInput {
 
 export interface TeamClient {
   extras: Extras | null;
+  chat: ChatApi;
   me(): Promise<Person>;
   signedIn(): boolean;
   login(name: string, password: string): Promise<void>;
@@ -206,13 +202,19 @@ export interface TeamClient {
   unsnooze(w: string, taskId: string, read: boolean): Promise<void>;
   /** Reading a task reads its row too. */
   readTask(w: string, taskId: string): Promise<void>;
+  unreadTasks(w: string): Promise<string[]>;
+  inboxSummary(): Promise<{ id: string; unread: number }[]>;
+  subscribers(w: string, taskId: string): Promise<Follower[]>;
+  changeSubscription(w: string, taskId: string, what: Subscribing): Promise<void>;
+  preferences(w: string): Promise<Preferences>;
+  patchPreferences(w: string, patch: Preferences): Promise<Preferences>;
   /** Stays caught up across breaks; the returned call ends it. */
   subscribe(w: string, after: number, listener: FeedListener): () => void;
 }
 
 const enc = encodeURIComponent;
 
-async function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { ...authHeader(currentCredential()), ...extra };
   if (body !== undefined) headers["content-type"] = "application/json";
   const response = await fetch(`/team/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
@@ -302,6 +304,7 @@ export function createRealClient(): TeamClient {
   const ws = (w: string): string => `/workspaces/${enc(w)}`;
   const client: TeamClient = {
     extras: null,
+    chat: realChat(),
     me: () => me(),
     signedIn: () => currentCredential() !== null,
     login: async (name, password) => {
@@ -400,6 +403,12 @@ export function createRealClient(): TeamClient {
     snooze: (w, t, until) => call("POST", `${ws(w)}/inbox/${enc(t)}/snooze`, { until }),
     unsnooze: (w, t, read) => call("POST", `${ws(w)}/inbox/${enc(t)}/unsnooze${read ? "?read=1" : ""}`, {}),
     readTask: (w, t) => call("POST", `${ws(w)}/tasks/${enc(t)}/read`, {}),
+    unreadTasks: async (w) => (await call<{ taskIds: string[] }>("GET", `${ws(w)}/unread`)).taskIds,
+    inboxSummary: async () => (await call<{ workspaces: { id: string; unread: number }[] }>("GET", "/inbox/summary")).workspaces,
+    subscribers: async (w, t) => (await call<{ subscribers: Follower[] }>("GET", `${ws(w)}/tasks/${enc(t)}/subscribers`)).subscribers,
+    changeSubscription: (w, t, what) => call("POST", `${ws(w)}/tasks/${enc(t)}/${what}`, {}),
+    preferences: (w) => call("GET", `${ws(w)}/preferences`),
+    patchPreferences: (w, patch) => call("PATCH", `${ws(w)}/preferences`, patch),
     subscribe: (w, after, listener) => follow(feedDeps(client, w), after, listener),
   };
   return client;

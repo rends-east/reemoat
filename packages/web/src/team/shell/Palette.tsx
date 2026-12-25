@@ -1,3 +1,5 @@
+import { useChats } from "../chat/box";
+import { titleOf } from "../chat/model";
 import { Plus, Search } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -36,7 +38,8 @@ function Marked({ text, query }: { text: string; query: string }): ReactNode {
 const WHERE: Record<Found["where"], string> = { title: "Title", description: "In the description", comment: "In a comment" };
 
 export function Palette({ onClose }: { onClose: () => void }): ReactNode {
-  const { store, state, ui, extras } = useApp();
+  const { store, state, ui } = useApp();
+  const { chats: chatList } = useChats(store.chat);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -84,7 +87,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     run: () => go(href.task(one.id)),
   });
   const commands: Entry[] = rightsOf(state.workspace?.role).write ? [{ id: "new", group: null, lead: <Icon as={Plus} size={14} />, label: "Create a task", hint: "C", run: () => ui.newTask() }] : [];
-  const chats: Entry[] = (extras?.chats() ?? []).map((chat) => ({ id: chat.id, group: "Chats", lead: <Icon as={Search} size={14} />, label: chat.title, hint: "Chat", run: () => go(href.chat(chat.id)) }));
+  const chats: Entry[] = (chatList ?? []).map((chat) => ({ id: chat.id, group: "Chats", lead: <Icon as={Search} size={14} />, label: titleOf(chat), hint: "Chat", run: () => go(href.chat(chat.id)) }));
   const current = answer?.query === needle ? answer : null;
   const results = current?.tasks ?? [];
   const found: Entry[] =

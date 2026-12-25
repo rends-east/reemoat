@@ -1,5 +1,5 @@
 import { localDay } from "./ties";
-import type { Agent, Chat, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
+import type { Agent, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -225,63 +225,3 @@ export const HISTORY: (HistoryEvent & { taskId: string })[] = [
   { type: "event", id: "h_2", taskId: taskId(3), at: T0 - 28 * HOUR, kind: "agent", actor: rin, data: { from: null, to: "g_builder" } },
   { type: "event", id: "h_3", taskId: taskId(3), at: T0 - 5 * 60_000, kind: "status", actor: rin, data: { from: "todo", to: "in_progress" } },
 ];
-
-export function chats(): Chat[] {
-  return [
-    {
-      id: "h_release",
-      agentId: "g_builder",
-      title: "What is left before the release?",
-      unread: 0,
-      pinned: true,
-      messages: [
-        { id: "m_1", role: "you", at: T0 - 50 * 60_000, text: "What is left before we can cut the release?" },
-        {
-          id: "m_2",
-          role: "agent",
-          at: T0 - 49 * 60_000,
-          working: false,
-          workedMs: 42_000,
-          text: "Three things are open.\n\n1. **RMT-3**, resuming an interrupted turn, is in progress.\n2. **RMT-7**, the sign-in rate limit, waits for your review.\n3. **RMT-10**, the dark palette pass, also waits for review.\n\nNothing else blocks `v0.16`.",
-          steps: [
-            { id: "s1", verb: "search", title: "Search for open tasks", detail: "status: in_progress, in_review, blocked" },
-            { id: "s2", verb: "read", title: "Read CHANGELOG.md", detail: "lines 1-40" },
-            { id: "s3", verb: "run", title: "Run git log --oneline v0.15.0..", detail: "37 commits" },
-          ],
-        },
-        { id: "m_3", role: "you", at: T0 - 20 * 60_000, text: "Draft the release notes from those commits." },
-        {
-          id: "m_4",
-          role: "agent",
-          at: T0 - 19 * 60_000,
-          working: false,
-          workedMs: 96_000,
-          text: "Here is a draft.\n\n### Added\n- A board of tasks across your machines\n- Live steps while an agent works\n\n### Fixed\n- The composer stays above the Android keyboard",
-          steps: [
-            { id: "s4", verb: "run", title: "Run git log --stat", detail: "37 commits, 112 files" },
-            { id: "s5", verb: "edit", title: "Edit CHANGELOG.md", detail: "+14 lines" },
-          ],
-        },
-      ],
-    },
-    {
-      id: "h_relay",
-      agentId: "g_reviewer",
-      title: "Idle channels on the relay",
-      unread: 1,
-      pinned: false,
-      messages: [
-        { id: "m_5", role: "you", at: T0 - 6 * HOUR, text: "Where would an idle channel be closed?" },
-        {
-          id: "m_6",
-          role: "agent",
-          at: T0 - 6 * HOUR + 30_000,
-          working: false,
-          workedMs: 28_000,
-          text: "Most likely the proxy in front of the relay: its read timeout is one hour and no ping is sent in between.",
-          steps: [{ id: "s6", verb: "search", title: "Search for timeout in deploy/", detail: "4 matches" }],
-        },
-      ],
-    },
-  ];
-}

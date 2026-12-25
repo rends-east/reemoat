@@ -11,6 +11,7 @@ import { Section } from "../people/TeamPage";
 import { rightsOf } from "../roles";
 import { PageHeader } from "../shell/PageHeader";
 import { LabelList } from "./LabelsSection";
+import { NotificationsSection } from "./NotificationsSection";
 import type { Workspace } from "../types";
 
 export function SettingsPage(): ReactNode {
@@ -141,6 +142,7 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
           </label>
         </Section>
       )}
+      <NotificationsSection />
       <Section title="Leave">
         {soleOwner ? (
           <p className="text-sm text-muted">You are the only owner. Make somebody else an owner before leaving.</p>
