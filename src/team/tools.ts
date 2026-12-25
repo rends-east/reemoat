@@ -1,16 +1,26 @@
 import { randomUUID } from "node:crypto";
+import { constants, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { lstat, open, realpath, unlink, type FileHandle } from "node:fs/promises";
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** What one run may do on the team server. The token stays in this object: nothing here writes, logs or answers it. */
 export interface TeamGrant {
   token: string;
   workspace: string;
   task: string;
+  /** The agent's working folder: what it may attach lies under it. */
+  folder: string;
 }
 
 export type TeamToolResult = { ok: true; answer: Record<string, unknown> } | { ok: false; message: string };
 
 const TIMEOUT_MS = 30_000;
 const ANSWER_BYTES = 8 * 1024 * 1024;
+const TRANSFER_MS = 10 * 60_000;
+const FILE_BYTES = 100 * 1024 * 1024;
+const FILES_MAX = 20;
+/** A file system takes 255 bytes of a name, and a suffix is still to be added. */
+const NAME_BYTES = 200;
 const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled"];
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
 
@@ -36,10 +46,19 @@ export const TEAM_TOOLS = [
     true,
   ),
   tool("team_people", "List the workspace's members and agents, each with the `mention` to paste into a comment or a description to name them.", {}, [], true),
+  tool("team_file_get", "Save a file of a task or comment to a private folder of this run and answer its path. The folder goes when the run ends.", { fileId: text("The file's id.") }, [
+    "fileId",
+  ]),
   tool(
     "team_comment",
     "Write a comment on a task. Mentioning an agent starts it, so mention one only when you want it to act. `progress: true` marks a note on work still going on.",
-    { text: text("The comment, in Markdown."), replyTo: text("The id of the comment this answers."), taskId: TASK, progress: { type: "boolean" } },
+    {
+      text: text("The comment, in Markdown; may be empty when files are attached."),
+      replyTo: text("The id of the comment this answers."),
+      taskId: TASK,
+      progress: { type: "boolean" },
+      files: { type: "array", items: { type: "string" }, maxItems: FILES_MAX, description: "Paths of files to attach, each a file under your working folder or one team_file_get saved." },
+    },
     ["text"],
   ),
   tool("team_task_update", "Change a task's title, description or status.", {
@@ -103,9 +122,73 @@ async function bounded(response: Response): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+function inside(folder: string, path: string): boolean {
+  const way = relative(folder, path);
+  return way !== "" && way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+/** The last part of a name from elsewhere: it may not leave the folder it is put in. */
+function safeName(name: unknown): string {
+  const last = (String(name ?? "").split(/[/\\]/).pop() ?? "").replace(/[\p{Cc}\p{Cs}]/gu, "");
+  if (last === "." || last === ".." || last === "") return "file";
+  const kept = extname(last);
+  const end = Buffer.byteLength(kept) <= 20 ? kept : "";
+  let stem = Array.from(last.slice(0, last.length - end.length));
+  while (Buffer.byteLength(stem.join("") + end) > NAME_BYTES) stem = stem.slice(0, -1);
+  return stem.join("") + end;
+}
+
+interface Opened {
+  handle: FileHandle;
+  name: string;
+  size: number;
+}
+
+/** What is checked is the file that was opened, not the path that led to it. */
+async function attachable(path: string, working: string, folders: string[]): Promise<Opened> {
+  const refused = (why: string): Refused => new Refused(`bad_request: ${path}: ${why}`);
+  const named = resolve(working, path);
+  const real = await realpath(named).catch(() => {
+    throw refused("there is no such file");
+  });
+  if (!folders.some((folder) => inside(folder, real))) throw refused("only a file under your working folder can be attached");
+  // Unblocking, so that a pipe with no writer is refused and not waited for.
+  const handle = await open(real, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW).catch(() => {
+    throw refused("cannot be read");
+  });
+  try {
+    const held = await handle.stat();
+    if (!held.isFile()) throw refused("not a regular file");
+    const still = (await realpath(real)) === real ? await lstat(real) : null;
+    if (still === null || still.ino !== held.ino || still.dev !== held.dev) throw refused("was changed while it was being opened");
+    if (held.size === 0) throw refused("is empty");
+    if (held.size > FILE_BYTES) throw new Refused(`file_too_large: ${path}: over 100 MiB`);
+    return { handle, name: safeName(basename(named)), size: held.size };
+  } catch (error) {
+    await handle.close();
+    throw error instanceof Refused ? error : refused("cannot be read");
+  }
+}
+
+/** A new file of this name, or of the next free one: nothing already there is written over. */
+async function create(folder: string, name: string): Promise<{ path: string; handle: FileHandle }> {
+  const end = extname(name);
+  const stem = name.slice(0, name.length - end.length);
+  for (let n = 1; ; n += 1) {
+    const path = join(folder, n === 1 ? name : `${stem}-${n}${end}`);
+    try {
+      return { path, handle: await open(path, "wx", 0o600) };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw new Refused("failed: the file could not be saved on this machine");
+    }
+  }
+}
+
 interface Held {
   grant: TeamGrant;
   over: AbortController;
+  /** Where this run's downloads go, made at the first one. */
+  folder: string | null;
 }
 
 export class TeamDesk {
@@ -113,21 +196,26 @@ export class TeamDesk {
 
   private constructor(
     private readonly url: string,
+    private readonly files: string,
     private readonly localOnly: () => boolean,
   ) {}
 
   /** While `localOnly` answers true the machine calls nobody outside, so every tool refuses. */
-  static open(options: { url: string; localOnly?: () => boolean }): TeamDesk {
-    return new TeamDesk(options.url.trim().replace(/\/+$/, ""), options.localOnly ?? (() => false));
+  static open(options: { url: string; files: string; localOnly?: () => boolean }): TeamDesk {
+    // A daemon that died left its runs' downloads here.
+    rmSync(options.files, { recursive: true, force: true });
+    return new TeamDesk(options.url.trim().replace(/\/+$/, ""), resolve(options.files), options.localOnly ?? (() => false));
   }
 
   /** The session's tools work for this run until the returned function is called. */
   grant(sessionId: string, grant: TeamGrant): () => void {
-    const mine: Held = { grant, over: new AbortController() };
+    const mine: Held = { grant, over: new AbortController(), folder: null };
     this.held.get(sessionId)?.over.abort();
     this.held.set(sessionId, mine);
     return () => {
       mine.over.abort();
+      if (mine.folder !== null) rmSync(mine.folder, { recursive: true, force: true });
+      mine.folder = null;
       if (this.held.get(sessionId) === mine) this.held.delete(sessionId);
     };
   }
@@ -169,11 +257,15 @@ export class TeamDesk {
           agents: rows(agents["agents"]).map((one) => ({ id: one["id"], name: one["name"], mention: mention("agent", String(one["name"]), String(one["id"])) })),
         };
       }
+      case "team_file_get":
+        return this.fetchFile(held, required(id(args, "fileId"), "fileId"));
       case "team_comment": {
         const progress = args["progress"];
         if (progress !== undefined && progress !== null && typeof progress !== "boolean") throw new Refused("bad_request: progress must be true or false");
         const body = { text: required(string(args, "text"), "text"), parentId: id(args, "replyTo"), kind: progress === true ? "progress_update" : undefined };
-        return this.ask(held, "POST", `/tasks/${task()}/comments`, body, { "idempotency-key": randomUUID() });
+        const at = `/tasks/${task()}/comments`;
+        const fileIds = await this.upload(held, args["files"]);
+        return this.ask(held, "POST", at, fileIds.length === 0 ? body : { ...body, fileIds }, { "idempotency-key": randomUUID() });
       }
       case "team_task_update": {
         const { outcome, ...changed } = await this.ask(held, "PATCH", `/tasks/${task()}`, given(args, ["title", "description", "status"]));
@@ -189,17 +281,82 @@ export class TeamDesk {
     }
   }
 
+  private async upload(held: Held, files: unknown): Promise<string[]> {
+    if (files === undefined || files === null) return [];
+    if (!Array.isArray(files) || files.length > FILES_MAX || !files.every((one) => typeof one === "string" && one !== "")) {
+      throw new Refused(`bad_request: files must be at most ${FILES_MAX} paths`);
+    }
+    const working = await realpath(held.grant.folder);
+    const folders = held.folder === null ? [working] : [working, await realpath(held.folder)];
+    const opened: Opened[] = [];
+    try {
+      // All are opened before any is sent, so one that is refused sends nothing.
+      for (const path of files as string[]) opened.push(await attachable(path, working, folders));
+      const ids: string[] = [];
+      for (const one of opened) {
+        const body = one.handle.createReadStream({ start: 0, end: one.size - 1, autoClose: false });
+        try {
+          const headers = { "content-type": "application/octet-stream", "content-length": String(one.size) };
+          const made = await this.answer(held, await this.send(held, "POST", `/files?name=${encodeURIComponent(one.name)}`, { body, headers, ms: TRANSFER_MS }));
+          if (typeof made["id"] !== "string") throw new Refused("failed: the team server named no file");
+          ids.push(made["id"]);
+        } finally {
+          body.destroy();
+        }
+      }
+      return ids;
+    } finally {
+      for (const one of opened) await one.handle.close().catch(() => undefined);
+    }
+  }
+
+  private async fetchFile(held: Held, fileId: string): Promise<Record<string, unknown>> {
+    const file = await this.ask(held, "GET", `/files/${fileId}`);
+    const response = await this.send(held, "GET", `/files/${fileId}/content?download=1`, { ms: TRANSFER_MS });
+    if (!response.ok || response.body === null) return this.answer(held, response);
+    held.over.signal.throwIfAborted();
+    if (held.folder === null) {
+      mkdirSync(this.files, { recursive: true, mode: 0o700 });
+      held.folder = mkdtempSync(join(this.files, "run-"));
+    }
+    const made = await create(held.folder, safeName(file["name"]));
+    let size = 0;
+    let whole = false;
+    try {
+      for await (const chunk of response.body) {
+        size += chunk.length;
+        if (size > FILE_BYTES) throw new Refused("file_too_large: over 100 MiB");
+        await made.handle.writeFile(chunk);
+      }
+      whole = true;
+    } finally {
+      await made.handle.close();
+      if (!whole) await unlink(made.path).catch(() => undefined);
+    }
+    return { path: made.path, name: basename(made.path), size, type: file["type"] };
+  }
+
   private async ask(held: Held, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Args> {
+    const json = body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } };
+    return this.answer(held, await this.send(held, method, path, { ...json, ms: TIMEOUT_MS }));
+  }
+
+  /** The only place the token leaves from, and it goes to the team server alone. */
+  private send(held: Held, method: string, path: string, more: { body?: string | NodeJS.ReadableStream; headers?: Record<string, string>; ms: number }): Promise<Response> {
     const { grant, over } = held;
-    const response = await fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(grant.workspace)}${path}`, {
+    return fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(grant.workspace)}${path}`, {
       method,
-      headers: { authorization: `Bearer ${grant.token}`, ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
-      body: body === undefined ? null : JSON.stringify(body),
+      headers: { authorization: `Bearer ${grant.token}`, ...more.headers },
+      body: (more.body ?? null) as string | null,
+      ...(more.body === undefined || typeof more.body === "string" ? {} : { duplex: "half" }),
       // Followed, the token would go wherever the answer points.
       redirect: "error",
-      signal: AbortSignal.any([over.signal, AbortSignal.timeout(TIMEOUT_MS)]),
+      signal: AbortSignal.any([over.signal, AbortSignal.timeout(more.ms)]),
     });
-    const said = (await bounded(response)).replaceAll(grant.token, "[hidden]");
+  }
+
+  private async answer(held: Held, response: Response): Promise<Args> {
+    const said = (await bounded(response)).replaceAll(held.grant.token, "[hidden]");
     let read: unknown = null;
     try {
       read = JSON.parse(said);

@@ -424,7 +424,7 @@ export class TeamRunner {
       run.managed = managed;
       run.handle = managed.agentHandle;
       run.wait = null;
-      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task.id }) ?? null;
+      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task.id, folder: stay.cwd }) ?? null;
       this.changed();
       const prompt = stay.notice === null ? claimed.prompt : `${stay.notice}\n\n${claimed.prompt}`;
       end = await this.follow(run, managed, prompt);

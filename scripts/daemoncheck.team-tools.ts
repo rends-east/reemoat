@@ -1,7 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import type { TeamClaimedRun, TeamMachineMessage } from "@reemoat/protocol";
 
@@ -31,10 +32,23 @@ const asked: Asked[] = [];
 const live = new Set<string>();
 const AT = "/team/v1/workspaces/w_7";
 
+const uploaded: { name: string; bytes: Buffer }[] = [];
+/** By file id: the name the server says it has and what its content answers. */
+const stored = new Map<string, { name: string; bytes: Buffer }>();
+let elsewhere = 0;
+
+const other = createServer((_, response) => {
+  elsewhere += 1;
+  response.writeHead(200).end("taken");
+});
+await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", () => resolve()));
+
 const server = createServer((request, response) => {
-  let text = "";
-  request.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+  const chunks: Buffer[] = [];
+  request.on("data", (chunk: Buffer) => chunks.push(chunk));
   request.on("end", () => {
+    const raw = Buffer.concat(chunks);
+    const text = request.headers["content-type"] === "application/octet-stream" ? "" : raw.toString("utf8");
     const token = (request.headers.authorization ?? "").replace("Bearer ", "");
     const path = (request.url ?? "").replace(AT, "");
     const body = text === "" ? null : (JSON.parse(text) as any);
@@ -42,6 +56,31 @@ const server = createServer((request, response) => {
     const say = (status: number, answer: unknown): void => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(answer));
     // A careless server, repeating what it was sent.
     if (!live.has(token)) return say(401, { error: { code: "run_token_expired", message: `no such token ${token}` } });
+    if (path.startsWith("/files?name=")) {
+      uploaded.push({ name: decodeURIComponent(path.slice("/files?name=".length)), bytes: raw });
+      return say(201, { id: `f_${uploaded.length}`, size: raw.length });
+    }
+    const [, fileId = "", content] = /^\/files\/(\w+)(\/content.*)?$/.exec(path) ?? [];
+    if (fileId === "f_away") {
+      if (content === undefined) return say(200, { id: fileId, name: "away", type: "text/plain" });
+      return void response.writeHead(302, { location: `http://127.0.0.1:${(other.address() as AddressInfo).port}/` }).end();
+    }
+    if (fileId === "f_huge") {
+      if (content === undefined) return say(200, { id: fileId, name: "huge", type: "application/octet-stream" });
+      response.writeHead(200);
+      const piece = Buffer.alloc(1024 * 1024);
+      let left = 101;
+      const more = (): void => {
+        while (left > 0 && !response.destroyed) if ((left -= 1) >= 0 && !response.write(piece)) return void response.once("drain", more);
+        response.end();
+      };
+      return more();
+    }
+    const file = stored.get(fileId);
+    if (file !== undefined) {
+      if (content === undefined) return say(200, { id: fileId, name: file.name, size: file.bytes.length, type: "text/plain" });
+      return void response.writeHead(200).end(file.bytes);
+    }
     if (path === "/tasks/t_1") return say(200, { id: "t_1", title: "a task", echo: token, runs: [] });
     if (path.startsWith("/tasks/t_1/comments") && request.method === "GET") return say(200, { comments: [{ id: "c_1", text: "hello" }], truncated: false });
     if (path === "/tasks/t_1/comments") return say(201, { comment: { id: "c_2", text: body.text }, outcomes: [] });
@@ -61,7 +100,8 @@ const cwd = tmp("daemoncheck-team-tools-cwd-");
 const stores = openStores({ path: join(data, "daemon.sqlite"), instanceId: "i_team_tools" });
 const registry = new SessionRegistry(new MemoryEventStore(), stores.sessions, { worktreeRoot: tmp("daemoncheck-team-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, fakeRuntime(), null);
 let keptHome = false;
-const desk = TeamDesk.open({ url, localOnly: () => keptHome });
+const downloads = tmp("daemoncheck-team-files-");
+const desk = TeamDesk.open({ url, files: downloads, localOnly: () => keptHome });
 const hub = new PeerHub({ registry, enabled: true, machineId: "m_self" });
 hub.serveTeam();
 const endpoint = await PeerMcpEndpoint.listen(hub, null, desk);
@@ -194,6 +234,69 @@ const codes = [];
 for (const prompt of ["fake:steps", "fake:rejected:invalid_request", "fake:rejected:server_error"]) codes.push((await run(prompt)).error);
 check("an error gets a code of its own only where the agent names it", codes, ["iteration_limit", "api_invalid_request", "agent_error"]);
 
+stored.set("f_note", { name: "../../note.txt", bytes: Buffer.from("from the server") });
+const got = told(await run(command("team_file_get", { fileId: "f_note" }))) as any;
+check("team_file_get saves a file under its cleaned name, outside the working folder", [got?.name, got?.size, got?.type, dirname(dirname(got?.path ?? "/")), relative(cwd, got?.path ?? cwd).startsWith("..")], ["note.txt", 15, "text/plain", downloads, true]);
+check("and its folder goes when the run ends", [existsSync(got?.path), readdirSync(downloads)], [false, []]);
+
+const work = tmp("daemoncheck-team-attach-");
+const outside = join(tmp("daemoncheck-team-outside-"), "secret.txt");
+writeFileSync(outside, "not yours");
+mkdirSync(join(work, "sub"));
+const big = Buffer.alloc(5 * 1024 * 1024, "abc");
+writeFileSync(join(work, "sub", "big.bin"), big);
+writeFileSync(join(work, "a.txt"), "attached");
+writeFileSync(join(work, "empty"), "");
+writeFileSync(join(work, "over"), "");
+truncateSync(join(work, "over"), 100 * 1024 * 1024 + 1);
+symlinkSync(outside, join(work, "way-out"));
+symlinkSync(dirname(outside), join(work, "dir-out"));
+symlinkSync(join(work, "a.txt"), join(work, "way-in"));
+execFileSync("mkfifo", [join(work, "pipe")]);
+
+const revoke = desk.grant("s_files", { token: "rt_secret_files_qqqqqqqqqqqqqqqqqqqq", workspace: "w_7", task: "t_1", folder: work });
+live.add("rt_secret_files_qqqqqqqqqqqqqqqqqqqq");
+const call = async (name: string, args: Record<string, unknown>): Promise<any> => {
+  const result = await desk.call("s_files", name, args);
+  said.push(JSON.stringify(result));
+  return result.ok ? result.answer : result.message;
+};
+
+const posted = await call("team_comment", { text: "", files: ["sub/big.bin", join(work, "way-in")] });
+check("team_comment sends its files and names them in the comment", [uploaded.map((one) => one.name), uploaded[0]?.bytes.equals(big), String(uploaded[1]?.bytes), asked.at(-1)?.body, posted?.comment?.id], [["big.bin", "way-in"], true, "attached", { text: "", fileIds: ["f_1", "f_2"] }, "c_2"]);
+
+const sentBefore = asked.length;
+const refusals: unknown[] = [];
+for (const path of ["way-out", "dir-out/secret.txt", relative(work, outside), outside, "sub", "pipe", "/dev/null", "nothing", "empty", "over"]) {
+  refusals.push(String(await call("team_comment", { text: "x", files: ["a.txt", path] })).replace(`: ${path}: `, ": "));
+}
+const onlyUnder = "bad_request: only a file under your working folder can be attached";
+check("what is not a file of the working folder is refused in words", refusals, [onlyUnder, onlyUnder, onlyUnder, onlyUnder, "bad_request: not a regular file", "bad_request: not a regular file", onlyUnder, "bad_request: there is no such file", "bad_request: is empty", "file_too_large: over 100 MiB"]);
+check("and nothing is sent, the good file beside it neither", asked.length, sentBefore);
+
+stored.set("f_same", { name: "same.txt", bytes: Buffer.from("one") });
+const one = await call("team_file_get", { fileId: "f_same" });
+writeFileSync(one.path, "changed by the agent");
+const two = await call("team_file_get", { fileId: "f_same" });
+check("an existing file is not written over", [readFileSync(one.path, "utf8"), readFileSync(two.path, "utf8"), two.name], ["changed by the agent", "one", "same-2.txt"]);
+await call("team_comment", { text: "back", files: [two.path] });
+check("a saved file can be attached", uploaded.at(-1)?.name, "same-2.txt");
+
+const saved: unknown[] = [];
+for (const name of ["..", "a/..", "x\\..\\y.md", "bad\u0000\nname", "я".repeat(300) + ".pdf"]) {
+  stored.set("f_name", { name, bytes: Buffer.from("n") });
+  const one_ = await call("team_file_get", { fileId: "f_name" });
+  saved.push([Buffer.byteLength(one_.name) > 210 ? "long" : one_.name.replace(/я+/, "я"), dirname(one_.path) === dirname(one.path)]);
+}
+check("a name from the server cannot leave the folder", saved, [["file", true], ["file-2", true], ["y.md", true], ["badname", true], ["я.pdf", true]]);
+
+check("a redirect is not followed", [await call("team_file_get", { fileId: "f_away" }), elsewhere], ["unreachable: the team server did not answer", 0]);
+const kept = readdirSync(dirname(one.path)).length;
+check("a download over the limit leaves nothing", [await call("team_file_get", { fileId: "f_huge" }), readdirSync(dirname(one.path)).length], ["file_too_large: over 100 MiB", kept]);
+check("an id that would walk the path is not asked for", await call("team_file_get", { fileId: "../members" }), "bad_request: fileId is not an id");
+revoke();
+check("revoked, the downloads are gone and the tool refuses", [existsSync(one.path), await call("team_file_get", { fileId: "f_same" })], [false, "run_over: the run these tools were given for is over"]);
+
 keptHome = true;
 const sofar = asked.length;
 check("a machine kept to its own computer asks nobody", [told(await run(command("team_read"))), asked.length], ["unreachable: this machine is kept to its owner's own computer", sofar]);
@@ -215,3 +318,4 @@ await registry.shutdown();
 stores.close();
 server.closeAllConnections();
 server.close();
+other.close();

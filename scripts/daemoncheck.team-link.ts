@@ -166,7 +166,7 @@ const boot = async (): Promise<(typeof tools)[number]> => {
   const hub = new PeerHub({ registry: made, enabled: true, machineId: "m_self" });
   hub.serveTasks();
   hub.serveTeam();
-  const endpoint = await PeerMcpEndpoint.listen(hub, new TaskDesk({ registry: made, store: new MemoryTaskStore(), peers: hub }), TeamDesk.open({ url }));
+  const endpoint = await PeerMcpEndpoint.listen(hub, new TaskDesk({ registry: made, store: new MemoryTaskStore(), peers: hub }), TeamDesk.open({ url, files: tmp("daemoncheck-team-files-") }));
   hub.setEndpoint(endpoint.url);
   const bearer = new Map<string, string>();
   made.setPeerMcpServers((id, capabilities, launch) => {

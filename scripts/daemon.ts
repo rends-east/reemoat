@@ -438,7 +438,7 @@ const tasks = new TaskDesk({
 });
 peers.serveTasks();
 const teamUrl = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
-const teamDesk = teamUrl.length === 0 ? null : TeamDesk.open({ url: teamUrl, localOnly: () => deviceGate.localOnly });
+const teamDesk = teamUrl.length === 0 ? null : TeamDesk.open({ url: teamUrl, files: join(stateHome, "team-run-files"), localOnly: () => deviceGate.localOnly });
 if (teamDesk !== null) peers.serveTeam();
 // Whatever the env and the policy say: ask_question and the board's tools need no messaging switch (Q2.250, Q2.259).
 const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks, teamDesk);
