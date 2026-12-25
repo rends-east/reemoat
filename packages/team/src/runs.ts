@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamRefusal, type TeamRunError } from "@reemoat/protocol";
+import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError } from "@reemoat/protocol";
 import { transaction } from "./db.js";
 import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { clean, cleanJson, newId, notFound, Refusal } from "./refusal.js";
@@ -21,6 +21,8 @@ export interface Run {
   error: TeamRunError | null;
   sessionId: string | null;
   lastEvent: number;
+  waiting: { folder: string; by: string | null } | null;
+  handover: TeamHandover | null;
 }
 
 /** What the server says back to a machine about a write. */
@@ -53,6 +55,8 @@ export function runOf(row: pg.QueryResultRow): Run {
     error: row.error_code === null ? null : { code: row.error_code, message: row.error_message },
     sessionId: row.session_id,
     lastEvent: row.last_event,
+    waiting: row.status === "waiting_folder" ? { folder: row.waiting_folder, by: row.waiting_by } : null,
+    handover: row.handover,
   };
 }
 
@@ -161,12 +165,12 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, noti
       "UPDATE runs SET status = 'claimed', claimed_at = COALESCE(claimed_at, $4) WHERE id IN (" +
         "SELECT r.id FROM runs r WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) " +
         "AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.task_id = r.task_id AND o.agent_id = r.agent_id " +
-        "AND (o.status IN ('claimed', 'running') OR (o.status = 'queued' AND o.ord < r.ord))) " +
+        "AND (o.status IN ('claimed', 'waiting_folder', 'running') OR (o.status = 'queued' AND o.ord < r.ord))) " +
         "ORDER BY r.ord LIMIT $3 FOR UPDATE SKIP LOCKED) RETURNING id",
       [machineId, workspaces, max, Date.now()],
     );
     const { rows } = await unit.db.query(
-      "SELECT r.*, a.name AS agent_name, a.cwd, a.harness, a.instructions, t.number, t.title, t.description, t.project_id, j.access, h.owner_id, " +
+      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, t.number, t.title, t.description, t.project_id, j.access, h.owner_id, " +
         "(SELECT p.session_id FROM runs p WHERE p.task_id = r.task_id AND p.agent_id = r.agent_id AND p.status = 'succeeded' ORDER BY p.ord DESC LIMIT 1) AS resume " +
         "FROM runs r JOIN tasks t ON t.id = r.task_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id " +
         "LEFT JOIN projects j ON j.id = t.project_id WHERE r.id = ANY($1) ORDER BY r.ord",
@@ -192,6 +196,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, noti
         attempt: row.attempt,
         prompt: prompt(row),
         cwd: row.cwd,
+        mode: row.mode,
         harness: row.harness,
         instructions: row.instructions,
         resume: row.resume,
@@ -224,6 +229,26 @@ async function spoken(unit: Unit, machineId: string, runId: string, attempt: num
   const row = (await unit.db.query("SELECT * FROM runs WHERE id = $1", [runId])).rows[0] as pg.QueryResultRow | undefined;
   if (row === undefined) return "unknown_run";
   return row.attempt !== attempt || row.status === "queued" ? "stale" : row;
+}
+
+/** The claim's clock starts again: a machine that says this has the run. */
+export async function waitRun(feed: Feed, machineId: string, runId: string, attempt: number, folder: string, by: string | null): Promise<Ack> {
+  const named = clean(folder);
+  const holder = by === null ? null : clean(by);
+  return feed.write(async (unit) => {
+    const row = await spoken(unit, machineId, runId, attempt);
+    if (typeof row === "string") return { refused: row };
+    if (FINAL.has(row.status)) return { refused: "stale" };
+    if (row.status === "running" || (row.status === "waiting_folder" && row.waiting_folder === named && row.waiting_by === holder)) return {};
+    const { rows } = await unit.db.query("UPDATE runs SET status = 'waiting_folder', waiting_folder = $2, waiting_by = $3, claimed_at = $4 WHERE id = $1 RETURNING *", [
+      runId,
+      named,
+      holder,
+      Date.now(),
+    ]);
+    await announceRun(unit, row.workspace_id, runOf(rows[0]));
+    return {};
+  });
 }
 
 export async function startRun(feed: Feed, machineId: string, runId: string, attempt: number, session: string): Promise<Ack> {
@@ -276,22 +301,32 @@ export interface Finish {
   outcome: string;
   text: string;
   error: TeamRunError | null;
+  handover: TeamHandover | null;
+}
+
+/** Keys in one order, so a finish said twice compares equal. */
+function cleanHandover(handover: TeamHandover | null): string | null {
+  if (handover === null) return null;
+  const optional = (value: string | null): string | null => (value === null ? null : clean(value));
+  return JSON.stringify({ branch: optional(handover.branch), commits: handover.commits, leftovers: optional(handover.leftovers), kept: optional(handover.kept) });
 }
 
 export async function finishRun(feed: Feed, machineId: string, runId: string, attempt: number, finish: Finish, notify: (machineId: string) => void): Promise<Ack> {
   const text = clean(finish.text);
   const code = finish.error === null ? null : clean(finish.error.code);
   const message = finish.error === null ? null : clean(finish.error.message);
+  const handover = cleanHandover(finish.handover);
   return feed.write(async (unit) => {
     const row = await spoken(unit, machineId, runId, attempt);
     if (typeof row === "string") return { refused: row };
     if (FINAL.has(row.status)) {
-      const same = row.status === finish.outcome && row.text === text && row.error_code === code && row.error_message === message;
+      const kept = row.handover === null ? null : JSON.stringify(row.handover);
+      const same = row.status === finish.outcome && row.text === text && row.error_code === code && row.error_message === message && kept === handover;
       return same ? {} : { refused: "stale" };
     }
     const { rows } = await unit.db.query(
-      "UPDATE runs SET status = $2, text = $3, error_code = $4, error_message = $5, finished_at = $6, cancelling = false WHERE id = $1 RETURNING *",
-      [runId, finish.outcome, text, code, message, Date.now()],
+      "UPDATE runs SET status = $2, text = $3, error_code = $4, error_message = $5, finished_at = $6, handover = $7, cancelling = false WHERE id = $1 RETURNING *",
+      [runId, finish.outcome, text, code, message, Date.now(), handover],
     );
     await announceRun(unit, row.workspace_id, runOf(rows[0]));
     // A run held back behind this one can be claimed now.
@@ -301,20 +336,20 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
 }
 
 /**
- * Settles what the server thinks the machine has and `holding` does not name: a running run is lost, a claimed one never reached it.
- * With no `holding` the machine has been away too long, and both are lost.
+ * Settles what the server thinks the machine has and `holding` does not name: a running run is lost, one claimed or waiting had no agent yet.
+ * With no `holding` the machine has been away too long, and all are lost.
  */
 export async function settleRuns(feed: Feed, machineId: string, holding: { run: string; attempt: number }[] | null): Promise<void> {
   const kept = new Set((holding ?? []).map((one) => `${one.run} ${one.attempt}`));
   await feed.write(async (unit) => {
-    const open = "SELECT * FROM runs WHERE machine_id = $1 AND status IN ('claimed', 'running') ORDER BY ord";
+    const open = "SELECT * FROM runs WHERE machine_id = $1 AND status IN ('claimed', 'waiting_folder', 'running') ORDER BY ord";
     const found = await unit.db.query(open, [machineId]);
     if (found.rows.every((row) => kept.has(`${row.id} ${row.attempt}`))) return;
     await lockWorkspaces(unit.db, found.rows.map((row) => row.workspace_id));
     const now = Date.now();
     for (const one of (await unit.db.query(open, [machineId])).rows) {
       if (kept.has(`${one.id} ${one.attempt}`)) continue;
-      const undelivered = holding !== null && one.status === "claimed";
+      const undelivered = holding !== null && one.status !== "running";
       let rows: pg.QueryResultRow[];
       if (undelivered && one.cancelling) {
         ({ rows } = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2, cancelling = false WHERE id = $1 RETURNING *", [one.id, now]));

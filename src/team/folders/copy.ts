@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
@@ -34,12 +35,12 @@ export interface Copy {
 
 const branchRef = (branch: string): string => `refs/heads/${branch}`;
 
-/** Never a path that is already there: a copy kept from an earlier run holds somebody's work. */
-async function claim(root: string, run: string): Promise<string> {
-  const safe = run.replace(/[^A-Za-z0-9_-]+/g, "-");
+/** Named by the owner, since agents find a conversation by its folder. Never a path already there: a kept copy holds somebody's work. */
+async function claim(root: string, owner: string): Promise<string> {
+  const name = createHash("sha256").update(owner).digest("hex").slice(0, 16);
   await mkdir(root, { recursive: true });
   for (let n = 1; ; n += 1) {
-    const dir = join(root, n === 1 ? safe : `${safe}-${n}`);
+    const dir = join(root, n === 1 ? name : `${name}-${n}`);
     try {
       await mkdir(dir);
       return dir;
@@ -83,14 +84,15 @@ export async function makeCopy(git: Git, options: { top: string; inside: string;
   let start: string;
   let bring: string | null = null;
   if (from === null || base === null) {
-    start = await git.commit(top, seen.tree, [seen.head], "reemoat: the folder as it was");
+    const unchanged = (await git.text(top, ["rev-parse", `${seen.head}^{tree}`])) === seen.tree;
+    start = unchanged ? seen.head : await git.commit(top, seen.tree, [seen.head], "reemoat: the folder as it was");
   } else {
     start = from;
     // Over the earlier state as parent, so the merge below carries only what the person changed since.
-    if ((await git.text(top, ["rev-parse", `${base}^{tree}`])) !== seen.tree) bring = await git.commit(top, seen.tree, [base, seen.head], "reemoat: the folder's newer changes");
+    if ((await git.text(top, ["rev-parse", `${base}^{tree}`])) !== seen.tree) bring = await git.commit(top, seen.tree, base === seen.head ? [base] : [base, seen.head], "reemoat: the folder's newer changes");
   }
 
-  const holder = await claim(root, run);
+  const holder = await claim(root, owner);
   const dir = join(holder, basename(top));
   const before = chosen.tip;
   const beforeBase = before === null ? null : await git.commitOf(top, baseRef(branch));

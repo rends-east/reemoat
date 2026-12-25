@@ -94,7 +94,7 @@ async function place(unit: Unit, sight: Sight, userId: string, projects: string[
 async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tell): Promise<void> {
   const theirs = "SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND (h.owner_id = $2 OR a.created_by = $2)";
   const open = await unit.db.query(
-    "SELECT r.id, r.status, r.machine_id FROM runs r WHERE r.workspace_id = $1 AND r.status IN ('queued', 'claimed', 'running') " +
+    "SELECT r.id, r.status, r.machine_id FROM runs r WHERE r.workspace_id = $1 AND r.status IN ('queued', 'claimed', 'waiting_folder', 'running') " +
       `AND (r.started_by = $2 OR r.agent_id IN (${theirs}) OR r.machine_id IN (SELECT id FROM machines WHERE owner_id = $2)) ORDER BY r.ord`,
     [workspaceId, userId],
   );

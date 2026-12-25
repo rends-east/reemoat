@@ -50,6 +50,7 @@ const CONTEXT_MAX = 16_000;
 const PROJECT_NAME_MAX = 120;
 const EMAIL_MAX = 254;
 const PATH_MAX = 4_096;
+const AGENT_MODES = ["in_place", "worktree"] as const;
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -291,6 +292,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       machineId: text(wanted["machineId"], "machineId", 100, 1),
       harness: text(wanted["harness"], "harness", 100, 1),
       cwd: text(wanted["cwd"], "cwd", PATH_MAX, 1),
+      mode: oneOf(wanted["mode"] ?? "in_place", AGENT_MODES, "bad_request", "mode"),
       instructions: text(wanted["instructions"] ?? "", "instructions", INSTRUCTIONS_MAX),
     };
     return c.json(await createAgent(feed, workspaceId, me(c), agent, online), 201);

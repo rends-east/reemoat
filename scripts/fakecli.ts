@@ -1,12 +1,16 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 
 import * as acp from "@agentclientprotocol/sdk";
 
 const cancels = new Map<string, () => void>();
+const folders = new Map<string, string>();
 let stubborn = false;
+
+const git = (dir: string, ...args: string[]): unknown => execFileSync("git", ["-c", "user.name=fake", "-c", "user.email=fake@example.com", ...args], { cwd: dir, stdio: "ignore" });
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -26,6 +30,14 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
       resolve();
     });
   });
+  const dir = folders.get(sessionId) ?? process.cwd();
+  const back = /git checkout -B ([^`]+)`/.exec(prompt)?.[1];
+  if (back !== undefined) {
+    git(dir, "merge", "--no-edit", back);
+    git(dir, "checkout", "-B", back);
+    await say("put back");
+    return { stopReason: "end_turn" };
+  }
   const [, word, argument = ""] = /fake:(\w+)(?::(\S+))?/.exec(prompt) ?? [];
   switch (word) {
     case "crash":
@@ -35,6 +47,27 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
     case "silent":
       await stopped;
       return { stopReason: "cancelled" };
+    case "hold":
+      await say(dir);
+      while (!existsSync(argument) && !cancelled) await pause(20);
+      break;
+    case "where":
+      await say(dir);
+      break;
+    case "write":
+    case "writecrash":
+    case "writehold":
+      writeFileSync(join(dir, argument), "from the agent\n");
+      await say("written");
+      if (word === "writecrash") return leave(1);
+      if (word === "writehold") await stopped;
+      break;
+    case "stray":
+      git(dir, "checkout", "--detach");
+      writeFileSync(join(dir, argument), "from the agent\n");
+      git(dir, "add", "-A");
+      git(dir, "commit", "-m", "strayed");
+      break;
     case "stubborn": {
       stubborn = true;
       process.on("SIGTERM", () => {});
@@ -66,8 +99,15 @@ acp
     agentCapabilities: { sessionCapabilities: { resume: {}, close: {} }, mcpCapabilities: { http: true } },
     authMethods: [],
   }))
-  .onRequest(acp.methods.agent.session.new, () => ({ sessionId: `fake_${randomBytes(8).toString("hex")}` }))
-  .onRequest(acp.methods.agent.session.resume, () => ({}))
+  .onRequest(acp.methods.agent.session.new, (ctx) => {
+    const sessionId = `fake_${randomBytes(8).toString("hex")}`;
+    folders.set(sessionId, ctx.params.cwd);
+    return { sessionId };
+  })
+  .onRequest(acp.methods.agent.session.resume, (ctx) => {
+    folders.set(ctx.params.sessionId, ctx.params.cwd);
+    return {};
+  })
   .onRequest(acp.methods.agent.session.close, () => ({}))
   .onRequest(acp.methods.agent.session.prompt, (ctx) =>
     turn(ctx.params.sessionId, ctx.params.prompt.map((block) => (block.type === "text" ? block.text : "")).join(""), ctx.client),

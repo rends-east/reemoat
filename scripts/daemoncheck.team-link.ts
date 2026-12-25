@@ -15,6 +15,7 @@ import { TaskDesk } from "../src/tasks/desk.js";
 import { MemoryTaskStore } from "../src/tasks/store.js";
 import { BOARD_APPLY_TOOL, TASK_TOOLS } from "../src/tasks/tools.js";
 import { TeamLink } from "../src/team/link.js";
+import { Folders } from "../src/team/folders.js";
 import { TeamRunner } from "../src/team/runner.js";
 import { check } from "./daemoncheck.env.js";
 import { fakeRuntime } from "./fakecli.runtime.js";
@@ -59,7 +60,7 @@ async function until<T>(read: () => T | null | undefined | false, ms = 15_000): 
 }
 
 const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("daemoncheck-team-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, fakeRuntime(), null);
-const runner = new TeamRunner({ registry });
+const runner = new TeamRunner({ registry, folders: Folders.open({ root: tmp("daemoncheck-team-copies-") }) });
 const options = { key: "k", version: "0.0.0", local: { host: "127.0.0.1", port: 1 }, runner, reconnectMinMs: 20 };
 
 check("with no team server named nothing is started", [TeamLink.fromEnv({}, options), TeamLink.fromEnv({ REEMOAT_TEAM_URL: "  " }, options), dials], [null, null, 0]);
@@ -78,6 +79,7 @@ const claimed = (run: string, attempt: number, prompt: string): TeamClaimedRun =
   attempt,
   prompt,
   cwd,
+  mode: "in_place",
   harness: "claude",
   instructions: "",
   resume: null,

@@ -69,7 +69,7 @@ export function seenProjects(sight: Sight | null, visible: ReadonlySet<string>, 
 
 /** A guest is told how a run went and when, not what it said. */
 export function seenRun<T>(sight: Sight, run: T): T {
-  return guest(sight) && run !== null ? { ...run, text: null, error: null, sessionId: null } : run;
+  return guest(sight) && run !== null ? { ...run, text: null, error: null, sessionId: null, waiting: null, handover: null } : run;
 }
 
 export function seenTask<T extends { run: unknown }>(sight: Sight, task: T): T {

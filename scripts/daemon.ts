@@ -64,6 +64,7 @@ import { PluginHost } from "../src/plugins/host.js";
 import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { TaskDesk } from "../src/tasks/desk.js";
+import { Folders } from "../src/team/folders.js";
 import { TeamLink } from "../src/team/link.js";
 import { TeamRunner } from "../src/team/runner.js";
 import { createPeerNetwork } from "../src/peers/links.js";
@@ -613,6 +614,7 @@ if ((process.env["REEMOAT_RELAY"] ?? "").trim().length > 0) {
 }
 let tunnel: RelayTunnel | null = null;
 let teamLink: TeamLink | null = null;
+let teamRunner: TeamRunner | null = null;
 
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   console.log(`Reemoat daemon ${instanceId} listening on http://${host}:${info.port}`);
@@ -655,7 +657,11 @@ function startTeamLink(local: { host: string; port: number }): void {
     version: DAEMON_VERSION,
     local,
     localOnly: () => deviceGate.localOnly,
-    runner: new TeamRunner({ registry, onWarning: (detail) => console.error(`team: ${detail}`) }),
+    runner: (teamRunner = new TeamRunner({
+      registry,
+      folders: Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`) }),
+      onWarning: (detail) => console.error(`team: ${detail}`),
+    })),
     onEvent: (kind, detail) => {
       if (kind === "connected") console.log(`team: linked (${detail})`);
       else if (kind === "disconnected") console.error(`team: link down (${detail}); retrying`);
@@ -860,7 +866,10 @@ async function shutdown(signal: string): Promise<void> {
   await taskFileStore.shutdown();
   // Before the stores close, and writing nothing: a run with no exit row reads as interrupted.
   commandRuns.shutdown();
+  // Begun first, so a team run stops its own agent and hands its folder over.
+  const teamLeft = teamRunner?.close();
   await registry.shutdown();
+  await teamLeft;
   // After the agents: a tool call in flight during their stop still gets an answer.
   peers.close();
   await peerEndpoint.close();

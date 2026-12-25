@@ -20,6 +20,8 @@ export const TEAM_ERROR_CODE_MAX_CHARS = 100;
 export const TEAM_ERROR_MESSAGE_MAX_CHARS = 4_000;
 export const TEAM_HARNESSES_MAX = 100;
 export const TEAM_HOLDING_MAX = 1_000;
+/** A path, or a ref named after one. */
+export const TEAM_PATH_MAX_CHARS = 4_096;
 
 export interface TeamHarness {
   id: string;
@@ -47,18 +49,31 @@ export interface TeamRunError {
 
 export type TeamOutcome = "succeeded" | "failed" | "cancelled";
 
+/** Where an agent works: in the folder itself, or in a copy handed back as a branch. */
+export type TeamAgentMode = "in_place" | "worktree";
+
+/** What became of a copy's work. */
+export interface TeamHandover {
+  branch: string | null;
+  commits: number;
+  leftovers: string | null;
+  kept: string | null;
+}
+
 export type TeamMachineMessage =
   | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[] }
   | { type: "claim"; id: string; max: number }
+  | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string }
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
-  | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null };
+  | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null };
 
 export interface TeamClaimedRun {
   run: string;
   attempt: number;
   prompt: string;
   cwd: string;
+  mode: TeamAgentMode;
   harness: string;
   instructions: string;
   /** The session of this agent's last succeeded run on this task. */
@@ -122,6 +137,18 @@ function outcome(value: unknown): TeamOutcome {
   return value;
 }
 
+function handover(value: unknown): TeamHandover | null {
+  if (value === null || value === undefined) return null;
+  const one = object(value);
+  const optional = (field: unknown): string | null => (field === null ? null : string(field, TEAM_PATH_MAX_CHARS));
+  return { branch: optional(one["branch"]), commits: integer(one["commits"], 0), leftovers: optional(one["leftovers"]), kept: optional(one["kept"]) };
+}
+
+function mode(value: unknown): TeamAgentMode {
+  if (value !== "in_place" && value !== "worktree") throw new Malformed();
+  return value;
+}
+
 const attempt = (value: unknown): number => integer(value, 1, 2_147_483_647);
 
 function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
@@ -143,6 +170,15 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       };
     case "claim":
       return { type, id: id(m["id"]), max: integer(m["max"], 1, TEAM_CLAIM_MAX) };
+    case "run_waiting":
+      return {
+        type,
+        id: id(m["id"]),
+        run: id(m["run"]),
+        attempt: attempt(m["attempt"]),
+        folder: string(m["folder"], TEAM_PATH_MAX_CHARS),
+        by: m["by"] === null ? null : string(m["by"], TEAM_SESSION_MAX_CHARS),
+      };
     case "run_started":
       return { type, id: id(m["id"]), run: id(m["run"]), attempt: attempt(m["attempt"]), session: string(m["session"], TEAM_SESSION_MAX_CHARS) };
     case "run_events":
@@ -156,6 +192,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         outcome: outcome(m["outcome"]),
         text: string(m["text"], TEAM_RUN_TEXT_MAX_CHARS),
         error: runError(m["error"]),
+        handover: handover(m["handover"]),
       };
     default:
       return null;
@@ -172,6 +209,7 @@ function claimedRun(value: unknown): TeamClaimedRun {
     attempt: attempt(one["attempt"]),
     prompt: text(one["prompt"]),
     cwd: text(one["cwd"]),
+    mode: mode(one["mode"]),
     harness: id(one["harness"]),
     instructions: text(one["instructions"]),
     resume: one["resume"] === null ? null : string(one["resume"], TEAM_SESSION_MAX_CHARS),

@@ -14,7 +14,7 @@ import { bearerToken } from "../../../src/http.js";
 import type { Feed } from "./feed.js";
 import type { Identity, MachineIdentity } from "./identity.js";
 import { clean, newId, Refusal } from "./refusal.js";
-import { appendEvents, claimRuns, finishRun, settleRuns, startRun, type Ack } from "./runs.js";
+import { appendEvents, claimRuns, finishRun, settleRuns, startRun, waitRun, type Ack } from "./runs.js";
 
 const HELLO_WAIT_MS = 10_000;
 const DIAL_WAIT_MS = 10_000;
@@ -212,7 +212,7 @@ export class Hub {
     // A cancel said while the machine was away, or a run given up on, is said again.
     const held = hello.holding.map((one) => clean(one.run));
     // Over, being cancelled, or gone with its workspace.
-    const going = await pool.query("SELECT id FROM runs WHERE machine_id = $1 AND id = ANY($2) AND status IN ('claimed', 'running') AND NOT cancelling", [machine.id, held]);
+    const going = await pool.query("SELECT id FROM runs WHERE machine_id = $1 AND id = ANY($2) AND status IN ('claimed', 'waiting_folder', 'running') AND NOT cancelling", [machine.id, held]);
     const kept = new Set(going.rows.map((row) => row.id as string));
     for (const id of held) if (!kept.has(id)) this.cancel(machine.id, id);
     this.notify(machine.id);
@@ -226,7 +226,8 @@ export class Hub {
     };
     if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, (id) => this.notify(id)) });
     let ack: Ack;
-    if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session);
+    if (message.type === "run_waiting") ack = await waitRun(feed, machineId, message.run, message.attempt, message.folder, message.by);
+    else if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session);
     else if (message.type === "run_events") ack = await appendEvents(feed, machineId, message.run, message.attempt, message.events);
     else ack = await finishRun(feed, machineId, message.run, message.attempt, message, (id) => this.notify(id));
     answer({ type: "ack", id: message.id, ...ack });
@@ -246,7 +247,7 @@ export class Hub {
     if (this.sweeping || this.closed) return;
     this.sweeping = true;
     try {
-      const { rows } = await this.options.pool.query("SELECT DISTINCT machine_id FROM runs WHERE status IN ('claimed', 'running')");
+      const { rows } = await this.options.pool.query("SELECT DISTINCT machine_id FROM runs WHERE status IN ('claimed', 'waiting_folder', 'running')");
       for (const row of rows) {
         const id = row.machine_id as string;
         const away = (): boolean => !this.online(id) && Date.now() - (this.goneAt.get(id) ?? this.startedAt) > this.options.lostAfterMs;

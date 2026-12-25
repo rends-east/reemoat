@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { TeamHarness } from "@reemoat/protocol";
+import type { TeamAgentMode, TeamHarness } from "@reemoat/protocol";
 import { transaction } from "./db.js";
 import { enter, type Feed } from "./feed.js";
 import { newId, notFound, Refusal } from "./refusal.js";
@@ -11,6 +11,7 @@ export interface Agent {
   machineId: string;
   harness: string;
   cwd: string;
+  mode: TeamAgentMode;
   instructions: string;
   online: boolean;
   busy: boolean;
@@ -22,13 +23,14 @@ export interface NewAgent {
   machineId: string;
   harness: string;
   cwd: string;
+  mode: TeamAgentMode;
   instructions: string;
 }
 
 type Online = (machineId: string) => boolean;
 
 const SELECT =
-  "SELECT a.id, a.name, a.machine_id, a.harness, a.cwd, a.instructions, a.archived, " +
+  "SELECT a.id, a.name, a.machine_id, a.harness, a.cwd, a.mode, a.instructions, a.archived, " +
   "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('claimed', 'running')) AS busy FROM agents a WHERE a.workspace_id = $1";
 
 const agentOf = (row: pg.QueryResultRow, online: Online): Agent => ({
@@ -37,6 +39,7 @@ const agentOf = (row: pg.QueryResultRow, online: Online): Agent => ({
   machineId: row.machine_id,
   harness: row.harness,
   cwd: row.cwd,
+  mode: row.mode,
   instructions: row.instructions,
   online: online(row.machine_id),
   busy: row.busy,
@@ -56,8 +59,8 @@ export async function createAgent(feed: Feed, workspaceId: string, userId: strin
     await requireMachine(unit.db, wanted.machineId, userId);
     const id = newId("g");
     await unit.db.query(
-      "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, instructions, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-      [id, workspaceId, wanted.name, wanted.machineId, wanted.harness, wanted.cwd, wanted.instructions, userId, Date.now()],
+      "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+      [id, workspaceId, wanted.name, wanted.machineId, wanted.harness, wanted.cwd, wanted.mode, wanted.instructions, userId, Date.now()],
     );
     const agent: Agent = { id, ...wanted, online: online(wanted.machineId), busy: false, archived: false };
     await unit.emit(workspaceId, "agent.created", agent);

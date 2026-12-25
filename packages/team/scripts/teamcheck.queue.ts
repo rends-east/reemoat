@@ -44,7 +44,9 @@ export async function queue(w: World): Promise<void> {
   check("an empty title is refused", (await w.call(ann, "POST", `/workspaces/${ws}/tasks`, { title: "" })).status, 400);
 
   // A hundred runs, twenty claims at once, none twice.
-  const many = await Promise.all(Array.from({ length: 98 }, (_, i) => task(ann, { title: `n${i}`, agentId: agent })));
+  const twin = (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "twin", machineId: mac.id, harness: "claude", cwd: "/tmp/x" })).body.id;
+  for (const one of [agent, twin]) await w.call(ann, "PATCH", `/workspaces/${ws}/agents/${one}`, { maxRuns: 50 });
+  const many = await Promise.all(Array.from({ length: 98 }, (_, i) => task(ann, { title: `n${i}`, agentId: i < 48 ? agent : twin })));
   const numbers = [plain, first, ...many].map((one) => one.number as number).sort((a, b) => a - b);
   check("numbers made at once are each different and leave no gap", numbers, Array.from({ length: 100 }, (_, i) => i + 1));
   const second = await link(w, other);

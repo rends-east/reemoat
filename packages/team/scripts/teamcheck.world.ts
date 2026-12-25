@@ -11,6 +11,7 @@ import { SignedTokenVerifier } from "../../../src/auth.js";
 import { MemoryEventStore } from "../../../src/events.js";
 import { SessionRegistry } from "../../../src/registry.js";
 import { createApp } from "../../../src/server.js";
+import { Folders } from "../../../src/team/folders.js";
 import { TeamLink } from "../../../src/team/link.js";
 import { TeamRunner } from "../../../src/team/runner.js";
 import { fakeRuntime } from "../../../scripts/fakecli.runtime.js";
@@ -208,7 +209,7 @@ export async function world(): Promise<World> {
         key: machine.key,
         version: "0.0.0-teamcheck",
         local: { host: "127.0.0.1", port: localPort },
-        runner: new TeamRunner({ registry, ...(options.slots === undefined ? {} : { slots: options.slots }) }),
+        runner: new TeamRunner({ registry, folders: Folders.open({ root: tmp("team-copies-") }), ...(options.slots === undefined ? {} : { slots: options.slots }) }),
         reconnectMinMs: 50,
       });
       check("the machine links to the server", (await until(() => link.connected)) !== null, true);

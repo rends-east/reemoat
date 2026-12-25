@@ -1,11 +1,14 @@
 import { realpath } from "node:fs/promises";
+import { basename } from "node:path";
 
 import {
   TEAM_ERROR_MESSAGE_MAX_CHARS,
   TEAM_EVENTS_MAX,
   TEAM_HARNESSES_MAX,
+  TEAM_PATH_MAX_CHARS,
   type TeamClaimedRun,
   type TeamEvent,
+  type TeamHandover,
   type TeamHarness,
   type TeamHolding,
   type TeamMachineMessage,
@@ -19,6 +22,7 @@ import type { AgentHandle } from "../events.js";
 import { describeError } from "../http.js";
 import type { ManagedSession, SessionRegistry, SessionSnapshot } from "../registry.js";
 import { runEvent, Said, storable } from "./events.js";
+import { FolderError, type Folders, type FolderStay, type FolderWait, type Handover } from "./folders.js";
 import { descendants, killPids } from "./killtree.js";
 
 const DEFAULT_SLOTS = 4;
@@ -26,17 +30,21 @@ const CANCEL_GRACE_MS = 5_000;
 const LOOK_EVERY_MS = 500;
 const UNANSWERED_MS = 30_000;
 const BATCH_BYTES = 3 * 1024 * 1024;
+const MEND_MS = 10 * 60_000;
+const CLOSE_MS = 20_000;
 
 export interface TeamRunnerOptions {
   registry: SessionRegistry;
+  folders: Folders;
   slots?: number;
   onWarning?: (detail: string) => void;
 }
 
 interface Sent {
   id: string;
-  kind: "run_started" | "run_events" | "run_finished";
+  kind: "run_waiting" | "run_started" | "run_events" | "run_finished";
   upto: number;
+  wait: FolderWait | null;
   at: number;
 }
 
@@ -44,6 +52,7 @@ interface Finish {
   outcome: TeamOutcome;
   text: string;
   error: TeamRunError | null;
+  handover: TeamHandover | null;
 }
 
 /** Events and the finish stay here until the server has acked them. */
@@ -51,6 +60,13 @@ interface Run {
   readonly claimed: TeamClaimedRun;
   readonly said: Said;
   managed: ManagedSession | null;
+  /** What the server is still to be told of a wait. */
+  wait: FolderWait | null;
+  /** The last one noted, told or not. */
+  waited: string | null;
+  /** Aborts the waits for a folder and for a slot. */
+  readonly abort: AbortController;
+  slot: boolean;
   handle: AgentHandle | null;
   events: TeamEvent[];
   seq: number;
@@ -63,7 +79,6 @@ interface Run {
   settle: (() => void) | null;
   /** The server no longer wants to hear of it. */
   orphaned: boolean;
-  released: boolean;
 }
 
 function newRun(claimed: TeamClaimedRun): Run {
@@ -71,6 +86,10 @@ function newRun(claimed: TeamClaimedRun): Run {
     claimed,
     said: new Said(),
     managed: null,
+    wait: null,
+    waited: null,
+    abort: new AbortController(),
+    slot: false,
     handle: null,
     events: [],
     seq: 0,
@@ -81,7 +100,6 @@ function newRun(claimed: TeamClaimedRun): Run {
     grace: null,
     settle: null,
     orphaned: false,
-    released: false,
   };
 }
 
@@ -91,12 +109,23 @@ function failure(code: string, message: string): TurnEnd {
   return { outcome: "failed", error: { code, message: storable(message).slice(0, TEAM_ERROR_MESSAGE_MAX_CHARS) } };
 }
 
+/** The person's folder by its last name only. */
+function hidden(text: string, paths: string[]): string {
+  return paths.filter((path) => basename(path) !== "").reduce((out, path) => out.replaceAll(path, basename(path)), text);
+}
+
+function wire(handover: Handover): TeamHandover {
+  const cut = (value: string | null): string | null => (value === null ? null : storable(value).slice(0, TEAM_PATH_MAX_CHARS));
+  return { branch: cut(handover.branch), commits: handover.commits, leftovers: cut(handover.leftovers), kept: cut(handover.kept) };
+}
+
 async function real(path: string): Promise<string> {
   return realpath(path).catch(() => path);
 }
 
 export class TeamRunner {
   private readonly registry: SessionRegistry;
+  private readonly folders: Folders;
   private readonly slots: number;
   private readonly warn: (detail: string) => void;
   private readonly runs = new Map<string, Run>();
@@ -104,18 +133,21 @@ export class TeamRunner {
   /** By run id, resolved once no agent of it is left here; it outlives the run's own entry. */
   private readonly alive = new Map<string, Promise<void>>();
   private readonly listeners = new Set<() => void>();
+  /** Runs that hold their folder and wait for a slot, in turn. */
+  private readonly queued: (() => void)[] = [];
+  private used = 0;
+  private closing = false;
   private messages = 0;
 
   constructor(options: TeamRunnerOptions) {
     this.registry = options.registry;
+    this.folders = options.folders;
     this.slots = options.slots ?? DEFAULT_SLOTS;
     this.warn = options.onWarning ?? (() => {});
   }
 
   get free(): number {
-    let busy = 0;
-    for (const run of this.runs.values()) if (!run.released) busy += 1;
-    return Math.max(0, this.slots - busy);
+    return Math.max(0, this.slots - this.used);
   }
 
   /** Told when there may be something to send, or a slot came free. */
@@ -134,11 +166,14 @@ export class TeamRunner {
   }
 
   take(claimed: TeamClaimedRun): void {
+    if (this.closing) return;
     const held = this.runs.get(claimed.run);
     if (held !== undefined && held.claimed.attempt >= claimed.attempt) return;
     if (held !== undefined) this.abandon(held);
     const run = newRun(claimed);
     this.runs.set(claimed.run, run);
+    run.slot = true;
+    this.used += 1;
     // An earlier attempt's agent works in the same folder, so this one waits until it is gone.
     const earlier = this.alive.get(claimed.run) ?? Promise.resolve();
     const gone: Promise<void> = earlier
@@ -153,6 +188,21 @@ export class TeamRunner {
   cancel(id: string): void {
     const run = this.runs.get(id);
     if (run !== undefined) this.stop(run);
+  }
+
+  /** The daemon is going: each run stops its agent and leaves its folder, as far as the time allows. */
+  async close(): Promise<void> {
+    this.closing = true;
+    for (const run of this.runs.values()) {
+      if (run.finish !== null) continue;
+      run.abort.abort();
+      if (run.managed !== null) void this.release(run.managed);
+      run.settle?.();
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, CLOSE_MS)));
+    await Promise.race([Promise.all(this.alive.values()), late]);
+    clearTimeout(timer);
   }
 
   /** What is to be sent now: one message a run at a time, so the server sees each run's in order. */
@@ -184,6 +234,8 @@ export class TeamRunner {
     } else if (refused !== undefined) {
       this.warn(`team run ${run.claimed.run}: the server refused ${sent.kind} as ${refused}`);
       this.abandon(run);
+    } else if (sent.kind === "run_waiting") {
+      if (run.wait === sent.wait) run.wait = null;
     } else if (sent.kind === "run_started") {
       run.started = true;
     } else if (sent.kind === "run_events") {
@@ -197,7 +249,11 @@ export class TeamRunner {
 
   private next(run: Run, id: string): TeamMachineMessage | null {
     const { run: runId, attempt } = run.claimed;
-    const send = (kind: Sent["kind"], upto = 0): void => void (run.sent = { id, kind, upto, at: Date.now() });
+    const send = (kind: Sent["kind"], upto = 0): void => void (run.sent = { id, kind, upto, wait: run.wait, at: Date.now() });
+    if (run.wait !== null) {
+      send("run_waiting");
+      return { type: "run_waiting", id, run: runId, attempt, folder: run.wait.folder.slice(0, TEAM_PATH_MAX_CHARS), by: run.wait.by };
+    }
     if (run.managed !== null && !run.started) {
       send("run_started");
       return { type: "run_started", id, run: runId, attempt, session: run.managed.id };
@@ -239,6 +295,7 @@ export class TeamRunner {
   private stop(run: Run): void {
     if (run.finish !== null || run.cancelled) return;
     run.cancelled = true;
+    run.abort.abort();
     run.grace = setTimeout(() => {
       void this.kill(run).catch((error: unknown) => this.warn(`team run ${run.claimed.run}: could not kill its agent: ${describeError(error)}`));
     }, CANCEL_GRACE_MS);
@@ -246,9 +303,9 @@ export class TeamRunner {
   }
 
   private async kill(run: Run): Promise<void> {
-    if (run.finish !== null) return;
     const handle = run.handle;
-    const tree = handle?.kind === "local" ? await descendants(handle.pid) : [];
+    if (run.finish !== null || handle === null) return;
+    const tree = handle.kind === "local" ? await descendants(handle.pid) : [];
     try {
       if (run.managed !== null) {
         // Stopped first, so the death that follows is not read as a crash worth a restart.
@@ -258,14 +315,59 @@ export class TeamRunner {
       }
     } finally {
       run.settle?.();
-      this.finish(run, { outcome: "cancelled", error: null });
     }
   }
 
-  private finish(run: Run, end: TurnEnd): void {
+  private finish(run: Run, end: TurnEnd, text: string, handover: TeamHandover | null): void {
     if (run.finish !== null) return;
     if (run.grace !== null) clearTimeout(run.grace);
-    run.finish = run.cancelled ? { outcome: "cancelled", text: run.said.final, error: null } : { ...end, text: run.said.final };
+    run.wait = null;
+    run.finish = run.cancelled ? { outcome: "cancelled", text, error: null, handover } : { ...end, text, handover };
+    this.changed();
+  }
+
+  private yieldSlot(run: Run): void {
+    if (!run.slot) return;
+    run.slot = false;
+    this.used -= 1;
+    while (this.used < this.slots && this.queued.length > 0) this.queued.shift()!();
+  }
+
+  /** A run that gave its slot up to wait takes one again before its agent starts. */
+  private takeSlot(run: Run): Promise<void> {
+    const signal = run.abort.signal;
+    if (run.slot) return Promise.resolve();
+    if (signal.aborted) return Promise.reject(signal.reason);
+    const mine = (): void => {
+      run.slot = true;
+      this.used += 1;
+    };
+    if (this.used < this.slots && this.queued.length === 0) {
+      mine();
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      const turn = (): void => {
+        signal.removeEventListener("abort", leave);
+        mine();
+        resolve();
+      };
+      const leave = (): void => {
+        this.queued.splice(this.queued.indexOf(turn), 1);
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", leave, { once: true });
+      this.queued.push(turn);
+    });
+  }
+
+  private waits(run: Run, wait: FolderWait): void {
+    const said = JSON.stringify([wait.folder, wait.by]);
+    if (run.waited !== said && !run.orphaned) {
+      run.waited = said;
+      run.wait = wait;
+    }
+    this.yieldSlot(run);
     this.changed();
   }
 
@@ -277,35 +379,77 @@ export class TeamRunner {
   }
 
   private async execute(run: Run): Promise<void> {
+    const { claimed } = run;
+    let stay: FolderStay | null = null;
     let managed: ManagedSession | null = null;
+    let end: TurnEnd = { outcome: "cancelled", error: null };
+    let text: string | null = null;
+    let tree: number[] = [];
     try {
       // Given up while it waited its turn.
-      if (run.finish !== null || run.orphaned) return;
-      managed = await this.open(run.claimed);
-      // Cancelled and finished while it was starting.
-      if (run.finish !== null) return;
+      if (run.orphaned) return;
+      const request = {
+        run: claimed.run,
+        path: claimed.cwd,
+        mode: claimed.mode,
+        agent: claimed.agent.name,
+        conversation: String(claimed.task.number),
+        owner: `${claimed.agent.id}/${claimed.task.id}`,
+      };
+      stay = await this.folders.enter(request, { signal: run.abort.signal, onWait: (wait) => this.waits(run, wait) });
+      await this.takeSlot(run);
+      if (run.cancelled || this.closing) return;
+      managed = await this.open(claimed, stay.cwd);
+      if (run.cancelled || this.closing) return;
       run.managed = managed;
       run.handle = managed.agentHandle;
+      run.wait = null;
       this.changed();
-      if (run.cancelled) this.finish(run, { outcome: "cancelled", error: null });
-      else this.finish(run, await this.follow(run, managed));
-    } catch (error) {
-      this.finish(run, failure("start_failed", describeError(error)));
-    } finally {
-      if (managed !== null) {
-        await this.release(managed);
-        this.stopping.delete(managed.id);
+      const prompt = stay.notice === null ? claimed.prompt : `${stay.notice}\n\n${claimed.prompt}`;
+      end = await this.follow(run, managed, prompt);
+      text = run.said.final;
+      if (end.outcome === "succeeded" && !run.cancelled && !this.closing) {
+        const mend = await stay.mend();
+        if (mend !== null && !run.cancelled && !this.closing) await this.follow(run, managed, mend, MEND_MS);
       }
-      run.released = true;
+    } catch (error) {
+      if (!run.abort.signal.aborted) end = await this.broke(error, claimed.cwd);
+    } finally {
+      if (this.closing && !run.cancelled) end = failure("daemon_shutdown", "the daemon was shutting down");
+      try {
+        if (managed !== null) {
+          if (run.handle?.kind === "local") tree = await descendants(run.handle.pid);
+          await this.release(managed);
+          killPids(tree);
+          this.stopping.delete(managed.id);
+          run.handle = null;
+        }
+      } catch (error) {
+        this.warn(`team run ${claimed.run}: could not clear its processes: ${describeError(error)}`);
+      }
+      let handover: TeamHandover | null = null;
+      if (stay !== null) {
+        const left = await stay.leave({ clean: managed === null || managed.exit?.agentConfirmedDead === true });
+        if (claimed.mode === "worktree") handover = wire(left);
+        if (left.error !== null && end.outcome === "succeeded") end = failure(left.error.code, hidden(left.error.message, [claimed.cwd]));
+      }
+      if (!run.orphaned) this.finish(run, end, text ?? run.said.final, handover);
+      else if (run.grace !== null) clearTimeout(run.grace);
+      this.yieldSlot(run);
       this.changed();
     }
   }
 
-  private async open(claimed: TeamClaimedRun): Promise<ManagedSession> {
+  private async broke(error: unknown, path: string): Promise<TurnEnd> {
+    if (!(error instanceof FolderError)) return failure("start_failed", describeError(error));
+    return failure(error.code, hidden(error.message, [path, await real(path)]));
+  }
+
+  private async open(claimed: TeamClaimedRun, cwd: string): Promise<ManagedSession> {
     const earlier = claimed.resume === null ? undefined : this.registry.get(claimed.resume);
     if (earlier !== undefined) {
       await this.stopping.get(earlier.id);
-      if (earlier.resumable && earlier.agent === claimed.harness && (await real(earlier.requestedCwd)) === (await real(claimed.cwd))) {
+      if (earlier.resumable && earlier.agent === claimed.harness && (await real(earlier.requestedCwd)) === (await real(cwd))) {
         try {
           await earlier.resume();
           return earlier;
@@ -315,10 +459,11 @@ export class TeamRunner {
         }
       }
     }
-    return this.registry.create({ agent: claimed.harness as AgentId, cwd: claimed.cwd, origin: "team", teamRun: true });
+    // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
+    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true });
   }
 
-  private follow(run: Run, managed: ManagedSession): Promise<TurnEnd> {
+  private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {
     return new Promise((resolve) => {
       let said: string | null = null;
       let prompted = false;
@@ -377,9 +522,16 @@ export class TeamRunner {
       const timer = setInterval(() => later(managed.snapshot()), LOOK_EVERY_MS);
       offs.push(() => clearInterval(timer));
       run.settle = () => settle({ outcome: "cancelled", error: null });
+      if (limitMs !== undefined) {
+        const limit = setTimeout(() => {
+          void managed.cancelTurn().catch(() => undefined);
+          settle(failure("timed_out", "the agent did not finish in time"));
+        }, limitMs);
+        offs.push(() => clearTimeout(limit));
+      }
 
       // "plugin": no person sent it, so none of the notes written for one is added.
-      const result = managed.prompt(run.claimed.prompt, [], "plugin");
+      const result = managed.prompt(prompt, [], "plugin");
       if (result.kind !== "accepted") settle(failure("not_accepted", `the agent did not take the prompt (${result.kind})`));
       prompted = true;
     });

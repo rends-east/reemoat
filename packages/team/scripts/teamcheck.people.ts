@@ -1,3 +1,4 @@
+import { tmp } from "../../../scripts/tmp.js";
 import { Tape, check, until, type Person, type World } from "./teamcheck.world.js";
 
 export async function people(w: World): Promise<void> {
@@ -121,7 +122,7 @@ export async function people(w: World): Promise<void> {
   // Somebody goes, and their machine, agents and runs go with them.
   const mac = w.machine(cat, "mac");
   const daemon = await w.daemon(mac);
-  const agent = (await w.call(cat, "POST", `${at}/agents`, { name: "cat's", machineId: mac.id, harness: "claude", cwd: "/tmp" })).body.id;
+  const agent = (await w.call(cat, "POST", `${at}/agents`, { name: "cat's", machineId: mac.id, harness: "claude", cwd: tmp("team-cwd-") })).body.id;
   const run = (await w.call(boss, "POST", `${at}/tasks`, { title: "long", description: "fake:silent", agentId: agent })).body.run.id as string;
   const state = async (): Promise<any> => (await w.call(boss, "GET", `${at}/runs/${run}`)).body;
   await until(async () => (await state()).status === "running");

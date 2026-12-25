@@ -99,7 +99,7 @@ export async function deleteWorkspace(feed: Feed, workspaceId: string, userId: s
     if (typeof name !== "string") throw badRequest("name is required");
     const held = (await unit.db.query("SELECT name FROM workspaces WHERE id = $1 FOR UPDATE", [workspaceId])).rows[0];
     if (held.name !== name) throw new Refusal(400, "name_mismatch", "that is not this workspace's name");
-    const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE workspace_id = $1 AND status IN ('claimed', 'running')", [workspaceId]);
+    const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE workspace_id = $1 AND status IN ('claimed', 'waiting_folder', 'running')", [workspaceId]);
     for (const table of [
       "run_events WHERE run_id IN (SELECT id FROM runs WHERE workspace_id = $1)",
       "runs WHERE workspace_id = $1",
