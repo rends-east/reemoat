@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { join } from "node:path";
@@ -19,7 +20,7 @@ import { atOrUnder, atOrUnderResolved, containedIn, containedInResolved } from "
 import { WebSocketServer } from "ws";
 import { RelayTunnel, announcedAgentClis } from "../src/relay/tunnel.js";
 import { DAEMON_VERSION } from "../src/version.js";
-import { AGENT_CLIS_HEADER, DAEMON_VERSION_HEADER, RELAY_PROTOCOL_VERSION, formatAgentClis } from "../src/relay/protocol.js";
+import { AGENT_CLIS_HEADER, DAEMON_VERSION_HEADER, RELAY_PROTOCOL_VERSION, TUNNEL_AGREED_VERSION_HEADER, formatAgentClis } from "../src/relay/protocol.js";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
 import { MemoryEventStore } from "../src/events.js";
 import { SessionRegistry } from "../src/registry.js";
@@ -927,4 +928,65 @@ process.stdout.write("\nwhat the daemon announces about its CLIs\n");
 
   const unwired = await heard({});
   check("and a tunnel started with nothing to announce sends none either", unwired["clis"], undefined);
+}
+
+process.stdout.write("\na relay that takes the dial and never answers it\n");
+{
+  const dialTimeoutMs = 1_000;
+  const closed = [false, false];
+  let dials = 0;
+  const wss = new WebSocketServer({ noServer: true });
+  wss.on("headers", (headers) => headers.push(`${TUNNEL_AGREED_VERSION_HEADER}: ${RELAY_PROTOCOL_VERSION}`));
+  const relay = createServer();
+  relay.on("upgrade", (req, socket, head) => {
+    const nth = dials;
+    dials += 1;
+    socket.on("error", () => {});
+    if (nth >= 2) {
+      wss.handleUpgrade(req, socket, head, () => {});
+      return;
+    }
+    // The second drips a header that never ends, which an inactivity timeout would wait on for ever.
+    if (nth === 1) socket.write("HTTP/1.1 101 Switching Protocols\r\nx-slow: ");
+    const drip = nth === 1 ? setInterval(() => socket.write("."), 100) : undefined;
+    // `end`, not `close`: an http server holds a socket the far end has finished with half open.
+    socket.on("end", () => {
+      clearInterval(drip);
+      closed[nth] = true;
+      socket.destroy();
+    });
+    socket.resume();
+  });
+  await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", resolve));
+  const { port } = relay.address() as { port: number };
+
+  const downs: string[] = [];
+  let up = (): void => {};
+  const connected = new Promise<boolean>((resolve) => {
+    up = () => resolve(true);
+    setTimeout(() => resolve(false), 15_000).unref();
+  });
+  const tunnel = RelayTunnel.start({
+    relayUrl: `http://127.0.0.1:${port}`,
+    tunnelKey: "tk_daemoncheck",
+    local: { host: "127.0.0.1", port: 1 },
+    dialTimeoutMs,
+    random: () => 0,
+    onEvent: (kind, detail) => {
+      if (kind === "connected") up();
+      if (kind === "disconnected") downs.push(detail);
+    },
+  });
+
+  check("a silent dial and a dripping one are each given up on, and the next relay to answer is reached", await connected, true);
+  const why = `the relay did not answer the dial within ${dialTimeoutMs}ms`;
+  check("each says why, rather than that this daemon closed its own socket", downs, [why, why]);
+  check("and neither leaves its connection behind", closed, [true, true]);
+  await new Promise((resolve) => setTimeout(resolve, dialTimeoutMs * 1.5));
+  check("the deadline is the dial's alone: an open tunnel outlives it", [dials, downs.length], [3, 2]);
+
+  await tunnel.stop();
+  for (const client of wss.clients) client.terminate();
+  relay.closeAllConnections();
+  await new Promise<void>((resolve) => relay.close(() => resolve()));
 }
