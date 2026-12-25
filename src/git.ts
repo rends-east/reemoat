@@ -55,6 +55,8 @@ export interface RunGitOptions {
   maxBytes: number;
   /** Exit codes that are an answer, not a failure: diff --no-index exits 1 when the files differ. */
   okExitCodes?: readonly number[];
+  /** Set over the scrubbed environment: an index or an identity of the caller's own choosing. */
+  env?: Readonly<Record<string, string>>;
 }
 
 export interface GitRun {
@@ -117,7 +119,7 @@ export function runGit(args: readonly string[], options: RunGitOptions): Promise
       "git",
       argv,
       {
-        env: gitEnv(),
+        env: { ...gitEnv(), ...options.env },
         timeout: options.timeoutMs,
         killSignal: "SIGKILL",
         maxBuffer: options.maxBytes,
@@ -165,7 +167,7 @@ export function readGitCapped(args: readonly string[], options: RunGitOptions): 
   const argv = gitArgs(options.dir, args);
   const ok = options.okExitCodes ?? [0];
   return new Promise((resolve, reject) => {
-    const child = spawn("git", argv, { env: gitEnv(), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("git", argv, { env: { ...gitEnv(), ...options.env }, stdio: ["ignore", "pipe", "pipe"] });
 
     const chunks: Buffer[] = [];
     let total = 0;

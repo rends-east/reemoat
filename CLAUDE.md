@@ -50,9 +50,9 @@ so it could load the app and reach no machine at all. Q4.118, Q1.649,
 `docs/AUTHORITY.md`.
 
 **No test framework.** `typecheck`, `protocolcheck`, `boardcheck`, `authcheck`, `daemoncheck`,
-`gatewaycheck`, `relaycheck`, `teamcheck`, `webcheck`, `nativecheck`, `pincheck`, `deploycheck`,
+`foldercheck`, `gatewaycheck`, `relaycheck`, `teamcheck`, `webcheck`, `nativecheck`, `pincheck`, `deploycheck`,
 `docscheck`, `imagecheck`, `gitfloor` and `harness` are the whole automated safety net, and they are
-drivers rather than unit tests on purpose. Twelve run offline in one process with no fleet, no
+drivers rather than unit tests on purpose. Thirteen run offline in one process with no fleet, no
 agent and no deploy — `docscheck` is the one whose subject is prose: it
 holds this file to a budget, because the last time it was cut nothing checked
 the result and it was larger six days later. `nativecheck`'s
@@ -189,6 +189,7 @@ pnpm relaycheck                      # framing, flow control, authorization, tun
                                      #   under the retired key no longer verifying. And who a machine is
                                      #   shown to: every route refused to a device it is hidden from, the
                                      #   two that are not, and what ends when its rows go
+pnpm foldercheck                     # a person's folder while an agent works beside it, with real git
 pnpm teamcheck                       # packages/team and src/team from outside, over HTTP and WebSocket with
                                      #   a stand-in agent CLI, against a real PostgreSQL: docker, or
                                      #   REEMOAT_TEAM_TEST_DATABASE_URL
