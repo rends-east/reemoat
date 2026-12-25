@@ -60,3 +60,33 @@ export {
 export { drawable } from "./drawable.js";
 export { COMMAND_PROMPTS, commandRefusal, drawnRuns, MAX_RUN_COMMAND_BYTES, withoutPrompt, withPrompt, type CommandRefusal } from "./command.js";
 export { lastUtf8, outputMessage, screenText, SENT_OUTPUT_BYTES } from "./runText.js";
+export {
+  parseMachineMessage,
+  parseServerMessage,
+  TEAM_CLAIM_MAX,
+  TEAM_CLOSE_MALFORMED,
+  TEAM_CLOSE_SUPERSEDED,
+  TEAM_ERROR_CODE_MAX_CHARS,
+  TEAM_ERROR_MESSAGE_MAX_CHARS,
+  TEAM_EVENTS_MAX,
+  TEAM_HARNESSES_MAX,
+  TEAM_HOLDING_MAX,
+  TEAM_ID_MAX_CHARS,
+  TEAM_KIND_MAX_CHARS,
+  TEAM_LINK_PATH,
+  TEAM_MAX_MESSAGE_BYTES,
+  TEAM_PROTOCOL,
+  TEAM_RUN_TEXT_MAX_CHARS,
+  TEAM_SESSION_MAX_CHARS,
+  TEAM_STREAM_PATH,
+  type TeamClaimedRun,
+  type TeamEvent,
+  type TeamHarness,
+  type TeamHolding,
+  type TeamMachineMessage,
+  type TeamOutcome,
+  type TeamParsed,
+  type TeamRefusal,
+  type TeamRunError,
+  type TeamServerMessage,
+} from "./team.js";

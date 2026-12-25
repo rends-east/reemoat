@@ -1,0 +1,269 @@
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import type pg from "pg";
+import {
+  parseMachineMessage,
+  TEAM_CLOSE_MALFORMED,
+  TEAM_CLOSE_SUPERSEDED,
+  TEAM_MAX_MESSAGE_BYTES,
+  type TeamMachineMessage,
+  type TeamServerMessage,
+} from "@reemoat/protocol";
+import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
+import { bearerToken } from "../../../src/http.js";
+import type { Feed } from "./feed.js";
+import type { Identity, MachineIdentity } from "./identity.js";
+import { clean, newId, Refusal } from "./refusal.js";
+import { appendEvents, claimRuns, finishRun, settleRuns, startRun, type Ack } from "./runs.js";
+
+const HELLO_WAIT_MS = 10_000;
+const DIAL_WAIT_MS = 10_000;
+const RECHECK_MS = 60_000;
+const STREAM_MESSAGE_BYTES = 16 * 1024 * 1024;
+
+interface Link {
+  socket: WebSocket;
+  machine: MachineIdentity;
+  key: string;
+  /** Welcomed, so it may be sent to. */
+  ready: boolean;
+}
+
+interface Dial {
+  machineId: string;
+  take(stream: Duplex): void;
+  fail(error: Refusal): void;
+}
+
+export interface HubOptions {
+  pool: pg.Pool;
+  feed: Feed;
+  identity: Identity;
+  lostAfterMs: number;
+  onWarning: (message: string) => void;
+}
+
+const offline = (): Refusal => new Refusal(503, "machine_offline", "the machine is not connected");
+
+/** The machines' links, and the streams dialled over them. */
+export class Hub {
+  /** Called once a machine has no link at all. */
+  onGone: (machineId: string) => void = () => {};
+  private readonly links = new Map<string, Link>();
+  private readonly goneAt = new Map<string, number>();
+  private readonly dials = new Map<string, Dial>();
+  private readonly queues = new Map<string, Promise<void>>();
+  private readonly startedAt = Date.now();
+  private readonly linkServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: TEAM_MAX_MESSAGE_BYTES });
+  private readonly streamServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: STREAM_MESSAGE_BYTES });
+  private sweeper: NodeJS.Timeout | null = null;
+  private sweeping = false;
+  private closed = false;
+
+  private constructor(private readonly options: HubOptions) {}
+
+  static start(options: HubOptions): Hub {
+    const hub = new Hub(options);
+    hub.sweeper = setInterval(() => void hub.sweep(), Math.min(1_000, Math.ceil(options.lostAfterMs / 4)));
+    return hub;
+  }
+
+  online(machineId: string): boolean {
+    return this.links.get(machineId)?.ready === true;
+  }
+
+  notify(machineId: string): void {
+    this.send(machineId, { type: "work" });
+  }
+
+  cancel(machineId: string, runId: string): void {
+    this.send(machineId, { type: "cancel", run: runId });
+  }
+
+  private send(machineId: string, message: TeamServerMessage): void {
+    const link = this.links.get(machineId);
+    if (link?.ready === true && link.socket.readyState === WebSocket.OPEN) link.socket.send(JSON.stringify(message));
+  }
+
+  /** A fresh WebSocket from the machine, spliced there to its own loopback port. */
+  stream(machineId: string): Promise<Duplex> {
+    if (!this.online(machineId)) return Promise.reject(offline());
+    const id = newId("c");
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => dial.fail(new Refusal(504, "machine_silent", "the machine did not answer")), DIAL_WAIT_MS);
+      const settle = (): void => {
+        clearTimeout(timer);
+        this.dials.delete(id);
+      };
+      const dial: Dial = {
+        machineId,
+        take: (stream) => {
+          settle();
+          resolve(stream);
+        },
+        fail: (error) => {
+          settle();
+          reject(error);
+        },
+      };
+      this.dials.set(id, dial);
+      this.send(machineId, { type: "stream", id });
+    });
+  }
+
+  async acceptLink(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const key = bearerToken(request.headers.authorization) ?? "";
+    const machine = await this.options.identity.machine(key);
+    if (this.closed) return void socket.destroy();
+    this.linkServer.handleUpgrade(request, socket, head, (ws) => this.attach(ws, machine, key));
+  }
+
+  async acceptStream(request: IncomingMessage, socket: Duplex, head: Buffer, id: string): Promise<void> {
+    const machine = await this.options.identity.machine(bearerToken(request.headers.authorization));
+    const dial = this.dials.get(id);
+    if (dial === undefined || dial.machineId !== machine.id) throw new Refusal(404, "not_found", "no such stream");
+    this.streamServer.handleUpgrade(request, socket, head, (ws) => {
+      const stream = createWebSocketStream(ws);
+      // Whoever reads it sees the close; an error alone has nowhere else to go.
+      stream.on("error", () => {});
+      dial.take(stream);
+    });
+  }
+
+  private attach(socket: WebSocket, machine: MachineIdentity, key: string): void {
+    const link: Link = { socket, machine, key, ready: false };
+    let greeted = false;
+    let answered = true;
+    let checked = Date.now();
+    const hello = setTimeout(() => socket.close(TEAM_CLOSE_MALFORMED, "no hello"), HELLO_WAIT_MS);
+    const ping = setInterval(
+      () => {
+        if (!answered) return socket.terminate();
+        answered = false;
+        socket.ping();
+        if (Date.now() - checked < RECHECK_MS) return;
+        checked = Date.now();
+        // A key retired while its link is up has only this.
+        this.options.identity.machine(key).then(
+          (now) => (link.machine = now),
+          (error: unknown) => {
+            if (error instanceof Refusal && error.status !== 503) socket.terminate();
+          },
+        );
+      },
+      Math.min(15_000, Math.max(1_000, Math.ceil(this.options.lostAfterMs / 3))),
+    );
+    socket.on("pong", () => (answered = true));
+    socket.on("error", (error) => this.options.onWarning(`link ${machine.id}: ${error.message}`));
+    socket.on("close", () => {
+      clearTimeout(hello);
+      clearInterval(ping);
+      this.detach(link);
+    });
+    socket.on("message", (data: Buffer, binary: boolean) => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      const parsed = binary ? ({ ok: false, reason: "malformed" } as const) : parseMachineMessage(data.toString("utf8"));
+      const message = parsed.ok ? parsed.message : null;
+      const misplaced = greeted ? (!parsed.ok && parsed.reason === "malformed") || message?.type === "hello" : message?.type !== "hello";
+      if (misplaced) return socket.close(TEAM_CLOSE_MALFORMED, "malformed message");
+      if (message === null) return;
+      greeted = true;
+      clearTimeout(hello);
+      // One queue a machine, across links, so a replaced link's claim cannot land behind the new one's hello.
+      this.queue(machine.id, async () => {
+        if (message.type === "hello") return this.welcome(link, message);
+        if (this.links.get(machine.id) !== link) return;
+        await this.handle(link, message);
+      }).catch((error: unknown) => {
+        this.options.onWarning(`link ${machine.id}: ${String(error)}`);
+        // Unacked, so closing makes the machine send it again.
+        socket.close(1011, "failed");
+      });
+    });
+  }
+
+  private queue(machineId: string, work: () => Promise<void>): Promise<void> {
+    const next = (this.queues.get(machineId) ?? Promise.resolve()).then(() => (this.closed ? undefined : work()));
+    const settled = next.catch(() => {});
+    this.queues.set(machineId, settled);
+    void settled.then(() => {
+      if (this.queues.get(machineId) === settled) this.queues.delete(machineId);
+    });
+    return next;
+  }
+
+  private async welcome(link: Link, hello: Extract<TeamMachineMessage, { type: "hello" }>): Promise<void> {
+    const { pool, feed } = this.options;
+    const { machine, socket } = link;
+    if (socket.readyState !== WebSocket.OPEN) return;
+    const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
+    await pool.query(
+      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at) VALUES ($1, $2, $3, $4, $5) " +
+        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5",
+      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now()],
+    );
+    const older = this.links.get(machine.id);
+    this.links.set(machine.id, link);
+    older?.socket.close(TEAM_CLOSE_SUPERSEDED, "replaced by a newer link");
+    this.goneAt.delete(machine.id);
+    await settleRuns(feed, machine.id, hello.holding);
+    socket.send(JSON.stringify({ type: "welcome", protocol: 1, machine: machine.id, owner: machine.ownerId } satisfies TeamServerMessage));
+    link.ready = true;
+    // A cancel said while the machine was away, or a run given up on, is said again.
+    const held = hello.holding.map((one) => clean(one.run));
+    // Over, being cancelled, or gone with its workspace.
+    const going = await pool.query("SELECT id FROM runs WHERE machine_id = $1 AND id = ANY($2) AND status IN ('claimed', 'running') AND NOT cancelling", [machine.id, held]);
+    const kept = new Set(going.rows.map((row) => row.id as string));
+    for (const id of held) if (!kept.has(id)) this.cancel(machine.id, id);
+    this.notify(machine.id);
+  }
+
+  private async handle(link: Link, message: Exclude<TeamMachineMessage, { type: "hello" }>): Promise<void> {
+    const { feed } = this.options;
+    const machineId = link.machine.id;
+    const answer = (reply: TeamServerMessage): void => {
+      if (link.socket.readyState === WebSocket.OPEN) link.socket.send(JSON.stringify(reply));
+    };
+    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, (id) => this.notify(id)) });
+    let ack: Ack;
+    if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session);
+    else if (message.type === "run_events") ack = await appendEvents(feed, machineId, message.run, message.attempt, message.events);
+    else ack = await finishRun(feed, machineId, message.run, message.attempt, message, (id) => this.notify(id));
+    answer({ type: "ack", id: message.id, ...ack });
+  }
+
+  private detach(link: Link): void {
+    const machineId = link.machine.id;
+    if (this.links.get(machineId) !== link) return;
+    this.links.delete(machineId);
+    this.goneAt.set(machineId, Date.now());
+    for (const dial of this.dials.values()) if (dial.machineId === machineId) dial.fail(offline());
+    this.onGone(machineId);
+  }
+
+  /** A machine gone too long has lost its runs; after a restart, the clock starts with the server. */
+  private async sweep(): Promise<void> {
+    if (this.sweeping || this.closed) return;
+    this.sweeping = true;
+    try {
+      const { rows } = await this.options.pool.query("SELECT DISTINCT machine_id FROM runs WHERE status IN ('claimed', 'running')");
+      for (const row of rows) {
+        const id = row.machine_id as string;
+        const away = (): boolean => !this.online(id) && Date.now() - (this.goneAt.get(id) ?? this.startedAt) > this.options.lostAfterMs;
+        if (away()) await this.queue(id, async () => (away() ? settleRuns(this.options.feed, id, null) : undefined));
+      }
+    } catch (error) {
+      this.options.onWarning(`sweep: ${String(error)}`);
+    } finally {
+      this.sweeping = false;
+    }
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    if (this.sweeper !== null) clearInterval(this.sweeper);
+    for (const dial of this.dials.values()) dial.fail(offline());
+    for (const socket of [...this.linkServer.clients, ...this.streamServer.clients]) socket.terminate();
+    await Promise.all(this.queues.values());
+  }
+}

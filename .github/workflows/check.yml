@@ -22,6 +22,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    # `teamcheck`'s database, a throwaway one per run.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: team
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+
     steps:
       - uses: actions/checkout@v7
 
@@ -66,6 +76,12 @@ jobs:
       - name: relaycheck
         if: '!cancelled()'
         run: pnpm relaycheck
+
+      - name: teamcheck
+        if: '!cancelled()'
+        run: pnpm teamcheck
+        env:
+          REEMOAT_TEAM_TEST_DATABASE_URL: postgres://postgres:team@127.0.0.1:5432/postgres
 
       # The only check of `deploy/`'s shell, and Linux is half of it: `sed`, `awk` and `ls -ld` differ from macOS.
       - name: deploycheck

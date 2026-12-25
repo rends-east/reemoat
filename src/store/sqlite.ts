@@ -366,6 +366,8 @@ function migrate(db: DatabaseSync): void {
 
   if (!hasSession("purpose")) db.exec("ALTER TABLE sessions ADD COLUMN purpose TEXT");
 
+  if (!hasSession("team_run")) db.exec("ALTER TABLE sessions ADD COLUMN team_run INTEGER NOT NULL DEFAULT 0");
+
   if (!hasSession("queued_json")) db.exec("ALTER TABLE sessions ADD COLUMN queued_json TEXT");
   if (!hasSession("answered_sends_json")) db.exec("ALTER TABLE sessions ADD COLUMN answered_sends_json TEXT");
 
@@ -848,13 +850,13 @@ export class SqliteSessionStore implements SessionStore {
          id, agent, created_at, updated_at, agent_session_id, agent_pid, status, exit_json,
          container_id, agent_pgid, container_started_at,
          turn_counter, last_event_at, perm_seq, perm_salt, resume_gave_up, last_seq, dropped, title, nickname, pinned, rank,
-         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose, queued_json, answered_sends_json,
+         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose, queued_json, answered_sends_json, team_run,
          workspace_json, workspace_mode, workspace_root, workspace_branch, workspace_base
        ) VALUES (
          :id, :agent, :created_at, :updated_at, :agent_session_id, :agent_pid, :status, :exit_json,
          :container_id, :agent_pgid, :container_started_at,
          :turn_counter, :last_event_at, :perm_seq, :perm_salt, :resume_gave_up, :last_seq, :dropped, :title, :nickname, :pinned, :rank,
-         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose, :queued_json, :answered_sends_json,
+         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose, :queued_json, :answered_sends_json, :team_run,
          :workspace_json, :workspace_mode, :workspace_root, :workspace_branch, :workspace_base
        )
        ON CONFLICT(id) DO UPDATE SET
@@ -1153,6 +1155,7 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
     peer_messages_off: row.peerMessagesOff ? 1 : 0,
     open_question_json: row.openQuestion == null ? null : JSON.stringify(row.openQuestion),
     purpose: row.purpose ?? null,
+    team_run: row.teamRun === true ? 1 : 0,
     queued_json: row.queued == null ? null : JSON.stringify(row.queued),
     answered_sends_json: row.answeredSends === undefined || row.answeredSends.length === 0 ? null : JSON.stringify(row.answeredSends),
     workspace_json: JSON.stringify(row.workspace),
@@ -1389,6 +1392,7 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
       peerMessagesOff: Number(row["peer_messages_off"] ?? 0) !== 0,
       openQuestion: toOpenQuestion(row["open_question_json"]),
       purpose: row["purpose"] == null ? null : String(row["purpose"]),
+      teamRun: row["team_run"] === 1,
       queued: toQueued(row["queued_json"]),
       answeredSends: toAnsweredSends(row["answered_sends_json"]),
     };

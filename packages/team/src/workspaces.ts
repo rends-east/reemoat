@@ -1,0 +1,123 @@
+import type pg from "pg";
+import { transaction } from "./db.js";
+import { enter, FEED_DELETED, type Feed } from "./feed.js";
+import { badRequest, newId, notFound, Refusal } from "./refusal.js";
+import { need, seenWorkspace, sightOf } from "./sight.js";
+import { defaultPrefix, slugsFor } from "./slugs.js";
+
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  prefix: string;
+  description: string;
+  context: string;
+  role: string;
+  pinned: boolean;
+}
+
+export interface WorkspaceChange {
+  name?: string;
+  description?: string;
+  context?: string;
+  prefix?: string;
+}
+
+/** A given address is taken or refused; one made from the name takes the next free. */
+export async function createWorkspace(pool: pg.Pool, userId: string, name: string, slug: string | null, prefix: string | null): Promise<Workspace> {
+  const id = newId("w");
+  const now = Date.now();
+  return transaction(pool, async (db) => {
+    const insert = async (wanted: string): Promise<boolean> => {
+      const sql = "INSERT INTO workspaces (id, name, slug, prefix, created_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (slug) DO NOTHING";
+      const made = await db.query(sql, [id, name, wanted, prefix ?? defaultPrefix(wanted), now]);
+      return made.rowCount === 1;
+    };
+    let taken = slug ?? "";
+    if (slug !== null) {
+      if (!(await insert(slug))) throw new Refusal(409, "slug_taken", "that address is taken");
+    } else {
+      for (const wanted of slugsFor(name)) {
+        taken = wanted;
+        if (await insert(wanted)) break;
+      }
+    }
+    await db.query("INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ($1, $2, 'owner', $3)", [id, userId, now]);
+    return { id, name, slug: taken, prefix: prefix ?? defaultPrefix(taken), description: "", context: "", role: "owner", pinned: false };
+  });
+}
+
+const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, m.role, m.pinned_at IS NOT NULL AS pinned FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
+
+/** A member's workspace named by id or address, else 404 as for one that does not exist. */
+export async function resolveWorkspace(pool: pg.Pool, ref: string, userId: string): Promise<string> {
+  const { rows } = await pool.query(`${SELECT} AND (w.id = $2 OR w.slug = $2)`, [userId, ref]);
+  if (rows[0] === undefined) throw notFound();
+  return rows[0].id as string;
+}
+
+const seen = (row: Workspace): object => (row.role === "guest" ? { id: row.id, name: row.name, slug: row.slug, prefix: row.prefix, role: row.role, pinned: row.pinned } : row);
+
+export async function listWorkspaces(pool: pg.Pool, userId: string): Promise<object[]> {
+  const { rows } = await pool.query(`${SELECT} ORDER BY m.pinned_at DESC NULLS LAST, w.created_at, w.id`, [userId]);
+  return (rows as Workspace[]).map(seen);
+}
+
+export async function readWorkspace(pool: pg.Pool | pg.PoolClient, workspaceId: string, userId: string): Promise<object> {
+  const { rows } = await pool.query(`${SELECT} AND w.id = $2`, [userId, workspaceId]);
+  if (rows[0] === undefined) throw notFound();
+  return seen(rows[0] as Workspace);
+}
+
+export async function changeWorkspace(feed: Feed, workspaceId: string, userId: string, change: WorkspaceChange): Promise<object> {
+  return feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    need(sight, "owner", "admin");
+    const { rows } = await unit.db.query(
+      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix) " +
+        "WHERE id = $1 RETURNING id, name, slug, prefix, description, context",
+      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null],
+    );
+    await unit.emit(workspaceId, "workspace.changed", rows[0]);
+    const mine = await sightOf(unit.db, workspaceId, userId);
+    return mine === null ? rows[0] : { ...seenWorkspace(mine, rows[0]), role: mine.role };
+  });
+}
+
+export async function pinWorkspace(feed: Feed, workspaceId: string, userId: string, pinned: boolean): Promise<object> {
+  return feed.write(async (unit) => {
+    need(await enter(unit, workspaceId, userId), "owner", "admin", "member");
+    await unit.db.query("UPDATE members SET pinned_at = CASE WHEN $3 THEN COALESCE(pinned_at, $4) END WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId, pinned, Date.now()]);
+    return readWorkspace(unit.db, workspaceId, userId);
+  });
+}
+
+/** Everything of it in one transaction; its runs are stopped on their machines and its feeds closed once that is in. */
+export async function deleteWorkspace(feed: Feed, workspaceId: string, userId: string, name: unknown, tell: (machineId: string, runId: string) => void): Promise<void> {
+  await feed.write(async (unit) => {
+    need(await enter(unit, workspaceId, userId), "owner");
+    if (typeof name !== "string") throw badRequest("name is required");
+    const held = (await unit.db.query("SELECT name FROM workspaces WHERE id = $1 FOR UPDATE", [workspaceId])).rows[0];
+    if (held.name !== name) throw new Refusal(400, "name_mismatch", "that is not this workspace's name");
+    const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE workspace_id = $1 AND status IN ('claimed', 'running')", [workspaceId]);
+    for (const table of [
+      "run_events WHERE run_id IN (SELECT id FROM runs WHERE workspace_id = $1)",
+      "runs WHERE workspace_id = $1",
+      "tasks WHERE workspace_id = $1",
+      "agents WHERE workspace_id = $1",
+      "project_people WHERE project_id IN (SELECT id FROM projects WHERE workspace_id = $1)",
+      "projects WHERE workspace_id = $1",
+      "invitations WHERE workspace_id = $1",
+      "links WHERE workspace_id = $1",
+      "feed WHERE workspace_id = $1",
+      "members WHERE workspace_id = $1",
+      "workspaces WHERE id = $1",
+    ]) {
+      await unit.db.query(`DELETE FROM ${table}`, [workspaceId]);
+    }
+    unit.after(() => {
+      for (const run of running.rows) tell(run.machine_id, run.id);
+      feed.kick(workspaceId, null, FEED_DELETED);
+    });
+  });
+}

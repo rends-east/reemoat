@@ -1,0 +1,124 @@
+import type pg from "pg";
+import type { TeamHarness } from "@reemoat/protocol";
+import { transaction } from "./db.js";
+import { enter, type Feed } from "./feed.js";
+import { newId, notFound, Refusal } from "./refusal.js";
+import { guest, need, requireSight, taskCondition } from "./sight.js";
+
+export interface Agent {
+  id: string;
+  name: string;
+  machineId: string;
+  harness: string;
+  cwd: string;
+  instructions: string;
+  online: boolean;
+  busy: boolean;
+  archived: boolean;
+}
+
+export interface NewAgent {
+  name: string;
+  machineId: string;
+  harness: string;
+  cwd: string;
+  instructions: string;
+}
+
+type Online = (machineId: string) => boolean;
+
+const SELECT =
+  "SELECT a.id, a.name, a.machine_id, a.harness, a.cwd, a.instructions, a.archived, " +
+  "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('claimed', 'running')) AS busy FROM agents a WHERE a.workspace_id = $1";
+
+const agentOf = (row: pg.QueryResultRow, online: Online): Agent => ({
+  id: row.id,
+  name: row.name,
+  machineId: row.machine_id,
+  harness: row.harness,
+  cwd: row.cwd,
+  instructions: row.instructions,
+  online: online(row.machine_id),
+  busy: row.busy,
+  archived: row.archived,
+});
+
+/** Only the machine's owner may put an agent on it. */
+async function requireMachine(db: pg.PoolClient, machineId: string, userId: string): Promise<void> {
+  const machine = (await db.query("SELECT owner_id FROM machines WHERE id = $1", [machineId])).rows[0];
+  if (machine === undefined) throw new Refusal(404, "machine_not_found", "no such machine has connected here");
+  if (machine.owner_id !== userId) throw new Refusal(403, "machine_not_yours", "only the machine's owner may place an agent on it");
+}
+
+export async function createAgent(feed: Feed, workspaceId: string, userId: string, wanted: NewAgent, online: Online): Promise<Agent> {
+  return feed.write(async (unit) => {
+    need(await enter(unit, workspaceId, userId), "owner", "admin", "member");
+    await requireMachine(unit.db, wanted.machineId, userId);
+    const id = newId("g");
+    await unit.db.query(
+      "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, instructions, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [id, workspaceId, wanted.name, wanted.machineId, wanted.harness, wanted.cwd, wanted.instructions, userId, Date.now()],
+    );
+    const agent: Agent = { id, ...wanted, online: online(wanted.machineId), busy: false, archived: false };
+    await unit.emit(workspaceId, "agent.created", agent);
+    return agent;
+  });
+}
+
+/** Brought back onto a machine of the caller's, who is its owner from then on. */
+export async function restoreAgent(feed: Feed, workspaceId: string, userId: string, agentId: string, machineId: string | null, online: Online): Promise<Agent> {
+  return feed.write(async (unit) => {
+    need(await enter(unit, workspaceId, userId), "owner", "admin");
+    const held = (await unit.db.query("SELECT machine_id, archived FROM agents WHERE id = $1 AND workspace_id = $2", [agentId, workspaceId])).rows[0];
+    if (held === undefined) throw notFound();
+    if (!held.archived) throw new Refusal(409, "not_archived", "that agent is not archived");
+    const onto = machineId ?? (held.machine_id as string);
+    await requireMachine(unit.db, onto, userId);
+    await unit.db.query("UPDATE agents SET archived = false, machine_id = $2, created_by = $3 WHERE id = $1", [agentId, onto, userId]);
+    const agent = agentOf((await unit.db.query(`${SELECT} AND a.id = $2`, [workspaceId, agentId])).rows[0], online);
+    await unit.emit(workspaceId, "agent.created", agent);
+    return agent;
+  });
+}
+
+/** A guest is told the names of the agents met in their tasks, and nothing else of them. */
+export async function listAgents(pool: pg.Pool, workspaceId: string, userId: string, archived: boolean, online: Online): Promise<(Agent | { id: string; name: string })[]> {
+  return transaction(
+    pool,
+    async (db) => {
+      const sight = await requireSight(db, workspaceId, userId);
+      if (guest(sight)) {
+        const params: unknown[] = [workspaceId];
+        const seen = taskCondition(sight, params, "t.project_id");
+        const { rows } = await db.query(
+          `SELECT a.id, a.name FROM agents a WHERE a.workspace_id = $1 AND EXISTS (SELECT 1 FROM tasks t WHERE t.workspace_id = $1 AND ${seen} ` +
+            "AND (t.agent_id = a.id OR EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.agent_id = a.id))) ORDER BY a.created_at, a.id",
+          params,
+        );
+        return rows as { id: string; name: string }[];
+      }
+      const { rows } = await db.query(`${SELECT} ${archived ? "" : "AND NOT a.archived"} ORDER BY a.created_at, a.id`, [workspaceId]);
+      return rows.map((row) => agentOf(row, online));
+    },
+    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+  );
+}
+
+export interface Machine {
+  id: string;
+  name: string;
+  online: boolean;
+  harnesses: TeamHarness[];
+  mine: boolean;
+}
+
+export async function listMachines(pool: pg.Pool, workspaceId: string, userId: string, online: Online): Promise<Machine[]> {
+  return transaction(pool, async (db) => {
+    if (guest(await requireSight(db, workspaceId, userId))) return [];
+    const { rows } = await db.query(
+      "SELECT id, name, owner_id, harnesses FROM machines WHERE owner_id = $2 OR id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived) ORDER BY name, id",
+      [workspaceId, userId],
+    );
+    return rows.map((row) => ({ id: row.id, name: row.name, online: online(row.id), harnesses: row.harnesses, mine: row.owner_id === userId }));
+  });
+}

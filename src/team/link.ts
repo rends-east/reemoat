@@ -1,0 +1,293 @@
+import { connect } from "node:net";
+
+import {
+  parseServerMessage,
+  TEAM_CLAIM_MAX,
+  TEAM_CLOSE_MALFORMED,
+  TEAM_LINK_PATH,
+  TEAM_MAX_MESSAGE_BYTES,
+  TEAM_PROTOCOL,
+  TEAM_STREAM_PATH,
+  type TeamMachineMessage,
+  type TeamServerMessage,
+} from "@reemoat/protocol";
+import { createWebSocketStream, WebSocket } from "ws";
+
+import { describeError } from "../http.js";
+import type { TeamRunner } from "./runner.js";
+
+const RECONNECT_MIN_MS = 1_000;
+const RECONNECT_MAX_MS = 30_000;
+const PING_EVERY_MS = 20_000;
+const HANDSHAKE_MS = 10_000;
+const CLAIM_EVERY_MS = 30_000;
+
+export interface TeamLinkOptions {
+  url: string;
+  key: string;
+  version: string;
+  local: { host: string; port: number };
+  runner: TeamRunner;
+  onEvent?: (kind: "connected" | "disconnected" | "warning", detail: string) => void;
+  reconnectMinMs?: number;
+  /** While true the machine is its owner's own computer's alone and does not link. */
+  localOnly?: () => boolean;
+}
+
+export class TeamLink {
+  private socket: WebSocket | null = null;
+  private welcomed = false;
+  private closed = false;
+  private attempts = 0;
+  private retry: NodeJS.Timeout | null = null;
+  private claiming: { id: string; at: number } | null = null;
+  private claims = 0;
+  private queued = false;
+  private readonly streams = new Set<() => void>();
+  private readonly off: () => void;
+  private readonly every: NodeJS.Timeout;
+
+  private constructor(private readonly options: TeamLinkOptions) {
+    this.off = options.runner.onChange(() => this.wake());
+    this.every = setInterval(() => {
+      this.reconsider();
+      this.flush();
+      this.claim();
+    }, CLAIM_EVERY_MS);
+    this.every.unref();
+  }
+
+  static start(options: TeamLinkOptions): TeamLink {
+    const link = new TeamLink(options);
+    link.dial();
+    return link;
+  }
+
+  /** Null, and nothing is started, where no team server is named. */
+  static fromEnv(env: NodeJS.ProcessEnv, options: Omit<TeamLinkOptions, "url">): TeamLink | null {
+    const url = (env["REEMOAT_TEAM_URL"] ?? "").trim();
+    return url.length === 0 ? null : TeamLink.start({ ...options, url });
+  }
+
+  /** `localOnly` may have moved: closed, the link and its live streams end while the agents carry on; opened, it dials at once. */
+  reconsider(): void {
+    if (this.closed) return;
+    if (this.keptLocal()) {
+      if (this.retry !== null) clearTimeout(this.retry);
+      this.retry = null;
+      this.welcomed = false;
+      for (const end of [...this.streams]) end();
+      this.socket?.terminate();
+    } else if (this.socket === null && this.retry === null) {
+      this.attempts = 0;
+      this.dial();
+    }
+  }
+
+  /** Unreadable reads as closed: an open door is the worse mistake. */
+  private keptLocal(): boolean {
+    try {
+      return this.options.localOnly?.() === true;
+    } catch {
+      // The store behind it could not be read.
+      return true;
+    }
+  }
+
+  get connected(): boolean {
+    return this.welcomed && this.socket?.readyState === WebSocket.OPEN;
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.off();
+    clearInterval(this.every);
+    if (this.retry !== null) clearTimeout(this.retry);
+    for (const end of [...this.streams]) end();
+    const socket = this.socket;
+    if (socket === null) return;
+    await new Promise<void>((resolve) => {
+      socket.once("close", () => resolve());
+      socket.terminate();
+    });
+  }
+
+  private tell(kind: "connected" | "disconnected" | "warning", detail: string): void {
+    this.options.onEvent?.(kind, detail);
+  }
+
+  private open(path: string, maxPayload?: number): WebSocket {
+    const target = `${this.options.url.replace(/\/+$/, "").replace(/^http/, "ws")}${path}`;
+    return new WebSocket(target, {
+      headers: { authorization: `Bearer ${this.options.key}` },
+      ...(maxPayload === undefined ? {} : { maxPayload }),
+      perMessageDeflate: false,
+      handshakeTimeout: HANDSHAKE_MS,
+    });
+  }
+
+  private dial(): void {
+    this.retry = null;
+    if (this.closed || this.keptLocal()) return;
+    let socket: WebSocket;
+    try {
+      socket = this.open(TEAM_LINK_PATH, TEAM_MAX_MESSAGE_BYTES);
+    } catch (error) {
+      this.tell("warning", `could not dial the team server: ${describeError(error)}`);
+      this.again();
+      return;
+    }
+    this.socket = socket;
+    let why = "";
+    let heard = true;
+    let ping: NodeJS.Timeout | null = null;
+    socket.on("open", () => {
+      socket.on("pong", () => (heard = true));
+      ping = setInterval(() => {
+        if (!heard) return socket.terminate();
+        heard = false;
+        socket.ping();
+      }, PING_EVERY_MS);
+      ping.unref();
+      void this.hello(socket).catch((error: unknown) => {
+        this.tell("warning", `could not greet the team server: ${describeError(error)}`);
+        socket.terminate();
+      });
+    });
+    socket.on("message", (data: Buffer) => {
+      try {
+        this.receive(socket, data.toString("utf8"));
+      } catch (error) {
+        this.tell("warning", `a message from the team server failed: ${describeError(error)}`);
+      }
+    });
+    socket.on("unexpected-response", (request, response) => {
+      why = `the team server answered ${response.statusCode ?? 0}`;
+      request.destroy();
+      socket.terminate();
+    });
+    socket.on("error", (error) => (why ||= error.message));
+    socket.on("close", (code) => {
+      if (ping !== null) clearInterval(ping);
+      if (this.socket !== socket) return;
+      this.socket = null;
+      this.welcomed = false;
+      this.claiming = null;
+      this.options.runner.unsent();
+      if (this.closed) return;
+      this.tell("disconnected", why || `closed with ${code}`);
+      this.again();
+    });
+  }
+
+  private again(): void {
+    if (this.closed || this.retry !== null || this.keptLocal()) return;
+    const min = this.options.reconnectMinMs ?? RECONNECT_MIN_MS;
+    const ceiling = Math.min(RECONNECT_MAX_MS, min * 2 ** Math.min(this.attempts++, 16));
+    this.retry = setTimeout(() => this.dial(), Math.max(min, ceiling * (0.5 + Math.random() / 2)));
+  }
+
+  private async hello(socket: WebSocket): Promise<void> {
+    const harnesses = await this.options.runner.harnesses();
+    if (this.socket !== socket) return;
+    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding() });
+  }
+
+  private send(socket: WebSocket, message: TeamMachineMessage): void {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  }
+
+  /** Gathered into one pass, so words arriving together leave together. */
+  private wake(): void {
+    if (this.queued) return;
+    this.queued = true;
+    setImmediate(() => {
+      this.queued = false;
+      try {
+        this.flush();
+        this.claim();
+      } catch (error) {
+        this.tell("warning", `could not send to the team server: ${describeError(error)}`);
+      }
+    });
+  }
+
+  private flush(): void {
+    const socket = this.socket;
+    if (socket === null || !this.connected) return;
+    for (const message of this.options.runner.outbox()) this.send(socket, message);
+  }
+
+  private claim(): void {
+    const socket = this.socket;
+    const max = Math.min(this.options.runner.free, TEAM_CLAIM_MAX);
+    if (socket === null || !this.connected || max < 1) return;
+    if (this.claiming !== null && Date.now() - this.claiming.at < CLAIM_EVERY_MS) return;
+    this.claiming = { id: `c${++this.claims}`, at: Date.now() };
+    this.send(socket, { type: "claim", id: this.claiming.id, max });
+  }
+
+  private receive(socket: WebSocket, text: string): void {
+    if (this.socket !== socket) return;
+    const parsed = parseServerMessage(text);
+    if (!parsed.ok) {
+      if (parsed.reason === "malformed") socket.close(TEAM_CLOSE_MALFORMED, "malformed message");
+      return;
+    }
+    this.handle(parsed.message);
+  }
+
+  private handle(message: TeamServerMessage): void {
+    const { runner } = this.options;
+    switch (message.type) {
+      case "welcome":
+        this.welcomed = true;
+        this.attempts = 0;
+        this.tell("connected", message.machine);
+        this.flush();
+        this.claim();
+        return;
+      case "work":
+        this.claim();
+        return;
+      case "claimed":
+        for (const run of message.runs) runner.take(run);
+        if (this.claiming?.id !== message.id) return;
+        this.claiming = null;
+        // An empty answer is the end of the queue; asking again waits for word of more.
+        if (message.runs.length > 0) this.claim();
+        return;
+      case "ack":
+        runner.ack(message.id, message.refused, message.last);
+        return;
+      case "cancel":
+        runner.cancel(message.run);
+        return;
+      case "stream":
+        this.stream(message.id);
+    }
+  }
+
+  /** One dial back for one local connection; piping pauses whichever side is ahead. */
+  private stream(id: string): void {
+    if (this.keptLocal()) return;
+    const remote = this.open(`${TEAM_STREAM_PATH}${encodeURIComponent(id)}`);
+    const wire = createWebSocketStream(remote);
+    const local = connect({ host: this.options.local.host, port: this.options.local.port });
+    const end = (): void => {
+      this.streams.delete(end);
+      local.destroy();
+      wire.destroy();
+      remote.terminate();
+    };
+    this.streams.add(end);
+    local.on("error", end);
+    wire.on("error", end);
+    remote.on("error", end);
+    // A moment for what is already piped to be written out.
+    remote.on("close", () => setTimeout(end, 1_000).unref());
+    local.on("close", () => setTimeout(end, 1_000).unref());
+    wire.pipe(local).pipe(wire);
+  }
+}

@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+import { sweepTmp } from "../../../scripts/tmp.js";
+import { access } from "./teamcheck.access.js";
+import { edges } from "./teamcheck.edges.js";
+import { feed } from "./teamcheck.feed.js";
+import { live } from "./teamcheck.live.js";
+import { people } from "./teamcheck.people.js";
+import { queue } from "./teamcheck.queue.js";
+import { work } from "./teamcheck.work.js";
+import { failed, world, type World } from "./teamcheck.world.js";
+
+/** The team server and the daemon's half of it from outside: HTTP, WebSocket and a stand-in agent CLI, against a real PostgreSQL. */
+
+const PARTS: Record<string, (w: World) => Promise<void>> = { access, queue, edges, feed, work, live, people };
+
+const wanted = process.argv.slice(2);
+const unknown = wanted.filter((name) => PARTS[name] === undefined);
+if (unknown.length > 0) throw new Error(`teamcheck: no part called ${unknown.join(", ")}; there are ${Object.keys(PARTS).join(", ")}`);
+
+const w = await world();
+let broke = false;
+try {
+  for (const [name, part] of Object.entries(PARTS)) {
+    if (wanted.length > 0 && !wanted.includes(name)) continue;
+    process.stdout.write(`\n${name}\n`);
+    try {
+      await part(w);
+    } catch (error) {
+      // One part that cannot run must not hide what the others find.
+      broke = true;
+      process.stdout.write(`  FAIL  ${name} threw: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
+    }
+  }
+} finally {
+  await w.close();
+  sweepTmp();
+}
+process.stdout.write(failed() === 0 && !broke ? "\nteamcheck: all passed\n" : `\nteamcheck: ${failed()} failed${broke ? ", and a part threw" : ""}\n`);
+process.exit(failed() === 0 && !broke ? 0 : 1);

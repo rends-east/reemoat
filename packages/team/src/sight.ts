@@ -1,0 +1,139 @@
+import type pg from "pg";
+import { notFound, Refusal } from "./refusal.js";
+
+/** The one place that says what a person sees: every read, write and feed row is judged here. */
+
+export const ROLES = ["owner", "admin", "member", "guest"] as const;
+export type Role = (typeof ROLES)[number];
+
+export interface Sight {
+  workspaceId: string;
+  userId: string;
+  role: Role;
+  prefix: string;
+  /** The projects whose list the person is in. */
+  listed: ReadonlySet<string>;
+}
+
+export const guest = (sight: Sight): boolean => sight.role === "guest";
+
+export function need(sight: Sight, ...roles: Role[]): void {
+  if (!roles.includes(sight.role)) throw new Refusal(403, "forbidden", "your role does not allow this");
+}
+
+/** Null for somebody who is not a member. */
+export async function sightOf(db: pg.PoolClient | pg.Pool, workspaceId: string, userId: string): Promise<Sight | null> {
+  const { rows } = await db.query(
+    "SELECT m.role, w.prefix, ARRAY(SELECT pp.project_id FROM project_people pp JOIN projects p ON p.id = pp.project_id WHERE p.workspace_id = w.id AND pp.user_id = $2) AS listed " +
+      "FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.workspace_id = $1 AND m.user_id = $2",
+    [workspaceId, userId],
+  );
+  const row = rows[0];
+  return row === undefined ? null : { workspaceId, userId, role: row.role, prefix: row.prefix, listed: new Set(row.listed) };
+}
+
+export async function requireSight(db: pg.PoolClient, workspaceId: string, userId: string): Promise<Sight> {
+  const sight = await sightOf(db, workspaceId, userId);
+  if (sight === null) throw notFound();
+  return sight;
+}
+
+/** A private project is its people's; an open one is everybody's but a guest's, who has only the ones listing them. */
+export function seesProject(sight: Sight, project: { id: string; access: string }): boolean {
+  return sight.listed.has(project.id) || (project.access === "workspace" && !guest(sight));
+}
+
+/** SQL over `projects` under `alias`, appending what it needs to `params`. */
+export function projectCondition(sight: Sight, params: unknown[], alias: string): string {
+  params.push([...sight.listed]);
+  const listed = `${alias}.id = ANY($${params.length})`;
+  return guest(sight) ? listed : `(${alias}.access = 'workspace' OR ${listed})`;
+}
+
+/** SQL over a task's project column; a task in no project is every member's but a guest's. */
+export function taskCondition(sight: Sight, params: unknown[], column: string): string {
+  const inside = `EXISTS (SELECT 1 FROM projects seen WHERE seen.id = ${column} AND ${projectCondition(sight, params, "seen")})`;
+  return guest(sight) ? inside : `(${column} IS NULL OR ${inside})`;
+}
+
+export async function visibleProjects(db: pg.PoolClient | pg.Pool, sight: Sight): Promise<Set<string>> {
+  const params: unknown[] = [sight.workspaceId];
+  const { rows } = await db.query(`SELECT p.id FROM projects p WHERE p.workspace_id = $1 AND ${projectCondition(sight, params, "p")}`, params);
+  return new Set(rows.map((row) => row.id as string));
+}
+
+/** Of somebody's list of projects, what `sight` is shown: a guest nobody's, anybody else those they see. */
+export function seenProjects(sight: Sight | null, visible: ReadonlySet<string>, ids: string[]): string[] | undefined {
+  return sight === null || guest(sight) ? undefined : ids.filter((id) => visible.has(id));
+}
+
+/** A guest is told how a run went and when, not what it said. */
+export function seenRun<T>(sight: Sight, run: T): T {
+  return guest(sight) && run !== null ? { ...run, text: null, error: null, sessionId: null } : run;
+}
+
+export function seenTask<T extends { run: unknown }>(sight: Sight, task: T): T {
+  return { ...task, run: seenRun(sight, task.run) };
+}
+
+export function seenWorkspace<T extends { description: string; context: string }>(sight: Sight, workspace: T): Omit<T, "description" | "context"> | T {
+  if (!guest(sight)) return workspace;
+  const { description: _description, context: _context, ...rest } = workspace;
+  return rest;
+}
+
+/** What a feed row keeps so that it can be judged when it is sent. */
+export interface Scope {
+  /** The project of the task it speaks of. */
+  project?: string | null;
+  /** Where a moved task came from. */
+  from?: string | null;
+  /** Who could see a project before the change. */
+  before?: { access: string; people: string[] };
+}
+
+export interface Seen {
+  kind: string;
+  data?: unknown;
+}
+
+const HIDDEN: Seen = { kind: "hidden" };
+
+/** One feed row as `sight` may read it; `projects` is what `visibleProjects` answered. */
+export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: string, data: any, scope: Scope): Seen {
+  const outsider = guest(sight);
+  const seesTask = (project: string | null): boolean => (project === null ? !outsider : projects.has(project));
+  const sawBefore = (): boolean => scope.before !== undefined && (scope.before.people.includes(sight.userId) || (scope.before.access === "workspace" && !outsider));
+  switch (kind) {
+    case "workspace.changed":
+      return { kind, data: seenWorkspace(sight, data) };
+    case "agent.created":
+      return outsider ? HIDDEN : { kind, data };
+    case "member.added":
+    case "member.changed":
+    case "member.removed":
+      if (outsider) return HIDDEN;
+      return { kind, data: data.projects === undefined ? data : { ...data, projects: (data.projects as string[]).filter((id) => projects.has(id)) } };
+    case "project.created":
+    case "project.changed":
+    case "project.people": {
+      if (!projects.has(data.id)) return sawBefore() ? { kind: "project.gone", data: { id: data.id } } : HIDDEN;
+      const mine = sight.listed.has(data.id);
+      if (!outsider) return { kind, data: { ...data, mine } };
+      const { people: _people, ...project } = data;
+      return { kind: kind === "project.people" ? "project.changed" : kind, data: { ...project, mine } };
+    }
+    case "task.created":
+    case "task.changed": {
+      const project = scope.project ?? null;
+      if (seesTask(project)) return { kind, data: seenTask(sight, data) };
+      return scope.from !== undefined && seesTask(scope.from) ? { kind: "task.gone", data: { id: data.id } } : HIDDEN;
+    }
+    case "run.changed":
+      return seesTask(scope.project ?? null) ? { kind, data: seenRun(sight, data) } : HIDDEN;
+    case "run.events":
+      return !outsider && seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    default:
+      return HIDDEN;
+  }
+}

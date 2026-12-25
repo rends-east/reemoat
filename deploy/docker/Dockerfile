@@ -21,6 +21,8 @@ COPY packages/protocol/package.json ./packages/protocol/
 COPY packages/board/package.json ./packages/board/
 # And the external client, a member nothing in the image runs (Q4.131).
 COPY packages/cli/package.json ./packages/cli/
+# The team server, a member this image does not run.
+COPY packages/team/package.json ./packages/team/
 
 # The gate and not the app: sign-up, mailed links and the legal pages have nowhere else to land (Q4.118).
 # A stage of its own, so that vite never reaches the runtime image.

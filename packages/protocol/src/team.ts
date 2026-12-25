@@ -1,0 +1,227 @@
+/** The link between a team server and a machine's daemon: JSON text messages over one WebSocket. */
+
+export const TEAM_PROTOCOL = 1;
+export const TEAM_LINK_PATH = "/team/v1/machine/link";
+/** The stream's id follows. */
+export const TEAM_STREAM_PATH = "/team/v1/machine/stream/";
+
+export const TEAM_MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+export const TEAM_CLOSE_MALFORMED = 4400;
+export const TEAM_CLOSE_SUPERSEDED = 4409;
+
+export const TEAM_CLAIM_MAX = 20;
+/** A sender also keeps each message under TEAM_MAX_MESSAGE_BYTES. */
+export const TEAM_EVENTS_MAX = 500;
+export const TEAM_ID_MAX_CHARS = 100;
+export const TEAM_SESSION_MAX_CHARS = 500;
+export const TEAM_KIND_MAX_CHARS = 100;
+export const TEAM_RUN_TEXT_MAX_CHARS = 512 * 1024;
+export const TEAM_ERROR_CODE_MAX_CHARS = 100;
+export const TEAM_ERROR_MESSAGE_MAX_CHARS = 4_000;
+export const TEAM_HARNESSES_MAX = 100;
+export const TEAM_HOLDING_MAX = 1_000;
+
+export interface TeamHarness {
+  id: string;
+  name: string;
+}
+
+export interface TeamHolding {
+  run: string;
+  attempt: number;
+}
+
+export interface TeamEvent {
+  /** Counts from 1 inside a run. */
+  seq: number;
+  /** Epoch milliseconds. */
+  at: number;
+  kind: string;
+  data: unknown;
+}
+
+export interface TeamRunError {
+  code: string;
+  message: string;
+}
+
+export type TeamOutcome = "succeeded" | "failed" | "cancelled";
+
+export type TeamMachineMessage =
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[] }
+  | { type: "claim"; id: string; max: number }
+  | { type: "run_started"; id: string; run: string; attempt: number; session: string }
+  | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
+  | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null };
+
+export interface TeamClaimedRun {
+  run: string;
+  attempt: number;
+  prompt: string;
+  cwd: string;
+  harness: string;
+  instructions: string;
+  /** The session of this agent's last succeeded run on this task. */
+  resume: string | null;
+  task: { id: string; number: number; title: string };
+  agent: { id: string; name: string };
+}
+
+export type TeamRefusal = "stale" | "not_yours" | "gap" | "unknown_run";
+
+export type TeamServerMessage =
+  | { type: "welcome"; protocol: 1; machine: string; owner: string }
+  | { type: "work" }
+  | { type: "claimed"; id: string; runs: TeamClaimedRun[] }
+  | { type: "ack"; id: string; refused?: TeamRefusal; last?: number }
+  | { type: "cancel"; run: string }
+  | { type: "stream"; id: string };
+
+/** An unknown type is to be ignored; a malformed message closes the link with TEAM_CLOSE_MALFORMED. */
+export type TeamParsed<T> = { ok: true; message: T } | { ok: false; reason: "unknown" | "malformed" };
+
+class Malformed extends Error {}
+
+type Fields = Record<string, unknown>;
+
+function object(value: unknown): Fields {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Malformed();
+  return value as Fields;
+}
+
+function string(value: unknown, max: number, min = 0): string {
+  if (typeof value !== "string" || value.length < min || value.length > max) throw new Malformed();
+  return value;
+}
+
+const id = (value: unknown): string => string(value, TEAM_ID_MAX_CHARS, 1);
+
+function integer(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) throw new Malformed();
+  return value;
+}
+
+function list<T>(value: unknown, max: number, each: (one: unknown) => T): T[] {
+  if (!Array.isArray(value) || value.length > max) throw new Malformed();
+  return value.map(each);
+}
+
+function event(value: unknown): TeamEvent {
+  const one = object(value);
+  return { seq: integer(one["seq"], 1, 2_147_483_647), at: integer(one["at"], 0), kind: string(one["kind"], TEAM_KIND_MAX_CHARS, 1), data: one["data"] ?? null };
+}
+
+function runError(value: unknown): TeamRunError | null {
+  if (value === null || value === undefined) return null;
+  const one = object(value);
+  return { code: string(one["code"], TEAM_ERROR_CODE_MAX_CHARS, 1), message: string(one["message"], TEAM_ERROR_MESSAGE_MAX_CHARS) };
+}
+
+function outcome(value: unknown): TeamOutcome {
+  if (value !== "succeeded" && value !== "failed" && value !== "cancelled") throw new Malformed();
+  return value;
+}
+
+const attempt = (value: unknown): number => integer(value, 1, 2_147_483_647);
+
+function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
+  switch (type) {
+    case "hello":
+      if (m["protocol"] !== TEAM_PROTOCOL) throw new Malformed();
+      return {
+        type,
+        protocol: TEAM_PROTOCOL,
+        version: string(m["version"], TEAM_ID_MAX_CHARS),
+        harnesses: list(m["harnesses"], TEAM_HARNESSES_MAX, (value) => {
+          const one = object(value);
+          return { id: id(one["id"]), name: string(one["name"], TEAM_SESSION_MAX_CHARS) };
+        }),
+        holding: list(m["holding"], TEAM_HOLDING_MAX, (value) => {
+          const one = object(value);
+          return { run: id(one["run"]), attempt: attempt(one["attempt"]) };
+        }),
+      };
+    case "claim":
+      return { type, id: id(m["id"]), max: integer(m["max"], 1, TEAM_CLAIM_MAX) };
+    case "run_started":
+      return { type, id: id(m["id"]), run: id(m["run"]), attempt: attempt(m["attempt"]), session: string(m["session"], TEAM_SESSION_MAX_CHARS) };
+    case "run_events":
+      return { type, id: id(m["id"]), run: id(m["run"]), attempt: attempt(m["attempt"]), events: list(m["events"], TEAM_EVENTS_MAX, event) };
+    case "run_finished":
+      return {
+        type,
+        id: id(m["id"]),
+        run: id(m["run"]),
+        attempt: attempt(m["attempt"]),
+        outcome: outcome(m["outcome"]),
+        text: string(m["text"], TEAM_RUN_TEXT_MAX_CHARS),
+        error: runError(m["error"]),
+      };
+    default:
+      return null;
+  }
+}
+
+function claimedRun(value: unknown): TeamClaimedRun {
+  const one = object(value);
+  const task = object(one["task"]);
+  const agent = object(one["agent"]);
+  const text = (field: unknown): string => string(field, TEAM_MAX_MESSAGE_BYTES);
+  return {
+    run: id(one["run"]),
+    attempt: attempt(one["attempt"]),
+    prompt: text(one["prompt"]),
+    cwd: text(one["cwd"]),
+    harness: id(one["harness"]),
+    instructions: text(one["instructions"]),
+    resume: one["resume"] === null ? null : string(one["resume"], TEAM_SESSION_MAX_CHARS),
+    task: { id: id(task["id"]), number: integer(task["number"], 1), title: text(task["title"]) },
+    agent: { id: id(agent["id"]), name: text(agent["name"]) },
+  };
+}
+
+const REFUSALS: readonly string[] = ["stale", "not_yours", "gap", "unknown_run"];
+
+function fromServer(type: string, m: Fields): TeamServerMessage | null {
+  switch (type) {
+    case "welcome":
+      if (m["protocol"] !== TEAM_PROTOCOL) throw new Malformed();
+      return { type, protocol: TEAM_PROTOCOL, machine: id(m["machine"]), owner: id(m["owner"]) };
+    case "work":
+      return { type };
+    case "claimed":
+      return { type, id: id(m["id"]), runs: list(m["runs"], TEAM_CLAIM_MAX, claimedRun) };
+    case "ack": {
+      const message: TeamServerMessage = { type, id: id(m["id"]) };
+      const refused = m["refused"];
+      if (refused !== undefined) {
+        if (typeof refused !== "string" || !REFUSALS.includes(refused)) throw new Malformed();
+        message.refused = refused as TeamRefusal;
+      }
+      if (m["last"] !== undefined) message.last = integer(m["last"], 0);
+      return message;
+    }
+    case "cancel":
+      return { type, run: id(m["run"]) };
+    case "stream":
+      return { type, id: id(m["id"]) };
+    default:
+      return null;
+  }
+}
+
+function parse<T>(text: string, read: (type: string, fields: Fields) => T | null): TeamParsed<T> {
+  try {
+    const fields = object(JSON.parse(text));
+    const type = fields["type"];
+    if (typeof type !== "string") return { ok: false, reason: "malformed" };
+    const message = read(type, fields);
+    return message === null ? { ok: false, reason: "unknown" } : { ok: true, message };
+  } catch {
+    // Not JSON, or a field of the wrong shape.
+    return { ok: false, reason: "malformed" };
+  }
+}
+
+export const parseMachineMessage = (text: string): TeamParsed<TeamMachineMessage> => parse(text, fromMachine);
+export const parseServerMessage = (text: string): TeamParsed<TeamServerMessage> => parse(text, fromServer);

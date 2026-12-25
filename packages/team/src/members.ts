@@ -1,0 +1,183 @@
+import type pg from "pg";
+import { transaction } from "./db.js";
+import { enter, FEED_LEFT, FEED_ROLE, type Feed, type Unit } from "./feed.js";
+import { addPeople, announceProject, heldProject } from "./projects.js";
+import { notFound, Refusal } from "./refusal.js";
+import { announceRun, runOf } from "./runs.js";
+import { guest, need, requireSight, seenProjects, seesProject, visibleProjects, type Role, type Sight } from "./sight.js";
+
+export interface Member {
+  userId: string;
+  name: string;
+  email: string | null;
+  role: Role;
+  /** A guest's alone. */
+  projects?: string[];
+}
+
+export interface Tell {
+  cancel(machineId: string, runId: string): void;
+  notify(machineId: string): void;
+}
+
+const SELECT =
+  'SELECT m.user_id AS "userId", COALESCE(e.name, \'\') AS name, e.email, m.role, ' +
+  "ARRAY(SELECT pp.project_id FROM project_people pp JOIN projects p ON p.id = pp.project_id WHERE p.workspace_id = m.workspace_id AND pp.user_id = m.user_id) AS projects " +
+  "FROM members m LEFT JOIN people e ON e.id = m.user_id WHERE m.workspace_id = $1";
+
+function memberOf(row: pg.QueryResultRow): Member {
+  const member: Member = { userId: row.userId, name: row.name, email: row.email, role: row.role };
+  if (row.role === "guest") member.projects = row.projects;
+  return member;
+}
+
+async function held(db: pg.PoolClient, workspaceId: string, userId: string): Promise<Member> {
+  const row = (await db.query(`${SELECT} AND m.user_id = $2`, [workspaceId, userId])).rows[0];
+  if (row === undefined) throw notFound();
+  return memberOf(row);
+}
+
+export async function announceMember(unit: Unit, workspaceId: string, userId: string, kind: "member.added" | "member.changed"): Promise<void> {
+  await unit.emit(workspaceId, kind, await held(unit.db, workspaceId, userId));
+}
+
+/** A guest sees every member who is not one, and the guests they share a project with. */
+export async function listMembers(pool: pg.Pool, workspaceId: string, userId: string): Promise<Member[]> {
+  return transaction(
+    pool,
+    async (db) => {
+      const sight = await requireSight(db, workspaceId, userId);
+      const visible = await visibleProjects(db, sight);
+      const { rows } = await db.query(`${SELECT} ORDER BY m.created_at, m.user_id`, [workspaceId]);
+      return rows
+        .map(memberOf)
+        .filter((one) => !guest(sight) || one.role !== "guest" || one.userId === userId || one.projects?.some((id) => visible.has(id)))
+        .map(({ projects, ...one }) => {
+          const shown = projects === undefined ? undefined : seenProjects(sight, visible, projects);
+          return shown === undefined ? one : { ...one, projects: shown };
+        });
+    },
+    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+  );
+}
+
+/** 1 to 100 projects, each one the person naming them sees. */
+export async function requireProjects(db: pg.PoolClient, sight: Sight, projects: string[] | null): Promise<string[]> {
+  const wanted = [...new Set(projects ?? [])];
+  const bad = new Refusal(400, "bad_projects", "name 1 to 100 projects you can see");
+  if (wanted.length < 1 || wanted.length > 100) throw bad;
+  const { rows } = await db.query("SELECT id, access FROM projects WHERE workspace_id = $1 AND id = ANY($2)", [sight.workspaceId, wanted]);
+  if (rows.length !== wanted.length || rows.some((row) => !seesProject(sight, { id: row.id, access: row.access }))) throw bad;
+  return wanted;
+}
+
+/** Places `userId` in exactly `projects`, leaving the private ones `sight` does not see as they are. */
+async function place(unit: Unit, sight: Sight, userId: string, projects: string[]): Promise<void> {
+  const { rows } = await unit.db.query(
+    "SELECT p.id, p.access, EXISTS (SELECT 1 FROM project_people pp WHERE pp.project_id = p.id AND pp.user_id = $2) AS listed FROM projects p WHERE p.workspace_id = $1 ORDER BY p.id",
+    [sight.workspaceId, userId],
+  );
+  for (const row of rows) {
+    const wanted = projects.includes(row.id);
+    if (wanted === row.listed || (!wanted && !seesProject(sight, { id: row.id, access: row.access }))) continue;
+    const before = await heldProject(unit.db, sight.workspaceId, row.id);
+    if (wanted) await addPeople(unit.db, row.id, [userId]);
+    else await unit.db.query("DELETE FROM project_people WHERE project_id = $1 AND user_id = $2", [row.id, userId]);
+    await announceProject(unit, sight.workspaceId, row.id, "project.people", before);
+  }
+}
+
+/**
+ * What goes with somebody who leaves, is removed or becomes a guest: their agents are put away and unfinished runs
+ * on their machines, of their agents and started by them are cancelled.
+ */
+async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tell): Promise<void> {
+  const theirs = "SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND (h.owner_id = $2 OR a.created_by = $2)";
+  const open = await unit.db.query(
+    "SELECT r.id, r.status, r.machine_id FROM runs r WHERE r.workspace_id = $1 AND r.status IN ('queued', 'claimed', 'running') " +
+      `AND (r.started_by = $2 OR r.agent_id IN (${theirs}) OR r.machine_id IN (SELECT id FROM machines WHERE owner_id = $2)) ORDER BY r.ord`,
+    [workspaceId, userId],
+  );
+  await unit.db.query(`UPDATE agents SET archived = true WHERE id IN (${theirs}) AND NOT archived`, [workspaceId, userId]);
+  for (const one of open.rows) {
+    const { rows } = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2, cancelling = false WHERE id = $1 RETURNING *", [one.id, Date.now()]);
+    await announceRun(unit, workspaceId, runOf(rows[0]));
+    unit.after(() => {
+      if (one.status !== "queued") tell.cancel(one.machine_id, one.id);
+      tell.notify(one.machine_id);
+    });
+  }
+}
+
+/** Every place of theirs, the private ones included. */
+async function unplace(unit: Unit, workspaceId: string, userId: string): Promise<void> {
+  const places = "SELECT pp.project_id FROM project_people pp JOIN projects p ON p.id = pp.project_id WHERE p.workspace_id = $1 AND pp.user_id = $2 ORDER BY 1";
+  const { rows } = await unit.db.query(places, [workspaceId, userId]);
+  for (const row of rows) {
+    const before = await heldProject(unit.db, workspaceId, row.project_id);
+    await unit.db.query("DELETE FROM project_people WHERE project_id = $1 AND user_id = $2", [row.project_id, userId]);
+    await announceProject(unit, workspaceId, row.project_id, "project.people", before);
+  }
+}
+
+async function requireAnotherOwner(db: pg.PoolClient, workspaceId: string, member: Member): Promise<void> {
+  if (member.role !== "owner") return;
+  const { rows } = await db.query("SELECT count(*)::int AS n FROM members WHERE workspace_id = $1 AND role = 'owner'", [workspaceId]);
+  if (rows[0].n < 2) throw new Refusal(400, "last_owner", "a workspace keeps at least one owner");
+}
+
+async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member, tell: Tell): Promise<void> {
+  await requireAnotherOwner(unit.db, workspaceId, member);
+  await depart(unit, workspaceId, member.userId, tell);
+  await unplace(unit, workspaceId, member.userId);
+  await unit.db.query("DELETE FROM members WHERE workspace_id = $1 AND user_id = $2", [workspaceId, member.userId]);
+  await unit.emit(workspaceId, "member.removed", { userId: member.userId, name: member.name, email: member.email, role: member.role });
+  unit.after(() => feed.kick(workspaceId, member.userId, FEED_LEFT));
+}
+
+export async function leaveWorkspace(feed: Feed, workspaceId: string, userId: string, tell: Tell): Promise<void> {
+  await feed.write(async (unit) => {
+    await enter(unit, workspaceId, userId);
+    await expel(feed, unit, workspaceId, await held(unit.db, workspaceId, userId), tell);
+  });
+}
+
+export async function removeMember(feed: Feed, workspaceId: string, userId: string, gone: string, tell: Tell): Promise<void> {
+  await feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    need(sight, "owner", "admin");
+    const member = await held(unit.db, workspaceId, gone);
+    if (member.role === "owner") need(sight, "owner");
+    await expel(feed, unit, workspaceId, member, tell);
+  });
+}
+
+export async function changeRole(feed: Feed, workspaceId: string, userId: string, whom: string, role: Role, projects: string[] | null, tell: Tell): Promise<Member> {
+  return feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    need(sight, "owner", "admin");
+    const member = await held(unit.db, workspaceId, whom);
+    if (role === "owner" || member.role === "owner") need(sight, "owner");
+    if (role !== "owner") await requireAnotherOwner(unit.db, workspaceId, member);
+    const wanted = role === "guest" ? await requireProjects(unit.db, sight, projects) : null;
+    const changed = role !== member.role;
+    if (changed) await unit.db.query("UPDATE members SET role = $3, pinned_at = CASE WHEN $3 <> 'guest' THEN pinned_at END WHERE workspace_id = $1 AND user_id = $2", [workspaceId, whom, role]);
+    if (changed && role === "guest") await depart(unit, workspaceId, whom, tell);
+    if (wanted !== null) await place(unit, sight, whom, wanted);
+    if (changed || wanted !== null) await announceMember(unit, workspaceId, whom, "member.changed");
+    if (changed) unit.after(() => feed.kick(workspaceId, whom, FEED_ROLE));
+    return held(unit.db, workspaceId, whom);
+  });
+}
+
+export async function setGuestProjects(feed: Feed, workspaceId: string, userId: string, whom: string, projects: string[] | null): Promise<Member> {
+  return feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    need(sight, "owner", "admin");
+    const member = await held(unit.db, workspaceId, whom);
+    if (member.role !== "guest") throw new Refusal(409, "not_a_guest", "only a guest has a list of projects");
+    await place(unit, sight, whom, await requireProjects(unit.db, sight, projects));
+    await announceMember(unit, workspaceId, whom, "member.changed");
+    return held(unit.db, workspaceId, whom);
+  });
+}

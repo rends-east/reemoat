@@ -152,6 +152,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
   }
   const id = message.id;
   const params = isRecord(message.params) ? message.params : {};
+  const desk = tasks !== null && hub.listsTasks(caller) ? tasks : null;
   switch (message.method) {
     case "initialize": {
       const asked = params["protocolVersion"];
@@ -164,9 +165,9 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
             hub.listsMessaging(caller) ? INSTRUCTIONS : null,
             hub.listsQuestions(caller) ? ASK_INSTRUCTIONS : null,
             hub.listsFiles(caller) ? SEND_FILE_INSTRUCTIONS : null,
-            tasks !== null ? TASK_INSTRUCTIONS : null,
-            tasks?.isDispatch(caller) === true ? DISPATCH_INSTRUCTIONS : null,
-            tasks?.isBoardAgent(caller) === true ? BOARD_AGENT_INSTRUCTIONS : null,
+            desk !== null ? TASK_INSTRUCTIONS : null,
+            desk?.isDispatch(caller) === true ? DISPATCH_INSTRUCTIONS : null,
+            desk?.isBoardAgent(caller) === true ? BOARD_AGENT_INSTRUCTIONS : null,
             SUBAGENT_INSTRUCTIONS,
           ]
             .filter((part): part is string => part !== null)
@@ -185,8 +186,8 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
             ...(hub.listsMessaging(caller) ? TOOLS : []),
             ...(hub.listsQuestions(caller) ? [ASK_TOOL] : []),
             ...(hub.listsFiles(caller) ? [{ ...SEND_FILE_TOOL, _meta: ALWAYS_LOAD }] : []),
-            ...(tasks !== null ? TASK_TOOLS : []),
-            ...(tasks?.isBoardAgent(caller) === true ? [BOARD_APPLY_TOOL] : []),
+            ...(desk !== null ? TASK_TOOLS : []),
+            ...(desk?.isBoardAgent(caller) === true ? [BOARD_APPLY_TOOL] : []),
           ],
         },
       });
@@ -195,7 +196,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
       // ask_question holds its POST open for the answer; a client that gives up on it leaves the card to a message, and stops a send_file copy.
       const gone = new AbortController();
       res.once("close", () => gone.abort());
-      reply(res, id, { result: await callTool(hub, tasks, caller, params, gone.signal) });
+      reply(res, id, { result: await callTool(hub, desk, caller, params, gone.signal) });
       return;
     }
     // Includes 2026-07-28's server/discover, which claude and grok try first and fall back from on -32601 (measured).

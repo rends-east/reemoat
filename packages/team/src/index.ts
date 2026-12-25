@@ -1,0 +1,148 @@
+import { createServer, STATUS_CODES, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
+import { getRequestListener } from "@hono/node-server";
+import { TEAM_LINK_PATH, TEAM_STREAM_PATH } from "@reemoat/protocol";
+import { WebSocketServer, type WebSocket } from "ws";
+import { errorEnvelope } from "../../../src/http.js";
+import { createTeamApp, type FeedTicket } from "./app.js";
+import { openDatabase } from "./db.js";
+import { Feed } from "./feed.js";
+import { Hub } from "./hub.js";
+import { Identity } from "./identity.js";
+import { Live, type LiveTicket } from "./live.js";
+import { rememberPerson } from "./people.js";
+import { Refusal } from "./refusal.js";
+import { Tickets } from "./tickets.js";
+
+export interface TeamOptions {
+  databaseUrl: string;
+  identityUrl: string;
+  host?: string;
+  port?: number;
+  onWarning?: (message: string) => void;
+  /** How long a machine may be away before its runs are failed. */
+  lostAfterMs?: number;
+  identityTtlMs?: number;
+  /** How long to wait for a database that is not answering yet; none by default. */
+  waitForDatabaseMs?: number;
+}
+
+export interface TeamServer {
+  url: string;
+  close(): Promise<void>;
+}
+
+const LIVE_PATH = /^\/team\/v1\/machines\/(\w{1,100})\/live(\/.*)$/;
+const FEED_PATH = /^\/team\/v1\/workspaces\/([\w-]{1,100})\/feed$/;
+const FEED_RECHECK_MS = 30_000;
+
+/** A refused upgrade answers a real status before the socket goes. */
+function refuse(socket: Duplex, refusal: Refusal): void {
+  const body = JSON.stringify(errorEnvelope(refusal.code, refusal.message));
+  socket.end(
+    `HTTP/1.1 ${refusal.status} ${STATUS_CODES[refusal.status]}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+  );
+  setTimeout(() => socket.destroy(), 1_000).unref();
+}
+
+export async function startTeam(options: TeamOptions): Promise<TeamServer> {
+  const onWarning = options.onWarning ?? ((): void => {});
+  const host = options.host ?? "127.0.0.1";
+  const pool = await openDatabase(options.databaseUrl, onWarning, options.waitForDatabaseMs);
+  const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs);
+  const feed = Feed.create(pool, onWarning);
+  const hub = Hub.start({ pool, feed, identity, lostAfterMs: options.lostAfterMs ?? 3 * 60 * 60_000, onWarning });
+  const feedTickets = new Tickets<FeedTicket>();
+  const liveTickets = new Tickets<LiveTicket>();
+  const live = Live.create({ pool, identity, hub, tickets: liveTickets });
+  hub.onGone = (machineId) => live.drop(machineId);
+  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning });
+  const answer = getRequestListener(app.fetch);
+  const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
+
+  function follow(socket: WebSocket, ticket: FeedTicket, after: number): void {
+    let alive = true;
+    socket.on("pong", () => (alive = true));
+    // A ws error is followed by its close.
+    socket.on("error", () => {});
+    const recheck = setInterval(() => {
+      if (!alive) return socket.terminate();
+      alive = false;
+      socket.ping();
+      // The feed outlives the request that opened it, so who may read it is asked again.
+      identity.person(ticket.credential).catch((error: unknown) => {
+        if (error instanceof Refusal && error.status !== 503) socket.close(1008, "signed out");
+      });
+    }, FEED_RECHECK_MS);
+    socket.on("close", () => clearInterval(recheck));
+    feed.watch(socket, ticket.workspaceId, ticket.userId, after).catch((error: unknown) => {
+      onWarning(`feed: ${String(error)}`);
+      socket.terminate();
+    });
+  }
+
+  async function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const target = request.url ?? "/";
+    const cut = target.indexOf("?");
+    const path = cut === -1 ? target : target.slice(0, cut);
+    if (path === TEAM_LINK_PATH) return hub.acceptLink(request, socket, head);
+    if (path.startsWith(TEAM_STREAM_PATH)) return hub.acceptStream(request, socket, head, path.slice(TEAM_STREAM_PATH.length));
+    const person = LIVE_PATH.exec(path);
+    if (person !== null) return live.upgrade(request, socket, head, person[1] as string, `${person[2]}${target.slice(path.length)}`);
+    const workspace = FEED_PATH.exec(path)?.[1];
+    if (workspace === undefined) throw new Refusal(404, "not_found", "not found");
+    const query = new URLSearchParams(target.slice(path.length));
+    const ticket = feedTickets.take(query.get("ticket"));
+    if (ticket === null || (workspace !== ticket.workspaceId && workspace !== ticket.slug)) throw new Refusal(401, "invalid_ticket", "that ticket does not open this");
+    const after = Number(query.get("after") ?? 0);
+    feeds.handleUpgrade(request, socket, head, (ws) => follow(ws, ticket, Number.isSafeInteger(after) && after > 0 ? after : 0));
+  }
+
+  // No request timeout: an upload forwarded to a machine takes as long as it takes.
+  const server = createServer({ requestTimeout: 0 }, (request, response) => {
+    const target = request.url ?? "/";
+    const cut = target.indexOf("?");
+    const match = LIVE_PATH.exec(cut === -1 ? target : target.slice(0, cut));
+    if (match === null) return void answer(request, response);
+    void live.handle(request, response, match[1] as string, `${match[2]}${cut === -1 ? "" : target.slice(cut)}`);
+  });
+  const sockets = new Set<Duplex>();
+  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+    // Node removes its own handler before emitting upgrade.
+    socket.on("error", () => socket.destroy());
+    upgrade(request, socket, head).catch((error: unknown) => {
+      if (!(error instanceof Refusal)) onWarning(`upgrade: ${String(error)}`);
+      refuse(socket, error instanceof Refusal ? error : new Refusal(502, "failed", "the upgrade failed"));
+    });
+  });
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(options.port ?? 7890, host, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+  } catch (error) {
+    await hub.close();
+    await pool.end();
+    throw error;
+  }
+  const { port } = server.address() as AddressInfo;
+
+  let closing: Promise<void> | null = null;
+  const shut = async (): Promise<void> => {
+    const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
+    live.close();
+    await hub.close();
+    for (const socket of sockets) socket.destroy();
+    server.closeAllConnections();
+    await stopped;
+    await pool.end();
+  };
+  return { url: `http://${host.includes(":") ? `[${host}]` : host}:${port}`, close: () => (closing ??= shut()) };
+}

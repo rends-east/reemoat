@@ -927,6 +927,7 @@ export interface ManagedSessionOptions {
   nickname: string;
   /** Messaging is off on a session that has one, whatever its row says (Q2.270). */
   purpose?: SessionPurpose | null;
+  teamRun?: boolean;
   sessionStore?: SessionStore | null;
   makeRoomForWake?: () => Promise<void>;
   restore?: ManagedSessionInit;
@@ -1070,6 +1071,7 @@ export class ManagedSession {
   private pinnedValue: boolean;
   private peerMessagesOffValue: boolean;
   private purposeValue: SessionPurpose | null;
+  readonly teamRun: boolean;
   private rankValue: number | null;
 
   private ultracodeChoice: boolean | null;
@@ -1162,6 +1164,7 @@ export class ManagedSession {
     this.pinnedValue = init.pinned ?? false;
     this.rankValue = init.rank ?? null;
     this.purposeValue = options.purpose ?? null;
+    this.teamRun = options.teamRun === true;
     this.peerMessagesOffValue = (init.peerMessagesOff ?? false) || this.purposeValue !== null;
     // The one live-agent state restored from disk; the revision moves with it, since a client skips the fetch at revision 0.
     if (init.agentState != null) {
@@ -3468,6 +3471,7 @@ export class ManagedSession {
           : null,
       openQuestion: this.openQuestionRow(),
       purpose: this.purposeValue,
+      teamRun: this.teamRun,
       queued:
         this.queuedPrompts.length === 0
           ? null
@@ -3518,6 +3522,8 @@ export interface CreateSessionOptions {
   nickname?: string | null;
   /** Never read from a request body: only BoardAgents names one (Q2.270). */
   purpose?: SessionPurpose | null;
+  /** Its task lives on a team server, so it gets no task tools; its caller bounds how many it starts. Never read from a request body. */
+  teamRun?: boolean;
 }
 
 export type WorktreePolicy = "auto" | "require" | "never";
@@ -4054,7 +4060,7 @@ export class SessionRegistry {
         `this machine is limited to ${this.maxLiveSessions} live sessions (REEMOAT_MAX_LIVE_SESSIONS) and every one of them is busy; wait for one to finish, or stop one`,
       );
     }
-    const wait = this.takeCreateSlot(Date.now());
+    const wait = options.teamRun === true ? 0 : this.takeCreateSlot(Date.now());
     if (wait > 0) {
       throw new SessionLimitError(
         "session_rate_limited",
@@ -4121,6 +4127,7 @@ export class SessionRegistry {
     const managed = new ManagedSession(id, options.agent, workspace, this.store, {
       nickname,
       purpose: options.purpose ?? null,
+      teamRun: options.teamRun === true,
       customAgent: options.customAgent ?? null,
       // Re-read through `this` at every call, never captured — see the field.
       resolveCustomAgent: (id) => this.resolveCustomAgentBy(id),
@@ -4168,6 +4175,7 @@ export class SessionRegistry {
       const managed = ManagedSession.restore(row, this.store, {
         nickname,
         purpose,
+        teamRun: row.teamRun === true,
         sessionStore: this.sessionStore,
         makeRoomForWake: () => this.makeRoomForWake(),
         runtime: this.runtime,

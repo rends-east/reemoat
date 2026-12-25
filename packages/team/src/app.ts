@@ -1,0 +1,364 @@
+import { readFileSync } from "node:fs";
+import type pg from "pg";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
+import { bearerToken, boundedInt, errorEnvelope, jsonError, readJsonObject, type ErrorStatus } from "../../../src/http.js";
+import { createAgent, listAgents, listMachines, restoreAgent } from "./agents.js";
+import type { Feed } from "./feed.js";
+import type { Hub } from "./hub.js";
+import type { Identity, Person } from "./identity.js";
+import { acceptInvitation, declineInvitation, invite, listInvitations, ownInvitation, ownInvitations, withdrawInvitation } from "./invitations.js";
+import { createLink, joinByLink, listLinks, revokeLinks, showLink } from "./links.js";
+import { owns, type LiveTicket } from "./live.js";
+import { changeRole, leaveWorkspace, listMembers, removeMember, setGuestProjects, type Tell } from "./members.js";
+import { foldEmail } from "./people.js";
+import { addToProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, PROJECT_ACCESS, removeFromProject } from "./projects.js";
+import { badRequest, clean, notFound, Refusal } from "./refusal.js";
+import { cancelRun, readEvents, readRun } from "./runs.js";
+import { ROLES, type Role } from "./sight.js";
+import { usablePrefix, usableSlug } from "./slugs.js";
+import { changeTask, createTask, listTasks, readTask, TASK_STATUSES, type TaskChange } from "./tasks.js";
+import type { Tickets } from "./tickets.js";
+import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange } from "./workspaces.js";
+
+export interface FeedTicket {
+  workspaceId: string;
+  slug: string;
+  userId: string;
+  credential: string;
+}
+
+export interface AppOptions {
+  pool: pg.Pool;
+  feed: Feed;
+  hub: Hub;
+  identity: Identity;
+  feedTickets: Tickets<FeedTicket>;
+  liveTickets: Tickets<LiveTicket>;
+  onWarning: (message: string) => void;
+}
+
+type Env = { Variables: { person: Person; credential: string } };
+
+const BODY_BYTES = 256 * 1024;
+const NAME_MAX = 80;
+const TITLE_MAX = 500;
+const DESCRIPTION_MAX = 32_000;
+const INSTRUCTIONS_MAX = 16_000;
+const CONTEXT_MAX = 16_000;
+const PROJECT_NAME_MAX = 120;
+const EMAIL_MAX = 254;
+const PATH_MAX = 4_096;
+
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+
+async function body(c: Context): Promise<Record<string, unknown>> {
+  const read = await readJsonObject(c);
+  if (read === null) throw badRequest("expected a JSON object body");
+  return read;
+}
+
+function text(value: unknown, what: string, max: number, min = 0): string {
+  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
+  const read = clean(value);
+  if (read.length < min || read.length > max) throw badRequest(`${what} must be ${min} to ${max} characters`);
+  return read;
+}
+
+const trimmed = (value: unknown): unknown => (typeof value === "string" ? value.trim() : value);
+const name = (value: unknown, max = NAME_MAX): string => text(trimmed(value), "name", max, 1);
+const title = (value: unknown): string => text(trimmed(value), "title", TITLE_MAX, 1);
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], code: string, what: string): T {
+  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw new Refusal(400, code, `${what} must be one of ${allowed.join(", ")}`);
+  return value as T;
+}
+
+const status = (value: unknown): string => oneOf(value, TASK_STATUSES, "bad_request", "status");
+
+/** An id that could not be one is one that does not exist. */
+function id(value: unknown): string {
+  if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
+  return value;
+}
+
+const optionalId = (value: unknown): string | null => (value === null ? null : id(value));
+const param = (c: Context, key: string): string => id(c.req.param(key));
+
+/** A list of ids, or null for what is not one. */
+const ids = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.length <= 100 && value.every((one) => typeof one === "string" && /^\w{1,100}$/.test(one)) ? (value as string[]) : null;
+
+function people(value: unknown): string[] {
+  const read = ids(value);
+  if (read === null || read.length === 0) throw new Refusal(400, "bad_people", "people must be 1 to 100 member ids");
+  return read;
+}
+
+function slug(value: unknown): string {
+  const read = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!usableSlug(read)) throw new Refusal(400, "bad_slug", "an address is lowercase letters, digits and single hyphens, and not a reserved word");
+  return read;
+}
+
+/** Null for none given: absent, or blank. */
+function prefix(value: unknown): string | null {
+  if (value === undefined) return null;
+  const read = typeof value === "string" ? value.trim().toUpperCase() : null;
+  if (read === "") return null;
+  if (read === null || !usablePrefix(read)) throw new Refusal(400, "bad_prefix", "a prefix is 1 to 10 capital letters and digits");
+  return read;
+}
+
+function emailAddress(value: unknown): string {
+  const read = typeof value === "string" ? foldEmail(value) : "";
+  if (read.length > EMAIL_MAX || !/^[^\s@]+@[^\s@]+$/.test(read)) throw new Refusal(400, "bad_email", "that is not an email address");
+  return read;
+}
+
+function count(value: unknown, what: string, max: number): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max) throw badRequest(`${what} must be 1 to ${max}`);
+  return value;
+}
+
+export function createTeamApp(options: AppOptions): Hono<Env> {
+  const { pool, feed, hub, identity } = options;
+  const online = (machineId: string): boolean => hub.online(machineId);
+  const tell: Tell = { cancel: (machineId, runId) => hub.cancel(machineId, runId), notify: (machineId) => hub.notify(machineId) };
+  const app = new Hono<Env>();
+
+  app.onError((error, c) => {
+    if (error instanceof Refusal) return jsonError(c, error.status as ErrorStatus, error.code, error.message);
+    options.onWarning(`${c.req.method} ${c.req.path}: ${error.message}`);
+    return c.json(errorEnvelope("internal_error", "the request failed"), 500);
+  });
+  app.notFound((c) => jsonError(c, 404, "not_found", "not found"));
+
+  app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], maxAge: 600 }));
+
+  app.get("/team/v1/health", (c) => c.json({ ok: true, version }));
+  app.get("/team/v1/links/:code", async (c) => c.json(await showLink(pool, linkCode(c))));
+
+  // THE LINE: every route registered below needs a person.
+  app.use("/team/v1/*", async (c, next) => {
+    const credential = bearerToken(c.req.header("authorization"));
+    c.set("person", await identity.person(credential));
+    c.set("credential", credential ?? "");
+    return next();
+  });
+  app.use("/team/v1/*", bodyLimit({ maxSize: BODY_BYTES, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") }));
+
+  const me = (c: Context<Env>): string => c.get("person").id;
+  /** The workspace `:w` names, to a member; its routes ask the role again in their own transaction. */
+  const member = (c: Context<Env>): Promise<string> => {
+    const ref = c.req.param("w") ?? "";
+    if (!/^[\w-]{1,100}$/.test(ref)) throw notFound();
+    return resolveWorkspace(pool, ref, me(c));
+  };
+  const W = "/team/v1/workspaces/:w";
+
+  app.post("/team/v1/workspaces", async (c) => {
+    const wanted = await body(c);
+    const made = await createWorkspace(
+      pool,
+      me(c),
+      name(wanted["name"]),
+      wanted["slug"] === undefined ? null : slug(wanted["slug"]),
+      prefix(wanted["prefix"]),
+    );
+    return c.json(made, 201);
+  });
+  app.get("/team/v1/workspaces", async (c) => c.json({ workspaces: await listWorkspaces(pool, me(c)) }));
+  app.get(W, async (c) => c.json(await readWorkspace(pool, await member(c), me(c))));
+  app.patch(W, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const change: WorkspaceChange = {};
+    if (wanted["name"] !== undefined) change.name = name(wanted["name"]);
+    if (wanted["description"] !== undefined) change.description = text(wanted["description"], "description", DESCRIPTION_MAX);
+    if (wanted["context"] !== undefined) change.context = text(wanted["context"], "context", CONTEXT_MAX);
+    const lettered = prefix(wanted["prefix"]);
+    if (lettered !== null) change.prefix = lettered;
+    return c.json(await changeWorkspace(feed, workspaceId, me(c), change));
+  });
+  app.delete(W, async (c) => {
+    const workspaceId = await member(c);
+    await deleteWorkspace(feed, workspaceId, me(c), (await body(c))["name"], tell.cancel);
+    return c.body(null, 204);
+  });
+  app.put(`${W}/pin`, async (c) => {
+    const workspaceId = await member(c);
+    const pinned = (await body(c))["pinned"];
+    if (typeof pinned !== "boolean") throw badRequest("pinned must be true or false");
+    return c.json(await pinWorkspace(feed, workspaceId, me(c), pinned));
+  });
+  app.post(`${W}/leave`, async (c) => {
+    await leaveWorkspace(feed, await member(c), me(c), tell);
+    return c.body(null, 204);
+  });
+
+  app.get(`${W}/members`, async (c) => c.json({ members: await listMembers(pool, await member(c), me(c)) }));
+  app.patch(`${W}/members/:u`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const role = oneOf<Role>(wanted["role"], ROLES, "bad_role", "role");
+    return c.json(await changeRole(feed, workspaceId, me(c), param(c, "u"), role, ids(wanted["projects"]), tell));
+  });
+  app.put(`${W}/members/:u/projects`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await setGuestProjects(feed, workspaceId, me(c), param(c, "u"), ids((await body(c))["projects"])));
+  });
+  app.delete(`${W}/members/:u`, async (c) => {
+    await removeMember(feed, await member(c), me(c), param(c, "u"), tell);
+    return c.body(null, 204);
+  });
+
+  app.post(`${W}/invitations`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const asked = wanted["role"] === undefined || wanted["role"] === "" ? "member" : wanted["role"];
+    const role = oneOf<Role>(asked, ["admin", "member", "guest"], "bad_role", "role");
+    return c.json(await invite(feed, workspaceId, me(c), emailAddress(wanted["email"]), role, ids(wanted["projects"])), 201);
+  });
+  app.get(`${W}/invitations`, async (c) => c.json({ invitations: await listInvitations(pool, await member(c), me(c)) }));
+  app.delete(`${W}/invitations/:i`, async (c) => {
+    await withdrawInvitation(feed, await member(c), me(c), param(c, "i"));
+    return c.body(null, 204);
+  });
+  app.get("/team/v1/invitations", async (c) => c.json({ invitations: await ownInvitations(pool, c.get("person")) }));
+  app.get("/team/v1/invitations/:i", async (c) => c.json(await ownInvitation(pool, c.get("person"), param(c, "i"))));
+  app.post("/team/v1/invitations/:i/accept", async (c) => c.json(await acceptInvitation(feed, c.get("person"), param(c, "i"))));
+  app.post("/team/v1/invitations/:i/decline", async (c) => {
+    await declineInvitation(feed, c.get("person"), param(c, "i"));
+    return c.body(null, 204);
+  });
+
+  app.post(`${W}/links`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    // Read once the role is known, so who may not make a link is told that and nothing about the body.
+    const link = await createLink(feed, workspaceId, me(c), () => ({
+      role: oneOf(wanted["role"], ["admin", "member"], "bad_role", "role"),
+      hours: count(wanted["hours"], "hours", 87_600),
+      uses: count(wanted["uses"], "uses", 10_000),
+    }));
+    return c.json(link, 201);
+  });
+  app.get(`${W}/links`, async (c) => c.json({ links: await listLinks(feed, await member(c), me(c)) }));
+  app.delete(`${W}/links`, async (c) => {
+    await revokeLinks(feed, await member(c), me(c));
+    return c.body(null, 204);
+  });
+  app.post("/team/v1/links/:code/join", async (c) => c.json(await joinByLink(feed, c.get("person"), linkCode(c))));
+
+  app.post(`${W}/projects`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const access = oneOf(wanted["access"] ?? "workspace", PROJECT_ACCESS, "bad_request", "access");
+    return c.json(await createProject(feed, workspaceId, me(c), name(wanted["name"], PROJECT_NAME_MAX), access), 201);
+  });
+  app.get(`${W}/projects`, async (c) => c.json({ projects: await listProjects(pool, await member(c), me(c)) }));
+  app.get(`${W}/projects/private`, async (c) => c.json({ projects: await listPrivate(pool, await member(c), me(c)) }));
+  app.patch(`${W}/projects/:p`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const change: { name?: string; access?: string; people?: string[] } = {};
+    if (wanted["name"] !== undefined) change.name = name(wanted["name"], PROJECT_NAME_MAX);
+    if (wanted["access"] !== undefined) change.access = oneOf(wanted["access"], PROJECT_ACCESS, "bad_request", "access");
+    if (wanted["people"] !== undefined) change.people = people(wanted["people"]);
+    return c.json(await changeProject(feed, workspaceId, me(c), param(c, "p"), change));
+  });
+  app.get(`${W}/projects/:p/people`, async (c) => c.json({ people: await listPeople(pool, await member(c), me(c), param(c, "p")) }));
+  app.post(`${W}/projects/:p/people`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json({ people: await addToProject(feed, workspaceId, me(c), param(c, "p"), people((await body(c))["people"])) });
+  });
+  app.delete(`${W}/projects/:p/people/:u`, async (c) => {
+    await removeFromProject(feed, await member(c), me(c), param(c, "p"), param(c, "u"));
+    return c.body(null, 204);
+  });
+  app.post(`${W}/projects/:p/join`, async (c) => c.json(await joinProject(feed, await member(c), me(c), param(c, "p"))));
+
+  app.get(`${W}/machines`, async (c) => c.json({ machines: await listMachines(pool, await member(c), me(c), online) }));
+
+  app.post(`${W}/agents`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const agent = {
+      name: name(wanted["name"]),
+      machineId: text(wanted["machineId"], "machineId", 100, 1),
+      harness: text(wanted["harness"], "harness", 100, 1),
+      cwd: text(wanted["cwd"], "cwd", PATH_MAX, 1),
+      instructions: text(wanted["instructions"] ?? "", "instructions", INSTRUCTIONS_MAX),
+    };
+    return c.json(await createAgent(feed, workspaceId, me(c), agent, online), 201);
+  });
+  app.get(`${W}/agents`, async (c) => c.json({ agents: await listAgents(pool, await member(c), me(c), c.req.query("archived") === "1", online) }));
+  app.post(`${W}/agents/:a/restore`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const machineId = wanted["machineId"] === undefined ? null : id(wanted["machineId"]);
+    return c.json(await restoreAgent(feed, workspaceId, me(c), param(c, "a"), machineId, online));
+  });
+
+  app.post(`${W}/tasks`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const task = {
+      title: title(wanted["title"]),
+      description: text(wanted["description"] ?? "", "description", DESCRIPTION_MAX),
+      status: status(wanted["status"] ?? "todo"),
+      agentId: optionalId(wanted["agentId"] ?? null),
+      projectId: optionalId(wanted["projectId"] ?? null),
+    };
+    return c.json(await createTask(feed, workspaceId, me(c), task, tell.notify), 201);
+  });
+  app.get(`${W}/tasks`, async (c) => c.json(await listTasks(pool, await member(c), me(c))));
+  app.get(`${W}/tasks/:t`, async (c) => c.json(await readTask(pool, await member(c), me(c), param(c, "t"))));
+  app.patch(`${W}/tasks/:t`, async (c) => {
+    const workspaceId = await member(c);
+    const taskId = param(c, "t");
+    const wanted = await body(c);
+    const change: TaskChange = {};
+    if (wanted["title"] !== undefined) change.title = title(wanted["title"]);
+    if (wanted["description"] !== undefined) change.description = text(wanted["description"], "description", DESCRIPTION_MAX);
+    if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
+    if (wanted["agentId"] !== undefined) change.agentId = optionalId(wanted["agentId"]);
+    if (wanted["projectId"] !== undefined) change.projectId = optionalId(wanted["projectId"]);
+    return c.json(await changeTask(feed, workspaceId, me(c), taskId, change, tell.notify));
+  });
+
+  app.get(`${W}/runs/:r`, async (c) => c.json(await readRun(pool, await member(c), me(c), param(c, "r"))));
+  app.get(`${W}/runs/:r/events`, async (c) =>
+    c.json(await readEvents(pool, await member(c), me(c), param(c, "r"), boundedInt(c.req.query("after"), 0, 2_147_483_647))),
+  );
+  app.post(`${W}/runs/:r/cancel`, async (c) => c.json(await cancelRun(feed, await member(c), me(c), param(c, "r"), tell.cancel)));
+
+  app.post(`${W}/tickets`, async (c) => {
+    const workspaceId = await member(c);
+    const { rows } = await pool.query("SELECT slug FROM workspaces WHERE id = $1", [workspaceId]);
+    return c.json({ ticket: options.feedTickets.mint({ workspaceId, slug: rows[0]?.slug ?? "", userId: me(c), credential: c.get("credential") }) });
+  });
+
+  app.post("/team/v1/machines/:m/tickets", async (c) => {
+    const machineId = param(c, "m");
+    const userId = me(c);
+    await owns(pool, machineId, userId);
+    const wanted = await body(c);
+    const token = text(wanted["machineToken"], "machineToken", 8_192, 1);
+    // It goes into a request head as it is.
+    if (!/^[\x21-\x7e]+$/.test(token)) throw badRequest("machineToken is not a token");
+    const path = text(wanted["path"], "path", PATH_MAX, 1);
+    return c.json({ ticket: options.liveTickets.mint({ userId, machineId, path, token }) });
+  });
+
+  return app;
+}
+
+function linkCode(c: Context): string {
+  const code = c.req.param("code") ?? "";
+  if (!/^[\w-]{1,100}$/.test(code)) throw notFound();
+  return code;
+}

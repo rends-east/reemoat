@@ -326,7 +326,7 @@ like a code or a fingerprint taken out (Q1.656); a name left empty is `null`.
 
 ---
 
-## The control plane — 77 routes
+## The control plane — 78 routes
 
 Holds the accounts, the machines, the grants and the fleet's signing key.
 `pnpm cpctl` drives it.
@@ -341,6 +341,7 @@ these, so a new route is private by doing nothing. "Public" is not
 | | |
 |---|---|
 | `GET /health` · `GET /v1/jwks` | Liveness, and the public keys every daemon verifies tokens against |
+| `GET /v1/machine` | Which machine a tunnel key is, for a service a daemon dials besides the relay: `{id, name, owner: {id, name} \| null}`. The key is the credential, as `Authorization: Bearer`. `401 invalid_machine_key` for an unknown or revoked key or a revoked machine, `403 owner_disabled` and `403 machine_over_limit` where the relay refuses the dial |
 | `GET /v1/instance` | What this instance allows, its plugin catalogue address (`plugins.catalogue`, `null` on an instance with no market), where it publishes a build of the app (`app.download`, `null` on one that publishes none), whether it publishes the built-in legal documents as its own (`legal.documents`, `false` on an instance that has not claimed them **and** on one predating the field) and its AGPL §13 source offer |
 | `POST /v1/login` | A name **or a confirmed email address**, plus a password, for a bearer session token — not a cookie; nothing here is ambient. Throttled on the submitted identifier and the caller's address |
 | `POST /v1/enroll` | A daemon's one and only control-plane request, ever. Beside the signing keys it answers `root`, the key that vouches for later key sets, and `keyset`, the live root's newest statement: `null` where there is none (no root yet, or a root handed over that has not signed one), and both absent from an instance predating them. `deviceLock` is true for a machine hidden from its owner's devices: the daemon turns its device lock on before it dials |

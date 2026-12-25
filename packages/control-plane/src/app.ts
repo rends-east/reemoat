@@ -32,6 +32,7 @@ import {
   newApiKey,
   newId,
   resolveProvisioningKey,
+  resolveTunnelKey,
   signingKeyRows,
   tokenSigningKey,
 } from "./keys.js";
@@ -1279,6 +1280,22 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       },
       201,
     );
+  });
+
+  // Carries its own credential, a machine's tunnel key, so it sits above THE LINE; refused as the relay's tunnel endpoint refuses.
+  app.get("/v1/machine", (c) => {
+    const presented = bearerToken(c.req.header("authorization"));
+    const machineId = presented === null ? null : resolveTunnelKey(db, presented);
+    if (machineId === null) return jsonError(c, 401, "invalid_machine_key", "that machine key is not valid");
+    const standing = machineStanding(db, machineId);
+    if (standing !== null && standing.ownerDisabled) return jsonError(c, 403, "owner_disabled", "this machine's owner has been disabled, so it is switched off");
+    if (standing !== null && standing.over) return jsonError(c, 403, "machine_over_limit", "this machine is over its owner's machine limit and is switched off");
+    const owner = db.prepare("SELECT o.user_id, o.label, u.name FROM machine_owners o JOIN users u ON u.id = o.user_id WHERE o.machine_id = ?").get(machineId);
+    return c.json({
+      id: machineId,
+      name: String(owner?.["label"] ?? db.prepare("SELECT name FROM machines WHERE id = ?").get(machineId)?.["name"] ?? machineId),
+      owner: owner === undefined ? null : { id: String(owner["user_id"]), name: String(owner["name"]) },
+    });
   });
 
   // THE LINE: every route registered below needs a credential. A new public route goes above it.

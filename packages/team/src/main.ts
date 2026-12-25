@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+import { describeError } from "../../../src/http.js";
+import { startTeam } from "./index.js";
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === "") throw new Error(`${name} is required`);
+  return value;
+}
+
+try {
+  const port = Number(process.env["REEMOAT_TEAM_PORT"] || 7890);
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error("REEMOAT_TEAM_PORT must be a port number");
+  const team = await startTeam({
+    databaseUrl: required("REEMOAT_TEAM_DATABASE_URL"),
+    identityUrl: required("REEMOAT_TEAM_IDENTITY_URL"),
+    host: process.env["REEMOAT_TEAM_HOST"] || "127.0.0.1",
+    port,
+    waitForDatabaseMs: 60_000,
+    onWarning: (message) => process.stderr.write(`team: ${message}\n`),
+  });
+  process.stdout.write(`team: listening on ${team.url}\n`);
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void team.close().then(() => process.exit(0)));
+} catch (error) {
+  process.stderr.write(`team: ${describeError(error)}\n`);
+  process.exit(1);
+}

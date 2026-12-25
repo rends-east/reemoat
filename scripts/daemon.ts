@@ -64,8 +64,11 @@ import { PluginHost } from "../src/plugins/host.js";
 import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { TaskDesk } from "../src/tasks/desk.js";
+import { TeamLink } from "../src/team/link.js";
+import { TeamRunner } from "../src/team/runner.js";
 import { createPeerNetwork } from "../src/peers/links.js";
 import { resolveUploadRoot, Uploads } from "../src/uploads.js";
+import { DAEMON_VERSION } from "../src/version.js";
 import { TaskFiles } from "../src/tasks/files.js";
 import { DEFAULT_BRANCH_PREFIX, resolveWorktreeRoot } from "../src/worktree.js";
 
@@ -609,6 +612,7 @@ if ((process.env["REEMOAT_RELAY"] ?? "").trim().length > 0) {
   );
 }
 let tunnel: RelayTunnel | null = null;
+let teamLink: TeamLink | null = null;
 
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   console.log(`Reemoat daemon ${instanceId} listening on http://${host}:${info.port}`);
@@ -635,8 +639,32 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   // Inside the listening callback: the bound address is unknown until the bind completes, which REEMOAT_PORT=0 depends on.
   const local = localAddress(info, host, port);
   startRelayTunnel(local);
+  startTeamLink(local);
   announceLocally(local);
 });
+
+function startTeamLink(local: { host: string; port: number }): void {
+  const url = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
+  if (url.length === 0) return;
+  if (enrolledRelay === null || local.port === 0) {
+    console.error("team: REEMOAT_TEAM_URL is set, but this machine has no enrolled key or no known port, so it does not link to it");
+    return;
+  }
+  teamLink = TeamLink.fromEnv(process.env, {
+    key: enrolledRelay.tunnelKey,
+    version: DAEMON_VERSION,
+    local,
+    localOnly: () => deviceGate.localOnly,
+    runner: new TeamRunner({ registry, onWarning: (detail) => console.error(`team: ${detail}`) }),
+    onEvent: (kind, detail) => {
+      if (kind === "connected") console.log(`team: linked (${detail})`);
+      else if (kind === "disconnected") console.error(`team: link down (${detail}); retrying`);
+      else console.error(`team: ${detail}`);
+    },
+  });
+  deviceGate.onReachChanged(() => teamLink?.reconsider());
+  console.log(deviceGate.localOnly ? "team: not linking while this machine is kept to this computer" : `team: dialing ${url}`);
+}
 
 function announceLocally(local: { host: string; port: number }): void {
   if (machineId === null || authMode === "shared_secret") return;
@@ -818,6 +846,7 @@ async function shutdown(signal: string): Promise<void> {
   }
   // Before the sessions, so the relay stops handing this daemon new work.
   await tunnel?.stop();
+  await teamLink?.close();
   server.close();
   await agentLogins.shutdown();
   // A run in flight is not killed: a SIGKILL partway through an npm install leaves a tree the next run must repair.

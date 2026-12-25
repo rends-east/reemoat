@@ -41,5 +41,6 @@ await import("./daemoncheck.devices.js");
 await import("./daemoncheck.approvals.js");
 await import("./daemoncheck.announce.js");
 await import("./daemoncheck.command-runs.js");
+await import("./daemoncheck.team-link.js");
 
 finish();

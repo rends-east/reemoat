@@ -1,0 +1,167 @@
+import type pg from "pg";
+import { WebSocket } from "ws";
+import { transaction } from "./db.js";
+import { notFound } from "./refusal.js";
+import { requireSight, seenEvent, sightOf, visibleProjects, type Role, type Scope, type Sight } from "./sight.js";
+
+export type FeedKind =
+  | "workspace.changed"
+  | "member.added"
+  | "member.changed"
+  | "member.removed"
+  | "project.created"
+  | "project.changed"
+  | "project.people"
+  | "agent.created"
+  | "task.created"
+  | "task.changed"
+  | "run.changed"
+  | "run.events";
+
+/** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
+export const FEED_LEFT = 4403;
+export const FEED_DELETED = 4404;
+export const FEED_ROLE = 4409;
+
+/** A transaction that writes feed rows. Lock its workspaces before anything else in it, or two writers deadlock. */
+export interface Unit {
+  db: pg.PoolClient;
+  emit(workspaceId: string, kind: FeedKind, data: unknown, scope?: Scope): Promise<void>;
+  /** Runs once the write is committed. */
+  after(then: () => void): void;
+}
+
+/** Answers the ids that were there to lock. */
+export async function lockWorkspaces(db: pg.PoolClient, ids: string[]): Promise<string[]> {
+  const { rows } = await db.query("SELECT id FROM workspaces WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE", [ids]);
+  return rows.map((row) => row.id as string);
+}
+
+/** A person's write: the workspace row first, then who they are in it as of that lock. */
+export async function enter(unit: Unit, workspaceId: string, userId: string): Promise<Sight> {
+  if ((await lockWorkspaces(unit.db, [workspaceId])).length === 0) throw notFound();
+  return requireSight(unit.db, workspaceId, userId);
+}
+
+interface Watcher {
+  socket: WebSocket;
+  workspaceId: string;
+  userId: string;
+  role: Role;
+  sent: number;
+  busy: boolean;
+  dirty: boolean;
+}
+
+const PAGE = 200;
+
+export class Feed {
+  private readonly watchers = new Map<string, Set<Watcher>>();
+
+  private constructor(
+    private readonly pool: pg.Pool,
+    private readonly onWarning: (message: string) => void,
+  ) {}
+
+  static create(pool: pg.Pool, onWarning: (message: string) => void): Feed {
+    return new Feed(pool, onWarning);
+  }
+
+  async write<T>(work: (unit: Unit) => Promise<T>): Promise<T> {
+    const touched = new Set<string>();
+    const later: (() => void)[] = [];
+    const result = await transaction(this.pool, (db) =>
+      work({
+        db,
+        emit: async (workspaceId, kind, data, scope = {}) => {
+          const { rows } = await db.query("UPDATE workspaces SET feed_seq = feed_seq + 1 WHERE id = $1 RETURNING feed_seq", [workspaceId]);
+          const insert = "INSERT INTO feed (workspace_id, seq, kind, data, meta) VALUES ($1, $2, $3, $4, $5)";
+          await db.query(insert, [workspaceId, rows[0].feed_seq, kind, JSON.stringify(data), JSON.stringify(scope)]);
+          touched.add(workspaceId);
+        },
+        after: (then) => later.push(then),
+      }),
+    );
+    // Before the pumps: whoever is put out reads nothing more.
+    for (const then of later) then();
+    for (const id of touched) for (const watcher of this.watchers.get(id) ?? []) this.pump(watcher);
+    return result;
+  }
+
+  /** Closes a person's feeds of a workspace, or everybody's. */
+  kick(workspaceId: string, userId: string | null, code: number): void {
+    for (const watcher of this.watchers.get(workspaceId) ?? []) {
+      if (userId === null || watcher.userId === userId) watcher.socket.close(code);
+    }
+  }
+
+  /** `hello`, then every row after `after`, then what comes: all read from the table in number order. */
+  async watch(socket: WebSocket, workspaceId: string, userId: string, after: number): Promise<void> {
+    const sight = await sightOf(this.pool, workspaceId, userId);
+    if (sight === null) return socket.close(FEED_LEFT);
+    const watcher: Watcher = { socket, workspaceId, userId, role: sight.role, sent: after, busy: true, dirty: false };
+    let set = this.watchers.get(workspaceId);
+    if (set === undefined) this.watchers.set(workspaceId, (set = new Set()));
+    set.add(watcher);
+    socket.on("close", () => {
+      set.delete(watcher);
+      if (set.size === 0 && this.watchers.get(workspaceId) === set) this.watchers.delete(workspaceId);
+    });
+    const { rows } = await this.pool.query("SELECT feed_seq FROM workspaces WHERE id = $1", [workspaceId]);
+    socket.send(JSON.stringify({ type: "hello", seq: Number(rows[0]?.feed_seq ?? 0) }));
+    watcher.busy = false;
+    this.pump(watcher);
+  }
+
+  private pump(watcher: Watcher): void {
+    if (watcher.busy) {
+      watcher.dirty = true;
+      return;
+    }
+    watcher.busy = true;
+    this.drain(watcher).then(
+      () => (watcher.busy = false),
+      (error: unknown) => {
+        this.onWarning(`feed: ${String(error)}`);
+        // Closed rather than left behind: the reader comes back from its last number.
+        watcher.socket.terminate();
+      },
+    );
+  }
+
+  /** A page of rows and what the reader sees now, in one snapshot. */
+  private page(watcher: Watcher): Promise<{ rows: pg.QueryResultRow[]; sight: Sight | null; projects: Set<string>; gone: boolean }> {
+    return transaction(
+      this.pool,
+      async (db) => {
+        const { rows } = await db.query("SELECT seq, kind, data, meta FROM feed WHERE workspace_id = $1 AND seq > $2 ORDER BY seq LIMIT $3", [watcher.workspaceId, watcher.sent, PAGE]);
+        const sight = await sightOf(db, watcher.workspaceId, watcher.userId);
+        const projects = sight === null ? new Set<string>() : await visibleProjects(db, sight);
+        const gone = sight === null && (await db.query("SELECT 1 FROM workspaces WHERE id = $1", [watcher.workspaceId])).rowCount === 0;
+        return { rows, sight, projects, gone };
+      },
+      "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    );
+  }
+
+  private async drain(watcher: Watcher): Promise<void> {
+    do {
+      watcher.dirty = false;
+      for (;;) {
+        if (watcher.socket.readyState !== WebSocket.OPEN) return;
+        const { rows, sight, projects, gone } = await this.page(watcher);
+        if (sight === null) return watcher.socket.close(gone ? FEED_DELETED : FEED_LEFT);
+        if (sight.role !== watcher.role) return watcher.socket.close(FEED_ROLE);
+        let flushed: Promise<void> | null = null;
+        for (const row of rows) {
+          const seen = seenEvent(sight, projects, row.kind, row.data, row.meta ?? {});
+          const message = JSON.stringify({ type: "event", seq: Number(row.seq), ...seen });
+          flushed = new Promise((resolve) => watcher.socket.send(message, () => resolve()));
+          watcher.sent = Number(row.seq);
+        }
+        await flushed;
+        if (rows.length < PAGE) break;
+      }
+    } while (watcher.dirty);
+  }
+}
