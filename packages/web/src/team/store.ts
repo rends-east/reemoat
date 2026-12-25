@@ -3,13 +3,14 @@ import { ApiError, errorText } from "../http";
 import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, TaskMove, TaskPatch, TeamClient, WrittenTask } from "./api";
 import { applyEvent, upsert } from "./apply";
 import { Tickets, Uploads } from "./files";
+import { InboxBox, NO_INBOX, type InboxState } from "./inboxBox";
 import { rightsOf } from "./roles";
 import { go, href, nameAddresses, parseRoute } from "./route";
 import { outcomeWords } from "./talk";
 import { positionFor, sortedLabels } from "./ties";
 import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
 
-export interface TeamState {
+export interface TeamState extends InboxState {
   phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
   error: string | null;
   me: Person | null;
@@ -40,7 +41,7 @@ export interface TeamState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], labels: [], deleted: new Set(), invitations: [], peopleTick: 0,
+  phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false, extrasTick: 0,
 };
 
@@ -51,6 +52,7 @@ export class TeamStore {
   private generation = 0;
   readonly uploads: Uploads;
   readonly tickets: Tickets;
+  readonly box: InboxBox;
 
   private constructor(
     readonly client: TeamClient,
@@ -72,6 +74,7 @@ export class TeamStore {
       now: Date.now,
     });
     this.tickets = Tickets.create((w, id) => client.fileTicket(w, id));
+    this.box = InboxBox.create({ client, get: () => this.state, set: (patch) => this.set(patch), refused: (cause) => this.refusal(cause), signedOut: () => this.signedOut() });
     client.extras?.onChange(() => this.set({ extrasTick: this.state.extrasTick + 1 }));
   }
 
@@ -125,6 +128,7 @@ export class TeamStore {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.uploads.reset();
+    this.box.reset();
     this.client.forget();
     this.set({ ...EMPTY, phase: "signedout" });
   }
@@ -143,6 +147,7 @@ export class TeamStore {
     const generation = (this.generation += 1);
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.box.reset();
     nameAddresses(workspace.slug);
     this.set({ ...EMPTY, me: this.state.me, workspaces: this.state.workspaces, invitations: this.state.invitations, workspace });
     try {
@@ -157,6 +162,7 @@ export class TeamStore {
       ]);
       if (generation !== this.generation) return;
       this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels });
+      void this.box.load();
       this.unsubscribe = this.client.subscribe(w, list.seq, {
         event: (event) => this.apply(event),
         state: (live) => this.set({ live }),
@@ -191,6 +197,7 @@ export class TeamStore {
     this.unsubscribe = null;
     const workspaces = this.state.workspaces.filter((one) => one.id !== w);
     if (why !== "self") this.onFailure(why === "deleted" ? `${gone.name} was deleted.` : `You are no longer a member of ${gone.name}.`);
+    this.box.reset();
     nameAddresses(null);
     this.set({ ...EMPTY, me: this.state.me, invitations: this.state.invitations, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
     const next = workspaces[0];
@@ -275,6 +282,7 @@ export class TeamStore {
       if (this.state.events.has(event.data.run)) void this.loadEvents(event.data.run);
       return;
     }
+    this.box.heard(event);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
     if (reread) void this.refreshTasks();

@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Copy, CornerDownRight, Pencil, RotateCcw, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
@@ -115,6 +115,10 @@ export function Thread({ task, thread, folded }: { task: Task; thread: Held; fol
   const { root, replies } = thread;
   const rights = rightsOf(state.workspace?.role);
   const all = [root, ...replies];
+  const wanted = all.some((one) => one.id === state.focus?.commentId);
+  useEffect(() => {
+    if (wanted) setOpened(true);
+  }, [wanted]);
   // A thread has one resolution, the newest; it may sit on a reply.
   const resolved = all.filter((one) => one.resolved !== null).sort((a, b) => b.resolved!.at - a.resolved!.at)[0];
 

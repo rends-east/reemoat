@@ -30,6 +30,20 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
   useEffect(() => {
     if (!missing) load();
   }, [load]);
+  const focus = state.focus?.taskId === task.id ? state.focus : null;
+  // Where the inbox pointed; a moment later, so that a shut thread has opened.
+  useEffect(() => {
+    if (focus === null || entries === undefined) return;
+    const id = focus.commentId ?? focus.runId;
+    if (id === undefined) return store.box.focused();
+    const timer = window.setTimeout(() => {
+      const found = document.getElementById(id);
+      if (found === null) return;
+      found.scrollIntoView({ block: "center" });
+      store.box.focused();
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [store, focus, entries, runs]);
   const items = feedItems(entries ?? [], runs).filter((item) => filter === "all" || (filter === "comments" ? item.kind === "thread" : item.kind !== "thread"));
 
   return (

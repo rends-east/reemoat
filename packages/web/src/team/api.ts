@@ -4,7 +4,7 @@ import { filledTask, sortedLabels } from "./ties";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, Chat, Comment, FolderMode, Invitation, Joined, Label, LabelColor, Link, Machine, Member, Notice, Outcome, OwnInvitation, Priority, PrivateProject, Project, PublicLink, Role, Run, RunEvent, Start, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, BulkAction, Chat, Comment, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, Link, Machine, Member, Outcome, OwnInvitation, Priority, PrivateProject, Project, PublicLink, Role, RowAction, Run, RunEvent, Start, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 
 export interface NewTaskInput {
@@ -90,7 +90,6 @@ export interface NewAgentInput {
 export interface Extras {
   me: string;
   chats(): Chat[];
-  notices(): Notice[];
   newChat(agentId: string): string;
   send(chatId: string, text: string): void;
   stop(chatId: string): void;
@@ -197,6 +196,16 @@ export interface TeamClient {
   deleteFile(w: string, id: string): Promise<void>;
   fileTicket(w: string, id: string): Promise<{ ticket: string; expiresAt: number }>;
   contentUrl(w: string, id: string, ticket: string, download: boolean): string;
+  inbox(w: string): Promise<InboxRow[]>;
+  snoozedInbox(w: string): Promise<InboxRow[]>;
+  archivedInbox(w: string, limit: number, cursor: string | null): Promise<{ rows: InboxRow[]; next: string | null }>;
+  inboxRow(w: string, taskId: string, action: RowAction): Promise<void>;
+  inboxAll(w: string, action: BulkAction): Promise<void>;
+  snooze(w: string, taskId: string, until: number): Promise<void>;
+  /** `read` leaves it read unless something came while it slept. */
+  unsnooze(w: string, taskId: string, read: boolean): Promise<void>;
+  /** Reading a task reads its row too. */
+  readTask(w: string, taskId: string): Promise<void>;
   /** Stays caught up across breaks; the returned call ends it. */
   subscribe(w: string, after: number, listener: FeedListener): () => void;
 }
@@ -383,6 +392,14 @@ export function createRealClient(): TeamClient {
     deleteFile: (w, id) => call("DELETE", `${ws(w)}/files/${enc(id)}`),
     fileTicket: (w, id) => call("POST", `${ws(w)}/files/${enc(id)}/ticket`, {}),
     contentUrl: (w, id, ticket, download) => `/team/v1${ws(w)}/files/${enc(id)}/content?ticket=${enc(ticket)}${download ? "&download=1" : ""}`,
+    inbox: async (w) => (await call<{ rows: InboxRow[] }>("GET", `${ws(w)}/inbox`)).rows,
+    snoozedInbox: async (w) => (await call<{ rows: InboxRow[] }>("GET", `${ws(w)}/inbox/snoozed`)).rows,
+    archivedInbox: (w, limit, cursor) => call("GET", `${ws(w)}/inbox/archived?limit=${limit}${cursor === null ? "" : `&cursor=${enc(cursor)}`}`),
+    inboxRow: (w, t, action) => call("POST", `${ws(w)}/inbox/${enc(t)}/${action}`, {}),
+    inboxAll: (w, action) => call("POST", `${ws(w)}/inbox/${action}`, {}),
+    snooze: (w, t, until) => call("POST", `${ws(w)}/inbox/${enc(t)}/snooze`, { until }),
+    unsnooze: (w, t, read) => call("POST", `${ws(w)}/inbox/${enc(t)}/unsnooze${read ? "?read=1" : ""}`, {}),
+    readTask: (w, t) => call("POST", `${ws(w)}/tasks/${enc(t)}/read`, {}),
     subscribe: (w, after, listener) => follow(feedDeps(client, w), after, listener),
   };
   return client;

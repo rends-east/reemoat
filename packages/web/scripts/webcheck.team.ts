@@ -470,3 +470,68 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
   check("a refused order puts it back, reads the column again and says so", [store.get().tasks.map((task) => task.id), store.get().tasks.find((task) => task.id === "c")?.position, lists, said.length], [["b", "a", "c"], 3, 2, 1]);
   check("order is by position then", [...store.get().tasks].sort(byPosition).map((task) => task.id), ["a", "b", "c"]);
 }
+
+process.stdout.write("\nthe team page: the inbox\n");
+{
+  const { noticeWords, sleepUntil, ownTime } = await import("../src/team/inbox.js");
+  const { InboxBox, NO_INBOX } = await import("../src/team/inboxBox.js");
+  type Row = import("../src/team/types.js").InboxRow;
+  const names = { person: () => "Mira", agent: (id: string) => (id === "g" ? "Builder" : "an agent"), project: () => "p", status: () => "In review", task: () => "t", label: () => "l" };
+  const said = (kind: string | null, details: unknown = null, type = "person", id = "u2"): string => noticeWords({ kind, details, actor: { type, id } }, names, "u1");
+  check("a row says what happened and who did it", [said("mentioned"), said("status_changed", { from: "todo", to: "in_review" }), said("task_failed", null, "agent", "g")], [
+    "Mira mentioned you", "Mira moved it to In review", "Builder's run failed",
+  ]);
+  check("an assignment names the reader, an agent or a person", [said("assignee_changed", { to: "u1" }), said("assignee_changed", { to: "g" }), said("assignee_changed", { to: null })], [
+    "Mira assigned it to you", "Mira assigned it to Builder", "Mira unassigned it",
+  ]);
+  check("the system is nobody, and an unknown kind is not thrown on", [said("due_date_changed", { to: "2027-01-04" }, "system"), said("something_new")], ["The due date is now 2027-01-04", "Updated"]);
+
+  const friday = new Date(2026, 11, 25, 15, 30).getTime();
+  const monday = new Date(2026, 11, 28, 15, 30).getTime();
+  check("tomorrow and next week begin at nine, next week on a Monday", [sleepUntil("hour", friday) - friday, sleepUntil("tomorrow", friday), sleepUntil("week", friday), sleepUntil("week", monday)], [
+    3_600_000, new Date(2026, 11, 26, 9).getTime(), new Date(2026, 11, 28, 9).getTime(), new Date(2027, 0, 4, 9).getTime(),
+  ]);
+  check("an own time is ahead and within a year", [ownTime("", friday), ownTime("2026-12-25T15:00", friday), ownTime("2028-01-01T09:00", friday), ownTime("2026-12-25T16:00", friday)], [
+    null, null, null, new Date(2026, 11, 25, 16).getTime(),
+  ]);
+
+  const row = (taskId: string, unread: boolean): Row => ({
+    taskId, key: taskId, title: taskId, unread, kind: "new_comment", level: "info", actor: null, at: 0, commentId: null, runId: null, excerpt: null, details: null, snoozedUntil: null, archivedAt: null, target: { commentId: "c" },
+  });
+  const calls: string[] = [];
+  let reads = 0;
+  let held: import("../src/team/inboxBox.js").InboxState & { workspace: { id: string } } = { ...NO_INBOX, workspace: { id: "w" } };
+  const client = {
+    inbox: async () => ((reads += 1), await sleep(1), [row("a", true), row("b", false)]),
+    snoozedInbox: async () => [],
+    inboxRow: async (_w: string, t: string, action: string) => void calls.push(`${action} ${t}`),
+    inboxAll: async (_w: string, action: string) => void calls.push(action),
+    snooze: async (_w: string, t: string) => void calls.push(`snooze ${t}`),
+    unsnooze: async (_w: string, t: string, read: boolean) => void calls.push(`unsnooze ${t} ${read}`),
+    readTask: async (_w: string, t: string) => void calls.push(`task ${t}`),
+  } as unknown as import("../src/team/api.js").TeamClient;
+  const box = InboxBox.create({ client, get: () => held, set: (patch) => (held = { ...held, ...patch }), refused: () => calls.push("refused"), signedOut: () => {} });
+  await Promise.all([box.load(), box.load(), box.load()]);
+  check("reads asked for during a read are made as one after it", [reads, held.inbox?.length], [2, 2]);
+  const undo = async (): Promise<void> => {
+    held.undo?.back();
+    await sleep(10);
+  };
+  await box.row("a", "archive");
+  await undo();
+  await box.all("read-all");
+  await undo();
+  await box.all("archive-read");
+  await undo();
+  await box.snooze(row("b", false), Date.now() + 1000);
+  await undo();
+  check("each action is undone by its opposite, a bulk one over the rows it touched", calls.splice(0), [
+    "archive a", "unarchive a", "read-all", "unread a", "archive-read", "unarchive b", "snooze b", "unsnooze b true",
+  ]);
+  check("and an undo offers no undo of its own", held.undo, null);
+  await box.open(row("a", true));
+  check("opening reads the task and remembers where to go", [calls, held.focus], [["task a"], { taskId: "a", commentId: "c" }]);
+  box.heard({ seq: 1, kind: "task.deleted", data: { id: "a" } });
+  check("a deleted task takes its row with it", held.inbox?.map((one) => one.taskId), ["b"]);
+  box.reset();
+}

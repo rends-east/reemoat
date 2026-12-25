@@ -2,11 +2,12 @@ import { ApiError } from "../http";
 import type { Extras, TeamClient } from "./api";
 import { demoBoard } from "./demoBoard";
 import { demoFiles } from "./demoFiles";
+import { demoInbox } from "./demoInbox";
 import { demoPeople } from "./demoPeople";
 import { demoTalk } from "./demoTalk";
 import type { FeedListener } from "./feed";
 import { filledTask } from "./ties";
-import { AGENTS, chats, LIVE_SCRIPT, MACHINES, ME, NOTICES, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
+import { AGENTS, chats, LIVE_SCRIPT, MACHINES, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
 import { isActive, type Agent, type Chat, type ChatMessage, type FeedEvent, type Run, type RunEvent, type Task } from "./types";
 
 const STEP_MS = 2500;
@@ -106,7 +107,6 @@ export function createDemoClient(): TeamClient {
   const extras: Extras = {
     me: ME,
     chats: () => chatList,
-    notices: () => NOTICES,
     newChat: (agentId) => {
       const chat: Chat = { id: id("h"), agentId, title: "New chat", unread: 0, pinned: false, messages: [] };
       chatList.unshift(chat);
@@ -163,6 +163,7 @@ export function createDemoClient(): TeamClient {
       for (const task of tasks) task.key = `${prefix}-${task.number}`;
     }),
     ...demoTalk({ agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
+    ...demoInbox(tasks, (taskId) => publish({ kind: "inbox.changed", data: { taskId } })),
     extras,
     me: async () => ({ id: ME, name: ME }),
     signedIn: () => true,

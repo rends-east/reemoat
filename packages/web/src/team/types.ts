@@ -198,7 +198,8 @@ export type FeedEvent =
   | { seq: number; kind: "agent.created"; data: Agent }
   | { seq: number; kind: "task.created" | "task.changed"; data: Task }
   | { seq: number; kind: "run.changed"; data: Run }
-  | { seq: number; kind: "run.events"; data: { run: string; last: number } };
+  | { seq: number; kind: "run.events"; data: { run: string; last: number } }
+  | { seq: number; kind: "inbox.changed"; data: { taskId: string | null } };
 
 export type MentionType = "agent" | "member" | "all";
 
@@ -279,12 +280,25 @@ export interface Chat {
   messages: ChatMessage[];
 }
 
-export interface Notice {
-  id: string;
+export interface InboxRow {
   taskId: string;
-  text: string;
-  at: number;
+  key: string;
+  title: string;
   unread: boolean;
+  kind: string | null;
+  level: string | null;
+  actor: { type: string; id: string } | null;
+  at: number;
+  commentId: string | null;
+  runId: string | null;
+  excerpt: string | null;
+  details: unknown;
+  snoozedUntil: number | null;
+  archivedAt: number | null;
+  target: { commentId?: string; runId?: string };
 }
+
+export type RowAction = "read" | "unread" | "archive" | "unarchive";
+export type BulkAction = "read-all" | "archive-read";
 
 export const isActive = (run: Run | null): boolean => run !== null && (run.status === "queued" || run.status === "claimed" || run.status === "waiting_folder" || run.status === "running");

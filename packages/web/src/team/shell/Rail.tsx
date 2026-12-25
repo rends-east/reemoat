@@ -33,12 +33,12 @@ function hasDraft(): boolean {
 /** The narrow strip of sections; in the phone's drawer every icon carries its name. */
 export function Rail({ section, labelled }: { section: Section; labelled: boolean }): ReactNode {
   const { ui, state, extras } = useApp();
-  const unreadWork = extras?.notices().filter((one) => one.unread).length ?? 0;
+  const unreadWork = state.inbox?.filter((row) => row.unread).length ?? 0;
   const unreadChat = section === "chat" ? 0 : (extras?.chats().reduce((sum, chat) => sum + chat.unread, 0) ?? 0);
   const stuck = state.tasks.some((task) => task.run?.status === "queued" && state.agents.find((agent) => agent.id === task.run?.agentId)?.online === false);
   const badge = (one: Section): ReactNode => {
     const count = one === "work" ? unreadWork : one === "chat" ? unreadChat : 0;
-    if (count > 0) return <span className="absolute -top-2 -right-2.5 min-w-4 rounded-full bg-brand px-1 text-center text-2xs font-semibold text-on-brand">{count}</span>;
+    if (count > 0) return <span className="absolute -top-2 -right-2.5 min-w-4 rounded-full bg-brand px-1 text-center text-2xs font-semibold text-on-brand">{count > 99 ? "99+" : count}</span>;
     return one === "team" && stuck ? <span title="Runs are waiting for an offline machine" className="absolute top-0 right-0 h-2 w-2 rounded-full bg-brand" /> : null;
   };
 

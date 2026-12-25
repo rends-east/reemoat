@@ -1,0 +1,196 @@
+import type { TeamClient } from "./api";
+import { ApiError } from "../http";
+import type { BulkAction, FeedEvent, InboxRow, RowAction } from "./types";
+
+export interface InboxState {
+  /** Every active row, newest first; null until read. */
+  inbox: InboxRow[] | null;
+  snoozed: InboxRow[];
+  /** Read once somebody looks. */
+  archived: { rows: InboxRow[]; next: string | null } | null;
+  inboxFailed: boolean;
+  /** Where the task page is to scroll to. */
+  focus: { taskId: string; commentId?: string; runId?: string } | null;
+  undo: { words: string; back: () => void } | null;
+}
+
+export const NO_INBOX: InboxState = { inbox: null, snoozed: [], archived: null, inboxFailed: false, focus: null, undo: null };
+
+export interface InboxDeps {
+  client: TeamClient;
+  get(): InboxState & { workspace: { id: string } | null };
+  set(patch: Partial<InboxState>): void;
+  refused(cause: unknown): void;
+  signedOut(): void;
+}
+
+const ARCHIVE_PAGE = 50;
+const ARCHIVE_MAX = 100;
+const TIMER_MAX = 2 ** 31 - 1;
+
+/** The inbox of the open workspace. Every change is read back from the server. */
+export class InboxBox {
+  private reading = false;
+  private again = false;
+  private wake: ReturnType<typeof setTimeout> | undefined;
+
+  private constructor(private readonly deps: InboxDeps) {}
+
+  static create(deps: InboxDeps): InboxBox {
+    return new InboxBox(deps);
+  }
+
+  private get w(): string | undefined {
+    return this.deps.get().workspace?.id;
+  }
+
+  reset(): void {
+    clearTimeout(this.wake);
+  }
+
+  heard(event: FeedEvent): void {
+    const held = this.deps.get();
+    if (event.kind === "inbox.changed") void this.load();
+    else if (event.kind === "task.deleted" || event.kind === "task.gone") {
+      const keep = (row: InboxRow): boolean => row.taskId !== event.data.id;
+      this.deps.set({
+        inbox: held.inbox?.filter(keep) ?? null,
+        snoozed: held.snoozed.filter(keep),
+        archived: held.archived === null ? null : { ...held.archived, rows: held.archived.rows.filter(keep) },
+      });
+    } else if (event.kind === "project.gone" || event.kind === "project.people") void this.load();
+    else if ((event.kind === "comment.changed" || event.kind === "comment.deleted") && held.inbox?.some((row) => row.commentId === event.data.id)) void this.load();
+  }
+
+  /** A read asked for while one is under way is made after it, so the last word is never lost. */
+  async load(): Promise<void> {
+    if (this.reading) {
+      this.again = true;
+      return;
+    }
+    this.reading = true;
+    try {
+      do {
+        this.again = false;
+        await this.read();
+      } while (this.again);
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  private async read(): Promise<void> {
+    const w = this.w;
+    if (w === undefined) return;
+    const { client } = this.deps;
+    const had = this.deps.get().archived;
+    try {
+      const [inbox, snoozed, archived] = await Promise.all([
+        client.inbox(w),
+        client.snoozedInbox(w),
+        had === null ? null : client.archivedInbox(w, Math.min(ARCHIVE_MAX, Math.max(ARCHIVE_PAGE, had.rows.length)), null),
+      ]);
+      if (w !== this.w) return;
+      this.deps.set({ inbox, snoozed, inboxFailed: false, ...(archived !== null && { archived }) });
+      this.sleepUntil(snoozed);
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.deps.signedOut();
+      else if (w === this.w) this.deps.set({ inboxFailed: true });
+    }
+  }
+
+  /** A row that wakes is told by no event. */
+  private sleepUntil(snoozed: InboxRow[]): void {
+    clearTimeout(this.wake);
+    const first = Math.min(...snoozed.flatMap((row) => row.snoozedUntil ?? []));
+    if (Number.isFinite(first)) this.wake = setTimeout(() => void this.load(), Math.min(TIMER_MAX, Math.max(1000, first - Date.now() + 500)));
+  }
+
+  async loadArchive(more = false): Promise<void> {
+    const w = this.w;
+    if (w === undefined) return;
+    const had = this.deps.get().archived;
+    try {
+      const page = await this.deps.client.archivedInbox(w, ARCHIVE_PAGE, more ? (had?.next ?? null) : null);
+      if (w === this.w) this.deps.set({ archived: more && had !== null ? { rows: [...had.rows, ...page.rows], next: page.next } : page });
+    } catch (cause) {
+      this.deps.refused(cause);
+    }
+  }
+
+  /** One action of the person's; a refusal is said in words. `undo` is offered once it is done. */
+  private async act(work: (w: string) => Promise<unknown>, undo: InboxState["undo"] = null): Promise<void> {
+    const w = this.w;
+    if (w === undefined) return;
+    this.deps.set({ undo: null });
+    try {
+      await work(w);
+      if (w === this.w) this.deps.set({ undo });
+    } catch (cause) {
+      this.deps.refused(cause);
+    }
+    await this.load();
+  }
+
+  private undoable(words: string, back: (w: string) => Promise<unknown>): InboxState["undo"] {
+    return { words, back: () => void this.act(back) };
+  }
+
+  row(taskId: string, action: RowAction): Promise<void> {
+    const { client } = this.deps;
+    const words: Record<RowAction, string> = { read: "Marked read", unread: "Marked unread", archive: "Archived", unarchive: "Moved to the inbox" };
+    const opposite: Record<RowAction, RowAction> = { read: "unread", unread: "read", archive: "unarchive", unarchive: "archive" };
+    return this.act((w) => client.inboxRow(w, taskId, action), this.undoable(words[action], (w) => client.inboxRow(w, taskId, opposite[action])));
+  }
+
+  snooze(row: InboxRow, until: number): Promise<void> {
+    const { client } = this.deps;
+    const before = row.snoozedUntil;
+    const back = (w: string): Promise<void> => (before === null ? client.unsnooze(w, row.taskId, !row.unread) : client.snooze(w, row.taskId, before));
+    return this.act((w) => client.snooze(w, row.taskId, until), this.undoable("Snoozed", back));
+  }
+
+  unsnooze(row: InboxRow): Promise<void> {
+    const { client } = this.deps;
+    const before = row.snoozedUntil;
+    return this.act(
+      (w) => client.unsnooze(w, row.taskId, false),
+      before === null ? null : this.undoable("Back in the inbox", (w) => client.snooze(w, row.taskId, before)),
+    );
+  }
+
+  /** Undone row by row, over the rows that were on screen when it was pressed. */
+  all(action: BulkAction): Promise<void> {
+    const { client } = this.deps;
+    const touched = (this.deps.get().inbox ?? []).filter((row) => (action === "read-all" ? row.unread : !row.unread)).map((row) => row.taskId);
+    const opposite: RowAction = action === "read-all" ? "unread" : "unarchive";
+    return this.act(
+      (w) => client.inboxAll(w, action),
+      touched.length === 0
+        ? null
+        : this.undoable(action === "read-all" ? "All marked read" : "Read ones archived", async (w) => {
+            for (const id of touched) await client.inboxRow(w, id, opposite);
+          }),
+    );
+  }
+
+  dismissUndo(): void {
+    this.deps.set({ undo: null });
+  }
+
+  async open(row: InboxRow): Promise<void> {
+    this.deps.set({ focus: { taskId: row.taskId, ...row.target } });
+    const w = this.w;
+    if (w === undefined) return;
+    try {
+      await this.deps.client.readTask(w, row.taskId);
+    } catch (cause) {
+      this.deps.refused(cause);
+    }
+    await this.load();
+  }
+
+  focused(): void {
+    this.deps.set({ focus: null });
+  }
+}

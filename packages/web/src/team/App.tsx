@@ -15,6 +15,7 @@ import { Board } from "./board/Board";
 import { useStartAsk } from "./comments/StartAsk";
 import { NewAgent } from "./board/NewAgent";
 import { NewTask } from "./board/NewTask";
+import { InboxPage } from "./inbox/InboxPage";
 import { ChatPage } from "./chat/ChatPage";
 import { JoinPage } from "./join/JoinPage";
 import { TeamPage } from "./people/TeamPage";
@@ -120,6 +121,7 @@ function Page({ route }: { route: Route }): ReactNode {
   const { section, page, id } = route;
   if (section === "work" && page === "") return <Board />;
   if (section === "work" && page === "task" && id !== null) return <TaskPage key={id} id={id} />;
+  if (section === "work" && page === "inbox") return <InboxPage />;
   if (section === "work" && page === "projects") return <ProjectsPage />;
   if (section === "team" && page === "") return <TeamPage />;
   if (section === "settings" && page === "") return <SettingsPage />;

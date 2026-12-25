@@ -1,5 +1,5 @@
 import { localDay } from "./ties";
-import type { Agent, Chat, Comment, HistoryEvent, Label, LabelColor, Machine, Notice, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
+import type { Agent, Chat, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -224,12 +224,6 @@ export const HISTORY: (HistoryEvent & { taskId: string })[] = [
   { type: "event", id: "h_1", taskId: taskId(3), at: T0 - 3 * DAY, kind: "created", actor: rin, data: {} },
   { type: "event", id: "h_2", taskId: taskId(3), at: T0 - 28 * HOUR, kind: "agent", actor: rin, data: { from: null, to: "g_builder" } },
   { type: "event", id: "h_3", taskId: taskId(3), at: T0 - 5 * 60_000, kind: "status", actor: rin, data: { from: "todo", to: "in_progress" } },
-];
-
-export const NOTICES: Notice[] = [
-  { id: "n_1", taskId: taskId(7), text: "Reviewer finished and asks you to look", at: T0 - 5 * HOUR, unread: true },
-  { id: "n_2", taskId: taskId(10), text: "Builder moved it to review", at: T0 - 9 * HOUR, unread: true },
-  { id: "n_3", taskId: taskId(3), text: "Mira replied in a thread", at: T0 - 25 * HOUR, unread: false },
 ];
 
 export function chats(): Chat[] {

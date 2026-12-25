@@ -1,8 +1,9 @@
 import { AlertCircle, Archive, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Pin, Plus, Search, UserRound } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
-import { Icon, IconButton, tabPill } from "../../ui/bits";
+import { Icon, IconButton } from "../../ui/bits";
 import { useApp } from "../context";
-import { ago, AgentAvatar, StatusMark } from "../parts";
+import { InboxList } from "../inbox/InboxList";
+import { AgentAvatar, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Route, type Section } from "../route";
 import { isActive, type Task } from "../types";
@@ -70,13 +71,11 @@ export function SidePanel({ route }: { route: Route }): ReactNode {
 
 /** A project lists its first few open tasks here; the board holds the rest. */
 const SHOWN = 20;
-const INBOX_TABS = ["Inbox", "Snoozed", "Archive"] as const;
+const SHOWN_ROWS = 8;
 
 function WorkPanel({ route }: { route: Route }): ReactNode {
   const { state, extras, ui } = useApp();
-  const [tab, setTab] = useState<(typeof INBOX_TABS)[number]>("Inbox");
   const [closed, setClosed] = useState<readonly string[]>([]);
-  const notices = tab === "Inbox" ? (extras?.notices() ?? []) : [];
   const current = (task: Task): boolean => route.page === "task" && route.id === task.id;
   const writes = rightsOf(state.workspace?.role).write;
   const pinned = extras === null ? [] : state.tasks.filter((task) => task.priority === "urgent");
@@ -92,34 +91,12 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
       {pinned.map((task) => (
         <Row key={task.id} icon={Pin} to={href.task(task.id)} active={current(task)}>{task.title}</Row>
       ))}
-      {extras === null ? (
-        <Row icon={Inbox} to={soon("work", "inbox")} active={route.page === "inbox"}>Inbox</Row>
+      {route.page === "inbox" ? (
+        <Row icon={Inbox} to={href.page("work", "inbox")} active>Inbox</Row>
       ) : (
-        <>
-          <div role="tablist" aria-label="Inbox" className="mt-3 mb-1 flex items-center gap-1 px-1">
-            {INBOX_TABS.map((one) => (
-              <button key={one} type="button" role="tab" aria-selected={tab === one} onClick={() => setTab(one)} className={tabPill(tab === one)}>
-                {one}
-              </button>
-            ))}
-          </div>
-          {notices.map((notice) => (
-            <button
-              key={notice.id}
-              type="button"
-              onClick={() => go(href.task(notice.taskId))}
-              className="tap flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-raised"
-            >
-              <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${notice.unread ? "bg-brand" : ""}`} />
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-xs ${notice.unread ? "font-semibold" : ""}`}>{state.tasks.find((task) => task.id === notice.taskId)?.title}</span>
-                <span className="block truncate text-2xs text-muted">{notice.text}</span>
-              </span>
-              <span className="text-2xs text-faint">{ago(notice.at)}</span>
-            </button>
-          ))}
-          {notices.length === 0 && <p className="px-2 py-2 text-xs text-faint">Nothing here.</p>}
-        </>
+        <div className="mt-3">
+          <InboxList limit={SHOWN_ROWS} />
+        </div>
       )}
       <Title>Views</Title>
       <Row icon={UserRound} to={soon("work", "mine")} active={route.page === "mine"}>My tasks</Row>
