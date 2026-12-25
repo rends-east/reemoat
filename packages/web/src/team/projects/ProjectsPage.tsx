@@ -1,59 +1,47 @@
-import { ChevronRight, Lock, Plus, X } from "lucide-react";
+import { Lock, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Badge, Button, Dropdown, FIELD, Icon, IconButton } from "../../ui/bits";
+import { Button, Dropdown, FIELD, Icon, tabPill } from "../../ui/bits";
+import { VERBATIM_FIELD } from "../../ui/composing";
+import type { ProjectFields } from "../api";
 import { useApp } from "../context";
-import { PageBody, PersonAvatar } from "../parts";
+import { PageBody, PriorityMark } from "../parts";
 import { Section } from "../people/TeamPage";
-import { projectRights, rightsOf } from "../roles";
+import { rightsOf } from "../roles";
+import { href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
-import type { Access, Member, PrivateProject, Project } from "../types";
-
-const ACCESS_NAME: Record<Access, string> = { workspace: "Open to the workspace", private: "Private" };
-const accessItems = (Object.keys(ACCESS_NAME) as Access[]).map((value) => ({ value, label: ACCESS_NAME[value] }));
+import type { Access, PrivateProject, Project } from "../types";
+import { Dates, DayPick, Field, LeadName, LeadPick, PriorityPick, Progress, StatusPick } from "./fields";
+import { ACCESS_NAME, accessItems } from "./ProjectPage";
+import { PROJECT_STATUS_NAME } from "./words";
 
 export function ProjectsPage(): ReactNode {
-  const { store, state } = useApp();
+  const { state } = useApp();
   const rights = rightsOf(state.workspace?.role);
-  const [name, setName] = useState("");
-  const [access, setAccess] = useState<Access>("workspace");
-
-  const create = async (): Promise<void> => {
-    if (name.trim() === "") return;
-    if (!(await store.act((w) => store.client.createProject(w, name.trim(), access)))) return;
-    setName("");
-    await store.refreshPeople();
-  };
+  const [archived, setArchived] = useState(false);
+  const shelved = state.projects.filter((one) => one.archived).length;
+  const shown = state.projects.filter((one) => one.archived === archived);
 
   return (
     <>
       <PageHeader title="Projects" />
       <PageBody>
         <Section title="Projects" first>
-          {state.projects.length === 0 ? (
-            <p className="text-sm text-muted">No projects yet.</p>
+          {(shelved > 0 || archived) && (
+            <div role="group" aria-label="Which projects" className="mb-2 flex gap-1">
+              <button type="button" aria-pressed={!archived} onClick={() => setArchived(false)} className={tabPill(!archived)}>Active</button>
+              <button type="button" aria-pressed={archived} onClick={() => setArchived(true)} className={tabPill(archived)}>Archived ({shelved})</button>
+            </div>
+          )}
+          {shown.length === 0 ? (
+            <p className="text-sm text-muted">{archived ? "No archived projects." : "No projects yet."}</p>
           ) : (
             <ul className="divide-y divide-edge rounded-lg border border-edge">
-              {state.projects.map((project) => (
+              {shown.map((project) => (
                 <ProjectRow key={project.id} project={project} />
               ))}
             </ul>
           )}
-          {rights.write && (
-            <form
-              className="mt-3 flex flex-wrap gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void create();
-              }}
-            >
-              <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} aria-label="Project name" placeholder="New project" className={`min-w-0 flex-1 basis-40 ${FIELD}`} />
-              <Dropdown<Access> className="flex [&>button]:min-h-11" label="Who sees it" items={accessItems} value={access} onChange={setAccess} trigger={<span>{ACCESS_NAME[access]}</span>} />
-              <Button type="submit" tone="primary" disabled={name.trim() === ""}>
-                <Icon as={Plus} size={14} />
-                Create
-              </Button>
-            </form>
-          )}
+          {rights.write && !archived && <NewProject />}
         </Section>
         {rights.joinPrivate && <Closed />}
       </PageBody>
@@ -62,84 +50,105 @@ export function ProjectsPage(): ReactNode {
 }
 
 function ProjectRow({ project }: { project: Project }): ReactNode {
-  const { store, state } = useApp();
-  const [open, setOpen] = useState(false);
-  const role = state.workspace?.role ?? "guest";
-  const rights = projectRights(role, state.me?.id ?? "", project);
-  // A guest is told nobody's place in a project.
-  const lists = rightsOf(role).write;
-  const count = state.tasks.filter((task) => task.projectId === project.id).length;
-  const change = async (access: Access): Promise<void> => {
-    if (access !== project.access && (await store.act((w) => store.client.patchProject(w, project.id, { access })))) await store.refreshPeople();
-  };
   return (
-    <li className="px-3 py-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} disabled={!lists} className="tap flex min-h-10 min-w-0 flex-1 basis-40 items-center gap-2 text-left">
-          {lists && <Icon as={ChevronRight} size={14} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />}
-          {project.access === "private" && <Icon as={Lock} size={13} className="text-muted" />}
-          <span className="truncate text-sm font-medium">{project.name}</span>
-          <span className="text-xs text-faint tabular-nums">{count}</span>
-        </button>
-        {rights.close || rights.open ? (
-          <Dropdown<Access>
-            variant="chip"
-            label={`Who sees ${project.name}`}
-            align="right"
-            items={accessItems}
-            value={project.access}
-            onChange={(access) => void change(access)}
-            trigger={<span className="text-xs">{ACCESS_NAME[project.access]}</span>}
-          />
-        ) : (
-          <span className="text-xs text-muted">{ACCESS_NAME[project.access]}</span>
-        )}
-      </div>
-      {open && lists && <People project={project} editable={rights.people} />}
+    <li>
+      <a href={href.project(project.id)} className="tap flex flex-col gap-1 px-3 py-2 hover:bg-raised">
+        <span className="flex min-w-0 items-center gap-2">
+          {project.access === "private" && (
+            <span className="inline-flex shrink-0">
+              <Icon as={Lock} size={13} className="text-muted" />
+              <span className="sr-only">Private</span>
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{project.name}</span>
+          <PriorityMark priority={project.priority} />
+          <span className="shrink-0 text-xs text-muted">{PROJECT_STATUS_NAME[project.status]}</span>
+        </span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <Progress project={project} />
+          <Dates project={project} />
+          {project.leadId !== null && (
+            <span className="flex max-w-full min-w-0 items-center text-xs">
+              <span className="sr-only">Lead</span>
+              <LeadName leadType={project.leadType} leadId={project.leadId} />
+            </span>
+          )}
+        </span>
+      </a>
     </li>
   );
 }
 
-function People({ project, editable }: { project: Project; editable: boolean }): ReactNode {
-  const { store, state } = useApp();
-  const [people, setPeople] = useState<Member[]>([]);
-  const load = useCallback(async (): Promise<void> => {
-    await store.act(async (w) => setPeople(await store.client.projectPeople(w, project.id)));
-  }, [store, project.id]);
-  useEffect(() => void load(), [load, state.peopleTick]);
-  const outside = state.members.filter((member) => !people.some((one) => one.userId === member.userId));
-  const then = async (done: boolean): Promise<void> => {
-    if (!done) return;
-    await load();
+const BLANK = { description: "", status: "planned", priority: "none", leadType: null, leadId: null, startOn: null, dueOn: null } satisfies ProjectFields;
+
+function NewProject(): ReactNode {
+  const { store } = useApp();
+  const [name, setName] = useState("");
+  const [access, setAccess] = useState<Access>("workspace");
+  const [more, setMore] = useState(false);
+  const [fields, setFields] = useState<Required<ProjectFields>>(BLANK);
+  const [busy, setBusy] = useState(false);
+  const set = (patch: ProjectFields): void => setFields((held) => ({ ...held, ...patch }));
+
+  const create = async (): Promise<void> => {
+    if (name.trim() === "" || busy) return;
+    setBusy(true);
+    const made = await store.act((w) => store.client.createProject(w, name.trim(), access, fields));
+    setBusy(false);
+    if (!made) return;
+    setName("");
+    setFields(BLANK);
+    setMore(false);
     await store.refreshPeople();
   };
+
   return (
-    <div className="pb-2 pl-6">
-      {project.access === "workspace" && <p className="text-xs text-muted">Everybody but guests sees it. The list lets guests in, and stays if the project is closed.</p>}
-      <ul aria-label={`People of ${project.name}`}>
-        {people.map((person) => (
-          <li key={person.userId} className="flex min-h-9 items-center gap-2">
-            <PersonAvatar name={person.name || (person.email ?? "?")} size={20} />
-            <span className="min-w-0 flex-1 truncate text-sm">{person.name || person.email}</span>
-            {person.role === "guest" && <Badge>Guest</Badge>}
-            {editable && (
-              <IconButton icon={X} label={`Remove ${person.name} from ${project.name}`} size="sm" onClick={() => void store.act((w) => store.client.removePerson(w, project.id, person.userId)).then(then)} />
-            )}
-          </li>
-        ))}
-      </ul>
-      {people.length === 0 && <p className="py-1 text-xs text-faint">Nobody is listed.</p>}
-      {editable && outside.length > 0 && (
-        <Dropdown
-          variant="chip"
-          label="Add a person"
-          items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))}
-          value=""
-          onChange={(userId) => void store.act((w) => store.client.addPeople(w, project.id, [userId])).then(then)}
-          trigger={<span className="text-xs">Add a person</span>}
-        />
+    <form
+      className="mt-3 flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void create();
+      }}
+    >
+      <div className="flex flex-wrap gap-2">
+        <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} aria-label="Project name" placeholder="New project" className={`min-w-0 flex-1 basis-40 ${FIELD}`} />
+        <Dropdown<Access> className="flex [&>button]:min-h-11" label="Who sees it" items={accessItems} value={access} onChange={setAccess} trigger={<span>{ACCESS_NAME[access]}</span>} />
+        <Button type="submit" tone="primary" disabled={name.trim() === "" || busy}>
+          <Icon as={Plus} size={14} />
+          Create
+        </Button>
+      </div>
+      <Button size="sm" tone="ghost" className="self-start" onClick={() => setMore(!more)}>{more ? "Fewer options" : "More options"}</Button>
+      {more && (
+        <div className="flex flex-col gap-2 rounded-lg border border-edge p-3">
+          <textarea
+            {...VERBATIM_FIELD}
+            value={fields.description}
+            onChange={(event) => set({ description: event.target.value })}
+            aria-label="Description"
+            placeholder="Add a description…"
+            className="h-24 w-full resize-none rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none"
+          />
+          <div className="grid gap-x-8 sm:grid-cols-2">
+            <Field name="Status">
+              <StatusPick value={fields.status} writes onChange={(status) => set({ status })} />
+            </Field>
+            <Field name="Priority">
+              <PriorityPick value={fields.priority} writes onChange={(priority) => set({ priority })} />
+            </Field>
+            <Field name="Lead">
+              <LeadPick lead={fields} writes onChange={set} />
+            </Field>
+            <Field name="Start">
+              <DayPick value={fields.startOn} label="Start date" writes onChange={(startOn) => set({ startOn })} />
+            </Field>
+            <Field name="Due">
+              <DayPick value={fields.dueOn} label="Due date" writes onChange={(dueOn) => set({ dueOn })} />
+            </Field>
+          </div>
+        </div>
       )}
-    </div>
+    </form>
   );
 }
 

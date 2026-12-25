@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../http";
 import { ChatBox } from "./chat/box";
-import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, TaskMove, TaskPatch, TeamClient, WrittenTask } from "./api";
-import { applyEvent, upsert } from "./apply";
+import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, ProjectPatch, ProjectTasks, TaskMove, TaskPatch, TeamClient, BatchAnswer, BatchInput, WrittenTask } from "./api";
+import { applyEvent, deletedTasks, upsert } from "./apply";
+import { wholeRefusal } from "./board/select";
 import { Tickets, Uploads } from "./files";
 import { InboxBox, NO_INBOX, type InboxState } from "./inboxBox";
 import { rightsOf } from "./roles";
 import { go, href, nameAddresses, parseRoute } from "./route";
+import { projectRefusal } from "./projects/words";
 import { outcomeWords } from "./talk";
-import { positionFor, sortedLabels } from "./ties";
+import { marking, positionFor, REFUSALS, sortedLabels } from "./ties";
 import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
 
 export interface TeamState extends InboxState {
@@ -269,6 +271,43 @@ export class TeamStore {
     });
   }
 
+  async patchProject(id: string, patch: ProjectPatch): Promise<boolean> {
+    return this.act(async (w) => this.apply({ seq: 0, kind: "project.changed", data: await this.client.patchProject(w, id, patch) }));
+  }
+
+  async archiveProject(id: string, archived: boolean): Promise<void> {
+    await this.act(async (w) => {
+      try {
+        this.apply({ seq: 0, kind: "project.changed", data: await this.client.archiveProject(w, id, archived) });
+      } catch (cause) {
+        if (!ApiError.isApiError(cause) || (cause.code !== "project_archived" && cause.code !== "project_not_archived")) throw cause;
+        this.onFailure(archived ? "That project was already archived." : "That project is not archived, so there is nothing to restore.");
+        await this.refreshPeople();
+      }
+    });
+  }
+
+  /** "ask": the server wants to be told what becomes of the tasks of a private project. */
+  async deleteProject(id: string, tasks: ProjectTasks | null): Promise<"done" | "refused" | { ask: number }> {
+    let answer: "done" | "refused" | { ask: number } = "refused";
+    await this.act(async (w) => {
+      try {
+        await this.client.deleteProject(w, id, tasks);
+      } catch (cause) {
+        if (!ApiError.isApiError(cause) || cause.code !== "private_tasks") throw cause;
+        answer = { ask: (cause.detail as { count?: number } | null)?.count ?? 0 };
+        return;
+      }
+      for (const task of this.state.tasks.filter((one) => one.projectId === id)) {
+        if (tasks === "delete") this.apply({ seq: 0, kind: "task.deleted", data: { id: task.id } });
+        else this.set({ tasks: upsert(this.state.tasks, { ...task, projectId: null }) });
+      }
+      this.apply({ seq: 0, kind: "project.gone", data: { id } });
+      answer = "done";
+    });
+    return answer;
+  }
+
   async refreshAgents(): Promise<void> {
     await this.act(async (w) => this.set({ agents: await this.client.agents(w) }));
   }
@@ -374,7 +413,7 @@ export class TeamStore {
     const w = this.state.workspace?.id;
     const before = this.state.tasks.find((task) => task.id === id);
     if (w === undefined || before === undefined) return;
-    const { start: _start, ...shown } = patch;
+    const { start: _start, ...shown } = marking(patch);
     this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, updatedAt: Date.now() }) });
     try {
       await this.written(await this.client.patchTask(w, id, patch));
@@ -391,7 +430,7 @@ export class TeamStore {
     const status = move.status ?? before.status;
     const position = positionFor(this.state.tasks.filter((task) => task.status === status), id, move.above, move.below);
     const { above: _above, below: _below, start: _start, ...shown } = move;
-    this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, position }) });
+    this.set({ tasks: upsert(this.state.tasks, { ...before, ...marking(shown), position }) });
     try {
       await this.written(await this.client.moveTask(w, id, move));
     } catch (cause) {
@@ -417,6 +456,38 @@ export class TeamStore {
       await this.client.deleteTask(w, id);
       this.apply({ seq: 0, kind: "task.deleted", data: { id } });
     });
+  }
+
+  /** Nothing is drawn ahead of the answer, so a refusal of the whole leaves the screen as it was. */
+  async batchTasks(input: BatchInput): Promise<BatchAnswer | null> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return null;
+    try {
+      const answer = await this.client.batchTasks(w, input);
+      if (input.dryRun !== true && !this.state.live) void this.refreshTasks();
+      return answer;
+    } catch (cause) {
+      this.wholeRefused(cause);
+      return null;
+    }
+  }
+
+  async batchDelete(ids: string[], dryRun: boolean): Promise<string[] | null> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return null;
+    try {
+      const { deleted } = await this.client.batchDelete(w, ids, dryRun);
+      if (!dryRun && w === this.state.workspace?.id) this.set(deletedTasks(this.state, deleted));
+      return deleted;
+    } catch (cause) {
+      this.wholeRefused(cause);
+      return null;
+    }
+  }
+
+  private wholeRefused(cause: unknown): void {
+    if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    else this.onFailure(wholeRefusal(ApiError.isApiError(cause) ? cause.code : "", errorText(cause)));
   }
 
   async createLabel(name: string, color: LabelColor): Promise<Label | null> {
@@ -458,7 +529,7 @@ export class TeamStore {
 
   private refusal(cause: unknown): void {
     if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
-    else this.onFailure(errorText(cause));
+    else this.onFailure(projectRefusal(cause) ?? (ApiError.isApiError(cause) ? REFUSALS[cause.code] : undefined) ?? errorText(cause));
   }
 }
 

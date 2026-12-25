@@ -5,6 +5,7 @@ import { AssigneeField, AssigneeLabel, personName } from "../board/Assign";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { ago, PRIORITY_NAME, PriorityMark, STATUS_NAME, StatusMark } from "../parts";
+import { pickable } from "../projects/words";
 import { rightsOf } from "../roles";
 import { href } from "../route";
 import { dayWords, overdue, under } from "../ties";
@@ -108,9 +109,11 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
         {writes ? (
           <Property name="Project">
             <Dropdown
-              items={[{ value: "", label: "No project" }, ...state.projects.map((one) => ({ value: one.id, label: one.name }))]}
+              items={[{ value: "", label: "No project" }, ...pickable(state.projects, task.projectId)]}
               value={task.projectId ?? ""}
-              onChange={(projectId) => void store.patchTask(task.id, { projectId: projectId === "" ? null : projectId })}
+              onChange={(projectId) => {
+                if (projectId !== (task.projectId ?? "")) void store.patchTask(task.id, { projectId: projectId === "" ? null : projectId });
+              }}
               title="Project"
               trigger={<span className="truncate">{project?.name ?? "No project"}</span>}
             />

@@ -109,6 +109,7 @@ export function BoardActions({ view, change }: { view: BoardView; change: (next:
         variant="chip"
         label="Layout"
         align="right"
+        className="hidden sm:block"
         items={[
           { value: "board", label: "Board" },
           { value: "list", label: "List", disabled: true, description: "Not built yet" },

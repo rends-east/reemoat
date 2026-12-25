@@ -5,7 +5,7 @@ import { filledTask, sortedLabels } from "./ties";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, Link, Machine, Member, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, PublicLink, Role, RowAction, Run, RunEvent, Start, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, LeadType, Link, Machine, Member, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Role, RowAction, Run, RunEvent, Start, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 
 export interface NewTaskInput {
@@ -36,8 +36,32 @@ export type TaskPatch = Partial<{
   labelIds: string[];
   startOn: string | null;
   dueOn: string | null;
+  /** Sent alone but for `start`. */
+  duplicateOf: string;
   start: boolean;
 }>;
+
+export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "personId" | "projectId" | "priority" | "startOn" | "dueOn">;
+
+export interface BatchInput {
+  ids: string[];
+  change: BatchChange;
+  addLabelIds?: string[];
+  removeLabelIds?: string[];
+  start?: boolean;
+  dryRun?: boolean;
+}
+
+export interface BatchResult {
+  id: string;
+  result: "changed" | "same" | "skipped";
+  reason?: string;
+}
+
+export interface BatchAnswer {
+  results: BatchResult[];
+  started: number;
+}
 
 /** A place between two neighbours of the column it goes to, the one above first. */
 export interface TaskMove {
@@ -104,7 +128,18 @@ export interface NewWorkspaceInput {
 }
 
 export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number; childDone: boolean }>;
-export type ProjectPatch = Partial<{ name: string; access: Access; people: string[] }>;
+export type ProjectFields = Partial<{
+  description: string;
+  status: ProjectStatus;
+  priority: Priority;
+  leadType: LeadType | null;
+  leadId: string | null;
+  startOn: string | null;
+  dueOn: string | null;
+}>;
+export type ProjectPatch = ProjectFields & Partial<{ name: string; access: Access; people: string[] }>;
+/** What becomes of a deleted project's tasks. */
+export type ProjectTasks = "keep" | "delete";
 
 export interface NewLinkInput {
   role: Role;
@@ -145,7 +180,9 @@ export interface TeamClient {
   showLink(code: string): Promise<PublicLink>;
   joinByLink(code: string): Promise<Joined>;
   projects(w: string): Promise<Project[]>;
-  createProject(w: string, name: string, access: Access): Promise<Project>;
+  createProject(w: string, name: string, access: Access, fields?: ProjectFields): Promise<Project>;
+  archiveProject(w: string, id: string, archived: boolean): Promise<Project>;
+  deleteProject(w: string, id: string, tasks: ProjectTasks | null): Promise<void>;
   patchProject(w: string, id: string, patch: ProjectPatch): Promise<Project>;
   projectPeople(w: string, id: string): Promise<Member[]>;
   addPeople(w: string, id: string, people: string[]): Promise<void>;
@@ -178,6 +215,8 @@ export interface TeamClient {
   deleteLabel(w: string, id: string): Promise<void>;
   search(w: string, query: { q: string; offset: number }, signal: AbortSignal): Promise<{ tasks: Found[]; more: boolean }>;
   patchTask(w: string, id: string, patch: TaskPatch): Promise<Task>;
+  batchTasks(w: string, input: BatchInput): Promise<BatchAnswer>;
+  batchDelete(w: string, ids: string[], dryRun: boolean): Promise<{ deleted: string[] }>;
   run(w: string, id: string): Promise<Run>;
   runEvents(w: string, id: string, after: number): Promise<{ events: RunEvent[]; last: number }>;
   cancelRun(w: string, id: string): Promise<Run>;
@@ -219,9 +258,9 @@ export async function call<T>(method: string, path: string, body?: unknown, extr
   if (body !== undefined) headers["content-type"] = "application/json";
   const response = await fetch(`/team/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
   if (response.status === 204) return undefined as T;
-  const parsed = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+  const parsed = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string; detail?: unknown } } | null;
   if (!response.ok) {
-    throw new ApiError(response.status, parsed?.error?.code ?? `http_${response.status}`, parsed?.error?.message ?? `HTTP ${response.status}`);
+    throw new ApiError(response.status, parsed?.error?.code ?? `http_${response.status}`, parsed?.error?.message ?? `HTTP ${response.status}`, parsed?.error?.detail);
   }
   if (parsed === null) throw new ApiError(response.status, "bad_response", "The team server sent an unreadable answer");
   return parsed as T;
@@ -335,7 +374,9 @@ export function createRealClient(): TeamClient {
     showLink: (code) => call("GET", `/links/${enc(code)}`),
     joinByLink: (code) => call("POST", `/links/${enc(code)}/join`),
     projects: async (w) => (await call<{ projects: Project[] }>("GET", `${ws(w)}/projects`)).projects,
-    createProject: (w, name, access) => call("POST", `${ws(w)}/projects`, { name, access }),
+    createProject: (w, name, access, fields) => call("POST", `${ws(w)}/projects`, { ...fields, name, access }),
+    archiveProject: (w, id, archived) => call("POST", `${ws(w)}/projects/${enc(id)}/${archived ? "archive" : "restore"}`, {}),
+    deleteProject: (w, id, tasks) => call("DELETE", `${ws(w)}/projects/${enc(id)}${tasks === null ? "" : `?tasks=${tasks}`}`),
     patchProject: (w, id, patch) => call("PATCH", `${ws(w)}/projects/${enc(id)}`, patch),
     projectPeople: async (w, id) => (await call<{ people: Member[] }>("GET", `${ws(w)}/projects/${enc(id)}/people`)).people,
     addPeople: (w, id, people) => call("POST", `${ws(w)}/projects/${enc(id)}/people`, { people }),
@@ -368,6 +409,8 @@ export function createRealClient(): TeamClient {
     patchTask: async (w, id, patch) => filledTask(await call<WrittenTask>("PATCH", `${ws(w)}/tasks/${enc(id)}`, patch)),
     moveTask: async (w, id, move) => filledTask(await call<WrittenTask>("POST", `${ws(w)}/tasks/${enc(id)}/move`, move)),
     deleteTask: (w, id) => call("DELETE", `${ws(w)}/tasks/${enc(id)}`),
+    batchTasks: (w, input) => call("POST", `${ws(w)}/tasks/batch`, input),
+    batchDelete: (w, ids, dryRun) => call("POST", `${ws(w)}/tasks/batch-delete`, { ids, dryRun }),
     labels: async (w) => sortedLabels((await call<{ labels: Label[] }>("GET", `${ws(w)}/labels`)).labels),
     createLabel: (w, name, color) => call("POST", `${ws(w)}/labels`, { name, color }),
     patchLabel: (w, id, patch) => call("PATCH", `${ws(w)}/labels/${enc(id)}`, patch),

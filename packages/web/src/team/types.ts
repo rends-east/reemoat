@@ -79,6 +79,8 @@ export interface Task {
   /** Lower is higher in its column. */
   position: number;
   children: { total: number; closed: number };
+  /** Null also where the original is not visible to the reader. */
+  duplicateOf: string | null;
 }
 
 export interface Agent {
@@ -177,7 +179,22 @@ export interface Project {
   /** The caller is in its list. */
   mine: boolean;
   manager: string | null;
+  /** Not told to a guest. */
+  description?: string;
+  status: ProjectStatus;
+  priority: Priority;
+  leadType: LeadType | null;
+  leadId: string | null;
+  startOn: string | null;
+  dueOn: string | null;
+  archived: boolean;
+  createdBy: string;
+  progress: { total: number; done: number; cancelled: number };
 }
+
+export const PROJECT_STATUSES = ["planned", "in_progress", "paused", "completed", "cancelled"] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+export type LeadType = "person" | "agent";
 
 export interface PrivateProject {
   id: string;

@@ -4,7 +4,8 @@ import { useNames } from "../comments/names";
 import { Thread } from "../comments/Thread";
 import { useApp } from "../context";
 import { ago } from "../parts";
-import { answeredByComment, eventWords, feedItems } from "../talk";
+import { actorName, answeredByComment, eventWords, feedItems } from "../talk";
+import { duplicateWords } from "../ties";
 import type { Run, Task } from "../types";
 import { RunBlock } from "./RunBlock";
 
@@ -68,7 +69,7 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
             item.kind === "event" ? (
               <p key={item.key} className="flex items-center gap-2 px-1 text-xs text-muted">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-edge-strong" />
-                <span className="min-w-0 flex-1">{eventWords(item.event, names)}</span>
+                <span className="min-w-0 flex-1">{item.event.kind === "duplicate" ? duplicateWords(actorName(item.event.actor, names), item.event.data, names.task) : eventWords(item.event, names)}</span>
                 <span className="shrink-0 text-faint">{ago(item.at)}</span>
               </p>
             ) : item.kind === "run" ? (

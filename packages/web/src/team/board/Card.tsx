@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Hourglass, MoreHorizontal, Trash2, UserRound } from "lucide-react";
-import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, Copy, Hourglass, MoreHorizontal, Trash2, UserRound } from "lucide-react";
+import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 import { Badge, Dropdown, Icon, IconButton, Menu, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { useApp } from "../context";
@@ -33,17 +33,20 @@ export function Card({
   onKeyDown,
   onAssign,
   actions,
+  selected,
 }: {
   task: Task;
   description: boolean;
   lifted?: boolean;
   /** Picked up by the keyboard. */
   chosen?: boolean;
-  onOpen?: () => void;
+  onOpen?: (event: MouseEvent) => void;
   onPointerDown?: (event: PointerEvent<HTMLElement>) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onAssign?: (value: string) => void;
   actions?: CardActions;
+  /** Absent while nothing is being selected. */
+  selected?: boolean;
 }): ReactNode {
   const { state } = useApp();
   const agent = state.agents.find((one) => one.id === (isActive(task.run) ? task.run?.agentId : task.agentId));
@@ -51,6 +54,7 @@ export function Card({
   const queued = task.run?.status === "queued" || task.run?.status === "claimed" || task.run?.status === "waiting_folder";
   const running = task.run?.status === "running";
   const labels = labelsOf(task, state.labels);
+  const original = task.duplicateOf === null ? undefined : state.tasks.find((one) => one.id === task.duplicateOf);
   const project = state.projects.find((one) => one.id === task.projectId);
   const face = person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} dim={queued} /> : null;
 
@@ -59,13 +63,18 @@ export function Card({
       data-card={task.id}
       onPointerDown={onPointerDown}
       className={`group relative shrink-0 rounded-lg border bg-surface p-3 shadow-sm select-none [-webkit-touch-callout:none] ${
-        chosen ? "border-brand ring-2 ring-brand/35" : "border-edge hover:border-edge-strong"
+        chosen || selected === true ? "border-brand ring-2 ring-brand/35" : "border-edge hover:border-edge-strong"
       } ${lifted ? "opacity-40" : ""}`}
     >
       {onOpen !== undefined && (
-        <button type="button" data-open onClick={onOpen} onKeyDown={onKeyDown} aria-label={`${taskKey(task)} ${task.title}`} className="absolute inset-0 rounded-lg" />
+        <button type="button" data-open onClick={onOpen} onKeyDown={onKeyDown} aria-pressed={selected} aria-label={`${taskKey(task)} ${task.title}`} className="absolute inset-0 rounded-lg" />
       )}
       <div className="flex min-h-4 items-center gap-1.5">
+        {selected !== undefined && (
+          <span aria-hidden="true" className={`flex size-4 shrink-0 items-center justify-center rounded border ${selected ? "border-brand bg-brand text-surface" : "border-edge-strong"}`}>
+            {selected && <Icon as={Check} size={12} />}
+          </span>
+        )}
         <span className="text-2xs text-faint tabular-nums">{taskKey(task)}</span>
         {state.marks.has(task.id) && (
           <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand">
@@ -103,6 +112,12 @@ export function Card({
       </div>
       <p className="mt-1 line-clamp-3 text-sm font-medium wrap-anywhere">{task.title}</p>
       {description && task.description !== "" && <p className="mt-1 line-clamp-2 text-xs text-muted">{task.description}</p>}
+      {task.duplicateOf !== null && (
+        <p className="mt-1 flex min-w-0 items-center gap-1 text-2xs text-muted">
+          <Icon as={Copy} size={11} />
+          <span className="truncate">{original === undefined ? "Duplicate" : `Duplicate of ${taskKey(original)}`}</span>
+        </p>
+      )}
       {(project !== undefined || labels.length > 0) && (
         <div className="mt-2 flex flex-wrap items-center gap-1">
           {project !== undefined && <Badge tone="strong">{project.name}</Badge>}

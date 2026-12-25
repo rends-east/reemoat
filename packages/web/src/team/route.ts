@@ -45,6 +45,7 @@ export const href = {
     return at("work");
   },
   task: (id: string): string => at(`work/task/${id}`),
+  project: (id: string): string => at(`work/projects/${id}`),
   section: (section: Section): string => at(section),
   page: (section: Section, page: string): string => at(page === "" ? section : `${section}/${page}`),
   chat: (id: string): string => at(`chat/${id}`),

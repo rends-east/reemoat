@@ -1,7 +1,7 @@
-import { EyeOff, MoreHorizontal, Plus } from "lucide-react";
-import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { EyeOff, ListChecks, MoreHorizontal, Plus } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Button, Icon, IconButton, Menu, menuRow } from "../../ui/bits";
-import { LAYER } from "../../ui/overlay";
+import { currentLayers, LAYER, shortcutsEnabled } from "../../ui/overlay";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { usePhone } from "../hooks";
@@ -15,6 +15,8 @@ import { STATUSES, type Task, type TaskStatus } from "../types";
 import { useAssign } from "./Assign";
 import { Card, type CardActions, type Step } from "./Card";
 import { useCardDrag } from "./drag";
+import { kept, rangeOf } from "./select";
+import { SelectBar } from "./SelectBar";
 import { BoardActions, FilterBar, ViewTitle } from "./Toolbar";
 import { columns, DEFAULT_VIEW, dropIndex, heldView, holdView, pageOf, SORT_NAME, sorted, visible, type BoardView } from "./view";
 
@@ -38,6 +40,48 @@ export function Board(): ReactNode {
     return found;
   }, [shown, view.sort]);
   const own = (status: TaskStatus): Task[] => laned.get(status) ?? [];
+
+  // Null while nothing is being selected.
+  const [held, setHeld] = useState<ReadonlySet<string> | null>(null);
+  const anchor = useRef<{ id: string; base: ReadonlySet<string> } | null>(null);
+  const present = useMemo(() => new Set(shown.filter((task) => !view.hidden.includes(task.status)).map((task) => task.id)), [shown, view.hidden]);
+  // What is gone, unseen or filtered out leaves the selection for good.
+  const selection = writes && held !== null ? kept(held, present) : null;
+  useEffect(() => {
+    if (selection !== null && selection !== held) setHeld(selection);
+  }, [selection, held]);
+  const selecting = selection !== null;
+  const done = (): void => {
+    setHeld(null);
+    anchor.current = null;
+  };
+  useEffect(() => {
+    if (!selecting) return;
+    const escape = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === "Escape" && shortcutsEnabled(currentLayers())) done();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [selecting]);
+  const drawnIds = (): string[] => lanes.flatMap((status) => own(status).slice(0, more[status] ?? pageOf(status)).map((task) => task.id));
+  const toggle = (id: string): void => {
+    const next = new Set(selection);
+    if (!next.delete(id)) next.add(id);
+    anchor.current = { id, base: next };
+    setHeld(next);
+  };
+  /** Everything between where the range began and here, on top of what was chosen then. */
+  const extend = (id: string, from: string): void => {
+    anchor.current ??= { id: from, base: new Set(selection) };
+    setHeld(new Set([...anchor.current.base, ...rangeOf(drawnIds(), anchor.current.id, id)]));
+  };
+  const addAll = (ids: readonly string[]): void => setHeld(new Set([...(selection ?? []), ...ids]));
+  const press = (event: MouseEvent, task: Task): void => {
+    if (drag.swallowed()) return;
+    if (writes && event.shiftKey) extend(task.id, anchor.current?.id ?? task.id);
+    else if (writes && (selecting || event.metaKey || event.ctrlKey)) toggle(task.id);
+    else go(href.task(task.id));
+  };
 
   /** To a column, at a place among its cards where the board's own order is on show. */
   const move = (id: string, status: TaskStatus, index: number | null): void => {
@@ -110,19 +154,33 @@ export function Board(): ReactNode {
       event.stopPropagation();
       return;
     }
+    if (writes && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      return addAll(drawnIds());
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "m" && writes) {
+    const reach = (id: string | undefined): void => {
+      if (id === undefined) return;
+      if (writes && event.shiftKey) extend(id, task.id);
+      focusCard(id);
+    };
+    if (event.key === "x" && writes) {
+      toggle(task.id);
+    } else if (event.key === "m" && writes && !selecting) {
       setPicked({ id: task.id, from: task.status, to: task.status });
       setSaid("Card picked up. Left and right choose a column, up and down move within it, Enter drops it, Escape cancels.");
     } else {
       const column = own(task.status);
       const at = column.findIndex((one) => one.id === task.id);
-      if (event.key === "ArrowDown" || event.key === "j") focusCard(column[at + 1]?.id);
-      else if (event.key === "ArrowUp" || event.key === "k") focusCard(column[at - 1]?.id);
+      if (event.key === "ArrowDown" || event.key === "j") reach(column[at + 1]?.id);
+      else if (event.key === "ArrowUp" || event.key === "k") reach(column[at - 1]?.id);
       else if (sideways !== 0) {
         for (let index = lanes.indexOf(task.status) + sideways; index >= 0 && index < lanes.length; index += sideways) {
           const next = own(lanes[index]!);
-          if (next.length > 0) return focusCard(next[Math.min(at, next.length - 1)]?.id);
+          if (next.length > 0) {
+            event.preventDefault();
+            return reach(next[Math.min(at, next.length - 1)]?.id);
+          }
         }
       } else return;
     }
@@ -133,6 +191,7 @@ export function Board(): ReactNode {
     <>
       <PageHeader title={<ViewTitle view={view} change={change} />}>
         <BoardActions view={view} change={change} />
+        {writes && <IconButton icon={ListChecks} label="Select tasks" size={phone ? "bar" : "nav"} active={selecting} onClick={() => (selecting ? done() : setHeld(new Set()))} />}
         {!writes ? null : phone ? (
           <IconButton icon={Plus} label="New task" size="bar" onClick={() => ui.newTask()} />
         ) : (
@@ -196,6 +255,20 @@ export function Board(): ReactNode {
                   <span className="flex-1" />
                   <Menu align="right" panelClassName="w-48" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label={`${STATUS_NAME[status]} column`} size="nav" expanded={open} onClick={toggle} />}>
                     {(close) => (
+                      <>
+                        {writes && drawn.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              close();
+                              addAll(drawn.map((task) => task.id));
+                            }}
+                            className={`${menuRow("center")} hover:bg-raised`}
+                          >
+                            <Icon as={ListChecks} size={14} />
+                            Select these cards
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() => {
@@ -207,6 +280,7 @@ export function Board(): ReactNode {
                         <Icon as={EyeOff} size={14} />
                         Hide column
                       </button>
+                      </>
                     )}
                   </Menu>
                   {writes && <IconButton icon={Plus} label={`New task in ${STATUS_NAME[status]}`} size="nav" onClick={() => ui.newTask({ status })} />}
@@ -220,13 +294,12 @@ export function Board(): ReactNode {
                         description={view.description}
                         lifted={drag.carried?.id === task.id}
                         chosen={picked?.id === task.id}
-                        onOpen={() => {
-                          if (!drag.swallowed()) go(href.task(task.id));
-                        }}
-                        onPointerDown={writes ? (event) => drag.start(event, task.id, task.status) : undefined}
+                        selected={selection?.has(task.id)}
+                        onOpen={(event) => press(event, task)}
+                        onPointerDown={writes && !selecting ? (event) => void (event.shiftKey || event.metaKey || event.ctrlKey || drag.start(event, task.id, task.status)) : undefined}
                         onKeyDown={(event) => keys(event, task)}
-                        onAssign={writes ? (value) => assign(task, value) : undefined}
-                        actions={writes ? actions(task) : undefined}
+                        onAssign={writes && !selecting ? (value) => assign(task, value) : undefined}
+                        actions={writes && !selecting ? actions(task) : undefined}
                       />
                     </Fragment>
                   ))}
@@ -242,6 +315,9 @@ export function Board(): ReactNode {
             );
           })}
         </div>
+      )}
+      {selection !== null && (
+        <SelectBar chosen={lanes.flatMap((status) => own(status).filter((task) => selection.has(task.id)))} shown={drawnIds().length} onAll={() => addAll(drawnIds())} onDone={done} />
       )}
       {removing !== null && <DeleteTask task={removing} onClose={() => setRemoving(null)} />}
       {drag.carried !== null && carriedTask !== undefined && (

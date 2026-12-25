@@ -30,6 +30,7 @@ interface Seed {
   stage?: number;
   waits?: number[];
   person?: string;
+  duplicate?: number;
   description?: string;
   age?: number;
 }
@@ -62,16 +63,25 @@ const SEEDS: Seed[] = [
   { n: 13, title: "Weekly digest of finished tasks by mail", status: "backlog", priority: "low", age: 14 },
   { n: 14, title: "Trim the cold-start bundle of the board", status: "todo", agent: "g_reviewer", priority: "medium", project: "Web app", labels: ["performance"], age: 1 },
   { n: 15, title: "Support a second relay region", status: "cancelled", project: "Relay", age: 20 },
+  { n: 16, title: "Run the relay in a second region", status: "cancelled", project: "Relay", duplicate: 15, age: 19 },
 ];
 
-const project = (id: string, name: string, access: Project["access"] = "workspace"): Project => ({ id, name, access, mine: access === "private", manager: access === "private" ? ME : null });
+export const blankProject = (id: string, name: string, access: Project["access"] = "workspace", fields: Partial<Project> = {}): Project => ({
+  id, name, access, mine: access === "private", manager: access === "private" ? ME : null, description: "", status: "planned", priority: "none",
+  leadType: null, leadId: null, startOn: null, dueOn: null, archived: false, createdBy: ME, progress: { total: 0, done: 0, cancelled: 0 }, ...fields,
+});
+
+const dayFrom = (days: number): string => localDay(T0 + days * DAY);
 
 export const DEMO_PROJECTS: Project[] = [
-  project("p_web", "Web app"),
-  project("p_daemon", "Daemon", "private"),
-  project("p_cp", "Control plane"),
-  project("p_relay", "Relay"),
-  project("p_docs", "Docs"),
+  blankProject("p_web", "Web app", "workspace", {
+    description: "The browser client: the board, task pages and chat.", status: "in_progress", priority: "high", leadType: "person", leadId: "u_mira", startOn: dayFrom(-30), dueOn: dayFrom(20),
+  }),
+  blankProject("p_daemon", "Daemon", "private", { status: "in_progress", priority: "urgent", leadType: "agent", leadId: "g_builder", dueOn: dayFrom(-3) }),
+  blankProject("p_cp", "Control plane", "workspace", { status: "paused", priority: "medium", createdBy: "u_mira" }),
+  blankProject("p_relay", "Relay"),
+  blankProject("p_docs", "Docs", "workspace", { priority: "low", createdBy: "u_tom" }),
+  blankProject("p_site", "Old website", "workspace", { status: "completed", archived: true }),
 ];
 
 export const taskId = (n: number): string => `t_demo${String(n).padStart(2, "0")}`;
@@ -149,6 +159,7 @@ export function tasks(): Task[] {
       startOn: null,
       dueOn: seed.due === undefined ? null : localDay(T0 + seed.due * DAY),
       position: seed.n,
+      duplicateOf: seed.duplicate === undefined ? null : taskId(seed.duplicate),
       children: { total: 0, closed: 0 },
     };
   });
@@ -224,4 +235,6 @@ export const HISTORY: (HistoryEvent & { taskId: string })[] = [
   { type: "event", id: "h_1", taskId: taskId(3), at: T0 - 3 * DAY, kind: "created", actor: rin, data: {} },
   { type: "event", id: "h_2", taskId: taskId(3), at: T0 - 28 * HOUR, kind: "agent", actor: rin, data: { from: null, to: "g_builder" } },
   { type: "event", id: "h_3", taskId: taskId(3), at: T0 - 5 * 60_000, kind: "status", actor: rin, data: { from: "todo", to: "in_progress" } },
+  { type: "event", id: "h_4", taskId: taskId(16), at: T0 - 19 * DAY, kind: "created", actor: rin, data: {} },
+  { type: "event", id: "h_5", taskId: taskId(16), at: T0 - 18 * DAY, kind: "duplicate", actor: rin, data: { to: taskId(15) } },
 ];

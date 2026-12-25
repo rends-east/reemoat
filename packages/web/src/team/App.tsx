@@ -19,6 +19,7 @@ import { InboxPage } from "./inbox/InboxPage";
 import { ChatPage } from "./chat/ChatPage";
 import { JoinPage } from "./join/JoinPage";
 import { TeamPage } from "./people/TeamPage";
+import { ProjectPage } from "./projects/ProjectPage";
 import { ProjectsPage } from "./projects/ProjectsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { NewWorkspace, WorkspaceForm } from "./shell/NewWorkspace";
@@ -137,7 +138,7 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "work" && page === "") return <Board />;
   if (section === "work" && page === "task" && id !== null) return <TaskPage key={id} id={id} />;
   if (section === "work" && page === "inbox") return <InboxPage />;
-  if (section === "work" && page === "projects") return <ProjectsPage />;
+  if (section === "work" && page === "projects") return id === null ? <ProjectsPage /> : <ProjectPage key={id} id={id} />;
   if (section === "team" && page === "") return <TeamPage />;
   if (section === "settings" && page === "") return <SettingsPage />;
   if (section === "chat") return <ChatPage id={id} />;

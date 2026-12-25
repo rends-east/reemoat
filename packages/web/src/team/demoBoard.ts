@@ -71,6 +71,7 @@ export function demoBoard({ tasks, find, touch, changed, publish }: World): {
         for (const task of tasks) {
           if (task.parentId === taskId) Object.assign(task, { parentId: null, stage: null });
           task.blockedBy = task.blockedBy.filter((one) => one !== taskId);
+          if (task.duplicateOf === taskId) task.duplicateOf = null;
         }
         publish({ kind: "task.deleted", data: { id: taskId } });
         settle(taskId);

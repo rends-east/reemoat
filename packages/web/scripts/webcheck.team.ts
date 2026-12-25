@@ -5,6 +5,7 @@ const { foldRun } = await import("../src/team/steps.js");
 const { feedStep, follow } = await import("../src/team/feed.js");
 const { dropIndex } = await import("../src/team/board/view.js");
 const { filledTask } = await import("../src/team/ties.js");
+const { blankProject } = await import("../src/team/demoData.js");
 
 process.stdout.write("\nthe team page: a run's events folded as the transcript folds them\n");
 {
@@ -117,7 +118,7 @@ process.stdout.write("\nthe team page: what a feed event does to what is held\n"
     tasks: [task("a", "p"), task("b", null)],
     agents: [],
     members: [],
-    projects: [{ id: "p", name: "P", access: "private" as const, mine: true, manager: "u" }],
+    projects: [blankProject("p", "P", "private", { manager: "u" })],
     runs: new Map([["a", []]]),
     peopleTick: 0,
     talk: new Map(),
@@ -128,7 +129,7 @@ process.stdout.write("\nthe team page: what a feed event does to what is held\n"
   check("a task out of sight is removed", applyEvent(held, { seq: 1, kind: "task.gone", data: { id: "a" } }).patch.tasks?.map((one) => one.id), ["b"]);
   const gone = applyEvent(held, { seq: 1, kind: "project.gone", data: { id: "p" } }).patch;
   check("a project out of sight takes its tasks and their runs", [gone.projects, gone.tasks?.map((one) => one.id), gone.runs?.size], [[], ["b"], 0]);
-  const project = (id: string, mine: boolean): { id: string; name: string; access: "private"; manager: null; mine: boolean } => ({ id, name: id, access: "private", manager: null, mine });
+  const project = (id: string, mine: boolean): ReturnType<typeof blankProject> => blankProject(id, id, "private", { manager: null, mine });
   check("a project that appears has the tasks read again", applyEvent(held, { seq: 1, kind: "project.people", data: { ...project("q", true), people: ["u"] } }).reread, true);
   const unlisted = { ...held, projects: [project("p", false)] };
   check("as does one I am put into", applyEvent(unlisted, { seq: 1, kind: "project.changed", data: project("p", true) }).reread, true);
@@ -578,4 +579,93 @@ process.stdout.write("\nthe team page: a chat's feed, queue, draft and send key\
   await chat.stop("w", c);
   check("stop before a word returns the message and starts the next", [(await chat.drafts("w")).map((each) => each.text), (await chat.queue("w", c)).head?.message.text], [["three", "one"], "two, better"]);
   await chat.remove("w", c);
+}
+
+process.stdout.write("\nthe team page: projects\n");
+{
+  const { late, mayDeleteAll, pickable, progressOf, projectCan, projectRefusal } = await import("../src/team/projects/words.js");
+  const { ApiError: Refused } = await import("../src/http.js");
+  const { applyEvent } = await import("../src/team/apply.js");
+  const { createDemoClient } = await import("../src/team/demo.js");
+  const { TeamStore } = await import("../src/team/store.js");
+
+  check("cancelled tasks count on neither side", progressOf({ progress: { total: 5, done: 2, cancelled: 1 } }), { done: 2, total: 4 });
+  const now = new Date(2026, 11, 26, 12).getTime();
+  check("a due date passed is late until the project is closed", [late({ dueOn: "2026-12-25", status: "planned" }, now), late({ dueOn: "2026-12-26", status: "planned" }, now), late({ dueOn: "2026-12-25", status: "completed" }, now)], [true, false, false]);
+  const shelf = [blankProject("a", "A"), blankProject("b", "B", "workspace", { archived: true })];
+  check("an archived project is not offered, but the one a task is in stays named", [pickable(shelf, null).map((one) => one.value), pickable(shelf, "b").map((one) => one.label)], [["a"], ["A", "B (archived)"]]);
+
+  const open = blankProject("p", "P", "workspace", { createdBy: "maker" });
+  const closed = blankProject("p", "P", "private", { createdBy: "maker", manager: "u" });
+  check("a guest may do nothing to a project", projectCan("guest", "maker", open), { edit: false, lead: false, remove: false });
+  check("a member edits an open one, and deletes only one they made", [projectCan("member", "u", open), projectCan("member", "maker", open).remove], [{ edit: true, lead: true, remove: false }, true]);
+  check("of a private one only who manages it changes the lead", [projectCan("member", "u", closed).lead, projectCan("member", "other", closed).lead], [true, false]);
+  const tasks = [{ projectId: "p", createdBy: "u" }, { projectId: "p", createdBy: "u" }, { projectId: null, createdBy: "v" }];
+  const two = { id: "p", progress: { total: 2, done: 0, cancelled: 0 } };
+  check("deleting the tasks takes an admin unless all are one's own", [mayDeleteAll("admin", "v", two, tasks), mayDeleteAll("member", "u", two, tasks), mayDeleteAll("member", "v", two, tasks)], [true, true, false]);
+  check("the archive refusals read as sentences", [projectRefusal(new Refused(409, "project_archived", "x"))?.startsWith("That project is archived"), projectRefusal(new Refused(409, "project_not_archived", "x"))?.startsWith("That project is not archived"), projectRefusal(new Refused(404, "not_found", "x"))], [true, true, null]);
+
+  const held = { workspace: null, workspaces: [], tasks: [], agents: [], members: [], projects: [open], runs: new Map(), peopleTick: 0, talk: new Map(), labels: [], deleted: new Set<string>() };
+  const tick = (data: typeof open): number | undefined => applyEvent(held, { seq: 1, kind: "project.changed", data }).patch.peopleTick;
+  check("new numbers do not have the people read again, a new lead does", [tick({ ...open, progress: { total: 1, done: 1, cancelled: 0 } }), tick({ ...open, leadType: "person", leadId: "u" })], [undefined, 1]);
+
+  (window as unknown as { setInterval: () => number }).setInterval ??= () => 0;
+  (window.location as unknown as { hash: string }).hash ??= "";
+  const said: string[] = [];
+  const store = TeamStore.create(createDemoClient(), (text) => said.push(text));
+  await store.start();
+  const one = (id: string): ReturnType<typeof blankProject> | undefined => store.get().projects.find((each) => each.id === id);
+  const inside = (id: string): number => store.get().tasks.filter((task) => task.projectId === id).length;
+  const before = one("p_web")!.progress;
+  const moved = store.get().tasks.find((task) => task.projectId === "p_web" && task.status === "todo")!;
+  await store.patchTask(moved.id, { status: "done" });
+  check("a finished task moves its project's numbers", one("p_web")!.progress.done, before.done + 1);
+  await store.archiveProject("p_web", true);
+  check("archiving is drawn at once", one("p_web")?.archived, true);
+  check("and nothing is made in it", [await store.createTask({ title: "x", projectId: "p_web" }), said.at(-1)?.startsWith("That project is archived")], [null, true]);
+  await store.archiveProject("p_web", true);
+  check("archiving twice says so", said.at(-1), "That project was already archived.");
+  const count = inside("p_daemon");
+  check("a private project with tasks asks what becomes of them", [await store.deleteProject("p_daemon", null), one("p_daemon") !== undefined], [{ ask: count }, true]);
+  const all = store.get().tasks.length;
+  await store.deleteProject("p_daemon", "keep");
+  check("keeping them leaves them in no project", [one("p_daemon"), inside("p_daemon"), store.get().tasks.length], [undefined, 0, all]);
+  const gone = inside("p_web");
+  await store.deleteProject("p_web", "delete");
+  check("deleting them takes them along", [one("p_web"), store.get().tasks.length, gone > 0], [undefined, all - gone, true]);
+  store.signedOut();
+}
+
+process.stdout.write("\nthe team page: many tasks at once, and duplicates\n");
+{
+  const { rangeOf, kept, triedFirst, tally, summaryWords, wholeRefusal, reasonWords } = await import("../src/team/board/select.js");
+  const { marking, duplicateWords, REFUSALS } = await import("../src/team/ties.js");
+  const order = ["a", "b", "c", "d"];
+  check("a range takes both ends, whichever way it is drawn", [rangeOf(order, "b", "d"), rangeOf(order, "c", "a")], [["b", "c", "d"], ["a", "b", "c"]]);
+  check("an anchor that is gone leaves the card pressed", [rangeOf(order, "z", "c"), rangeOf(order, "a", "z")], [["c"], []]);
+  const chosen = new Set(["a", "b"]);
+  check("what disappears leaves the selection, and nothing else changes it", [[...kept(chosen, new Set(["b", "c"]))], kept(chosen, new Set(order)) === chosen], [["b"], true]);
+  check("only what may start or be refused is tried first", [{ status: "todo" as const }, { agentId: null }, { projectId: "p" }, { priority: "low" as const }, {}].map(triedFirst), [true, true, true, false, false]);
+  const done = tally([
+    { id: "a", result: "changed" },
+    { id: "b", result: "same" },
+    { id: "c", result: "skipped", reason: "agent_archived" },
+    { id: "d", result: "skipped", reason: "agent_archived" },
+  ]);
+  check("the skipped are gathered by why", [done.changed, done.same, done.skipped, done.why], [1, 1, 2, [{ reason: "agent_archived", ids: ["c", "d"] }]]);
+  check("and said in words", [summaryWords(done, 1), reasonWords("agent_archived"), reasonWords("odd_case")], ["1 task changed, 1 already so, 2 skipped, 1 run started.", "That agent is archived", "Refused: odd case"]);
+  check("a refusal of the whole says that nothing was written", wholeRefusal("project_archived", "x"), "Nothing was changed: that project is archived.");
+  check("a mark cancels, and another status takes it off", [marking({ duplicateOf: "a" }).status, marking({ status: "todo" }).duplicateOf, "duplicateOf" in marking({ status: "cancelled" })], ["cancelled", null, false]);
+  const name = (id: string): string => `#${id}`;
+  check("its history entry reads with and without the tasks it names", [duplicateWords("Rin", { to: "1" }, name), duplicateWords("Rin", { from: "1" }, name), duplicateWords("Rin", {}, name)], [
+    "Rin marked it as a duplicate of #1", "Rin removed the mark of a duplicate of #1", "Rin changed the duplicate mark",
+  ]);
+  check("both refusals of a mark have their sentence", Object.keys(REFUSALS).sort(), ["duplicate_target_is_duplicate", "task_has_duplicates"]);
+
+  const { demoBatch } = await import("../src/team/demoBatch.js");
+  const tasks = [filledTask({ id: "a", status: "todo", agentId: null, projectId: "p_cp", title: "" }), filledTask({ id: "b", status: "todo", agentId: null, projectId: null, title: "" })] as Task[];
+  const patched: string[] = [];
+  const batch = demoBatch({ tasks, agents: [{ id: "g_scout" } as never], patch: async (id) => (patched.push(id), tasks[0]!), remove: async () => {} });
+  const tried = await batch.batchTasks("w", { ids: ["a", "b", "z"], change: { agentId: "g_scout" }, dryRun: true });
+  check("a try writes nothing and counts what would start", [tried.results.map((one) => one.result), tried.started, patched], [["skipped", "changed", "skipped"], 1, []]);
 }

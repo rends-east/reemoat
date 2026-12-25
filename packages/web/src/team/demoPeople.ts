@@ -1,6 +1,6 @@
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
-import { DEMO_PROJECTS, ME, T0 } from "./demoData";
+import { blankProject, DEMO_PROJECTS, ME, T0 } from "./demoData";
 import type { Agent, Invitation, Link, Member, OwnInvitation, PrivateProject, Project, Workspace } from "./types";
 
 const DAY = 86_400_000;
@@ -18,14 +18,13 @@ const person = (userId: string, name: string, role: Member["role"], projects?: s
 });
 
 /** People, projects and settings of the stand-in, kept for the life of the page. */
-export function demoPeople(agents: Agent[], rekey: (prefix: string) => void): PeopleCalls {
+export function demoPeople(agents: Agent[], rekey: (prefix: string) => void, projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }))): PeopleCalls {
   const workspaces: Workspace[] = [
     { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, chainLimit: 10, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done." },
   ];
   const members = [person(ME, ME, "owner"), person("u_mira", "Mira", "admin"), person("u_tom", "Tom", "member"), person("u_ana", "Ana", "guest", ["p_web"])];
-  const projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }));
   const listed = new Map<string, string[]>([["p_daemon", [ME, "u_mira"]], ["p_web", ["u_ana"]], ["p_hiring", ["u_mira"]]]);
-  let hidden: Project[] = [{ id: "p_hiring", name: "Hiring", access: "private", mine: false, manager: "u_mira" }];
+  let hidden: Project[] = [blankProject("p_hiring", "Hiring", "private", { mine: false, manager: "u_mira", createdBy: "u_mira" })];
   let waiting: Invitation[] = [{ id: "i_sent", email: "lee@example.com", role: "member", invitedBy: ME, createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY }];
   let mine: OwnInvitation[] = [
     { id: "i_demo", email: "rin@example.com", role: "member", invitedBy: "u_kim", createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY, workspace: { id: "w_hill", name: "Hillside", slug: "hillside" }, state: "pending", inviter: { name: "Kim" } },
@@ -120,7 +119,7 @@ export function demoPeople(agents: Agent[], rekey: (prefix: string) => void): Pe
     joinByLink: async () => joined("Northshore", "northshore", link?.role ?? "member"),
     projects: async () => projects.map((one) => ({ ...one })),
     createProject: async (_w, name, access) => {
-      const made: Project = { id: fresh("p"), name, access, mine: access === "private", manager: access === "private" ? ME : null };
+      const made = blankProject(fresh("p"), name, access);
       projects.push(made);
       if (made.mine) listed.set(made.id, [ME]);
       return made;

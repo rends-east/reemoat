@@ -100,7 +100,10 @@ export function Links({ task, writes }: { task: Task; writes: boolean }): ReactN
   // A parent, a subtask and itself are refused by the server, so they are not offered.
   const kin = under(state.tasks, task.id);
   for (let up: string | null = task.parentId; up !== null && !kin.has(up); up = state.tasks.find((one) => one.id === up)?.parentId ?? null) kin.add(up);
-  const empty = waits.length === 0 && blocks.length === 0 && task.hiddenBlockers === 0;
+  const original = state.tasks.find((one) => one.id === task.duplicateOf);
+  const copies = state.tasks.filter((one) => one.duplicateOf === task.id);
+  const taken = state.tasks.filter((one) => one.duplicateOf !== null).map((one) => one.id);
+  const empty = waits.length === 0 && blocks.length === 0 && task.hiddenBlockers === 0 && original === undefined && copies.length === 0;
   if (empty && !writes) return null;
   return (
     <section aria-label="Waits for and blocks" className="flex flex-col gap-1">
@@ -119,6 +122,32 @@ export function Links({ task, writes }: { task: Task; writes: boolean }): ReactN
         ))}
       </ul>
       {writes && <TaskPicker label="Add a task that waits for this" without={new Set([...kin, ...blocks.map((one) => one.id)])} onPick={(one) => block(one, [...one.blockedBy, task.id])} />}
+      {original !== undefined && (
+        <>
+          <h3 className="mt-2 text-xs text-muted">Duplicate of</h3>
+          <ul>
+            <TaskRow task={original} removeLabel="" />
+          </ul>
+          {writes && <p className="px-1.5 text-xs text-muted">Choosing another status removes the mark.</p>}
+        </>
+      )}
+      {copies.length > 0 && (
+        <>
+          <h3 className="mt-2 text-xs text-muted">Duplicates of this</h3>
+          <ul>
+            {copies.map((one) => (
+              <TaskRow key={one.id} task={one} removeLabel="" />
+            ))}
+          </ul>
+        </>
+      )}
+      {writes && copies.length === 0 && (
+        <TaskPicker
+          label={original === undefined ? "Mark as a duplicate of…" : "Change the original"}
+          without={new Set([task.id, ...(task.duplicateOf === null ? [] : [task.duplicateOf]), ...taken])}
+          onPick={(one) => void store.patchTask(task.id, { duplicateOf: one.id })}
+        />
+      )}
     </section>
   );
 }

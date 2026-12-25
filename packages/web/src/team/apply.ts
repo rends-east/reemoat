@@ -41,6 +41,12 @@ function without(held: Held, gone: (task: Task) => boolean): Partial<Held> {
   return { tasks: held.tasks.filter((task) => !gone(task)), runs };
 }
 
+/** Many deleted at once, taken off in one draw. */
+export function deletedTasks(held: Held, ids: readonly string[]): Partial<Held> {
+  const gone = new Set(ids);
+  return { ...without(held, (task) => gone.has(task.id)), deleted: new Set([...held.deleted, ...ids]) };
+}
+
 /** What one feed event does to what the page holds. */
 export function applyEvent(held: Held, event: FeedEvent): Applied {
   switch (event.kind) {
@@ -77,7 +83,9 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
     case "project.people": {
       const { people: _people, ...project } = event.data;
       const before = held.projects.find((one) => one.id === project.id);
-      const patch = { projects: upsert(held.projects, project), peopleTick: held.peopleTick + 1 };
+      // A project says its numbers changed often; the lists of who is where are read again only for what can move them.
+      const moved = event.kind !== "project.changed" || before === undefined || (["name", "access", "mine", "manager", "leadId"] as const).some((key) => before[key] !== project[key]);
+      const patch = { projects: upsert(held.projects, project), ...(moved && { peopleTick: held.peopleTick + 1 }) };
       const appeared = event.kind !== "project.created" && (before === undefined || (project.mine && !before.mine));
       return appeared ? { patch, reread: true } : { patch };
     }

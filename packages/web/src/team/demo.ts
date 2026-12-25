@@ -1,15 +1,17 @@
 import { ApiError } from "../http";
-import type { TeamClient } from "./api";
+import type { TaskPatch, TeamClient } from "./api";
+import { demoBatch } from "./demoBatch";
 import { demoBoard } from "./demoBoard";
 import { demoFiles } from "./demoFiles";
 import { demoInbox } from "./demoInbox";
 import { demoPeople } from "./demoPeople";
+import { demoProjects } from "./demoProjects";
 import { demoTalk } from "./demoTalk";
 import type { FeedListener } from "./feed";
-import { filledTask } from "./ties";
+import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
-import { AGENTS, LIVE_SCRIPT, MACHINES, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
-import { isActive, type Agent, type FeedEvent, type Run, type RunEvent, type Task } from "./types";
+import { AGENTS, HISTORY, LIVE_SCRIPT, MACHINES, DEMO_PROJECTS, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
+import { isActive, type Agent, type FeedEvent, type Project, type Run, type RunEvent, type Task } from "./types";
 
 const STEP_MS = 2500;
 const REPLY_MS = 900;
@@ -30,7 +32,10 @@ export function createDemoClient(): TeamClient {
   const publish = (event: Unnumbered): void => {
     seq += 1;
     for (const listener of listeners) listener.event({ ...event, seq } as FeedEvent);
+    if (event.kind.startsWith("task.")) recount();
   };
+  // Set once the projects are there.
+  let recount = (): void => {};
   const find = (taskId: string): Task => {
     const task = tasks.find((one) => one.id === taskId);
     if (task === undefined) throw new ApiError(404, "not_found", "No such task");
@@ -91,14 +96,45 @@ export function createDemoClient(): TeamClient {
     }
   }, STEP_MS);
 
+  const projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }));
+  const people = demoPeople(agents, (prefix) => {
+    for (const task of tasks) task.key = `${prefix}-${task.number}`;
+  }, projects);
+  const shelves = demoProjects({
+    people, projects, tasks, publish,
+    changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }),
+    erase: (taskId) => board.calls.deleteTask("", taskId),
+  });
+  recount = shelves.recount;
+
   const files = demoFiles({ find, touch: (taskId) => void touch(find(taskId)) });
+
+  const patchTask = async (taskId: string, patch: TaskPatch): Promise<Task> => {
+    const task = find(taskId);
+    const before = task.agentId;
+    if (patch.projectId !== undefined && patch.projectId !== task.projectId) shelves.requireOpen(patch.projectId);
+    const original = patch.duplicateOf;
+    if (original !== undefined) {
+      if (original === taskId) throw new ApiError(400, "bad_request", "a task is no duplicate of itself");
+      if (find(original).duplicateOf !== null) throw new ApiError(409, "duplicate_target_is_duplicate", "that task is itself a duplicate");
+      if (tasks.some((one) => one.duplicateOf === taskId)) throw new ApiError(409, "task_has_duplicates", "other tasks are duplicates of this one");
+      if (task.duplicateOf !== original) HISTORY.push({ type: "event", id: id("h"), taskId, at: Date.now(), kind: "duplicate", actor: { type: "person", id: ME }, data: { to: original } });
+    }
+    const { start: _start, ...fields } = marking(patch);
+    if (fields.status !== undefined && fields.status !== task.status) task.position = board.top(fields.status);
+    if (patch.agentId) task.personId = null;
+    if (patch.personId) task.agentId = null;
+    Object.assign(task, fields);
+    if (patch.start !== false && patch.agentId !== undefined && patch.agentId !== null && patch.agentId !== before) queue(task, patch.agentId);
+    return touch(task);
+  };
 
   return {
     ...board.calls,
+    ...demoBatch({ tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
     ...files.calls,
-    ...demoPeople(agents, (prefix) => {
-      for (const task of tasks) task.key = `${prefix}-${task.number}`;
-    }),
+    ...people,
+    ...shelves.calls,
     ...demoTalk({ agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
     ...demoInbox(
       tasks,
@@ -132,6 +168,7 @@ export function createDemoClient(): TeamClient {
       const now = Date.now();
       const attach = files.take(input.fileIds ?? []);
       const parent = input.parentId === undefined ? undefined : find(input.parentId);
+      shelves.requireOpen(input.projectId ?? parent?.projectId ?? null);
       const task: Task = filledTask({
         id: id("t"), number: Math.max(...tasks.map((one) => one.number)) + 1, title: input.title, description: input.description ?? "",
         status: input.status ?? "todo", agentId: input.agentId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
@@ -145,17 +182,7 @@ export function createDemoClient(): TeamClient {
       publish({ kind: "task.created", data: board.shown(task) });
       return touch(task);
     },
-    patchTask: async (_w, taskId, patch) => {
-      const task = find(taskId);
-      const before = task.agentId;
-      if (patch.status !== undefined && patch.status !== task.status) task.position = board.top(patch.status);
-      if (patch.agentId) task.personId = null;
-      if (patch.personId) task.agentId = null;
-      const { start: _start, ...fields } = patch;
-      Object.assign(task, fields);
-      if (patch.start !== false && patch.agentId !== undefined && patch.agentId !== null && patch.agentId !== before) queue(task, patch.agentId);
-      return touch(task);
-    },
+    patchTask: (_w, taskId, patch) => patchTask(taskId, patch),
     run: async (_w, runId) => ({ ...runs.find((run) => run.id === runId)! }),
     runEvents: async (_w, runId, after) => {
       const list = events.get(runId) ?? [];

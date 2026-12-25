@@ -46,6 +46,10 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const [wide, setWide] = useState(false);
   const [busy, setBusy] = useState(false);
   const agent = state.agents.find((one) => one.id === agentId);
+  // An archived project takes no new task, so one named by the preset or archived meanwhile is let go.
+  const projects = state.projects.filter((one) => !one.archived);
+  const project = projects.find((one) => one.id === projectId);
+  const shelved = state.projects.find((one) => one.id === projectId && one.archived);
   const w = state.workspace?.id ?? "";
   const slot = `reemoat.team.new.${w}`;
   const uploads = useUploads(slot);
@@ -67,7 +71,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       description: draft.description,
       status,
       ...(agentId !== "" && { agentId }),
-      ...(projectId !== "" && { projectId }),
+      ...(project !== undefined && { projectId: project.id }),
       ...(preset.parentId !== undefined && { parentId: preset.parentId }),
       ...(files.ids.length > 0 && { fileIds: files.ids }),
     });
@@ -147,14 +151,17 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
               }
             />
             <Dropdown
-              items={[{ value: "", label: "No project" }, ...state.projects.map((one) => ({ value: one.id, label: one.name }))]}
-              value={projectId}
+              items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
+              value={project?.id ?? ""}
               onChange={setProjectId}
               title="Project"
-              trigger={<span className="truncate">{state.projects.find((one) => one.id === projectId)?.name ?? "No project"}</span>}
+              trigger={<span className="truncate">{project?.name ?? "No project"}</span>}
             />
             <Dropdown items={agentItems(state.agents, false)} value={agentId} onChange={setAgentId} title="Assignee" trigger={<AssigneeLabel agent={agent} />} />
           </div>
+          {shelved !== undefined && (
+            <p role="status" className="text-xs text-muted">{shelved.name} is archived, so the task will be in no project.</p>
+          )}
           {agent !== undefined && (
             <p role="status" className="rounded-md bg-raised px-3 py-2 text-xs">
               A run will start: {agent.name} begins as soon as the task is created.

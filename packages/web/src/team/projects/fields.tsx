@@ -1,0 +1,118 @@
+import { CalendarDays, UserRound } from "lucide-react";
+import type { ReactNode } from "react";
+import { Dropdown, FIELD, Icon, type DropdownItem } from "../../ui/bits";
+import { assigneeItems, AssigneeLabel, personName } from "../board/Assign";
+import { useApp } from "../context";
+import { PRIORITY_NAME, PriorityMark } from "../parts";
+import { dayWords } from "../ties";
+import { PROJECT_STATUSES, type LeadType, type Priority, type Project, type ProjectStatus } from "../types";
+import { late, progressOf, PROJECT_STATUS_NAME } from "./words";
+
+export function Field({ name, children }: { name: string; children: ReactNode }): ReactNode {
+  return (
+    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 py-1">
+      <span className="text-xs text-muted">{name}</span>
+      <div className="min-w-0 text-sm">{children}</div>
+    </div>
+  );
+}
+
+export function StatusPick({ value, writes, onChange }: { value: ProjectStatus; writes: boolean; onChange: (next: ProjectStatus) => void }): ReactNode {
+  if (!writes) return PROJECT_STATUS_NAME[value];
+  return (
+    <Dropdown<ProjectStatus>
+      items={PROJECT_STATUSES.map((one) => ({ value: one, label: PROJECT_STATUS_NAME[one] }))}
+      value={value}
+      onChange={onChange}
+      title="Status"
+      trigger={<span className="truncate">{PROJECT_STATUS_NAME[value]}</span>}
+    />
+  );
+}
+
+export function PriorityPick({ value, writes, onChange }: { value: Priority; writes: boolean; onChange: (next: Priority) => void }): ReactNode {
+  const shown = (
+    <span className="flex min-w-0 items-center gap-2">
+      <PriorityMark priority={value} />
+      <span className="truncate">{PRIORITY_NAME[value]}</span>
+    </span>
+  );
+  if (!writes) return shown;
+  return (
+    <Dropdown<Priority>
+      items={(Object.keys(PRIORITY_NAME) as Priority[]).map((one) => ({ value: one, label: PRIORITY_NAME[one], adornment: <PriorityMark priority={one} /> }))}
+      value={value}
+      onChange={onChange}
+      title="Priority"
+      trigger={shown}
+    />
+  );
+}
+
+export type Lead = { leadType: LeadType | null; leadId: string | null };
+
+export function LeadName({ leadType, leadId }: Lead): ReactNode {
+  const { state } = useApp();
+  if (leadType === "person") return <AssigneeLabel agent={undefined} person={personName(state.members, leadId)} />;
+  const agent = leadType === "agent" ? state.agents.find((one) => one.id === leadId) : undefined;
+  if (agent !== undefined) return <AssigneeLabel agent={agent} />;
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-muted">
+      <Icon as={UserRound} size={16} />
+      <span className="truncate">{leadId === null ? "No lead" : "An archived agent"}</span>
+    </span>
+  );
+}
+
+export function LeadPick({ lead, writes, onChange }: { lead: Lead; writes: boolean; onChange: (next: Lead) => void }): ReactNode {
+  const { state } = useApp();
+  if (!writes) return <LeadName {...lead} />;
+  const [none, ...rest] = assigneeItems(state.agents, state.members, false);
+  const items: DropdownItem<string>[] = [{ ...none!, label: "No lead" }, ...rest.map((one) => ({ ...one, description: null }))];
+  const value = lead.leadId === null ? "" : lead.leadType === "person" ? `person:${lead.leadId}` : lead.leadId;
+  return (
+    <Dropdown
+      items={items}
+      value={value}
+      onChange={(next) => {
+        if (next === value) return;
+        if (next === "") onChange({ leadType: null, leadId: null });
+        else if (next.startsWith("person:")) onChange({ leadType: "person", leadId: next.slice("person:".length) });
+        else onChange({ leadType: "agent", leadId: next });
+      }}
+      title="Lead"
+      trigger={<LeadName {...lead} />}
+    />
+  );
+}
+
+export function DayPick({ value, label, writes, onChange }: { value: string | null; label: string; writes: boolean; onChange: (next: string | null) => void }): ReactNode {
+  if (!writes) return <span className={value === null ? "text-muted" : ""}>{value === null ? "None" : dayWords(value)}</span>;
+  return <input type="date" value={value ?? ""} aria-label={label} onChange={(event) => onChange(event.target.value === "" ? null : event.target.value)} className={`${FIELD} w-full min-w-0`} />;
+}
+
+export function Progress({ project }: { project: Pick<Project, "progress"> }): ReactNode {
+  const { done, total } = progressOf(project);
+  if (total === 0) return <span className="text-xs text-faint">No tasks</span>;
+  return (
+    <span className="inline-flex items-center gap-2 text-xs text-muted tabular-nums">
+      <span aria-hidden="true" className="h-1.5 w-16 overflow-hidden rounded-full bg-raised">
+        <span className="block h-full bg-brand" style={{ width: `${(done / total) * 100}%` }} />
+      </span>
+      {done} of {total} done
+    </span>
+  );
+}
+
+export function Dates({ project }: { project: Pick<Project, "startOn" | "dueOn" | "status"> }): ReactNode {
+  const { startOn, dueOn } = project;
+  if (startOn === null && dueOn === null) return null;
+  const overdue = late(project, Date.now());
+  return (
+    <span className={`inline-flex items-center gap-1 text-xs tabular-nums ${overdue ? "font-medium text-danger" : "text-muted"}`}>
+      <Icon as={CalendarDays} size={12} />
+      {startOn !== null && dueOn !== null ? `${dayWords(startOn)} to ${dayWords(dueOn)}` : dueOn !== null ? `Due ${dayWords(dueOn)}` : `Starts ${dayWords(startOn!)}`}
+      {overdue && <span className="sr-only">overdue</span>}
+    </span>
+  );
+}

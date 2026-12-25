@@ -4,12 +4,31 @@ import type { Label, Task, TaskStatus } from "./types";
 export const closed = (status: TaskStatus): boolean => status === "done" || status === "cancelled";
 
 const BARE = {
-  priority: "none", personId: null, parentId: null, stage: null, hiddenBlockers: 0, waiting: false, startOn: null, dueOn: null, position: 0,
+  priority: "none", personId: null, parentId: null, stage: null, hiddenBlockers: 0, waiting: false, startOn: null, dueOn: null, position: 0, duplicateOf: null,
 } as const;
 
 /** A task with every field, whatever the server that sent it knew of. */
 export const filledTask = <T extends Partial<Task> & { id: string }>(task: T): T & Task =>
   ({ ...BARE, blockedBy: [], labelIds: [], children: { total: 0, closed: 0 }, ...task }) as unknown as T & Task;
+
+export const REFUSALS: Record<string, string> = {
+  duplicate_target_is_duplicate: "That task is itself a duplicate. Choose the task it is a duplicate of.",
+  task_has_duplicates: "Other tasks are duplicates of this one, so it cannot be marked as a duplicate itself.",
+};
+
+/** What a change does to the duplicate mark, drawn before the server says. */
+export function marking<T extends { duplicateOf?: string; status?: TaskStatus }>(change: T): T & { duplicateOf?: string | null; status?: TaskStatus } {
+  if (change.duplicateOf !== undefined) return { ...change, status: "cancelled" };
+  return change.status !== undefined && change.status !== "cancelled" ? { ...change, duplicateOf: null } : change;
+}
+
+/** The history entry `duplicate`; a task the reader does not see is left out of it. */
+export function duplicateWords(who: string, data: unknown, name: (id: string) => string): string {
+  const { from, to } = (data ?? {}) as { from?: unknown; to?: unknown };
+  if (typeof to === "string") return `${who} marked it as a duplicate of ${name(to)}`;
+  if (typeof from === "string") return `${who} removed the mark of a duplicate of ${name(from)}`;
+  return `${who} changed the duplicate mark`;
+}
 
 export const byPosition = (a: Task, b: Task): number => a.position - b.position || (a.id < b.id ? -1 : 1);
 

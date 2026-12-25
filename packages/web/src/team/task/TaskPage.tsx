@@ -78,6 +78,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
 
   const own = runs ?? (task.run === null ? [] : [task.run]);
   const parent = state.tasks.find((one) => one.id === task.parentId);
+  const original = state.tasks.find((one) => one.id === task.duplicateOf);
   const waits = task.blockedBy.flatMap((one) => state.tasks.find((other) => other.id === one) ?? []).filter((one) => !closed(one.status));
   const agentName = state.agents.find((one) => one.id === task.agentId)?.name;
 
@@ -162,6 +163,14 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                   <StatusMark status={parent.status} size={13} />
                   <span className="truncate underline decoration-edge-strong underline-offset-2">{parent.title}</span>
                   {parent.children.total > 0 && <ProgressRing done={parent.children.closed} total={parent.children.total} />}
+                </a>
+              )}
+              {original !== undefined && (
+                <a href={href.task(original.id)} className="mt-1 flex min-h-8 min-w-0 items-center gap-2 text-xs text-muted hover:text-fg">
+                  <span className="shrink-0">Duplicate of</span>
+                  <StatusMark status={original.status} size={13} />
+                  <span className="shrink-0">{taskKey(original)}</span>
+                  <span className="truncate underline decoration-edge-strong underline-offset-2">{original.title}</span>
                 </a>
               )}
               {task.waiting && !closed(task.status) && (
