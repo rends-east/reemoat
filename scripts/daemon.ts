@@ -67,6 +67,7 @@ import { TaskDesk } from "../src/tasks/desk.js";
 import { Folders } from "../src/team/folders.js";
 import { TeamLink } from "../src/team/link.js";
 import { TeamRunner } from "../src/team/runner.js";
+import { TeamDesk } from "../src/team/tools.js";
 import { createPeerNetwork } from "../src/peers/links.js";
 import { resolveUploadRoot, Uploads } from "../src/uploads.js";
 import { DAEMON_VERSION } from "../src/version.js";
@@ -436,8 +437,11 @@ const tasks = new TaskDesk({
   },
 });
 peers.serveTasks();
+const teamUrl = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
+const teamDesk = teamUrl.length === 0 ? null : TeamDesk.open({ url: teamUrl, localOnly: () => deviceGate.localOnly });
+if (teamDesk !== null) peers.serveTeam();
 // Whatever the env and the policy say: ask_question and the board's tools need no messaging switch (Q2.250, Q2.259).
-const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks);
+const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks, teamDesk);
 peers.setEndpoint(peerEndpoint.url);
 registry.setPeerMcpServers((sessionId, capabilities, launch) => peers.mcpServersFor(sessionId, capabilities, launch));
 registry.setPeerMessagesOff((sessionId) => peers.conversationSwitchedOff(sessionId));
@@ -659,6 +663,7 @@ function startTeamLink(local: { host: string; port: number }): void {
     localOnly: () => deviceGate.localOnly,
     runner: (teamRunner = new TeamRunner({
       registry,
+      ...(teamDesk === null ? {} : { tools: teamDesk }),
       folders: Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`) }),
       onWarning: (detail) => console.error(`team: ${detail}`),
     })),

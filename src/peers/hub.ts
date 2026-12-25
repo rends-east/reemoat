@@ -264,6 +264,7 @@ export class PeerHub {
   private readonly settleMs: number;
   private endpoint: string | null = null;
   private tasksServed = false;
+  private teamServed = false;
   // One per launch: a bearer stops naming the session when its process ends or a new one is handed out.
   private readonly tokenBySession = new Map<string, string>();
   private readonly sessionByToken = new Map<string, string>();
@@ -387,7 +388,7 @@ export class PeerHub {
     const session = this.registry.get(sessionId);
     const messaging = this.allowed && session?.peerMessages !== false;
     // Also served with messaging off: a question or a file is for the session's own person, which no messaging switch is about (Q2.250, Q2.252).
-    if (!messaging && session?.takesPosedQuestions !== true && session?.sendsFiles !== true && !(this.tasksServed && session?.teamRun !== true)) return [];
+    if (!messaging && session?.takesPosedQuestions !== true && session?.sendsFiles !== true && !(this.tasksServed && session?.teamRun !== true) && !(this.teamServed && session?.teamRun === true)) return [];
     const bearer = launch?.bearer ?? null;
     const token = bearer?.token ?? randomBytes(32).toString("base64url");
     this.tokenBySession.set(sessionId, token);
@@ -438,6 +439,15 @@ export class PeerHub {
   /** A team run's task is on the team server, so this machine's board is not its to touch. */
   listsTasks(callerId: string): boolean {
     return this.registry.get(callerId)?.teamRun !== true;
+  }
+
+  listsTeam(callerId: string): boolean {
+    return this.registry.get(callerId)?.teamRun === true;
+  }
+
+  /** Once a team desk is open: a team run's tools are injected whatever messaging says. */
+  serveTeam(): void {
+    this.teamServed = true;
   }
 
   /** Once a task desk is open: its tools are for the session's own person, so the server is injected whatever messaging says (Q2.259). */

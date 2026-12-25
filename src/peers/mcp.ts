@@ -6,6 +6,7 @@ import { PEER_SERVER_NAME } from "./envelope.js";
 import { SEND_FILE_INSTRUCTIONS, SEND_FILE_TOOL, SEND_FILE_TOOL_NAME, sentFileText, type SendFileResult } from "./files.js";
 import type { TaskDesk } from "../tasks/desk.js";
 import { callTaskTool } from "../tasks/mcp.js";
+import { TEAM_INSTRUCTIONS, TEAM_TOOL_NAMES, TEAM_TOOLS, type TeamDesk } from "../team/tools.js";
 import { BOARD_AGENT_INSTRUCTIONS, BOARD_APPLY_TOOL, DISPATCH_INSTRUCTIONS, TASK_INSTRUCTIONS, TASK_TOOL_NAMES, TASK_TOOLS } from "../tasks/tools.js";
 
 export const PEER_MCP_PATH = "/mcp";
@@ -83,9 +84,9 @@ export class PeerMcpEndpoint {
   ) {}
 
   /** Without `tasks` the four task tools are neither listed nor answered. */
-  static async listen(hub: PeerHub, tasks: TaskDesk | null = null): Promise<PeerMcpEndpoint> {
+  static async listen(hub: PeerHub, tasks: TaskDesk | null = null, team: TeamDesk | null = null): Promise<PeerMcpEndpoint> {
     const server = createServer((req, res) => {
-      void handle(hub, tasks, req, res).catch(() => {
+      void handle(hub, tasks, team, req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500);
         res.end();
       });
@@ -109,7 +110,7 @@ export class PeerMcpEndpoint {
   }
 }
 
-async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | null, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if ((req.url ?? "").split("?")[0] !== PEER_MCP_PATH) {
     res.writeHead(404).end();
     return;
@@ -153,6 +154,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
   const id = message.id;
   const params = isRecord(message.params) ? message.params : {};
   const desk = tasks !== null && hub.listsTasks(caller) ? tasks : null;
+  const run = team !== null && hub.listsTeam(caller) ? team : null;
   switch (message.method) {
     case "initialize": {
       const asked = params["protocolVersion"];
@@ -168,6 +170,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
             desk !== null ? TASK_INSTRUCTIONS : null,
             desk?.isDispatch(caller) === true ? DISPATCH_INSTRUCTIONS : null,
             desk?.isBoardAgent(caller) === true ? BOARD_AGENT_INSTRUCTIONS : null,
+            run !== null ? TEAM_INSTRUCTIONS : null,
             SUBAGENT_INSTRUCTIONS,
           ]
             .filter((part): part is string => part !== null)
@@ -188,6 +191,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
             ...(hub.listsFiles(caller) ? [{ ...SEND_FILE_TOOL, _meta: ALWAYS_LOAD }] : []),
             ...(desk !== null ? TASK_TOOLS : []),
             ...(desk?.isBoardAgent(caller) === true ? [BOARD_APPLY_TOOL] : []),
+            ...(run !== null ? TEAM_TOOLS : []),
           ],
         },
       });
@@ -196,7 +200,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
       // ask_question holds its POST open for the answer; a client that gives up on it leaves the card to a message, and stops a send_file copy.
       const gone = new AbortController();
       res.once("close", () => gone.abort());
-      reply(res, id, { result: await callTool(hub, desk, caller, params, gone.signal) });
+      reply(res, id, { result: await callTool(hub, desk, run, caller, params, gone.signal) });
       return;
     }
     // Includes 2026-07-28's server/discover, which claude and grok try first and fall back from on -32601 (measured).
@@ -208,6 +212,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
 async function callTool(
   hub: PeerHub,
   tasks: TaskDesk | null,
+  team: TeamDesk | null,
   caller: string,
   params: Record<string, unknown>,
   signal: AbortSignal,
@@ -220,6 +225,10 @@ async function callTool(
   // And these: the board is the caller's own person's, and only what crosses to another machine answers to a switch (Q2.259).
   const name = params["name"];
   if (tasks !== null && typeof name === "string" && TASK_TOOL_NAMES.includes(name)) return await callTaskTool(tasks, caller, name, args);
+  if (team !== null && typeof name === "string" && TEAM_TOOL_NAMES.includes(name)) {
+    const result = await team.call(caller, name, args);
+    return result.ok ? { content: [{ type: "text", text: JSON.stringify(result.answer) }], structuredContent: result.answer } : toolError(result.message);
+  }
   // An agent launched before a switch went off still holds the tools; every call is refused in words (Q2.244).
   const refusal = hub.callRefusal(caller);
   if (refusal !== null) return toolError(refusal, { code: "messaging_off" });

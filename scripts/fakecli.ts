@@ -8,6 +8,22 @@ import * as acp from "@agentclientprotocol/sdk";
 
 const cancels = new Map<string, () => void>();
 const folders = new Map<string, string>();
+const servers = new Map<string, acp.McpServer[]>();
+
+/** One MCP request to the server the session was given, as an agent's own client makes it. */
+async function rpc(sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  const server = servers.get(sessionId)?.find((one) => "url" in one && one.name === "reemoat");
+  if (server === undefined || !("url" in server)) return { error: "no reemoat server" };
+  const headers = Object.fromEntries(server.headers.map((one) => [one.name, one.value.replace(/\$\{(\w+)\}/g, (_, name: string) => process.env[name] ?? "")]));
+  const answer = await fetch(server.url, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  if (!answer.ok) return { status: answer.status };
+  const read = (await answer.json()) as { result?: unknown; error?: unknown };
+  return read.result ?? { error: read.error };
+}
 let stubborn = false;
 
 const git = (dir: string, ...args: string[]): unknown => execFileSync("git", ["-c", "user.name=fake", "-c", "user.email=fake@example.com", ...args], { cwd: dir, stdio: "ignore" });
@@ -40,6 +56,21 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
   }
   const [, word, argument = ""] = /fake:(\w+)(?::(\S+))?/.exec(prompt) ?? [];
   switch (word) {
+    case "steps":
+      return { stopReason: "max_turn_requests" };
+    case "rejected":
+      throw acp.RequestError.internalError({ errorKind: argument }, "the provider refused the request");
+    case "environment":
+      await say(JSON.stringify(process.env));
+      break;
+    case "tool": {
+      // fake:tool:<name>:<arguments as base64 JSON>, or fake:tool:list
+      const [name = "", encoded = ""] = argument.split(":");
+      const args: unknown = JSON.parse(Buffer.from(encoded, "base64").toString("utf8") || "{}");
+      const got = name === "list" ? await rpc(sessionId, "tools/list") : await rpc(sessionId, "tools/call", { name, arguments: args });
+      await say(JSON.stringify(got));
+      break;
+    }
     case "crash":
     case "vanish":
       await say("partial");
@@ -102,10 +133,12 @@ acp
   .onRequest(acp.methods.agent.session.new, (ctx) => {
     const sessionId = `fake_${randomBytes(8).toString("hex")}`;
     folders.set(sessionId, ctx.params.cwd);
+    servers.set(sessionId, ctx.params.mcpServers ?? []);
     return { sessionId };
   })
   .onRequest(acp.methods.agent.session.resume, (ctx) => {
     folders.set(ctx.params.sessionId, ctx.params.cwd);
+    servers.set(ctx.params.sessionId, ctx.params.mcpServers ?? []);
     return {};
   })
   .onRequest(acp.methods.agent.session.close, () => ({}))

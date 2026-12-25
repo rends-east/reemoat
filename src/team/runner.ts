@@ -24,6 +24,7 @@ import type { ManagedSession, SessionRegistry, SessionSnapshot } from "../regist
 import { runEvent, Said, storable } from "./events.js";
 import { FolderError, type Folders, type FolderStay, type FolderWait, type Handover } from "./folders.js";
 import { descendants, killPids } from "./killtree.js";
+import type { TeamDesk } from "./tools.js";
 
 const DEFAULT_SLOTS = 4;
 const CANCEL_GRACE_MS = 5_000;
@@ -36,6 +37,8 @@ const CLOSE_MS = 20_000;
 export interface TeamRunnerOptions {
   registry: SessionRegistry;
   folders: Folders;
+  /** Without it a run's agent has no team tools. */
+  tools?: TeamDesk;
   slots?: number;
   onWarning?: (detail: string) => void;
 }
@@ -75,6 +78,8 @@ interface Run {
   sent: Sent | null;
   cancelled: boolean;
   grace: NodeJS.Timeout | null;
+  /** Takes the run's team tools back. */
+  revoke: (() => void) | null;
   /** Ends the wait on the turn. */
   settle: (() => void) | null;
   /** The server no longer wants to hear of it. */
@@ -99,11 +104,23 @@ function newRun(claimed: TeamClaimedRun): Run {
     cancelled: false,
     grace: null,
     settle: null,
+    revoke: null,
     orphaned: false,
   };
 }
 
 type TurnEnd = { outcome: TeamOutcome; error: TeamRunError | null };
+
+/** A code only where the agent says so in a field or a stop reason of its own; its words are not read. */
+function turnCode(stopReason: string, errorKind: unknown): string {
+  if (stopReason === "max_turn_requests") return "iteration_limit";
+  return errorKind === "invalid_request" ? "api_invalid_request" : stopReason;
+}
+
+/** An error event's `data.data.errorKind`, which claude's adapter fills in. */
+function kindOf(data: unknown): unknown {
+  return (data as { data?: { errorKind?: unknown } } | null)?.data?.errorKind;
+}
 
 function failure(code: string, message: string): TurnEnd {
   return { outcome: "failed", error: { code, message: storable(message).slice(0, TEAM_ERROR_MESSAGE_MAX_CHARS) } };
@@ -126,6 +143,7 @@ async function real(path: string): Promise<string> {
 export class TeamRunner {
   private readonly registry: SessionRegistry;
   private readonly folders: Folders;
+  private readonly tools: TeamDesk | null;
   private readonly slots: number;
   private readonly warn: (detail: string) => void;
   private readonly runs = new Map<string, Run>();
@@ -142,6 +160,7 @@ export class TeamRunner {
   constructor(options: TeamRunnerOptions) {
     this.registry = options.registry;
     this.folders = options.folders;
+    this.tools = options.tools ?? null;
     this.slots = options.slots ?? DEFAULT_SLOTS;
     this.warn = options.onWarning ?? (() => {});
   }
@@ -296,6 +315,7 @@ export class TeamRunner {
     if (run.finish !== null || run.cancelled) return;
     run.cancelled = true;
     run.abort.abort();
+    run.revoke?.();
     run.grace = setTimeout(() => {
       void this.kill(run).catch((error: unknown) => this.warn(`team run ${run.claimed.run}: could not kill its agent: ${describeError(error)}`));
     }, CANCEL_GRACE_MS);
@@ -404,6 +424,7 @@ export class TeamRunner {
       run.managed = managed;
       run.handle = managed.agentHandle;
       run.wait = null;
+      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task.id }) ?? null;
       this.changed();
       const prompt = stay.notice === null ? claimed.prompt : `${stay.notice}\n\n${claimed.prompt}`;
       end = await this.follow(run, managed, prompt);
@@ -416,6 +437,7 @@ export class TeamRunner {
       if (!run.abort.signal.aborted) end = await this.broke(error, claimed.cwd);
     } finally {
       if (this.closing && !run.cancelled) end = failure("daemon_shutdown", "the daemon was shutting down");
+      run.revoke?.();
       try {
         if (managed !== null) {
           if (run.handle?.kind === "local") tree = await descendants(run.handle.pid);
@@ -466,6 +488,7 @@ export class TeamRunner {
   private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {
     return new Promise((resolve) => {
       let said: string | null = null;
+      let kind: unknown;
       let prompted = false;
       let over = false;
       const offs: (() => void)[] = [];
@@ -481,7 +504,7 @@ export class TeamRunner {
         if (over) return;
         managed.log.flush();
         if (over) return;
-        settle(failure(managed.terminal ? "agent_exited" : "agent_error", said ?? managed.exit?.detail ?? "the agent stopped before its turn ended"));
+        settle(failure(managed.terminal ? "agent_exited" : turnCode("agent_error", kind), said ?? managed.exit?.detail ?? "the agent stopped before its turn ended"));
       };
       const look = (snapshot: SessionSnapshot): void => {
         if (over) return;
@@ -508,11 +531,14 @@ export class TeamRunner {
               run.events.push({ seq: ++run.seq, at: ts, ...told });
               this.changed();
             }
-            if (event.type === "error") said = event.message;
+            if (event.type === "error") {
+              said = event.message;
+              kind = kindOf(event.data);
+            }
             if (event.type !== "turn_end") return;
             if (event.stopReason === "end_turn") settle({ outcome: "succeeded", error: null });
             else if (event.stopReason === "cancelled") settle({ outcome: "cancelled", error: null });
-            else settle(failure(event.stopReason, said ?? `the agent's turn ended with ${event.stopReason}`));
+            else settle(failure(turnCode(event.stopReason, kind), said ?? `the agent's turn ended with ${event.stopReason}`));
           } catch (error) {
             this.warn(`team run ${run.claimed.run}: ${describeError(error)}`);
           }

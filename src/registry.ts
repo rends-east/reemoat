@@ -1251,7 +1251,8 @@ export class ManagedSession {
   }
 
   get peerMessages(): boolean {
-    return !this.peerMessagesOffValue;
+    // A team run is started by people who do not own this machine, so it writes to none of its sessions and hears from none.
+    return !this.peerMessagesOffValue && !this.teamRun;
   }
 
   get purpose(): SessionPurpose | null {
@@ -1458,7 +1459,7 @@ export class ManagedSession {
       title: this.titleValue,
       nickname: this.nicknameValue,
       pinned: this.pinnedValue,
-      peerMessages: !this.peerMessagesOffValue,
+      peerMessages: this.peerMessages,
       purpose: this.purposeValue,
       // Always emitted, null included: a client reads an absent rank as a daemon that cannot store an order.
       rank: this.rankValue,

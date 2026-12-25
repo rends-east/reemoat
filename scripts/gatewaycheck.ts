@@ -999,13 +999,14 @@ process.stdout.write("\nwhat may be signed, and from where\n");
     .filter((path) => /(?<![.\w])fetch\(/.test(readFileSync(path, "utf8")))
     .map((path) => relative(root, path))
     .sort();
-  // Every place this daemon speaks first, named: a fifth is a decision, and the one on a session's path is the gateway's alone.
+  // Every place this daemon speaks first, named: another is a decision, and the one on a session's path is the gateway's alone.
   check("the daemon's outbound calls are these and no others", callers, [
     "src/enroll.ts",
     "src/gateway/signin/identity.ts",
     "src/gateway/upstream.ts",
     "src/plugins/api.ts",
     "src/plugins/source.ts",
+    "src/team/tools.ts",
   ]);
 }
 
