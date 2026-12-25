@@ -47,7 +47,7 @@ export function ProjectsPage(): ReactNode {
               }}
             >
               <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} aria-label="Project name" placeholder="New project" className={`min-w-0 flex-1 basis-40 ${FIELD}`} />
-              <Dropdown<Access> label="Who sees it" items={accessItems} value={access} onChange={setAccess} trigger={<span>{ACCESS_NAME[access]}</span>} />
+              <Dropdown<Access> className="flex [&>button]:min-h-11" label="Who sees it" items={accessItems} value={access} onChange={setAccess} trigger={<span>{ACCESS_NAME[access]}</span>} />
               <Button type="submit" tone="primary" disabled={name.trim() === ""}>
                 <Icon as={Plus} size={14} />
                 Create

@@ -29,9 +29,12 @@ export function Agents(): ReactNode {
                 <AgentAvatar agent={agent} size={28} dim={!agent.online} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{agent.name}</span>
-                  <span className="block truncate text-xs text-muted">{[state.machines.find((one) => one.id === agent.machineId)?.name, agent.cwd].filter(Boolean).join(" · ")}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {[state.machines.find((one) => one.id === agent.machineId)?.name, agent.cwd, agent.mode === "worktree" && "works in a copy"].filter(Boolean).join(" · ")}
+                  </span>
                 </span>
                 {!agent.online && <span className="text-2xs text-faint">offline</span>}
+                {(rights.restore || state.machines.some((one) => one.id === agent.machineId && one.mine)) && <MaxRuns agent={agent} />}
               </li>
             ))}
           </ul>
@@ -80,5 +83,29 @@ function Archived({ agent, onDone }: { agent: Agent; onDone: () => void }): Reac
         </span>
       )}
     </li>
+  );
+}
+
+const RUN_LIMITS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 50];
+
+/** How many of its runs may be at work at once. */
+function MaxRuns({ agent }: { agent: Agent }): ReactNode {
+  const { store } = useApp();
+  const held = agent.maxRuns ?? 6;
+  const offered = RUN_LIMITS.includes(held) ? RUN_LIMITS : [...RUN_LIMITS, held].sort((a, b) => a - b);
+  return (
+    <Dropdown
+      variant="chip"
+      label={`Runs at once of ${agent.name}`}
+      align="right"
+      items={offered.map((one) => ({ value: String(one), label: `${one} at once` }))}
+      value={String(held)}
+      onChange={(next) =>
+        void store.act((w) => store.client.setMaxRuns(w, agent.id, Number(next))).then((done) => {
+          if (done) void store.refreshAgents();
+        })
+      }
+      trigger={<span className="text-xs">{held} at once</span>}
+    />
   );
 }

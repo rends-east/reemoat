@@ -13,7 +13,8 @@ import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader, useShell } from "../shell/PageHeader";
 import { isActive, type Task } from "../types";
-import { Activity, Composer } from "./Activity";
+import { Composer } from "../comments/Composer";
+import { Activity } from "./Activity";
 import { Editable } from "./Editable";
 import { Props, StatusField } from "./Props";
 
@@ -24,7 +25,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
   const [hidden, setHidden] = useStored("reemoat.team.propsHidden", "0");
   const [drawer, setDrawer] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const { assign, dialog } = useAssign();
+  const assign = useAssign();
   const task = state.tasks.find((one) => one.id === id);
   const runs = state.runs.get(id);
   const writes = rightsOf(state.workspace?.role).write;
@@ -85,7 +86,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
             className="tap inline-flex min-h-8 items-center gap-1.5 rounded-full border border-edge px-2.5 text-xs font-medium whitespace-nowrap text-brand"
           >
             <WorkingMark still={task.run?.status !== "running"} />
-            {task.run?.status === "running" ? "Working" : "Queued"}
+            {task.run?.status === "running" ? "Working" : task.run?.status === "waiting_folder" ? "Waiting for folder" : "Queued"}
           </button>
         )}
         <Menu align="right" panelClassName="w-52" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label="Task actions" size="nav" expanded={open} onClick={toggle} />}>
@@ -108,7 +109,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                   className={`${menuRow("center")} hover:bg-raised`}
                   onClick={() => {
                     close();
-                    void store.patchTask(task.id, { status: "cancelled" });
+                    ui.change(task, { status: "cancelled" });
                   }}
                 >
                   <Icon as={X} size={14} />
@@ -149,13 +150,11 @@ export function TaskPage({ id }: { id: string }): ReactNode {
               <Activity task={task} runs={own} />
             </div>
           </div>
-          {extras !== null && (
-            <div className="pb-safe shrink-0 border-t border-edge bg-surface pt-2">
-              <div className="mx-auto w-full max-w-3xl px-4 sm:px-8">
-                <Composer key={task.id} task={task} />
-              </div>
+          <div className="pb-safe shrink-0 border-t border-edge bg-surface pt-2">
+            <div className="mx-auto w-full max-w-3xl px-4 pb-2 sm:px-8">
+              <Composer key={task.id} task={task} />
             </div>
-          )}
+          </div>
         </div>
         {docked && (
           <aside aria-label="Properties" className="relative w-72 shrink-0 overflow-y-auto border-l border-edge p-4">
@@ -175,7 +174,6 @@ export function TaskPage({ id }: { id: string }): ReactNode {
           </aside>
         </div>
       )}
-      {dialog}
     </>
   );
 }

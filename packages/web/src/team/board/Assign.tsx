@@ -1,8 +1,8 @@
-import { Play, UserRound } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Button, Dropdown, Icon, type DropdownItem } from "../../ui/bits";
+import { UserRound } from "lucide-react";
+import type { ReactNode } from "react";
+import { Dropdown, Icon, type DropdownItem } from "../../ui/bits";
 import { useApp } from "../context";
-import { AgentAvatar, Modal } from "../parts";
+import { AgentAvatar } from "../parts";
 import type { Agent, Task } from "../types";
 
 const NONE = "";
@@ -38,44 +38,13 @@ export function AssigneeLabel({ agent }: { agent: Agent | undefined }): ReactNod
   );
 }
 
-/** Giving a task to an agent starts a run, so it is asked first. */
-export function useAssign(): { assign: (task: Task, agentId: string) => void; dialog: ReactNode } {
-  const { store, ui, state } = useApp();
-  const [asking, setAsking] = useState<{ task: Task; agentId: string } | null>(null);
-  const agent = state.agents.find((one) => one.id === asking?.agentId);
-  const assign = (task: Task, agentId: string): void => {
+/** Giving a task to an agent may start a run, which `ui.change` asks about first. */
+export function useAssign(): (task: Task, agentId: string) => void {
+  const { ui } = useApp();
+  return (task, agentId) => {
     if (agentId === NEW) ui.newAgent();
-    else if (agentId === NONE) void store.patchTask(task.id, { agentId: null });
-    else if (agentId !== task.agentId) setAsking({ task, agentId });
+    else if (agentId !== (task.agentId ?? NONE)) ui.change(task, { agentId: agentId === NONE ? null : agentId });
   };
-  const dialog =
-    asking === null ? null : (
-      <Modal
-        title="Start a run?"
-        onClose={() => setAsking(null)}
-        footer={
-          <>
-            <Button onClick={() => setAsking(null)}>Cancel</Button>
-            <Button
-              tone="primary"
-              onClick={() => {
-                setAsking(null);
-                void store.patchTask(asking.task.id, { agentId: asking.agentId });
-              }}
-            >
-              <Icon as={Play} size={14} />
-              Assign and start
-            </Button>
-          </>
-        }
-      >
-        <p className="text-sm">
-          {agent?.name} will start working on <strong>{asking.task.title}</strong>.
-        </p>
-        {agent?.online === false && <p className="mt-2 text-sm text-muted">Its machine is offline, so the run waits in the queue.</p>}
-      </Modal>
-    );
-  return { assign, dialog };
 }
 
 export function AssigneeField({ task, onPick, id, labelledBy }: { task: Task; onPick: (agentId: string) => void; id?: string; labelledBy?: string }): ReactNode {

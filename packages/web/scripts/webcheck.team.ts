@@ -119,6 +119,7 @@ process.stdout.write("\nthe team page: what a feed event does to what is held\n"
     projects: [{ id: "p", name: "P", access: "private" as const, mine: true, manager: "u" }],
     runs: new Map([["a", []]]),
     peopleTick: 0,
+    talk: new Map(),
   };
   check("a hidden event changes nothing", applyEvent(held, { seq: 1, kind: "hidden" }), { patch: {} });
   check("a task out of sight is removed", applyEvent(held, { seq: 1, kind: "task.gone", data: { id: "a" } }).patch.tasks?.map((one) => one.id), ["b"]);
@@ -192,4 +193,112 @@ process.stdout.write("\nthe team page: the feed's close codes\n");
   check("4409 starts over", await run(4409), ["restart", 0]);
   check("anything else dials again", await run(1006), [1]);
   check("a ticket for a workspace that is no longer mine leaves it", await run(undefined, 404), ["left", 0]);
+}
+
+const talk = await import("../src/team/talk.js");
+type Comment = import("../src/team/types.js").Comment;
+type Run = import("../src/team/types.js").Run;
+const { refusalText } = await import("../src/team/comments/refusal.js");
+
+process.stdout.write("\nthe team page: mentions in the box and on the wire\n");
+{
+  const ada = { type: "agent" as const, id: "g_1", name: "Ada" };
+  check("an @ before the caret is being typed", [talk.mentionAt("ask @Ad", 7), talk.mentionAt("(@", 2), talk.mentionAt("mail@ex", 7), talk.mentionAt("@Ada done", 9)], [
+    { start: 4, query: "Ad" }, { start: 1, query: "" }, null, null,
+  ]);
+  const inserted = talk.insertMention({ ...talk.EMPTY_DRAFT, text: "ask @Ad now" }, { start: 4, query: "Ad" }, ada);
+  check("choosing writes the name and remembers whom", [inserted.draft.text, inserted.caret, inserted.draft.picked], ["ask @Ada now", 9, [ada]]);
+  check("it is sent as the contract's link", talk.composed(inserted.draft), "ask [@Ada](mention://agent/g_1) now");
+  check("not inside code, and not once the name is gone", [talk.composed({ text: "`@Ada` @Adam", picked: [ada] }), talk.composed({ text: "@Ada", picked: [] })], ["`@Ada` @Adam", "@Ada"]);
+  const adaTwo = { type: "member" as const, id: "u_2", name: "Ada" };
+  const both = talk.insertMention({ ...inserted.draft, text: "@Ada @" }, { start: 5, query: "" }, adaTwo);
+  check("two of one name are told apart, each to its own address", talk.composed(both.draft), "[@Ada](mention://agent/g_1) [@Ada 2](mention://member/u_2) ");
+  const back = talk.decomposed("hi [@Ada](mention://agent/g_1) and `[@x](mention://agent/g_9)`");
+  check("a stored text goes back into the box", [back.text, back.picked], ["hi @Ada and `[@x](mention://agent/g_9)`", [ada]]);
+  check("and is drawn as a name, a picture left alone", talk.shownText("[@Ada](mention://agent/g_1) ![a](mention://agent/g_1)"), "**@Ada** ![a](mention://agent/g_1)");
+  const adaOther = { type: "agent" as const, id: "g_2", name: "Ada" };
+  const twins = "[@Ada](mention://agent/g_1) and [@Ada](mention://agent/g_2), [@Ada](mention://agent/g_1)";
+  const edited = talk.decomposed(twins);
+  check("two agents of one name stay two through an edit", [edited.text, edited.picked.map((one) => one.id)], ["@Ada and @Ada 2, @Ada", ["g_1", adaOther.id]]);
+  check("and go back each to its own address", talk.composed(edited), "[@Ada](mention://agent/g_1) and [@Ada 2](mention://agent/g_2), [@Ada](mention://agent/g_1)");
+  let n = 0;
+  const first = talk.keyed(talk.EMPTY_DRAFT, "a", () => `k${++n}`);
+  check("the same send keeps its key and another text gets one", [talk.keyed(first, "a", () => `k${++n}`).key, talk.keyed(first, "b", () => `k${++n}`).key], ["k1", "k2"]);
+  check("an edit's draft keeps the revision it began on", talk.readDraft(JSON.stringify({ text: "a", picked: [], revision: 2 })).revision, 2);
+  check("a draft that cannot be read is empty", [talk.readDraft("{"), talk.readDraft(null)], [talk.EMPTY_DRAFT, talk.EMPTY_DRAFT]);
+}
+
+process.stdout.write("\nthe team page: who a comment would start, asked after a pause\n");
+{
+  const scheduled: (() => void)[] = [];
+  const answers: ((value: string) => void)[] = [];
+  const got: (string | null)[] = [];
+  const asker = talk.debounced(
+    (_question: string) => new Promise<string>((resolve) => answers.push(resolve)),
+    (value) => got.push(value),
+    (run) => {
+      scheduled.push(run);
+      return () => scheduled.splice(scheduled.indexOf(run), 1);
+    },
+  );
+  asker.set("a");
+  asker.set("ab");
+  check("typing on leaves one question waiting", scheduled.length, 1);
+  scheduled.shift()!();
+  asker.set("abc");
+  scheduled.shift()!();
+  answers[1]!("new");
+  answers[0]!("old");
+  await sleep(0);
+  check("an old answer does not overwrite a new one", got, ["new"]);
+  asker.set(null);
+  check("nothing to ask clears at once", got, ["new", null]);
+}
+
+process.stdout.write("\nthe team page: comments, history and runs as a page\n");
+{
+  const comment = (id: string, parentId: string | null, createdAt: number, extra: Partial<Comment> = {}): Comment => ({
+    id, taskId: "t", parentId, author: { type: "person", id: "u" }, kind: "comment", text: id, mentions: [], runId: null, revision: 1, createdAt, editedAt: null, resolved: null, deleted: false, system: null, ...extra,
+  });
+  const found = talk.threads([comment("c", "b", 3), comment("a", null, 1), comment("b", "a", 2), comment("d", "zz", 4)]);
+  check("replies to replies sit under the top one, a lost parent alone", found.map((one) => [one.root.id, one.replies.map((reply) => reply.id)]), [["a", ["b", "c"]], ["d", []]]);
+  const run = { id: "r", queuedAt: 2, finishedAt: 10 } as Run;
+  const entries = [{ type: "comment" as const, comment: comment("a", null, 5) }, { type: "event" as const, id: "h", at: 1, kind: "created", actor: { type: "person", id: "u" }, data: {} }];
+  check("the page runs in time order", talk.feedItems(entries, [run]).map((one) => one.key), ["h", "r", "a"]);
+  const answer = comment("x", null, 10, { author: { type: "agent", id: "g" }, runId: "r" });
+  const during = { ...answer, createdAt: 7 };
+  check("the posted answer is not repeated, a word said meanwhile does not hide it", [talk.answeredByComment(run, [{ type: "comment", comment: answer }]), talk.answeredByComment(run, [{ type: "comment", comment: during }])], [true, false]);
+  check("an older revision arriving late changes nothing", talk.upsertComment([{ type: "comment", comment: comment("a", null, 1, { revision: 3, text: "new" }) }], comment("a", null, 1, { revision: 2 })), [
+    { type: "comment", comment: comment("a", null, 1, { revision: 3, text: "new" }) },
+  ]);
+
+  const names = { person: () => "Rin", agent: (id: string) => (id === "g" ? "Ada" : "an agent"), project: () => "Web", status: (value: string) => value.toUpperCase() };
+  const codes = ["mention_refused", "run_failed", "chain_limit", "not_started", "delegated_failed", "delegated_gave_up"];
+  check("every system code has words", codes.filter((code) => talk.systemWords({ code }, "Ada") === code.replaceAll("_", " ")), []);
+  check("a failure names the agent and what went wrong", talk.systemWords({ code: "run_failed", detail: { code: "machine_lost", message: null } }, "Ada"), "Ada's run failed: machine lost");
+  check("a refused call names them as typed", talk.systemWords({ code: "mention_refused", targets: ["Bo", "Cy"] }, null), "Could not call Bo, Cy.");
+  const event = (kind: string, data: unknown): Parameters<typeof talk.eventWords>[0] => ({ type: "event", id: "h", at: 0, kind, actor: { type: "person", id: "u" }, data });
+  check("history reads as sentences", [talk.eventWords(event("status", { from: "todo", to: "done" }), names), talk.eventWords(event("agent", { to: "g" }), names), talk.eventWords(event("agent", { from: "g", to: null }), names)], [
+    "Rin moved it from TODO to DONE", "Rin assigned it to Ada", "Rin unassigned it",
+  ]);
+  check("a project not named is not guessed at", [talk.eventWords(event("project", { from: "p" }), names), talk.eventWords(event("project", {}), names)], ["Rin moved it out of Web", "Rin changed the project"]);
+  check("each outcome is said, a refusal with its reason", [talk.outcomeWords({ status: "coalesced", reason: null }, "Ada"), talk.outcomeWords({ status: "blocked", reason: "chain_limit" }, "Ada", true)], [
+    "Added to Ada's waiting run", "Ada will not start: the chain of runs reached the workspace's limit",
+  ]);
+  const { ApiError } = await import("../src/http.js");
+  check("a conflict of revisions is said plainly", refusalText(new ApiError(409, "revision_conflict", "x")).includes("changed while you were editing"), true);
+}
+
+process.stdout.write("\nthe team page: the feed's comments and history\n");
+{
+  const comment: Comment = { id: "c", taskId: "t", parentId: null, author: { type: "person", id: "u" }, kind: "comment", text: "hi", mentions: [], runId: null, revision: 1, createdAt: 1, editedAt: null, resolved: null, deleted: false, system: null };
+  const held = { workspace: null, workspaces: [], tasks: [], agents: [], members: [], projects: [], runs: new Map(), peopleTick: 0, talk: new Map([["t", []]]) };
+  const added = applyEvent(held, { seq: 1, kind: "comment.created", data: comment }).patch;
+  check("a comment lands on an opened task", added.talk?.get("t")?.length, 1);
+  check("and on none that was not opened", applyEvent(held, { seq: 1, kind: "comment.created", data: { ...comment, taskId: "other" } }).patch, {});
+  const gone = applyEvent({ ...held, ...added }, { seq: 2, kind: "comment.deleted", data: { id: "c", taskId: "t" } }).patch;
+  check("a deleted one goes", gone.talk?.get("t"), []);
+  const entry = { type: "event" as const, id: "h", at: 1, kind: "created", actor: { type: "person", id: "u" }, data: {} };
+  const once = applyEvent(held, { seq: 1, kind: "history.added", data: { taskId: "t", entry } }).patch;
+  check("history is added once", applyEvent({ ...held, ...once }, { seq: 2, kind: "history.added", data: { taskId: "t", entry } }).patch.talk?.get("t")?.length, 1);
 }

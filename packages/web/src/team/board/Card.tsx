@@ -30,7 +30,7 @@ export function Card({
   const { state } = useApp();
   const agent = state.agents.find((one) => one.id === (isActive(task.run) ? task.run?.agentId : task.agentId));
   const children = state.tasks.filter((one) => one.parentId === task.id);
-  const queued = task.run?.status === "queued" || task.run?.status === "claimed";
+  const queued = task.run?.status === "queued" || task.run?.status === "claimed" || task.run?.status === "waiting_folder";
   const running = task.run?.status === "running";
   const labels = task.labels ?? [];
   const project = state.projects.find((one) => one.id === task.projectId);
@@ -59,7 +59,7 @@ export function Card({
         {queued && (
           <span className="inline-flex items-center gap-1.5 text-2xs text-muted">
             <Spinner />
-            Queued
+            {task.run?.status === "waiting_folder" ? "Waiting for folder" : "Queued"}
           </span>
         )}
         {task.run?.status === "failed" && <span className="text-2xs font-medium text-danger">Run failed</span>}

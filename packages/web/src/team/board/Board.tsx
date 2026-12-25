@@ -21,9 +21,12 @@ export function Board(): ReactNode {
   const [view, setView] = useState(heldView);
   const change = (next: BoardView): void => setView(holdView(next));
   const scroller = useRef<HTMLDivElement | null>(null);
-  const move = (id: string, status: TaskStatus): void => void store.patchTask(id, { status });
+  const move = (id: string, status: TaskStatus): void => {
+    const task = store.get().tasks.find((one) => one.id === id);
+    if (task !== undefined && task.status !== status) ui.change(task, { status });
+  };
   const drag = useCardDrag(scroller, move);
-  const { assign, dialog } = useAssign();
+  const assign = useAssign();
   const [picked, setPicked] = useState<{ id: string; from: TaskStatus; to: TaskStatus } | null>(null);
   const [said, setSaid] = useState("");
 
@@ -183,7 +186,6 @@ export function Board(): ReactNode {
           </div>
         </div>
       )}
-      {dialog}
     </>
   );
 }

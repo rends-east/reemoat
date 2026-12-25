@@ -114,8 +114,7 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
     }
     const workspace = loaded.kind === "join" ? loaded.link.workspace : loaded.invitation.workspace;
     const role = loaded.kind === "join" ? loaded.link.role : loaded.invitation.role;
-    // The server names who asks by a link; an invitation carries an id alone, which only a member could read.
-    const by = loaded.kind === "join" ? loaded.link.createdBy.name : null;
+    const by = loaded.kind === "join" ? loaded.link.createdBy.name : (loaded.invitation.inviter?.name ?? null);
     const closed = loaded.kind === "invite" ? stateWords(loaded.invitation.state) : null;
     return (
       <>

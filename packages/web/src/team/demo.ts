@@ -1,8 +1,9 @@
 import { ApiError } from "../http";
 import type { Extras, TeamClient } from "./api";
 import { demoPeople } from "./demoPeople";
+import { demoTalk } from "./demoTalk";
 import type { FeedListener } from "./feed";
-import { AGENTS, chats, COMMENTS, HISTORY, LIVE_SCRIPT, MACHINES, ME, NOTICES, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
+import { AGENTS, chats, LIVE_SCRIPT, MACHINES, ME, NOTICES, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
 import { isActive, type Agent, type Chat, type ChatMessage, type FeedEvent, type Run, type RunEvent, type Task } from "./types";
 
 const STEP_MS = 2500;
@@ -83,7 +84,6 @@ export function createDemoClient(): TeamClient {
   }, STEP_MS);
 
   const chatList: Chat[] = chats();
-  const comments = [...COMMENTS];
   const changed = new Set<() => void>();
   const announce = (): void => {
     for (const listener of changed) listener();
@@ -101,15 +101,6 @@ export function createDemoClient(): TeamClient {
     me: ME,
     chats: () => chatList,
     notices: () => NOTICES,
-    comments: (taskId) => comments.filter((one) => one.taskId === taskId),
-    history: (taskId) => {
-      const written = HISTORY.filter((one) => one.taskId === taskId);
-      return written.length > 0 ? written : [{ id: `h_${taskId}`, at: find(taskId).createdAt, text: `${ME} created the task` }];
-    },
-    addComment: (taskId, parentId, body) => {
-      comments.push({ id: id("c"), taskId, parentId, author: ME, agentId: null, at: Date.now(), body });
-      announce();
-    },
     newChat: (agentId) => {
       const chat: Chat = { id: id("h"), agentId, title: "New chat", unread: 0, pinned: false, messages: [] };
       chatList.unshift(chat);
@@ -161,6 +152,7 @@ export function createDemoClient(): TeamClient {
     ...demoPeople(agents, (prefix) => {
       for (const task of tasks) task.key = `${prefix}-${task.number}`;
     }),
+    ...demoTalk({ agents, runs, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
     extras,
     me: async () => ({ id: ME, name: ME }),
     signedIn: () => true,
@@ -187,7 +179,7 @@ export function createDemoClient(): TeamClient {
       };
       task.key = `${tasks[0]?.key.split("-")[0] ?? "RMT"}-${task.number}`;
       tasks.push(task);
-      if (task.agentId !== null) queue(task, task.agentId);
+      if (task.agentId !== null && input.start !== false) queue(task, task.agentId);
       publish({ kind: "task.created", data: { ...task } });
       return touch(task);
     },
@@ -195,7 +187,7 @@ export function createDemoClient(): TeamClient {
       const task = find(taskId);
       const before = task.agentId;
       Object.assign(task, patch);
-      if (patch.agentId !== undefined && patch.agentId !== null && patch.agentId !== before) queue(task, patch.agentId);
+      if (patch.start !== false && patch.agentId !== undefined && patch.agentId !== null && patch.agentId !== before) queue(task, patch.agentId);
       return touch(task);
     },
     run: async (_w, runId) => ({ ...runs.find((run) => run.id === runId)! }),

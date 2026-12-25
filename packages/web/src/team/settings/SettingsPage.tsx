@@ -30,7 +30,10 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
   const [asking, setAsking] = useState<"leave" | "delete" | null>(null);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const changed = Object.entries(draft).some(([key, value]) => value !== (workspace[key as keyof typeof draft] ?? ""));
+  const [chain, setChain] = useState<string | null>(null);
+  const limit = Number(chain);
+  const chainBad = chain !== null && !(Number.isInteger(limit) && limit >= 1 && limit <= 100);
+  const changed = (chain !== null && chain !== String(workspace.chainLimit ?? 10)) || Object.entries(draft).some(([key, value]) => value !== (workspace[key as keyof typeof draft] ?? ""));
   const value = (key: keyof typeof draft): string => draft[key] ?? workspace[key] ?? "";
   const soleOwner = workspace.role === "owner" && state.members.filter((one) => one.role === "owner").length < 2;
 
@@ -62,7 +65,7 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
     const name = draft.name?.trim();
     if (name === "") return setError("A workspace needs a name.");
     try {
-      await store.client.patchWorkspace(workspace.id, { ...draft, ...(name !== undefined && { name }) });
+      await store.client.patchWorkspace(workspace.id, { ...draft, ...(name !== undefined && { name }), ...(chain !== null && { chainLimit: limit }) });
       await store.enter(workspace.slug);
       toast("ok", "Saved");
     } catch (cause) {
@@ -89,9 +92,28 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
         {workspace.description !== undefined && field("description", "Description", "", 3, 32_000)}
         {workspace.context !== undefined && field("context", "Context for agents", "What every agent here should know.", 5, 16_000)}
         {field("prefix", "Task prefix", "Changing it renames every task's key.", 0, 10)}
+        {workspace.chainLimit !== undefined && (
+          <div className="mb-3">
+            <label htmlFor="setting-chain" className={FIELD_LABEL}>
+              Chain limit
+            </label>
+            <input
+              id="setting-chain"
+              type="number"
+              min={1}
+              max={100}
+              readOnly={!rights.settings}
+              value={chain ?? String(workspace.chainLimit)}
+              onChange={(event) => setChain(event.target.value)}
+              aria-invalid={chainBad}
+              className={`mt-1 w-32 ${FIELD} block`}
+            />
+            <p className={`mt-1 text-xs ${chainBad ? "text-danger" : "text-faint"}`}>How many runs agents may start from one another before a person has to step in: 1 to 100.</p>
+          </div>
+        )}
         {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
         {rights.settings && (
-          <Button tone="primary" disabled={!changed} onClick={() => void save().then(() => setDraft({}))}>
+          <Button tone="primary" disabled={!changed || chainBad} onClick={() => void save().then(() => (setDraft({}), setChain(null)))}>
             Save
           </Button>
         )}

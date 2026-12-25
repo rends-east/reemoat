@@ -9,6 +9,9 @@ import { href, shareable } from "../route";
 import type { Invitation, Link, Role } from "../types";
 import { Section } from "./TeamPage";
 
+/** A dropdown beside fields and buttons takes their height. */
+const TALL = "flex [&>button]:min-h-11";
+
 const roleItems = (roles: readonly Role[]) => roles.map((role) => ({ value: role, label: ROLE_NAME[role] }));
 
 const INVITE_REFUSAL: Record<string, string> = {
@@ -57,7 +60,7 @@ export function Invitations(): ReactNode {
       >
         <div className="flex flex-wrap gap-2">
           <input {...VERBATIM_FIELD} type="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-label="Email address" placeholder="name@example.com" className={`min-w-0 flex-1 basis-48 ${FIELD}`} />
-          <Dropdown<Role> label="Role" items={roleItems(["admin", "member", "guest"])} value={role} onChange={setRole} trigger={<span>{ROLE_NAME[role]}</span>} />
+          <Dropdown<Role> className={TALL} label="Role" items={roleItems(["admin", "member", "guest"])} value={role} onChange={setRole} trigger={<span>{ROLE_NAME[role]}</span>} />
           <Button type="submit" tone="primary" disabled={!ready}>Invite</Button>
         </div>
         {role === "guest" && <ProjectChecks projects={state.projects} chosen={chosen} onChange={setChosen} />}
@@ -143,7 +146,7 @@ export function ShareLink(): ReactNode {
 
   const spent = link !== null && ((link.expiresAt !== null && link.expiresAt <= Date.now()) || link.usesLeft === 0);
   const picker = (label: string, items: { value: string; label: string }[], value: string, onChange: (next: string) => void): ReactNode => (
-    <Dropdown label={label} items={items} value={value} onChange={onChange} trigger={<span>{items.find((one) => one.value === value)?.label}</span>} />
+    <Dropdown className={TALL} label={label} items={items} value={value} onChange={onChange} trigger={<span>{items.find((one) => one.value === value)?.label}</span>} />
   );
 
   return (
@@ -161,7 +164,7 @@ export function ShareLink(): ReactNode {
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <Dropdown<Role> label="Role" items={roleItems(["admin", "member"])} value={role} onChange={setRole} trigger={<span>{ROLE_NAME[role]}</span>} />
+        <Dropdown<Role> className={TALL} label="Role" items={roleItems(["admin", "member"])} value={role} onChange={setRole} trigger={<span>{ROLE_NAME[role]}</span>} />
         {picker("Lifetime", LIVES, hours, setHours)}
         {picker("Uses", USES, uses, setUses)}
         <Button

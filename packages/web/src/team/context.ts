@@ -1,12 +1,14 @@
 import { createContext, useContext } from "react";
-import type { Extras } from "./api";
+import type { Extras, TaskPatch } from "./api";
 import { useTeam, type TeamState, type TeamStore } from "./store";
-import type { TaskStatus } from "./types";
+import type { Task, TaskStatus } from "./types";
 
 export interface Ui {
   newTask(preset?: { status?: TaskStatus; parentId?: string; projectId?: string }): void;
   newWorkspace(): void;
   search(): void;
+  /** A change of status or agent, asked about first when it would start a run. */
+  change(task: Task, patch: TaskPatch): void;
   newAgent(): void;
 }
 

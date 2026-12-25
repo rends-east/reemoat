@@ -1,4 +1,5 @@
-import type { Agent, FeedEvent, Member, Project, Run, Task, Workspace } from "./types";
+import { upsertComment } from "./talk";
+import type { Agent, FeedEvent, Member, Project, Run, Task, TimelineEntry, Workspace } from "./types";
 
 export interface Held {
   workspace: Workspace | null;
@@ -8,6 +9,8 @@ export interface Held {
   members: Member[];
   projects: Project[];
   runs: Map<string, Run[]>;
+  /** The history and comments of the tasks somebody has opened, by task. */
+  talk: Map<string, TimelineEntry[]>;
   /** Bumped when who is where changed, for the pages that read their own lists. */
   peopleTick: number;
 }
@@ -22,6 +25,12 @@ export function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return list.some((one) => one.id === item.id) ? list.map((one) => (one.id === item.id ? item : one)) : [...list, item];
 }
 
+/** Changes one opened task's page; a task nobody opened reads everything when somebody does. */
+function said(held: Held, taskId: string, change: (entries: TimelineEntry[]) => TimelineEntry[]): Applied {
+  const entries = held.talk.get(taskId);
+  return entries === undefined ? { patch: {} } : { patch: { talk: new Map(held.talk).set(taskId, change(entries)) } };
+}
+
 function without(held: Held, gone: (task: Task) => boolean): Partial<Held> {
   const runs = new Map(held.runs);
   for (const task of held.tasks) if (gone(task)) runs.delete(task.id);
@@ -33,6 +42,16 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
   switch (event.kind) {
     case "hidden":
       return { patch: {} };
+    case "comment.created":
+    case "comment.changed":
+      return said(held, event.data.taskId, (entries) => upsertComment(entries, event.data));
+    case "comment.deleted":
+      return said(held, event.data.taskId, (entries) => entries.filter((one) => one.type !== "comment" || one.comment.id !== event.data.id));
+    case "history.added": {
+      const added = event.data.entry;
+      if (added.type === "comment") return said(held, event.data.taskId, (entries) => upsertComment(entries, added.comment));
+      return said(held, event.data.taskId, (entries) => (entries.some((one) => one.type === "event" && one.id === added.id) ? entries : [...entries, added]));
+    }
     case "workspace.changed": {
       const before = held.workspace;
       if (before === null || before.id !== event.data.id) return { patch: {} };

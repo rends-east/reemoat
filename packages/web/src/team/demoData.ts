@@ -1,4 +1,4 @@
-import type { Agent, Chat, Comment, Machine, Notice, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
+import type { Agent, Chat, Comment, HistoryEvent, Machine, Notice, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -11,7 +11,7 @@ export const MACHINES: Machine[] = [
 ];
 
 export const AGENTS: Agent[] = [
-  { id: "g_builder", name: "Builder", machineId: "m_studio", harness: "claude", cwd: "/srv/reemoat", instructions: "Small commits, run the checks.", online: true, busy: true },
+  { id: "g_builder", name: "Builder", machineId: "m_studio", harness: "claude", cwd: "/srv/reemoat", instructions: "Small commits, run the checks.", online: true, busy: true, mode: "worktree", maxRuns: 6 },
   { id: "g_reviewer", name: "Reviewer", machineId: "m_studio", harness: "codex", cwd: "/srv/reemoat", instructions: "Read the diff and say what breaks.", online: true, busy: false },
   { id: "g_scout", name: "Scout", machineId: "m_attic", harness: "kimi", cwd: "/home/rin/notes", instructions: "Investigate and report. Change nothing.", online: false, busy: false },
 ];
@@ -102,6 +102,10 @@ export const RUNS: Run[] = [
   makeRun("r_live3", 3, "g_builder", "running", 4 * 60_000, null),
   makeRun("r_done7", 7, "g_reviewer", "succeeded", 5 * HOUR, 11 * 60_000, { text: "Limit is in place: 10 attempts a minute per address, with a test for the 429." }),
   makeRun("r_done4", 4, "g_builder", "succeeded", 2 * DAY, 9 * 60_000, { text: "Stored the last acknowledged sequence beside the session." }),
+  makeRun("r_wait5", 5, "g_builder", "waiting_folder", 3 * 60_000, null, { startedAt: null, waiting: { folder: "reemoat", by: "Reviewer" }, sessionId: null }),
+  makeRun("r_branch6", 6, "g_reviewer", "succeeded", 2 * HOUR, 14 * 60_000, {
+    text: "The divider is drawn where the turn was cut.", try: 2, retryOf: "r_first6", handover: { branch: "agent/reviewer/6", commits: 3, leftovers: null, kept: null },
+  }),
   makeRun("r_q14", 14, "g_reviewer", "queued", 90_000, null),
   makeRun("r_q9", 9, "g_scout", "queued", 2 * HOUR, null),
   makeRun("r_done10", 10, "g_builder", "succeeded", 9 * HOUR, 23 * 60_000, { text: "Twelve screens checked in both palettes; two contrast fixes." }),
@@ -179,17 +183,30 @@ export function seedEvents(): Map<string, RunEvent[]> {
   ]);
 }
 
+const said = (id: string, author: Comment["author"], ago: number, words: string, extra: Partial<Comment> = {}): Comment => ({
+  id, taskId: taskId(3), parentId: null, author, kind: "comment", text: words, mentions: [], runId: null, revision: 1, createdAt: T0 - ago, editedAt: null, resolved: null, deleted: false, system: null, ...extra,
+});
+const rin = { type: "person", id: ME } as const;
+const mira = { type: "person", id: "u_mira" } as const;
+const builder = { type: "agent", id: "g_builder" } as const;
+const reviewer = { type: "agent", id: "g_reviewer" } as const;
+
 export const COMMENTS: Comment[] = [
-  { id: "c_1", taskId: taskId(3), parentId: null, author: ME, agentId: null, at: T0 - 27 * HOUR, body: "The first try died halfway. Start over, and keep the replay separate from the boot sweep." },
-  { id: "c_2", taskId: taskId(3), parentId: "c_1", author: "Builder", agentId: "g_builder", at: T0 - 26 * HOUR, body: "Agreed. I will store the acknowledged sequence first (RMT-4), then replay from it." },
-  { id: "c_3", taskId: taskId(3), parentId: "c_1", author: "Mira", agentId: null, at: T0 - 25 * HOUR, body: "Please also cover a restart while a permission is pending." },
-  { id: "c_4", taskId: taskId(3), parentId: null, author: "Reviewer", agentId: "g_reviewer", at: T0 - 2 * HOUR, body: "One thing to watch: a replayed tool call must not run twice." },
+  said("c_1", rin, 27 * HOUR, "[@Builder](mention://agent/g_builder) the first try died halfway. Start over, and keep the replay separate from the boot sweep."),
+  said("c_2", builder, 26 * HOUR, "Agreed. I will store the acknowledged sequence first (RMT-4), then replay from it.", { parentId: "c_1", runId: "r_fail3" }),
+  said("c_3", mira, 25 * HOUR, "Please also cover a restart while a permission is pending.", { parentId: "c_1", editedAt: T0 - 24 * HOUR }),
+  said("c_s", { type: "system", id: "system" }, 24 * HOUR, "", { parentId: "c_1", kind: "system", system: { code: "run_failed", runId: "r_fail3", detail: { code: "agent_exited", message: "the agent's process exited" } } }),
+  said("c_4", reviewer, 2 * HOUR, "One thing to watch: a replayed tool call must not run twice.", { kind: "progress_update" }),
+  said("c_5", mira, 8 * HOUR, "Should the divider say why it restarted?", { resolved: { at: T0 - 7 * HOUR, by: rin } }),
+  said("c_6", rin, 7 * HOUR, "Yes, one short line.", { parentId: "c_5" }),
+  said("c_7", mira, 90 * 60_000, "", { deleted: true }),
+  said("c_8", rin, 80 * 60_000, "Noted, I kept the question in the description.", { parentId: "c_7" }),
 ];
 
-export const HISTORY: { id: string; taskId: string; at: number; text: string }[] = [
-  { id: "h_1", taskId: taskId(3), at: T0 - 3 * DAY, text: "Rin created the task" },
-  { id: "h_2", taskId: taskId(3), at: T0 - 28 * HOUR, text: "Rin assigned it to Builder" },
-  { id: "h_3", taskId: taskId(3), at: T0 - 5 * 60_000, text: "Rin moved it to In progress" },
+export const HISTORY: (HistoryEvent & { taskId: string })[] = [
+  { type: "event", id: "h_1", taskId: taskId(3), at: T0 - 3 * DAY, kind: "created", actor: rin, data: {} },
+  { type: "event", id: "h_2", taskId: taskId(3), at: T0 - 28 * HOUR, kind: "agent", actor: rin, data: { from: null, to: "g_builder" } },
+  { type: "event", id: "h_3", taskId: taskId(3), at: T0 - 5 * 60_000, kind: "status", actor: rin, data: { from: "todo", to: "in_progress" } },
 ];
 
 export const NOTICES: Notice[] = [

@@ -20,7 +20,7 @@ const person = (userId: string, name: string, role: Member["role"], projects?: s
 /** People, projects and settings of the stand-in, kept for the life of the page. */
 export function demoPeople(agents: Agent[], rekey: (prefix: string) => void): PeopleCalls {
   const workspaces: Workspace[] = [
-    { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done." },
+    { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, chainLimit: 10, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done." },
   ];
   const members = [person(ME, ME, "owner"), person("u_mira", "Mira", "admin"), person("u_tom", "Tom", "member"), person("u_ana", "Ana", "guest", ["p_web"])];
   const projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }));
@@ -28,7 +28,7 @@ export function demoPeople(agents: Agent[], rekey: (prefix: string) => void): Pe
   let hidden: Project[] = [{ id: "p_hiring", name: "Hiring", access: "private", mine: false, manager: "u_mira" }];
   let waiting: Invitation[] = [{ id: "i_sent", email: "lee@example.com", role: "member", invitedBy: ME, createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY }];
   let mine: OwnInvitation[] = [
-    { id: "i_demo", email: "rin@example.com", role: "member", invitedBy: "u_kim", createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY, workspace: { id: "w_hill", name: "Hillside", slug: "hillside" }, state: "pending" },
+    { id: "i_demo", email: "rin@example.com", role: "member", invitedBy: "u_kim", createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY, workspace: { id: "w_hill", name: "Hillside", slug: "hillside" }, state: "pending", inviter: { name: "Kim" } },
   ];
   let link: Link | null = { code: "demo", role: "member", expiresAt: T0 + 5 * DAY, usesLeft: 8, createdBy: ME };
   let archived: Agent[] = [{ id: "g_old", name: "Nightly", machineId: "m_attic", harness: "codex", cwd: "/srv/nightly", instructions: "", online: false, busy: false, archived: true }];

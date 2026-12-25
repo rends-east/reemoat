@@ -4,6 +4,12 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { Field } from "../../ui/kit/Field";
 import { useApp } from "../context";
 import { Modal } from "../parts";
+import type { FolderMode } from "../types";
+
+const FOLDER_MODES: { value: FolderMode; name: string; about: string }[] = [
+  { value: "in_place", name: "In the folder itself", about: "One run at a time, on your files as they are; nothing is committed or switched for you." },
+  { value: "worktree", name: "In a copy of it", about: "Your folder is left as it is, and the work comes back as a branch." },
+];
 
 export function NewAgent({ onClose }: { onClose: () => void }): ReactNode {
   const { store, state } = useApp();
@@ -13,12 +19,13 @@ export function NewAgent({ onClose }: { onClose: () => void }): ReactNode {
   const [harness, setHarness] = useState(mine[0]?.harnesses[0]?.id ?? "");
   const [cwd, setCwd] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [mode, setMode] = useState<FolderMode>("in_place");
   const machine = mine.find((one) => one.id === machineId);
   const ready = name.trim() !== "" && machine !== undefined && harness !== "" && cwd.trim() !== "";
 
   const create = async (): Promise<void> => {
     if (!ready) return;
-    const made = await store.createAgent({ name: name.trim(), machineId, harness, cwd: cwd.trim(), ...(instructions !== "" && { instructions }) });
+    const made = await store.createAgent({ name: name.trim(), machineId, harness, cwd: cwd.trim(), ...(instructions !== "" && { instructions }), mode });
     if (made !== null) onClose();
   };
 
@@ -59,6 +66,18 @@ export function NewAgent({ onClose }: { onClose: () => void }): ReactNode {
           <Field label="Folder on that machine">
             {({ id }) => <input id={id} {...VERBATIM_FIELD} value={cwd} onChange={(event) => setCwd(event.target.value)} className={`${FIELD} w-full font-mono`} />}
           </Field>
+          <fieldset className="flex flex-col gap-1">
+            <legend className="mb-1 text-xs font-medium">Where it works</legend>
+            {FOLDER_MODES.map((one) => (
+              <label key={one.value} className="flex min-h-9 items-start gap-2 text-sm">
+                <input type="radio" name="folder-mode" className="mt-1 accent-brand" checked={mode === one.value} onChange={() => setMode(one.value)} />
+                <span>
+                  {one.name}
+                  <span className="block text-xs text-muted">{one.about}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
           <Field label="Instructions">
             {({ id }) => (
               <textarea

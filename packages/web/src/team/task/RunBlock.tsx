@@ -1,11 +1,11 @@
-import { ChevronRight, ScrollText, Square } from "lucide-react";
+import { ChevronRight, Copy, GitBranch, RotateCcw, ScrollText, Square } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, DangerButton, Icon, Spinner, TwoStep } from "../../ui/bits";
+import { Button, DangerButton, Icon, IconButton, Spinner, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { WorkingMark } from "../../ui/Mark";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
-import { ago, AgentAvatar, duration, Modal } from "../parts";
+import { ago, AgentAvatar, copy, duration, Modal } from "../parts";
 import { rightsOf } from "../roles";
 import { foldRun } from "../steps";
 import { isActive, type Run } from "../types";
@@ -14,6 +14,7 @@ import { Steps } from "./Steps";
 export const RUN_WORD: Record<Run["status"], string> = {
   queued: "Queued",
   claimed: "Starting",
+  waiting_folder: "Waiting for folder",
   running: "Working",
   succeeded: "Finished",
   failed: "Failed",
@@ -22,7 +23,7 @@ export const RUN_WORD: Record<Run["status"], string> = {
 
 const TAIL = 4;
 
-export function RunBlock({ run }: { run: Run }): ReactNode {
+export function RunBlock({ run, answered = false }: { run: Run; answered?: boolean }): ReactNode {
   const { store, state } = useApp();
   const active = isActive(run);
   const rights = rightsOf(state.workspace?.role);
@@ -45,7 +46,13 @@ export function RunBlock({ run }: { run: Run }): ReactNode {
   const rows = folded.rows;
   const hidden = all ? 0 : Math.max(0, rows.length - TAIL);
   // The run's own text repeats the words its events carry, so it is drawn only where none arrived.
-  const answer = folded.spoke ? folded.answer : active ? "" : (run.text ?? "");
+  const answer = answered ? "" : folded.spoke ? folded.answer : active ? "" : (run.text ?? "");
+  const nth = run.try ?? run.attempt;
+  const retry = (fresh: boolean): void =>
+    void store.act(async (w) => {
+      await store.client.retryRun(w, run.id, fresh);
+      await store.loadTask(run.taskId);
+    });
 
   return (
     <div id={run.id} className="rounded-lg border border-edge bg-surface">
@@ -65,6 +72,9 @@ export function RunBlock({ run }: { run: Run }): ReactNode {
           <span className="truncate text-xs text-faint tabular-nums">
             {steps > 0 && `${steps} ${steps === 1 ? "step" : "steps"} · `}
             {took === null ? ago(run.queuedAt) : duration(took)}
+            {nth > 1 && ` · try ${nth}`}
+            {run.retryOf != null && " · a retry"}
+            {(run.chain ?? 1) > 1 && ` · step ${run.chain} of a chain`}
           </span>
         </button>
         {active && rights.write && (
@@ -83,6 +93,13 @@ export function RunBlock({ run }: { run: Run }): ReactNode {
           />
         )}
       </div>
+      {run.status === "waiting_folder" && run.waiting != null && (
+        <p role="status" className="border-t border-edge px-3 py-2 text-xs">
+          Waiting for <strong>{run.waiting.folder}</strong>
+          {run.waiting.by === null ? "" : `, held by ${run.waiting.by}`}
+        </p>
+      )}
+      {run.handover != null && <Handover handover={run.handover} />}
       {open && rights.runDetails && (
         <div className="border-t border-edge px-3 py-2.5">
           {offline && <p className="mb-2 text-xs text-muted">Waiting for its machine to come back online.</p>}
@@ -110,11 +127,24 @@ export function RunBlock({ run }: { run: Run }): ReactNode {
               <Markdown text={answer} finished />
             </div>
           )}
-          <div className="mt-2 flex gap-1">
+          <div className="mt-2 flex flex-wrap gap-1">
             <Button size="sm" tone="ghost" onClick={() => setLog(true)}>
               <Icon as={ScrollText} size={13} />
               Full log
             </Button>
+            {!active && rights.write && (
+              <>
+                <Button size="sm" tone="ghost" onClick={() => retry(false)}>
+                  <Icon as={RotateCcw} size={13} />
+                  Retry
+                </Button>
+                {run.sessionId !== null && (
+                  <Button size="sm" tone="ghost" title="Retry without the earlier conversation" onClick={() => retry(true)}>
+                    Start over
+                  </Button>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
@@ -122,6 +152,36 @@ export function RunBlock({ run }: { run: Run }): ReactNode {
         <Modal title={`${agent?.name ?? "Agent"}, attempt ${run.attempt}`} wide onClose={() => setLog(false)}>
           <Steps rows={foldRun(events ?? [], false).rows} />
         </Modal>
+      )}
+    </div>
+  );
+}
+
+/** Where the work of a run in a copy went. */
+function Handover({ handover }: { handover: NonNullable<Run["handover"]> }): ReactNode {
+  const { branch, commits, leftovers, kept } = handover;
+  if (branch === null && leftovers === null && kept === null) return null;
+  return (
+    <div className="border-t border-edge px-3 py-2 text-xs">
+      {branch !== null && (
+        <p className="flex flex-wrap items-center gap-x-2">
+          <Icon as={GitBranch} size={13} className="text-muted" />
+          <code className="min-w-0 wrap-anywhere">{branch}</code>
+          <IconButton icon={Copy} label="Copy branch name" size="sm" onClick={() => copy(branch, "Branch name")} />
+          <span className="text-muted">
+            {commits} {commits === 1 ? "commit" : "commits"}
+          </span>
+        </p>
+      )}
+      {leftovers !== null && (
+        <p className="text-muted wrap-anywhere">
+          Uncommitted files are saved as <code>{leftovers}</code>
+        </p>
+      )}
+      {kept !== null && (
+        <p className="wrap-anywhere">
+          The copy could not be handed over and is kept at <code>{kept}</code>
+        </p>
       )}
     </div>
   );

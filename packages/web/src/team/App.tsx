@@ -12,6 +12,7 @@ import { at, go, href, useRoute, type Route, type Section } from "./route";
 import { useTeam, type TeamStore } from "./store";
 import type { TaskStatus } from "./types";
 import { Board } from "./board/Board";
+import { useStartAsk } from "./comments/StartAsk";
 import { NewAgent } from "./board/NewAgent";
 import { NewTask } from "./board/NewTask";
 import { ChatPage } from "./chat/ChatPage";
@@ -45,9 +46,10 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const [founding, setFounding] = useState(false);
   const [searching, setSearching] = useState(false);
   const [agent, setAgent] = useState(false);
+  const starts = useStartAsk(store);
   const ui = useMemo<Ui>(
-    () => ({ newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
-    [],
+    () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
+    [starts.change],
   );
   const value = useMemo(() => ({ store, ui }), [store, ui]);
 
@@ -94,8 +96,9 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     <TeamContext.Provider value={value}>
       {route.outside !== null ? (
         <JoinPage key={route.outside.code} outside={route.outside} />
-      ) : elsewhere && named === undefined && state.phase === "ready" ? (
-        <Unknown own={here.slug} />
+      ) : elsewhere && state.phase === "ready" ? (
+        // Nothing is drawn under another workspace's address: its pages would ask the open one for them.
+        named === undefined ? <Unknown own={here.slug} /> : <Loading />
       ) : state.phase === "ready" ? (
         <Shell route={route}>
           <Page route={route} />
@@ -103,6 +106,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
       ) : (
         <Gate store={store} />
       )}
+      {starts.dialog}
       {founding && <NewWorkspace onClose={() => setFounding(false)} />}
       {creating !== null && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
       {searching && state.phase === "ready" && <Palette onClose={() => setSearching(false)} />}
@@ -145,6 +149,17 @@ function Unknown({ own }: { own: string }): ReactNode {
   );
 }
 
+function Loading(): ReactNode {
+  return (
+    <div aria-busy="true" className="flex h-dvh gap-2 bg-ink p-2">
+      <div className="hidden w-12 md:block" />
+      <div className="flex-1 overflow-hidden rounded-lg border border-edge bg-surface">
+        <Skeleton rows={5} />
+      </div>
+    </div>
+  );
+}
+
 /** Everything before the workspace is on screen. */
 function Gate({ store }: { store: TeamStore }): ReactNode {
   const state = useTeam(store);
@@ -155,16 +170,7 @@ function Gate({ store }: { store: TeamStore }): ReactNode {
       </div>
     );
   }
-  if (state.phase === "loading") {
-    return (
-      <div aria-busy="true" className="flex h-dvh gap-2 bg-ink p-2">
-        <div className="hidden w-12 md:block" />
-        <div className="flex-1 overflow-hidden rounded-lg border border-edge bg-surface">
-          <Skeleton rows={5} />
-        </div>
-      </div>
-    );
-  }
+  if (state.phase === "loading") return <Loading />;
   return (
     <div className="flex h-dvh flex-col items-center justify-center bg-ink p-4">
       <div className="w-full max-w-sm rounded-xl border border-edge bg-surface p-6 shadow-lg">

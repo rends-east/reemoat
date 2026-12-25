@@ -17,7 +17,7 @@ function Property({ name, children }: { name: string; children: ReactNode }): Re
 }
 
 export function StatusField({ task }: { task: Task }): ReactNode {
-  const { store, state } = useApp();
+  const { ui, state } = useApp();
   if (!rightsOf(state.workspace?.role).write) {
     return (
       <span className="flex items-center gap-2 text-sm">
@@ -30,7 +30,7 @@ export function StatusField({ task }: { task: Task }): ReactNode {
     <Dropdown
       items={STATUSES.map((value) => ({ value, label: STATUS_NAME[value], adornment: <StatusMark status={value} /> }))}
       value={task.status}
-      onChange={(status) => void store.patchTask(task.id, { status })}
+      onChange={(status) => ui.change(task, { status })}
       title="Status"
       trigger={
         <>

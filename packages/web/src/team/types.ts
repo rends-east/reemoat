@@ -1,7 +1,7 @@
 export const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
 export type TaskStatus = (typeof STATUSES)[number];
 
-export type RunStatus = "queued" | "claimed" | "running" | "succeeded" | "failed" | "cancelled";
+export type RunStatus = "queued" | "claimed" | "waiting_folder" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Run {
   id: string;
@@ -19,6 +19,14 @@ export interface Run {
   sessionId: string | null;
   lastEvent: number;
   startedBy?: string;
+  triggerCommentId?: string | null;
+  commentIds?: string[];
+  try?: number;
+  retryOf?: string | null;
+  chain?: number;
+  /** While another run holds the folder; neither is told to a guest. */
+  waiting?: { folder: string; by: string | null } | null;
+  handover?: { branch: string | null; commits: number; leftovers: string | null; kept: string | null } | null;
 }
 
 export interface RunEvent {
@@ -41,6 +49,7 @@ export interface Task {
   createdAt: number;
   updatedAt: number;
   run: Run | null;
+  outcome?: Outcome | null;
   projectId: string | null;
   /** `<prefix>-<number>`, as the server says it. */
   key: string;
@@ -61,7 +70,11 @@ export interface Agent {
   online: boolean;
   busy: boolean;
   archived?: boolean;
+  mode?: FolderMode;
+  maxRuns?: number;
 }
+
+export type FolderMode = "in_place" | "worktree";
 
 export interface Machine {
   id: string;
@@ -83,6 +96,7 @@ export interface Workspace {
   /** Not told to a guest. */
   description?: string;
   context?: string;
+  chainLimit?: number;
 }
 
 export interface Member {
@@ -109,6 +123,7 @@ export type InvitationState = "pending" | "accepted" | "declined" | "expired";
 export interface OwnInvitation extends Invitation {
   workspace: { id: string; name: string; slug: string };
   state: InvitationState;
+  inviter?: { name: string };
 }
 
 export interface Link {
@@ -148,6 +163,9 @@ export interface PrivateProject {
 }
 
 export type FeedEvent =
+  | { seq: number; kind: "comment.created" | "comment.changed"; data: Comment }
+  | { seq: number; kind: "comment.deleted"; data: { id: string; taskId: string } }
+  | { seq: number; kind: "history.added"; data: { taskId: string; entry: TimelineEntry } }
   | { seq: number; kind: "hidden" }
   | { seq: number; kind: "workspace.changed"; data: Partial<Workspace> & { id: string } }
   | { seq: number; kind: "member.added" | "member.changed" | "member.removed"; data: Member }
@@ -158,14 +176,48 @@ export type FeedEvent =
   | { seq: number; kind: "run.changed"; data: Run }
   | { seq: number; kind: "run.events"; data: { run: string; last: number } };
 
+export type MentionType = "agent" | "member" | "all";
+
 export interface Comment {
   id: string;
   taskId: string;
   parentId: string | null;
-  author: string;
-  agentId: string | null;
+  author: { type: "person" | "agent" | "system"; id: string };
+  kind: "comment" | "progress_update" | "system";
+  text: string;
+  mentions: { type: MentionType; id: string }[];
+  runId: string | null;
+  revision: number;
+  createdAt: number;
+  editedAt: number | null;
+  resolved: { at: number; by: unknown } | null;
+  deleted: boolean;
+  system: { code: string; runId?: string; targets?: string[]; detail?: { code: string | null; message: string | null } } | null;
+}
+
+export interface Outcome {
+  type: "agent";
+  id: string;
+  status: "queued" | "coalesced" | "deferred" | "blocked";
+  reason: string | null;
+  runId: string | null;
+}
+
+export interface HistoryEvent {
+  type: "event";
+  id: string;
   at: number;
-  body: string;
+  kind: string;
+  actor: { type: string; id: string };
+  data: unknown;
+}
+
+export type TimelineEntry = { type: "comment"; comment: Comment } | HistoryEvent;
+
+export interface Start {
+  index: number;
+  agentId: string;
+  reason: "assign" | "status";
 }
 
 export interface Step {
@@ -196,4 +248,4 @@ export interface Notice {
   unread: boolean;
 }
 
-export const isActive = (run: Run | null): boolean => run !== null && (run.status === "queued" || run.status === "claimed" || run.status === "running");
+export const isActive = (run: Run | null): boolean => run !== null && (run.status === "queued" || run.status === "claimed" || run.status === "waiting_folder" || run.status === "running");

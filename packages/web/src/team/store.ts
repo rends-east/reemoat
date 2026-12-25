@@ -4,7 +4,8 @@ import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, TaskPatch,
 import { applyEvent, upsert } from "./apply";
 import { rightsOf } from "./roles";
 import { go, href, nameAddresses, parseRoute } from "./route";
-import type { Agent, FeedEvent, Machine, Member, OwnInvitation, Project, Run, RunEvent, Task, Workspace } from "./types";
+import { outcomeWords } from "./talk";
+import type { Agent, Comment, FeedEvent, Machine, Member, Outcome, OwnInvitation, Project, Run, RunEvent, Task, TimelineEntry, Workspace } from "./types";
 
 export interface TeamState {
   phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
@@ -22,6 +23,9 @@ export interface TeamState {
   peopleTick: number;
   runs: Map<string, Run[]>;
   events: Map<string, RunEvent[]>;
+  talk: Map<string, TimelineEntry[]>;
+  /** Told to the sender alone, so kept by comment for as long as the page is. */
+  outcomes: Map<string, Outcome[]>;
   live: boolean;
   /** Bumped by the demo's extras, which live in the client and not here. */
   extrasTick: number;
@@ -31,7 +35,7 @@ const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
   phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], invitations: [], peopleTick: 0,
-  runs: new Map(), events: new Map(), live: false, extrasTick: 0,
+  runs: new Map(), events: new Map(), talk: new Map(), outcomes: new Map(), live: false, extrasTick: 0,
 };
 
 export class TeamStore {
@@ -260,6 +264,20 @@ export class TeamStore {
     });
   }
 
+  async loadTalk(taskId: string): Promise<boolean> {
+    const generation = this.generation;
+    return this.act(async (w) => {
+      const { entries } = await this.client.timeline(w, taskId);
+      if (generation === this.generation) this.set({ talk: new Map(this.state.talk).set(taskId, entries) });
+    });
+  }
+
+  /** What a send or an edit answered, without waiting for the feed. */
+  said(comment: Comment, outcomes: Outcome[]): void {
+    this.apply({ seq: 0, kind: "comment.changed", data: comment });
+    this.set({ outcomes: new Map(this.state.outcomes).set(comment.id, outcomes) });
+  }
+
   private readonly reading = new Set<string>();
 
   async loadEvents(runId: string): Promise<void> {
@@ -297,9 +315,11 @@ export class TeamStore {
     const w = this.state.workspace?.id;
     const before = this.state.tasks.find((task) => task.id === id);
     if (w === undefined || before === undefined) return;
-    this.set({ tasks: upsert(this.state.tasks, { ...before, ...patch, updatedAt: Date.now() }) });
+    const { start: _start, ...shown } = patch;
+    this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, updatedAt: Date.now() }) });
     try {
       const task = await this.client.patchTask(w, id, patch);
+      if (task.outcome !== undefined && task.outcome !== null && task.outcome.status === "blocked") this.onFailure(outcomeWords(task.outcome, "The agent"));
       this.set({ tasks: upsert(this.state.tasks, task) });
       if (this.state.runs.has(id)) await this.loadTask(id);
     } catch (cause) {

@@ -1,0 +1,286 @@
+/** Comments, mentions and history in words; no React, so the checks can run it. */
+import type { Comment, HistoryEvent, MentionType, Outcome, Run, TimelineEntry } from "./types";
+
+export interface Mention {
+  type: MentionType;
+  id: string;
+  name: string;
+}
+
+export interface Draft {
+  /** What is in the box: a mention reads as `@Name`. */
+  text: string;
+  picked: Mention[];
+  /** The idempotency key and the text it was made for. */
+  key: string | null;
+  keyFor: string | null;
+  /** Of an edit: the revision it was begun on, so that another's change since is refused and not written over. */
+  revision?: number;
+}
+
+export const EMPTY_DRAFT: Draft = { text: "", picked: [], key: null, keyFor: null };
+
+export const MENTION_TYPE_NAME: Record<MentionType, string> = { agent: "Agent", member: "Person", all: "Everybody" };
+
+/** The `@` being typed before the caret. */
+export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
+  const match = /(?:^|[\s(])@([^\s@()[\]]{0,40})$/u.exec(text.slice(0, caret));
+  if (match === null) return null;
+  const query = match[1] ?? "";
+  return { start: caret - query.length - 1, query };
+}
+
+export function offered(all: readonly Mention[], query: string): Mention[] {
+  const needle = query.toLowerCase();
+  const starts = (one: Mention): boolean => one.name.toLowerCase().split(/[\s-]/).some((part) => part.startsWith(needle));
+  const found = all.filter((one) => one.name.toLowerCase().includes(needle));
+  return [...found.filter(starts), ...found.filter((one) => !starts(one))].slice(0, 8);
+}
+
+const cleanName = (name: string): string => name.replace(/[[\]()\\`*_]/g, "").trim() || "Somebody";
+
+/** The name a mention reads as in the box: its own, or numbered where another target already reads so. */
+function labelFor(picked: readonly Mention[], chosen: Mention): { name: string; picked: Mention[] } {
+  const known = picked.find((one) => one.type === chosen.type && one.id === chosen.id);
+  if (known !== undefined) return { name: known.name, picked: [...picked] };
+  const base = cleanName(chosen.name);
+  let name = base;
+  for (let n = 2; picked.some((one) => one.name === name); n += 1) name = `${base} ${n}`;
+  return { name, picked: [...picked, { ...chosen, name }] };
+}
+
+/** Puts `@Name` in place of what was typed. */
+export function insertMention(draft: Draft, at: { start: number; query: string }, chosen: Mention): { draft: Draft; caret: number } {
+  const { name, picked } = labelFor(draft.picked, chosen);
+  const head = `${draft.text.slice(0, at.start)}@${name} `;
+  const text = head + draft.text.slice(at.start + 1 + at.query.length).replace(/^ /, "");
+  return { draft: { ...draft, text, picked }, caret: head.length };
+}
+
+// Fenced blocks and inline code, which mention nobody.
+const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/;
+
+const outsideCode = (text: string, work: (part: string) => string): string =>
+  text
+    .split(CODE)
+    .map((part, index) => (index % 2 === 1 ? part : work(part)))
+    .join("");
+
+const escaped = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The text as sent: each picked `@Name` that is still there becomes its link. */
+export function composed(draft: Pick<Draft, "text" | "picked">): string {
+  if (draft.picked.length === 0) return draft.text;
+  const byName = new Map(draft.picked.map((one) => [one.name, one]));
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escaped);
+  // One pass, longest first, so a name inside a longer one or inside a link just written is left.
+  const pattern = new RegExp(`(^|[\\s(])@(${names.join("|")})(?![\\p{L}\\p{N}_])`, "gu");
+  return outsideCode(draft.text, (part) =>
+    part.replace(pattern, (_all, before: string, name: string) => {
+      const one = byName.get(name)!;
+      return `${before}[@${name}](mention://${one.type}/${one.id})`;
+    }),
+  );
+}
+
+const LINK = /(?<!!)\[@?([^\]\n]+)\]\(mention:\/\/(agent|member|all)\/([\w-]+)\)/g;
+
+/** A stored text back into the box, with whom it names. */
+export function decomposed(text: string): Draft {
+  let picked: Mention[] = [];
+  const shown = outsideCode(text, (part) =>
+    part.replace(LINK, (_all, name: string, type: MentionType, id: string) => {
+      const labelled = labelFor(picked, { type, id, name });
+      picked = labelled.picked;
+      return `@${labelled.name}`;
+    }),
+  );
+  return { ...EMPTY_DRAFT, text: shown, picked };
+}
+
+/** For drawing: a mention is its name in bold, since its address opens nothing. */
+export const shownText = (text: string): string => outsideCode(text, (part) => part.replace(LINK, (_all, name: string) => `**@${name}**`));
+
+/** The same key while the same thing is sent again, a new one once it says something else. */
+export function keyed(draft: Draft, sending: string, fresh: () => string): Draft {
+  return draft.key !== null && draft.keyFor === sending ? draft : { ...draft, key: fresh(), keyFor: sending };
+}
+
+export function readDraft(stored: string | null): Draft {
+  try {
+    const read = JSON.parse(stored ?? "null") as Partial<Draft> | null;
+    if (read === null || typeof read.text !== "string" || !Array.isArray(read.picked)) return EMPTY_DRAFT;
+    return { text: read.text, picked: read.picked, key: read.key ?? null, keyFor: read.keyFor ?? null, ...(typeof read.revision === "number" && { revision: read.revision }) };
+  } catch {
+    return EMPTY_DRAFT;
+  }
+}
+
+/** Asks after a pause, and lets only the newest question answer. */
+export function debounced<Q, A>(ask: (question: Q) => Promise<A>, answer: (value: A | null) => void, later: (run: () => void) => () => void): {
+  set(question: Q | null): void;
+} {
+  let serial = 0;
+  let unschedule = (): void => {};
+  return {
+    set: (question) => {
+      const mine = (serial += 1);
+      unschedule();
+      if (question === null) return answer(null);
+      unschedule = later(() => {
+        void ask(question).then(
+          (value) => {
+            if (mine === serial) answer(value);
+          },
+          () => {
+            if (mine === serial) answer(null);
+          },
+        );
+      });
+    },
+  };
+}
+
+const REASONS: Record<string, string> = {
+  invocation_not_allowed: "it cannot be called",
+  target_unavailable: "it is not available",
+  project_access_blocked: "no access to this project",
+  self_trigger_suppressed: "an agent cannot call itself",
+  chain_limit: "the chain of runs reached the workspace's limit",
+  already_active: "it is already working on this",
+};
+
+export const reasonWords = (reason: string | null): string => (reason === null ? "" : (REASONS[reason] ?? reason.replaceAll("_", " ")));
+
+/** What became of one mentioned agent, after sending or before. */
+export function outcomeWords(outcome: Pick<Outcome, "status" | "reason">, name: string, before = false): string {
+  const why = reasonWords(outcome.reason);
+  if (outcome.status === "queued") return before ? `${name} will start` : `${name} was started`;
+  if (outcome.status === "coalesced") return before ? `Joins ${name}'s waiting run` : `Added to ${name}'s waiting run`;
+  if (outcome.status === "deferred") return `${name} gets it after the current run`;
+  return `${name} ${before ? "will not start" : "was not started"}${why === "" ? "" : `: ${why}`}`;
+}
+
+export interface Names {
+  person(id: string): string;
+  agent(id: string): string;
+  project(id: string): string;
+  status(value: string): string;
+}
+
+/** A system line by its code; `who` is the agent of the run it speaks of, where that is known. */
+export function systemWords(system: NonNullable<Comment["system"]>, who: string | null): string {
+  // A delegated run is another task's, so who ran it may be unknown here.
+  const whom = who ?? "an agent";
+  const detail = system.detail?.message ?? system.detail?.code?.replaceAll("_", " ") ?? "";
+  const after = detail === "" ? "" : `: ${detail}`;
+  switch (system.code) {
+    case "mention_refused":
+      return `Could not call ${system.targets?.join(", ") || "that agent"}.`;
+    case "run_failed":
+      return `${who === null ? "A run" : `${who}'s run`} failed${after}`;
+    case "chain_limit":
+      return "Not started: the chain of runs reached the workspace's limit. A person's comment or change starts it again.";
+    case "not_started":
+      return "Not started: whoever moved it may not start the agent.";
+    case "delegated_failed":
+      return `Work handed to ${whom} failed${after}`;
+    case "delegated_gave_up":
+      return `Work handed to ${whom} keeps failing; its caller is not woken again.`;
+    default:
+      return system.code.replaceAll("_", " ");
+  }
+}
+
+export const actorName = (actor: { type: string; id: string }, names: Names): string =>
+  actor.type === "person" || actor.type === "member" ? names.person(actor.id) : actor.type === "agent" ? names.agent(actor.id) : "Reemoat";
+
+export function eventWords(event: HistoryEvent, names: Names): string {
+  const who = actorName(event.actor, names);
+  const data = (event.data ?? {}) as Record<string, unknown>;
+  const read = (key: "from" | "to"): string | null => (typeof data[key] === "string" ? (data[key] as string) : null);
+  const from = read("from");
+  const to = read("to");
+  switch (event.kind) {
+    case "created":
+      return `${who} created the task`;
+    case "status":
+      return from === null || to === null ? `${who} changed the status` : `${who} moved it from ${names.status(from)} to ${names.status(to)}`;
+    case "agent":
+      return to === null ? `${who} unassigned it` : `${who} assigned it to ${names.agent(to)}`;
+    case "title":
+      return to === null ? `${who} renamed it` : `${who} renamed it to “${to}”`;
+    case "description":
+      return `${who} edited the description`;
+    case "project":
+      // A side is absent where there was no project, or one the reader does not see.
+      if (to !== null) return `${who} moved it to ${names.project(to)}`;
+      return from === null ? `${who} changed the project` : `${who} moved it out of ${names.project(from)}`;
+    case "retried":
+      return `${who} retried a run`;
+    case "run_cancelled":
+      return `${who} stopped a run`;
+    default:
+      return `${who} changed ${event.kind.replaceAll("_", " ")}`;
+  }
+}
+
+export interface Thread {
+  root: Comment;
+  replies: Comment[];
+}
+
+/** Every comment under its top-level one, oldest first; one whose parent is not held stands alone. */
+export function threads(comments: readonly Comment[]): Thread[] {
+  const byId = new Map(comments.map((one) => [one.id, one]));
+  const top = (comment: Comment): Comment => {
+    let at = comment;
+    for (let depth = 0; depth < comments.length && at.parentId !== null; depth += 1) {
+      const up = byId.get(at.parentId);
+      if (up === undefined) break;
+      at = up;
+    }
+    return at;
+  };
+  const found = new Map<string, Thread>();
+  for (const comment of [...comments].sort((a, b) => a.createdAt - b.createdAt)) {
+    const root = top(comment);
+    const thread = found.get(root.id) ?? { root, replies: [] };
+    if (comment.id !== root.id) thread.replies.push(comment);
+    found.set(root.id, thread);
+  }
+  return [...found.values()];
+}
+
+export type Item =
+  | { at: number; kind: "event"; key: string; event: HistoryEvent }
+  | { at: number; kind: "thread"; key: string; thread: Thread }
+  | { at: number; kind: "run"; key: string; run: Run };
+
+/** The task's page in time order: history, threads where they began, runs where they were queued. */
+export function feedItems(entries: readonly TimelineEntry[], runs: readonly Run[]): Item[] {
+  const comments = entries.flatMap((one) => (one.type === "comment" ? [one.comment] : []));
+  return [
+    ...entries.flatMap((one): Item[] => (one.type === "event" ? [{ at: one.at, kind: "event", key: one.id, event: one }] : [])),
+    ...threads(comments).map((thread): Item => ({ at: thread.root.createdAt, kind: "thread", key: thread.root.id, thread })),
+    ...runs.map((run): Item => ({ at: run.queuedAt, kind: "run", key: run.id, run })),
+  ].sort((a, b) => a.at - b.at);
+}
+
+export function upsertComment(entries: readonly TimelineEntry[], comment: Comment): TimelineEntry[] {
+  const known = entries.some((one) => one.type === "comment" && one.comment.id === comment.id);
+  if (!known) return [...entries, { type: "comment", comment }];
+  // An older revision arriving late changes nothing.
+  return entries.map((one) => (one.type === "comment" && one.comment.id === comment.id && one.comment.revision <= comment.revision ? { type: "comment", comment } : one));
+}
+
+/** A finished run's words posted as its agent's comment, which the run then does not repeat. */
+export function answeredByComment(run: Run, entries: readonly TimelineEntry[]): boolean {
+  const finished = run.finishedAt;
+  return (
+    finished !== null &&
+    entries.some(
+      (one) => one.type === "comment" && one.comment.runId === run.id && one.comment.author.type === "agent" && !one.comment.deleted && one.comment.createdAt >= finished,
+    )
+  );
+}

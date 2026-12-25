@@ -2,7 +2,7 @@ import { authHeader, clearSession, currentCredential, login, logout, me, mintTok
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, Chat, Comment, Invitation, Joined, Link, Machine, Member, Notice, OwnInvitation, PrivateProject, Project, PublicLink, Role, Run, RunEvent, Task, TaskStatus, Workspace,
+  Access, Agent, Chat, Comment, FolderMode, Invitation, Joined, Link, Machine, Member, Notice, Outcome, OwnInvitation, PrivateProject, Project, PublicLink, Role, Run, RunEvent, Start, Task, TaskStatus, TimelineEntry, Workspace,
 } from "./types";
 
 export interface NewTaskInput {
@@ -12,9 +12,28 @@ export interface NewTaskInput {
   agentId?: string;
   projectId?: string;
   parentId?: string;
+  /** False makes the change without the run it would start. */
+  start?: boolean;
 }
 
-export type TaskPatch = Partial<{ title: string; description: string; status: TaskStatus; agentId: string | null; projectId: string | null }>;
+export type TaskPatch = Partial<{ title: string; description: string; status: TaskStatus; agentId: string | null; projectId: string | null; start: boolean }>;
+
+export interface NewComment {
+  text: string;
+  parentId?: string;
+  suppressAgentIds?: string[];
+}
+
+export interface CommentEdit {
+  text: string;
+  expectedRevision: number;
+  suppressAgentIds?: string[];
+}
+
+export interface CommentPreview {
+  agents: { id: string; reason: string }[];
+  outcomes: Outcome[];
+}
 
 export interface NewAgentInput {
   name: string;
@@ -22,6 +41,8 @@ export interface NewAgentInput {
   harness: string;
   cwd: string;
   instructions?: string;
+  mode?: FolderMode;
+  maxRuns?: number;
 }
 
 /** What the contract has no API for yet; absent against a real server. */
@@ -29,9 +50,6 @@ export interface Extras {
   me: string;
   chats(): Chat[];
   notices(): Notice[];
-  comments(taskId: string): Comment[];
-  history(taskId: string): { id: string; at: number; text: string }[];
-  addComment(taskId: string, parentId: string | null, body: string): void;
   newChat(agentId: string): string;
   send(chatId: string, text: string): void;
   stop(chatId: string): void;
@@ -50,7 +68,7 @@ export interface NewWorkspaceInput {
   prefix?: string;
 }
 
-export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string }>;
+export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number }>;
 export type ProjectPatch = Partial<{ name: string; access: Access; people: string[] }>;
 
 export interface NewLinkInput {
@@ -100,6 +118,16 @@ export interface TeamClient {
   joinProject(w: string, id: string): Promise<Project>;
   archivedAgents(w: string): Promise<Agent[]>;
   restoreAgent(w: string, id: string, machineId: string): Promise<Agent>;
+  setMaxRuns(w: string, agentId: string, maxRuns: number): Promise<Agent>;
+  timeline(w: string, taskId: string): Promise<{ entries: TimelineEntry[]; truncated: { comments: boolean; events: boolean } }>;
+  /** `key` makes a repeat answer the first comment and start nothing. */
+  comment(w: string, taskId: string, input: NewComment, key: string): Promise<{ comment: Comment; outcomes: Outcome[] }>;
+  previewComment(w: string, taskId: string, input: { text: string; parentId?: string; commentId?: string }): Promise<CommentPreview>;
+  editComment(w: string, id: string, input: CommentEdit): Promise<{ comment: Comment; outcomes: Outcome[] }>;
+  deleteComment(w: string, id: string): Promise<void>;
+  resolveComment(w: string, id: string, resolved: boolean): Promise<Comment>;
+  retryRun(w: string, runId: string, fresh: boolean): Promise<Run>;
+  previewStarts(w: string, tasks: { taskId?: string; status?: TaskStatus; agentId?: string | null }[]): Promise<Start[]>;
   machines(w: string): Promise<Machine[]>;
   agents(w: string): Promise<Agent[]>;
   createAgent(w: string, input: NewAgentInput): Promise<Agent>;
@@ -119,8 +147,8 @@ export interface TeamClient {
 
 const enc = encodeURIComponent;
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { ...authHeader(currentCredential()) };
+async function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+  const headers: Record<string, string> = { ...authHeader(currentCredential()), ...extra };
   if (body !== undefined) headers["content-type"] = "application/json";
   const response = await fetch(`/team/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   if (response.status === 204) return undefined as T;
@@ -195,6 +223,15 @@ export function createRealClient(): TeamClient {
     joinProject: (w, id) => call("POST", `${ws(w)}/projects/${enc(id)}/join`),
     archivedAgents: async (w) => (await call<{ agents: Agent[] }>("GET", `${ws(w)}/agents?archived=1`)).agents.filter((one) => one.archived).map(filledAgent),
     restoreAgent: (w, id, machineId) => call("POST", `${ws(w)}/agents/${enc(id)}/restore`, { machineId }),
+    setMaxRuns: (w, id, maxRuns) => call("PATCH", `${ws(w)}/agents/${enc(id)}`, { maxRuns }),
+    timeline: (w, t) => call("GET", `${ws(w)}/tasks/${enc(t)}/timeline`),
+    comment: (w, t, input, key) => call("POST", `${ws(w)}/tasks/${enc(t)}/comments`, input, { "idempotency-key": key }),
+    previewComment: (w, t, input) => call("POST", `${ws(w)}/tasks/${enc(t)}/comments/preview`, input),
+    editComment: (w, c, input) => call("PATCH", `${ws(w)}/comments/${enc(c)}`, input),
+    deleteComment: (w, c) => call("DELETE", `${ws(w)}/comments/${enc(c)}`),
+    resolveComment: (w, c, resolved) => call(resolved ? "POST" : "DELETE", `${ws(w)}/comments/${enc(c)}/resolve`),
+    retryRun: (w, r, fresh) => call("POST", `${ws(w)}/runs/${enc(r)}/retry`, { fresh }),
+    previewStarts: async (w, tasks) => (await call<{ starts: Start[] }>("POST", `${ws(w)}/tasks/preview`, { tasks })).starts,
     machines: async (w) => (await call<{ machines: Machine[] }>("GET", `${ws(w)}/machines`)).machines,
     agents: async (w) => {
       const answer = await call<{ agents: Agent[] } | Agent[]>("GET", `${ws(w)}/agents`);

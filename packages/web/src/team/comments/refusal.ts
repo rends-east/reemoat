@@ -1,0 +1,21 @@
+import { ApiError, errorText } from "../../http";
+
+const WORDS: Record<string, string> = {
+  revision_conflict: "This comment was changed while you were editing it. Your text is kept: copy it, or cancel the edit to see the new one.",
+  comment_deleted: "That comment was deleted meanwhile.",
+  comment_author_required: "Only its author changes a comment.",
+  guest_mention: "A guest cannot call an agent or everybody.",
+  reply_not_allowed: "A run replies only to the comments it was given.",
+  field_too_long: "That is too long to send.",
+  idempotency_mismatch: "That send does not match the earlier one. Send it again.",
+  bad_parent: "The comment you are replying to is gone.",
+  project_access_blocked: "That agent has no access to this project.",
+  invocation_not_allowed: "You may not start that agent.",
+  agent_archived: "That agent is archived.",
+  no_agent: "The task has no agent.",
+};
+
+/** A refusal of a comment or a retry, in words. */
+export function refusalText(cause: unknown): string {
+  return (ApiError.isApiError(cause) ? WORDS[cause.code] : undefined) ?? errorText(cause);
+}
