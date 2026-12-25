@@ -14,6 +14,7 @@ import { go, href } from "../route";
 import { PageHeader, useShell } from "../shell/PageHeader";
 import { isActive, type Task } from "../types";
 import { Composer } from "../comments/Composer";
+import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { Activity } from "./Activity";
 import { Editable } from "./Editable";
 import { Props, StatusField } from "./Props";
@@ -38,6 +39,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
 
   useEffect(() => {
     void store.loadTask(id);
+    void store.loadFiles(id);
   }, [store, id]);
   useDismissible("menu", () => setDrawer(false), drawer);
   useEffect(() => {
@@ -143,9 +145,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                   {writes && <AssigneeField task={task} onPick={(agentId) => assign(task, agentId)} />}
                 </div>
               )}
-              <div className="mt-3">
-                <Editable key={`description:${task.id}`} readOnly={!writes} value={task.description} label="Description" placeholder="Add a description…" onSave={(description) => store.patchTask(task.id, { description })} />
-              </div>
+              <Description key={task.id} task={task} writes={writes} />
               {extras !== null && <Subtasks tasks={children} onAdd={() => ui.newTask({ parentId: task.id })} />}
               <Activity task={task} runs={own} />
             </div>
@@ -175,6 +175,35 @@ export function TaskPage({ id }: { id: string }): ReactNode {
         </div>
       )}
     </>
+  );
+}
+
+function Description({ task, writes }: { task: Task; writes: boolean }): ReactNode {
+  const { store, state } = useApp();
+  const slot = `reemoat.team.task.${task.id}`;
+  const uploads = useUploads(slot);
+  const own = (state.files.get(task.id) ?? []).filter((one) => one.commentId === null);
+  const attach = (chosen: File[]): void =>
+    store.uploads.add(slot, state.workspace?.id ?? "", chosen, {
+      place: async (w, file) => {
+        await store.client.attachFiles(w, task.id, [file.id]);
+        await store.loadFiles(task.id);
+      },
+    });
+  const target = useFileTarget(writes ? attach : null);
+  return (
+    <div {...target.handlers} className={`mt-3 rounded-md ${target.over ? "bg-raised" : ""}`}>
+      <Editable key={`description:${task.id}`} readOnly={!writes} value={task.description} label="Description" placeholder="Add a description…" onSave={(description) => store.patchTask(task.id, { description })} />
+      <div className="mt-1 flex flex-col gap-1.5">
+        <FileList files={own} />
+        <UploadChips slot={slot} items={uploads} />
+        {writes && (
+          <div className="-ml-1.5">
+            <AttachButton onPick={attach} />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

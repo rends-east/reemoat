@@ -1,5 +1,6 @@
 import { ApiError } from "../http";
 import type { Extras, TeamClient } from "./api";
+import { demoFiles } from "./demoFiles";
 import { demoPeople } from "./demoPeople";
 import { demoTalk } from "./demoTalk";
 import type { FeedListener } from "./feed";
@@ -148,11 +149,14 @@ export function createDemoClient(): TeamClient {
     },
   };
 
+  const files = demoFiles({ find, touch: (taskId) => void touch(find(taskId)) });
+
   return {
+    ...files.calls,
     ...demoPeople(agents, (prefix) => {
       for (const task of tasks) task.key = `${prefix}-${task.number}`;
     }),
-    ...demoTalk({ agents, runs, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
+    ...demoTalk({ agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
     extras,
     me: async () => ({ id: ME, name: ME }),
     signedIn: () => true,

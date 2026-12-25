@@ -178,6 +178,20 @@ export type FeedEvent =
 
 export type MentionType = "agent" | "member" | "all";
 
+export interface TeamFile {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  width: number | null;
+  height: number | null;
+  /** Both null for a draft, seen by its uploader alone. */
+  taskId: string | null;
+  commentId: string | null;
+  by: { type: "person" | "agent"; id: string };
+  createdAt: number;
+}
+
 export interface Comment {
   id: string;
   taskId: string;
@@ -192,6 +206,7 @@ export interface Comment {
   editedAt: number | null;
   resolved: { at: number; by: unknown } | null;
   deleted: boolean;
+  files?: TeamFile[];
   system: { code: string; runId?: string; targets?: string[]; detail?: { code: string | null; message: string | null } } | null;
 }
 

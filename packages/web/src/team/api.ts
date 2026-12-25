@@ -1,8 +1,9 @@
 import { authHeader, clearSession, currentCredential, login, logout, me, mintToken } from "../cp";
+import { fileRefusal, readFile, readFiles } from "./files";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, Chat, Comment, FolderMode, Invitation, Joined, Link, Machine, Member, Notice, Outcome, OwnInvitation, PrivateProject, Project, PublicLink, Role, Run, RunEvent, Start, Task, TaskStatus, TimelineEntry, Workspace,
+  Access, Agent, Chat, Comment, FolderMode, Invitation, Joined, Link, Machine, Member, Notice, Outcome, OwnInvitation, PrivateProject, Project, PublicLink, Role, Run, RunEvent, Start, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 
 export interface NewTaskInput {
@@ -22,12 +23,15 @@ export interface NewComment {
   text: string;
   parentId?: string;
   suppressAgentIds?: string[];
+  fileIds?: string[];
 }
 
 export interface CommentEdit {
   text: string;
   expectedRevision: number;
   suppressAgentIds?: string[];
+  /** Replaces the comment's set; left out, it stays. */
+  fileIds?: string[];
 }
 
 export interface CommentPreview {
@@ -141,6 +145,14 @@ export interface TeamClient {
   workspaceTicket(w: string): Promise<string>;
   /** One use, 30 s, for a live socket to the person's own machine at `path`. */
   machineTicket(machineId: string, path: string): Promise<string>;
+  /** Makes a draft: nobody else sees it until it is attached. */
+  uploadFile(w: string, file: Blob, name: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<TeamFile>;
+  file(w: string, id: string): Promise<TeamFile>;
+  taskFiles(w: string, taskId: string): Promise<TeamFile[]>;
+  attachFiles(w: string, taskId: string, fileIds: string[]): Promise<TeamFile[]>;
+  deleteFile(w: string, id: string): Promise<void>;
+  fileTicket(w: string, id: string): Promise<{ ticket: string; expiresAt: number }>;
+  contentUrl(w: string, id: string, ticket: string, download: boolean): string;
   /** Stays caught up across breaks; the returned call ends it. */
   subscribe(w: string, after: number, listener: FeedListener): () => void;
 }
@@ -158,6 +170,59 @@ async function call<T>(method: string, path: string, body?: unknown, extra: Reco
   }
   if (parsed === null) throw new ApiError(response.status, "bad_response", "The team server sent an unreadable answer");
   return parsed as T;
+}
+
+const UPLOAD_STALL_MS = 60_000;
+
+// XMLHttpRequest because fetch reports no upload progress.
+function upload(path: string, body: Blob, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<TeamFile> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new DOMException("upload cancelled", "AbortError"));
+    const xhr = new XMLHttpRequest();
+    let stall: number | undefined;
+    const settle = (): void => {
+      window.clearTimeout(stall);
+      signal.removeEventListener("abort", cancel);
+    };
+    const fail = (error: Error): void => {
+      settle();
+      xhr.abort();
+      reject(error);
+    };
+    const cancel = (): void => fail(new DOMException("upload cancelled", "AbortError"));
+    const touch = (): void => {
+      window.clearTimeout(stall);
+      stall = window.setTimeout(() => fail(new TypeError("upload stalled")), UPLOAD_STALL_MS);
+    };
+    signal.addEventListener("abort", cancel);
+    xhr.open("POST", `/team/v1${path}`, true);
+    for (const [name, value] of Object.entries(authHeader(currentCredential()) ?? {})) xhr.setRequestHeader(name, value);
+    xhr.setRequestHeader("content-type", "application/octet-stream");
+    xhr.upload.addEventListener("progress", (event) => {
+      touch();
+      onProgress(event.lengthComputable && event.total > 0 ? event.loaded / event.total : 0);
+    });
+    // Waiting for the answer is not a stall: the server may still be writing.
+    xhr.upload.addEventListener("load", () => window.clearTimeout(stall));
+    xhr.addEventListener("error", () => fail(new TypeError("upload failed")));
+    xhr.addEventListener("load", () => {
+      settle();
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(xhr.responseText);
+      } catch {
+        // Said below as an unreadable answer.
+      }
+      const refusal = (parsed as { error?: { code?: string; message?: string } } | null)?.error;
+      const file = xhr.status === 201 ? readFile(parsed) : null;
+      if (file !== null) return resolve(file);
+      const code = refusal?.code ?? (xhr.status === 413 ? "file_too_large" : xhr.status < 300 ? "bad_response" : `http_${xhr.status}`);
+      const error = new ApiError(xhr.status, code, refusal?.message ?? `HTTP ${xhr.status}`);
+      reject(new ApiError(xhr.status, code, fileRefusal(error)));
+    });
+    touch();
+    xhr.send(body);
+  });
 }
 
 function feedDeps(client: TeamClient, w: string): FeedDeps {
@@ -250,6 +315,17 @@ export function createRealClient(): TeamClient {
       const { token } = await mintToken(machineId);
       return (await call<{ ticket: string }>("POST", `/machines/${enc(machineId)}/tickets`, { machineToken: token, path })).ticket;
     },
+    uploadFile: (w, file, name, onProgress, signal) => upload(`${ws(w)}/files?name=${enc(name)}`, file, onProgress, signal),
+    file: async (w, id) => {
+      const file = readFile(await call("GET", `${ws(w)}/files/${enc(id)}`));
+      if (file === null) throw new ApiError(200, "bad_response", "The team server sent an unreadable answer");
+      return file;
+    },
+    taskFiles: async (w, t) => readFiles((await call<{ files: unknown }>("GET", `${ws(w)}/tasks/${enc(t)}/files`)).files),
+    attachFiles: async (w, t, fileIds) => readFiles((await call<{ files: unknown }>("POST", `${ws(w)}/tasks/${enc(t)}/files`, { fileIds })).files),
+    deleteFile: (w, id) => call("DELETE", `${ws(w)}/files/${enc(id)}`),
+    fileTicket: (w, id) => call("POST", `${ws(w)}/files/${enc(id)}/ticket`, {}),
+    contentUrl: (w, id, ticket, download) => `/team/v1${ws(w)}/files/${enc(id)}/content?ticket=${enc(ticket)}${download ? "&download=1" : ""}`,
     subscribe: (w, after, listener) => follow(feedDeps(client, w), after, listener),
   };
   return client;

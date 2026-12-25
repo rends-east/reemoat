@@ -4,6 +4,8 @@ import { Badge, Button, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
 import { ago, AgentAvatar, copy, PersonAvatar } from "../parts";
+import { FileList } from "../fileUi";
+import { readFiles } from "../files";
 import { rightsOf } from "../roles";
 import { actorName, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
 import type { Comment, Task } from "../types";
@@ -53,7 +55,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
               size="sm"
               tone="ghost"
               onClick={() => {
-                dropEdit(task.id, comment.id);
+                dropEdit(store, state.workspace?.id ?? "", task.id, comment.id);
                 setEditing(false);
               }}
             >
@@ -63,6 +65,11 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
         ) : (
           <div className="text-sm wrap-anywhere">
             <Markdown text={shownText(comment.text)} finished />
+          </div>
+        )}
+        {!editing && (
+          <div className="mt-1 empty:hidden">
+            <FileList files={readFiles(comment.files)} />
           </div>
         )}
         {outcomes.length > 0 && (

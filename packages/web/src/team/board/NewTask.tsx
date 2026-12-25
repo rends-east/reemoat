@@ -5,6 +5,8 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
+import { sendable } from "../files";
+import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { Modal, STATUS_NAME, StatusMark, taskKey } from "../parts";
 import { DRAFT_KEY } from "../shell/Rail";
 import { STATUSES, type TaskStatus } from "../types";
@@ -44,6 +46,13 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const [wide, setWide] = useState(false);
   const [busy, setBusy] = useState(false);
   const agent = state.agents.find((one) => one.id === agentId);
+  const w = state.workspace?.id ?? "";
+  const slot = `reemoat.team.new.${w}`;
+  const uploads = useUploads(slot);
+  const files = sendable(uploads);
+  const attach = (chosen: File[]): void => store.uploads.add(slot, w, chosen);
+  const target = useFileTarget(attach);
+  const held = draft.title.trim() === "" || busy || files.waiting || files.failed;
   const edit = (next: Draft): void => {
     setDraft(next);
     writeDraft(next);
@@ -51,16 +60,24 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
 
   const create = async (): Promise<void> => {
     const title = draft.title.trim();
-    if (title === "" || busy) return;
+    if (held) return;
+    // With files, the agent is named after they are attached, so that its run is given them.
+    const later = agentId !== "" && files.ids.length > 0;
     setBusy(true);
     const made = await store.createTask({
       title,
       description: draft.description,
       status,
-      ...(agentId !== "" && { agentId }),
+      ...(agentId !== "" && !later && { agentId }),
       ...(projectId !== "" && { projectId }),
       ...(preset.parentId !== undefined && { parentId: preset.parentId }),
     });
+    if (made !== null && files.ids.length > 0) {
+      const id = made.id;
+      if (await store.act((workspace) => store.client.attachFiles(workspace, id, files.ids))) store.uploads.sent(slot, files.ids);
+      else toast("error", "The files were not attached; they are still in the New task form.");
+      if (later) await store.patchTask(id, { agentId });
+    }
     setBusy(false);
     if (made === null) return;
     edit({ title: "", description: "" });
@@ -80,7 +97,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
             <input type="checkbox" className={CHECKBOX} checked={again} onChange={(event) => setAgain(event.target.checked)} />
             Create another
           </label>
-          <Button tone="primary" disabled={draft.title.trim() === "" || busy || mode === "ask"} onClick={() => void create()}>
+          <Button tone="primary" disabled={held || mode === "ask"} onClick={() => void create()}>
             Create task
           </Button>
         </>
@@ -94,7 +111,8 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
         <p className="py-6 text-center text-sm text-muted">Describing a task in a sentence for an agent to write is not built yet.</p>
       ) : (
         <form
-          className="flex flex-col gap-3"
+          {...target.handlers}
+          className={`flex flex-col gap-3 rounded-md ${target.over ? "bg-raised" : ""}`}
           onSubmit={(event) => {
             event.preventDefault();
             void create();
@@ -112,6 +130,15 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
             placeholder="Add a description…"
             className={`w-full resize-none rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none ${wide ? "h-[45dvh]" : "h-32"}`}
           />
+          <div className="flex flex-col items-start gap-1.5">
+            <UploadChips slot={slot} items={uploads} />
+            <AttachButton onPick={attach} disabled={busy} />
+            {(files.waiting || files.failed) && (
+              <p role="status" className="text-xs text-muted">
+                {files.waiting ? "Creating waits for the files to upload." : "Retry or remove the file that failed first."}
+              </p>
+            )}
+          </div>
           <div className="grid gap-2 sm:grid-cols-2">
             <Dropdown
               items={STATUSES.map((value) => ({ value, label: STATUS_NAME[value], adornment: <StatusMark status={value} /> }))}

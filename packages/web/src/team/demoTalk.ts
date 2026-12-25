@@ -1,3 +1,4 @@
+import type { DemoFiles } from "./demoFiles";
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
 import { COMMENTS, HISTORY, ME } from "./demoData";
@@ -9,6 +10,7 @@ type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "e
 interface World {
   agents: Agent[];
   runs: Run[];
+  files: DemoFiles;
   find(taskId: string): Task;
   queue(task: Task, agentId: string): void;
   publish(comment: Comment): void;
@@ -16,8 +18,10 @@ interface World {
 }
 
 /** Comments and what they start, by the simplest of the server's rules: the agents named, or else the task's. */
-export function demoTalk({ agents, runs, find, queue, publish, runChanged }: World): TalkCalls {
+export function demoTalk({ agents, runs, files, find, queue, publish, runChanged }: World): TalkCalls {
   const comments: Comment[] = COMMENTS.map((one) => ({ ...one }));
+  files.seed(comments);
+  const shown = (comment: Comment): Comment => ({ ...comment, files: files.of(comment.id) });
   let serial = 0;
   const missing = (): ApiError => new ApiError(404, "not_found", "not found");
   const held = (id: string): Comment => {
@@ -49,22 +53,23 @@ export function demoTalk({ agents, runs, find, queue, publish, runChanged }: Wor
     timeline: async (_w, taskId) => {
       const entries: TimelineEntry[] = [
         ...HISTORY.filter((one) => one.taskId === taskId),
-        ...comments.filter((one) => one.taskId === taskId).map((comment): TimelineEntry => ({ type: "comment", comment: { ...comment } })),
+        ...comments.filter((one) => one.taskId === taskId).map((comment): TimelineEntry => ({ type: "comment", comment: shown(comment) })),
       ];
       if (!entries.some((one) => one.type === "event")) entries.push({ type: "event", id: `h_${taskId}`, at: find(taskId).createdAt, kind: "created", actor: { type: "person", id: ME }, data: {} });
       return { entries, truncated: { comments: false, events: false } };
     },
     comment: async (_w, taskId, input, key) => {
       const before = sent.get(key);
-      if (before !== undefined) return { comment: before, outcomes: [] };
+      if (before !== undefined) return { comment: shown(before), outcomes: [] };
       const comment: Comment = {
         id: `c_new${(serial += 1)}`, taskId, parentId: input.parentId ?? null, author: { type: "person", id: ME }, kind: "comment", text: input.text,
         mentions: decomposed(input.text).picked.map(({ type, id }) => ({ type, id })), runId: null, revision: 1, createdAt: Date.now(), editedAt: null, resolved: null, deleted: false, system: null,
       };
+      files.setComment(taskId, comment.id, input.fileIds ?? []);
       comments.push(comment);
       sent.set(key, comment);
-      publish({ ...comment });
-      return { comment: { ...comment }, outcomes: start(taskId, input.text, input.suppressAgentIds ?? []) };
+      publish(shown(comment));
+      return { comment: shown(comment), outcomes: start(taskId, input.text, input.suppressAgentIds ?? []) };
     },
     previewComment: async (_w, taskId, input) => {
       const starting = chosen(taskId, input.text);
@@ -73,19 +78,21 @@ export function demoTalk({ agents, runs, find, queue, publish, runChanged }: Wor
     editComment: async (_w, id, input) => {
       const comment = held(id);
       if (comment.revision !== input.expectedRevision) throw new ApiError(409, "revision_conflict", "changed meanwhile");
+      if (input.fileIds !== undefined) files.setComment(comment.taskId, comment.id, input.fileIds);
       Object.assign(comment, { text: input.text, revision: comment.revision + 1, editedAt: Date.now() });
-      publish({ ...comment });
-      return { comment: { ...comment }, outcomes: start(comment.taskId, input.text, input.suppressAgentIds ?? []) };
+      publish(shown(comment));
+      return { comment: shown(comment), outcomes: start(comment.taskId, input.text, input.suppressAgentIds ?? []) };
     },
     deleteComment: async (_w, id) => {
       const comment = held(id);
+      files.setComment(comment.taskId, comment.id, []);
       if (comments.some((one) => one.parentId === id)) Object.assign(comment, { deleted: true, text: "", resolved: null, revision: comment.revision + 1 });
       else comments.splice(comments.indexOf(comment), 1);
     },
     resolveComment: async (_w, id, resolved) => {
       const comment = held(id);
       Object.assign(comment, { resolved: resolved ? { at: Date.now(), by: { type: "person", id: ME } } : null, revision: comment.revision + 1 });
-      return { ...comment };
+      return shown(comment);
     },
     retryRun: async (_w, runId) => {
       const source = runs.find((one) => one.id === runId);

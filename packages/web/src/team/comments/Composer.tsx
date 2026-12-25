@@ -5,8 +5,11 @@ import { Icon, IconButton, MENU_BOX, menuRow } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
 import { AgentAvatar, PersonAvatar } from "../parts";
+import { MAX_COMMENT_FILES, sendable } from "../files";
+import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { rightsOf } from "../roles";
 import { composed, debounced, decomposed, insertMention, keyed, mentionAt, MENTION_TYPE_NAME, offered, outcomeWords, readDraft, reasonWords, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
+import type { TeamStore } from "../store";
 import type { Comment, Task } from "../types";
 import type { CommentPreview } from "../api";
 import { refusalText } from "./refusal";
@@ -26,7 +29,8 @@ function stored(key: string): Draft {
 const slotOf = (taskId: string, at: string): string => `reemoat.team.comment.${taskId}.${at}`;
 
 /** Closing an editor by hand gives up what was in it; leaving the page does not. */
-export function dropEdit(taskId: string, commentId: string): void {
+export function dropEdit(store: TeamStore, w: string, taskId: string, commentId: string): void {
+  store.uploads.discard(slotOf(taskId, commentId), w);
   try {
     window.localStorage.removeItem(slotOf(taskId, commentId));
   } catch {
@@ -67,6 +71,12 @@ export function Composer({
   const [struck, setStruck] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const uploads = useUploads(slot);
+  const [takenOut, setTakenOut] = useState<string[]>([]);
+  const kept = (editing?.files ?? []).filter((one) => !takenOut.includes(one.id));
+  const files = sendable(uploads);
+  const attach = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: kept.length });
+  const target = useFileTarget(attach);
   const box = useRef<HTMLTextAreaElement | null>(null);
   const moveTo = useRef<number | null>(null);
 
@@ -126,19 +136,27 @@ export function Composer({
   }, [asker, text, parentId, editing, rights.write]);
   useEffect(() => () => asker.set(null), [asker]);
 
+  const empty = draft.text.trim() === "" && files.ids.length + kept.length === 0;
+  const held = empty || busy || files.waiting || files.failed;
+
   const send = async (): Promise<void> => {
-    if (draft.text.trim() === "" || busy) return;
+    if (held) return;
+    const fileIds = [...kept.map((one) => one.id), ...files.ids];
+    const attached = fileIds.length > 0 ? { fileIds } : {};
+    const replaced = files.ids.length > 0 || takenOut.length > 0 ? { fileIds } : {};
     const suppressed = struck.length > 0 ? { suppressAgentIds: struck } : {};
-    const next = keyed(draft, JSON.stringify([text, struck]), newKey);
+    const next = keyed(draft, JSON.stringify([text, struck, fileIds]), newKey);
     write(next);
     setBusy(true);
     setError(null);
     try {
       const answer =
         editing === undefined
-          ? await store.client.comment(w, task.id, { text, ...(parentId !== null && { parentId }), ...suppressed }, next.key!)
-          : await store.client.editComment(w, editing.id, { text, expectedRevision: next.revision ?? editing.revision, ...suppressed });
+          ? await store.client.comment(w, task.id, { text, ...(parentId !== null && { parentId }), ...suppressed, ...attached }, next.key!)
+          : await store.client.editComment(w, editing.id, { text, expectedRevision: next.revision ?? editing.revision, ...suppressed, ...replaced });
       store.said(answer.comment, answer.outcomes);
+      store.uploads.sent(slot, fileIds);
+      setTakenOut([]);
       write(EMPTY_DRAFT);
       setStruck([]);
       onDone?.();
@@ -167,8 +185,14 @@ export function Composer({
   const starting = preview?.agents ?? [];
 
   return (
-    <div>
-      <div className="relative flex items-end gap-2 rounded-lg border border-edge-strong bg-surface p-1.5 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
+    <div {...target.handlers}>
+      {(kept.length > 0 || uploads.length > 0) && (
+        <div className="mb-1.5 flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto">
+          <FileList files={kept} onTakeOut={(file) => setTakenOut([...takenOut, file.id])} />
+          <UploadChips slot={slot} items={uploads} />
+        </div>
+      )}
+      <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-lg border border-edge-strong p-1.5 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg`}>
         {found.length > 0 && (
           <div id={listId} role="listbox" aria-label="Mention" className={`absolute inset-x-0 bottom-full mb-1 ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
             {found.map((one, index) => (
@@ -190,6 +214,7 @@ export function Composer({
             ))}
           </div>
         )}
+        <AttachButton onPick={attach} disabled={busy} />
         <textarea
           {...VERBATIM_FIELD}
           ref={box}
@@ -210,8 +235,13 @@ export function Composer({
           placeholder={placeholder}
           className="no-focus-ring max-h-40 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
         />
-        <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone="primary" disabled={draft.text.trim() === "" || busy} onClick={() => void send()} />
+        <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone="primary" disabled={held} onClick={() => void send()} />
       </div>
+      {(files.waiting || files.failed) && (
+        <p role="status" className="mt-1 text-xs text-muted">
+          {files.waiting ? "Sending waits for the files to upload." : "Retry or remove the file that failed before sending."}
+        </p>
+      )}
       {(starting.length > 0 || refused.length > 0) && (
         <div role="status" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
           {starting.map((one) => {

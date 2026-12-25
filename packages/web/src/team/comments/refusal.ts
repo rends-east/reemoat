@@ -1,6 +1,7 @@
 import { ApiError, errorText } from "../../http";
 
 const WORDS: Record<string, string> = {
+  file_taken: "One of the files cannot be attached any more. Remove it and add it again.",
   revision_conflict: "This comment was changed while you were editing it. Your text is kept: copy it, or cancel the edit to see the new one.",
   comment_deleted: "That comment was deleted meanwhile.",
   comment_author_required: "Only its author changes a comment.",

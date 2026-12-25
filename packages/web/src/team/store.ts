@@ -2,10 +2,11 @@ import { useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../http";
 import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, TaskPatch, TeamClient } from "./api";
 import { applyEvent, upsert } from "./apply";
+import { Tickets, Uploads } from "./files";
 import { rightsOf } from "./roles";
 import { go, href, nameAddresses, parseRoute } from "./route";
 import { outcomeWords } from "./talk";
-import type { Agent, Comment, FeedEvent, Machine, Member, Outcome, OwnInvitation, Project, Run, RunEvent, Task, TimelineEntry, Workspace } from "./types";
+import type { Agent, Comment, FeedEvent, Machine, Member, Outcome, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
 
 export interface TeamState {
   phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
@@ -24,6 +25,8 @@ export interface TeamState {
   runs: Map<string, Run[]>;
   events: Map<string, RunEvent[]>;
   talk: Map<string, TimelineEntry[]>;
+  /** Of the tasks somebody has opened: their own files and their comments', by task. */
+  files: Map<string, TeamFile[]>;
   /** Told to the sender alone, so kept by comment for as long as the page is. */
   outcomes: Map<string, Outcome[]>;
   live: boolean;
@@ -35,7 +38,7 @@ const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
   phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], invitations: [], peopleTick: 0,
-  runs: new Map(), events: new Map(), talk: new Map(), outcomes: new Map(), live: false, extrasTick: 0,
+  runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false, extrasTick: 0,
 };
 
 export class TeamStore {
@@ -43,11 +46,29 @@ export class TeamStore {
   private readonly listeners = new Set<() => void>();
   private unsubscribe: (() => void) | null = null;
   private generation = 0;
+  readonly uploads: Uploads;
+  readonly tickets: Tickets;
 
   private constructor(
     readonly client: TeamClient,
     private readonly onFailure: (text: string) => void,
   ) {
+    this.uploads = Uploads.create({
+      send: (w, file, name, onProgress, signal) => client.uploadFile(w, file, name, onProgress, signal),
+      discard: (w, id) => client.deleteFile(w, id),
+      stillThere: async (w, id) => {
+        try {
+          return await client.file(w, id);
+        } catch (cause) {
+          if (ApiError.isApiError(cause) && cause.status === 404) return null;
+          throw cause;
+        }
+      },
+      refused: onFailure,
+      storage: typeof window === "undefined" ? null : window.localStorage,
+      now: Date.now,
+    });
+    this.tickets = Tickets.create((w, id) => client.fileTicket(w, id));
     client.extras?.onChange(() => this.set({ extrasTick: this.state.extrasTick + 1 }));
   }
 
@@ -100,6 +121,7 @@ export class TeamStore {
     this.generation += 1;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.uploads.reset();
     this.client.forget();
     this.set({ ...EMPTY, phase: "signedout" });
   }
@@ -253,6 +275,7 @@ export class TeamStore {
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
     if (reread) void this.refreshTasks();
+    if (event.kind === "task.changed" && this.state.files.has(event.data.id)) void this.loadFiles(event.data.id);
   }
 
   async loadTask(id: string): Promise<void> {
@@ -270,6 +293,25 @@ export class TeamStore {
       const { entries } = await this.client.timeline(w, taskId);
       if (generation === this.generation) this.set({ talk: new Map(this.state.talk).set(taskId, entries) });
     });
+  }
+
+  /** Quiet on failure: a server that keeps no files has none to show. */
+  async loadFiles(taskId: string): Promise<void> {
+    const w = this.state.workspace?.id;
+    const generation = this.generation;
+    if (w === undefined) return;
+    try {
+      const files = await this.client.taskFiles(w, taskId);
+      if (generation === this.generation) this.set({ files: new Map(this.state.files).set(taskId, files) });
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
+  }
+
+  async deleteFile(file: TeamFile): Promise<void> {
+    const done = await this.act((w) => this.client.deleteFile(w, file.id));
+    if (!done || file.taskId === null) return;
+    await Promise.all([this.loadFiles(file.taskId), file.commentId === null ? Promise.resolve(true) : this.loadTalk(file.taskId)]);
   }
 
   /** What a send or an edit answered, without waiting for the feed. */

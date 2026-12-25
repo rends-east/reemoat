@@ -302,3 +302,92 @@ process.stdout.write("\nthe team page: the feed's comments and history\n");
   const once = applyEvent(held, { seq: 1, kind: "history.added", data: { taskId: "t", entry } }).patch;
   check("history is added once", applyEvent({ ...held, ...once }, { seq: 2, kind: "history.added", data: { taskId: "t", entry } }).patch.talk?.get("t")?.length, 1);
 }
+
+process.stdout.write("\nthe team page: files of tasks and comments\n");
+{
+  const { admit, isPicture, mayDelete, readFile, readFiles, sendable, Tickets, Uploads, MAX_FILE_BYTES } = await import("../src/team/files.js");
+  const { ApiError } = await import("../src/http.js");
+  type TeamFile = import("../src/team/types.js").TeamFile;
+  const wire = (id: string, extra: Record<string, unknown> = {}): TeamFile => ({
+    id, name: "a.txt", size: 3, type: "text/plain", width: null, height: null, taskId: null, commentId: null, by: { type: "person", id: "u" }, createdAt: 1000, ...extra,
+  }) as TeamFile;
+
+  check("a file is read as the server says it", readFile(wire("f_1")), wire("f_1"));
+  check("and one that is not a file is left out", readFiles([wire("f_1"), { id: "../x" }, null, wire("f_2", { by: { type: "system", id: "s" } })]).map((one) => one.id), ["f_1"]);
+  check("only raster pictures are drawn", ["image/png", "image/webp", "image/svg+xml", "text/html", "application/pdf"].map((type) => isPicture({ type })), [true, true, false, false, false]);
+  const theirs = { by: { type: "agent" as const, id: "g" } };
+  const own = { by: { type: "person" as const, id: "u" } };
+  check("who deletes: a member their own, an admin any, a guest none", [mayDelete(own, "member", "u"), mayDelete(theirs, "member", "u"), mayDelete(theirs, "admin", "u"), mayDelete(own, "guest", "u")], [true, false, true, false]);
+
+  const sized = (name: string, size: number): File => ({ name, size, type: "" }) as File;
+  const judged = admit(1, [sized("big", MAX_FILE_BYTES + 1), sized("edge", MAX_FILE_BYTES), sized("none", 0), sized("second", 1), sized("third", 1)], 3, 0);
+  check("the limits are told before anything is sent", [judged.accepted.map((one) => one.name), judged.refused.length], [["edge", "second"], 3]);
+
+  let asked = 0;
+  let now = 1_000_000;
+  const tickets = Tickets.create(async () => ({ ticket: `t${(asked += 1)}`, expiresAt: now + 60_000 }), () => now);
+  const first = [await tickets.get("w", "f_1"), await tickets.get("w", "f_1")];
+  now += 56_000;
+  const later = await tickets.get("w", "f_1");
+  tickets.drop("f_1");
+  check("a ticket is used while it lasts, and asked again once it has run out or was refused", [...first, later, await tickets.get("w", "f_1")], ["t1", "t1", "t2", "t3"]);
+
+  const kept = new Map<string, string>();
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
+  const sending: { name: string; done(file: TeamFile): void; fail(cause: unknown): void; signal: AbortSignal }[] = [];
+  const discarded: string[] = [];
+  const gone = new Set<string>();
+  const deps = {
+    send: (_w: string, _file: File, name: string, _progress: unknown, signal: AbortSignal) =>
+      new Promise<TeamFile>((done, fail) => sending.push({ name, done, fail, signal })),
+    discard: async (_w: string, id: string) => void discarded.push(id),
+    stillThere: async (_w: string, id: string) => (gone.has(id) ? null : wire(id)),
+    refused: () => {},
+    storage,
+    now: () => 2000,
+  };
+  const uploads = Uploads.create(deps);
+  uploads.add("slot", "w", [sized("one", 1), sized("two", 1), sized("three", 1)]);
+  check("a send waits for the uploads", sendable(uploads.list("slot")), { ids: [], waiting: true, failed: false });
+  sending[1]!.done(wire("f_two"));
+  sending[0]!.done(wire("f_one"));
+  uploads.remove("slot", uploads.list("slot")[2]!.localId);
+  sending[2]!.done(wire("f_three"));
+  await sleep(1);
+  check("the ids go in the order added, not finished; a cancelled one stops and its late draft is given up", [sendable(uploads.list("slot")), sending[2]!.signal.aborted, discarded], [
+    { ids: ["f_one", "f_two"], waiting: false, failed: false }, true, ["f_three"],
+  ]);
+
+  gone.add("f_two");
+  const again = Uploads.create(deps);
+  again.restore("slot", "w");
+  await sleep(1);
+  check("the draft remembers what was uploaded, less what the server no longer has", sendable(again.list("slot")).ids, ["f_one"]);
+  again.sent("slot", ["f_one"]);
+  check("and forgets what was sent", [again.list("slot").length, kept.size], [0, 0]);
+  kept.set("old.files", JSON.stringify([wire("f_old")]));
+  const old = Uploads.create({ ...deps, now: () => 25 * 3_600_000 });
+  old.restore("old", "w");
+  check("a draft a day old is not brought back", old.list("old").length, 0);
+
+  const placed: string[] = [];
+  let refuse = true;
+  const before = sending.length;
+  again.add("task", "w", [sized("t", 1)], {
+    place: async (_w, file) => {
+      if (refuse) throw new ApiError(500, "internal", "no");
+      placed.push(file.id);
+    },
+  });
+  sending[before]!.done(wire("f_t"));
+  await sleep(1);
+  const failed = again.list("task")[0]!;
+  refuse = false;
+  again.retry("task", failed.localId);
+  await sleep(1);
+  check("a failed attach is retried without sending the bytes again", [failed.state, failed.retryable, placed, sending.length - before, again.list("task").length], ["failed", true, ["f_t"], 1, 0]);
+  again.add("slot", "w", [sized("x", 1)]);
+  sending[sending.length - 1]!.fail(new ApiError(413, "file_too_large", "x"));
+  await sleep(1);
+  check("a refusal about the file offers no retry and holds the send", [again.list("slot")[0]!.retryable, sendable(again.list("slot")).failed], [false, true]);
+}
