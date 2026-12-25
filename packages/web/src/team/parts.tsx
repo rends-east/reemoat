@@ -12,7 +12,8 @@ import { toast } from "../ui/Toast";
 import { LAYER, useDismissible } from "../ui/overlay";
 import { X } from "lucide-react";
 import { href } from "./route";
-import type { Agent, Priority, Project, Role, Task, TaskStatus } from "./types";
+import { dayWords, overdue } from "./ties";
+import type { Agent, Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
 
 export const STATUS_NAME: Record<TaskStatus, string> = {
   backlog: "Backlog",
@@ -44,10 +45,11 @@ export function StatusMark({ status, size = 14 }: { status: TaskStatus; size?: n
   );
 }
 
-export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
-const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1 } as const;
+export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
+const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1, none: 0 } as const;
 
 export function PriorityMark({ priority }: { priority: Priority }): ReactNode {
+  if (priority === "none") return null;
   return (
     <span className="inline-flex shrink-0" title={`${PRIORITY_NAME[priority]} priority`}>
       {priority === "urgent" ? (
@@ -125,16 +127,37 @@ export function PersonAvatar({ name, size = 24 }: { name: string; size?: number 
   );
 }
 
-export function DueDate({ at }: { at: number }): ReactNode {
+export function DueDate({ task, now }: { task: Pick<Task, "dueOn" | "status">; now: number }): ReactNode {
+  if (task.dueOn === null) return null;
+  const late = overdue(task, now);
   return (
-    <span className="inline-flex items-center gap-1 text-2xs text-muted tabular-nums">
+    <span className={`inline-flex items-center gap-1 text-2xs tabular-nums ${late ? "font-medium text-danger" : "text-muted"}`} title={late ? "Overdue" : "Due"}>
       <Icon as={CalendarDays} size={12} />
-      {new Date(at).toLocaleDateString("en", { month: "short", day: "numeric" })}
+      {dayWords(task.dueOn)}
+      {late && <span className="sr-only">overdue</span>}
     </span>
   );
 }
 
-export function ProgressRing({ done, total }: { done: number; total: number }): ReactNode {
+const LABEL_DOT: Record<LabelColor, string> = {
+  gray: "bg-label-gray", red: "bg-label-red", orange: "bg-label-orange", yellow: "bg-label-yellow", green: "bg-label-green",
+  teal: "bg-label-teal", blue: "bg-label-blue", purple: "bg-label-purple", pink: "bg-label-pink",
+};
+
+export function LabelDot({ color }: { color: LabelColor }): ReactNode {
+  return <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${LABEL_DOT[color]}`} />;
+}
+
+export function LabelChip({ label }: { label: Label }): ReactNode {
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-2xs">
+      <LabelDot color={label.color} />
+      <bdi className="truncate">{label.name}</bdi>
+    </span>
+  );
+}
+
+export function ProgressRing({ done, total, bare = false }: { done: number; total: number; bare?: boolean }): ReactNode {
   const round = 2 * Math.PI * 5;
   return (
     <span className="inline-flex items-center gap-1 text-2xs text-muted tabular-nums" title={`${done} of ${total} subtasks done`}>
@@ -142,7 +165,7 @@ export function ProgressRing({ done, total }: { done: number; total: number }): 
         <circle cx={7} cy={7} r={5} fill="none" strokeWidth={2} className="stroke-edge-strong/40" />
         <circle cx={7} cy={7} r={5} fill="none" strokeWidth={2} strokeDasharray={`${(done / total) * round} ${round}`} className="stroke-brand" />
       </svg>
-      {done}/{total}
+      {!bare && `${done}/${total}`}
     </span>
   );
 }

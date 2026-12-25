@@ -1,19 +1,22 @@
 import { EyeOff, MoreHorizontal, Plus } from "lucide-react";
-import { Fragment, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Icon, IconButton, Menu, menuRow } from "../../ui/bits";
 import { LAYER } from "../../ui/overlay";
+import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { usePhone } from "../hooks";
 import { STATUS_NAME, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
-import type { Task, TaskStatus } from "../types";
+import { DeleteTask, mayDeleteTask } from "../DeleteTask";
+import { placeAt } from "../ties";
+import { STATUSES, type Task, type TaskStatus } from "../types";
 import { useAssign } from "./Assign";
-import { Card } from "./Card";
+import { Card, type CardActions, type Step } from "./Card";
 import { useCardDrag } from "./drag";
 import { BoardActions, FilterBar, ViewTitle } from "./Toolbar";
-import { columns, DEFAULT_VIEW, dropIndex, heldView, holdView, sorted, visible, type BoardView } from "./view";
+import { columns, DEFAULT_VIEW, dropIndex, heldView, holdView, pageOf, SORT_NAME, sorted, visible, type BoardView } from "./view";
 
 export function Board(): ReactNode {
   const { store, ui, state } = useApp();
@@ -21,38 +24,84 @@ export function Board(): ReactNode {
   const [view, setView] = useState(heldView);
   const change = (next: BoardView): void => setView(holdView(next));
   const scroller = useRef<HTMLDivElement | null>(null);
-  const move = (id: string, status: TaskStatus): void => {
+  const [picked, setPicked] = useState<{ id: string; from: TaskStatus; to: TaskStatus } | null>(null);
+  const [said, setSaid] = useState("");
+  const [more, setMore] = useState<Partial<Record<TaskStatus, number>>>({});
+  const [removing, setRemoving] = useState<Task | null>(null);
+
+  const writes = rightsOf(state.workspace?.role).write;
+  const shown = useMemo(() => visible(state.tasks, view, state.me?.id ?? null), [state.tasks, view, state.me]);
+  const lanes = columns(view);
+  const laned = useMemo(() => {
+    const found = new Map<TaskStatus, Task[]>(STATUSES.map((status) => [status, []]));
+    for (const task of sorted(shown, view.sort)) found.get(task.status)?.push(task);
+    return found;
+  }, [shown, view.sort]);
+  const own = (status: TaskStatus): Task[] => laned.get(status) ?? [];
+
+  /** To a column, at a place among its cards where the board's own order is on show. */
+  const move = (id: string, status: TaskStatus, index: number | null): void => {
     const task = store.get().tasks.find((one) => one.id === id);
-    if (task !== undefined && task.status !== status) ui.change(task, { status });
+    if (task === undefined) return;
+    const same = task.status === status;
+    if (view.sort !== "manual") {
+      if (same) return void toast("error", `This column is ordered by ${SORT_NAME[view.sort].toLowerCase()}. Choose manual order to arrange it.`);
+      index = null;
+    }
+    const others = own(status).filter((one) => one.id !== id);
+    const at = index ?? 0;
+    if (same && own(status).findIndex((one) => one.id === id) === Math.min(at, others.length)) return;
+    const place = placeAt(own(status), id, at);
+    const make = (start: boolean): void => void store.moveTask(id, { ...place, ...(!same && { status }), ...(!start && { start }) });
+    ui.change(task, same ? {} : { status }, make);
   };
   const drag = useCardDrag(scroller, move);
   const assign = useAssign();
-  const [picked, setPicked] = useState<{ id: string; from: TaskStatus; to: TaskStatus } | null>(null);
-  const [said, setSaid] = useState("");
-
-  const writes = rightsOf(state.workspace?.role).write;
-  const shown = visible(state.tasks, view, state.me?.id ?? null);
-  const lanes = columns(view);
   const carriedTask = state.tasks.find((task) => task.id === drag.carried?.id);
   const panning = useRef<{ x: number; left: number } | null>(null);
 
   const focusCard = (id: string | undefined): void => {
     if (id !== undefined) document.querySelector<HTMLElement>(`[data-card="${id}"] [data-open]`)?.focus();
   };
+  const refocus = (id: string): void => void window.requestAnimationFrame(() => focusCard(id));
+
+  const step = (task: Task, way: Step): void => {
+    const column = own(task.status);
+    const at = column.findIndex((one) => one.id === task.id);
+    const to = way === "up" ? at - 1 : way === "down" ? at + 1 : way === "top" ? 0 : column.length - 1;
+    if (to < 0 || to >= column.length || to === at) return;
+    move(task.id, task.status, to);
+    setSaid(`Moved to place ${to + 1} of ${column.length}`);
+    refocus(task.id);
+  };
+
+  const actions = (task: Task): CardActions => ({
+    columns: STATUSES,
+    to: (status) => {
+      move(task.id, status, null);
+      setSaid(`Moved to ${STATUS_NAME[status]}`);
+      refocus(task.id);
+    },
+    ...(view.sort === "manual" && { step: (way: Step) => step(task, way) }),
+    ...(mayDeleteTask(task, state.workspace?.role, state.me?.id) && { remove: () => setRemoving(task) }),
+  });
 
   const keys = (event: KeyboardEvent<HTMLButtonElement>, task: Task): void => {
     const sideways = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    const updown = event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : null;
     if (picked !== null && picked.id === task.id) {
       if (sideways !== 0) {
         const to = lanes[Math.max(0, Math.min(lanes.length - 1, lanes.indexOf(picked.to) + sideways))]!;
         setPicked({ ...picked, to });
         setSaid(`Over ${STATUS_NAME[to]}`);
         scroller.current?.querySelector(`[data-column="${to}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      } else if (updown !== null && picked.to === picked.from && view.sort === "manual") {
+        step(task, updown);
       } else if (event.key === "Enter" || event.key === " ") {
-        if (picked.to !== picked.from) move(task.id, picked.to);
+        if (picked.to !== picked.from) move(task.id, picked.to, null);
         setSaid(`Dropped in ${STATUS_NAME[picked.to]}`);
         setPicked(null);
-        window.requestAnimationFrame(() => focusCard(task.id));
+        refocus(task.id);
       } else if (event.key === "Escape") {
         setPicked(null);
         setSaid("Move cancelled");
@@ -64,15 +113,15 @@ export function Board(): ReactNode {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "m" && writes) {
       setPicked({ id: task.id, from: task.status, to: task.status });
-      setSaid("Card picked up. Arrows choose a column, Enter drops it, Escape cancels.");
+      setSaid("Card picked up. Left and right choose a column, up and down move within it, Enter drops it, Escape cancels.");
     } else {
-      const own = sorted(shown.filter((one) => one.status === task.status), view.sort);
-      const at = own.findIndex((one) => one.id === task.id);
-      if (event.key === "ArrowDown" || event.key === "j") focusCard(own[at + 1]?.id);
-      else if (event.key === "ArrowUp" || event.key === "k") focusCard(own[at - 1]?.id);
+      const column = own(task.status);
+      const at = column.findIndex((one) => one.id === task.id);
+      if (event.key === "ArrowDown" || event.key === "j") focusCard(column[at + 1]?.id);
+      else if (event.key === "ArrowUp" || event.key === "k") focusCard(column[at - 1]?.id);
       else if (sideways !== 0) {
         for (let index = lanes.indexOf(task.status) + sideways; index >= 0 && index < lanes.length; index += sideways) {
-          const next = sorted(shown.filter((one) => one.status === lanes[index]), view.sort);
+          const next = own(lanes[index]!);
           if (next.length > 0) return focusCard(next[Math.min(at, next.length - 1)]?.id);
         }
       } else return;
@@ -120,10 +169,18 @@ export function Board(): ReactNode {
           className="board-scroll relative flex min-h-0 flex-1 gap-3 overflow-x-auto p-3"
         >
           {lanes.map((status) => {
-            const own = sorted(shown.filter((task) => task.status === status), view.sort);
-            const target = drag.carried?.over === status && drag.carried.from !== status ? true : picked?.to === status && picked.from !== status;
+            const all = own(status);
+            const limit = more[status] ?? pageOf(status);
+            const drawn = all.slice(0, limit);
+            const carried = drag.carried;
+            const target = carried?.over === status && (carried.from !== status || view.sort === "manual") ? true : picked?.to === status && picked.from !== status;
             const carriedHere = target ? (carriedTask ?? state.tasks.find((task) => task.id === picked?.id)) : undefined;
-            const slot = carriedHere === undefined ? -1 : dropIndex(own, carriedHere, view.sort);
+            // Before which card drawn the carried one would stand; the lifted card keeps its own place meanwhile.
+            const others = drawn.filter((one) => one.id !== carriedHere?.id);
+            const found = carriedHere === undefined ? -1 : view.sort !== "manual" ? dropIndex(others, carriedHere, view.sort) : carried === null ? 0 : Math.min(carried.index, others.length);
+            // Back over its own place there is nothing to open: the faded card is already standing there.
+            const slot = found === drawn.findIndex((one) => one.id === carriedHere?.id) ? -1 : found;
+            const before = slot < 0 ? undefined : others[slot]?.id;
             return (
               <section
                 key={status}
@@ -134,7 +191,8 @@ export function Board(): ReactNode {
                 <h2 className="flex h-11 shrink-0 items-center gap-2 pr-1 pl-3">
                   <StatusMark status={status} />
                   <span className="truncate text-xs font-semibold">{STATUS_NAME[status]}</span>
-                  <span className="text-xs text-muted tabular-nums">{own.length}</span>
+                  <span className="text-xs text-muted tabular-nums">{all.length}</span>
+                  {carried?.over === status && view.sort !== "manual" && <span className="truncate text-2xs text-muted">ordered by {SORT_NAME[view.sort].toLowerCase()}</span>}
                   <span className="flex-1" />
                   <Menu align="right" panelClassName="w-48" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label={`${STATUS_NAME[status]} column`} size="nav" expanded={open} onClick={toggle} />}>
                     {(close) => (
@@ -154,31 +212,38 @@ export function Board(): ReactNode {
                   {writes && <IconButton icon={Plus} label={`New task in ${STATUS_NAME[status]}`} size="nav" onClick={() => ui.newTask({ status })} />}
                 </h2>
                 <div className="no-scrollbar relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pt-0.5 pb-2">
-                  {own.map((task, index) => (
+                  {drawn.map((task) => (
                     <Fragment key={task.id}>
-                    {index === slot && <Slot />}
-                    <Card
-                      task={task}
-                      description={view.description}
-                      lifted={drag.carried?.id === task.id}
-                      chosen={picked?.id === task.id}
-                      onOpen={() => {
-                        if (!drag.swallowed()) go(href.task(task.id));
-                      }}
-                      onPointerDown={writes ? (event) => drag.start(event, task.id, task.status) : undefined}
-                      onKeyDown={(event) => keys(event, task)}
-                      onAssign={writes ? (agentId) => assign(task, agentId) : undefined}
-                    />
+                      {task.id === before && <Slot />}
+                      <Card
+                        task={task}
+                        description={view.description}
+                        lifted={drag.carried?.id === task.id}
+                        chosen={picked?.id === task.id}
+                        onOpen={() => {
+                          if (!drag.swallowed()) go(href.task(task.id));
+                        }}
+                        onPointerDown={writes ? (event) => drag.start(event, task.id, task.status) : undefined}
+                        onKeyDown={(event) => keys(event, task)}
+                        onAssign={writes ? (value) => assign(task, value) : undefined}
+                        actions={writes ? actions(task) : undefined}
+                      />
                     </Fragment>
                   ))}
-                  {slot === own.length && <Slot />}
-                  {own.length === 0 && slot < 0 && <p className="rounded-lg border border-dashed border-edge-strong/40 px-3 py-4 text-center text-xs text-faint">No tasks</p>}
+                  {slot >= 0 && before === undefined && <Slot />}
+                  {all.length > drawn.length && (
+                    <Button size="sm" tone="ghost" onClick={() => setMore({ ...more, [status]: limit + pageOf(status) })}>
+                      Show more ({all.length - drawn.length})
+                    </Button>
+                  )}
+                  {all.length === 0 && slot < 0 && <p className="rounded-lg border border-dashed border-edge-strong/40 px-3 py-4 text-center text-xs text-faint">No tasks</p>}
                 </div>
               </section>
             );
           })}
         </div>
       )}
+      {removing !== null && <DeleteTask task={removing} onClose={() => setRemoving(null)} />}
       {drag.carried !== null && carriedTask !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <div className="animate-lift rounded-lg">

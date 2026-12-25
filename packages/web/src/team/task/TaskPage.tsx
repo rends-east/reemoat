@@ -1,4 +1,4 @@
-import { ChevronLeft, Link2, MoreHorizontal, PanelRight, Plus, X } from "lucide-react";
+import { ChevronLeft, Link2, MoreHorizontal, PanelRight, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Empty, Icon, IconButton, Menu, menuRow, Skeleton } from "../../ui/bits";
 import { copyText } from "../../ui/clipboard";
@@ -12,20 +12,24 @@ import { ProgressRing, StatusMark, taskKey } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader, useShell } from "../shell/PageHeader";
+import { DeleteTask, mayDeleteTask } from "../DeleteTask";
+import { closed, hiddenWords } from "../ties";
 import { isActive, type Task } from "../types";
 import { Composer } from "../comments/Composer";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { Activity } from "./Activity";
 import { Editable } from "./Editable";
 import { Props, StatusField } from "./Props";
+import { Subtasks } from "./Subtasks";
 
 export function TaskPage({ id }: { id: string }): ReactNode {
-  const { store, ui, state, extras } = useApp();
+  const { store, ui, state } = useApp();
   const phone = useShell().phone;
   const wide = useMedia("(min-width: 1024px)");
   const [hidden, setHidden] = useStored("reemoat.team.propsHidden", "0");
   const [drawer, setDrawer] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const assign = useAssign();
   const task = state.tasks.find((one) => one.id === id);
   const runs = state.runs.get(id);
@@ -59,15 +63,15 @@ export function TaskPage({ id }: { id: string }): ReactNode {
     return (
       <>
         <PageHeader title="Task" back={back} />
-        {runs === undefined && state.phase === "loading" ? <Skeleton rows={4} /> : <Empty>Task not found.</Empty>}
+        {state.deleted.has(id) ? <Empty>This task was deleted.</Empty> : runs === undefined && state.phase === "loading" ? <Skeleton rows={4} /> : <Empty>Task not found.</Empty>}
       </>
     );
   }
 
   const own = runs ?? (task.run === null ? [] : [task.run]);
   const parent = state.tasks.find((one) => one.id === task.parentId);
-  const siblings = state.tasks.filter((one) => one.parentId === task.parentId && task.parentId !== undefined);
-  const children = state.tasks.filter((one) => one.parentId === task.id);
+  const waits = task.blockedBy.flatMap((one) => state.tasks.find((other) => other.id === one) ?? []).filter((one) => !closed(one.status));
+  const agentName = state.agents.find((one) => one.id === task.agentId)?.name;
 
   return (
     <>
@@ -118,6 +122,19 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                   Cancel task
                 </button>
               )}
+              {mayDeleteTask(task, state.workspace?.role, state.me?.id) && (
+                <button
+                  type="button"
+                  className={`${menuRow("center")} text-danger hover:bg-raised`}
+                  onClick={() => {
+                    close();
+                    setRemoving(true);
+                  }}
+                >
+                  <Icon as={Trash2} size={14} />
+                  Delete task…
+                </button>
+              )}
             </>
           )}
         </Menu>
@@ -136,8 +153,15 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                   <span className="shrink-0">Subtask of</span>
                   <StatusMark status={parent.status} size={13} />
                   <span className="truncate underline decoration-edge-strong underline-offset-2">{parent.title}</span>
-                  <ProgressRing done={siblings.filter((one) => one.status === "done").length} total={siblings.length} />
+                  {parent.children.total > 0 && <ProgressRing done={parent.children.closed} total={parent.children.total} />}
                 </a>
+              )}
+              {task.waiting && !closed(task.status) && (
+                <p role="status" className="mt-2 rounded-md border border-edge-strong px-3 py-2 text-sm">
+                  Waiting{waits.length > 0 ? ` for ${waits.map((one) => one.key).join(", ")}` : " for other tasks"}
+                  {task.hiddenBlockers > 0 && `, ${hiddenWords(task.hiddenBlockers, waits.length)}`}.
+                  {agentName !== undefined && ` ${agentName} starts when the task is free.`}
+                </p>
               )}
               {!docked && (
                 <div className="mt-2 grid grid-cols-2 gap-2">
@@ -146,7 +170,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                 </div>
               )}
               <Description key={task.id} task={task} writes={writes} />
-              {extras !== null && <Subtasks tasks={children} onAdd={() => ui.newTask({ parentId: task.id })} />}
+              <Subtasks task={task} writes={writes} />
               <Activity task={task} runs={own} />
             </div>
           </div>
@@ -162,6 +186,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
           </aside>
         )}
       </div>
+      {removing && <DeleteTask task={task} onClose={() => setRemoving(false)} onDone={() => go(href.board)} />}
       {!wide && drawer && (
         <div className={`fixed inset-0 ${LAYER.overlay} flex justify-end`}>
           <button type="button" aria-label="Close properties" onClick={() => setDrawer(false)} className="animate-scrim flex-1 bg-scrim" />
@@ -204,40 +229,5 @@ function Description({ task, writes }: { task: Task; writes: boolean }): ReactNo
         )}
       </div>
     </div>
-  );
-}
-
-function Subtasks({ tasks, onAdd }: { tasks: Task[]; onAdd: () => void }): ReactNode {
-  const { state } = useApp();
-  if (tasks.length === 0) {
-    return (
-      <button type="button" onClick={onAdd} className="tap mt-3 flex min-h-8 items-center gap-1.5 text-xs text-muted hover:text-fg">
-        <Icon as={Plus} size={14} />
-        Add subtasks
-      </button>
-    );
-  }
-  return (
-    <section aria-label="Subtasks" className="mt-4">
-      <div className="mb-1 flex items-center gap-2">
-        <h2 className="text-base font-semibold">Subtasks</h2>
-        <ProgressRing done={tasks.filter((one) => one.status === "done").length} total={tasks.length} />
-        <span className="flex-1" />
-        <IconButton icon={Plus} label="Add subtask" size="nav" onClick={onAdd} />
-      </div>
-      <ul className="divide-y divide-edge rounded-lg border border-edge">
-        {tasks.map((task) => (
-          <li key={task.id}>
-            <a href={href.task(task.id)} className="tap flex min-h-10 items-center gap-2 px-3 hover:bg-raised">
-              <StatusMark status={task.status} />
-              <span className="shrink-0 text-2xs text-faint tabular-nums">{taskKey(task)}</span>
-              <span className={`min-w-0 flex-1 truncate text-sm ${task.status === "done" ? "text-muted" : ""}`}>{task.title}</span>
-              {isActive(task.run) && <WorkingMark still={task.run?.status !== "running"} />}
-              <span className="shrink-0 text-2xs text-faint">{state.agents.find((one) => one.id === task.agentId)?.name}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

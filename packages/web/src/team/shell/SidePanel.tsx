@@ -1,4 +1,4 @@
-import { AlertCircle, Archive, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Pin, Plus, UserRound } from "lucide-react";
+import { AlertCircle, Archive, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Pin, Plus, Search, UserRound } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Icon, IconButton, tabPill } from "../../ui/bits";
 import { useApp } from "../context";
@@ -68,6 +68,8 @@ export function SidePanel({ route }: { route: Route }): ReactNode {
   );
 }
 
+/** A project lists its first few open tasks here; the board holds the rest. */
+const SHOWN = 20;
 const INBOX_TABS = ["Inbox", "Snoozed", "Archive"] as const;
 
 function WorkPanel({ route }: { route: Route }): ReactNode {
@@ -80,6 +82,11 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
   const pinned = extras === null ? [] : state.tasks.filter((task) => task.priority === "urgent");
   return (
     <>
+      <button type="button" onClick={ui.search} className="tap mb-2 flex min-h-8 w-full items-center gap-2 rounded-md border border-edge-strong px-2 text-left text-xs text-muted hover:bg-raised">
+        <Icon as={Search} size={13} />
+        <span className="min-w-0 flex-1 truncate">Search tasks…</span>
+        <kbd className="shrink-0 text-2xs text-faint">⌘K</kbd>
+      </button>
       <Row icon={LayoutGrid} to={href.board} active={route.page === ""}>Board</Row>
       {pinned.length > 0 && <Title>Pinned</Title>}
       {pinned.map((task) => (
@@ -138,11 +145,12 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
               {writes && <IconButton icon={Plus} label={`New task in ${project.name}`} size="sm" onClick={() => ui.newTask({ projectId: project.id })} />}
             </div>
             {open &&
-              own.map((task) => (
+              own.slice(0, SHOWN).map((task) => (
                 <Row key={task.id} to={href.task(task.id)} active={current(task)} lead={<span className="ml-4 flex"><StatusMark status={task.status} size={12} /></span>}>
                   {task.title}
                 </Row>
               ))}
+            {open && own.length > SHOWN && <p className="ml-6 px-2 py-1 text-2xs text-faint">{own.length - SHOWN} more on the board</p>}
           </div>
         );
       })}

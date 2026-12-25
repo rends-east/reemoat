@@ -1,0 +1,110 @@
+import { ApiError } from "../http";
+import type { Found, TeamClient, WrittenTask } from "./api";
+import { demoLabels } from "./demoData";
+import { closed, positionFor, sortedLabels } from "./ties";
+import type { Label, Task, TaskStatus } from "./types";
+
+type BoardCalls = Pick<TeamClient, "moveTask" | "deleteTask" | "labels" | "createLabel" | "patchLabel" | "deleteLabel" | "search">;
+
+interface World {
+  tasks: Task[];
+  find(taskId: string): Task;
+  touch(task: Task): WrittenTask;
+  changed(task: Task): void;
+  publish(event: { kind: "task.deleted" | "label.deleted"; data: { id: string } } | { kind: "label.created" | "label.changed"; data: Label }): void;
+}
+
+/** Order, ties, labels and search, by the plainest of the server's rules. */
+export function demoBoard({ tasks, find, touch, changed, publish }: World): {
+  calls: BoardCalls;
+  shown(task: Task): Task;
+  settle(taskId: string): void;
+  top(status: TaskStatus): number;
+} {
+  const labels: Label[] = demoLabels();
+  let serial = 0;
+  const shown = (task: Task): Task => {
+    const children = tasks.filter((one) => one.parentId === task.id);
+    const waiting =
+      task.blockedBy.some((id) => tasks.some((one) => one.id === id && !closed(one.status))) ||
+      (task.stage !== null && tasks.some((one) => one.parentId === task.parentId && one.stage !== null && one.stage < task.stage! && !closed(one.status)));
+    return { ...task, waiting, children: { total: children.length, closed: children.filter((one) => closed(one.status)).length } };
+  };
+  const said = new Map<string, string>();
+  const derived = (task: Task): string => JSON.stringify([shown(task).waiting, shown(task).children]);
+  for (const task of tasks) said.set(task.id, derived(task));
+  // Those whose shown values changed by a write to another.
+  const settle = (written: string): void => {
+    for (const task of tasks) {
+      const now = derived(task);
+      if (said.get(task.id) !== now && task.id !== written) changed(shown(task));
+      said.set(task.id, now);
+    }
+  };
+  const top = (status: TaskStatus): number => Math.min(0, ...tasks.filter((one) => one.status === status).map((one) => one.position)) - 1;
+  const label = (id: string): Label => {
+    const found = labels.find((one) => one.id === id);
+    if (found === undefined) throw new ApiError(404, "not_found", "No such label");
+    return found;
+  };
+  const free = (name: string, but?: string): void => {
+    if (labels.some((one) => one.id !== but && one.name.toLowerCase() === name.toLowerCase())) throw new ApiError(409, "label_exists", "There is a label of that name.");
+  };
+
+  return {
+    shown,
+    settle,
+    top,
+    calls: {
+      moveTask: async (_w, taskId, move) => {
+        const task = find(taskId);
+        const status = move.status ?? task.status;
+        const column = tasks.filter((one) => one.status === status);
+        const known = (id: string | null): boolean => id === null || column.some((one) => one.id === id);
+        if (!known(move.above) || !known(move.below)) throw new ApiError(409, "order_changed", "the column is not in the order it was read in");
+        task.position = positionFor(column, taskId, move.above, move.below);
+        task.status = status;
+        return touch(task);
+      },
+      deleteTask: async (_w, taskId) => {
+        tasks.splice(tasks.indexOf(find(taskId)), 1);
+        for (const task of tasks) {
+          if (task.parentId === taskId) Object.assign(task, { parentId: null, stage: null });
+          task.blockedBy = task.blockedBy.filter((one) => one !== taskId);
+        }
+        publish({ kind: "task.deleted", data: { id: taskId } });
+        settle(taskId);
+      },
+      labels: async () => sortedLabels(labels),
+      createLabel: async (_w, name, color) => {
+        free(name);
+        const made = { id: `l_new${(serial += 1)}`, name, color };
+        labels.push(made);
+        publish({ kind: "label.created", data: made });
+        return made;
+      },
+      patchLabel: async (_w, id, patch) => {
+        if (patch.name !== undefined) free(patch.name, id);
+        const found = Object.assign(label(id), patch);
+        publish({ kind: "label.changed", data: { ...found } });
+        return { ...found };
+      },
+      deleteLabel: async (_w, id) => {
+        labels.splice(labels.indexOf(label(id)), 1);
+        for (const task of tasks) task.labelIds = task.labelIds.filter((one) => one !== id);
+        publish({ kind: "label.deleted", data: { id } });
+      },
+      search: async (_w, { q }) => {
+        const needle = q.toLowerCase();
+        return {
+          more: false,
+          tasks: tasks.flatMap((task): Found[] => {
+            if (task.title.toLowerCase().includes(needle) || task.key.toLowerCase() === needle) return [{ task: shown(task), where: "title", excerpt: null }];
+            const at = task.description.toLowerCase().indexOf(needle);
+            return at < 0 ? [] : [{ task: shown(task), where: "description", excerpt: task.description.slice(Math.max(0, at - 80), at + 120) }];
+          }),
+        };
+      },
+    },
+  };
+}

@@ -4,6 +4,7 @@ import type { Task } from "../src/team/types.js";
 const { foldRun } = await import("../src/team/steps.js");
 const { feedStep, follow } = await import("../src/team/feed.js");
 const { dropIndex } = await import("../src/team/board/view.js");
+const { filledTask } = await import("../src/team/ties.js");
 
 process.stdout.write("\nthe team page: a run's events folded as the transcript folds them\n");
 {
@@ -86,7 +87,7 @@ process.stdout.write("\nthe team page: the feed after a break\n");
 
 process.stdout.write("\nthe team page: where a dropped card stands\n");
 {
-  const task = (id: string, updatedAt: number, title: string, priority?: Task["priority"]): Task => ({
+  const task = (id: string, updatedAt: number, title: string, priority?: Task["priority"]): Task => filledTask({
     id, number: 1, title, description: "", status: "todo", agentId: null, createdBy: "u", createdAt: 0, updatedAt, run: null, projectId: null, key: "W-1", ...(priority !== undefined && { priority }),
   });
   const column = [task("a", 30, "alpha", "urgent"), task("b", 20, "delta", "medium"), task("c", 10, "echo")];
@@ -106,7 +107,7 @@ const { visible, DEFAULT_VIEW, NOBODY } = await import("../src/team/board/view.j
 
 process.stdout.write("\nthe team page: what a feed event does to what is held\n");
 {
-  const task = (id: string, projectId: string | null): Task => ({
+  const task = (id: string, projectId: string | null): Task => filledTask({
     id, number: 1, title: id, description: "", status: "todo", agentId: null, createdBy: "u", createdAt: 0, updatedAt: 0, run: null, projectId, key: "W-1",
   });
   const workspace = { id: "w", name: "W", slug: "w", prefix: "W", role: "member" as const, pinned: true };
@@ -120,6 +121,8 @@ process.stdout.write("\nthe team page: what a feed event does to what is held\n"
     runs: new Map([["a", []]]),
     peopleTick: 0,
     talk: new Map(),
+    labels: [],
+    deleted: new Set<string>(),
   };
   check("a hidden event changes nothing", applyEvent(held, { seq: 1, kind: "hidden" }), { patch: {} });
   check("a task out of sight is removed", applyEvent(held, { seq: 1, kind: "task.gone", data: { id: "a" } }).patch.tasks?.map((one) => one.id), ["b"]);
@@ -272,7 +275,7 @@ process.stdout.write("\nthe team page: comments, history and runs as a page\n");
     { type: "comment", comment: comment("a", null, 1, { revision: 3, text: "new" }) },
   ]);
 
-  const names = { person: () => "Rin", agent: (id: string) => (id === "g" ? "Ada" : "an agent"), project: () => "Web", status: (value: string) => value.toUpperCase() };
+  const names = { person: () => "Rin", agent: (id: string) => (id === "g" ? "Ada" : "an agent"), project: () => "Web", status: (value: string) => value.toUpperCase(), task: (id: string) => `T-${id}`, label: (id: string) => `#${id}` };
   const codes = ["mention_refused", "run_failed", "chain_limit", "not_started", "delegated_failed", "delegated_gave_up"];
   check("every system code has words", codes.filter((code) => talk.systemWords({ code }, "Ada") === code.replaceAll("_", " ")), []);
   check("a failure names the agent and what went wrong", talk.systemWords({ code: "run_failed", detail: { code: "machine_lost", message: null } }, "Ada"), "Ada's run failed: machine lost");
@@ -292,7 +295,7 @@ process.stdout.write("\nthe team page: comments, history and runs as a page\n");
 process.stdout.write("\nthe team page: the feed's comments and history\n");
 {
   const comment: Comment = { id: "c", taskId: "t", parentId: null, author: { type: "person", id: "u" }, kind: "comment", text: "hi", mentions: [], runId: null, revision: 1, createdAt: 1, editedAt: null, resolved: null, deleted: false, system: null };
-  const held = { workspace: null, workspaces: [], tasks: [], agents: [], members: [], projects: [], runs: new Map(), peopleTick: 0, talk: new Map([["t", []]]) };
+  const held = { workspace: null, workspaces: [], tasks: [], agents: [], members: [], projects: [], runs: new Map(), peopleTick: 0, talk: new Map([["t", []]]), labels: [], deleted: new Set<string>() };
   const added = applyEvent(held, { seq: 1, kind: "comment.created", data: comment }).patch;
   check("a comment lands on an opened task", added.talk?.get("t")?.length, 1);
   check("and on none that was not opened", applyEvent(held, { seq: 1, kind: "comment.created", data: { ...comment, taskId: "other" } }).patch, {});
@@ -400,4 +403,70 @@ process.stdout.write("\nthe team page: files of tasks and comments\n");
   sending[sending.length - 1]!.fail(new ApiError(413, "file_too_large", "x"));
   await sleep(1);
   check("a refusal about the file offers no retry and holds the send", [again.list("slot")[0]!.retryable, sendable(again.list("slot")).failed], [false, true]);
+}
+
+process.stdout.write("\nthe team page: order, ties and labels\n");
+{
+  const { placeAt, positionFor, stages, under, blocking, overdue, marked, hiddenWords, byPosition } = await import("../src/team/ties.js");
+  const { applyEvent } = await import("../src/team/apply.js");
+  const { pageOf, sorted } = await import("../src/team/board/view.js");
+  const { TeamStore } = await import("../src/team/store.js");
+  const { ApiError } = await import("../src/http.js");
+  type Task = import("../src/team/types.js").Task;
+  const one = (id: string, position: number, extra: Partial<Task> = {}): Task =>
+    filledTask({ id, number: 1, title: id, description: "", status: "todo", agentId: null, createdBy: "u", createdAt: 0, updatedAt: 0, run: null, projectId: null, key: id, position, ...extra });
+  const column = [one("a", 1), one("b", 2), one("c", 3)];
+
+  check("lower is higher in a column", sorted([column[2]!, column[0]!, column[1]!], "manual").map((task) => task.id), ["a", "b", "c"]);
+  check("a place is named by its neighbours, the card itself not counted", [placeAt(column, "c", 0), placeAt(column, "a", 1), placeAt(column, "x", 9), placeAt([], "x", 0)], [
+    { above: null, below: "a" }, { above: "b", below: "c" }, { above: "c", below: null }, { above: null, below: null },
+  ]);
+  check("and is drawn where the server would put it", [positionFor(column, "c", "a", "b"), positionFor(column, "a", "c", null), positionFor(column, "c", null, "a"), positionFor(column, "x", null, null)], [1.5, 4, 0, 0]);
+  check("a closed column is drawn in smaller pieces than an open one", [pageOf("done"), pageOf("cancelled"), pageOf("todo")], [30, 30, 100]);
+
+  const family = [one("p", 0), one("s2", 2, { parentId: "p", stage: 2 }), one("s0", 1, { parentId: "p" }), one("s1", 3, { parentId: "p", stage: 1 }), one("g", 4, { parentId: "s1", blockedBy: ["p"] })];
+  check("subtasks stand by stage, those with none last", stages(family.filter((task) => task.parentId === "p")).map((group) => [group.stage, group.tasks.map((task) => task.id)]), [[1, ["s1"]], [2, ["s2"]], [null, ["s0"]]]);
+  check("the whole tree under a task is found", [...under(family, "p")].sort(), ["g", "p", "s0", "s1", "s2"]);
+  check("who waits for a task is read off the others", blocking(family, "p").map((task) => task.id), ["g"]);
+  check("unseen blockers are counted in words", [hiddenWords(2, 1), hiddenWords(1, 0)], ["and 2 more you cannot see", "1 more you cannot see"]);
+  const noon = new Date(2026, 4, 10, 12).getTime();
+  check("a due day is late only after it, and never once closed", [overdue({ dueOn: "2026-05-09", status: "todo" }, noon), overdue({ dueOn: "2026-05-10", status: "todo" }, noon), overdue({ dueOn: "2026-05-01", status: "done" }, noon)], [true, false, false]);
+  check("a match is cut out as text, patterns taken literally", marked("a <b> (x) A", "(x) a").filter((part) => part.hit).map((part) => part.text), ["a", "(x) A"]);
+
+  const held = { workspace: null, workspaces: [], tasks: [one("a", 1, { labelIds: ["l"] }), one("b", 2)], agents: [], members: [], projects: [], runs: new Map(), peopleTick: 0, talk: new Map(), labels: [{ id: "l", name: "x", color: "red" as const }], deleted: new Set<string>() };
+  const without = applyEvent(held, { seq: 1, kind: "label.deleted", data: { id: "l" } }).patch;
+  check("a deleted label leaves its tasks without an event for each", [without.labels, without.tasks?.[0]?.labelIds], [[], []]);
+  check("labels stay by name", applyEvent(held, { seq: 1, kind: "label.created", data: { id: "m", name: "a", color: "blue" } }).patch.labels?.map((label) => label.name), ["a", "x"]);
+  const gone = applyEvent(held, { seq: 1, kind: "task.deleted", data: { id: "a" } }).patch;
+  check("a task deleted by another goes, and is remembered as deleted", [gone.tasks?.map((task) => task.id), [...(gone.deleted ?? [])]], [["b"], ["a"]]);
+
+  let lists = 0;
+  const said: string[] = [];
+  const client = {
+    extras: null,
+    signedIn: () => true,
+    workspaces: async () => [{ id: "w", name: "W", slug: "w", prefix: "W", role: "owner", pinned: false }],
+    me: async () => ({ id: "u", name: "u" }),
+    myInvitations: async () => [],
+    tasks: async () => ((lists += 1), { tasks: lists === 1 ? column : [column[1]!, column[0]!, column[2]!], seq: 0 }),
+    agents: async () => [],
+    machines: async () => [],
+    members: async () => [],
+    projects: async () => [],
+    labels: async () => [],
+    subscribe: () => () => {},
+    moveTask: async () => {
+      throw new ApiError(409, "order_changed", "no");
+    },
+  } as unknown as import("../src/team/api.js").TeamClient;
+  // The store reads the address as it starts, and the stubbed window has no hash.
+  (window.location as unknown as { hash: string }).hash ??= "";
+  const store = TeamStore.create(client, (text) => said.push(text));
+  await store.start();
+  check("the fake workspace opened", [store.get().phase, store.get().error], ["ready", null]);
+  const moving = store.moveTask("c", { above: null, below: "a" });
+  check("a moved card is drawn in its place at once", sorted(store.get().tasks, "manual").map((task) => task.id), ["c", "a", "b"]);
+  await moving;
+  check("a refused order puts it back, reads the column again and says so", [store.get().tasks.map((task) => task.id), store.get().tasks.find((task) => task.id === "c")?.position, lists, said.length], [["b", "a", "c"], 3, 2, 1]);
+  check("order is by position then", [...store.get().tasks].sort(byPosition).map((task) => task.id), ["a", "b", "c"]);
 }

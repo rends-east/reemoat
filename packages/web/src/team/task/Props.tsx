@@ -1,11 +1,16 @@
+import { X } from "lucide-react";
 import { type ReactNode } from "react";
-import { Disclosure, Dropdown } from "../../ui/bits";
-import { AssigneeField, AssigneeLabel } from "../board/Assign";
+import { Disclosure, Dropdown, FIELD, IconButton } from "../../ui/bits";
+import { AssigneeField, AssigneeLabel, personName } from "../board/Assign";
 import { useApp } from "../context";
-import { ago, DueDate, PRIORITY_NAME, PriorityMark, STATUS_NAME, StatusMark } from "../parts";
+import { ago, PRIORITY_NAME, PriorityMark, STATUS_NAME, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
-import { STATUSES, type Run, type Task } from "../types";
+import { href } from "../route";
+import { dayWords, overdue, under } from "../ties";
+import { STATUSES, type Priority, type Run, type Task } from "../types";
 import { RUN_WORD } from "./RunBlock";
+import { StageField } from "./Subtasks";
+import { Labels, Links, TaskPicker } from "./Ties";
 
 function Property({ name, children }: { name: string; children: ReactNode }): ReactNode {
   return (
@@ -42,11 +47,17 @@ export function StatusField({ task }: { task: Task }): ReactNode {
   );
 }
 
+function DayField({ value, label, writes, onChange }: { value: string | null; label: string; writes: boolean; onChange: (next: string | null) => void }): ReactNode {
+  if (!writes) return <span className={value === null ? "text-muted" : ""}>{value === null ? "None" : dayWords(value)}</span>;
+  return <input type="date" value={value ?? ""} aria-label={label} onChange={(event) => onChange(event.target.value === "" ? null : event.target.value)} className={`${FIELD} min-w-0`} />;
+}
+
 /** Properties first, then the runs and what the record says about itself; an empty one is not drawn. */
 export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAssign: (agentId: string) => void }): ReactNode {
   const { store, state } = useApp();
   const writes = rightsOf(state.workspace?.role).write;
   const project = state.projects.find((one) => one.id === task.projectId);
+  const parent = state.tasks.find((one) => one.id === task.parentId);
   return (
     <div className="flex flex-col gap-3">
       <section aria-label="Properties">
@@ -54,7 +65,7 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
           <StatusField task={task} />
         </Property>
         <Property name="Assignee">
-          {writes ? <AssigneeField task={task} onPick={onAssign} /> : <AssigneeLabel agent={state.agents.find((one) => one.id === task.agentId)} />}
+          {writes ? <AssigneeField task={task} onPick={onAssign} /> : <AssigneeLabel agent={state.agents.find((one) => one.id === task.agentId)} person={personName(state.members, task.personId)} />}
         </Property>
         {writes ? (
           <Property name="Project">
@@ -69,21 +80,60 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
         ) : (
           project !== undefined && <Property name="Project">{project.name}</Property>
         )}
-        {task.priority !== undefined && (
-          <Property name="Priority">
+        <Property name="Priority">
+          {writes ? (
+            <Dropdown
+              items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
+              value={task.priority}
+              onChange={(priority) => void store.patchTask(task.id, { priority })}
+              title="Priority"
+              trigger={
+                <>
+                  <PriorityMark priority={task.priority} />
+                  <span className="truncate">{PRIORITY_NAME[task.priority]}</span>
+                </>
+              }
+            />
+          ) : (
             <span className="flex items-center gap-2">
               <PriorityMark priority={task.priority} />
               {PRIORITY_NAME[task.priority]}
             </span>
+          )}
+        </Property>
+        <Property name="Start">
+          <DayField value={task.startOn} label="Start date" writes={writes} onChange={(startOn) => void store.patchTask(task.id, { startOn })} />
+        </Property>
+        <Property name="Due">
+          <span className="flex flex-col items-start gap-0.5">
+            <DayField value={task.dueOn} label="Due date" writes={writes} onChange={(dueOn) => void store.patchTask(task.id, { dueOn })} />
+            {overdue(task, Date.now()) && <span className="text-2xs font-medium text-danger">Overdue</span>}
+          </span>
+        </Property>
+        <Property name="Labels">
+          <Labels task={task} writes={writes} />
+        </Property>
+        {(writes || parent !== undefined) && (
+          <Property name="Parent">
+            {parent === undefined ? (
+              <TaskPicker label="Set a parent" without={under(state.tasks, task.id)} onPick={(one) => void store.patchTask(task.id, { parentId: one.id })} />
+            ) : (
+              <span className="flex min-w-0 items-center gap-1">
+                <a href={href.task(parent.id)} className="min-w-0 flex-1 truncate underline decoration-edge-strong underline-offset-2">
+                  {parent.key} {parent.title}
+                </a>
+                {writes && <IconButton icon={X} label="Remove from the parent" size="sm" onClick={() => void store.patchTask(task.id, { parentId: null, stage: null })} />}
+              </span>
+            )}
           </Property>
         )}
-        {task.due !== undefined && (
-          <Property name="Due">
-            <DueDate at={task.due} />
+        {parent !== undefined && (
+          <Property name="Stage">
+            <StageField task={task} writes={writes} />
           </Property>
         )}
-        {task.labels !== undefined && <Property name="Labels">{task.labels.join(", ")}</Property>}
       </section>
+      <Links task={task} writes={writes} />
       {runs.length > 0 && (
         <Disclosure first defaultOpen label={`Run log · ${runs.length}`}>
           <ul className="pt-1">

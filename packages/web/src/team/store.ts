@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../http";
-import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, TaskPatch, TeamClient } from "./api";
+import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, TaskMove, TaskPatch, TeamClient, WrittenTask } from "./api";
 import { applyEvent, upsert } from "./apply";
 import { Tickets, Uploads } from "./files";
 import { rightsOf } from "./roles";
 import { go, href, nameAddresses, parseRoute } from "./route";
 import { outcomeWords } from "./talk";
-import type { Agent, Comment, FeedEvent, Machine, Member, Outcome, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
+import { positionFor, sortedLabels } from "./ties";
+import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
 
 export interface TeamState {
   phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
@@ -19,6 +20,8 @@ export interface TeamState {
   machines: Machine[];
   members: Member[];
   projects: Project[];
+  labels: Label[];
+  deleted: ReadonlySet<string>;
   /** Waiting for this person, in any workspace. */
   invitations: OwnInvitation[];
   peopleTick: number;
@@ -37,7 +40,7 @@ export interface TeamState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], invitations: [], peopleTick: 0,
+  phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], labels: [], deleted: new Set(), invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false, extrasTick: 0,
 };
 
@@ -149,11 +152,11 @@ export class TeamStore {
     }
     try {
       const w = workspace.id;
-      const [list, agents, machines, members, projects] = await Promise.all([
-        this.client.tasks(w), this.client.agents(w), this.client.machines(w), this.client.members(w), this.client.projects(w),
+      const [list, agents, machines, members, projects, labels] = await Promise.all([
+        this.client.tasks(w), this.client.agents(w), this.client.machines(w), this.client.members(w), this.client.projects(w), this.client.labels(w),
       ]);
       if (generation !== this.generation) return;
-      this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects });
+      this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels });
       this.unsubscribe = this.client.subscribe(w, list.seq, {
         event: (event) => this.apply(event),
         state: (live) => this.set({ live }),
@@ -360,14 +363,55 @@ export class TeamStore {
     const { start: _start, ...shown } = patch;
     this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, updatedAt: Date.now() }) });
     try {
-      const task = await this.client.patchTask(w, id, patch);
-      if (task.outcome !== undefined && task.outcome !== null && task.outcome.status === "blocked") this.onFailure(outcomeWords(task.outcome, "The agent"));
-      this.set({ tasks: upsert(this.state.tasks, task) });
-      if (this.state.runs.has(id)) await this.loadTask(id);
+      await this.written(await this.client.patchTask(w, id, patch));
     } catch (cause) {
       this.set({ tasks: upsert(this.state.tasks, before) });
       this.refusal(cause);
     }
+  }
+
+  async moveTask(id: string, move: TaskMove): Promise<void> {
+    const w = this.state.workspace?.id;
+    const before = this.state.tasks.find((task) => task.id === id);
+    if (w === undefined || before === undefined) return;
+    const status = move.status ?? before.status;
+    const position = positionFor(this.state.tasks.filter((task) => task.status === status), id, move.above, move.below);
+    const { above: _above, below: _below, start: _start, ...shown } = move;
+    this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, position }) });
+    try {
+      await this.written(await this.client.moveTask(w, id, move));
+    } catch (cause) {
+      this.set({ tasks: upsert(this.state.tasks, before) });
+      if (ApiError.isApiError(cause) && cause.code === "order_changed") {
+        this.onFailure("The column had changed, so the card was not moved. It has been read again.");
+        await this.refreshTasks();
+      } else this.refusal(cause);
+    }
+  }
+
+  private async written(task: WrittenTask): Promise<void> {
+    const outcome = task.outcome;
+    if (outcome !== undefined && outcome !== null && (outcome.status === "blocked" || outcome.reason === "waiting_on_tasks")) {
+      this.onFailure(outcomeWords(outcome, this.state.agents.find((one) => one.id === outcome.id)?.name ?? "The agent"));
+    }
+    this.set({ tasks: upsert(this.state.tasks, task) });
+    if (this.state.runs.has(task.id)) await this.loadTask(task.id);
+  }
+
+  async deleteTask(id: string): Promise<boolean> {
+    return this.act(async (w) => {
+      await this.client.deleteTask(w, id);
+      this.apply({ seq: 0, kind: "task.deleted", data: { id } });
+    });
+  }
+
+  async createLabel(name: string, color: LabelColor): Promise<Label | null> {
+    let made: Label | null = null;
+    await this.act(async (w) => {
+      made = await this.client.createLabel(w, name, color);
+      this.set({ labels: sortedLabels(upsert(this.state.labels, made)) });
+    });
+    return made;
   }
 
   async createAgent(input: NewAgentInput): Promise<Agent | null> {

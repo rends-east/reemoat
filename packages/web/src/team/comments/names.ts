@@ -15,7 +15,9 @@ export function useNames(): Names {
       agent: (id) => state.agents.find((one) => one.id === id)?.name ?? "an agent",
       project: (id) => state.projects.find((one) => one.id === id)?.name ?? "another project",
       status: (value) => STATUS_NAME[value as TaskStatus] ?? value,
+      task: (id) => state.tasks.find((one) => one.id === id)?.key ?? "another task",
+      label: (id) => state.labels.find((one) => one.id === id)?.name ?? "a deleted label",
     }),
-    [state.members, state.agents, state.projects, state.me],
+    [state.members, state.agents, state.projects, state.me, state.tasks, state.labels],
   );
 }

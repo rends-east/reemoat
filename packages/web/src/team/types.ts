@@ -19,6 +19,8 @@ export interface Run {
   sessionId: string | null;
   lastEvent: number;
   startedBy?: string;
+  /** Why it was started: `assign`, `status`, `comment`, `retry`, `blockers_done` or `child_done`. */
+  cause?: string;
   triggerCommentId?: string | null;
   commentIds?: string[];
   try?: number;
@@ -36,7 +38,16 @@ export interface RunEvent {
   data: unknown;
 }
 
-export type Priority = "urgent" | "high" | "medium" | "low";
+export type Priority = "urgent" | "high" | "medium" | "low" | "none";
+
+export const LABEL_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+
+export interface Label {
+  id: string;
+  name: string;
+  color: LabelColor;
+}
 
 export interface Task {
   id: string;
@@ -53,11 +64,21 @@ export interface Task {
   projectId: string | null;
   /** `<prefix>-<number>`, as the server says it. */
   key: string;
-  // The fields below have no API yet: only the demo sends them.
-  priority?: Priority;
-  labels?: string[];
-  due?: number;
-  parentId?: string;
+  priority: Priority;
+  /** A member it is given to; never beside `agentId`. */
+  personId: string | null;
+  parentId: string | null;
+  stage: number | null;
+  /** The ones the reader sees; `hiddenBlockers` counts the open ones they do not. */
+  blockedBy: string[];
+  hiddenBlockers: number;
+  waiting: boolean;
+  labelIds: string[];
+  startOn: string | null;
+  dueOn: string | null;
+  /** Lower is higher in its column. */
+  position: number;
+  children: { total: number; closed: number };
 }
 
 export interface Agent {
@@ -97,6 +118,8 @@ export interface Workspace {
   description?: string;
   context?: string;
   chainLimit?: number;
+  /** Whether closing subtasks starts the parent's agent. */
+  childDone?: boolean;
 }
 
 export interface Member {
@@ -170,7 +193,8 @@ export type FeedEvent =
   | { seq: number; kind: "workspace.changed"; data: Partial<Workspace> & { id: string } }
   | { seq: number; kind: "member.added" | "member.changed" | "member.removed"; data: Member }
   | { seq: number; kind: "project.created" | "project.changed" | "project.people"; data: Omit<Project, "mine"> & { mine: boolean; people?: string[] } }
-  | { seq: number; kind: "project.gone" | "task.gone"; data: { id: string } }
+  | { seq: number; kind: "project.gone" | "task.gone" | "task.deleted" | "label.deleted"; data: { id: string } }
+  | { seq: number; kind: "label.created" | "label.changed"; data: Label }
   | { seq: number; kind: "agent.created"; data: Agent }
   | { seq: number; kind: "task.created" | "task.changed"; data: Task }
   | { seq: number; kind: "run.changed"; data: Run }

@@ -1,4 +1,5 @@
-import type { Agent, Chat, Comment, HistoryEvent, Machine, Notice, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
+import { localDay } from "./ties";
+import type { Agent, Chat, Comment, HistoryEvent, Label, LabelColor, Machine, Notice, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -26,6 +27,9 @@ interface Seed {
   labels?: string[];
   due?: number;
   parent?: number;
+  stage?: number;
+  waits?: number[];
+  person?: string;
   description?: string;
   age?: number;
 }
@@ -46,14 +50,14 @@ const SEEDS: Seed[] = [
     description:
       "A turn cut off by a restart should carry on where it stopped instead of waiting for somebody to notice.\n\n- Persist the last acknowledged event\n- Replay from it on boot\n- Say so in the transcript",
   },
-  { n: 4, title: "Persist the last acknowledged event per session", status: "done", agent: "g_builder", parent: 3, age: 3 },
-  { n: 5, title: "Replay from the stored point on boot", status: "in_progress", agent: "g_builder", parent: 3, age: 2 },
-  { n: 6, title: "Draw the restart divider in the transcript", status: "todo", parent: 3, age: 2 },
+  { n: 4, title: "Persist the last acknowledged event per session", status: "done", agent: "g_builder", parent: 3, stage: 1, age: 3 },
+  { n: 5, title: "Replay from the stored point on boot", status: "in_progress", agent: "g_builder", parent: 3, stage: 2, age: 2 },
+  { n: 6, title: "Draw the restart divider in the transcript", status: "todo", parent: 3, stage: 3, age: 2 },
   { n: 7, title: "Rate-limit the sign-in route per address", status: "in_review", agent: "g_reviewer", priority: "high", project: "Control plane", labels: ["security"], due: 1, age: 4 },
   { n: 8, title: "Export a transcript as a single HTML file", status: "todo", agent: "g_builder", priority: "medium", project: "Web app", due: 6, age: 5 },
   { n: 9, title: "Find why the relay drops idle channels after an hour", status: "blocked", agent: "g_scout", priority: "high", project: "Relay", labels: ["network"], age: 6 },
   { n: 10, title: "Dark palette pass over the settings screens", status: "in_review", agent: "g_builder", priority: "low", project: "Web app", labels: ["design"], age: 2 },
-  { n: 11, title: "Write the install guide for a home server", status: "todo", priority: "low", project: "Docs", age: 8 },
+  { n: 11, title: "Write the install guide for a home server", status: "todo", priority: "low", project: "Docs", person: "u_mira", due: -2, waits: [8], age: 8 },
   { n: 12, title: "Voice input in the composer", status: "backlog", project: "Web app", age: 12 },
   { n: 13, title: "Weekly digest of finished tasks by mail", status: "backlog", priority: "low", age: 14 },
   { n: 14, title: "Trim the cold-start bundle of the board", status: "todo", agent: "g_reviewer", priority: "medium", project: "Web app", labels: ["performance"], age: 1 },
@@ -111,6 +115,11 @@ export const RUNS: Run[] = [
   makeRun("r_done10", 10, "g_builder", "succeeded", 9 * HOUR, 23 * 60_000, { text: "Twelve screens checked in both palettes; two contrast fixes." }),
 ];
 
+const LABEL_COLOR: LabelColor[] = ["blue", "green", "orange", "purple", "red", "teal", "pink"];
+
+export const demoLabels = (): Label[] =>
+  [...new Set(SEEDS.flatMap((seed) => seed.labels ?? []))].sort().map((name, index) => ({ id: `l_${name}`, name, color: LABEL_COLOR[index % LABEL_COLOR.length]! }));
+
 export function tasks(): Task[] {
   return SEEDS.map((seed) => {
     const id = taskId(seed.n);
@@ -129,10 +138,18 @@ export function tasks(): Task[] {
       createdAt: at,
       updatedAt: T0 - seed.n * 17 * 60_000,
       run: own[own.length - 1] ?? null,
-      ...(seed.priority !== undefined && { priority: seed.priority }),
-      ...(seed.labels !== undefined && { labels: seed.labels }),
-      ...(seed.due !== undefined && { due: T0 + seed.due * DAY }),
-      ...(seed.parent !== undefined && { parentId: taskId(seed.parent) }),
+      priority: seed.priority ?? "none",
+      personId: seed.person ?? null,
+      parentId: seed.parent === undefined ? null : taskId(seed.parent),
+      stage: seed.stage ?? null,
+      blockedBy: (seed.waits ?? []).map(taskId),
+      hiddenBlockers: 0,
+      waiting: false,
+      labelIds: (seed.labels ?? []).map((name) => `l_${name}`),
+      startOn: null,
+      dueOn: seed.due === undefined ? null : localDay(T0 + seed.due * DAY),
+      position: seed.n,
+      children: { total: 0, closed: 0 },
     };
   });
 }

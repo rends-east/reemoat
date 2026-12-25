@@ -8,7 +8,7 @@ export interface Ui {
   newWorkspace(): void;
   search(): void;
   /** A change of status or agent, asked about first when it would start a run. */
-  change(task: Task, patch: TaskPatch): void;
+  change(task: Task, patch: TaskPatch, make?: (start: boolean) => void): void;
   newAgent(): void;
 }
 

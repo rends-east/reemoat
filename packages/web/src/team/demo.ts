@@ -1,9 +1,11 @@
 import { ApiError } from "../http";
 import type { Extras, TeamClient } from "./api";
+import { demoBoard } from "./demoBoard";
 import { demoFiles } from "./demoFiles";
 import { demoPeople } from "./demoPeople";
 import { demoTalk } from "./demoTalk";
 import type { FeedListener } from "./feed";
+import { filledTask } from "./ties";
 import { AGENTS, chats, LIVE_SCRIPT, MACHINES, ME, NOTICES, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
 import { isActive, type Agent, type Chat, type ChatMessage, type FeedEvent, type Run, type RunEvent, type Task } from "./types";
 
@@ -35,13 +37,16 @@ export function createDemoClient(): TeamClient {
   const touch = (task: Task): Task => {
     task.updatedAt = Date.now();
     task.run = [...runs].reverse().find((run) => run.taskId === task.id) ?? null;
-    publish({ kind: "task.changed", data: { ...task } });
-    return { ...task };
+    publish({ kind: "task.changed", data: board.shown(task) });
+    board.settle(task.id);
+    return board.shown(task);
   };
   const runChanged = (run: Run): void => {
     publish({ kind: "run.changed", data: { ...run } });
     touch(find(run.taskId));
   };
+
+  const board = demoBoard({ tasks, find, touch: (task) => touch(task), changed: (task) => publish({ kind: "task.changed", data: task }), publish });
 
   const queue = (task: Task, agentId: string): void => {
     const agent = agents.find((one) => one.id === agentId);
@@ -152,6 +157,7 @@ export function createDemoClient(): TeamClient {
   const files = demoFiles({ find, touch: (taskId) => void touch(find(taskId)) });
 
   return {
+    ...board.calls,
     ...files.calls,
     ...demoPeople(agents, (prefix) => {
       for (const task of tasks) task.key = `${prefix}-${task.number}`;
@@ -171,28 +177,33 @@ export function createDemoClient(): TeamClient {
       publish({ kind: "agent.created", data: agent });
       return agent;
     },
-    tasks: async () => ({ tasks: tasks.map((task) => ({ ...task })), seq }),
-    task: async (_w, taskId) => ({ ...find(taskId), runs: runs.filter((run) => run.taskId === taskId).reverse().map((run) => ({ ...run })) }),
+    tasks: async () => ({ tasks: tasks.map(board.shown), seq }),
+    task: async (_w, taskId) => ({ ...board.shown(find(taskId)), runs: runs.filter((run) => run.taskId === taskId).reverse().map((run) => ({ ...run })) }),
     createTask: async (_w, input) => {
       const now = Date.now();
       const attach = files.take(input.fileIds ?? []);
-      const task: Task = {
+      const parent = input.parentId === undefined ? undefined : find(input.parentId);
+      const task: Task = filledTask({
         id: id("t"), number: Math.max(...tasks.map((one) => one.number)) + 1, title: input.title, description: input.description ?? "",
         status: input.status ?? "todo", agentId: input.agentId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
-        projectId: input.projectId ?? null, key: "",
-        ...(input.parentId !== undefined && { parentId: input.parentId }),
-      };
+        projectId: input.projectId ?? parent?.projectId ?? null, key: "", parentId: input.parentId ?? null, stage: input.stage ?? null,
+        position: board.top(input.status ?? "todo"),
+      });
       task.key = `${tasks[0]?.key.split("-")[0] ?? "RMT"}-${task.number}`;
       tasks.push(task);
       attach(task.id);
       if (task.agentId !== null && input.start !== false) queue(task, task.agentId);
-      publish({ kind: "task.created", data: { ...task } });
+      publish({ kind: "task.created", data: board.shown(task) });
       return touch(task);
     },
     patchTask: async (_w, taskId, patch) => {
       const task = find(taskId);
       const before = task.agentId;
-      Object.assign(task, patch);
+      if (patch.status !== undefined && patch.status !== task.status) task.position = board.top(patch.status);
+      if (patch.agentId) task.personId = null;
+      if (patch.personId) task.agentId = null;
+      const { start: _start, ...fields } = patch;
+      Object.assign(task, fields);
       if (patch.start !== false && patch.agentId !== undefined && patch.agentId !== null && patch.agentId !== before) queue(task, patch.agentId);
       return touch(task);
     },

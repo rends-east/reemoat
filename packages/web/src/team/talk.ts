@@ -148,6 +148,7 @@ const REASONS: Record<string, string> = {
   self_trigger_suppressed: "an agent cannot call itself",
   chain_limit: "the chain of runs reached the workspace's limit",
   already_active: "it is already working on this",
+  waiting_on_tasks: "the task is waiting for others",
 };
 
 export const reasonWords = (reason: string | null): string => (reason === null ? "" : (REASONS[reason] ?? reason.replaceAll("_", " ")));
@@ -157,7 +158,7 @@ export function outcomeWords(outcome: Pick<Outcome, "status" | "reason">, name: 
   const why = reasonWords(outcome.reason);
   if (outcome.status === "queued") return before ? `${name} will start` : `${name} was started`;
   if (outcome.status === "coalesced") return before ? `Joins ${name}'s waiting run` : `Added to ${name}'s waiting run`;
-  if (outcome.status === "deferred") return `${name} gets it after the current run`;
+  if (outcome.status === "deferred") return outcome.reason === "waiting_on_tasks" ? `${name} starts when the task stops waiting` : `${name} gets it after the current run`;
   return `${name} ${before ? "will not start" : "was not started"}${why === "" ? "" : `: ${why}`}`;
 }
 
@@ -166,6 +167,8 @@ export interface Names {
   agent(id: string): string;
   project(id: string): string;
   status(value: string): string;
+  task(id: string): string;
+  label(id: string): string;
 }
 
 /** A system line by its code; `who` is the agent of the run it speaks of, where that is known. */
@@ -185,6 +188,8 @@ export function systemWords(system: NonNullable<Comment["system"]>, who: string 
       return "Not started: whoever moved it may not start the agent.";
     case "delegated_failed":
       return `Work handed to ${whom} failed${after}`;
+    case "child_done_paused":
+      return "Finished subtasks have started the parent's agent too often; not again for an hour.";
     case "delegated_gave_up":
       return `Work handed to ${whom} keeps failing; its caller is not woken again.`;
     default:
@@ -220,9 +225,38 @@ export function eventWords(event: HistoryEvent, names: Names): string {
       return `${who} retried a run`;
     case "run_cancelled":
       return `${who} stopped a run`;
+    case "priority":
+      return to === null ? `${who} changed the priority` : `${who} set the priority to ${to}`;
+    case "person":
+      return to === null ? `${who} took it from ${from === null ? "a person" : names.person(from)}` : `${who} gave it to ${names.person(to)}`;
+    case "parent":
+      if (to !== null) return `${who} made it a subtask of ${names.task(to)}`;
+      return from === null ? `${who} changed the parent` : `${who} took it out of ${names.task(from)}`;
+    case "stage":
+      return typeof data["to"] === "number" ? `${who} put it in stage ${data["to"]}` : `${who} removed its stage`;
+    case "blockers":
+      return changed(who, data, names.task, "made it wait for", "stopped it waiting for", "changed what it waits for");
+    case "labels":
+      return changed(who, data, names.label, "added", "removed", "changed the labels");
+    case "dates": {
+      const set = (data["to"] ?? {}) as { startOn?: unknown; dueOn?: unknown };
+      const words = [typeof set.startOn === "string" ? `start ${set.startOn}` : "", typeof set.dueOn === "string" ? `due ${set.dueOn}` : ""].filter((one) => one !== "");
+      return words.length === 0 ? `${who} removed the dates` : `${who} set the dates: ${words.join(", ")}`;
+    }
     default:
       return `${who} changed ${event.kind.replaceAll("_", " ")}`;
   }
+}
+
+/** What a list gained and lost, by name. */
+function changed(who: string, data: Record<string, unknown>, name: (id: string) => string, add: string, drop: string, otherwise: string): string {
+  const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one) => typeof one === "string") : []);
+  const from = list(data["from"]);
+  const to = list(data["to"]);
+  const added = to.filter((one) => !from.includes(one)).map(name);
+  const dropped = from.filter((one) => !to.includes(one)).map(name);
+  const words = [added.length > 0 ? `${add} ${added.join(", ")}` : "", dropped.length > 0 ? `${drop} ${dropped.join(", ")}` : ""].filter((one) => one !== "");
+  return `${who} ${words.length === 0 ? otherwise : words.join(" and ")}`;
 }
 
 export interface Thread {

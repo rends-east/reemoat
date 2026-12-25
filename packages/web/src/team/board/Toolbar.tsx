@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Dropdown, Icon, IconButton, Menu, menuRow, MENU_HEADING } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { useApp } from "../context";
+import { personName } from "./Assign";
 import { PRIORITY_NAME, STATUS_NAME } from "../parts";
 import { STATUSES, type Priority } from "../types";
 import { NOBODY, SORT_NAME, VIEW_NAME, working, type BoardView, type SortKey, type ViewName } from "./view";
@@ -30,7 +31,7 @@ export function ViewTitle({ view, change }: { view: BoardView; change: (next: Bo
 }
 
 export function BoardActions({ view, change }: { view: BoardView; change: (next: BoardView) => void }): ReactNode {
-  const { state, extras } = useApp();
+  const { state } = useApp();
   const busy = state.tasks.filter(working).length;
   return (
     <>
@@ -56,7 +57,7 @@ export function BoardActions({ view, change }: { view: BoardView; change: (next:
         {() => (
           <>
             <p className={MENU_HEADING}>Assignee</p>
-            {[{ id: null, name: "Anyone" }, { id: NOBODY, name: "Unassigned" }, ...state.agents].map((one) => (
+            {[{ id: null, name: "Anyone" }, { id: NOBODY, name: "Unassigned" }, ...state.members.map((one) => ({ id: one.userId, name: one.name || one.email || "Somebody" })), ...state.agents].map((one) => (
               <Choice key={one.id ?? "any"} chosen={view.assignee === one.id} onClick={() => change({ ...view, assignee: one.id })}>
                 {one.name}
               </Choice>
@@ -67,16 +68,12 @@ export function BoardActions({ view, change }: { view: BoardView; change: (next:
                 {one.name}
               </Choice>
             ))}
-            {extras !== null && (
-              <>
-                <p className={MENU_HEADING}>Priority</p>
-                {([null, ...Object.keys(PRIORITY_NAME)] as (Priority | null)[]).map((one) => (
-                  <Choice key={one ?? "any"} chosen={view.priority === one} onClick={() => change({ ...view, priority: one })}>
-                    {one === null ? "Any" : PRIORITY_NAME[one]}
-                  </Choice>
-                ))}
-              </>
-            )}
+            <p className={MENU_HEADING}>Priority</p>
+            {([null, ...Object.keys(PRIORITY_NAME)] as (Priority | null)[]).map((one) => (
+              <Choice key={one ?? "any"} chosen={view.priority === one} onClick={() => change({ ...view, priority: one })}>
+                {one === null ? "Any" : PRIORITY_NAME[one]}
+              </Choice>
+            ))}
           </>
         )}
       </Menu>
@@ -135,7 +132,7 @@ export function FilterBar({ view, change }: { view: BoardView; change: (next: Bo
   const { state } = useApp();
   const chips: { key: string; text: string; off: BoardView }[] = [];
   if (view.assignee !== null) {
-    const name = view.assignee === NOBODY ? "Unassigned" : (state.agents.find((one) => one.id === view.assignee)?.name ?? "Unknown");
+    const name = view.assignee === NOBODY ? "Unassigned" : (state.agents.find((one) => one.id === view.assignee)?.name ?? personName(state.members, view.assignee) ?? "Unknown");
     chips.push({ key: "assignee", text: `Assignee: ${name}`, off: { ...view, assignee: null } });
   }
   if (view.priority !== null) chips.push({ key: "priority", text: `Priority: ${PRIORITY_NAME[view.priority]}`, off: { ...view, priority: null } });

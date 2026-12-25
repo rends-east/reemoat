@@ -23,6 +23,15 @@ export const RUN_WORD: Record<Run["status"], string> = {
 
 const TAIL = 4;
 
+const CAUSE_WORD: Record<string, string> = {
+  assign: "assigned",
+  status: "moved out of the backlog",
+  comment: "a comment",
+  retry: "retried",
+  blockers_done: "what it waited for is done",
+  child_done: "subtasks are done",
+};
+
 export function RunBlock({ run, answered = false }: { run: Run; answered?: boolean }): ReactNode {
   const { store, state } = useApp();
   const active = isActive(run);
@@ -72,6 +81,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
           <span className="truncate text-xs text-faint tabular-nums">
             {steps > 0 && `${steps} ${steps === 1 ? "step" : "steps"} · `}
             {took === null ? ago(run.queuedAt) : duration(took)}
+            {run.cause !== undefined && run.cause !== "retry" && ` · ${CAUSE_WORD[run.cause] ?? run.cause.replaceAll("_", " ")}`}
             {nth > 1 && ` · try ${nth}`}
             {run.retryOf != null && " · a retry"}
             {(run.chain ?? 1) > 1 && ` · step ${run.chain} of a chain`}

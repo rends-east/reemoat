@@ -3,13 +3,14 @@ import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, DangerButton, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
-import { FIELD_LABEL } from "../../ui/kit/Field";
+import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { Modal, PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { rightsOf } from "../roles";
 import { PageHeader } from "../shell/PageHeader";
+import { LabelList } from "./LabelsSection";
 import type { Workspace } from "../types";
 
 export function SettingsPage(): ReactNode {
@@ -118,6 +119,28 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
           </Button>
         )}
       </Section>
+      <Section title="Labels">
+        <LabelList writes={rights.write} />
+      </Section>
+      {workspace.childDone !== undefined && (
+        <Section title="Automation">
+          <label className="flex min-h-9 items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className={CHECKBOX}
+              checked={workspace.childDone}
+              disabled={!rights.settings}
+              onChange={(event) => {
+                const childDone = event.target.checked;
+                void store.act((w) => store.client.patchWorkspace(w, { childDone })).then((done) => {
+                  if (done) void store.enter(workspace.slug);
+                });
+              }}
+            />
+            <span>Start the parent's agent when its subtasks, or a whole stage of them, are done.</span>
+          </label>
+        </Section>
+      )}
       <Section title="Leave">
         {soleOwner ? (
           <p className="text-sm text-muted">You are the only owner. Make somebody else an owner before leaving.</p>

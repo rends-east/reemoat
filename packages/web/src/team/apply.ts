@@ -1,5 +1,6 @@
 import { upsertComment } from "./talk";
-import type { Agent, FeedEvent, Member, Project, Run, Task, TimelineEntry, Workspace } from "./types";
+import { filledTask, sortedLabels } from "./ties";
+import type { Agent, FeedEvent, Label, Member, Project, Run, Task, TimelineEntry, Workspace } from "./types";
 
 export interface Held {
   workspace: Workspace | null;
@@ -8,6 +9,9 @@ export interface Held {
   agents: Agent[];
   members: Member[];
   projects: Project[];
+  labels: Label[];
+  /** Deleted while the page was open, so that the page of one can say so. */
+  deleted: ReadonlySet<string>;
   runs: Map<string, Run[]>;
   /** The history and comments of the tasks somebody has opened, by task. */
   talk: Map<string, TimelineEntry[]>;
@@ -87,11 +91,25 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
       };
     case "task.gone":
       return { patch: without(held, (task) => task.id === event.data.id) };
+    case "task.deleted":
+      return { patch: { ...without(held, (task) => task.id === event.data.id), deleted: new Set(held.deleted).add(event.data.id) } };
+    case "label.created":
+    case "label.changed":
+      return { patch: { labels: sortedLabels(upsert(held.labels, event.data)) } };
+    case "label.deleted": {
+      const gone = event.data.id;
+      return {
+        patch: {
+          labels: held.labels.filter((one) => one.id !== gone),
+          tasks: held.tasks.map((task) => (task.labelIds.includes(gone) ? { ...task, labelIds: task.labelIds.filter((one) => one !== gone) } : task)),
+        },
+      };
+    }
     case "agent.created":
       return { patch: { agents: upsert(held.agents, event.data) } };
     case "task.created":
     case "task.changed":
-      return { patch: { tasks: upsert(held.tasks, event.data) } };
+      return { patch: { tasks: upsert(held.tasks, filledTask(event.data)) } };
     case "run.changed": {
       const run = event.data;
       const known = held.runs.get(run.taskId) ?? [];

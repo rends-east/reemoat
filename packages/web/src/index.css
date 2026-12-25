@@ -66,6 +66,15 @@
 
   /* The one brand colour: lake teal off the landing's painting, on what asks for a press or says something waits on you (Q3.694). */
   --color-brand: #1d6b67;
+  --color-label-gray: #8a8478;
+  --color-label-red: #c2453d;
+  --color-label-orange: #c96a1e;
+  --color-label-yellow: #a88c0c;
+  --color-label-green: #3f8f4a;
+  --color-label-teal: #1f8a83;
+  --color-label-blue: #3b74c4;
+  --color-label-purple: #7d5bc0;
+  --color-label-pink: #c2528c;
   --color-on-brand: #ffffff;
 
   /* A code block's inks, one per kind highlight.js names; each is a text tone on raised, where a block is drawn. Comments stay faint (Q3.693). */
@@ -297,6 +306,15 @@
   --color-bubble: #23211e;
   --color-link: #8ab4f8;
   --color-brand: #5fc2b5;
+  --color-label-gray: #a39e93;
+  --color-label-red: #ef7a72;
+  --color-label-orange: #f09a52;
+  --color-label-yellow: #dcc24a;
+  --color-label-green: #7cc486;
+  --color-label-teal: #5fc2b5;
+  --color-label-blue: #7fb0ee;
+  --color-label-purple: #b39bea;
+  --color-label-pink: #ec8cbd;
   --color-on-brand: #11100e;
   --color-syn-keyword: #ff8f8f;
   --color-syn-title: #c8a8ff;

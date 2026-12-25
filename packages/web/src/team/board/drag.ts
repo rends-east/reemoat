@@ -13,10 +13,12 @@ export interface Carried {
   width: number;
   from: TaskStatus;
   over: TaskStatus | null;
+  /** Where among the others of the column under it. */
+  index: number;
 }
 
 /** Cards dragged by pointer events: a mouse starts after a small move, a finger after a long press. */
-export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: (id: string, to: TaskStatus) => void) {
+export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: (id: string, to: TaskStatus, index: number) => void) {
   const [carried, setCarried] = useState<Carried | null>(null);
   const ghost = useRef<HTMLDivElement | null>(null);
   const at = useRef({ x: 0, y: 0 });
@@ -58,12 +60,20 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
 
     const columnAt = (): TaskStatus | null =>
       (document.elementFromPoint(pointer.x, pointer.y)?.closest<HTMLElement>("[data-column]")?.dataset["column"] as TaskStatus | undefined) ?? null;
+    const indexIn = (column: TaskStatus): number =>
+      [...document.querySelectorAll<HTMLElement>(`[data-column="${column}"] [data-card]`)]
+        .filter((one) => one.dataset["card"] !== id)
+        .filter((one) => {
+          const box = one.getBoundingClientRect();
+          return pointer.y > box.top + box.height / 2;
+        }).length;
     const follow = (): void => {
       at.current = { x: pointer.x - grip.x, y: pointer.y - grip.y };
       place();
       const over = columnAt();
-      if (live !== null && over !== live.over) {
-        live = { ...live, over };
+      const index = over === null ? 0 : indexIn(over);
+      if (live !== null && (over !== live.over || index !== live.index)) {
+        live = { ...live, over, index };
         setCarried(live);
       }
     };
@@ -82,7 +92,7 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
     const lift = (): void => {
       dragged.current = true;
       lifted.current = true;
-      live = { id, width: card.width, from, over: from };
+      live = { id, width: card.width, from, over: from, index: indexIn(from) };
       at.current = { x: pointer.x - grip.x, y: pointer.y - grip.y };
       setCarried(live);
       frame = window.requestAnimationFrame(scroll);
@@ -105,7 +115,7 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
     const up = (next: PointerEvent): void => {
       pointer = { x: next.clientX, y: next.clientY };
       if (live !== null) follow();
-      if (live !== null && live.over !== null && live.over !== live.from) drop.current(live.id, live.over);
+      if (live !== null && live.over !== null) drop.current(live.id, live.over, live.index);
       stop();
     };
     const escape = (next: KeyboardEvent): void => {

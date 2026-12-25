@@ -1,9 +1,10 @@
 import { authHeader, clearSession, currentCredential, login, logout, me, mintToken } from "../cp";
 import { fileRefusal, readFile, readFiles } from "./files";
+import { filledTask, sortedLabels } from "./ties";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, Chat, Comment, FolderMode, Invitation, Joined, Link, Machine, Member, Notice, Outcome, OwnInvitation, PrivateProject, Project, PublicLink, Role, Run, RunEvent, Start, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, Chat, Comment, FolderMode, Invitation, Joined, Label, LabelColor, Link, Machine, Member, Notice, Outcome, OwnInvitation, Priority, PrivateProject, Project, PublicLink, Role, Run, RunEvent, Start, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 
 export interface NewTaskInput {
@@ -13,13 +14,47 @@ export interface NewTaskInput {
   agentId?: string;
   projectId?: string;
   parentId?: string;
+  stage?: number;
   /** The writer's drafts, attached before anything starts. */
   fileIds?: string[];
   /** False makes the change without the run it would start. */
   start?: boolean;
 }
 
-export type TaskPatch = Partial<{ title: string; description: string; status: TaskStatus; agentId: string | null; projectId: string | null; start: boolean }>;
+export type TaskPatch = Partial<{
+  title: string;
+  description: string;
+  status: TaskStatus;
+  agentId: string | null;
+  personId: string | null;
+  projectId: string | null;
+  priority: Priority;
+  parentId: string | null;
+  stage: number | null;
+  blockedBy: string[];
+  labelIds: string[];
+  startOn: string | null;
+  dueOn: string | null;
+  start: boolean;
+}>;
+
+/** A place between two neighbours of the column it goes to, the one above first. */
+export interface TaskMove {
+  above: string | null;
+  below: string | null;
+  status?: TaskStatus;
+  agentId?: string | null;
+  personId?: string | null;
+  start?: boolean;
+}
+
+export interface Found {
+  task: Task;
+  where: "title" | "description" | "comment";
+  excerpt: string | null;
+}
+
+export type WrittenTask = Task & { outcome?: Outcome | null };
 
 export interface NewComment {
   text: string;
@@ -74,7 +109,7 @@ export interface NewWorkspaceInput {
   prefix?: string;
 }
 
-export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number }>;
+export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number; childDone: boolean }>;
 export type ProjectPatch = Partial<{ name: string; access: Access; people: string[] }>;
 
 export interface NewLinkInput {
@@ -140,6 +175,13 @@ export interface TeamClient {
   tasks(w: string): Promise<{ tasks: Task[]; seq: number }>;
   task(w: string, id: string): Promise<Task & { runs: Run[] }>;
   createTask(w: string, input: NewTaskInput): Promise<Task>;
+  moveTask(w: string, id: string, move: TaskMove): Promise<WrittenTask>;
+  deleteTask(w: string, id: string): Promise<void>;
+  labels(w: string): Promise<Label[]>;
+  createLabel(w: string, name: string, color: LabelColor): Promise<Label>;
+  patchLabel(w: string, id: string, patch: { name?: string; color?: LabelColor }): Promise<Label>;
+  deleteLabel(w: string, id: string): Promise<void>;
+  search(w: string, query: { q: string; offset: number }, signal: AbortSignal): Promise<{ tasks: Found[]; more: boolean }>;
   patchTask(w: string, id: string, patch: TaskPatch): Promise<Task>;
   run(w: string, id: string): Promise<Run>;
   runEvents(w: string, id: string, after: number): Promise<{ events: RunEvent[]; last: number }>;
@@ -161,10 +203,10 @@ export interface TeamClient {
 
 const enc = encodeURIComponent;
 
-async function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { ...authHeader(currentCredential()), ...extra };
   if (body !== undefined) headers["content-type"] = "application/json";
-  const response = await fetch(`/team/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await fetch(`/team/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
   if (response.status === 204) return undefined as T;
   const parsed = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
   if (!response.ok) {
@@ -305,10 +347,23 @@ export function createRealClient(): TeamClient {
       return (Array.isArray(answer) ? answer : answer.agents).map(filledAgent);
     },
     createAgent: (w, input) => call("POST", `${ws(w)}/agents`, input),
-    tasks: (w) => call("GET", `${ws(w)}/tasks`),
-    task: (w, id) => call("GET", `${ws(w)}/tasks/${enc(id)}`),
-    createTask: (w, { parentId: _demoOnly, ...input }) => call("POST", `${ws(w)}/tasks`, input),
-    patchTask: (w, id, patch) => call("PATCH", `${ws(w)}/tasks/${enc(id)}`, patch),
+    tasks: async (w) => {
+      const answer = await call<{ tasks: Task[]; seq: number }>("GET", `${ws(w)}/tasks`);
+      return { ...answer, tasks: answer.tasks.map(filledTask) };
+    },
+    task: async (w, id) => filledTask(await call<Task & { runs: Run[] }>("GET", `${ws(w)}/tasks/${enc(id)}`)),
+    createTask: async (w, input) => filledTask(await call<Task>("POST", `${ws(w)}/tasks`, input)),
+    patchTask: async (w, id, patch) => filledTask(await call<WrittenTask>("PATCH", `${ws(w)}/tasks/${enc(id)}`, patch)),
+    moveTask: async (w, id, move) => filledTask(await call<WrittenTask>("POST", `${ws(w)}/tasks/${enc(id)}/move`, move)),
+    deleteTask: (w, id) => call("DELETE", `${ws(w)}/tasks/${enc(id)}`),
+    labels: async (w) => sortedLabels((await call<{ labels: Label[] }>("GET", `${ws(w)}/labels`)).labels),
+    createLabel: (w, name, color) => call("POST", `${ws(w)}/labels`, { name, color }),
+    patchLabel: (w, id, patch) => call("PATCH", `${ws(w)}/labels/${enc(id)}`, patch),
+    deleteLabel: (w, id) => call("DELETE", `${ws(w)}/labels/${enc(id)}`),
+    search: async (w, { q, offset }, signal) => {
+      const answer = await call<{ tasks: Found[]; more: boolean }>("GET", `${ws(w)}/search?q=${enc(q)}&closed=1&offset=${offset}`, undefined, {}, signal);
+      return { more: answer.more, tasks: answer.tasks.map((one) => ({ ...one, task: filledTask(one.task) })) };
+    },
     run: (w, id) => call("GET", `${ws(w)}/runs/${enc(id)}`),
     runEvents: (w, id, after) => call("GET", `${ws(w)}/runs/${enc(id)}/events?after=${after}`),
     cancelRun: (w, id) => call("POST", `${ws(w)}/runs/${enc(id)}/cancel`),
