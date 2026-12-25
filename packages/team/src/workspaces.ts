@@ -2,6 +2,7 @@ import type pg from "pg";
 import { transaction } from "./db.js";
 import { enter, FEED_DELETED, type Feed } from "./feed.js";
 import { discard } from "./files.js";
+import { TOLD } from "./notify.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, seenWorkspace, sightOf } from "./sight.js";
 import { defaultPrefix, slugsFor } from "./slugs.js";
@@ -108,6 +109,7 @@ export async function deleteWorkspace(feed: Feed, store: Store | null, workspace
     const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE workspace_id = $1 AND status IN ('claimed', 'waiting_folder', 'running')", [workspaceId]);
     await discard(unit, store, "workspace_id = $1", [workspaceId]);
     for (const table of [
+      ...[...TOLD, "preferences"].map((told) => `${told} WHERE workspace_id = $1`),
       "child_starts WHERE workspace_id = $1",
       "task_labels WHERE workspace_id = $1",
       "labels WHERE workspace_id = $1",

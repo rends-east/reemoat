@@ -6,6 +6,7 @@ import { transaction } from "./db.js";
 import { release } from "./dispatch.js";
 import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
+import { runEnded } from "./notify.js";
 import type { Tell } from "./members.js";
 import { promptFor } from "./prompt.js";
 import { clean, cleanJson, newId, notFound, Refusal } from "./refusal.js";
@@ -136,6 +137,7 @@ export async function queueRun(
 export async function announceRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
   const { rows } = await unit.db.query("SELECT project_id FROM tasks WHERE id = $1", [run.taskId]);
   await unit.emit(workspaceId, "run.changed", run, { project: rows[0]?.project_id ?? null });
+  if (FINAL.has(run.status)) unit.defer(`run ${run.id}`, () => runEnded(unit, run.id));
 }
 
 /** The run, if `sight` sees its task. */

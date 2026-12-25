@@ -7,6 +7,7 @@ import { bearerToken, boundedInt, errorEnvelope, jsonError, readJsonObject, type
 import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "./actor.js";
 import { changeAgent, createAgent, listAgents, listMachines, restoreAgent } from "./agents.js";
 import { previewStarts } from "./assign.js";
+import { inboxRoutes } from "./inboxroutes.js";
 import { changeTask, createTask, deleteTask, moveTask, type TaskChange } from "./edits.js";
 import { changeLabel, createLabel, deleteLabel, LABEL_COLORS, listLabels } from "./labels.js";
 import { searchTasks } from "./search.js";
@@ -265,6 +266,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   };
   const W = "/team/v1/workspaces/:w";
 
+  inboxRoutes(app, { pool, feed, me, member, body });
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);
     const made = await createWorkspace(

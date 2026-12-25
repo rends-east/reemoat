@@ -24,7 +24,11 @@ export type FeedKind =
   | "task.deleted"
   | "label.created"
   | "label.changed"
-  | "label.deleted";
+  | "label.deleted"
+  | "subscribers.changed"
+  | "inbox.changed"
+  | "unread.changed"
+  | "preferences.changed";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;
@@ -35,6 +39,10 @@ export const FEED_ROLE = 4409;
 export interface Unit {
   db: pg.PoolClient;
   emit(workspaceId: string, kind: FeedKind, data: unknown, scope?: Scope): Promise<void>;
+  /** One personal row for each of `users`, in one query. */
+  emitTo(workspaceId: string, kind: FeedKind, data: unknown, users: string[], scope: Scope): Promise<void>;
+  /** Runs at the end of the write, still inside it; a key is taken once. */
+  defer(key: string, work: () => Promise<void>): void;
   /** Runs once the write is committed. */
   after(then: () => void): void;
 }
@@ -78,9 +86,19 @@ export class Feed {
   async write<T>(work: (unit: Unit) => Promise<T>): Promise<T> {
     const touched = new Set<string>();
     const later: (() => void)[] = [];
-    const result = await transaction(this.pool, (db) =>
-      work({
+    const deferred = new Map<string, () => Promise<void>>();
+    const result = await transaction(this.pool, async (db) => {
+      const done = await work({
         db,
+        emitTo: async (workspaceId, kind, data, users, scope) => {
+          const insert =
+            "WITH n AS (UPDATE workspaces SET feed_seq = feed_seq + $2 WHERE id = $1 RETURNING feed_seq) " +
+            "INSERT INTO feed (workspace_id, seq, kind, data, meta) SELECT $1, n.feed_seq - $2 + u.i, $3, $4::json, ($5::jsonb || jsonb_build_object('to', u.id))::json " +
+            "FROM n, unnest($6::text[]) WITH ORDINALITY u(id, i)";
+          await db.query(insert, [workspaceId, users.length, kind, JSON.stringify(data), JSON.stringify(scope), users]);
+          touched.add(workspaceId);
+        },
+        defer: (key, then) => void deferred.set(key, then),
         emit: async (workspaceId, kind, data, scope = {}) => {
           const { rows } = await db.query("UPDATE workspaces SET feed_seq = feed_seq + 1 WHERE id = $1 RETURNING feed_seq", [workspaceId]);
           const insert = "INSERT INTO feed (workspace_id, seq, kind, data, meta) VALUES ($1, $2, $3, $4, $5)";
@@ -88,8 +106,11 @@ export class Feed {
           touched.add(workspaceId);
         },
         after: (then) => later.push(then),
-      }),
-    );
+      });
+      // What one of these defers runs in turn.
+      for (const then of deferred.values()) await then();
+      return done;
+    });
     // Before the pumps: whoever is put out reads nothing more.
     for (const then of later) then();
     for (const id of touched) for (const watcher of this.watchers.get(id) ?? []) this.pump(watcher);

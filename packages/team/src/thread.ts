@@ -2,6 +2,7 @@ import type pg from "pg";
 import type { Unit } from "./feed.js";
 import { attach, fileOf, type TeamFile } from "./files.js";
 import type { Mention } from "./mentions.js";
+import { commented } from "./notify.js";
 import { newId } from "./refusal.js";
 import { emitTask, loadTask } from "./tasks.js";
 
@@ -123,6 +124,7 @@ export async function writeComment(unit: Unit, workspaceId: string, wanted: NewC
     if (reopened.rows[0] !== undefined) await announceComment(unit, reopened.rows[0], "comment.changed");
   }
   await announceTask(unit, workspaceId, wanted.taskId);
+  await commented(unit, row);
   return row;
 }
 

@@ -4,6 +4,7 @@ import { chainAfter, chainLine, mayStart, overChain, personActed, release, start
 import { enter, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
+import { autoArchive } from "./notify.js";
 import { notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun, runOf, type Run } from "./runs.js";
 import { need, taskCondition, type Sight } from "./sight.js";
@@ -127,6 +128,7 @@ async function retry(unit: Unit, sight: Sight, task: pg.QueryResultRow, source: 
   await announceRun(unit, workspaceId, run);
   await record(unit, workspaceId, task.id, { type: "person", id: sight.userId }, "retried", { runId: run.id });
   for (const one of slot.rows) await release(unit, workspaceId, one.id, tell);
+  await autoArchive(unit, task, sight.userId, ["auto_archive_on_agent_trigger"]);
   return run;
 }
 

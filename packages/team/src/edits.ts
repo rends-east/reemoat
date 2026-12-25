@@ -6,6 +6,7 @@ import type { Feed, Unit } from "./feed.js";
 import { attach, discard } from "./files.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
+import { actionsOf, autoArchive, changed, created, TOLD } from "./notify.js";
 import { badRequest, notFound, newId, Refusal } from "./refusal.js";
 import { need, seesProject, sightOf, type Sight } from "./sight.js";
 import { blockersDone, childDone, childrenState, type Mover } from "./starts.js";
@@ -167,6 +168,8 @@ export async function createTask(feed: Feed, workspaceId: string, actor: Actor, 
     await attach(unit.db, workspaceId, authorOf(actor), wanted.fileIds ?? [], id, null);
     await emitTask(unit, workspaceId, "task.created", await loadTask(unit.db, id));
     await record(unit, workspaceId, id, authorOf(actor), "created");
+    const made = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
+    await created(unit, made, authorOf(actor), actor.run === null ? null : actor.userId);
     const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
     const row = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
     const outcome = await follow(unit, workspaceId, null, row, mover, start, tell);
@@ -256,6 +259,11 @@ async function apply(
   const after = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [taskId])).rows[0];
   const outcome = await follow(unit, workspaceId, { status: before.status, agentId: before.agent_id }, after, mover, start, tell);
   // Its own change may be what freed it.
+  await changed(unit, before, after, who);
+  if (actor.run === null) {
+    const started = outcome?.status === "queued" || outcome?.status === "coalesced";
+    await autoArchive(unit, after, actor.userId, actionsOf(before, after, differ(labels), started));
+  }
   const freed = waitingOf(watched.get(taskId) as Links) && !waitingOf((await linksOf(unit.db, [taskId])).get(taskId) as Links);
   if (start && outcome === null && freed) await blockersDone(unit, workspaceId, taskId, mover, tell);
   await ripple(unit, workspaceId, watched, taskId, mover, start, tell);
@@ -333,6 +341,7 @@ export async function deleteTask(feed: Feed, store: Store | null, workspaceId: s
     await discard(unit, store, "task_id = $1", [taskId]);
     await unit.db.query("UPDATE tasks SET parent_id = NULL, stage = NULL WHERE parent_id = $1", [taskId]);
     for (const table of [
+      ...TOLD.map((name) => `${name} WHERE task_id = $1`),
       "held WHERE run_id IN (SELECT id FROM runs WHERE task_id = $1)",
       "run_events WHERE run_id IN (SELECT id FROM runs WHERE task_id = $1)",
       "runs WHERE task_id = $1",

@@ -6,6 +6,7 @@ import { enter, type Feed, type Unit } from "./feed.js";
 import { attach, discard } from "./files.js";
 import type { Tell } from "./members.js";
 import { mentionsOf, type Mention } from "./mentions.js";
+import { autoArchive, edited } from "./notify.js";
 import { notFound, Refusal } from "./refusal.js";
 import { guest, need, seenComment, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
@@ -121,6 +122,11 @@ export async function postComment(feed: Feed, workspaceId: string, actor: Actor,
       );
     }
     const outcomes = await dispatch(unit, workspaceId, row, tell, { suppress: wanted.suppress });
+    if (actor.run === null) {
+      const started = outcomes.some((one) => one.status === "queued" || one.status === "coalesced");
+      const task = await heldTask(unit.db, sight, taskId);
+      await autoArchive(unit, task, actor.userId, ["auto_archive_on_comment", ...(started ? ["auto_archive_on_agent_trigger"] : [])]);
+    }
     return { comment: seenComment(sight, await fullComment(unit.db, row)), outcomes };
   });
 }
@@ -210,6 +216,7 @@ export async function editComment(
       Date.now(),
     ]);
     await announceComment(unit, rows[0], "comment.changed");
+    if (reworded) await edited(unit, held, rows[0]);
     let outcomes: Outcome[] = [];
     // Other files under the same words start nobody again.
     if (reworded) {

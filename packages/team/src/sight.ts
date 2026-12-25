@@ -68,6 +68,17 @@ export function seenProjects(sight: Sight | null, visible: ReadonlySet<string>, 
   return sight === null || guest(sight) ? undefined : ids.filter((id) => visible.has(id));
 }
 
+/** Which of `users` are members who see a task of that project. */
+export async function seenByWhom(db: pg.PoolClient, workspaceId: string, projectId: string | null, users: string[]): Promise<string[]> {
+  const { rows } = await db.query(
+    "SELECT m.user_id FROM members m WHERE m.workspace_id = $1 AND m.user_id = ANY($3) AND CASE WHEN $2::text IS NULL THEN m.role <> 'guest' " +
+      "ELSE EXISTS (SELECT 1 FROM projects j WHERE j.id = $2 AND ((j.access = 'workspace' AND m.role <> 'guest') " +
+      "OR EXISTS (SELECT 1 FROM project_people pp WHERE pp.project_id = j.id AND pp.user_id = m.user_id))) END",
+    [workspaceId, projectId, users],
+  );
+  return rows.map((row) => row.user_id as string);
+}
+
 /** A guest is told that a line of the server's is there, not what went wrong. */
 export function seenComment<T extends { system: { detail?: unknown } | null }>(sight: Sight, comment: T): T {
   if (!guest(sight) || comment.system === null) return comment;
@@ -122,6 +133,8 @@ export interface Scope {
   links?: Links;
   /** The projects of the tasks a history entry names. */
   tasks?: Record<string, string | null>;
+  /** The one person a personal row is for. */
+  to?: string;
 }
 
 export interface Seen {
@@ -131,10 +144,14 @@ export interface Seen {
 
 const HIDDEN: Seen = { kind: "hidden" };
 
+const PERSONAL = new Set(["inbox.changed", "unread.changed", "preferences.changed"]);
+
 /** One feed row as `sight` may read it; `projects` is what `visibleProjects` answered. */
 export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: string, data: any, scope: Scope): Seen {
   const outsider = guest(sight);
   const seesTask = taskSeer(sight, projects);
+  // Before anything else of the row is looked at: nobody, an owner included, hears of another's.
+  if (PERSONAL.has(kind)) return scope.to === sight.userId && (scope.project === undefined || seesTask(scope.project)) ? { kind, data } : HIDDEN;
   const sawBefore = (): boolean => scope.before !== undefined && (scope.before.people.includes(sight.userId) || (scope.before.access === "workspace" && !outsider));
   switch (kind) {
     case "workspace.changed":
@@ -174,6 +191,7 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       const named = (id: string): boolean => scope.tasks?.[id] !== undefined && seesTask(scope.tasks[id] as string | null);
       return seesTask(scope.project ?? null) ? { kind, data: { ...data, entry: seenEntry(projects, data.entry, named) } } : HIDDEN;
     }
+    case "subscribers.changed":
     case "task.deleted":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "label.created":
