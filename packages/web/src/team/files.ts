@@ -102,7 +102,7 @@ export interface Upload {
 
 export interface UploadDeps {
   send(w: string, file: File, name: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<TeamFile>;
-  /** Removes a draft given up; a refusal leaves it to the server's sweep. */
+  /** Removes a draft given up. */
   discard(w: string, fileId: string): Promise<void>;
   /** Null for a file the server no longer has. */
   stillThere(w: string, fileId: string): Promise<TeamFile | null>;
@@ -180,7 +180,8 @@ export class Uploads {
     for (const item of items) {
       void this.deps.stillThere(w, item.stored!.id).then(
         (found) => {
-          if (found === null) this.set(slot, (this.slots.get(slot) ?? []).filter((one) => one.localId !== item.localId));
+          // One sent from another window is no draft any more.
+        if (found === null || found.taskId !== null) this.set(slot, (this.slots.get(slot) ?? []).filter((one) => one.localId !== item.localId));
         },
         () => {},
       );
@@ -198,6 +199,16 @@ export class Uploads {
     }));
     this.set(slot, [...before, ...items]);
     for (const item of items) void this.run(slot, item.localId);
+  }
+
+  /** Deletes it only while it is still a draft: another window may have sent it. */
+  private async giveUp(w: string, fileId: string): Promise<void> {
+    try {
+      const found = await this.deps.stillThere(w, fileId);
+      if (found !== null && found.taskId === null) await this.deps.discard(w, fileId);
+    } catch {
+      // Left to the server's sweep.
+    }
   }
 
   private find(slot: string, localId: string): Item | undefined {
@@ -219,7 +230,7 @@ export class Uploads {
       if (stored === null) {
         stored = await this.deps.send(item.w, item.file!, item.name, (progress) => this.patch(slot, localId, { progress }), abort.signal);
         // Cancelled as the answer arrived.
-        if (abort.signal.aborted) return void this.deps.discard(item.w, stored.id).catch(() => {});
+        if (abort.signal.aborted) return void this.giveUp(item.w, stored.id);
         this.patch(slot, localId, { stored, progress: 1 });
       }
       const place = this.places.get(slot);
@@ -242,7 +253,7 @@ export class Uploads {
     const item = this.find(slot, localId);
     if (item === undefined) return;
     item.abort?.abort();
-    if (item.stored !== null) void this.deps.discard(item.w, item.stored.id).catch(() => {});
+    if (item.stored !== null) void this.giveUp(item.w, item.stored.id);
     this.set(slot, this.slots.get(slot)!.filter((one) => one.localId !== localId));
   }
 

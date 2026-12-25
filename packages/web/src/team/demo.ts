@@ -175,6 +175,7 @@ export function createDemoClient(): TeamClient {
     task: async (_w, taskId) => ({ ...find(taskId), runs: runs.filter((run) => run.taskId === taskId).reverse().map((run) => ({ ...run })) }),
     createTask: async (_w, input) => {
       const now = Date.now();
+      const attach = files.take(input.fileIds ?? []);
       const task: Task = {
         id: id("t"), number: Math.max(...tasks.map((one) => one.number)) + 1, title: input.title, description: input.description ?? "",
         status: input.status ?? "todo", agentId: input.agentId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
@@ -183,6 +184,7 @@ export function createDemoClient(): TeamClient {
       };
       task.key = `${tasks[0]?.key.split("-")[0] ?? "RMT"}-${task.number}`;
       tasks.push(task);
+      attach(task.id);
       if (task.agentId !== null && input.start !== false) queue(task, task.agentId);
       publish({ kind: "task.created", data: { ...task } });
       return touch(task);

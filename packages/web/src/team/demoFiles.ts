@@ -10,6 +10,8 @@ export interface DemoFiles {
   seed(comments: readonly Comment[]): void;
   of(commentId: string): TeamFile[];
   setComment(taskId: string, commentId: string, fileIds: readonly string[]): void;
+  /** Throws for one that cannot be taken, before anything is made. */
+  take(fileIds: readonly string[]): (taskId: string) => void;
 }
 
 const STEP_MS = 150;
@@ -59,6 +61,12 @@ export function demoFiles({ find, touch }: { find(taskId: string): Task; touch(t
       const wanted = free(ids, commentId);
       for (const file of files.values()) if (file.commentId === commentId && !ids.includes(file.id)) files.delete(file.id);
       for (const file of wanted) Object.assign(file, { taskId, commentId });
+    },
+    take: (ids) => {
+      const wanted = free(ids, null);
+      return (taskId) => {
+        for (const file of wanted) file.taskId = taskId;
+      };
     },
     calls: {
       uploadFile: async (_w, blob, name, onProgress, signal) => {

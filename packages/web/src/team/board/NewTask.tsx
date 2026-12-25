@@ -5,7 +5,7 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { sendable } from "../files";
+import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { Modal, STATUS_NAME, StatusMark, taskKey } from "../parts";
 import { DRAFT_KEY } from "../shell/Rail";
@@ -50,7 +50,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const slot = `reemoat.team.new.${w}`;
   const uploads = useUploads(slot);
   const files = sendable(uploads);
-  const attach = (chosen: File[]): void => store.uploads.add(slot, w, chosen);
+  const attach = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES });
   const target = useFileTarget(attach);
   const held = draft.title.trim() === "" || busy || files.waiting || files.failed;
   const edit = (next: Draft): void => {
@@ -61,25 +61,19 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const create = async (): Promise<void> => {
     const title = draft.title.trim();
     if (held) return;
-    // With files, the agent is named after they are attached, so that its run is given them.
-    const later = agentId !== "" && files.ids.length > 0;
     setBusy(true);
     const made = await store.createTask({
       title,
       description: draft.description,
       status,
-      ...(agentId !== "" && !later && { agentId }),
+      ...(agentId !== "" && { agentId }),
       ...(projectId !== "" && { projectId }),
       ...(preset.parentId !== undefined && { parentId: preset.parentId }),
+      ...(files.ids.length > 0 && { fileIds: files.ids }),
     });
-    if (made !== null && files.ids.length > 0) {
-      const id = made.id;
-      if (await store.act((workspace) => store.client.attachFiles(workspace, id, files.ids))) store.uploads.sent(slot, files.ids);
-      else toast("error", "The files were not attached; they are still in the New task form.");
-      if (later) await store.patchTask(id, { agentId });
-    }
     setBusy(false);
     if (made === null) return;
+    store.uploads.sent(slot, files.ids);
     edit({ title: "", description: "" });
     toast("ok", `${taskKey(made)} created`);
     if (!again) onClose();

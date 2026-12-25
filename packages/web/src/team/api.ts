@@ -13,6 +13,8 @@ export interface NewTaskInput {
   agentId?: string;
   projectId?: string;
   parentId?: string;
+  /** The writer's drafts, attached before anything starts. */
+  fileIds?: string[];
   /** False makes the change without the run it would start. */
   start?: boolean;
 }
