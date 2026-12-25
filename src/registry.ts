@@ -4242,7 +4242,8 @@ export class SessionRegistry {
     const queue = [...this.sessions.values()]
       .filter(
         (session) =>
-          !session.resumeSettled && autoResumable(session.exit, session.agentSessionId, "boot"),
+          // A team run's session has no run to go on with, and its copy is being handed over.
+          !session.teamRun && !session.resumeSettled && autoResumable(session.exit, session.agentSessionId, "boot"),
       )
       .sort((a, b) => (b.lastActivityAt ?? b.createdAt) - (a.lastActivityAt ?? a.createdAt));
     report.considered = queue.length;

@@ -326,7 +326,79 @@ async function trouble(): Promise<void> {
   check("a new daemon works on beside a copy the old one left, and does not remove it", [survived.error, existsSync(join(half.cwd, "unsaved")), portrait(dead) === before2], [null, true, true]);
 }
 
-const PARTS: Record<string, () => Promise<void>> = { refusals, "in-place": inPlace, copies, "branches-of-others": branchesOfOthers, conflicts, trouble };
+/** What a daemon that died left behind is handed over by the next one, or left alone. */
+async function recovery(): Promise<void> {
+  const place = realpathSync(tmp("folder-dead-"));
+  const said: string[] = [];
+  const fresh = (): Folders => Folders.open({ root: place, warn: (detail) => void said.push(detail), limits });
+  const enter = (request: FolderRequest, by = fresh()): Promise<FolderStay> => by.enter(request, { signal: new AbortController().signal, onWait: () => {} });
+  const copiesIn = (): string[] => readdirSync(place).filter((name) => !name.endsWith(".json")).sort();
+  const records = (): string[] => readdirSync(place).filter((name) => name.endsWith(".json")).sort();
+
+  const one = repo();
+  writeFileSync(join(one, "a.txt"), "the person's own\n");
+  const before = portrait(one);
+  const cut = ask(one, { conversation: "cut", owner: "w/g/cut" });
+  const stay = await enter(cut);
+  check("a copy has a record beside it, for its owner alone", [records().length, lstatSync(join(place, records()[0] ?? "")).mode & 0o777], [1, 0o600]);
+  writeFileSync(join(stay.cwd, "unsaved.txt"), "hours of work");
+  const idle = ask(one, { conversation: "idle", owner: "w/g/idle" });
+  await enter(idle);
+  const first = await fresh().recover();
+  check("work cut short reaches its branch", [first.handed.sort(), first.kept, quiet(one, "show", "agent/builder-bot/cut:unsaved.txt")], [[cut.run, idle.run].sort(), [], "hours of work"]);
+  check("one where nothing was done leaves no branch", quiet(one, "rev-parse", "--verify", "-q", "refs/heads/agent/builder-bot/idle"), null);
+  check("and the copies are gone, records and all, from git too", [copiesIn(), records(), git(one, "worktree", "list").split("\n").length], [[], [], 1]);
+  check("the person's folder is as it was", portrait(one) === before, true);
+  check("asked again it finds nothing", await fresh().recover(), { handed: [], kept: [] });
+
+  // The next run goes on from what was saved.
+  const on = await enter(ask(one, { conversation: "cut", owner: "w/g/cut" }));
+  check("the next run has that work", existsSync(join(on.cwd, "unsaved.txt")), true);
+  await on.leave(done);
+
+  // What cannot be handed over stays, and does not stop the others.
+  const two = repo();
+  const lostWork = ask(two, { conversation: "lost", owner: "w/g/lost" });
+  const off = await enter(lostWork);
+  git(off.cwd, "checkout", "-q", "--detach");
+  writeFileSync(join(off.cwd, "elsewhere"), "work off the branch");
+  git(off.cwd, "add", "-A");
+  git(off.cwd, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "off");
+  const three = repo();
+  const homeless = ask(three, { conversation: "homeless", owner: "w/g/homeless" });
+  const orphan = await enter(homeless);
+  writeFileSync(join(orphan.cwd, "o"), "o");
+  rmSync(three, { recursive: true, force: true });
+  const fine = ask(two, { conversation: "fine", owner: "w/g/fine" });
+  writeFileSync(join((await enter(fine)).cwd, "f"), "f");
+  const second = await fresh().recover();
+  check("what cannot be handed over is kept, the rest is not held up", [second.handed, second.kept.sort()], [[fine.run], [homeless.run, lostWork.run].sort()]);
+  check("with everything in it", [readFileSync(join(off.cwd, "elsewhere"), "utf8"), readFileSync(join(orphan.cwd, "o"), "utf8")], ["work off the branch", "o"]);
+
+  // Records that lie, and folders nobody knows.
+  const outside = realpathSync(tmp("folder-outside-"));
+  writeFileSync(join(outside, "precious"), "p");
+  const known = records()[0] ?? "";
+  const lie = JSON.stringify(JSON.parse(readFileSync(join(place, known), "utf8")), (key, value) => (key === "dir" || key === "cwd" ? outside : value));
+  writeFileSync(join(place, "0000000000000000.json"), lie);
+  writeFileSync(join(place, "1111111111111111.json"), "{ not json");
+  mkdirSync(join(place, "2222222222222222"));
+  writeFileSync(join(place, "2222222222222222", "stranger"), "s");
+  const warned = said.length;
+  await fresh().recover();
+  check("a record pointing elsewhere removes nothing there", readFileSync(join(outside, "precious"), "utf8"), "p");
+  check("a folder with no record is left, and spoken of", [existsSync(join(place, "2222222222222222", "stranger")), said.slice(warned).some((line) => line.includes("2222222222222222"))], [true, true]);
+
+  // One in use is not the dead one's.
+  const busy = fresh();
+  const mine = await enter(ask(two, { conversation: "busy", owner: "w/g/busy" }), busy);
+  writeFileSync(join(mine.cwd, "b"), "b");
+  const third = await busy.recover();
+  check("a copy at work here is not taken", [existsSync(join(mine.cwd, "b")), third.handed], [true, []]);
+  check("and is handed over in its own time", (await mine.leave(done)).commits, 1);
+}
+
+const PARTS: Record<string, () => Promise<void>> = { refusals, "in-place": inPlace, copies, "branches-of-others": branchesOfOthers, conflicts, trouble, recovery };
 const wanted = process.argv.slice(2);
 await Promise.all(
   Object.entries(PARTS)

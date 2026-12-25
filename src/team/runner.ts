@@ -37,6 +37,8 @@ const CLOSE_MS = 20_000;
 export interface TeamRunnerOptions {
   registry: SessionRegistry;
   folders: Folders;
+  /** No run is taken until this settles: what a dead daemon left is dealt with first. */
+  after?: Promise<unknown>;
   /** Without it a run's agent has no team tools. */
   tools?: TeamDesk;
   slots?: number;
@@ -155,6 +157,7 @@ export class TeamRunner {
   private readonly queued: (() => void)[] = [];
   private used = 0;
   private closing = false;
+  private early = false;
   private messages = 0;
 
   constructor(options: TeamRunnerOptions) {
@@ -163,10 +166,18 @@ export class TeamRunner {
     this.tools = options.tools ?? null;
     this.slots = options.slots ?? DEFAULT_SLOTS;
     this.warn = options.onWarning ?? (() => {});
+    if (options.after !== undefined) {
+      this.early = true;
+      const ready = (): void => {
+        this.early = false;
+        this.changed();
+      };
+      void options.after.then(ready, ready);
+    }
   }
 
   get free(): number {
-    return Math.max(0, this.slots - this.used);
+    return this.early ? 0 : Math.max(0, this.slots - this.used);
   }
 
   /** Told when there may be something to send, or a slot came free. */

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
-import { homedir } from "node:os";
+import { homedir, uptime } from "node:os";
 import { mkdirSync } from "node:fs";
 import { isAbsolute, join, sep } from "node:path";
 import { serve } from "@hono/node-server";
@@ -453,7 +453,12 @@ registry.setCustomAgents((id) => {
   return one === null ? null : { harness: one.harness, system: one.system, model: one.model };
 });
 // Only after openStores claimed the daemon lock: orphan reaping would otherwise SIGKILL a live daemon's agents.
-const restored = registry.restore({ reapOrphans: process.env["REEMOAT_REAP_ORPHANS"] !== "0" });
+const restoringAt = Date.now();
+const reapOrphans = process.env["REEMOAT_REAP_ORPHANS"] !== "0";
+const restored = registry.restore({ reapOrphans });
+const teamFolders = Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`) });
+// Not awaited: a big repository holds up only the taking of team runs.
+const teamRecovered = reapOrphans ? recoverTeamCopies() : Promise.resolve();
 // The startup prune removed sessions before any task was read: what was attached to them names nobody now.
 tasks.sweep();
 // Every task looked at once: a run a restart cut reads as its turn's end, and ends or stops by its report (Q2.264).
@@ -649,6 +654,26 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   announceLocally(local);
 });
 
+/** Hands over the copies of runs a dead daemon cut short, once their agents are confirmed gone. */
+async function recoverTeamCopies(): Promise<void> {
+  const bootedAt = Date.now() - uptime() * 1000;
+  let left = registry.list().flatMap((session) => {
+    const exit = session.teamRun && session.createdAt >= bootedAt ? session.exit : null;
+    return exit !== null && exit.at >= restoringAt && !exit.agentConfirmedDead && exit.agentHandle?.kind === "local" ? [exit.agentHandle] : [];
+  });
+  for (let tries = 0; left.length > 0 && tries < 100; tries += 1) {
+    const alive = await Promise.all(left.map(async (handle) => (await registry.sessionRuntime.alive(handle)) === "alive"));
+    left = left.filter((_, at) => alive[at]);
+    if (left.length > 0) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (left.length > 0) {
+    console.error("team: an agent of the last daemon is still running, so the copies it may be in are left as they are");
+    return;
+  }
+  const { handed, kept } = await teamFolders.recover();
+  if (handed.length + kept.length > 0) console.log(`team: copies left by the last daemon: ${handed.length} handed over, ${kept.length} kept`);
+}
+
 function startTeamLink(local: { host: string; port: number }): void {
   const url = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
   if (url.length === 0) return;
@@ -664,7 +689,8 @@ function startTeamLink(local: { host: string; port: number }): void {
     runner: (teamRunner = new TeamRunner({
       registry,
       ...(teamDesk === null ? {} : { tools: teamDesk }),
-      folders: Folders.open({ root: join(stateHome, "team-copies"), warn: (detail) => console.error(`team: ${detail}`) }),
+      folders: teamFolders,
+      after: teamRecovered,
       onWarning: (detail) => console.error(`team: ${detail}`),
     })),
     onEvent: (kind, detail) => {

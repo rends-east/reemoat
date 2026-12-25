@@ -6,6 +6,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { baseRef, chooseBranch, dropStale, ownerRef, writeOwner } from "./branch.js";
 import { FolderError } from "./errors.js";
 import { zeroId, type Git } from "./git.js";
+import { writeRecord } from "./record.js";
 import { withIndex, type Snapshot } from "./snapshot.js";
 
 export interface Handover {
@@ -72,7 +73,10 @@ const gitDirOf = (git: Git, dir: string): Promise<string> => git.text(dir, ["rev
 const unmerged = async (git: Git, dir: string): Promise<boolean> => (await git.list(dir, ["ls-files", "-u", "-z"])).length > 0;
 
 /** Under the repository's lock: the branch, its records, the copy and the person's newer changes brought into it. */
-export async function makeCopy(git: Git, options: { top: string; inside: string; root: string; run: string; wanted: string; owner: string; seen: Snapshot }): Promise<Copy> {
+export async function makeCopy(
+  git: Git,
+  options: { top: string; inside: string; root: string; run: string; wanted: string; owner: string; seen: Snapshot; common: string; by: string; claimed: (name: string) => void },
+): Promise<Copy> {
   const { top, root, run, owner, seen } = options;
   await forgetGone(git, top, root);
   await dropStale(git, top);
@@ -93,6 +97,7 @@ export async function makeCopy(git: Git, options: { top: string; inside: string;
   }
 
   const holder = await claim(root, owner);
+  options.claimed(basename(holder));
   const dir = join(holder, basename(top));
   const before = chosen.tip;
   const beforeBase = before === null ? null : await git.commitOf(top, baseRef(branch));
@@ -117,7 +122,10 @@ export async function makeCopy(git: Git, options: { top: string; inside: string;
     }
     const cwd = join(dir, options.inside);
     await mkdir(cwd, { recursive: true });
-    return { top, dir, cwd, run, branch, start: tip, brought: bring, head: seen.head, before, beforeBase, conflict };
+    const made = { top, run, branch, start: tip, brought: bring, head: seen.head, before, beforeBase, conflict };
+    // Before the agent gets the folder, so that whoever comes after a daemon that died knows what to do with it.
+    await writeRecord(root, basename(holder), { common: options.common, by: options.by, copy: made });
+    return { ...made, dir, cwd };
   } catch (error) {
     await remove(git, top, dir);
     await rmdir(holder).catch(() => undefined);
