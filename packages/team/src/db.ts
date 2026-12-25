@@ -3,7 +3,7 @@ import pg from "pg";
 import { addressWorkspaces } from "./slugs.js";
 
 /** One file a step, applied in order, `then` in the same transaction; a released one is never edited. */
-const STEPS: { file: string; then?: (db: pg.PoolClient) => Promise<void> }[] = [{ file: "schema.sql" }, { file: "schema-2.sql", then: addressWorkspaces }, { file: "schema-3.sql" }];
+const STEPS: { file: string; then?: (db: pg.PoolClient) => Promise<void> }[] = [{ file: "schema.sql" }, { file: "schema-2.sql", then: addressWorkspaces }, { file: "schema-3.sql" }, { file: "schema-4.sql" }];
 
 export async function transaction<T>(pool: pg.Pool, work: (db: pg.PoolClient) => Promise<T>, begin = "BEGIN"): Promise<T> {
   const client = await pool.connect();

@@ -72,6 +72,11 @@ export class Hub {
     return this.links.get(machineId)?.ready === true;
   }
 
+  private readonly tell = {
+    notify: (machineId: string): void => this.notify(machineId),
+    cancel: (machineId: string, runId: string): void => this.cancel(machineId, runId),
+  };
+
   notify(machineId: string): void {
     this.send(machineId, { type: "work" });
   }
@@ -206,7 +211,7 @@ export class Hub {
     this.links.set(machine.id, link);
     older?.socket.close(TEAM_CLOSE_SUPERSEDED, "replaced by a newer link");
     this.goneAt.delete(machine.id);
-    await settleRuns(feed, machine.id, hello.holding);
+    await settleRuns(feed, machine.id, hello.holding, this.tell);
     socket.send(JSON.stringify({ type: "welcome", protocol: 1, machine: machine.id, owner: machine.ownerId } satisfies TeamServerMessage));
     link.ready = true;
     // A cancel said while the machine was away, or a run given up on, is said again.
@@ -224,12 +229,12 @@ export class Hub {
     const answer = (reply: TeamServerMessage): void => {
       if (link.socket.readyState === WebSocket.OPEN) link.socket.send(JSON.stringify(reply));
     };
-    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, (id) => this.notify(id)) });
+    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell) });
     let ack: Ack;
     if (message.type === "run_waiting") ack = await waitRun(feed, machineId, message.run, message.attempt, message.folder, message.by);
-    else if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session);
+    else if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session, this.tell);
     else if (message.type === "run_events") ack = await appendEvents(feed, machineId, message.run, message.attempt, message.events);
-    else ack = await finishRun(feed, machineId, message.run, message.attempt, message, (id) => this.notify(id));
+    else ack = await finishRun(feed, machineId, message.run, message.attempt, message, this.tell);
     answer({ type: "ack", id: message.id, ...ack });
   }
 
@@ -251,7 +256,7 @@ export class Hub {
       for (const row of rows) {
         const id = row.machine_id as string;
         const away = (): boolean => !this.online(id) && Date.now() - (this.goneAt.get(id) ?? this.startedAt) > this.options.lostAfterMs;
-        if (away()) await this.queue(id, async () => (away() ? settleRuns(this.options.feed, id, null) : undefined));
+        if (away()) await this.queue(id, async () => (away() ? settleRuns(this.options.feed, id, null, this.tell) : undefined));
       }
     } catch (error) {
       this.options.onWarning(`sweep: ${String(error)}`);

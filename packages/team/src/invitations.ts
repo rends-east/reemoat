@@ -69,7 +69,8 @@ export async function withdrawInvitation(feed: Feed, workspaceId: string, userId
 }
 
 const OWN =
-  "SELECT i.*, w.name AS workspace_name, w.slug AS workspace_slug FROM invitations i JOIN workspaces w ON w.id = i.workspace_id";
+  "SELECT i.*, w.name AS workspace_name, w.slug AS workspace_slug, COALESCE(p.name, '') AS inviter_name FROM invitations i " +
+  "JOIN workspaces w ON w.id = i.workspace_id LEFT JOIN people p ON p.id = i.invited_by";
 
 async function own(db: pg.Pool, person: Person, row: pg.QueryResultRow): Promise<object> {
   const sight = await sightOf(db, row.workspace_id, person.id);
@@ -77,6 +78,7 @@ async function own(db: pg.Pool, person: Person, row: pg.QueryResultRow): Promise
   return {
     ...invitationOf(row, seenProjects(sight, visible, row.projects ?? [])),
     workspace: { id: row.workspace_id, name: row.workspace_name, slug: row.workspace_slug },
+    inviter: { name: row.inviter_name },
     state: stateOf(row),
   };
 }

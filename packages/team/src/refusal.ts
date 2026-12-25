@@ -3,7 +3,7 @@ import type { ErrorStatus } from "../../../src/http.js";
 
 export class Refusal extends Error {
   constructor(
-    readonly status: ErrorStatus | 410,
+    readonly status: ErrorStatus | 410 | 422,
     readonly code: string,
     message: string,
   ) {

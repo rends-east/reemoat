@@ -1,8 +1,15 @@
 import type pg from "pg";
 import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError } from "@reemoat/protocol";
+import { actorSight, newRunToken, type Actor } from "./actor.js";
+import { answer } from "./answer.js";
 import { transaction } from "./db.js";
+import { release } from "./dispatch.js";
 import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
+import { record } from "./history.js";
+import type { Tell } from "./members.js";
+import { promptFor } from "./prompt.js";
 import { clean, cleanJson, newId, notFound, Refusal } from "./refusal.js";
+import { failed } from "./retry.js";
 import { need, requireSight, seenRun, seesProject, sightOf, taskCondition, type Sight } from "./sight.js";
 
 export interface Run {
@@ -23,6 +30,11 @@ export interface Run {
   lastEvent: number;
   waiting: { folder: string; by: string | null } | null;
   handover: TeamHandover | null;
+  triggerCommentId: string | null;
+  commentIds: string[];
+  try: number;
+  retryOf: string | null;
+  chain: number;
 }
 
 /** What the server says back to a machine about a write. */
@@ -57,7 +69,26 @@ export function runOf(row: pg.QueryResultRow): Run {
     lastEvent: row.last_event,
     waiting: row.status === "waiting_folder" ? { folder: row.waiting_folder, by: row.waiting_by } : null,
     handover: row.handover,
+    triggerCommentId: row.trigger_id,
+    commentIds: row.plan,
+    try: row.try,
+    retryOf: row.retry_of,
+    chain: row.chain,
   };
+}
+
+export interface Queued {
+  trigger?: string | null;
+  plan?: string[];
+  thread?: string | null;
+  chain?: number;
+  byRun?: string | null;
+  wake?: boolean;
+  try?: number;
+  retryOf?: string | null;
+  resumeFrom?: string | null;
+  fresh?: boolean;
+  notBefore?: number | null;
 }
 
 export async function queueRun(
@@ -67,10 +98,31 @@ export async function queueRun(
   agent: { id: string; machineId: string },
   startedBy: string,
   notify: (machineId: string) => void,
+  more: Queued = {},
 ): Promise<Run> {
   const { rows } = await unit.db.query(
-    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at) VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7) RETURNING *",
-    [newId("r"), workspaceId, taskId, agent.id, agent.machineId, startedBy, Date.now()],
+    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before) " +
+      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *",
+    [
+      newId("r"),
+      workspaceId,
+      taskId,
+      agent.id,
+      agent.machineId,
+      startedBy,
+      Date.now(),
+      more.trigger ?? null,
+      more.plan ?? [],
+      more.thread ?? null,
+      more.chain ?? 1,
+      more.byRun ?? null,
+      more.wake ?? false,
+      more.try ?? 1,
+      more.retryOf ?? null,
+      more.resumeFrom ?? null,
+      more.fresh ?? false,
+      more.notBefore ?? null,
+    ],
   );
   unit.after(() => notify(agent.machineId));
   return runOf(rows[0]);
@@ -95,11 +147,11 @@ async function held(db: pg.PoolClient, sight: Sight, runId: string): Promise<pg.
 
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
-export async function readRun(pool: pg.Pool, workspaceId: string, userId: string, runId: string): Promise<Run> {
+export async function readRun(pool: pg.Pool, workspaceId: string, actor: Actor, runId: string): Promise<Run> {
   return transaction(
     pool,
     async (db) => {
-      const sight = await requireSight(db, workspaceId, userId);
+      const sight = await actorSight(db, workspaceId, actor);
       return seenRun(sight, runOf(await held(db, sight, runId)));
     },
     reading,
@@ -134,12 +186,9 @@ export async function cancelRun(feed: Feed, workspaceId: string, userId: string,
     const run = runOf(changed.rows[0]);
     if (queued || row.cancelling === false) await announceRun(unit, workspaceId, run);
     if (!queued) unit.after(() => tell(run.machineId, run.id));
+    if (queued || row.cancelling === false) await record(unit, workspaceId, run.taskId, { type: "person", id: userId }, "run_cancelled", { runId });
     return run;
   });
-}
-
-function prompt(row: pg.QueryResultRow): string {
-  return [row.instructions, `Task #${row.number}: ${row.title}`, row.description].filter((part) => part !== "").join("\n\n");
 }
 
 /** Why a run may no longer be handed out: asked in the claiming transaction, under the workspace's lock. */
@@ -154,8 +203,24 @@ async function barred(unit: Unit, row: pg.QueryResultRow): Promise<{ code: strin
   return sights.every(sees) ? null : { code: "project_access_revoked", message: "somebody behind this run no longer sees its project" };
 }
 
-/** Only runs of agents placed on this machine, and at most one of an agent on a task at a time. */
-export async function claimRuns(feed: Feed, machineId: string, max: number, notify: (machineId: string) => void): Promise<TeamClaimedRun[]> {
+/** The newest session of this agent on the task and machine that can still be gone on from; a retry asks for its source's first. */
+async function session(db: pg.PoolClient, run: pg.QueryResultRow): Promise<string | null> {
+  if (run.fresh) return null;
+  const { rows } = await db.query(
+    "SELECT session_id FROM (SELECT DISTINCT ON (session_id) session_id, id, ord, status, error_code FROM runs " +
+      "WHERE task_id = $1 AND agent_id = $2 AND machine_id = $3 AND session_id IS NOT NULL AND status IN ('succeeded', 'failed', 'cancelled') ORDER BY session_id, ord DESC) s " +
+      "WHERE NOT (status = 'failed' AND COALESCE(error_code, '') IN ('context_overflow', 'iteration_limit', 'api_invalid_request')) " +
+      "ORDER BY (id = $4) DESC NULLS LAST, ord DESC LIMIT 1",
+    [run.task_id, run.agent_id, run.machine_id, run.resume_from],
+  );
+  return rows[0]?.session_id ?? null;
+}
+
+/**
+ * Only runs of agents placed on this machine, at most one of an agent on a task at a time,
+ * and no more of one agent's at once than it may.
+ */
+export async function claimRuns(feed: Feed, machineId: string, max: number, tell: Tell): Promise<TeamClaimedRun[]> {
   return feed.write(async (unit) => {
     const waiting = await unit.db.query("SELECT DISTINCT workspace_id FROM runs WHERE machine_id = $1 AND status = 'queued'", [machineId]);
     const workspaces = waiting.rows.map((row) => row.workspace_id as string);
@@ -163,15 +228,17 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, noti
     await lockWorkspaces(unit.db, workspaces);
     const taken = await unit.db.query(
       "UPDATE runs SET status = 'claimed', claimed_at = COALESCE(claimed_at, $4) WHERE id IN (" +
-        "SELECT r.id FROM runs r WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) " +
+        "SELECT q.id FROM (SELECT r.id, r.ord, r.agent_id, row_number() OVER (PARTITION BY r.agent_id ORDER BY r.ord) AS place FROM runs r " +
+        "WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) AND (r.not_before IS NULL OR r.not_before <= $4) " +
         "AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.task_id = r.task_id AND o.agent_id = r.agent_id " +
-        "AND (o.status IN ('claimed', 'waiting_folder', 'running') OR (o.status = 'queued' AND o.ord < r.ord))) " +
-        "ORDER BY r.ord LIMIT $3 FOR UPDATE SKIP LOCKED) RETURNING id",
+        "AND (o.status IN ('claimed', 'waiting_folder', 'running') OR (o.status = 'queued' AND o.ord < r.ord)))) q " +
+        "JOIN agents a ON a.id = q.agent_id " +
+        "WHERE q.place + (SELECT count(*) FROM runs b WHERE b.agent_id = q.agent_id AND b.status IN ('claimed', 'waiting_folder', 'running')) <= a.max_runs " +
+        "ORDER BY q.ord LIMIT $3) RETURNING id",
       [machineId, workspaces, max, Date.now()],
     );
     const { rows } = await unit.db.query(
-      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, t.number, t.title, t.description, t.project_id, j.access, h.owner_id, " +
-        "(SELECT p.session_id FROM runs p WHERE p.task_id = r.task_id AND p.agent_id = r.agent_id AND p.status = 'succeeded' ORDER BY p.ord DESC LIMIT 1) AS resume " +
+      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, t.number, t.title, t.description, t.project_id, j.access, h.owner_id " +
         "FROM runs r JOIN tasks t ON t.id = r.task_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id " +
         "LEFT JOIN projects j ON j.id = t.project_id WHERE r.id = ANY($1) ORDER BY r.ord",
       [taken.rows.map((row) => row.id)],
@@ -188,18 +255,22 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, noti
           Date.now(),
         ]);
         await announceRun(unit, row.workspace_id, runOf(ended.rows[0]));
-        unit.after(() => notify(machineId));
+        await release(unit, row.workspace_id, row.id, tell);
+        unit.after(() => tell.notify(machineId));
         continue;
       }
+      const credential = newRunToken();
       const run: TeamClaimedRun = {
         run: row.id,
         attempt: row.attempt,
-        prompt: prompt(row),
+        prompt: await promptFor(unit.db, row),
         cwd: row.cwd,
         mode: row.mode,
         harness: row.harness,
         instructions: row.instructions,
-        resume: row.resume,
+        resume: await session(unit.db, row),
+        token: credential.token,
+        workspace: row.workspace_id,
         task: { id: row.task_id, number: row.number, title: row.title },
         agent: { id: row.agent_id, name: row.agent_name },
       };
@@ -207,8 +278,10 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, noti
       // What one message cannot carry waits for the next claim.
       if (bytes > TEAM_MAX_MESSAGE_BYTES && runs.length > 0) {
         await unit.db.query("UPDATE runs SET status = 'queued', claimed_at = CASE WHEN attempt = 1 THEN NULL ELSE claimed_at END WHERE id = $1", [row.id]);
+        await release(unit, row.workspace_id, row.id, tell);
         continue;
       }
+      await unit.db.query("UPDATE runs SET token_hash = $2 WHERE id = $1", [row.id, credential.hash]);
       runs.push(run);
       await announceRun(unit, row.workspace_id, runOf(row));
     }
@@ -251,7 +324,7 @@ export async function waitRun(feed: Feed, machineId: string, runId: string, atte
   });
 }
 
-export async function startRun(feed: Feed, machineId: string, runId: string, attempt: number, session: string): Promise<Ack> {
+export async function startRun(feed: Feed, machineId: string, runId: string, attempt: number, session: string, tell: Tell): Promise<Ack> {
   return feed.write(async (unit) => {
     const row = await spoken(unit, machineId, runId, attempt);
     if (typeof row === "string") return { refused: row };
@@ -263,6 +336,7 @@ export async function startRun(feed: Feed, machineId: string, runId: string, att
       Date.now(),
     ]);
     await announceRun(unit, row.workspace_id, runOf(rows[0]));
+    await release(unit, row.workspace_id, runId, tell);
     return {};
   });
 }
@@ -311,7 +385,7 @@ function cleanHandover(handover: TeamHandover | null): string | null {
   return JSON.stringify({ branch: optional(handover.branch), commits: handover.commits, leftovers: optional(handover.leftovers), kept: optional(handover.kept) });
 }
 
-export async function finishRun(feed: Feed, machineId: string, runId: string, attempt: number, finish: Finish, notify: (machineId: string) => void): Promise<Ack> {
+export async function finishRun(feed: Feed, machineId: string, runId: string, attempt: number, finish: Finish, tell: Tell): Promise<Ack> {
   const text = clean(finish.text);
   const code = finish.error === null ? null : clean(finish.error.code);
   const message = finish.error === null ? null : clean(finish.error.message);
@@ -329,8 +403,11 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
       [runId, finish.outcome, text, code, message, Date.now(), handover],
     );
     await announceRun(unit, row.workspace_id, runOf(rows[0]));
+    if (!row.cancelling && finish.outcome === "failed") await failed(unit, rows[0], tell);
+    if (!row.cancelling && finish.outcome === "succeeded") await answer(unit, rows[0], text, tell);
+    await release(unit, row.workspace_id, runId, tell);
     // A run held back behind this one can be claimed now.
-    unit.after(() => notify(machineId));
+    unit.after(() => tell.notify(machineId));
     return {};
   });
 }
@@ -339,7 +416,7 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
  * Settles what the server thinks the machine has and `holding` does not name: a running run is lost, one claimed or waiting had no agent yet.
  * With no `holding` the machine has been away too long, and all are lost.
  */
-export async function settleRuns(feed: Feed, machineId: string, holding: { run: string; attempt: number }[] | null): Promise<void> {
+export async function settleRuns(feed: Feed, machineId: string, holding: { run: string; attempt: number }[] | null, tell: Tell): Promise<void> {
   const kept = new Set((holding ?? []).map((one) => `${one.run} ${one.attempt}`));
   await feed.write(async (unit) => {
     const open = "SELECT * FROM runs WHERE machine_id = $1 AND status IN ('claimed', 'waiting_folder', 'running') ORDER BY ord";
@@ -364,7 +441,10 @@ export async function settleRuns(feed: Feed, machineId: string, holding: { run: 
           now,
         ]));
       }
-      await announceRun(unit, one.workspace_id, runOf(rows[0] as pg.QueryResultRow));
+      const settled = rows[0] as pg.QueryResultRow;
+      await announceRun(unit, one.workspace_id, runOf(settled));
+      if (settled.status === "failed" && !one.cancelling) await failed(unit, settled, tell);
+      await release(unit, one.workspace_id, one.id, tell);
     }
   });
 }

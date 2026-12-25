@@ -67,6 +67,19 @@ export function seenProjects(sight: Sight | null, visible: ReadonlySet<string>, 
   return sight === null || guest(sight) ? undefined : ids.filter((id) => visible.has(id));
 }
 
+/** A guest is told that a line of the server's is there, not what went wrong. */
+export function seenComment<T extends { system: { detail?: unknown } | null }>(sight: Sight, comment: T): T {
+  if (!guest(sight) || comment.system === null) return comment;
+  const { detail: _detail, ...system } = comment.system;
+  return { ...comment, system };
+}
+
+/** A project the reader does not see is left out of an event. */
+export function seenEntry<T extends { kind: string; data: Record<string, unknown> }>(projects: ReadonlySet<string>, entry: T): T {
+  if (entry.kind !== "project") return entry;
+  return { ...entry, data: Object.fromEntries(Object.entries(entry.data).filter(([, id]) => typeof id === "string" && projects.has(id))) };
+}
+
 /** A guest is told how a run went and when, not what it said. */
 export function seenRun<T>(sight: Sight, run: T): T {
   return guest(sight) && run !== null ? { ...run, text: null, error: null, sessionId: null, waiting: null, handover: null } : run;
@@ -133,6 +146,13 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return seesTask(scope.project ?? null) ? { kind, data: seenRun(sight, data) } : HIDDEN;
     case "run.events":
       return !outsider && seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "comment.created":
+    case "comment.changed":
+      return seesTask(scope.project ?? null) ? { kind, data: seenComment(sight, data) } : HIDDEN;
+    case "comment.deleted":
+      return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "history.added":
+      return seesTask(scope.project ?? null) ? { kind, data: { ...data, entry: seenEntry(projects, data.entry) } } : HIDDEN;
     default:
       return HIDDEN;
   }

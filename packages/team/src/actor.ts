@@ -1,0 +1,82 @@
+import { createHash, randomBytes } from "node:crypto";
+import type pg from "pg";
+import { enter, lockWorkspaces, type Unit } from "./feed.js";
+import { notFound, Refusal } from "./refusal.js";
+import { guest, requireSight, ROLES, sightOf, type Sight } from "./sight.js";
+
+/** Who asks: a person, or an agent working for one with the token of its run. */
+export interface Actor {
+  userId: string;
+  run: { id: string; agentId: string; taskId: string; workspaceId: string; ownerId: string; hash: string } | null;
+}
+
+export const personActor = (userId: string): Actor => ({ userId, run: null });
+export const authorOf = (actor: Actor): { type: "person" | "agent"; id: string } =>
+  actor.run === null ? { type: "person", id: actor.userId } : { type: "agent", id: actor.run.agentId };
+
+const TOKEN = "rt_";
+const hashed = (token: string): string => createHash("sha256").update(token).digest("hex");
+export const isRunToken = (credential: string): boolean => credential.startsWith(TOKEN);
+
+export function newRunToken(): { token: string; hash: string } {
+  const token = TOKEN + randomBytes(32).toString("base64url");
+  return { token, hash: hashed(token) };
+}
+
+const expired = (): Refusal => new Refusal(401, "run_token_expired", "this run's token is no longer valid");
+const LIVE = "r.status IN ('claimed', 'waiting_folder', 'running') AND NOT r.cancelling";
+
+export async function runActor(pool: pg.Pool, token: string): Promise<Actor> {
+  const hash = hashed(token);
+  const { rows } = await pool.query(
+    `SELECT r.id, r.agent_id, r.task_id, r.workspace_id, r.started_by, h.owner_id FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
+    [hash],
+  );
+  const row = rows[0];
+  if (row === undefined) throw expired();
+  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash } };
+}
+
+/** For an agent, what both the person it works for and its machine's owner see, with the lower of their roles. */
+export async function actorSight(db: pg.PoolClient, workspaceId: string, actor: Actor): Promise<Sight> {
+  if (actor.run === null) return requireSight(db, workspaceId, actor.userId);
+  if (workspaceId !== actor.run.workspaceId) throw notFound();
+  const person = await sightOf(db, workspaceId, actor.userId);
+  const owner = await sightOf(db, workspaceId, actor.run.ownerId);
+  if (person === null || owner === null || guest(person) || guest(owner)) throw expired();
+  const role = ROLES.indexOf(person.role) > ROLES.indexOf(owner.role) ? person.role : owner.role;
+  return { ...person, role, listed: new Set([...person.listed].filter((id) => owner.listed.has(id))) };
+}
+
+/** `enter` for either kind: an agent's token is asked about again under the lock. */
+export async function enterActor(unit: Unit, workspaceId: string, actor: Actor): Promise<Sight> {
+  if (actor.run === null) return enter(unit, workspaceId, actor.userId);
+  if ((await lockWorkspaces(unit.db, [workspaceId])).length === 0) throw notFound();
+  const live = await unit.db.query(`SELECT 1 FROM runs r WHERE r.id = $1 AND r.token_hash = $2 AND ${LIVE}`, [actor.run.id, actor.run.hash]);
+  if (live.rowCount === 0) throw expired();
+  return actorSight(unit.db, workspaceId, actor);
+}
+
+/** Everything an agent's token may call, under its workspace, and the fields it may send. */
+const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
+  { method: "GET", path: /^\/tasks\/\w+$/ },
+  { method: "GET", path: /^\/tasks\/\w+\/comments$/ },
+  { method: "GET", path: /^\/runs\/\w+$/ },
+  { method: "GET", path: /^\/members$/ },
+  { method: "GET", path: /^\/agents$/ },
+  { method: "POST", path: /^\/tasks\/\w+\/comments$/, fields: ["text", "parentId", "kind", "suppressAgentIds"] },
+  { method: "PATCH", path: /^\/tasks\/\w+$/, fields: ["title", "description", "status"] },
+  { method: "POST", path: /^\/tasks$/, fields: ["title", "description", "status", "agentId", "projectId"] },
+];
+
+const forbidden = (): Refusal => new Refusal(403, "run_forbidden", "an agent may not do this");
+
+/** `workspaces` are the names the run's own workspace goes by. */
+export async function requireAgentMay(method: string, path: string, workspaces: string[], body: () => Promise<Record<string, unknown>>): Promise<void> {
+  const match = /^\/team\/v1\/workspaces\/([^/]+)(\/.*)?$/.exec(path);
+  if (match === null || !workspaces.includes(match[1] as string)) throw forbidden();
+  const rule = AGENT_MAY.find((one) => one.method === method && one.path.test(match[2] ?? ""));
+  if (rule === undefined) throw forbidden();
+  const fields = rule.fields;
+  if (fields !== undefined && Object.keys(await body()).some((key) => !fields.includes(key))) throw forbidden();
+}

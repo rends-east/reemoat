@@ -1,0 +1,61 @@
+import type pg from "pg";
+import { actorSight, type Actor } from "./actor.js";
+import { transaction } from "./db.js";
+import type { Unit } from "./feed.js";
+import { newId } from "./refusal.js";
+import { seenComment, seenEntry, visibleProjects } from "./sight.js";
+import { heldTask } from "./tasks.js";
+import { commentOf, projectOf } from "./thread.js";
+
+export interface Entry {
+  type: "event";
+  id: string;
+  at: number;
+  kind: string;
+  actor: { type: "person" | "agent" | "system"; id: string };
+  data: Record<string, unknown>;
+}
+
+const PAGE = 2_000;
+
+export async function record(unit: Unit, workspaceId: string, taskId: string, actor: Entry["actor"], kind: string, data: Record<string, unknown> = {}): Promise<void> {
+  const entry: Entry = { type: "event", id: newId("h"), at: Date.now(), kind, actor, data };
+  await unit.db.query("INSERT INTO history (id, workspace_id, task_id, at, kind, actor_type, actor_id, data) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [
+    entry.id,
+    workspaceId,
+    taskId,
+    entry.at,
+    kind,
+    actor.type,
+    actor.id,
+    JSON.stringify(data),
+  ]);
+  // `task.created` already says a task is new.
+  if (kind !== "created") await unit.emit(workspaceId, "history.added", { taskId, entry }, { project: await projectOf(unit.db, taskId) });
+}
+
+/** A task's comments and events by time, the newest of each. */
+export async function timeline(pool: pg.Pool, workspaceId: string, actor: Actor, taskId: string): Promise<{ entries: unknown[]; truncated: { comments: boolean; events: boolean } }> {
+  return transaction(
+    pool,
+    async (db) => {
+      const sight = await actorSight(db, workspaceId, actor);
+      await heldTask(db, sight, taskId);
+      const visible = await visibleProjects(db, sight);
+      const newest = async (table: string): Promise<pg.QueryResultRow[]> =>
+        (await db.query(`SELECT * FROM ${table} WHERE task_id = $1 ORDER BY ord DESC LIMIT ${PAGE + 1}`, [taskId])).rows;
+      const comments = await newest("comments");
+      const events = await newest("history");
+      const entries = [
+        ...events.slice(0, PAGE).reverse().map((row) => ({
+          at: Number(row.at),
+          entry: seenEntry(visible, { type: "event", id: row.id, at: Number(row.at), kind: row.kind, actor: { type: row.actor_type, id: row.actor_id }, data: row.data } as Entry),
+        })),
+        ...comments.slice(0, PAGE).reverse().map((row) => ({ at: Number(row.created_at), entry: { type: "comment", comment: seenComment(sight, commentOf(row)) } })),
+      ];
+      entries.sort((a, b) => a.at - b.at);
+      return { entries: entries.map((one) => one.entry), truncated: { comments: comments.length > PAGE, events: events.length > PAGE } };
+    },
+    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+  );
+}

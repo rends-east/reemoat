@@ -1,0 +1,119 @@
+import type pg from "pg";
+import type { Unit } from "./feed.js";
+import type { Mention } from "./mentions.js";
+import { newId } from "./refusal.js";
+import { loadTask } from "./tasks.js";
+
+/** Comments as they are kept, and what every change of one says to the feed. */
+
+export interface SystemLine {
+  code: string;
+  runId?: string;
+  targets?: string[];
+  detail?: unknown;
+}
+
+export interface Comment {
+  id: string;
+  taskId: string;
+  parentId: string | null;
+  author: { type: "person" | "agent" | "system"; id: string };
+  kind: string;
+  text: string;
+  mentions: { type: string; id: string }[];
+  runId: string | null;
+  revision: number;
+  createdAt: number;
+  editedAt: number | null;
+  resolved: { at: number; by: string } | null;
+  deleted: boolean;
+  system: SystemLine | null;
+}
+
+export function commentOf(row: pg.QueryResultRow): Comment {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    parentId: row.parent_id,
+    author: { type: row.author_type, id: row.author_id },
+    kind: row.kind,
+    text: row.text,
+    mentions: (row.mentions as Mention[]).map(({ type, id }) => ({ type, id })),
+    runId: row.run_id,
+    revision: row.revision,
+    createdAt: Number(row.created_at),
+    editedAt: row.edited_at === null ? null : Number(row.edited_at),
+    resolved: row.resolved_at === null ? null : { at: Number(row.resolved_at), by: row.resolved_by },
+    deleted: row.deleted,
+    system: row.system,
+  };
+}
+
+export async function commentRow(db: pg.PoolClient, id: string): Promise<pg.QueryResultRow | undefined> {
+  return (await db.query("SELECT * FROM comments WHERE id = $1", [id])).rows[0];
+}
+
+export async function projectOf(db: pg.PoolClient, taskId: string): Promise<string | null> {
+  return (await db.query("SELECT project_id FROM tasks WHERE id = $1", [taskId])).rows[0]?.project_id ?? null;
+}
+
+export async function announceComment(unit: Unit, row: pg.QueryResultRow, kind: "comment.created" | "comment.changed" | "comment.deleted"): Promise<void> {
+  const data = kind === "comment.deleted" ? { id: row.id, taskId: row.task_id } : commentOf(row);
+  await unit.emit(row.workspace_id, kind, data, { project: await projectOf(unit.db, row.task_id) });
+}
+
+export async function announceTask(unit: Unit, workspaceId: string, taskId: string): Promise<void> {
+  const task = await loadTask(unit.db, taskId);
+  await unit.emit(workspaceId, "task.changed", task, { project: task.projectId });
+}
+
+export interface NewComment {
+  taskId: string;
+  parent: pg.QueryResultRow | null;
+  author: Comment["author"];
+  kind: string;
+  text: string;
+  mentions: Mention[];
+  runId?: string | null;
+  system?: SystemLine | null;
+}
+
+/** Writes it, moves the task's time on, lifts a settled thread's mark and says all of that. */
+export async function writeComment(unit: Unit, workspaceId: string, wanted: NewComment): Promise<pg.QueryResultRow> {
+  const id = newId("c");
+  const now = Date.now();
+  const top = wanted.parent === null ? id : (wanted.parent.top_id as string);
+  const { rows } = await unit.db.query(
+    "INSERT INTO comments (id, workspace_id, task_id, parent_id, top_id, author_type, author_id, kind, text, mentions, run_id, created_at, system) " +
+      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *",
+    [
+      id,
+      workspaceId,
+      wanted.taskId,
+      wanted.parent?.id ?? null,
+      top,
+      wanted.author.type,
+      wanted.author.id,
+      wanted.kind,
+      wanted.text,
+      JSON.stringify(wanted.mentions),
+      wanted.runId ?? null,
+      now,
+      wanted.system === undefined || wanted.system === null ? null : JSON.stringify(wanted.system),
+    ],
+  );
+  const row = rows[0] as pg.QueryResultRow;
+  await unit.db.query("UPDATE tasks SET updated_at = $2 WHERE id = $1", [wanted.taskId, now]);
+  await announceComment(unit, row, "comment.created");
+  if (wanted.parent !== null && wanted.system == null) {
+    const reopened = await unit.db.query("UPDATE comments SET resolved_at = NULL, resolved_by = NULL WHERE id = $1 AND resolved_at IS NOT NULL RETURNING *", [top]);
+    if (reopened.rows[0] !== undefined) await announceComment(unit, reopened.rows[0], "comment.changed");
+  }
+  await announceTask(unit, workspaceId, wanted.taskId);
+  return row;
+}
+
+/** A line the server writes itself; it starts nobody. */
+export function systemLine(unit: Unit, workspaceId: string, taskId: string, parent: pg.QueryResultRow | null, text: string, system: SystemLine): Promise<pg.QueryResultRow> {
+  return writeComment(unit, workspaceId, { taskId, parent, author: { type: "system", id: "system" }, kind: "system", text, mentions: [], system });
+}

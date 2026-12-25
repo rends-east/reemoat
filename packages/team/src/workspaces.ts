@@ -12,6 +12,7 @@ export interface Workspace {
   prefix: string;
   description: string;
   context: string;
+  chainLimit: number;
   role: string;
   pinned: boolean;
 }
@@ -21,6 +22,7 @@ export interface WorkspaceChange {
   description?: string;
   context?: string;
   prefix?: string;
+  chainLimit?: number;
 }
 
 /** A given address is taken or refused; one made from the name takes the next free. */
@@ -43,11 +45,11 @@ export async function createWorkspace(pool: pg.Pool, userId: string, name: strin
       }
     }
     await db.query("INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ($1, $2, 'owner', $3)", [id, userId, now]);
-    return { id, name, slug: taken, prefix: prefix ?? defaultPrefix(taken), description: "", context: "", role: "owner", pinned: false };
+    return { id, name, slug: taken, prefix: prefix ?? defaultPrefix(taken), description: "", context: "", chainLimit: 10, role: "owner", pinned: false };
   });
 }
 
-const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, m.role, m.pinned_at IS NOT NULL AS pinned FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
+const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, w.chain_limit AS \"chainLimit\", m.role, m.pinned_at IS NOT NULL AS pinned FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
 
 /** A member's workspace named by id or address, else 404 as for one that does not exist. */
 export async function resolveWorkspace(pool: pg.Pool, ref: string, userId: string): Promise<string> {
@@ -74,9 +76,9 @@ export async function changeWorkspace(feed: Feed, workspaceId: string, userId: s
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin");
     const { rows } = await unit.db.query(
-      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix) " +
-        "WHERE id = $1 RETURNING id, name, slug, prefix, description, context",
-      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null],
+      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix), chain_limit = COALESCE($6, chain_limit) " +
+        'WHERE id = $1 RETURNING id, name, slug, prefix, description, context, chain_limit AS "chainLimit"',
+      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null, change.chainLimit ?? null],
     );
     await unit.emit(workspaceId, "workspace.changed", rows[0]);
     const mine = await sightOf(unit.db, workspaceId, userId);
@@ -101,6 +103,11 @@ export async function deleteWorkspace(feed: Feed, workspaceId: string, userId: s
     if (held.name !== name) throw new Refusal(400, "name_mismatch", "that is not this workspace's name");
     const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE workspace_id = $1 AND status IN ('claimed', 'waiting_folder', 'running')", [workspaceId]);
     for (const table of [
+      "comment_keys WHERE workspace_id = $1",
+      "comments WHERE workspace_id = $1",
+      "held WHERE workspace_id = $1",
+      "wakes WHERE workspace_id = $1",
+      "history WHERE workspace_id = $1",
       "run_events WHERE run_id IN (SELECT id FROM runs WHERE workspace_id = $1)",
       "runs WHERE workspace_id = $1",
       "tasks WHERE workspace_id = $1",

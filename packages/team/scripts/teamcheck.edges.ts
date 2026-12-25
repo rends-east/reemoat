@@ -51,13 +51,20 @@ export async function edges(w: World): Promise<void> {
   const helper = (await w.call(ann, "POST", `/workspaces/${ws}/agents`, { name: "second", machineId: mac.id, harness: "claude", cwd: "/tmp" })).body.id;
   await patch(twice.id, { agentId: helper });
   check("another agent's does not", (await claim()).map((one) => one.agent.name), ["second"]);
+  check("and its waiting run went with the agent", (await w.call(ann, "GET", `/workspaces/${ws}/tasks/${twice.id}`)).body.runs.map((one: any) => one.status), ["claimed", "cancelled", "running"]);
+  await patch(twice.id, { agentId: agent });
+  check("given back, it waits again", await claim(), []);
   await ask(tape, { type: "run_finished", run: now.run, attempt: 1, outcome: "failed", text: "", error: { code: "x", message: "x" } });
   const after = await claim();
   check("and once the first ends the second goes", after.map((one) => [one.task.id, one.agent.name]), [[twice.id, "helper"]]);
-  check("a failed run's session is not picked up", after[0]?.resume, null);
-
+  check("on with the conversation, though that run failed", after[0]?.resume, "s2");
   const seen = (await w.call(ann, "GET", `/workspaces/${ws}/agents`)).body.agents.map((one: any) => [one.name, one.busy]);
   check("both agents show as busy", seen.sort(), [["helper", true], ["second", true]]);
+  await ask(tape, { type: "run_started", run: after[0].run, attempt: 1, session: "s3" });
+  await ask(tape, { type: "run_finished", run: after[0].run, attempt: 1, outcome: "failed", text: "", error: { code: "context_overflow", message: "full" } });
+  await patch(twice.id, { agentId: null });
+  await patch(twice.id, { agentId: agent });
+  check("but never one that grew too long", (await claim())[0]?.resume, "s2");
 
   // Paths are not a way around the checks.
   for (const path of [`/machines/${mac.id}/live/../../../workspaces`, `/machines/${mac.id}/live/%2e%2e/%2e%2e/workspaces`]) {

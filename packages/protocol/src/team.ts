@@ -78,6 +78,10 @@ export interface TeamClaimedRun {
   instructions: string;
   /** The session of this agent's last succeeded run on this task. */
   resume: string | null;
+  /** The run's own key to the team server, for the daemon alone. */
+  token: string;
+  /** Which workspace's routes the token works on. */
+  workspace: string;
   task: { id: string; number: number; title: string };
   agent: { id: string; name: string };
 }
@@ -213,6 +217,8 @@ function claimedRun(value: unknown): TeamClaimedRun {
     harness: id(one["harness"]),
     instructions: text(one["instructions"]),
     resume: one["resume"] === null ? null : string(one["resume"], TEAM_SESSION_MAX_CHARS),
+    token: string(one["token"], TEAM_SESSION_MAX_CHARS, 1),
+    workspace: id(one["workspace"]),
     task: { id: id(task["id"]), number: integer(task["number"], 1), title: text(task["title"]) },
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
   };

@@ -1,0 +1,250 @@
+import type pg from "pg";
+import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
+import { transaction } from "./db.js";
+import { chosenFor, dispatch, personActed, withdraw, type Outcome } from "./dispatch.js";
+import { enter, type Feed, type Unit } from "./feed.js";
+import type { Tell } from "./members.js";
+import { mentionsOf, type Mention } from "./mentions.js";
+import { notFound, Refusal } from "./refusal.js";
+import { guest, need, seenComment, type Sight } from "./sight.js";
+import { heldTask } from "./tasks.js";
+import { longText } from "./text.js";
+import { announceComment, announceTask, commentOf, commentRow, writeComment, type Comment } from "./thread.js";
+
+const PAGE = 2_000;
+const KEY_MS = 7 * 24 * 60 * 60_000;
+const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
+const LIVE = "status IN ('queued', 'claimed', 'waiting_folder', 'running') AND NOT cancelling";
+
+export async function listComments(
+  pool: pg.Pool,
+  workspaceId: string,
+  actor: Actor,
+  taskId: string,
+  wanted: { thread: string | null; since: number },
+): Promise<{ comments: Comment[]; truncated: boolean; seq: number }> {
+  return transaction(
+    pool,
+    async (db) => {
+      const sight = await actorSight(db, workspaceId, actor);
+      await heldTask(db, sight, taskId);
+      const seq = Number((await db.query("SELECT feed_seq FROM workspaces WHERE id = $1", [workspaceId])).rows[0].feed_seq);
+      const { rows } = await db.query(
+        `SELECT * FROM comments WHERE task_id = $1 AND created_at >= $2 AND ($3::text IS NULL OR top_id = $3) ORDER BY ord DESC LIMIT ${PAGE + 1}`,
+        [taskId, wanted.since, wanted.thread],
+      );
+      return { comments: rows.slice(0, PAGE).reverse().map((row) => seenComment(sight, commentOf(row))), truncated: rows.length > PAGE, seq };
+    },
+    reading,
+  );
+}
+
+function written(value: unknown, before = ""): string {
+  const text = longText(value, "text", before);
+  if (text.trim() === "") throw new Refusal(400, "bad_request", "text must not be empty");
+  return text;
+}
+
+function guestMayNot(sight: Sight, mentions: Mention[]): void {
+  if (guest(sight) && mentions.some((one) => one.type !== "member")) throw new Refusal(403, "guest_mention", "a guest may not call agents or everybody");
+}
+
+/** The comment answered, which has to be one of this task's. */
+async function parentOf(db: pg.PoolClient, taskId: string, parentId: string | null): Promise<pg.QueryResultRow | null> {
+  if (parentId === null) return null;
+  const parent = await commentRow(db, parentId);
+  if (parent === undefined || parent.task_id !== taskId) throw new Refusal(400, "bad_parent", "there is no such comment to answer on this task");
+  return parent;
+}
+
+/** An agent a comment started answers only the comments its run carries; on other tasks it writes anywhere. */
+async function requireMayReply(db: pg.PoolClient, actor: Actor, taskId: string, parentId: string | null): Promise<void> {
+  if (actor.run === null || actor.run.taskId !== taskId) return;
+  const run = (await db.query("SELECT trigger_id, plan FROM runs WHERE id = $1", [actor.run.id])).rows[0];
+  if (run.trigger_id === null || (parentId !== null && (run.plan as string[]).includes(parentId))) return;
+  throw new Refusal(409, "reply_not_allowed", `answer under ${run.trigger_id}`);
+}
+
+export interface NewComment {
+  text: unknown;
+  parentId: string | null;
+  kind: string;
+  suppress: string[];
+  key: string | null;
+}
+
+export interface Posted {
+  comment: Comment;
+  outcomes: Outcome[];
+  replayed?: true;
+}
+
+async function replay(unit: Unit, workspaceId: string, author: string, taskId: string, wanted: NewComment): Promise<pg.QueryResultRow | null> {
+  const held = (
+    await unit.db.query("SELECT * FROM comment_keys WHERE workspace_id = $1 AND author = $2 AND key = $3 AND created_at > $4", [workspaceId, author, wanted.key, Date.now() - KEY_MS])
+  ).rows[0];
+  if (held === undefined) return null;
+  if (held.task_id !== taskId || held.parent_id !== wanted.parentId || held.kind !== wanted.kind) {
+    throw new Refusal(422, "idempotency_mismatch", "this key was used for another comment");
+  }
+  const row = await commentRow(unit.db, held.comment_id);
+  if (row === undefined || row.deleted) throw new Refusal(409, "comment_deleted", "the comment this key made was deleted");
+  return row;
+}
+
+export async function postComment(feed: Feed, workspaceId: string, actor: Actor, taskId: string, wanted: NewComment, tell: Tell): Promise<Posted> {
+  return feed.write(async (unit) => {
+    const sight = await enterActor(unit, workspaceId, actor);
+    await heldTask(unit.db, sight, taskId);
+    const text = written(wanted.text);
+    const who = authorOf(actor);
+    const author = `${who.type}:${who.id}`;
+    if (wanted.key !== null) {
+      const made = await replay(unit, workspaceId, author, taskId, wanted);
+      if (made !== null) return { comment: seenComment(sight, commentOf(made)), outcomes: [], replayed: true };
+    }
+    const mentions = mentionsOf(text);
+    guestMayNot(sight, mentions);
+    const parent = await parentOf(unit.db, taskId, wanted.parentId);
+    await requireMayReply(unit.db, actor, taskId, wanted.parentId);
+    if (actor.run === null && !guest(sight)) await personActed(unit.db, taskId);
+    const row = await writeComment(unit, workspaceId, { taskId, parent, author: who, kind: wanted.kind, text, mentions, runId: actor.run?.id ?? null });
+    if (wanted.key !== null) {
+      await unit.db.query(
+        "INSERT INTO comment_keys (workspace_id, author, key, comment_id, task_id, parent_id, kind, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) " +
+          "ON CONFLICT (workspace_id, author, key) DO UPDATE SET comment_id = $4, task_id = $5, parent_id = $6, kind = $7, created_at = $8",
+        [workspaceId, author, wanted.key, row.id, taskId, wanted.parentId, wanted.kind, Date.now()],
+      );
+    }
+    const outcomes = await dispatch(unit, workspaceId, row, tell, { suppress: wanted.suppress });
+    return { comment: seenComment(sight, commentOf(row)), outcomes };
+  });
+}
+
+/** Who a text would start, asked before it is sent. */
+export async function previewComment(
+  feed: Feed,
+  workspaceId: string,
+  userId: string,
+  taskId: string,
+  wanted: { text: unknown; parentId: string | null; commentId: string | null },
+): Promise<{ agents: { id: string; reason: string }[]; outcomes: Outcome[] }> {
+  return feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    need(sight, "owner", "admin", "member");
+    await heldTask(unit.db, sight, taskId);
+    const text = written(wanted.text);
+    let edited: pg.QueryResultRow | null = null;
+    if (wanted.commentId !== null) {
+      edited = (await commentRow(unit.db, wanted.commentId)) ?? null;
+      if (edited === null || edited.task_id !== taskId) throw notFound();
+    }
+    const parent = await parentOf(unit.db, taskId, edited === null ? wanted.parentId : edited.parent_id);
+    const draft = {
+      id: edited?.id ?? "",
+      task_id: taskId,
+      parent_id: parent?.id ?? null,
+      top_id: parent?.top_id ?? edited?.id ?? "",
+      author_type: "person",
+      author_id: userId,
+      text,
+      mentions: mentionsOf(text),
+      deleted: false,
+    };
+    const outcomes = await dispatch(unit, workspaceId, draft, { cancel: () => {}, notify: () => {} }, { dry: true });
+    const refused = new Set(outcomes.filter((one) => one.status === "blocked").map((one) => one.id));
+    const agents = (await chosenFor(unit.db, draft)).filter((one) => !refused.has(one.agentId)).map((one) => ({ id: one.agentId, reason: one.reason }));
+    return { agents, outcomes };
+  });
+}
+
+/** The comment, if `sight` sees its task. */
+async function heldComment(db: pg.PoolClient, sight: Sight, commentId: string): Promise<pg.QueryResultRow> {
+  const row = await commentRow(db, commentId);
+  if (row === undefined || row.workspace_id !== sight.workspaceId) throw notFound();
+  await heldTask(db, sight, row.task_id);
+  return row;
+}
+
+/** The live runs a comment is part of. */
+async function carrying(db: pg.PoolClient, commentId: string): Promise<pg.QueryResultRow[]> {
+  return (await db.query(`SELECT * FROM runs WHERE $1 = ANY(plan) AND ${LIVE} ORDER BY ord`, [commentId])).rows;
+}
+
+export async function editComment(
+  feed: Feed,
+  workspaceId: string,
+  userId: string,
+  commentId: string,
+  wanted: { text: unknown; expectedRevision: number | null; suppress: string[] },
+  tell: Tell,
+): Promise<{ comment: Comment; outcomes: Outcome[] }> {
+  return feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    const held = await heldComment(unit.db, sight, commentId);
+    if (held.deleted) throw notFound();
+    if (held.author_type !== "person" || held.author_id !== userId) throw new Refusal(403, "comment_author_required", "only its author changes a comment");
+    const text = written(wanted.text, held.text);
+    const mentions = mentionsOf(text);
+    guestMayNot(sight, mentions);
+    if (wanted.expectedRevision !== null && wanted.expectedRevision !== held.revision) throw new Refusal(409, "revision_conflict", "the comment has changed since it was read");
+    if (text === held.text) return { comment: seenComment(sight, commentOf(held)), outcomes: [] };
+    const { rows } = await unit.db.query("UPDATE comments SET text = $2, mentions = $3, revision = revision + 1, edited_at = $4 WHERE id = $1 RETURNING *", [
+      commentId,
+      text,
+      JSON.stringify(mentions),
+      Date.now(),
+    ]);
+    await announceComment(unit, rows[0], "comment.changed");
+    if (!guest(sight)) await personActed(unit.db, held.task_id);
+    await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
+    await withdraw(unit, workspaceId, await carrying(unit.db, commentId), commentId, tell);
+    const outcomes = await dispatch(unit, workspaceId, rows[0], tell, { suppress: wanted.suppress });
+    return { comment: seenComment(sight, commentOf(rows[0])), outcomes };
+  });
+}
+
+const answered = async (db: pg.PoolClient, commentId: string): Promise<boolean> => (await db.query("SELECT 1 FROM comments WHERE parent_id = $1 LIMIT 1", [commentId])).rowCount !== 0;
+
+/** An answered comment stays as an empty place; one that is not goes, and takes the empty places it leaves unanswered. */
+export async function deleteComment(feed: Feed, workspaceId: string, userId: string, commentId: string, tell: Tell): Promise<void> {
+  await feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    const held = await heldComment(unit.db, sight, commentId);
+    if (held.deleted) throw notFound();
+    if (!(held.author_type === "person" && held.author_id === userId)) need(sight, "owner", "admin");
+    const runs = await carrying(unit.db, commentId);
+    await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
+    if (await answered(unit.db, commentId)) {
+      const { rows } = await unit.db.query("UPDATE comments SET deleted = true, text = '', mentions = '[]', resolved_at = NULL, resolved_by = NULL WHERE id = $1 RETURNING *", [commentId]);
+      await announceComment(unit, rows[0], "comment.changed");
+    } else {
+      let gone: pg.QueryResultRow | undefined = held;
+      while (gone !== undefined) {
+        await unit.db.query("DELETE FROM comments WHERE id = $1", [gone.id]);
+        await announceComment(unit, gone, "comment.deleted");
+        const parent: pg.QueryResultRow | undefined = gone.parent_id === null ? undefined : await commentRow(unit.db, gone.parent_id);
+        gone = parent?.deleted === true && !(await answered(unit.db, parent.id)) ? parent : undefined;
+      }
+    }
+    await withdraw(unit, workspaceId, runs, commentId, tell);
+    await announceTask(unit, workspaceId, held.task_id);
+  });
+}
+
+/** One comment of a thread marks it settled. */
+export async function resolveComment(feed: Feed, workspaceId: string, userId: string, commentId: string, resolved: boolean): Promise<Comment> {
+  return feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    need(sight, "owner", "admin", "member");
+    const held = await heldComment(unit.db, sight, commentId);
+    if (held.deleted) throw notFound();
+    if (resolved) {
+      const others = await unit.db.query("UPDATE comments SET resolved_at = NULL, resolved_by = NULL WHERE top_id = $1 AND id <> $2 AND resolved_at IS NOT NULL RETURNING *", [held.top_id, commentId]);
+      for (const other of others.rows) await announceComment(unit, other, "comment.changed");
+    }
+    const { rows } = await unit.db.query("UPDATE comments SET resolved_at = $2, resolved_by = $3 WHERE id = $1 RETURNING *", [commentId, resolved ? Date.now() : null, resolved ? userId : null]);
+    await announceComment(unit, rows[0], "comment.changed");
+    return seenComment(sight, commentOf(rows[0]));
+  });
+}

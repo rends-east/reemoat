@@ -4,8 +4,12 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { bearerToken, boundedInt, errorEnvelope, jsonError, readJsonObject, type ErrorStatus } from "../../../src/http.js";
-import { createAgent, listAgents, listMachines, restoreAgent } from "./agents.js";
+import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "./actor.js";
+import { changeAgent, createAgent, listAgents, listMachines, restoreAgent } from "./agents.js";
+import { previewStarts } from "./assign.js";
+import { deleteComment, editComment, listComments, postComment, previewComment, resolveComment } from "./comments.js";
 import type { Feed } from "./feed.js";
+import { timeline } from "./history.js";
 import type { Hub } from "./hub.js";
 import type { Identity, Person } from "./identity.js";
 import { acceptInvitation, declineInvitation, invite, listInvitations, ownInvitation, ownInvitations, withdrawInvitation } from "./invitations.js";
@@ -15,10 +19,12 @@ import { changeRole, leaveWorkspace, listMembers, removeMember, setGuestProjects
 import { foldEmail } from "./people.js";
 import { addToProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, PROJECT_ACCESS, removeFromProject } from "./projects.js";
 import { badRequest, clean, notFound, Refusal } from "./refusal.js";
+import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, readEvents, readRun } from "./runs.js";
 import { ROLES, type Role } from "./sight.js";
 import { usablePrefix, usableSlug } from "./slugs.js";
 import { changeTask, createTask, listTasks, readTask, TASK_STATUSES, type TaskChange } from "./tasks.js";
+import { longText } from "./text.js";
 import type { Tickets } from "./tickets.js";
 import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange } from "./workspaces.js";
 
@@ -39,18 +45,20 @@ export interface AppOptions {
   onWarning: (message: string) => void;
 }
 
-type Env = { Variables: { person: Person; credential: string } };
+type Env = { Variables: { person: Person; credential: string; actor: Actor } };
 
-const BODY_BYTES = 256 * 1024;
+const BODY_BYTES = 1024 * 1024;
 const NAME_MAX = 80;
 const TITLE_MAX = 500;
-const DESCRIPTION_MAX = 32_000;
+const WORKSPACE_TEXT_MAX = 32_000;
 const INSTRUCTIONS_MAX = 16_000;
 const CONTEXT_MAX = 16_000;
 const PROJECT_NAME_MAX = 120;
 const EMAIL_MAX = 254;
 const PATH_MAX = 4_096;
 const AGENT_MODES = ["in_place", "worktree"] as const;
+const COMMENT_KINDS = ["comment", "progress_update"] as const;
+const KEY_MAX = 255;
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -124,6 +132,30 @@ function count(value: unknown, what: string, max: number): number | null {
   return value;
 }
 
+function string(value: unknown, what: string): string {
+  if (typeof value !== "string") throw badRequest(`${what} must be a string`);
+  return value;
+}
+
+function flag(value: unknown, what: string, otherwise: boolean): boolean {
+  if (value === undefined) return otherwise;
+  if (typeof value !== "boolean") throw badRequest(`${what} must be true or false`);
+  return value;
+}
+
+const parentId = (value: unknown): string | null => {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw new Refusal(400, "bad_parent", "there is no such comment to answer on this task");
+  return value;
+};
+
+function suppressed(value: unknown): string[] {
+  if (value === undefined) return [];
+  const read = ids(value);
+  if (read === null) throw badRequest("suppressAgentIds must be a list of agent ids");
+  return read;
+}
+
 export function createTeamApp(options: AppOptions): Hono<Env> {
   const { pool, feed, hub, identity } = options;
   const online = (machineId: string): boolean => hub.online(machineId);
@@ -137,7 +169,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.notFound((c) => jsonError(c, 404, "not_found", "not found"));
 
-  app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], maxAge: 600 }));
+  app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type", "idempotency-key"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], maxAge: 600 }));
 
   app.get("/team/v1/health", (c) => c.json({ ok: true, version }));
   app.get("/team/v1/links/:code", async (c) => c.json(await showLink(pool, linkCode(c))));
@@ -145,18 +177,34 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   // THE LINE: every route registered below needs a person.
   app.use("/team/v1/*", async (c, next) => {
     const credential = bearerToken(c.req.header("authorization"));
-    c.set("person", await identity.person(credential));
+    if (credential !== null && credential !== undefined && isRunToken(credential)) c.set("actor", await runActor(pool, credential));
+    else {
+      const person = await identity.person(credential);
+      c.set("person", person);
+      c.set("actor", personActor(person.id));
+    }
     c.set("credential", credential ?? "");
     return next();
   });
   app.use("/team/v1/*", bodyLimit({ maxSize: BODY_BYTES, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") }));
+  // An agent's token opens only what its list names.
+  app.use("/team/v1/*", async (c, next) => {
+    const run = c.get("actor").run;
+    if (run === null) return next();
+    const { rows } = await pool.query("SELECT slug FROM workspaces WHERE id = $1", [run.workspaceId]);
+    await requireAgentMay(c.req.method, c.req.path, [run.workspaceId, rows[0]?.slug], () => body(c));
+    return next();
+  });
 
+  const actor = (c: Context<Env>): Actor => c.get("actor");
   const me = (c: Context<Env>): string => c.get("person").id;
   /** The workspace `:w` names, to a member; its routes ask the role again in their own transaction. */
   const member = (c: Context<Env>): Promise<string> => {
     const ref = c.req.param("w") ?? "";
     if (!/^[\w-]{1,100}$/.test(ref)) throw notFound();
-    return resolveWorkspace(pool, ref, me(c));
+    const run = actor(c).run;
+    // An agent was let this far only with its own workspace's name.
+    return run !== null ? Promise.resolve(run.workspaceId) : resolveWorkspace(pool, ref, me(c));
   };
   const W = "/team/v1/workspaces/:w";
 
@@ -178,10 +226,12 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     const change: WorkspaceChange = {};
     if (wanted["name"] !== undefined) change.name = name(wanted["name"]);
-    if (wanted["description"] !== undefined) change.description = text(wanted["description"], "description", DESCRIPTION_MAX);
+    if (wanted["description"] !== undefined) change.description = text(wanted["description"], "description", WORKSPACE_TEXT_MAX);
     if (wanted["context"] !== undefined) change.context = text(wanted["context"], "context", CONTEXT_MAX);
     const lettered = prefix(wanted["prefix"]);
     if (lettered !== null) change.prefix = lettered;
+    const limit = count(wanted["chainLimit"], "chainLimit", 100);
+    if (limit !== null) change.chainLimit = limit;
     return c.json(await changeWorkspace(feed, workspaceId, me(c), change));
   });
   app.delete(W, async (c) => {
@@ -200,7 +250,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     return c.body(null, 204);
   });
 
-  app.get(`${W}/members`, async (c) => c.json({ members: await listMembers(pool, await member(c), me(c)) }));
+  app.get(`${W}/members`, async (c) => c.json({ members: await listMembers(pool, await member(c), actor(c)) }));
   app.patch(`${W}/members/:u`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
@@ -297,7 +347,17 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     };
     return c.json(await createAgent(feed, workspaceId, me(c), agent, online), 201);
   });
-  app.get(`${W}/agents`, async (c) => c.json({ agents: await listAgents(pool, await member(c), me(c), c.req.query("archived") === "1", online) }));
+  app.get(`${W}/agents`, async (c) => c.json({ agents: await listAgents(pool, await member(c), actor(c), c.req.query("archived") === "1", online) }));
+  app.patch(`${W}/agents/:a`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const max = (): number => {
+      const read = count(wanted["maxRuns"], "maxRuns", 50);
+      if (read === null) throw badRequest("maxRuns must be 1 to 50");
+      return read;
+    };
+    return c.json(await changeAgent(feed, workspaceId, me(c), param(c, "a"), max, online, tell.notify));
+  });
   app.post(`${W}/agents/:a/restore`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
@@ -310,32 +370,102 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     const task = {
       title: title(wanted["title"]),
-      description: text(wanted["description"] ?? "", "description", DESCRIPTION_MAX),
+      description: longText(wanted["description"] ?? "", "description"),
       status: status(wanted["status"] ?? "todo"),
       agentId: optionalId(wanted["agentId"] ?? null),
-      projectId: optionalId(wanted["projectId"] ?? null),
+      ...(wanted["projectId"] === undefined && actor(c).run !== null ? {} : { projectId: optionalId(wanted["projectId"] ?? null) }),
     };
-    return c.json(await createTask(feed, workspaceId, me(c), task, tell.notify), 201);
+    return c.json(await createTask(feed, workspaceId, actor(c), task, flag(wanted["start"], "start", true), tell), 201);
   });
   app.get(`${W}/tasks`, async (c) => c.json(await listTasks(pool, await member(c), me(c))));
-  app.get(`${W}/tasks/:t`, async (c) => c.json(await readTask(pool, await member(c), me(c), param(c, "t"))));
+  app.post(`${W}/tasks/preview`, async (c) => {
+    const workspaceId = await member(c);
+    const read = (await body(c))["tasks"];
+    if (!Array.isArray(read) || read.length > 500) throw badRequest("tasks must be a list of at most 500");
+    const wanted = read.map((one: unknown) => {
+      if (typeof one !== "object" || one === null) throw badRequest("tasks must be objects");
+      const each = one as Record<string, unknown>;
+      return {
+        taskId: each["taskId"] === undefined ? null : id(each["taskId"]),
+        status: each["status"] === undefined ? null : status(each["status"]),
+        agentId: each["agentId"] === undefined ? undefined : optionalId(each["agentId"]),
+      };
+    });
+    return c.json({ starts: await previewStarts(pool, workspaceId, me(c), wanted) });
+  });
+  app.get(`${W}/tasks/:t`, async (c) => c.json(await readTask(pool, await member(c), actor(c), param(c, "t"))));
   app.patch(`${W}/tasks/:t`, async (c) => {
     const workspaceId = await member(c);
     const taskId = param(c, "t");
     const wanted = await body(c);
     const change: TaskChange = {};
     if (wanted["title"] !== undefined) change.title = title(wanted["title"]);
-    if (wanted["description"] !== undefined) change.description = text(wanted["description"], "description", DESCRIPTION_MAX);
+    // Its length is judged against what is there.
+    if (wanted["description"] !== undefined) change.description = string(wanted["description"], "description");
     if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
     if (wanted["agentId"] !== undefined) change.agentId = optionalId(wanted["agentId"]);
     if (wanted["projectId"] !== undefined) change.projectId = optionalId(wanted["projectId"]);
-    return c.json(await changeTask(feed, workspaceId, me(c), taskId, change, tell.notify));
+    return c.json(await changeTask(feed, workspaceId, actor(c), taskId, change, flag(wanted["start"], "start", true), tell));
+  });
+  app.get(`${W}/tasks/:t/timeline`, async (c) => c.json(await timeline(pool, await member(c), actor(c), param(c, "t"))));
+  app.post(`${W}/tasks/:t/retry`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await retryTask(feed, workspaceId, me(c), param(c, "t"), flag((await body(c))["fresh"], "fresh", false), tell), 202);
   });
 
-  app.get(`${W}/runs/:r`, async (c) => c.json(await readRun(pool, await member(c), me(c), param(c, "r"))));
+  app.get(`${W}/tasks/:t/comments`, async (c) => {
+    const thread = c.req.query("thread");
+    const wanted = { thread: thread === undefined ? null : id(thread), since: boundedInt(c.req.query("since"), 0, Number.MAX_SAFE_INTEGER) };
+    return c.json(await listComments(pool, await member(c), actor(c), param(c, "t"), wanted));
+  });
+  app.post(`${W}/tasks/:t/comments`, async (c) => {
+    const workspaceId = await member(c);
+    const taskId = param(c, "t");
+    const wanted = await body(c);
+    const key = c.req.header("idempotency-key") ?? null;
+    if (key !== null && (key.length === 0 || key.length > KEY_MAX)) throw badRequest(`an idempotency key is 1 to ${KEY_MAX} characters`);
+    const comment = {
+      text: wanted["text"],
+      parentId: parentId(wanted["parentId"]),
+      kind: oneOf(wanted["kind"] ?? "comment", COMMENT_KINDS, "bad_request", "kind"),
+      suppress: suppressed(wanted["suppressAgentIds"]),
+      key,
+    };
+    const { replayed, ...posted } = await postComment(feed, workspaceId, actor(c), taskId, comment, tell);
+    return replayed === undefined ? c.json(posted, 201) : c.json({ ...posted, replayed }, 200);
+  });
+  app.post(`${W}/tasks/:t/comments/preview`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const comment = { text: wanted["text"], parentId: parentId(wanted["parentId"]), commentId: wanted["commentId"] === undefined ? null : id(wanted["commentId"]) };
+    return c.json(await previewComment(feed, workspaceId, me(c), param(c, "t"), comment));
+  });
+  app.patch(`${W}/comments/:c`, async (c) => {
+    const workspaceId = await member(c);
+    const commentId = param(c, "c");
+    const wanted = await body(c);
+    const change = {
+      text: wanted["text"],
+      expectedRevision: count(wanted["expectedRevision"], "expectedRevision", Number.MAX_SAFE_INTEGER),
+      suppress: suppressed(wanted["suppressAgentIds"]),
+    };
+    return c.json(await editComment(feed, workspaceId, me(c), commentId, change, tell));
+  });
+  app.delete(`${W}/comments/:c`, async (c) => {
+    await deleteComment(feed, await member(c), me(c), param(c, "c"), tell);
+    return c.body(null, 204);
+  });
+  app.post(`${W}/comments/:c/resolve`, async (c) => c.json(await resolveComment(feed, await member(c), me(c), param(c, "c"), true)));
+  app.delete(`${W}/comments/:c/resolve`, async (c) => c.json(await resolveComment(feed, await member(c), me(c), param(c, "c"), false)));
+
+  app.get(`${W}/runs/:r`, async (c) => c.json(await readRun(pool, await member(c), actor(c), param(c, "r"))));
   app.get(`${W}/runs/:r/events`, async (c) =>
     c.json(await readEvents(pool, await member(c), me(c), param(c, "r"), boundedInt(c.req.query("after"), 0, 2_147_483_647))),
   );
+  app.post(`${W}/runs/:r/retry`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await retryRun(feed, workspaceId, me(c), param(c, "r"), flag((await body(c))["fresh"], "fresh", false), tell), 202);
+  });
   app.post(`${W}/runs/:r/cancel`, async (c) => c.json(await cancelRun(feed, await member(c), me(c), param(c, "r"), tell.cancel)));
 
   app.post(`${W}/tickets`, async (c) => {

@@ -1,5 +1,6 @@
 import type pg from "pg";
 import type { TeamAgentMode, TeamHarness } from "@reemoat/protocol";
+import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { enter, type Feed } from "./feed.js";
 import { newId, notFound, Refusal } from "./refusal.js";
@@ -16,6 +17,7 @@ export interface Agent {
   online: boolean;
   busy: boolean;
   archived: boolean;
+  maxRuns: number;
 }
 
 export interface NewAgent {
@@ -30,7 +32,7 @@ export interface NewAgent {
 type Online = (machineId: string) => boolean;
 
 const SELECT =
-  "SELECT a.id, a.name, a.machine_id, a.harness, a.cwd, a.mode, a.instructions, a.archived, " +
+  "SELECT a.id, a.name, a.machine_id, a.harness, a.cwd, a.mode, a.instructions, a.archived, a.max_runs, " +
   "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('claimed', 'running')) AS busy FROM agents a WHERE a.workspace_id = $1";
 
 const agentOf = (row: pg.QueryResultRow, online: Online): Agent => ({
@@ -44,6 +46,7 @@ const agentOf = (row: pg.QueryResultRow, online: Online): Agent => ({
   online: online(row.machine_id),
   busy: row.busy,
   archived: row.archived,
+  maxRuns: row.max_runs,
 });
 
 /** Only the machine's owner may put an agent on it. */
@@ -62,7 +65,7 @@ export async function createAgent(feed: Feed, workspaceId: string, userId: strin
       "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
       [id, workspaceId, wanted.name, wanted.machineId, wanted.harness, wanted.cwd, wanted.mode, wanted.instructions, userId, Date.now()],
     );
-    const agent: Agent = { id, ...wanted, online: online(wanted.machineId), busy: false, archived: false };
+    const agent: Agent = { id, ...wanted, online: online(wanted.machineId), busy: false, archived: false, maxRuns: 6 };
     await unit.emit(workspaceId, "agent.created", agent);
     return agent;
   });
@@ -84,12 +87,27 @@ export async function restoreAgent(feed: Feed, workspaceId: string, userId: stri
   });
 }
 
+/** How many of an agent's runs may be at work at once. */
+export async function changeAgent(feed: Feed, workspaceId: string, userId: string, agentId: string, maxRuns: () => number, online: Online, notify: (machineId: string) => void): Promise<Agent> {
+  return feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    const held = (await unit.db.query("SELECT a.machine_id, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
+    if (held === undefined || guest(sight)) throw notFound();
+    if (held.owner_id !== userId) need(sight, "owner", "admin");
+    await unit.db.query("UPDATE agents SET max_runs = $2 WHERE id = $1", [agentId, maxRuns()]);
+    const agent = agentOf((await unit.db.query(`${SELECT} AND a.id = $2`, [workspaceId, agentId])).rows[0], online);
+    await unit.emit(workspaceId, "agent.created", agent);
+    unit.after(() => notify(held.machine_id));
+    return agent;
+  });
+}
+
 /** A guest is told the names of the agents met in their tasks, and nothing else of them. */
-export async function listAgents(pool: pg.Pool, workspaceId: string, userId: string, archived: boolean, online: Online): Promise<(Agent | { id: string; name: string })[]> {
+export async function listAgents(pool: pg.Pool, workspaceId: string, actor: Actor, archived: boolean, online: Online): Promise<(Agent | { id: string; name: string })[]> {
   return transaction(
     pool,
     async (db) => {
-      const sight = await requireSight(db, workspaceId, userId);
+      const sight = await actorSight(db, workspaceId, actor);
       if (guest(sight)) {
         const params: unknown[] = [workspaceId];
         const seen = taskCondition(sight, params, "t.project_id");

@@ -1,10 +1,12 @@
 import type pg from "pg";
+import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
+import { release } from "./dispatch.js";
 import { enter, FEED_LEFT, FEED_ROLE, type Feed, type Unit } from "./feed.js";
 import { addPeople, announceProject, heldProject } from "./projects.js";
 import { notFound, Refusal } from "./refusal.js";
 import { announceRun, runOf } from "./runs.js";
-import { guest, need, requireSight, seenProjects, seesProject, visibleProjects, type Role, type Sight } from "./sight.js";
+import { guest, need, seenProjects, seesProject, visibleProjects, type Role, type Sight } from "./sight.js";
 
 export interface Member {
   userId: string;
@@ -42,16 +44,16 @@ export async function announceMember(unit: Unit, workspaceId: string, userId: st
 }
 
 /** A guest sees every member who is not one, and the guests they share a project with. */
-export async function listMembers(pool: pg.Pool, workspaceId: string, userId: string): Promise<Member[]> {
+export async function listMembers(pool: pg.Pool, workspaceId: string, actor: Actor): Promise<Member[]> {
   return transaction(
     pool,
     async (db) => {
-      const sight = await requireSight(db, workspaceId, userId);
+      const sight = await actorSight(db, workspaceId, actor);
       const visible = await visibleProjects(db, sight);
       const { rows } = await db.query(`${SELECT} ORDER BY m.created_at, m.user_id`, [workspaceId]);
       return rows
         .map(memberOf)
-        .filter((one) => !guest(sight) || one.role !== "guest" || one.userId === userId || one.projects?.some((id) => visible.has(id)))
+        .filter((one) => !guest(sight) || one.role !== "guest" || one.userId === actor.userId || one.projects?.some((id) => visible.has(id)))
         .map(({ projects, ...one }) => {
           const shown = projects === undefined ? undefined : seenProjects(sight, visible, projects);
           return shown === undefined ? one : { ...one, projects: shown };
@@ -106,6 +108,7 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
       if (one.status !== "queued") tell.cancel(one.machine_id, one.id);
       tell.notify(one.machine_id);
     });
+    await release(unit, workspaceId, one.id, tell);
   }
 }
 
