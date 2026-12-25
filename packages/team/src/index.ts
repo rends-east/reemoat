@@ -9,6 +9,7 @@ import { createTeamApp, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
 import { Feed } from "./feed.js";
 import { sweep } from "./files.js";
+import { Front } from "./front.js";
 import { Hub } from "./hub.js";
 import { Identity } from "./identity.js";
 import { Live, type LiveTicket } from "./live.js";
@@ -30,6 +31,10 @@ export interface TeamOptions {
   waitForDatabaseMs?: number;
   /** The folder files are kept in; null keeps none. */
   filesDir: string | null;
+  /** The built page's folder; without one only identity and the team answer. */
+  pageDir?: string | null;
+  /** How many proxies of the owner's are in front; 0 when absent. */
+  trustedProxyHops?: number;
 }
 
 export interface TeamServer {
@@ -56,6 +61,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const host = options.host ?? "127.0.0.1";
   // Before anything is opened, so a folder that cannot be made leaves nothing running.
   const store = options.filesDir === null ? null : await folderStore(options.filesDir);
+  const front = await Front.create({ identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning });
   const pool = await openDatabase(options.databaseUrl, onWarning, options.waitForDatabaseMs);
   const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs);
   const feed = Feed.create(pool, onWarning);
@@ -109,6 +115,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   // No request timeout: an upload forwarded to a machine takes as long as it takes.
   const server = createServer({ requestTimeout: 0 }, (request, response) => {
     const target = request.url ?? "/";
+    if (!target.startsWith("/team/")) return front.handle(request, response);
     const cut = target.indexOf("?");
     const match = LIVE_PATH.exec(cut === -1 ? target : target.slice(0, cut));
     if (match === null) return void answer(request, response);

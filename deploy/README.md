@@ -646,6 +646,35 @@ program that reads the environment file and `exec`s the service; point anything
 at it. `install.sh daemon` and the restart half of `deploy.sh` are what will not
 work there, and they say so rather than guess.
 
+## The team server on one computer
+
+`deploy/team.sh` runs the whole team server with Docker: PostgreSQL, the identity server and the team server, which is
+the one address. The page, sign-in, the team API and the machines' links are all on it. There is no relay.
+
+```sh
+deploy/team.sh up --url https://team.example   # first time: settings, build, start, the first account's password
+deploy/team.sh status                          # each service, and whether it answers
+deploy/team.sh logs team                       # or postgres, identity; -f follows
+deploy/team.sh down                            # stop; everything is kept
+deploy/team.sh update                          # build this checkout, back up, restart, wait for health
+deploy/team.sh backup [folder]                 # database, accounts and files together
+deploy/team.sh restore <folder>                # asks first; the stack must be down
+deploy/team.sh admin users                     # cpctl admin, inside the identity container
+```
+
+The first `up` writes `~/.reemoat/team.env` with made-up secrets, readable by you alone, and prints the password of the
+account `admin` once. The administrator's key that `admin` uses is kept beside it in `team-admin.env`. A backup holds
+both files and so every secret of the server: keep it off this computer, and as closely as you would keep them.
+
+The server listens on `127.0.0.1:7890`. **TLS is your own proxy's**, in front of it. The proxy must keep `Host`, send
+`x-forwarded-for` and `x-forwarded-proto`, and pass WebSocket upgrades under `/team/`. For an `https` address the first
+`up` sets `REEMOAT_TEAM_TRUSTED_PROXY_HOPS=1`; with nothing in front it must be 0. `REEMOAT_TEAM_PUBLISH` and
+`REEMOAT_TEAM_PORT` change where it listens. Mail and other identity settings (`REEMOAT_CP_*`) go in the same file.
+
+The address is written into the accounts' tokens and into every machine that joins, so choose it before the first `up`.
+A machine joins with the command the page gives, `curl -fsSL <address>/install.sh | sh -s -- --enroll-code <code>`, and
+the installer links its daemon to the team server by itself. `/v1/admin` is not reachable through the server.
+
 ## Continuous deployment
 
 **Nothing deploys on a push, deliberately.** `.github/workflows/check.yml` runs

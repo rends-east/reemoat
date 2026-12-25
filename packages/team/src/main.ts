@@ -11,12 +11,16 @@ function required(name: string): string {
 try {
   const port = Number(process.env["REEMOAT_TEAM_PORT"] || 7890);
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error("REEMOAT_TEAM_PORT must be a port number");
+  const hops = Number(process.env["REEMOAT_TEAM_TRUSTED_PROXY_HOPS"] || 0);
+  if (!Number.isInteger(hops) || hops < 0 || hops > 8) throw new Error("REEMOAT_TEAM_TRUSTED_PROXY_HOPS must be a number from 0 to 8");
   const team = await startTeam({
     databaseUrl: required("REEMOAT_TEAM_DATABASE_URL"),
     identityUrl: required("REEMOAT_TEAM_IDENTITY_URL"),
     host: process.env["REEMOAT_TEAM_HOST"] || "127.0.0.1",
     port,
     filesDir: process.env["REEMOAT_TEAM_FILES"] || null,
+    pageDir: process.env["REEMOAT_TEAM_PAGE"] || null,
+    trustedProxyHops: hops,
     waitForDatabaseMs: 60_000,
     onWarning: (message) => process.stderr.write(`team: ${message}\n`),
   });

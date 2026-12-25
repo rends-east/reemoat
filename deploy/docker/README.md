@@ -252,3 +252,10 @@ gateway. `app.ts` calls this "best effort, for the audit trail only. Never used
 for a decision", so nothing breaks; but the audit trail stops distinguishing
 clients, and the header the daemon receives becomes a lie rather than absent. On
 Linux, `"userland-proxy": false` restores real source addresses.
+
+## The team stack
+
+`team.yml` is a second stack beside `compose.yml`, run by `deploy/team.sh` alone (see `deploy/README.md`): project
+`reemoat-team`, services `postgres`, `identity` and `team`, volumes `reemoat-team-db`, `reemoat-team-identity` and
+`reemoat-team-files`. Only `team` publishes a port. It builds two images from the one `Dockerfile`: the default target,
+tagged `reemoat/team-identity` so that a control plane on the same host keeps its own image, and `--target team`.

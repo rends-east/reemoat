@@ -65,6 +65,56 @@ COPY deploy/docker/prune-store.mjs /tmp/prune-store.mjs
 RUN node /tmp/prune-store.mjs /app && rm /tmp/prune-store.mjs
 
 # ---------------------------------------------------------------------------
+# team — the team server with the page it serves (`--target team`). Above `runtime`, which stays the default target.
+# ---------------------------------------------------------------------------
+FROM gate AS page
+
+COPY packages/web/vite.team.config.ts packages/web/team.html ./packages/web/
+RUN pnpm --filter @reemoat/web build:team
+RUN find /app/packages/web/dist-team -name '*.map' -type f -delete \
+ && find /app/packages/web/dist-team -type f \
+      \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) \
+      -exec gzip -9 -k {} +
+
+FROM manifests AS team-deps
+
+# With its workspace dependencies: the protocol package's own are what its source imports.
+RUN pnpm install --frozen-lockfile --filter @reemoat/team...
+
+COPY deploy/docker/prune-store.mjs /tmp/prune-store.mjs
+RUN node /tmp/prune-store.mjs /app packages/team packages/protocol && rm /tmp/prune-store.mjs
+
+FROM node:24-slim AS team
+
+WORKDIR /app
+
+COPY --from=team-deps /app /app
+
+COPY src/http.ts ./src/
+COPY tsconfig.json ./
+COPY packages/protocol/src ./packages/protocol/src
+COPY packages/team/src ./packages/team/src
+COPY --from=page /app/packages/web/dist-team ./packages/web/dist-team
+
+# 0700 and node's, so that a fresh named volume inherits both.
+RUN install -d -m 0700 -o node -g node /var/lib/reemoat-files
+
+ENV REEMOAT_TEAM_HOST=0.0.0.0 \
+    REEMOAT_TEAM_PAGE=/app/packages/web/dist-team \
+    REEMOAT_TEAM_FILES=/var/lib/reemoat-files \
+    NODE_ENV=production TMPDIR=/tmp
+
+USER node
+EXPOSE 7890
+
+HEALTHCHECK --interval=15s --timeout=6s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "const p=process.env.REEMOAT_TEAM_PORT||'7890';fetch('http://127.0.0.1:'+p+'/team/v1/health',{signal:AbortSignal.timeout(5000)}).then(x=>{if(!x.ok)throw new Error('team '+x.status)}).then(()=>process.exit(0),e=>{console.error(String(e));process.exit(1)})"]
+
+WORKDIR /app/packages/team
+
+CMD ["node", "--enable-source-maps", "--import", "tsx", "src/main.ts"]
+
+# ---------------------------------------------------------------------------
 # runtime
 # ---------------------------------------------------------------------------
 FROM node:24-slim AS runtime

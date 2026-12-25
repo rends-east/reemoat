@@ -20,6 +20,7 @@ LINGER_DIR=/var/lib/systemd/linger
 SYSTEMD_RUN=/run/systemd/system
 
 CP=""
+TEAM_URL=""
 # Taken out of the environment so no child (pnpm scripts, vendor installers) inherits the account key.
 API_KEY="${REEMOAT_API_KEY:-}"
 unset REEMOAT_API_KEY
@@ -870,8 +871,17 @@ install_agents() {
   again. The lines above say which and why."
 }
 
+# A team server on the same origin says so on its health; any other answer changes nothing.
+detect_team() {
+  TEAM_URL=""
+  http_request GET "$CP/team/v1/health"
+  [ "$HTTP_STATUS" = 200 ] || return 0
+  if [ "$(json_path ok "$HTTP_BODY")" = true ] && [ -n "$(json_path version "$HTTP_BODY")" ]; then TEAM_URL=$CP; fi
+}
+
 # Through lib.sh's set_env and its sq quoting, never by hand. lib.sh is passed as $0, which is the bare `sh` under curl | sh.
 write_env_file() {
+  detect_team
   # The code arrives on stdin, never argv, and is read before lib.sh is sourced.
   printf '%s' "$ENROLL_CODE" | sh -c '
     set -eu
@@ -892,23 +902,26 @@ write_env_file() {
     # Only a non-default is written, so an env file says what somebody chose; absent reads as `vendor` and `latest`.
     if [ "$2" = npm ]; then set_env REEMOAT_AGENT_SOURCE npm "$_env"; fi
     if [ "$3" = stable ]; then set_env REEMOAT_AGENT_CHANNEL stable "$_env"; fi
+    if [ -n "${4:-}" ]; then set_env REEMOAT_TEAM_URL "$4" "$_env"; fi
     printf "%s" "$_env"
-  ' "$CHECKOUT/deploy/lib.sh" "$CP" "$AGENT_SOURCE" "$AGENT_CHANNEL" > "$TMP/envpath" \
+  ' "$CHECKOUT/deploy/lib.sh" "$CP" "$AGENT_SOURCE" "$AGENT_CHANNEL" "$TEAM_URL" > "$TMP/envpath" \
     || die "could not write the daemon's environment file."
   ENV_FILE=$(cat "$TMP/envpath")
   note "settings      $ENV_FILE"
 }
 
-# Only the code moves: REEMOAT_AUTH and every other line stay what this install already runs on.
+# Only the code moves, and a team server's address: every other line stays what this install already runs on.
 write_code() {
+  detect_team
   printf '%s' "$ENROLL_CODE" | sh -c '
     set -eu
     _code=$(cat)
     . "$0"
     _env=$(env_file daemon)
     set_env REEMOAT_ENROLL_CODE "$_code" "$_env"
+    if [ -n "${1:-}" ]; then set_env REEMOAT_TEAM_URL "$1" "$_env"; fi
     printf "%s" "$_env"
-  ' "$CHECKOUT/deploy/lib.sh" > "$TMP/envpath" \
+  ' "$CHECKOUT/deploy/lib.sh" "$TEAM_URL" > "$TMP/envpath" \
     || die "could not write the daemon's environment file."
   ENV_FILE=$(cat "$TMP/envpath")
 }

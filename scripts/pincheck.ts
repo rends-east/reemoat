@@ -381,6 +381,10 @@ check(
   [],
 );
 
+check("@reemoat/team names the version the workspace is at", capture(read("packages/team/package.json"), VERSION_IN_MANIFEST), rootVersion);
+const postgresOf = (path: string): string | null => capture(read(path), /postgres:(\d+)/);
+check("the team stack runs the PostgreSQL major the team server is tested on", postgresOf("deploy/docker/team.yml"), postgresOf("packages/team/scripts/teamcheck.db.ts"));
+
 // Not published (Q4.131); its dependencies are the root's own specs, so a bump of one moves both.
 const cliPkg = read("packages/cli/package.json");
 check("@reemoat/cli names the version the workspace is at", capture(cliPkg, VERSION_IN_MANIFEST), rootVersion);

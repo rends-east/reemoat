@@ -4801,6 +4801,151 @@ process.stdout.write("\ntaking a service away again\n");
   check("naming no unit, because there is none", refused.err.includes("LaunchAgents"), false);
 }
 
+process.stdout.write("\nthe team server on one computer\n");
+
+{
+  const root = join(sandbox, "team");
+  const stubs = join(root, "bin");
+  const state = join(root, "stub");
+  const teamHome = join(root, "home");
+  for (const dir of [stubs, join(state, "up"), teamHome]) mkdirSync(dir, { recursive: true });
+  // A docker that remembers what is built and running, and records every call.
+  writeFileSync(
+    join(stubs, "docker"),
+    [
+      "#!/bin/sh",
+      'S="$TEAM_STUB"',
+      'printf \'%s\\n\' "$*" >>"$S/calls"',
+      'case "$1 $2" in',
+      '  "compose version") exit 0 ;;',
+      '  "image inspect") [ -f "$S/built" ]; exit ;;',
+      '  "tag "*) exit 0 ;;',
+      '  "ps -q") ls "$S/up"; exit ;;',
+      "esac",
+      '[ -z "${REEMOAT_TEAM_DB_PASSWORD:-}${REEMOAT_CP_KEY_SECRET:-}" ] || echo leaked >>"$S/calls"',
+      "shift 9",
+      "verb=$1",
+      "shift",
+      "for last; do :; done",
+      'case "$verb $*" in',
+      '  build*) : >"$S/built" ;;',
+      '  "up "*--force-recreate*) : >"$S/recreated" ;;',
+      '  "up -d --no-build postgres") : >"$S/up/postgres" ;;',
+      '  "up -d --no-build") : >"$S/up/postgres"; : >"$S/up/identity"; : >"$S/up/team" ;;',
+      '  "ps "*) [ ! -f "$S/up/$last" ] || echo "id-$last" ;;',
+      '  "stop "*) for one; do rm -f "$S/up/$one"; done ;;',
+      '  "start "*) for one; do : >"$S/up/$one"; done ;;',
+      '  down*) rm -f "$S/up/"* ;;',
+      '  logs*identity) [ -f "$S/recreated" ] || printf \'  bootstrapped admin user "admin"\\n  API key: rk_stub_1\\n  admin password: pw-stub-1\\n\' ;;',
+      '  "exec "*pg_dump*) printf dump ;;',
+      '  "exec "*psql*) cat >"$S/psql" ;;',
+      '  "exec "*pg_restore*) cat >"$S/database.restored" ;;',
+      '  "exec "*cpctl.ts*) echo "cpctl $* key=$REEMOAT_CP_KEY" ;;',
+      '  "run "*VACUUM*) printf identity ;;',
+      '  "run "*identity*) cat >"$S/identity.restored" ;;',
+      '  "run "*"-cf -"*) printf files ;;',
+      '  "run "*"-xf -"*) cat >"$S/files.restored" ;;',
+      "esac",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(join(stubs, "curl"), '#!/bin/sh\n[ -f "$TEAM_STUB/up/team" ] && [ ! -f "$TEAM_STUB/sick" ]\n');
+  chmodSync(join(stubs, "docker"), 0o755);
+  chmodSync(join(stubs, "curl"), 0o755);
+
+  const envPath = join(teamHome, ".reemoat", "team.env");
+  const team = (args: string[], env: Record<string, string> = {}): Run => {
+    const result = spawnSync("sh", [join(deployDir, "team.sh"), ...args], {
+      encoding: "utf8",
+      input: "",
+      env: { ...baseEnv, HOME: teamHome, PATH: `${stubs}:${baseEnv["PATH"]}`, REEMOAT_DOCKER: join(stubs, "docker"), TEAM_STUB: state, REEMOAT_TEAM_WAIT: "2", ...env },
+    });
+    return { status: result.status ?? -1, out: result.stdout ?? "", err: result.stderr ?? "" };
+  };
+  const calls = (): string => readFileSync(join(state, "calls"), "utf8");
+  const running = (): string[] => readdirSync(join(state, "up")).sort();
+
+  const unasked = team(["up"]);
+  check("a first up with nobody to ask needs --url", [unasked.status !== 0, unasked.err.includes("--url"), existsSync(envPath)], [true, true, false]);
+  const bad = team(["up", "--url", "https://team.example/x y"]);
+  check("and refuses what is no origin", [bad.status !== 0, existsSync(envPath)], [true, false]);
+  const first = team(["up", "--url", "https://team.example/"]);
+  check("up comes up", [first.status, first.out.includes("up at https://team.example"), running()], [0, true, ["identity", "postgres", "team"]]);
+  const written = readFileSync(envPath, "utf8");
+  check("the settings are the owner's alone", statSync(envPath).mode & 0o777, 0o600);
+  check(
+    "with the address, two made-up secrets and one proxy for https",
+    [/^REEMOAT_TEAM_PUBLIC_URL=https:\/\/team\.example$/m.test(written), /^REEMOAT_TEAM_DB_PASSWORD=[0-9a-f]{64}$/m.test(written), /^REEMOAT_CP_KEY_SECRET=[0-9a-f]{64}$/m.test(written), /^REEMOAT_TEAM_TRUSTED_PROXY_HOPS=1$/m.test(written)],
+    [true, true, true, true],
+  );
+  check("the first password is printed", first.out.includes("pw-stub-1"), true);
+  check("and the log holding it is dropped", calls().includes("--force-recreate identity"), true);
+  const again = team(["up"], { REEMOAT_TEAM_DB_PASSWORD: "from-the-shell" });
+  check("a later up prints it no more, and keeps the settings", [again.status, again.out.includes("pw-stub-1"), readFileSync(envPath, "utf8")], [0, false, written]);
+  check("builds only once, and hands compose no secret from the shell", [calls().split("\n").filter((line) => line.endsWith(" build")).length, calls().includes("leaked")], [1, false]);
+  check("another address is refused", team(["up", "--url", "https://other.example"]).status !== 0, true);
+  check("status says each answers", [team(["status"]).status, team(["status"]).out.split("\n").filter((line) => line.endsWith("running, answers")).length], [0, 3]);
+  const admin = team(["admin", "users"]);
+  check("admin passes to cpctl with the key, never on the command line", [admin.out.includes("cpctl.ts admin users key=rk_stub_1"), calls().includes("rk_stub_1")], [true, false]);
+
+  const folder = join(root, "backup");
+  const backup = team(["backup", folder]);
+  check("backup takes the three together with the settings", [backup.status, readdirSync(folder).sort()], [0, ["files.tar", "identity.db", "team-admin.env", "team.dump", "team.env"]]);
+  check("and leaves running what ran", running(), ["identity", "postgres", "team"]);
+  check("and will not write over one", team(["backup", folder]).status !== 0, true);
+
+  const busy = team(["restore", folder, "--yes"]);
+  check("restore refuses a running stack", [busy.status !== 0, busy.err.includes("running")], [true, true]);
+  check("down stops all of it", [team(["down"]).status, running()], [0, []]);
+  check("status then says stopped", team(["status"]).status, 1);
+  const unsure = team(["restore", folder]);
+  check("restore asks first, and does nothing with nobody to ask", [unsure.status !== 0, existsSync(join(state, "database.restored"))], [true, false]);
+  const restored = team(["restore", folder, "--yes"]);
+  check(
+    "restore puts the three back and leaves it stopped",
+    [restored.status, readFileSync(join(state, "database.restored"), "utf8"), readFileSync(join(state, "identity.restored"), "utf8"), readFileSync(join(state, "files.restored"), "utf8"), running()],
+    [0, "dump", "identity", "files", []],
+  );
+
+  team(["up"]);
+  writeFileSync(join(state, "sick"), "");
+  const sick = team(["update"]);
+  check("an unhealthy update says so and how to return", [sick.status !== 0, sick.err.includes("not healthy"), sick.err.includes(":previous"), sick.err.includes("team.sh restore ")], [true, true, true, true]);
+  rmSync(join(state, "sick"));
+  const yml = readFileSync(join(deployDir, "docker/team.yml"), "utf8");
+  const service = (name: string): string => new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  \\w[\\w-]*:\\n|\\n\\S)`).exec(yml)?.[1] ?? "";
+  check("only the team server publishes a port, on loopback unless said", [/ports:/.test(service("postgres")), /ports:/.test(service("identity")), service("team").includes('"${REEMOAT_TEAM_PUBLISH:-127.0.0.1}:${REEMOAT_TEAM_PORT:-7890}:7890"')], [false, false, true]);
+  const theirs = readFileSync(join(deployDir, "docker/compose.yml"), "utf8");
+  check("and no name of this stack is one of the control plane's", ["postgres", "identity", "team", "team-db", "team-identity", "team-files", "reemoat/team-identity:current"].filter((name) => theirs.includes(` ${name}:`) || theirs.includes(`${name}\n`)), []);
+
+  const dockerfile = readFileSync(join(deployDir, "docker/Dockerfile"), "utf8");
+  const stages = [...dockerfile.matchAll(/^FROM \S+ AS (\S+)/gm)].map((match) => match[1]);
+  check("the Dockerfile has the team target, and its default stays the control plane's", [stages.includes("team"), stages.at(-1)], [true, "runtime"]);
+  const ignore = readFileSync(join(repoRoot, ".dockerignore"), "utf8").split("\n");
+  check(
+    "and the context carries what that target copies",
+    ["packages/team/package.json", "packages/team/src", "packages/web/team.html", "packages/web/vite.team.config.ts"].filter((path) => !ignore.includes(`!${path}`)),
+    [],
+  );
+
+  const bootstrap = readFileSync(join(deployDir, "bootstrap.sh"), "utf8").split("\n");
+  const detect = blockIn("bootstrap.sh", bootstrap, "detect_team", "detect_team() {", "}");
+  const found = (status: string, body: string): string =>
+    sh(`${detect}\nhttp_request() { HTTP_STATUS=${status}; HTTP_BODY='${body}'; }\njson_path() { printf '%s' "$2" | sed -n 's/.*"'"$1"'":"\\{0,1\\}\\([^",}]*\\).*/\\1/p'; }\nCP=https://cp.example\ndetect_team\nprintf '%s' "$TEAM_URL"`).out;
+  check(
+    "the installer takes only a team server's answer for one",
+    [found("200", '{"ok":true,"version":"1.0.0"}'), found("404", '{"ok":true,"version":"1.0.0"}'), found("200", "<html></html>"), found("200", '{"ok":true}')],
+    ["https://cp.example", "", "", ""],
+  );
+  const envBody = /sh -c '([\s\S]*?)' "\$CHECKOUT\/deploy\/lib\.sh"/.exec(blockIn("bootstrap.sh", bootstrap, "write_env_file", "write_env_file() {", "}"))?.[1];
+  const teamLine = (url: string): string[] => {
+    const file = join(root, `daemon-${url === "" ? "none" : "team"}.env`);
+    spawnSync("sh", ["-c", envBody ?? "false", join(deployDir, "lib.sh"), "https://cp.example", "vendor", "latest", url], { encoding: "utf8", env: { ...baseEnv, REEMOAT_ENV_FILE: file }, input: "code-1" });
+    return readFileSync(file, "utf8").split("\n").filter((line) => line.startsWith("REEMOAT_TEAM_URL="));
+  };
+  check("and writes its address only then", [teamLine("https://cp.example"), teamLine("")], [["REEMOAT_TEAM_URL='https://cp.example'"], []]);
+}
+
 process.stdout.write("\nwhat this driver left behind\n");
 
 check("no unit was installed where launchd would find one", existsSync(join(home, "Library/LaunchAgents")), false);

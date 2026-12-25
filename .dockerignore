@@ -41,6 +41,11 @@
 # The favicon and the touch icon. Vite copies this directory to the root of the
 # build output verbatim, and `gate.html` names both files.
 !packages/web/public
+# The `team` target: the server's source and manifest, and its page's two extra inputs.
+!packages/team/package.json
+!packages/team/src
+!packages/web/team.html
+!packages/web/vite.team.config.ts
 
 # Re-deny what a directory allow just let back in. A `!packages/control-plane/src`
 # above would otherwise readmit a stray `.env` or a `dist` somebody built in there.

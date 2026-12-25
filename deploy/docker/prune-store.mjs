@@ -8,7 +8,9 @@ import { join } from "node:path";
 const APP = process.argv[2] ?? "/app";
 const STORE = join(APP, "node_modules", ".pnpm");
 const ROOT_NM = join(APP, "node_modules");
-const ENTRY = join(APP, "packages", "control-plane", "node_modules");
+// The packages the image runs; the control plane's when none is named.
+const packages = process.argv.length > 3 ? process.argv.slice(3) : ["packages/control-plane"];
+const ENTRY = join(APP, packages[0], "node_modules");
 
 const keep = new Set();
 
@@ -45,6 +47,7 @@ if (keep.size === 0) {
   console.error(`prune-store: nothing reachable from ${ENTRY} — refusing to prune`);
   process.exit(1);
 }
+for (const other of packages.slice(1)) walk(join(APP, other, "node_modules"));
 
 let removed = 0;
 for (const key of readdirSync(STORE)) {
