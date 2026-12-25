@@ -129,7 +129,7 @@ function Said({ message }: { message: ChatMessage }): ReactNode {
             <FileList files={message.files} readOnly />
           </div>
         )}
-        {message.editedAt !== null && <p className="mb-2 text-right text-2xs text-faint">edited</p>}
+        {message.editedAt !== null && <p className="-mt-2 mb-3 text-right text-2xs text-faint">edited</p>}
       </>
     );
   }
