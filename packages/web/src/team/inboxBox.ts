@@ -39,6 +39,8 @@ const TIMER_MAX = 2 ** 31 - 1;
 export class InboxBox {
   private reading = false;
   private again = false;
+  private marking = false;
+  private markAgain = false;
   private wake: ReturnType<typeof setTimeout> | undefined;
 
   private constructor(private readonly deps: InboxDeps) {}
@@ -219,8 +221,21 @@ export class InboxBox {
     });
   }
 
-  loadMarks(): Promise<void> {
-    return this.quietly(async (w) => ({ marks: new Set(await this.deps.client.unreadTasks(w)) }));
+  /** One read at a time: a batch says this once for every task. */
+  async loadMarks(): Promise<void> {
+    if (this.marking) {
+      this.markAgain = true;
+      return;
+    }
+    this.marking = true;
+    try {
+      do {
+        this.markAgain = false;
+        await this.quietly(async (w) => ({ marks: new Set(await this.deps.client.unreadTasks(w)) }));
+      } while (this.markAgain);
+    } finally {
+      this.marking = false;
+    }
   }
 
   /** The other workspaces tell this page nothing, so they are asked. */

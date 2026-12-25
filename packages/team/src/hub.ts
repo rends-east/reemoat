@@ -13,7 +13,7 @@ import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
 import { bearerToken } from "../../../src/http.js";
 import type { Feed } from "./feed.js";
 import type { Identity, MachineIdentity } from "./identity.js";
-import { clean, newId, Refusal } from "./refusal.js";
+import { clean, newId, notFound, Refusal } from "./refusal.js";
 import { appendEvents, claimRuns, finishRun, settleRuns, startRun, waitRun, type Ack } from "./runs.js";
 
 const HELLO_WAIT_MS = 10_000;
@@ -187,6 +187,23 @@ export class Hub {
     });
   }
 
+  /** The owner took the machine away: its link goes, and what it held is lost now rather than after the long wait. */
+  remove(machineId: string, userId: string): Promise<void> {
+    return this.queue(machineId, async () => {
+      const { pool, feed } = this.options;
+      const held = await pool.query("SELECT 1 FROM machines WHERE id = $1 AND owner_id = $2 AND removed_at IS NULL", [machineId, userId]);
+      if (held.rowCount === 0) throw notFound();
+      const link = this.links.get(machineId);
+      if (link !== undefined) {
+        this.detach(link);
+        link.socket.terminate();
+      }
+      // Marked last, so a removal that failed half way can be asked again.
+      await settleRuns(feed, machineId, null, this.tell);
+      await pool.query("UPDATE machines SET removed_at = $2 WHERE id = $1", [machineId, Date.now()]);
+    });
+  }
+
   private queue(machineId: string, work: () => Promise<void>): Promise<void> {
     const next = (this.queues.get(machineId) ?? Promise.resolve()).then(() => (this.closed ? undefined : work()));
     const settled = next.catch(() => {});
@@ -204,7 +221,7 @@ export class Hub {
     const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
     await pool.query(
       "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats) VALUES ($1, $2, $3, $4, $5, $6) " +
-        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6",
+        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, removed_at = NULL",
       [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true],
     );
     const older = this.links.get(machine.id);

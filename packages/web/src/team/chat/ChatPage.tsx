@@ -6,6 +6,7 @@ import { useApp } from "../context";
 import { useStored } from "../hooks";
 import { ago, AgentAvatar, Modal } from "../parts";
 import { go, href } from "../route";
+import { OpenChatSession } from "../session/OpenSession";
 import { PageHeader, useShell } from "../shell/PageHeader";
 import { useChats } from "./box";
 import { Conversation } from "./Conversation";
@@ -35,6 +36,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
   );
   const agent = state.agents.find((one) => one.id === chat?.agentId);
   const title = chat === undefined ? "" : titleOf(chat, feeds.get(chat.id));
+  const lastRun = chat === undefined ? undefined : (chat.run?.id ?? [...(feeds.get(chat.id)?.messages ?? [])].reverse().find((one) => one.runId !== null)?.runId);
   const patch = (patched: { title?: string; status?: Chat["status"] }): void => {
     if (chat !== undefined) void store.chat.change(chat.id, (w, api) => api.patch(w, chat.id, patched));
   };
@@ -61,6 +63,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
                 </>
               }
             >
+              {lastRun != null && <OpenChatSession key={lastRun} runId={lastRun} />}
               {chat !== undefined && (
                 <Menu align="right" panelClassName="w-52" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label="Chat actions" size="nav" expanded={open} onClick={toggle} />}>
                   {(close) => {

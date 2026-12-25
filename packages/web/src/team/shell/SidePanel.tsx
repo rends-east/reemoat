@@ -79,6 +79,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
   const current = (task: Task): boolean => route.page === "task" && route.id === task.id;
   const writes = rightsOf(state.workspace?.role).write;
   const pinned = extras === null ? [] : state.tasks.filter((task) => task.priority === "urgent");
+  const projects = state.projects.filter((one) => !one.archived);
   return (
     <>
       <button type="button" onClick={ui.search} className="tap mb-2 flex min-h-8 w-full items-center gap-2 rounded-md border border-edge-strong px-2 text-left text-xs text-muted hover:bg-raised">
@@ -102,7 +103,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
       <Row icon={UserRound} to={soon("work", "mine")} active={route.page === "mine"}>My tasks</Row>
       <Row icon={Archive} to={soon("work", "saved")} active={route.page === "saved"}>Saved views</Row>
       <Title>Projects</Title>
-      {state.projects.map((project) => {
+      {projects.map((project) => {
         const open = !closed.includes(project.id);
         const own = state.tasks.filter((task) => task.projectId === project.id && task.status !== "done" && task.status !== "cancelled");
         return (
@@ -131,7 +132,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
           </div>
         );
       })}
-      {state.projects.length === 0 && <p className="px-2 py-1 text-xs text-faint">No projects yet.</p>}
+      {projects.length === 0 && <p className="px-2 py-1 text-xs text-faint">No projects yet.</p>}
       <Row icon={FolderCog} to={soon("work", "projects")} active={route.page === "projects"}>{writes ? "Manage projects" : "All projects"}</Row>
     </>
   );

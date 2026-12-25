@@ -143,6 +143,7 @@ process.stdout.write("\nthe team page: what each role may press\n");
 {
   const guest = rightsOf("guest");
   check("a guest has nothing to press", Object.values(guest).some(Boolean), false);
+  check("a guest has no chats", [guest.chat, rightsOf("member").chat], [false, true]);
   check("a member works and pins but manages nobody", [rightsOf("member").write, rightsOf("member").pin, rightsOf("member").people, rightsOf("member").settings], [true, true, false, false]);
   check("only an owner deletes and joins the private", [rightsOf("admin").delete, rightsOf("admin").joinPrivate, rightsOf("owner").delete, rightsOf("owner").joinPrivate], [false, false, true, true]);
   check("an admin does not touch an owner", memberActions("admin", "me", { userId: "o", role: "owner" }), { roles: [], remove: false, projects: false });
@@ -668,4 +669,231 @@ process.stdout.write("\nthe team page: many tasks at once, and duplicates\n");
   const batch = demoBatch({ tasks, agents: [{ id: "g_scout" } as never], patch: async (id) => (patched.push(id), tasks[0]!), remove: async () => {} });
   const tried = await batch.batchTasks("w", { ids: ["a", "b", "z"], change: { agentId: "g_scout" }, dryRun: true });
   check("a try writes nothing and counts what would start", [tried.results.map((one) => one.result), tried.started, patched], [["skipped", "changed", "skipped"], 1, []]);
+}
+
+process.stdout.write("\nthe team page: adding a machine\n");
+{
+  const { linkStep, removalWords } = await import("../src/team/people/machineWords.js");
+  const { demoMachines } = await import("../src/team/demoMachines.js");
+  const { installCommand } = await import("../src/enrollment.js");
+  const step = (away: boolean, online: boolean): boolean[] => Object.values(linkStep(away, online));
+  check("a new machine is linked when it comes online", [step(true, false), step(true, true)], [[true, false], [true, true]]);
+  check("one already online is not, until it has been away", [step(false, true), step(false, false)], [[false, false], [true, false]]);
+  check("removing says who lives there", [removalWords([]), removalWords([{ name: "Builder" }]).includes(": Builder.")], ["No agent of this workspace lives on it.", true]);
+  const waiting: (() => void)[] = [];
+  const calls = demoMachines((run) => waiting.push(run));
+  const made = await calls.addMachine("desk");
+  const seen = async (): Promise<boolean | undefined> => (await calls.machines("w")).find((one) => one.id === made.machineId)?.online;
+  check("an added machine is the person's before it links", [(await calls.ownMachines()).some((one) => one.id === made.machineId && !one.enrolled), await seen()], [true, undefined]);
+  for (const run of waiting) run();
+  check("and is online once it has", await seen(), true);
+  check("the command carries the code to the server's address", installCommand(made.address, made.code), "curl -fsSL 'https://team.example.com/install.sh' | sh -s -- --enroll-code 'demo-code'");
+  await calls.removeMachine(made.machineId);
+  const { unsaid } = await import("../src/team/people/machineWords.js");
+  const left = unsaid(await calls.machines("w"), await calls.ownMachines());
+  check("what identity removed is still to be told to the team server", left, { forget: [made.machineId], rename: [] });
+  await calls.forgetMachine(made.machineId);
+  check("and once told it is gone from both lists", [(await calls.ownMachines()).some((one) => one.id === made.machineId), await seen()], [false, undefined]);
+  check(
+    "a new name is told, another's machine and a hidden one are left alone",
+    unsaid([{ id: "a", name: "old", mine: true }, { id: "b", name: "theirs", mine: false }, { id: "c", name: "x", mine: true }], [{ id: "a", name: "new" }, { id: "c", name: "y", hidden: true }]),
+    { forget: [], rename: [{ id: "a", name: "new" }] },
+  );
+}
+
+process.stdout.write("\nthe team page: a password that must be changed\n");
+{
+  const { TeamStore } = await import("../src/team/store.js");
+  const { createDemoClient } = await import("../src/team/demo.js");
+  let owes = true;
+  let refuse = (): void => {};
+  const demo = createDemoClient();
+  const store = TeamStore.create(
+    {
+      ...demo,
+      me: async () => ({ id: "Rin", name: "Rin", mustChangePassword: owes }),
+      changePassword: async () => {
+        owes = false;
+      },
+      watchPassword: (owed) => (refuse = owed),
+    },
+    () => {},
+  );
+  await store.start();
+  check("asked for right after sign-in, with no workspace opened", [store.get().passwordOwed, store.get().workspace], [true, null]);
+  await store.client.changePassword("given", "a new password");
+  await store.start();
+  check("and once changed the workspace opens", [store.get().passwordOwed, store.get().phase], [false, "ready"]);
+  refuse();
+  check("a later refusal asks again", [store.get().passwordOwed, store.get().phase], [true, "loading"]);
+  store.signedOut();
+  check("signing out leaves it behind", [store.get().passwordOwed, store.get().phase], [false, "signedout"]);
+  refuse();
+  check("and a late refusal does not bring it back", store.get().passwordOwed, false);
+}
+
+process.stdout.write("\nthe team page: feed events applied in groups\n");
+{
+  const { FeedQueue } = await import("../src/team/queue.js");
+  const groups: number[][] = [];
+  const frames: (() => void)[] = [];
+  const queue = FeedQueue.create((events) => groups.push(events.map((one) => one.seq)), (run) => (frames.push(run), () => {}));
+  const hidden = (seq: number): import("../src/team/types.js").FeedEvent => ({ seq, kind: "hidden" });
+  [1, 2, 3].forEach((seq) => queue.push(hidden(seq)));
+  check("one frame is asked for however many come", [frames.length, groups], [1, []]);
+  frames[0]!();
+  queue.push(hidden(4));
+  queue.drop();
+  frames[1]!();
+  queue.flush();
+  check("they are applied together and in order, and what is dropped never", groups, [[1, 2, 3]]);
+
+  const { TeamStore } = await import("../src/team/store.js");
+  type Listener = import("../src/team/feed.js").FeedListener;
+  const feeds: Listener[] = [];
+  const answers: Record<string, unknown> = { tasks: { tasks: [], seq: 0 } };
+  const calls = (): unknown => new Proxy({}, { get: (_, name: string) => (name === "then" ? undefined : () => Promise.resolve(answers[name] ?? [])) });
+  const client = new Proxy(
+    { chat: calls(), extras: null, subscribe: (_w: string, _after: number, listener: Listener) => (feeds.push(listener), () => {}) } as Record<string, unknown>,
+    { get: (own, name: string) => own[name] ?? (calls() as Record<string, unknown>)[name] },
+  ) as unknown as import("../src/team/api.js").TeamClient;
+  const store = TeamStore.create(client, () => {});
+  const workspace = (id: string): import("../src/team/types.js").Workspace => ({ id, name: id, slug: id, prefix: "T", role: "member", pinned: false });
+  const made = (seq: number, title: string): import("../src/team/types.js").FeedEvent => ({ seq, kind: "task.changed", data: filledTask({ id: `t${seq % 2}`, title }) as Task });
+  await store.open(workspace("one"));
+  await sleep(0);
+  let told = 0;
+  store.subscribe(() => (told += 1));
+  ["a", "b", "c", "d"].forEach((title, index) => feeds[0]!.event(made(index + 1, title)));
+  check("nothing is drawn before the frame", [told, store.get().tasks.length], [0, 0]);
+  await sleep(250);
+  check("a group tells the page once, the last word last", [told, store.get().tasks.map((one) => one.title)], [1, ["c", "d"]]);
+  feeds[0]!.event(made(5, "e"));
+  await store.deleteTask("t1");
+  await sleep(250);
+  check("what waits is applied before the page's own change", store.get().tasks.map((one) => one.id), ["t0"]);
+  feeds[0]!.event(made(6, "stale"));
+  await store.open(workspace("two"));
+  feeds[0]!.event(made(7, "late"));
+  await sleep(250);
+  check("nothing is applied after a switch", store.get().tasks, []);
+  feeds[1]!.event(made(8, "gone"));
+  store.signedOut();
+  await sleep(250);
+  check("nor after signing out", [store.get().phase, store.get().tasks], ["signedout", []]);
+}
+
+process.stdout.write("\nthe team page: a person at their own machine's session\n");
+{
+  const { SessionConnection, TAIL } = await import("../src/team/session/connection.js");
+  const { holdingRun, mayOpenSession } = await import("../src/team/session/open.js");
+  type Socket = import("../src/team/session/connection.js").SessionSocket;
+  type Deps = import("../src/team/session/connection.js").SessionDeps;
+
+  const event = (seq: number) => ({ seq, ts: seq, event: { type: "text", role: "agent", thought: false, text: `${seq} `, messageId: "m" } });
+  const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => event(from + index));
+  let lastSeq = TAIL + 100;
+  let status = "idle";
+  let offline = false;
+  let lose = false;
+  let time = 0;
+  const calls: string[] = [];
+  const sockets: (Socket & { path: string; shut: boolean })[] = [];
+  const timers: { run: () => void; ms: number; on: boolean }[] = [];
+  const snapshot = () => ({ status, agentSessionId: "a", firstSeq: 1, lastSeq, pendingPermissions: [] });
+  const reply = (code: number, body: unknown) => ({ status: code, ok: code < 300, json: async () => body });
+  const deps: Deps = {
+    auth: () => ({ authorization: "Bearer me" }),
+    now: () => time,
+    later: (run, ms) => {
+      const timer = { run, ms, on: true };
+      timers.push(timer);
+      return () => void (timer.on = false);
+    },
+    socket: (path) => {
+      const socket = { path, shut: false, onmessage: null, onclose: null, close: () => void (socket.shut = true) } as Socket & { path: string; shut: boolean };
+      sockets.push(socket);
+      return socket;
+    },
+    fetch: async (url, init) => {
+      const short = url.replace("/team/v1/machines/m1", "");
+      calls.push(`${init.method} ${short}${init.body === undefined ? "" : ` ${init.body}`}`);
+      if (url === "/v1/tokens") return reply(200, { token: "mt", expiresAt: 900_000, serverTime: 0 });
+      if (url.endsWith("/tickets")) return reply(200, { ticket: "one-use" });
+      if (offline) return reply(503, { error: { code: "machine_offline", message: "offline" } });
+      if (url.includes("/events")) {
+        const query = new URL(url, "http://x").searchParams;
+        const since = Number(query.get("since"));
+        return reply(200, { events: range(since + 1, Math.min(since + Number(query.get("limit")), since + 150, lastSeq)), firstSeq: 1, lastSeq, dropped: 0, gap: false });
+      }
+      if (lose && url.endsWith("/prompt")) throw new TypeError("network");
+      if (url.endsWith("/resume")) status = "idle";
+      return reply(200, { session: snapshot() });
+    },
+  };
+  const send = (socket: Socket, frame: unknown): void => socket.onmessage?.({ data: JSON.stringify(frame) });
+  const hello = (socket: Socket & { path: string }): void => {
+    const since = Number(new URL(socket.path, "http://x").searchParams.get("since"));
+    send(socket, { type: "hello", instanceId: "i", session: snapshot(), firstSeq: 1, lastSeq, since, gap: false });
+  };
+  const seqs = () => connection.get().events.map((one) => one.seq);
+  const whole = () => [seqs().length, seqs()[0], seqs().at(-1), new Set(seqs()).size];
+  const connection = SessionConnection.start("m1", "s1", deps);
+  await sleep(5);
+  const dialled = sockets[0]!;
+  check("the socket goes on from the tail, with the ticket and no token in its address", dialled.path, "/team/v1/machines/m1/live/sessions/s1/stream?since=100&ticket=one-use");
+  check("the token is asked of identity and sent beside the credential", [calls[0], calls.filter((one) => one.startsWith("POST /v1/tokens")).length], ['POST /v1/tokens {"machine":"m1"}', 1]);
+  hello(dialled);
+  send(dialled, { type: "events", events: range(101, lastSeq) });
+  check("the replay is held in order", whole(), [TAIL, 101, lastSeq, TAIL]);
+  await connection.older();
+  check("earlier ones are paged in, a page at a time, to the start", [...whole(), connection.get().older], [lastSeq, 1, lastSeq, lastSeq, false]);
+
+  const held = lastSeq;
+  offline = true;
+  dialled.onclose?.({ code: 1006 });
+  timers.filter((one) => one.on && one.ms < 10_000).at(-1)!.run();
+  await sleep(5);
+  check("a machine that went away is said, and dialled again", [connection.get().phase, connection.get().offline, timers.at(-1)!.on], ["waiting", true, true]);
+  offline = false;
+  lastSeq = held + 3_000;
+  connection.wake();
+  await sleep(5);
+  const back = sockets.at(-1)!;
+  check("after a break it asks from the last event held", new URL(back.path, "http://x").searchParams.get("since"), String(held));
+  send(back, { type: "hello", instanceId: "j", session: snapshot(), firstSeq: 1, lastSeq, since: lastSeq - 2_000, gap: false });
+  send(back, { type: "lagged", from: held + 1, to: lastSeq - 2_000, dropped: 1_000, reason: "backlog" });
+  send(back, { type: "events", events: range(lastSeq - 1_999, lastSeq) });
+  send(back, { type: "events", events: range(lastSeq - 5, lastSeq) });
+  await sleep(20);
+  check("what the replay skipped is read, with nothing twice or missing", [...whole(), seqs().every((seq, index) => seq === index + 1)], [lastSeq, 1, lastSeq, lastSeq, true]);
+
+  time = 850_000;
+  timers.filter((one) => one.on && one.ms > 10_000).at(-1)!.run();
+  await sleep(5);
+  const renewed = sockets.at(-1)!;
+  check("the token is renewed before it ends, over a second socket", [calls.filter((one) => one.startsWith("POST /v1/tokens")).length, renewed !== back, back.shut], [2, true, false]);
+  hello(renewed);
+  check("and the old socket is closed once the new one speaks", [back.shut, connection.get().phase], [true, "live"]);
+
+  status = "exited";
+  send(renewed, { type: "snapshot", session: snapshot() });
+  calls.length = 0;
+  const said = await connection.say("go on", "k1");
+  check("an ended session is taken up again before the words", [said.kind, calls.map((one) => one.split(" ").slice(0, 2).join(" "))], ["sent", ["POST /live/sessions/s1/resume", "POST /live/sessions/s1/prompt"]]);
+  lose = true;
+  calls.length = 0;
+  const lost = await connection.say("again", "k2");
+  check("a lost answer is said, and nothing is sent twice by itself", [lost.kind, calls.length, calls[0]], ["unsure", 1, 'POST /live/sessions/s1/prompt {"text":"again","key":"k2"}']);
+  offline = true;
+  lose = false;
+  check("a machine that is off took nothing", (await connection.say("x", "k3")).kind, "refused");
+  connection.close();
+  check("leaving closes the socket", renewed.shut, true);
+
+  const run = { id: "r1", status: "running", sessionId: "s1" } as never;
+  check("a live run holds its session, a finished one does not", [holdingRun("s1", [{ run } as never], new Map()) !== null, holdingRun("s1", [{ run } as never], new Map([["t", [{ id: "r1", status: "succeeded", sessionId: "s1" } as never]]])) !== null], [true, false]);
+  const machines = [{ id: "a", mine: true, online: true }, { id: "b", mine: false, online: true }, { id: "c", mine: true, online: false }] as never;
+  check("only the owner of an online machine is offered the session", ["a", "b", "c", "d"].map((id) => mayOpenSession(machines, id)), [true, false, false, false]);
+  check("its address carries both ids", [parseRoute("#/w/acme/work/session/m1/s1").id, parseRoute("#/w/acme/work/session/m1/s1").sub], ["m1", "s1"]);
 }

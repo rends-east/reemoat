@@ -43,7 +43,7 @@ function forwarded(raw: string[], withheld: string[]): [string, string][] {
 }
 
 export async function owns(pool: pg.Pool, machineId: string, userId: string): Promise<void> {
-  const { rowCount } = await pool.query("SELECT 1 FROM machines WHERE id = $1 AND owner_id = $2", [machineId, userId]);
+  const { rowCount } = await pool.query("SELECT 1 FROM machines WHERE id = $1 AND owner_id = $2 AND removed_at IS NULL", [machineId, userId]);
   if (rowCount === 0) throw notFound();
 }
 

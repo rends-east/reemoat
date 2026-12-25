@@ -12,13 +12,14 @@ export interface Rights {
   joinPrivate: boolean;
   restore: boolean;
   runDetails: boolean;
+  chat: boolean;
 }
 
 export function rightsOf(role: Role | undefined): Rights {
   const inside = role === "owner" || role === "admin" || role === "member";
   const boss = role === "owner" || role === "admin";
   const owner = role === "owner";
-  return { write: inside, pin: inside, settings: boss, people: boss, owners: owner, delete: owner, joinPrivate: owner, restore: boss, runDetails: inside };
+  return { write: inside, pin: inside, settings: boss, people: boss, owners: owner, delete: owner, joinPrivate: owner, restore: boss, runDetails: inside, chat: inside };
 }
 
 /** What may be done to one member: nothing to oneself here (leaving is in the settings), and only an owner touches an owner. */

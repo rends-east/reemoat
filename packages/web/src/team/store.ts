@@ -6,16 +6,20 @@ import { applyEvent, deletedTasks, upsert } from "./apply";
 import { wholeRefusal } from "./board/select";
 import { Tickets, Uploads } from "./files";
 import { InboxBox, NO_INBOX, type InboxState } from "./inboxBox";
+import { FeedQueue } from "./queue";
 import { rightsOf } from "./roles";
 import { go, href, nameAddresses, parseRoute } from "./route";
+import { unsaid } from "./people/machineWords";
 import { projectRefusal } from "./projects/words";
 import { outcomeWords } from "./talk";
 import { marking, positionFor, REFUSALS, sortedLabels } from "./ties";
-import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
+import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
 
 export interface TeamState extends InboxState {
   phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
   error: string | null;
+  /** The password must be changed before anything else is shown. */
+  passwordOwed: boolean;
   me: Person | null;
   workspaces: Workspace[];
   workspace: Workspace | null;
@@ -42,12 +46,15 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
 export class TeamStore {
-  private state: TeamState = EMPTY;
+  private value: TeamState = EMPTY;
+  private readonly queue = FeedQueue.create((events) => this.grouped(() => events.forEach((event) => this.apply(event))));
+  private grouping = false;
+  private stale = false;
   private readonly listeners = new Set<() => void>();
   private unsubscribe: (() => void) | null = null;
   private generation = 0;
@@ -77,14 +84,22 @@ export class TeamStore {
     });
     this.tickets = Tickets.create((w, id) => client.fileTicket(w, id));
     this.box = InboxBox.create({ client, get: () => this.state, set: (patch) => this.set(patch), refused: (cause) => this.refusal(cause), signedOut: () => this.signedOut() });
-    this.chat = ChatBox.create({ api: client.chat, workspace: () => this.state.workspace?.id ?? null, refused: onFailure, signedOut: () => this.signedOut() });
+    client.watchPassword?.(() => this.owePassword());
+    this.chat = ChatBox.create({ api: client.chat, workspace: () => (rightsOf(this.value.workspace?.role).chat ? (this.value.workspace?.id ?? null) : null), refused: onFailure, signedOut: () => this.signedOut() });
   }
 
   static create(client: TeamClient, onFailure: (text: string) => void): TeamStore {
     return new TeamStore(client, onFailure);
   }
 
-  get = (): TeamState => this.state;
+  /** Events still queued are applied first, so that nothing here writes over a list that lacks them. */
+  private get state(): TeamState {
+    if (!this.grouping) this.queue.flush();
+    return this.value;
+  }
+
+  // Not the getter: React reads this while drawing, where nothing may be told.
+  get = (): TeamState => this.value;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -92,16 +107,38 @@ export class TeamStore {
   };
 
   private set(patch: Partial<TeamState>): void {
-    this.state = { ...this.state, ...patch };
+    this.value = { ...this.state, ...patch };
+    if (!this.grouping) this.tell();
+  }
+
+  private tell(): void {
     for (const listener of this.listeners) listener();
   }
 
+  /** Many changes, told to the page once. */
+  private grouped(work: () => void): void {
+    if (this.grouping) return work();
+    const before = this.value;
+    this.grouping = true;
+    try {
+      work();
+    } finally {
+      this.grouping = false;
+      if (this.value !== before) this.tell();
+      if (this.stale) {
+        this.stale = false;
+        void this.refreshTasks();
+      }
+    }
+  }
+
   async start(): Promise<void> {
-    this.set({ phase: "loading", error: null });
+    this.set({ phase: "loading", error: null, passwordOwed: false });
     if (!this.client.signedIn()) return this.signedOut();
     try {
       const [workspaces, me] = await Promise.all([this.client.workspaces(), this.client.me()]);
       this.set({ me });
+      if (me.mustChangePassword === true) return this.set({ passwordOwed: true });
       void this.loadInvitations();
       const addressed = parseRoute(typeof window === "undefined" ? "" : window.location.hash).slug;
       let saved: string | null = null;
@@ -124,11 +161,20 @@ export class TeamStore {
     else this.set({ phase: "error", error: errorText(cause) });
   }
 
+  private owePassword(): void {
+    if (this.state.passwordOwed || this.state.phase === "signedout") return;
+    this.generation += 1;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.set({ passwordOwed: true, phase: "loading" });
+  }
+
   /** The sign-in form, with nothing of the last account left behind it. */
   signedOut(): void {
     this.generation += 1;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.queue.drop();
     this.uploads.reset();
     this.box.reset();
     this.chat.reset();
@@ -150,6 +196,7 @@ export class TeamStore {
     const generation = (this.generation += 1);
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.queue.drop();
     this.box.reset();
     this.chat.reset();
     nameAddresses(workspace.slug);
@@ -170,7 +217,7 @@ export class TeamStore {
       void this.box.loadMarks();
       void this.chat.load();
       this.unsubscribe = this.client.subscribe(w, list.seq, {
-        event: (event) => this.apply(event),
+        event: (event) => void (generation === this.generation && this.queue.push(event)),
         state: (live) => this.set({ live }),
         refused: () => this.signedOut(),
         ended: (why) => void this.left(w, why),
@@ -201,6 +248,7 @@ export class TeamStore {
     this.generation += 1;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.queue.drop();
     const workspaces = this.state.workspaces.filter((one) => one.id !== w);
     if (why !== "self") this.onFailure(why === "deleted" ? `${gone.name} was deleted.` : `You are no longer a member of ${gone.name}.`);
     this.box.reset();
@@ -298,11 +346,13 @@ export class TeamStore {
         answer = { ask: (cause.detail as { count?: number } | null)?.count ?? 0 };
         return;
       }
-      for (const task of this.state.tasks.filter((one) => one.projectId === id)) {
-        if (tasks === "delete") this.apply({ seq: 0, kind: "task.deleted", data: { id: task.id } });
-        else this.set({ tasks: upsert(this.state.tasks, { ...task, projectId: null }) });
-      }
-      this.apply({ seq: 0, kind: "project.gone", data: { id } });
+      this.grouped(() => {
+        for (const task of this.state.tasks.filter((one) => one.projectId === id)) {
+          if (tasks === "delete") this.apply({ seq: 0, kind: "task.deleted", data: { id: task.id } });
+          else this.set({ tasks: upsert(this.state.tasks, { ...task, projectId: null }) });
+        }
+        this.apply({ seq: 0, kind: "project.gone", data: { id } });
+      });
       answer = "done";
     });
     return answer;
@@ -310,6 +360,39 @@ export class TeamStore {
 
   async refreshAgents(): Promise<void> {
     await this.act(async (w) => this.set({ agents: await this.client.agents(w) }));
+  }
+
+  /** Quiet on failure: it is asked again every few seconds, and no event says a machine has linked. */
+  async refreshMachines(): Promise<void> {
+    const w = this.state.workspace?.id;
+    const generation = this.generation;
+    if (w === undefined) return;
+    try {
+      const machines = await this.client.machines(w);
+      if (generation === this.generation) this.set({ machines });
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
+  }
+
+  /** `team` was read before `own`; answers false where the team server could not be told, to be asked again. */
+  async tellMachines(team: readonly Machine[], own: readonly OwnMachine[]): Promise<boolean> {
+    const { forget, rename } = unsaid(team, own);
+    if (forget.length + rename.length === 0) return true;
+    const gone = (cause: unknown): void => {
+      if (!ApiError.isApiError(cause) || cause.status !== 404) throw cause;
+    };
+    try {
+      await Promise.all([
+        ...forget.map((id) => this.client.forgetMachine(id).catch(gone)),
+        ...rename.map((one) => this.client.renameHere(one.id, one.name).catch(gone)),
+      ]);
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+      return false;
+    }
+    await this.refreshMachines();
+    return true;
   }
 
   async refreshTasks(): Promise<void> {
@@ -330,7 +413,9 @@ export class TeamStore {
     this.chat.heard(event);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
-    if (reread) void this.refreshTasks();
+    // Read once after a group, however many of its events ask for it.
+    if (reread && this.grouping) this.stale = true;
+    else if (reread) void this.refreshTasks();
     if (event.kind === "task.changed" && this.state.files.has(event.data.id)) void this.loadFiles(event.data.id);
   }
 

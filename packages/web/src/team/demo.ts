@@ -4,13 +4,15 @@ import { demoBatch } from "./demoBatch";
 import { demoBoard } from "./demoBoard";
 import { demoFiles } from "./demoFiles";
 import { demoInbox } from "./demoInbox";
+import { demoMachines } from "./demoMachines";
 import { demoPeople } from "./demoPeople";
 import { demoProjects } from "./demoProjects";
+import { demoSessions } from "./demoSession";
 import { demoTalk } from "./demoTalk";
 import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
-import { AGENTS, HISTORY, LIVE_SCRIPT, MACHINES, DEMO_PROJECTS, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
+import { AGENTS, HISTORY, LIVE_SCRIPT, DEMO_PROJECTS, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
 import { isActive, type Agent, type FeedEvent, type Project, type Run, type RunEvent, type Task } from "./types";
 
 const STEP_MS = 2500;
@@ -142,6 +144,7 @@ export function createDemoClient(): TeamClient {
       (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
     ),
     extras: { me: ME },
+    sessions: demoSessions(),
     chat: demoChat({
       me: ME, now: Date.now(), events, script: LIVE_SCRIPT, stepMs: REPLY_MS,
       file: (fileId) => files.calls.file("", fileId),
@@ -152,9 +155,10 @@ export function createDemoClient(): TeamClient {
     me: async () => ({ id: ME, name: ME }),
     signedIn: () => true,
     login: async () => {},
+    changePassword: async () => {},
     logout: async () => {},
     forget: () => {},
-    machines: async () => MACHINES,
+    ...demoMachines(),
     agents: async () => agents.map((agent) => ({ ...agent })),
     createAgent: async (_w, input) => {
       const agent: Agent = { ...input, instructions: input.instructions ?? "", id: id("g"), online: true, busy: false };

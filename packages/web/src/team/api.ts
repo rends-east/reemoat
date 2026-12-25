@@ -1,11 +1,12 @@
 import { realChat, type ChatApi } from "./chat/api";
-import { authHeader, clearSession, currentCredential, login, logout, me, mintToken } from "../cp";
+import { authHeader, changePassword, clearSession, createMachine, currentCredential, login, logout, machines as ownedAndShared, me, mintEnrollment, mintToken, onPasswordOwed, renameMachine, revokeMachine } from "../cp";
 import { fileRefusal, readFile, readFiles } from "./files";
 import { filledTask, sortedLabels } from "./ties";
+import { browserSessionDeps, type SessionDeps } from "./session/connection";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, LeadType, Link, Machine, Member, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Role, RowAction, Run, RunEvent, Start, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Role, RowAction, Run, RunEvent, Start, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 
 export interface NewTaskInput {
@@ -119,6 +120,7 @@ export interface Extras {
 export interface Person {
   id: string;
   name: string;
+  mustChangePassword?: boolean;
 }
 
 export interface NewWorkspaceInput {
@@ -150,8 +152,12 @@ export interface NewLinkInput {
 export interface TeamClient {
   extras: Extras | null;
   chat: ChatApi;
+  /** What a page at an agent's session reaches its machine through. */
+  sessions: SessionDeps;
   me(): Promise<Person>;
   signedIn(): boolean;
+  changePassword(current: string, next: string): Promise<void>;
+  watchPassword?(owed: () => void): void;
   login(name: string, password: string): Promise<void>;
   logout(): Promise<void>;
   /** Drops a credential a server has refused. */
@@ -202,6 +208,14 @@ export interface TeamClient {
   retryRun(w: string, runId: string, fresh: boolean): Promise<Run>;
   previewStarts(w: string, tasks: { taskId?: string; status?: TaskStatus; agentId?: string | null }[]): Promise<Start[]>;
   machines(w: string): Promise<Machine[]>;
+  ownMachines(): Promise<OwnMachine[]>;
+  addMachine(name: string): Promise<Enrollment>;
+  enrollMachine(id: string): Promise<Enrollment>;
+  renameMachine(id: string, name: string): Promise<void>;
+  removeMachine(id: string): Promise<void>;
+  /** The team server's side of a removal and of a rename, which identity hears first. */
+  forgetMachine(id: string): Promise<void>;
+  renameHere(id: string, name: string): Promise<void>;
   agents(w: string): Promise<Agent[]>;
   createAgent(w: string, input: NewAgentInput): Promise<Agent>;
   tasks(w: string): Promise<{ tasks: Task[]; seq: number }>;
@@ -344,8 +358,13 @@ export function createRealClient(): TeamClient {
   const client: TeamClient = {
     extras: null,
     chat: realChat(),
+    sessions: browserSessionDeps(() => authHeader(currentCredential()) ?? {}),
     me: () => me(),
     signedIn: () => currentCredential() !== null,
+    changePassword: async (current, next) => {
+      await changePassword(current, next);
+    },
+    watchPassword: (owed) => onPasswordOwed(owed),
     login: async (name, password) => {
       await login(name, password);
     },
@@ -395,6 +414,29 @@ export function createRealClient(): TeamClient {
     retryRun: (w, r, fresh) => call("POST", `${ws(w)}/runs/${enc(r)}/retry`, { fresh }),
     previewStarts: async (w, tasks) => (await call<{ starts: Start[] }>("POST", `${ws(w)}/tasks/preview`, { tasks })).starts,
     machines: async (w) => (await call<{ machines: Machine[] }>("GET", `${ws(w)}/machines`)).machines,
+    ownMachines: async () => {
+      const { machines, hidden } = await ownedAndShared();
+      return [
+        ...machines.filter((one) => one.owned === true).map((one) => ({ id: one.id, name: one.name, enrolled: one.enrolled, overLimit: one.overLimit === true })),
+        ...hidden.map((one) => ({ id: one.id, name: one.name, enrolled: true, overLimit: false, hidden: true })),
+      ];
+    },
+    addMachine: async (name) => {
+      const made = await createMachine(name, { private: false });
+      return { machineId: made.machine.id, code: made.enrollment.code, expiresAt: made.enrollment.expiresAt, address: made.controlPlaneUrl };
+    },
+    enrollMachine: async (id) => {
+      const made = await mintEnrollment(id);
+      return { machineId: id, code: made.code, expiresAt: made.expiresAt, address: made.controlPlaneUrl };
+    },
+    renameMachine: async (id, name) => {
+      await renameMachine(id, name);
+    },
+    removeMachine: async (id) => {
+      await revokeMachine(id);
+    },
+    forgetMachine: (id) => call("DELETE", `/machines/${enc(id)}`),
+    renameHere: (id, name) => call("PATCH", `/machines/${enc(id)}`, { name }),
     agents: async (w) => {
       const answer = await call<{ agents: Agent[] } | Agent[]>("GET", `${ws(w)}/agents`);
       return (Array.isArray(answer) ? answer : answer.agents).map(filledAgent);

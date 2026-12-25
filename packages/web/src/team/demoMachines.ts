@@ -1,0 +1,62 @@
+import { ApiError } from "../http";
+import type { TeamClient } from "./api";
+import { MACHINES } from "./demoData";
+import type { Enrollment, Machine, OwnMachine } from "./types";
+
+type MachineCalls = Pick<TeamClient, "machines" | "ownMachines" | "addMachine" | "enrollMachine" | "renameMachine" | "removeMachine" | "forgetMachine" | "renameHere">;
+
+const LINK_MS = 6000;
+
+/** The stand-in's machines: one that is added or set up again links by itself a little later. */
+export function demoMachines(later: (run: () => void) => void = (run) => void setTimeout(run, LINK_MS)): MachineCalls {
+  const linked: Machine[] = MACHINES.map((one) => ({ ...one }));
+  const own: OwnMachine[] = MACHINES.filter((one) => one.mine).map((one) => ({ id: one.id, name: one.name, enrolled: true, overLimit: false }));
+  let serial = 0;
+  const find = (id: string): OwnMachine => {
+    const found = own.find((one) => one.id === id);
+    if (found === undefined) throw new ApiError(404, "machine_not_found", "no such machine");
+    return found;
+  };
+  const free = (name: string, but?: string): void => {
+    if (own.some((one) => one.id !== but && one.name === name)) throw new ApiError(409, "machine_exists", "you already have a machine with that name");
+  };
+  const enrol = (machine: OwnMachine): Enrollment => {
+    const before = linked.find((one) => one.id === machine.id);
+    if (before !== undefined) before.online = false;
+    later(() => {
+      if (!own.includes(machine)) return;
+      machine.enrolled = true;
+      const now = linked.find((one) => one.id === machine.id);
+      if (now !== undefined) now.online = true;
+      else linked.push({ id: machine.id, name: machine.name, online: true, mine: true, harnesses: [{ id: "claude", name: "Claude Code" }] });
+    });
+    return { machineId: machine.id, code: "demo-code", expiresAt: Date.now() + 3_600_000, address: "https://team.example.com" };
+  };
+
+  return {
+    machines: async () => linked.map((one) => ({ ...one })),
+    ownMachines: async () => own.map((one) => ({ ...one })),
+    addMachine: async (name) => {
+      free(name);
+      const made: OwnMachine = { id: `m_demo${(serial += 1)}`, name, enrolled: false, overLimit: false };
+      own.push(made);
+      return enrol(made);
+    },
+    enrollMachine: async (id) => enrol(find(id)),
+    renameMachine: async (id, name) => {
+      free(name, id);
+      find(id).name = name;
+    },
+    removeMachine: async (id) => {
+      own.splice(own.indexOf(find(id)), 1);
+    },
+    forgetMachine: async (id) => {
+      const at = linked.findIndex((one) => one.id === id);
+      if (at >= 0) linked.splice(at, 1);
+    },
+    renameHere: async (id, name) => {
+      const found = linked.find((one) => one.id === id);
+      if (found !== undefined) found.name = name;
+    },
+  };
+}

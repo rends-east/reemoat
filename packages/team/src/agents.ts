@@ -51,7 +51,7 @@ const agentOf = (row: pg.QueryResultRow, online: Online): Agent => ({
 
 /** Only the machine's owner may put an agent on it. */
 async function requireMachine(db: pg.PoolClient, machineId: string, userId: string): Promise<void> {
-  const machine = (await db.query("SELECT owner_id FROM machines WHERE id = $1", [machineId])).rows[0];
+  const machine = (await db.query("SELECT owner_id FROM machines WHERE id = $1 AND removed_at IS NULL", [machineId])).rows[0];
   if (machine === undefined) throw new Refusal(404, "machine_not_found", "no such machine has connected here");
   if (machine.owner_id !== userId) throw new Refusal(403, "machine_not_yours", "only the machine's owner may place an agent on it");
 }
@@ -137,9 +137,17 @@ export async function listMachines(pool: pg.Pool, workspaceId: string, userId: s
   return transaction(pool, async (db) => {
     if (guest(await requireSight(db, workspaceId, userId))) return [];
     const { rows } = await db.query(
-      "SELECT id, name, owner_id, harnesses FROM machines WHERE owner_id = $2 OR id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived) ORDER BY name, id",
+      "SELECT id, name, owner_id, harnesses FROM machines WHERE removed_at IS NULL AND (owner_id = $2 OR id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived)) ORDER BY name, id",
       [workspaceId, userId],
     );
     return rows.map((row) => ({ id: row.id, name: row.name, online: online(row.id), harnesses: row.harnesses, mine: row.owner_id === userId }));
   });
+}
+
+/** The owner's new name for it, which the machine itself says again when it next links. */
+export async function renameMachine(pool: pg.Pool, machineId: string, userId: string, name: string, online: Online): Promise<Machine> {
+  const { rows } = await pool.query("UPDATE machines SET name = $3 WHERE id = $1 AND owner_id = $2 AND removed_at IS NULL RETURNING id, name, harnesses", [machineId, userId, name]);
+  const row = rows[0];
+  if (row === undefined) throw notFound();
+  return { id: row.id, name: row.name, online: online(row.id), harnesses: row.harnesses, mine: true };
 }

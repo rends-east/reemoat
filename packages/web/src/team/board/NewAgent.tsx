@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Button, Dropdown, FIELD } from "../../ui/bits";
+import { Button, Dropdown, Empty, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Field } from "../../ui/kit/Field";
 import { useApp } from "../context";
 import { Modal } from "../parts";
+import { go, href } from "../route";
 import type { FolderMode } from "../types";
 
 const FOLDER_MODES: { value: FolderMode; name: string; about: string }[] = [
@@ -11,12 +12,13 @@ const FOLDER_MODES: { value: FolderMode; name: string; about: string }[] = [
   { value: "worktree", name: "In a copy of it", about: "Your folder is left as it is, and the work comes back as a branch." },
 ];
 
-export function NewAgent({ onClose }: { onClose: () => void }): ReactNode {
+export function NewAgent({ onClose, on }: { onClose: () => void; on?: string }): ReactNode {
   const { store, state } = useApp();
   const mine = state.machines.filter((machine) => machine.mine);
   const [name, setName] = useState("");
-  const [machineId, setMachineId] = useState(mine[0]?.id ?? "");
-  const [harness, setHarness] = useState(mine[0]?.harnesses[0]?.id ?? "");
+  const first = mine.find((one) => one.id === on) ?? mine[0];
+  const [machineId, setMachineId] = useState(first?.id ?? "");
+  const [harness, setHarness] = useState(first?.harnesses[0]?.id ?? "");
   const [cwd, setCwd] = useState("");
   const [instructions, setInstructions] = useState("");
   const [mode, setMode] = useState<FolderMode>("in_place");
@@ -32,7 +34,20 @@ export function NewAgent({ onClose }: { onClose: () => void }): ReactNode {
   return (
     <Modal title="New agent" onClose={onClose} footer={<Button tone="primary" disabled={!ready} onClick={() => void create()}>Create agent</Button>}>
       {mine.length === 0 ? (
-        <p className="py-4 text-center text-sm text-muted">No machine of yours is connected. Connect one, then add an agent to it.</p>
+        <Empty
+          action={
+            <Button
+              onClick={() => {
+                onClose();
+                go(href.section("team"));
+              }}
+            >
+              Add a machine
+            </Button>
+          }
+        >
+          No machine of yours is connected. Add one on the Team page, then add an agent to it.
+        </Empty>
       ) : (
         <div className="flex flex-col gap-3">
           <Field label="Name">{({ id }) => <input id={id} autoFocus value={name} onChange={(event) => setName(event.target.value)} className={`${FIELD} w-full`} />}</Field>

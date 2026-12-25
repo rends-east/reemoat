@@ -5,7 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { bearerToken, boundedInt, errorEnvelope, jsonError, readJsonObject, type ErrorStatus } from "../../../src/http.js";
 import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "./actor.js";
-import { changeAgent, createAgent, listAgents, listMachines, restoreAgent } from "./agents.js";
+import { changeAgent, createAgent, listAgents, listMachines, restoreAgent, renameMachine } from "./agents.js";
 import { previewStarts } from "./assign.js";
 import { chatRoutes } from "./chatroutes.js";
 import { inboxRoutes } from "./inboxroutes.js";
@@ -647,6 +647,15 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaceId = await member(c);
     const { rows } = await pool.query("SELECT slug FROM workspaces WHERE id = $1", [workspaceId]);
     return c.json({ ticket: options.feedTickets.mint({ workspaceId, slug: rows[0]?.slug ?? "", userId: me(c), credential: c.get("credential") }) });
+  });
+
+  app.delete("/team/v1/machines/:m", async (c) => {
+    await hub.remove(param(c, "m"), me(c));
+    return c.body(null, 204);
+  });
+  app.patch("/team/v1/machines/:m", async (c) => {
+    const machineId = param(c, "m");
+    return c.json(await renameMachine(pool, machineId, me(c), name((await body(c))["name"]), online));
   });
 
   app.post("/team/v1/machines/:m/tickets", async (c) => {

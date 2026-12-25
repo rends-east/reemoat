@@ -6,6 +6,7 @@ import { rightsOf } from "../roles";
 import { PageHeader } from "../shell/PageHeader";
 import { Agents } from "./Agents";
 import { Invitations, ShareLink } from "./Invites";
+import { Machines } from "./Machines";
 import { Members } from "./Members";
 
 export function Section({ title, first = false, children }: { title: string; first?: boolean; children: ReactNode }): ReactNode {
@@ -27,6 +28,7 @@ export function TeamPage(): ReactNode {
         <Members />
         {rights.people && <Invitations />}
         {rights.people && <ShareLink />}
+        {rights.write && <Machines />}
         <Agents />
       </PageBody>
     </>

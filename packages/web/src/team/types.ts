@@ -107,6 +107,24 @@ export interface Machine {
   mine: boolean;
 }
 
+/** A machine of the person's own, as the identity server names it. */
+export interface OwnMachine {
+  id: string;
+  name: string;
+  enrolled: boolean;
+  overLimit: boolean;
+  /** Not shown to this device, so listed nowhere and still the person's. */
+  hidden?: boolean;
+}
+
+/** A code that links one machine; held by the open dialog alone. */
+export interface Enrollment {
+  machineId: string;
+  code: string;
+  expiresAt: number;
+  address: string;
+}
+
 export type Role = "owner" | "admin" | "member" | "guest";
 
 export interface Workspace {

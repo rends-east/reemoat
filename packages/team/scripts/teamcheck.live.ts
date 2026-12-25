@@ -105,4 +105,26 @@ export async function live(w: World): Promise<void> {
   await second.close();
   local.closeAllConnections();
   local.close();
+
+  // A machine renamed and put away.
+  const mover = w.person("mover");
+  const other = w.person("mover-b");
+  const rig = w.machine(mover, "rig");
+  const rigged = await w.daemon(rig);
+  try {
+    const { w: room, agent } = await w.desk(mover, rig);
+    const list = async (): Promise<any[]> => (await w.call(mover, "GET", `/workspaces/${room}/machines`)).body.machines;
+    const at = `/machines/${rig.id}`;
+    check("a machine is another's to touch by no means", [(await w.call(other, "PATCH", at, { name: "x" })).status, (await w.call(other, "DELETE", at)).status], [404, 404]);
+    check("its owner names it anew, at once", [(await w.call(mover, "PATCH", at, { name: " rig-two " })).status, (await list()).map((one) => one.name)], [200, ["rig-two"]]);
+    check("but not nothing", (await w.call(mover, "PATCH", at, { name: "  " })).status, 400);
+    rigged.wire.cut();
+    check("put away, it is on no list, once", [(await w.call(mover, "DELETE", at)).status, await list(), (await w.call(mover, "DELETE", at)).status], [204, [], 404]);
+    check("no agent is made on it", (await w.call(mover, "POST", `/workspaces/${room}/agents`, { name: "Late", machineId: rig.id, harness: "claude", cwd: "/tmp/x" })).status >= 400, true);
+    check("the agent that lives there is still named", (await w.call(mover, "GET", `/workspaces/${room}/agents`)).body.agents.some((one: any) => one.id === agent), true);
+    rigged.wire.mend();
+    check("linking again brings it back", (await until(async () => (await list()).length === 1, 15_000)) === true, true);
+  } finally {
+    await rigged.close();
+  }
 }

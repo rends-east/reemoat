@@ -7,6 +7,7 @@ import { useApp } from "../context";
 import { useNow } from "../hooks";
 import { ago, AgentAvatar, copy, duration, Modal } from "../parts";
 import { rightsOf } from "../roles";
+import { OpenSession } from "../session/OpenSession";
 import { foldRun } from "../steps";
 import { isActive, type Run } from "../types";
 import { Steps } from "./Steps";
@@ -138,6 +139,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
             </div>
           )}
           <div className="mt-2 flex flex-wrap gap-1">
+            {run.sessionId !== null && <OpenSession machineId={run.machineId} sessionId={run.sessionId} />}
             <Button size="sm" tone="ghost" onClick={() => setLog(true)}>
               <Icon as={ScrollText} size={13} />
               Full log

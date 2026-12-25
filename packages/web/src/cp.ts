@@ -183,6 +183,13 @@ export function onSignedOut(handler: (failure: AuthFailure) => void): void {
   signedOutHandler = handler;
 }
 
+let passwordOwedHandler: (() => void) | null = null;
+
+/** Told when a call is refused because the account's password must be changed first. */
+export function onPasswordOwed(handler: () => void): void {
+  passwordOwedHandler = handler;
+}
+
 async function cpFetch<T>(path: string, init: CpInit = {}): Promise<T> {
   // Attribute a refusal to the credential this request carried, not to whatever is current when it lands.
   const sent = credential;
@@ -194,6 +201,7 @@ async function cpFetch<T>(path: string, init: CpInit = {}): Promise<T> {
   try {
     return await readJson<T>(response);
   } catch (error) {
+    if (ApiError.isApiError(error) && error.code === "password_change_required" && credential === sent) passwordOwedHandler?.();
     const failure = authFailure(error);
     if (failure !== null && credential === sent) {
       clearSession();

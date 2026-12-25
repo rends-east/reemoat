@@ -9,6 +9,8 @@ export interface Route {
   /** Under work: "" is the board and "task" one task; anything else is a page of its own. */
   page: string;
   id: string | null;
+  /** The fourth part of an address under work: a session's id after its machine's. */
+  sub?: string;
   /** A page that stands outside any workspace. */
   outside: { kind: "invite" | "join"; code: string } | null;
 }
@@ -25,10 +27,10 @@ export function parseRoute(hash: string): Route {
     slug = value;
     parts = parts.slice(2);
   }
-  const [first = "", second = "", third = ""] = parts;
+  const [first = "", second = "", third = "", fourth = ""] = parts;
   const section = SECTIONS.find((one) => one === first) ?? "work";
   if (section === "chat") return { slug, section, page: "", id: second || null, outside };
-  return { slug, section, page: outside === null ? second : "", id: third || null, outside };
+  return { slug, section, page: outside === null ? second : "", id: third || null, outside, ...(fourth !== "" && { sub: fourth }) };
 }
 
 let current: string | null = null;
@@ -46,6 +48,7 @@ export const href = {
   },
   task: (id: string): string => at(`work/task/${id}`),
   project: (id: string): string => at(`work/projects/${id}`),
+  session: (machineId: string, sessionId: string): string => at(`work/session/${machineId}/${sessionId}`),
   section: (section: Section): string => at(section),
   page: (section: Section, page: string): string => at(page === "" ? section : `${section}/${page}`),
   chat: (id: string): string => at(`chat/${id}`),

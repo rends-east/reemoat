@@ -5,6 +5,7 @@ import { useApp } from "../context";
 import { AgentAvatar } from "../parts";
 import { rightsOf } from "../roles";
 import type { Agent } from "../types";
+import { MachineDialog } from "./Machines";
 import { Section } from "./TeamPage";
 
 export function Agents(): ReactNode {
@@ -12,6 +13,7 @@ export function Agents(): ReactNode {
   const rights = rightsOf(state.workspace?.role);
   const w = state.workspace?.id ?? "";
   const [archived, setArchived] = useState<Agent[]>([]);
+  const [adding, setAdding] = useState(false);
   const load = useCallback(async (): Promise<void> => {
     if (rights.restore) await store.act(async (id) => setArchived(await store.client.archivedAgents(id)));
   }, [store, rights.restore]);
@@ -21,7 +23,10 @@ export function Agents(): ReactNode {
     <>
       <Section title={`Agents · ${state.agents.length}`}>
         {state.agents.length === 0 ? (
-          <p className="text-sm text-muted">No agents yet.</p>
+          <p className="text-sm text-muted">
+            No agents yet.
+            {rights.write && !state.machines.some((one) => one.mine) && " An agent lives on a machine of yours."}
+          </p>
         ) : (
           <ul className="divide-y divide-edge rounded-lg border border-edge">
             {state.agents.map((agent) => (
@@ -39,7 +44,13 @@ export function Agents(): ReactNode {
             ))}
           </ul>
         )}
-        {rights.write && <Button size="sm" className="mt-2" onClick={ui.newAgent}>New agent</Button>}
+        {rights.write &&
+          (state.agents.length === 0 && !state.machines.some((one) => one.mine) ? (
+            <Button size="sm" className="mt-2" onClick={() => setAdding(true)}>Add a machine</Button>
+          ) : (
+            <Button size="sm" className="mt-2" onClick={ui.newAgent}>New agent</Button>
+          ))}
+        {adding && <MachineDialog onClose={() => setAdding(false)} />}
       </Section>
       {rights.restore && archived.length > 0 && (
         <Section title="Archived agents">

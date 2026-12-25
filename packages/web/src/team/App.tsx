@@ -7,8 +7,9 @@ import { currentLayers, shortcutsEnabled } from "../ui/overlay";
 import { ToastHost } from "../ui/Toast";
 import { TeamContext, type Ui } from "./context";
 import { NotBuilt } from "./parts";
+import { PasswordWall } from "./PasswordWall";
 import { rightsOf } from "./roles";
-import { at, go, href, useRoute, type Route, type Section } from "./route";
+import { at, go, href, parseRoute, useRoute, type Route, type Section } from "./route";
 import { useTeam, type TeamStore } from "./store";
 import type { TaskStatus } from "./types";
 import { Board } from "./board/Board";
@@ -21,6 +22,7 @@ import { JoinPage } from "./join/JoinPage";
 import { TeamPage } from "./people/TeamPage";
 import { ProjectPage } from "./projects/ProjectPage";
 import { ProjectsPage } from "./projects/ProjectsPage";
+import { SessionPage } from "./session/SessionPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { NewWorkspace, WorkspaceForm } from "./shell/NewWorkspace";
 import { Palette } from "./shell/Palette";
@@ -66,6 +68,8 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   useEffect(() => {
     if (state.phase !== "ready" || here === null || route.outside !== null || route.slug !== null) return;
     const rest = window.location.hash.replace(/^#\/?/, "") || "work";
+    // The effect runs again before the new address is read, and must not name the workspace twice.
+    if (parseRoute(window.location.hash).slug !== null) return;
     window.history.replaceState(null, "", at(rest, here.slug));
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, [state.phase, here?.slug, route]);
@@ -84,6 +88,14 @@ export function App({ store }: { store: TeamStore }): ReactNode {
       document.removeEventListener("visibilitychange", ask);
     };
   }, [store, state.phase]);
+
+  // A guest has no chats, so the address of one leads to the board.
+  const barred = state.phase === "ready" && route.section === "chat" && !rightsOf(here?.role).chat;
+  useEffect(() => {
+    if (!barred) return;
+    window.history.replaceState(null, "", href.board);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  }, [barred]);
 
   useEffect(() => {
     let prefix = 0;
@@ -111,14 +123,16 @@ export function App({ store }: { store: TeamStore }): ReactNode {
 
   return (
     <TeamContext.Provider value={value}>
-      {route.outside !== null ? (
+      {state.passwordOwed ? (
+        <PasswordWall store={store} />
+      ) : route.outside !== null ? (
         <JoinPage key={route.outside.code} outside={route.outside} />
       ) : elsewhere && state.phase === "ready" ? (
         // Nothing is drawn under another workspace's address: its pages would ask the open one for them.
         named === undefined ? <Unknown own={here.slug} /> : <Loading />
       ) : state.phase === "ready" ? (
         <Shell route={route}>
-          <Page route={route} />
+          {barred ? null : <Page route={route} />}
         </Shell>
       ) : (
         <Gate store={store} />
@@ -138,6 +152,7 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "work" && page === "") return <Board />;
   if (section === "work" && page === "task" && id !== null) return <TaskPage key={id} id={id} />;
   if (section === "work" && page === "inbox") return <InboxPage />;
+  if (section === "work" && page === "session" && id !== null && route.sub !== undefined) return <SessionPage machineId={id} sessionId={route.sub} />;
   if (section === "work" && page === "projects") return id === null ? <ProjectsPage /> : <ProjectPage key={id} id={id} />;
   if (section === "team" && page === "") return <TeamPage />;
   if (section === "settings" && page === "") return <SettingsPage />;
