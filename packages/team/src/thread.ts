@@ -3,7 +3,7 @@ import type { Unit } from "./feed.js";
 import { attach, fileOf, type TeamFile } from "./files.js";
 import type { Mention } from "./mentions.js";
 import { newId } from "./refusal.js";
-import { loadTask } from "./tasks.js";
+import { emitTask, loadTask } from "./tasks.js";
 
 /** Comments as they are kept, and what every change of one says to the feed. */
 
@@ -75,8 +75,7 @@ export async function announceComment(unit: Unit, row: pg.QueryResultRow, kind: 
 }
 
 export async function announceTask(unit: Unit, workspaceId: string, taskId: string): Promise<void> {
-  const task = await loadTask(unit.db, taskId);
-  await unit.emit(workspaceId, "task.changed", task, { project: task.projectId });
+  await emitTask(unit, workspaceId, "task.changed", await loadTask(unit.db, taskId));
 }
 
 export interface NewComment {

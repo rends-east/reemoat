@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { notFound, Refusal } from "./refusal.js";
+import { shownLinks, type Links } from "./ties.js";
 
 /** The one place that says what a person sees: every read, write and feed row is judged here. */
 
@@ -74,10 +75,24 @@ export function seenComment<T extends { system: { detail?: unknown } | null }>(s
   return { ...comment, system };
 }
 
-/** A project the reader does not see is left out of an event. */
-export function seenEntry<T extends { kind: string; data: Record<string, unknown> }>(projects: ReadonlySet<string>, entry: T): T {
-  if (entry.kind !== "project") return entry;
-  return { ...entry, data: Object.fromEntries(Object.entries(entry.data).filter(([, id]) => typeof id === "string" && projects.has(id))) };
+/** Whether `sight` sees a task of that project; `projects` is what `visibleProjects` answered. */
+export function taskSeer(sight: Sight, projects: ReadonlySet<string>): (project: string | null) => boolean {
+  return (project) => (project === null ? !guest(sight) : projects.has(project));
+}
+
+/** A project or a task the reader does not see is left out of an event; `named` says which tasks they see. */
+export function seenEntry<T extends { kind: string; data: Record<string, unknown> }>(projects: ReadonlySet<string>, entry: T, named: (taskId: string) => boolean): T {
+  const only = (seen: (id: string) => boolean): T => ({
+    ...entry,
+    data: Object.fromEntries(
+      Object.entries(entry.data).flatMap(([key, value]): [string, unknown][] => {
+        if (Array.isArray(value)) return [[key, value.filter((id) => seen(String(id)))]];
+        return typeof value === "string" && seen(value) ? [[key, value]] : [];
+      }),
+    ),
+  });
+  if (entry.kind === "project") return only((id) => projects.has(id));
+  return entry.kind === "parent" || entry.kind === "blockers" ? only(named) : entry;
 }
 
 /** A guest is told how a run went and when, not what it said. */
@@ -103,6 +118,10 @@ export interface Scope {
   from?: string | null;
   /** Who could see a project before the change. */
   before?: { access: string; people: string[] };
+  /** What a task's row names, to be shown to each reader as far as they see. */
+  links?: Links;
+  /** The projects of the tasks a history entry names. */
+  tasks?: Record<string, string | null>;
 }
 
 export interface Seen {
@@ -115,7 +134,7 @@ const HIDDEN: Seen = { kind: "hidden" };
 /** One feed row as `sight` may read it; `projects` is what `visibleProjects` answered. */
 export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: string, data: any, scope: Scope): Seen {
   const outsider = guest(sight);
-  const seesTask = (project: string | null): boolean => (project === null ? !outsider : projects.has(project));
+  const seesTask = taskSeer(sight, projects);
   const sawBefore = (): boolean => scope.before !== undefined && (scope.before.people.includes(sight.userId) || (scope.before.access === "workspace" && !outsider));
   switch (kind) {
     case "workspace.changed":
@@ -139,7 +158,7 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
     case "task.created":
     case "task.changed": {
       const project = scope.project ?? null;
-      if (seesTask(project)) return { kind, data: seenTask(sight, data) };
+      if (seesTask(project)) return { kind, data: { ...seenTask(sight, data), ...(scope.links === undefined ? {} : shownLinks(scope.links, seesTask)) } };
       return scope.from !== undefined && seesTask(scope.from) ? { kind: "task.gone", data: { id: data.id } } : HIDDEN;
     }
     case "run.changed":
@@ -151,8 +170,16 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return seesTask(scope.project ?? null) ? { kind, data: seenComment(sight, data) } : HIDDEN;
     case "comment.deleted":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
-    case "history.added":
-      return seesTask(scope.project ?? null) ? { kind, data: { ...data, entry: seenEntry(projects, data.entry) } } : HIDDEN;
+    case "history.added": {
+      const named = (id: string): boolean => scope.tasks?.[id] !== undefined && seesTask(scope.tasks[id] as string | null);
+      return seesTask(scope.project ?? null) ? { kind, data: { ...data, entry: seenEntry(projects, data.entry, named) } } : HIDDEN;
+    }
+    case "task.deleted":
+      return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "label.created":
+    case "label.changed":
+    case "label.deleted":
+      return { kind, data };
     default:
       return HIDDEN;
   }

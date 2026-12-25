@@ -7,6 +7,9 @@ import { bearerToken, boundedInt, errorEnvelope, jsonError, readJsonObject, type
 import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "./actor.js";
 import { changeAgent, createAgent, listAgents, listMachines, restoreAgent } from "./agents.js";
 import { previewStarts } from "./assign.js";
+import { changeTask, createTask, deleteTask, moveTask, type TaskChange } from "./edits.js";
+import { changeLabel, createLabel, deleteLabel, LABEL_COLORS, listLabels } from "./labels.js";
+import { searchTasks } from "./search.js";
 import { deleteComment, editComment, listComments, postComment, previewComment, resolveComment } from "./comments.js";
 import type { Feed } from "./feed.js";
 import { fileRoutes, fileTickets, ticketedContent } from "./fileroutes.js";
@@ -25,7 +28,7 @@ import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, readEvents, readRun } from "./runs.js";
 import { ROLES, type Role } from "./sight.js";
 import { usablePrefix, usableSlug } from "./slugs.js";
-import { changeTask, createTask, listTasks, readTask, TASK_STATUSES, type TaskChange } from "./tasks.js";
+import { listTasks, PRIORITIES, readTask, TASK_STATUSES } from "./tasks.js";
 import { longText } from "./text.js";
 import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
@@ -54,7 +57,7 @@ type Env = { Variables: { person: Person; credential: string; actor: Actor } };
 
 const BODY_BYTES = 1024 * 1024;
 const UPLOAD_PATH = /^\/team\/v1\/workspaces\/[^/]+\/files$/;
-const COMMENT_FILES = 20;
+const FILES_AT_ONCE = 20;
 const NAME_MAX = 80;
 const TITLE_MAX = 500;
 const WORKSPACE_TEXT_MAX = 32_000;
@@ -66,6 +69,9 @@ const PATH_MAX = 4_096;
 const AGENT_MODES = ["in_place", "worktree"] as const;
 const COMMENT_KINDS = ["comment", "progress_update"] as const;
 const KEY_MAX = 255;
+const LABEL_NAME_MAX = 60;
+const SEARCH_MAX = 200;
+const SEARCH_LIMIT = 50;
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -169,6 +175,38 @@ function fileIds(value: unknown): string[] {
   return read;
 }
 
+/** A real date written YYYY-MM-DD, or null. */
+function date(value: unknown, what: string): string | null {
+  if (value === null) return null;
+  const read = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : Number.NaN;
+  // A day the month does not have rolls into the next one.
+  if (Number.isNaN(read) || new Date(read).toISOString().slice(0, 10) !== value) throw badRequest(`${what} must be a date, YYYY-MM-DD`);
+  return value as string;
+}
+
+function listed(value: unknown, what: string): string[] {
+  const read = ids(value);
+  if (read === null) throw badRequest(`${what} must be a list of at most 100 ids`);
+  return [...new Set(read)];
+}
+
+/** What making and changing a task take alike; its title, description and status are read by each. */
+function taskFields(wanted: Record<string, unknown>): TaskChange {
+  const change: TaskChange = {};
+  if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "bad_request", "priority");
+  if (wanted["agentId"] !== undefined) change.agentId = optionalId(wanted["agentId"]);
+  if (wanted["personId"] !== undefined) change.personId = optionalId(wanted["personId"]);
+  if (change.agentId != null && change.personId != null) throw badRequest("a task has an agent or a person, not both");
+  if (wanted["projectId"] !== undefined) change.projectId = optionalId(wanted["projectId"]);
+  if (wanted["parentId"] !== undefined) change.parentId = optionalId(wanted["parentId"]);
+  if (wanted["stage"] !== undefined) change.stage = count(wanted["stage"], "stage", 1_000);
+  if (wanted["blockedBy"] !== undefined) change.blockedBy = listed(wanted["blockedBy"], "blockedBy");
+  if (wanted["labelIds"] !== undefined) change.labelIds = listed(wanted["labelIds"], "labelIds");
+  if (wanted["startOn"] !== undefined) change.startOn = date(wanted["startOn"], "startOn");
+  if (wanted["dueOn"] !== undefined) change.dueOn = date(wanted["dueOn"], "dueOn");
+  return change;
+}
+
 export function createTeamApp(options: AppOptions): Hono<Env> {
   const { pool, feed, hub, identity } = options;
   const online = (machineId: string): boolean => hub.online(machineId);
@@ -251,6 +289,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     if (lettered !== null) change.prefix = lettered;
     const limit = count(wanted["chainLimit"], "chainLimit", 100);
     if (limit !== null) change.chainLimit = limit;
+    if (wanted["childDone"] !== undefined) change.childDone = flag(wanted["childDone"], "childDone", true);
     return c.json(await changeWorkspace(feed, workspaceId, me(c), change));
   });
   app.delete(W, async (c) => {
@@ -388,11 +427,11 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaceId = await member(c);
     const wanted = await body(c);
     const task = {
+      ...taskFields(wanted),
       title: title(wanted["title"]),
       description: longText(wanted["description"] ?? "", "description"),
       status: status(wanted["status"] ?? "todo"),
-      agentId: optionalId(wanted["agentId"] ?? null),
-      ...(wanted["projectId"] === undefined && actor(c).run !== null ? {} : { projectId: optionalId(wanted["projectId"] ?? null) }),
+      fileIds: someFiles(wanted["fileIds"], "a task") ?? [],
     };
     return c.json(await createTask(feed, workspaceId, actor(c), task, flag(wanted["start"], "start", true), tell), 201);
   });
@@ -417,14 +456,59 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaceId = await member(c);
     const taskId = param(c, "t");
     const wanted = await body(c);
-    const change: TaskChange = {};
+    const change = taskFields(wanted);
     if (wanted["title"] !== undefined) change.title = title(wanted["title"]);
     // Its length is judged against what is there.
     if (wanted["description"] !== undefined) change.description = string(wanted["description"], "description");
     if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
-    if (wanted["agentId"] !== undefined) change.agentId = optionalId(wanted["agentId"]);
-    if (wanted["projectId"] !== undefined) change.projectId = optionalId(wanted["projectId"]);
     return c.json(await changeTask(feed, workspaceId, actor(c), taskId, change, flag(wanted["start"], "start", true), tell));
+  });
+  app.post(`${W}/tasks/:t/move`, async (c) => {
+    const workspaceId = await member(c);
+    const taskId = param(c, "t");
+    const wanted = await body(c);
+    const change = taskFields({ agentId: wanted["agentId"], personId: wanted["personId"] });
+    if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
+    const move = { above: optionalId(wanted["above"] ?? null), below: optionalId(wanted["below"] ?? null), change };
+    return c.json(await moveTask(feed, workspaceId, actor(c), taskId, move, flag(wanted["start"], "start", true), tell));
+  });
+  app.delete(`${W}/tasks/:t`, async (c) => {
+    await deleteTask(feed, options.store, await member(c), actor(c), param(c, "t"), tell);
+    return c.body(null, 204);
+  });
+
+  app.get(`${W}/labels`, async (c) => c.json({ labels: await listLabels(pool, await member(c), actor(c)) }));
+  app.post(`${W}/labels`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
+    return c.json(await createLabel(feed, workspaceId, me(c), name(wanted["name"], LABEL_NAME_MAX), color), 201);
+  });
+  app.patch(`${W}/labels/:l`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const change: { name?: string; color?: string } = {};
+    if (wanted["name"] !== undefined) change.name = name(wanted["name"], LABEL_NAME_MAX);
+    if (wanted["color"] !== undefined) change.color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
+    return c.json(await changeLabel(feed, workspaceId, me(c), param(c, "l"), change));
+  });
+  app.delete(`${W}/labels/:l`, async (c) => {
+    await deleteLabel(feed, await member(c), me(c), param(c, "l"));
+    return c.body(null, 204);
+  });
+
+  app.get(`${W}/search`, async (c) => {
+    const q = clean(c.req.query("q") ?? "").trim();
+    if (q.length === 0 || q.length > SEARCH_MAX) throw badRequest(`q must be 1 to ${SEARCH_MAX} characters`);
+    const projectId = c.req.query("projectId");
+    const search = {
+      q,
+      closed: c.req.query("closed") === "1",
+      projectId: projectId === undefined ? null : id(projectId),
+      limit: boundedInt(c.req.query("limit"), 20, SEARCH_LIMIT) || 20,
+      offset: boundedInt(c.req.query("offset"), 0, 1_000_000),
+    };
+    return c.json(await searchTasks(pool, await member(c), actor(c), search));
   });
   app.get(`${W}/tasks/:t/timeline`, async (c) => c.json(await timeline(pool, await member(c), actor(c), param(c, "t"))));
   app.post(`${W}/tasks/:t/retry`, async (c) => {
@@ -449,7 +533,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       kind: oneOf(wanted["kind"] ?? "comment", COMMENT_KINDS, "bad_request", "kind"),
       suppress: suppressed(wanted["suppressAgentIds"]),
       key,
-      fileIds: commentFiles(wanted["fileIds"]) ?? [],
+      fileIds: someFiles(wanted["fileIds"], "a comment") ?? [],
     };
     const { replayed, ...posted } = await postComment(feed, workspaceId, actor(c), taskId, comment, tell);
     return replayed === undefined ? c.json(posted, 201) : c.json({ ...posted, replayed }, 200);
@@ -468,7 +552,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       text: wanted["text"],
       expectedRevision: count(wanted["expectedRevision"], "expectedRevision", Number.MAX_SAFE_INTEGER),
       suppress: suppressed(wanted["suppressAgentIds"]),
-      fileIds: commentFiles(wanted["fileIds"]),
+      fileIds: someFiles(wanted["fileIds"], "a comment"),
     };
     return c.json(await editComment(feed, options.store, workspaceId, me(c), commentId, change, tell));
   });
@@ -511,10 +595,11 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   return app;
 
-  function commentFiles(value: unknown): string[] | null {
+  /** The files a comment or a new task takes; null for none said. */
+  function someFiles(value: unknown, what: string): string[] | null {
     if (value === undefined) return null;
     const read = fileIds(value);
-    if (read.length > COMMENT_FILES) throw badRequest(`a comment has at most ${COMMENT_FILES} files`);
+    if (read.length > FILES_AT_ONCE) throw badRequest(`${what} takes at most ${FILES_AT_ONCE} files at once`);
     if (read.length > 0) requireStore(options.store);
     return read;
   }

@@ -135,6 +135,12 @@ export async function files(w: World): Promise<void> {
   await w.call(ann, "PATCH", `${at}/tasks/${task}`, { projectId: null });
   check("a member does not remove another's", (await w.call(bob, "DELETE", `${at}/files/${id}`)).status, 403);
   await w.call(ann, "DELETE", `${at}/comments/${said.body.comment.id}`);
+  const draft = (await send(ann, "plan.txt", "words")).body.id as string;
+  const born = await w.call(ann, "POST", `${at}/tasks`, { title: "with a file", fileIds: [draft] });
+  check("a new task has its files from the start", [born.status, ((await (await get(ann, `/tasks/${born.body.id}/files`)).json()) as any).files.map((one: any) => one.id)], [201, [draft]]);
+  const many = async (): Promise<number> => (await w.call(ann, "GET", `${at}/tasks`)).body.tasks.length;
+  const count = await many();
+  check("one taken already makes no task", [refusal(await w.call(ann, "POST", `${at}/tasks`, { title: "again", fileIds: [draft] })), await many()], [[409, "file_taken"], count]);
   check("a comment deleted takes its files", (await get(ann, `/files/${id}`)).status, 404);
   check("from the disk as well", await until(() => (kept().some((name) => readFileSync(join(FILES, name)).equals(PNG)) ? null : true)), true);
   await w.call(ann, "DELETE", at, { name: "files" });

@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { sightOf, taskCondition } from "./sight.js";
 
 /** The first message of a run, from what the claiming transaction reads. */
 
@@ -19,12 +20,35 @@ async function fileLines(db: pg.PoolClient, taskId: string): Promise<string[]> {
   return rows.reverse().map((row) => `- ${row.name} (${row.size} bytes, id ${row.id})`);
 }
 
+const WHY: Record<string, string> = {
+  assign: "You were started because this task is assigned to you.",
+  status: "You were started because this task was taken out of the backlog.",
+  comment: "You were started because a comment on this task called for you.",
+  retry: "You were started to try an earlier run again.",
+  blockers_done: "You were started because everything this task waited for is closed.",
+  child_done: "You were started because subtasks of this task were closed.",
+};
+
+/** The subtasks the machine's owner sees: nothing else is named to their agent. */
+async function childLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string[]> {
+  const sight = await sightOf(db, row.workspace_id, row.owner_id);
+  if (sight === null) return [];
+  const params: unknown[] = [row.task_id];
+  const { rows } = await db.query(`SELECT t.number, t.title, t.status FROM tasks t WHERE t.parent_id = $1 AND ${taskCondition(sight, params, "t.project_id")} ORDER BY t.stage, t.number`, params);
+  return rows.map((one) => `- ${sight.prefix}-${one.number} ${one.title} (${one.status})`);
+}
+
 export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const comments = await planLines(db, row.plan);
   const task = [row.instructions, `Task #${row.number}: ${row.title}`, row.description];
   if (comments.length > 0) task.push("Comments to answer, oldest first:", ...comments);
   const files = await fileLines(db, row.task_id);
   if (files.length > 0) task.push(["Files on this task (team_file_get fetches one by its id):", ...files].join("\n"));
+  task.push(WHY[row.cause] ?? "");
+  if (row.cause === "child_done") {
+    const children = await childLines(db, row);
+    if (children.length > 0) task.push(["Its subtasks:", ...children].join("\n"));
+  }
   const guide = [
     "You work on a shared task board. Tools: team_read (the task and its comments), team_people (who can be mentioned), team_comment, team_task_update and team_task_create.",
     row.trigger_id === null || comments.length === 0

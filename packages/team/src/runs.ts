@@ -35,6 +35,7 @@ export interface Run {
   try: number;
   retryOf: string | null;
   chain: number;
+  cause: string;
 }
 
 /** What the server says back to a machine about a write. */
@@ -74,6 +75,7 @@ export function runOf(row: pg.QueryResultRow): Run {
     try: row.try,
     retryOf: row.retry_of,
     chain: row.chain,
+    cause: row.cause,
   };
 }
 
@@ -89,6 +91,7 @@ export interface Queued {
   resumeFrom?: string | null;
   fresh?: boolean;
   notBefore?: number | null;
+  cause?: string;
 }
 
 export async function queueRun(
@@ -101,8 +104,8 @@ export async function queueRun(
   more: Queued = {},
 ): Promise<Run> {
   const { rows } = await unit.db.query(
-    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before) " +
-      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING *",
+    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause) " +
+      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING *",
     [
       newId("r"),
       workspaceId,
@@ -122,6 +125,7 @@ export async function queueRun(
       more.resumeFrom ?? null,
       more.fresh ?? false,
       more.notBefore ?? null,
+      more.cause ?? "assign",
     ],
   );
   unit.after(() => notify(agent.machineId));

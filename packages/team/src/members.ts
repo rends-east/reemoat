@@ -2,6 +2,7 @@ import type pg from "pg";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { release } from "./dispatch.js";
+import { unassign } from "./edits.js";
 import { enter, FEED_LEFT, FEED_ROLE, type Feed, type Unit } from "./feed.js";
 import { addPeople, announceProject, heldProject } from "./projects.js";
 import { notFound, Refusal } from "./refusal.js";
@@ -132,6 +133,7 @@ async function requireAnotherOwner(db: pg.PoolClient, workspaceId: string, membe
 async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member, tell: Tell): Promise<void> {
   await requireAnotherOwner(unit.db, workspaceId, member);
   await depart(unit, workspaceId, member.userId, tell);
+  await unassign(unit, workspaceId, member.userId);
   await unplace(unit, workspaceId, member.userId);
   await unit.db.query("DELETE FROM members WHERE workspace_id = $1 AND user_id = $2", [workspaceId, member.userId]);
   await unit.emit(workspaceId, "member.removed", { userId: member.userId, name: member.name, email: member.email, role: member.role });

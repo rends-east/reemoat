@@ -20,7 +20,11 @@ export type FeedKind =
   | "comment.created"
   | "comment.changed"
   | "comment.deleted"
-  | "history.added";
+  | "history.added"
+  | "task.deleted"
+  | "label.created"
+  | "label.changed"
+  | "label.deleted";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;

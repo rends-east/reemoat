@@ -106,6 +106,7 @@ export async function startOn(unit: Unit, workspaceId: string, wanted: Wanted, t
     chain: wanted.chain,
     byRun: wanted.byRun,
     wake: wanted.wake ?? false,
+    cause: "comment",
   });
   await announceRun(unit, workspaceId, run);
   return said("queued", null, run.id);

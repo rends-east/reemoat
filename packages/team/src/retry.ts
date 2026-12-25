@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { topOf } from "./edits.js";
 import { chainAfter, chainLine, mayStart, overChain, personActed, release, startOn } from "./dispatch.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
@@ -37,6 +38,7 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<bo
     wake: run.wake,
     try: run.try + 1,
     retryOf: run.id,
+    cause: "retry",
     resumeFrom: run.id,
     notBefore: delay === 0 ? null : Date.now() + delay,
   });
@@ -78,7 +80,8 @@ export async function failed(unit: Unit, run: pg.QueryResultRow, tell: Tell): Pr
   });
   await wake(unit, run, tell);
   if (!SERVER_FAILED.has(run.error_code) || (await live(unit.db, run.task_id))) return;
-  const moved = await unit.db.query("UPDATE tasks SET status = 'todo', updated_at = $2 WHERE id = $1 AND status = 'in_progress' RETURNING id", [run.task_id, Date.now()]);
+  const top = await topOf(unit.db, run.workspace_id, "todo", run.task_id);
+  const moved = await unit.db.query("UPDATE tasks SET status = 'todo', position = $3, updated_at = $2 WHERE id = $1 AND status = 'in_progress' RETURNING id", [run.task_id, Date.now(), top]);
   if (moved.rowCount === 0) return;
   await record(unit, run.workspace_id, run.task_id, { type: "system", id: "system" }, "status", { from: "in_progress", to: "todo" });
   await announceTask(unit, run.workspace_id, run.task_id);
@@ -119,6 +122,7 @@ async function retry(unit: Unit, sight: Sight, task: pg.QueryResultRow, source: 
     thread,
     resumeFrom: fresh ? null : (source?.id ?? null),
     fresh,
+    cause: "retry",
   });
   await announceRun(unit, workspaceId, run);
   await record(unit, workspaceId, task.id, { type: "person", id: sight.userId }, "retried", { runId: run.id });

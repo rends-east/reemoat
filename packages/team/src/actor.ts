@@ -69,8 +69,10 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/files\/\w+$/ },
   { method: "GET", path: /^\/files\/\w+\/content$/ },
   { method: "GET", path: /^\/tasks\/\w+\/files$/ },
-  { method: "PATCH", path: /^\/tasks\/\w+$/, fields: ["title", "description", "status"] },
-  { method: "POST", path: /^\/tasks$/, fields: ["title", "description", "status", "agentId", "projectId"] },
+  { method: "PATCH", path: /^\/tasks\/\w+$/, fields: ["title", "description", "status", "priority", "parentId", "stage", "blockedBy", "labelIds"] },
+  { method: "POST", path: /^\/tasks$/, fields: ["title", "description", "status", "agentId", "projectId", "priority", "parentId", "stage", "blockedBy", "labelIds"] },
+  { method: "GET", path: /^\/search$/ },
+  { method: "GET", path: /^\/labels$/ },
 ];
 
 const forbidden = (): Refusal => new Refusal(403, "run_forbidden", "an agent may not do this");

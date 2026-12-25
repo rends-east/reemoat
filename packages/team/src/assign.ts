@@ -6,7 +6,8 @@ import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { announceRun, queueRun, runOf } from "./runs.js";
 import { need, taskCondition } from "./sight.js";
-import { systemLine } from "./thread.js";
+import { notStarted, type Mover } from "./starts.js";
+import { isWaiting } from "./ties.js";
 
 /** What a task's agent and status start and take back. */
 
@@ -25,25 +26,19 @@ export function decide(before: State | null, after: State): "assign" | "status" 
   return before.status === "backlog" && !parked(after.status) ? "status" : null;
 }
 
-/** Who makes the change: the person it is made for, and the agent's run if an agent does. */
-export interface Mover {
-  userId: string;
-  byRun: string | null;
-}
-
 /** An agent already waiting on the task takes the change in. */
 async function waiting(db: pg.PoolClient, taskId: string, agentId: string): Promise<string | null> {
   const sql = "SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status IN ('queued', 'claimed', 'waiting_folder') AND NOT cancelling ORDER BY ord DESC LIMIT 1";
   return (await db.query(sql, [taskId, agentId])).rows[0]?.id ?? null;
 }
 
-async function start(unit: Unit, workspaceId: string, taskId: string, agent: Placed, mover: Mover, tell: Tell): Promise<Outcome> {
+async function start(unit: Unit, workspaceId: string, taskId: string, agent: Placed, mover: Mover, cause: string, tell: Tell): Promise<Outcome> {
   const chain = mover.byRun === null ? 1 : await chainAfter(unit.db, mover.byRun);
   if (await overChain(unit.db, workspaceId, chain)) {
     await chainLine(unit, workspaceId, taskId, null);
     return blocked(agent.id, "chain_limit");
   }
-  const run = await queueRun(unit, workspaceId, taskId, agent, mover.userId, tell.notify, { chain, byRun: mover.byRun });
+  const run = await queueRun(unit, workspaceId, taskId, agent, mover.userId, tell.notify, { chain, byRun: mover.byRun, cause });
   await announceRun(unit, workspaceId, run);
   return { type: "agent", id: agent.id, status: "queued", reason: null, runId: run.id };
 }
@@ -74,6 +69,7 @@ export async function follow(
   const why = decide(before, after);
   if (why === null || !wanted || after.agentId === null) return null;
   const agentId = after.agentId;
+  if (await isWaiting(unit.db, task.id)) return { type: "agent", id: agentId, status: "deferred", reason: "waiting_on_tasks", runId: null };
   if (why === "status") {
     const own = await unit.db.query("SELECT 1 FROM runs WHERE id = $1 AND task_id = $2 AND agent_id = $3", [mover.byRun, task.id, agentId]);
     if (own.rowCount !== 0) return { type: "agent", id: agentId, status: "deferred", reason: "already_active", runId: mover.byRun };
@@ -82,10 +78,10 @@ export async function follow(
   }
   const may = await mayStart(unit.db, workspaceId, agentId, mover.userId, task.project_id);
   if ("reason" in may) {
-    await systemLine(unit, workspaceId, task.id, null, "Nobody was started: the agent cannot be called here.", { code: "not_started" });
+    await notStarted(unit, workspaceId, task.id);
     return blocked(agentId, may.reason);
   }
-  return start(unit, workspaceId, task.id, may.agent, mover, tell);
+  return start(unit, workspaceId, task.id, may.agent, mover, why, tell);
 }
 
 export interface Wanted {
@@ -113,6 +109,7 @@ export async function previewStarts(pool: pg.Pool, workspaceId: string, userId: 
         const after: State = { status: one.status ?? before?.status ?? "todo", agentId: one.agentId === undefined ? (before?.agentId ?? null) : one.agentId };
         const reason = decide(before, after);
         if (reason === null || after.agentId === null) continue;
+        if (row !== undefined && (await isWaiting(db, row.id))) continue;
         if (reason === "status" && row !== undefined && (await waiting(db, row.id, after.agentId)) !== null) continue;
         if ("reason" in (await mayStart(db, workspaceId, after.agentId, userId, row?.project_id ?? null))) continue;
         starts.push({ index, agentId: after.agentId, reason });

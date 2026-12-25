@@ -1,128 +1,103 @@
 import type pg from "pg";
-import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
-import { follow } from "./assign.js";
+import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
-import { personActed, type Outcome } from "./dispatch.js";
-import type { Feed, Unit } from "./feed.js";
-import { record } from "./history.js";
-import type { Tell } from "./members.js";
-import { notFound, newId, Refusal } from "./refusal.js";
+import type { Unit } from "./feed.js";
+import { notFound } from "./refusal.js";
 import { runOf, type Run } from "./runs.js";
-import { need, requireSight, seenRun, seenTask, seesProject, sightOf, taskCondition, type Sight } from "./sight.js";
-import { longText } from "./text.js";
-import { announceTask, projectOf } from "./thread.js";
+import { requireSight, seenRun, seenTask, taskCondition, taskSeer, visibleProjects, type Sight } from "./sight.js";
+import { linksOf, shownLinks, type Links } from "./ties.js";
+
+/** A task as it is read: its own row, its newest run, and as much of its links as the reader sees. */
 
 export const TASK_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled"];
+export const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
 
-export interface Task {
+/** What every reader of the task is shown alike. */
+export interface TaskBase {
   id: string;
   number: number;
   key: string;
   title: string;
   description: string;
   status: string;
+  priority: string;
   agentId: string | null;
+  personId: string | null;
   projectId: string | null;
+  stage: number | null;
+  labelIds: string[];
+  startOn: string | null;
+  dueOn: string | null;
+  position: number;
   createdBy: string;
   createdAt: number;
   updatedAt: number;
   run: Run | null;
 }
 
-export interface TaskChange {
-  title?: string;
-  description?: string;
-  status?: string;
-  agentId?: string | null;
-  projectId?: string | null;
+export type Task = TaskBase & ReturnType<typeof shownLinks>;
+
+export interface Loaded {
+  base: TaskBase;
+  links: Links;
 }
 
-export interface NewTask {
-  title: string;
-  description: string;
-  status: string;
-  agentId: string | null;
-  /** Left out by an agent: its own task's. */
-  projectId?: string | null;
+export const RUNS_OF = "SELECT * FROM runs WHERE task_id = $1 ORDER BY ord DESC";
+
+/** Rows of `tasks` with what hangs on them, in a fixed number of queries. */
+export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.QueryResultRow[]): Promise<Loaded[]> {
+  const ids = rows.map((row) => row.id as string);
+  const newest = await db.query("SELECT DISTINCT ON (task_id) * FROM runs WHERE task_id = ANY($1) ORDER BY task_id, ord DESC", [ids]);
+  const runs = new Map(newest.rows.map((row) => [row.task_id as string, runOf(row)]));
+  const named = await db.query("SELECT t.task_id, l.id FROM task_labels t JOIN labels l ON l.id = t.label_id WHERE t.task_id = ANY($1) ORDER BY l.folded, l.id", [ids]);
+  const labels = new Map<string, string[]>(ids.map((id) => [id, []]));
+  for (const row of named.rows) labels.get(row.task_id)?.push(row.id);
+  const links = await linksOf(db, ids);
+  return rows.map((row) => ({
+    links: links.get(row.id) as Links,
+    base: {
+      id: row.id,
+      number: row.number,
+      key: `${prefix}-${row.number}`,
+      title: row.title,
+      description: row.description,
+      status: row.status,
+      priority: row.priority,
+      agentId: row.agent_id,
+      personId: row.person_id,
+      projectId: row.project_id,
+      stage: row.stage,
+      labelIds: labels.get(row.id) as string[],
+      startOn: row.start_on,
+      dueOn: row.due_on,
+      position: row.position,
+      createdBy: row.created_by,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+      run: runs.get(row.id) ?? null,
+    },
+  }));
 }
 
-function taskOf(prefix: string, row: pg.QueryResultRow, run: Run | null): Task {
-  return {
-    id: row.id,
-    number: row.number,
-    key: `${prefix}-${row.number}`,
-    title: row.title,
-    description: row.description,
-    status: row.status,
-    agentId: row.agent_id,
-    projectId: row.project_id,
-    createdBy: row.created_by,
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
-    run,
-  };
+export async function loadTask(db: pg.PoolClient, taskId: string): Promise<Loaded> {
+  const { rows } = await db.query("SELECT t.*, w.prefix FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.id = $1", [taskId]);
+  return (await loadRows(db, rows[0].prefix, rows))[0] as Loaded;
 }
 
-const RUNS_OF = "SELECT * FROM runs WHERE task_id = $1 ORDER BY ord DESC";
-
-async function newestRun(db: pg.PoolClient, taskId: string): Promise<Run | null> {
-  const row = (await db.query(`${RUNS_OF} LIMIT 1`, [taskId])).rows[0];
-  return row === undefined ? null : runOf(row);
+/** The feed keeps the links apart, and shows each reader theirs when the row is sent. */
+export async function emitTask(unit: Unit, workspaceId: string, kind: "task.created" | "task.changed", loaded: Loaded, from?: string | null): Promise<void> {
+  const scope = { project: loaded.base.projectId, links: loaded.links, ...(from === undefined ? {} : { from }) };
+  await unit.emit(workspaceId, kind, loaded.base, scope);
 }
 
-/** The task as it stands, for the feed. */
-export async function loadTask(db: pg.PoolClient, taskId: string): Promise<Task> {
-  const row = (await db.query("SELECT t.*, w.prefix FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.id = $1", [taskId])).rows[0];
-  return taskOf(row.prefix, row, await newestRun(db, taskId));
+/** Tasks as `sight` reads them. */
+export async function viewed(db: pg.PoolClient, sight: Sight, loaded: Loaded[]): Promise<Task[]> {
+  const sees = taskSeer(sight, await visibleProjects(db, sight));
+  return loaded.map(({ base, links }) => seenTask(sight, { ...base, ...shownLinks(links, sees) }));
 }
 
-/** A project the writer sees, or a task in none. */
-async function requireProject(unit: Unit, sight: Sight, projectId: string | null): Promise<void> {
-  if (projectId === null) return;
-  const row = (await unit.db.query("SELECT id, access FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, sight.workspaceId])).rows[0];
-  if (row === undefined || !seesProject(sight, { id: row.id, access: row.access })) throw notFound();
-}
-
-/** An agent takes work while it is not archived, and only in a project its machine's owner sees. */
-async function requireAgent(unit: Unit, sight: Sight, agentId: string, projectId: string | null): Promise<void> {
-  const row = (
-    await unit.db.query("SELECT a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, sight.workspaceId])
-  ).rows[0];
-  if (row === undefined) throw notFound();
-  if (row.archived) throw new Refusal(409, "agent_archived", "that agent is archived");
-  if (projectId === null) return;
-  const owner = await sightOf(unit.db, sight.workspaceId, row.owner_id);
-  const project = (await unit.db.query("SELECT id, access FROM projects WHERE id = $1", [projectId])).rows[0];
-  if (owner === null || !seesProject(owner, { id: project.id, access: project.access })) {
-    throw new Refusal(403, "agent_cannot_see_project", "that agent's owner does not see this project");
-  }
-}
-
-export type Written = Task & { outcome: Outcome | null };
-
-export async function createTask(feed: Feed, workspaceId: string, actor: Actor, wanted: NewTask, start: boolean, tell: Tell): Promise<Written> {
-  return feed.write(async (unit) => {
-    const sight = await enterActor(unit, workspaceId, actor);
-    need(sight, "owner", "admin", "member");
-    // An agent's task goes where its own is, unless it says.
-    const projectId = wanted.projectId === undefined ? await projectOf(unit.db, actor.run?.taskId ?? "") : wanted.projectId;
-    await requireProject(unit, sight, projectId);
-    if (wanted.agentId !== null) await requireAgent(unit, sight, wanted.agentId, projectId);
-    const number = (await unit.db.query("UPDATE workspaces SET task_seq = task_seq + 1 WHERE id = $1 RETURNING task_seq", [workspaceId])).rows[0].task_seq;
-    const now = Date.now();
-    const { rows } = await unit.db.query(
-      "INSERT INTO tasks (id, workspace_id, number, title, description, status, agent_id, project_id, created_by, created_at, updated_at) " +
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING *",
-      [newId("t"), workspaceId, number, wanted.title, wanted.description, wanted.status, wanted.agentId, projectId, actor.userId, now],
-    );
-    const id = rows[0].id as string;
-    await unit.emit(workspaceId, "task.created", taskOf(sight.prefix, rows[0], null), { project: projectId });
-    await record(unit, workspaceId, id, authorOf(actor), "created");
-    const outcome = await follow(unit, workspaceId, null, rows[0], { userId: actor.userId, byRun: actor.run?.id ?? null }, start, tell);
-    const run = await newestRun(unit.db, id);
-    if (run !== null) await announceTask(unit, workspaceId, id);
-    return { ...seenTask(sight, taskOf(sight.prefix, rows[0], run)), outcome };
-  });
+export async function viewedTask(db: pg.PoolClient, sight: Sight, taskId: string): Promise<Task> {
+  return (await viewed(db, sight, [await loadTask(db, taskId)]))[0] as Task;
 }
 
 /** The task, if `sight` sees it. */
@@ -133,46 +108,6 @@ export async function heldTask(db: pg.PoolClient, sight: Sight, taskId: string):
   return row;
 }
 
-export async function changeTask(feed: Feed, workspaceId: string, actor: Actor, taskId: string, change: TaskChange, start: boolean, tell: Tell): Promise<Written> {
-  return feed.write(async (unit) => {
-    const sight = await enterActor(unit, workspaceId, actor);
-    need(sight, "owner", "admin", "member");
-    const before = await heldTask(unit.db, sight, taskId);
-    const title = change.title ?? before.title;
-    const description = change.description === undefined ? before.description : longText(change.description, "description", before.description);
-    const status = change.status ?? before.status;
-    const agentId = change.agentId === undefined ? before.agent_id : change.agentId;
-    const projectId = change.projectId === undefined ? before.project_id : change.projectId;
-    const moved = projectId !== before.project_id;
-    if (moved) await requireProject(unit, sight, projectId);
-    if (agentId !== before.agent_id && agentId !== null) await requireAgent(unit, sight, agentId, projectId);
-    if (title === before.title && description === before.description && status === before.status && agentId === before.agent_id && !moved) {
-      return { ...seenTask(sight, taskOf(sight.prefix, before, await newestRun(unit.db, taskId))), outcome: null };
-    }
-    const { rows } = await unit.db.query("UPDATE tasks SET title = $2, description = $3, status = $4, agent_id = $5, project_id = $6, updated_at = $7 WHERE id = $1 RETURNING *", [
-      taskId,
-      title,
-      description,
-      status,
-      agentId,
-      projectId,
-      Date.now(),
-    ]);
-    const who = authorOf(actor);
-    if (title !== before.title) await record(unit, workspaceId, taskId, who, "title", { from: before.title, to: title });
-    if (description !== before.description) await record(unit, workspaceId, taskId, who, "description");
-    if (status !== before.status) await record(unit, workspaceId, taskId, who, "status", { from: before.status, to: status });
-    if (agentId !== before.agent_id) await record(unit, workspaceId, taskId, who, "agent", { from: before.agent_id, to: agentId });
-    if (moved) await record(unit, workspaceId, taskId, who, "project", { from: before.project_id, to: projectId });
-    if (actor.run === null && (status !== before.status || agentId !== before.agent_id)) await personActed(unit.db, taskId);
-    const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
-    const outcome = await follow(unit, workspaceId, { status: before.status, agentId: before.agent_id }, rows[0], mover, start, tell);
-    const task = taskOf(sight.prefix, rows[0], await newestRun(unit.db, taskId));
-    await unit.emit(workspaceId, "task.changed", task, { project: projectId, ...(moved ? { from: before.project_id } : {}) });
-    return { ...seenTask(sight, task), outcome };
-  });
-}
-
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
 export async function readTask(pool: pg.Pool, workspaceId: string, actor: Actor, taskId: string): Promise<Task & { runs: Run[] }> {
@@ -180,9 +115,10 @@ export async function readTask(pool: pg.Pool, workspaceId: string, actor: Actor,
     pool,
     async (db) => {
       const sight = await actorSight(db, workspaceId, actor);
-      const row = await heldTask(db, sight, taskId);
+      await heldTask(db, sight, taskId);
+      const task = await viewedTask(db, sight, taskId);
       const runs = (await db.query(RUNS_OF, [taskId])).rows.map((one) => seenRun(sight, runOf(one)));
-      return { ...taskOf(sight.prefix, row, runs[0] ?? null), runs };
+      return { ...task, runs };
     },
     reading,
   );
@@ -194,11 +130,9 @@ export async function listTasks(pool: pg.Pool, workspaceId: string, userId: stri
     async (db) => {
       const sight = await requireSight(db, workspaceId, userId);
       const seq = Number((await db.query("SELECT feed_seq FROM workspaces WHERE id = $1", [workspaceId])).rows[0].feed_seq);
-      const newest = await db.query("SELECT DISTINCT ON (task_id) * FROM runs WHERE workspace_id = $1 ORDER BY task_id, ord DESC", [workspaceId]);
-      const runs = new Map(newest.rows.map((row) => [row.task_id as string, runOf(row)]));
       const params: unknown[] = [workspaceId];
       const { rows } = await db.query(`SELECT * FROM tasks t WHERE t.workspace_id = $1 AND ${taskCondition(sight, params, "t.project_id")} ORDER BY t.number`, params);
-      return { tasks: rows.map((row) => seenTask(sight, taskOf(sight.prefix, row, runs.get(row.id) ?? null))), seq };
+      return { tasks: await viewed(db, sight, await loadRows(db, sight.prefix, rows)), seq };
     },
     // One snapshot, so the list is true at exactly that number.
     reading,
