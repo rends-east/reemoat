@@ -8,7 +8,7 @@ import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "
 import { changeAgent, createAgent, listAgents, listMachines, restoreAgent } from "./agents.js";
 import { previewStarts } from "./assign.js";
 import { inboxRoutes } from "./inboxroutes.js";
-import { changeTask, createTask, deleteTask, moveTask, type TaskChange } from "./edits.js";
+import { changeTask, changeTasks, createTask, deleteProject, deleteTask, deleteTasks, moveTask, type TaskChange } from "./edits.js";
 import { changeLabel, createLabel, deleteLabel, LABEL_COLORS, listLabels } from "./labels.js";
 import { searchTasks } from "./search.js";
 import { deleteComment, editComment, listComments, postComment, previewComment, resolveComment } from "./comments.js";
@@ -23,7 +23,7 @@ import { createLink, joinByLink, listLinks, revokeLinks, showLink } from "./link
 import { owns, type LiveTicket } from "./live.js";
 import { changeRole, leaveWorkspace, listMembers, removeMember, setGuestProjects, type Tell } from "./members.js";
 import { foldEmail } from "./people.js";
-import { addToProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, PROJECT_ACCESS, removeFromProject } from "./projects.js";
+import { addToProject, archiveProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, LEAD_TYPES, PROJECT_ACCESS, PROJECT_STATUSES, removeFromProject, type ProjectFields } from "./projects.js";
 import { badRequest, clean, notFound, Refusal } from "./refusal.js";
 import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, readEvents, readRun } from "./runs.js";
@@ -191,6 +191,31 @@ function listed(value: unknown, what: string): string[] {
   return [...new Set(read)];
 }
 
+const BATCH_MAX = 500;
+
+function batchIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > BATCH_MAX || !value.every((one) => typeof one === "string" && /^\w{1,100}$/.test(one))) {
+    throw badRequest(`ids must be a list of 1 to ${BATCH_MAX} tasks`);
+  }
+  return [...new Set(value as string[])];
+}
+
+/** Only what was sent; null clears what can be empty. */
+function projectFields(wanted: Record<string, unknown>): ProjectFields {
+  const change: ProjectFields = {};
+  if (wanted["description"] !== undefined) {
+    if (typeof wanted["description"] !== "string") throw badRequest("description must be a string");
+    change.description = wanted["description"];
+  }
+  if (wanted["status"] !== undefined) change.status = oneOf(wanted["status"], PROJECT_STATUSES, "bad_request", "status");
+  if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "bad_request", "priority");
+  if (wanted["leadType"] !== undefined) change.leadType = wanted["leadType"] === null ? null : oneOf(wanted["leadType"], LEAD_TYPES, "bad_request", "leadType");
+  if (wanted["leadId"] !== undefined) change.leadId = optionalId(wanted["leadId"]);
+  if (wanted["startOn"] !== undefined) change.startOn = date(wanted["startOn"], "startOn");
+  if (wanted["dueOn"] !== undefined) change.dueOn = date(wanted["dueOn"], "dueOn");
+  return change;
+}
+
 /** What making and changing a task take alike; its title, description and status are read by each. */
 function taskFields(wanted: Record<string, unknown>): TaskChange {
   const change: TaskChange = {};
@@ -215,7 +240,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   const app = new Hono<Env>();
 
   app.onError((error, c) => {
-    if (error instanceof Refusal) return jsonError(c, error.status as ErrorStatus, error.code, error.message);
+    if (error instanceof Refusal) return jsonError(c, error.status as ErrorStatus, error.code, error.message, error.detail);
     options.onWarning(`${c.req.method} ${c.req.path}: ${error.message}`);
     return c.json(errorEnvelope("internal_error", "the request failed"), 500);
   });
@@ -368,18 +393,28 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaceId = await member(c);
     const wanted = await body(c);
     const access = oneOf(wanted["access"] ?? "workspace", PROJECT_ACCESS, "bad_request", "access");
-    return c.json(await createProject(feed, workspaceId, me(c), name(wanted["name"], PROJECT_NAME_MAX), access), 201);
+    return c.json(await createProject(feed, workspaceId, me(c), name(wanted["name"], PROJECT_NAME_MAX), access, projectFields(wanted)), 201);
   });
   app.get(`${W}/projects`, async (c) => c.json({ projects: await listProjects(pool, await member(c), me(c)) }));
   app.get(`${W}/projects/private`, async (c) => c.json({ projects: await listPrivate(pool, await member(c), me(c)) }));
   app.patch(`${W}/projects/:p`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const change: { name?: string; access?: string; people?: string[] } = {};
+    const change: ProjectFields & { name?: string; access?: string; people?: string[] } = projectFields(wanted);
     if (wanted["name"] !== undefined) change.name = name(wanted["name"], PROJECT_NAME_MAX);
     if (wanted["access"] !== undefined) change.access = oneOf(wanted["access"], PROJECT_ACCESS, "bad_request", "access");
     if (wanted["people"] !== undefined) change.people = people(wanted["people"]);
     return c.json(await changeProject(feed, workspaceId, me(c), param(c, "p"), change));
+  });
+  for (const [path, archived] of [["archive", true], ["restore", false]] as const) {
+    app.post(`${W}/projects/:p/${path}`, async (c) => c.json(await archiveProject(feed, await member(c), me(c), param(c, "p"), archived)));
+  }
+  app.delete(`${W}/projects/:p`, async (c) => {
+    const workspaceId = await member(c);
+    const said = c.req.query("tasks");
+    const tasks = said === undefined ? null : oneOf(said, ["keep", "delete"] as const, "bad_request", "tasks");
+    await deleteProject(feed, options.store, workspaceId, actor(c), param(c, "p"), tasks, tell);
+    return c.body(null, 204);
   });
   app.get(`${W}/projects/:p/people`, async (c) => c.json({ people: await listPeople(pool, await member(c), me(c), param(c, "p")) }));
   app.post(`${W}/projects/:p/people`, async (c) => {
@@ -454,6 +489,30 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     return c.json({ starts: await previewStarts(pool, workspaceId, me(c), wanted) });
   });
   app.get(`${W}/tasks/:t`, async (c) => c.json(await readTask(pool, await member(c), actor(c), param(c, "t"))));
+  app.post(`${W}/tasks/batch`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const sent = wanted["change"] ?? {};
+    if (typeof sent !== "object" || sent === null || Array.isArray(sent)) throw badRequest("change must be an object");
+    const fields = sent as Record<string, unknown>;
+    if (["title", "description", "duplicateOf", "blockedBy", "labelIds"].some((key) => fields[key] !== undefined)) throw badRequest("that is not changed in many tasks at once");
+    const change = taskFields(fields);
+    if (fields["status"] !== undefined) change.status = status(fields["status"]);
+    const batch = {
+      ids: batchIds(wanted["ids"]),
+      change,
+      add: listed(wanted["addLabelIds"] ?? [], "addLabelIds"),
+      remove: listed(wanted["removeLabelIds"] ?? [], "removeLabelIds"),
+      start: flag(wanted["start"], "start", true),
+      dry: flag(wanted["dryRun"], "dryRun", false),
+    };
+    return c.json(await changeTasks(feed, workspaceId, actor(c), batch, tell));
+  });
+  app.post(`${W}/tasks/batch-delete`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    return c.json(await deleteTasks(feed, options.store, workspaceId, actor(c), batchIds(wanted["ids"]), flag(wanted["dryRun"], "dryRun", false), tell));
+  });
   app.patch(`${W}/tasks/:t`, async (c) => {
     const workspaceId = await member(c);
     const taskId = param(c, "t");
@@ -463,6 +522,11 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     // Its length is judged against what is there.
     if (wanted["description"] !== undefined) change.description = string(wanted["description"], "description");
     if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
+    if (wanted["duplicateOf"] !== undefined) {
+      if (Object.keys(wanted).some((key) => key !== "duplicateOf" && key !== "start")) throw badRequest("duplicateOf is sent alone");
+      if (typeof wanted["duplicateOf"] !== "string") throw badRequest("duplicateOf must be a task");
+      change.duplicateOf = id(wanted["duplicateOf"]);
+    }
     return c.json(await changeTask(feed, workspaceId, actor(c), taskId, change, flag(wanted["start"], "start", true), tell));
   });
   app.post(`${W}/tasks/:t/move`, async (c) => {

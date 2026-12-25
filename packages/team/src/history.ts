@@ -38,7 +38,7 @@ export async function record(unit: Unit, workspaceId: string, taskId: string, ac
 
 /** The tasks entries speak of. */
 function namedIn(entries: { kind: string; data: Record<string, unknown> }[]): string[] {
-  const about = entries.filter((one) => one.kind === "parent" || one.kind === "blockers");
+  const about = entries.filter((one) => ["parent", "blockers", "duplicate"].includes(one.kind));
   return [...new Set(about.flatMap((one) => Object.values(one.data).flat()).filter((id): id is string => typeof id === "string"))];
 }
 

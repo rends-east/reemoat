@@ -117,7 +117,7 @@ export async function people(w: World): Promise<void> {
   const from = tapes.gus.got.length;
   await w.call(boss, "PATCH", `${at}/tasks/${inOpen.id}`, { projectId: null });
   await until(() => tapes.gus.got.length > from);
-  check("a task taken out of a guest's sight is gone for them", tapes.gus.got.slice(from).filter((one) => one.kind !== "hidden").map((one) => [one.kind, one.data?.id]), [["task.gone", inOpen.id]]);
+  check("a task taken out of a guest's sight is gone for them", tapes.gus.got.slice(from).filter((one) => one.kind.startsWith("task.")).map((one) => [one.kind, one.data?.id]), [["task.gone", inOpen.id]]);
 
   // Somebody goes, and their machine, agents and runs go with them.
   const mac = w.machine(cat, "mac");

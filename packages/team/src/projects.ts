@@ -2,6 +2,7 @@ import type pg from "pg";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
+import { longText } from "./text.js";
 import { guest, need, projectCondition, requireSight, seesProject, type Sight } from "./sight.js";
 
 export interface Project {
@@ -12,6 +13,30 @@ export interface Project {
   mine: boolean;
   /** Of a private one: who, beside the owners and admins in its list, decides who else is. */
   manager: string | null;
+  /** Not shown to a guest. */
+  description?: string;
+  status: string;
+  priority: string;
+  leadType: string | null;
+  leadId: string | null;
+  startOn: string | null;
+  dueOn: string | null;
+  archived: boolean;
+  createdBy: string;
+  progress: { total: number; done: number; cancelled: number };
+}
+
+export const PROJECT_STATUSES = ["planned", "in_progress", "paused", "completed", "cancelled"];
+export const LEAD_TYPES = ["person", "agent"];
+
+export interface ProjectFields {
+  description?: string;
+  status?: string;
+  priority?: string;
+  leadType?: string | null;
+  leadId?: string | null;
+  startOn?: string | null;
+  dueOn?: string | null;
 }
 
 export const PROJECT_ACCESS = ["workspace", "private"];
@@ -22,17 +47,19 @@ const MANAGER =
   "ORDER BY (pp.user_id = p.created_by) DESC, pp.added_at, pp.user_id LIMIT 1) END AS manager";
 
 const PEOPLE = "ARRAY(SELECT pp.user_id FROM project_people pp WHERE pp.project_id = p.id ORDER BY pp.added_at, pp.user_id) AS people";
-const SELECT = `SELECT p.id, p.name, p.access, ${MANAGER}, ${PEOPLE} FROM projects p`;
+const PROGRESS =
+  "(SELECT json_build_object('total', count(*), 'done', count(*) FILTER (WHERE k.status = 'done'), 'cancelled', count(*) FILTER (WHERE k.status = 'cancelled')) " +
+  "FROM tasks k WHERE k.project_id = p.id) AS progress";
+const FIELDS =
+  'p.description, p.status, p.priority, p.lead_type AS "leadType", p.lead_id AS "leadId", p.start_on AS "startOn", p.due_on AS "dueOn", p.archived, p.created_by AS "createdBy"';
+const SELECT = `SELECT p.id, p.name, p.access, ${MANAGER}, ${PEOPLE}, ${FIELDS}, ${PROGRESS} FROM projects p`;
 
-interface Held {
-  id: string;
-  name: string;
-  access: string;
-  manager: string | null;
-  people: string[];
+type Held = Required<Omit<Project, "mine">> & { people: string[] };
+
+function projectOf(sight: Sight, row: Held): Project {
+  const { people: _people, description, ...shown } = row;
+  return { ...shown, mine: sight.listed.has(row.id), ...(guest(sight) ? {} : { description }) };
 }
-
-const projectOf = (sight: Sight, row: Held): Project => ({ id: row.id, name: row.name, access: row.access, mine: sight.listed.has(row.id), manager: row.manager });
 
 async function held(db: pg.PoolClient, workspaceId: string, projectId: string): Promise<Held> {
   const row = (await db.query(`${SELECT} WHERE p.id = $1 AND p.workspace_id = $2`, [projectId, workspaceId])).rows[0];
@@ -59,11 +86,61 @@ function needManager(sight: Sight, project: Held): void {
 /** Every change of a project is told with what it was, so that who lost sight of it is told it is gone. */
 export async function announceProject(unit: Unit, workspaceId: string, projectId: string, kind: "project.created" | "project.changed" | "project.people", before?: Held): Promise<void> {
   const row = await held(unit.db, workspaceId, projectId);
-  const data = { id: row.id, name: row.name, access: row.access, manager: row.manager, ...(kind === "project.people" ? { people: row.people } : {}) };
+  const { people, ...fields } = row;
+  const data = { ...fields, ...(kind === "project.people" ? { people } : {}) };
   await unit.emit(workspaceId, kind, data, before === undefined ? {} : { before: { access: before.access, people: before.people } });
 }
 
 export const heldProject = held;
+
+/** Its numbers may have changed: said once, at the end of the write. */
+export function progressed(unit: Unit, workspaceId: string, projectId: string | null): void {
+  if (projectId === null) return;
+  unit.defer(`progress ${projectId}`, async () => {
+    if ((await unit.db.query("SELECT 1 FROM projects WHERE id = $1", [projectId])).rowCount !== 0) await announceProject(unit, workspaceId, projectId, "project.changed");
+  });
+}
+
+/** Writes what was sent of the fields; the lead starts and stops nothing. */
+async function setFields(unit: Unit, sight: Sight, before: Held, after: { access: string }, change: ProjectFields): Promise<void> {
+  const gone = change.leadType === null || change.leadId === null;
+  const leadType = gone ? null : (change.leadType ?? before.leadType);
+  const leadId = gone ? null : (change.leadId ?? before.leadId);
+  if ((leadType === null) !== (leadId === null)) throw badRequest("a lead is a leadType and a leadId");
+  if (leadType !== before.leadType || leadId !== before.leadId) {
+    if (after.access === "private") needManager(sight, { ...before, access: "private", manager: before.manager ?? sight.userId });
+    if (leadType !== null) {
+      const found =
+        leadType === "person"
+          ? await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2", [sight.workspaceId, leadId])
+          : await unit.db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND id = $2 AND NOT archived", [sight.workspaceId, leadId]);
+      if (found.rowCount === 0) throw notFound();
+      if (leadType === "person" && after.access === "private") await addPeople(unit.db, before.id, [leadId as string]);
+    }
+  }
+  await unit.db.query("UPDATE projects SET description = $2, status = $3, priority = $4, lead_type = $5, lead_id = $6, start_on = $7, due_on = $8 WHERE id = $1", [
+    before.id,
+    change.description === undefined ? before.description : longText(change.description, "description", before.description),
+    change.status ?? before.status,
+    change.priority ?? before.priority,
+    leadType,
+    leadId,
+    change.startOn === undefined ? before.startOn : change.startOn,
+    change.dueOn === undefined ? before.dueOn : change.dueOn,
+  ]);
+}
+
+export async function archiveProject(feed: Feed, workspaceId: string, userId: string, projectId: string, archived: boolean): Promise<Project> {
+  return feed.write(async (unit) => {
+    const sight = await enter(unit, workspaceId, userId);
+    need(sight, "owner", "admin", "member");
+    const before = await seen(unit.db, sight, projectId);
+    if (before.archived === archived) throw new Refusal(409, archived ? "project_archived" : "project_not_archived", archived ? "that project is archived" : "that project is not archived");
+    await unit.db.query("UPDATE projects SET archived = $2 WHERE id = $1", [projectId, archived]);
+    await announceProject(unit, workspaceId, projectId, "project.changed");
+    return projectOf(sight, await held(unit.db, workspaceId, projectId));
+  });
+}
 
 export async function addPeople(db: pg.PoolClient, projectId: string, people: string[]): Promise<void> {
   const now = Date.now();
@@ -90,12 +167,14 @@ export async function listProjects(pool: pg.Pool, workspaceId: string, userId: s
   );
 }
 
-export async function createProject(feed: Feed, workspaceId: string, userId: string, name: string, access: string): Promise<Project> {
+export async function createProject(feed: Feed, workspaceId: string, userId: string, name: string, access: string, fields: ProjectFields): Promise<Project> {
   return feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner", "admin", "member");
     const id = newId("p");
     await unit.db.query("INSERT INTO projects (id, workspace_id, name, access, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)", [id, workspaceId, name, access, userId, Date.now()]);
     if (access === "private") await addPeople(unit.db, id, [userId]);
+    const made = await requireSight(unit.db, workspaceId, userId);
+    await setFields(unit, made, await held(unit.db, workspaceId, id), { access }, fields);
     await announceProject(unit, workspaceId, id, "project.created");
     const sight = await requireSight(unit.db, workspaceId, userId);
     return projectOf(sight, await held(unit.db, workspaceId, id));
@@ -107,7 +186,7 @@ export async function changeProject(
   workspaceId: string,
   userId: string,
   projectId: string,
-  change: { name?: string; access?: string; people?: string[] },
+  change: ProjectFields & { name?: string; access?: string; people?: string[] },
 ): Promise<Project> {
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
@@ -127,6 +206,7 @@ export async function changeProject(
     }
     await unit.db.query("UPDATE projects SET name = $2, access = $3 WHERE id = $1", [projectId, change.name ?? before.name, access]);
     await addPeople(unit.db, projectId, access === "private" && before.access === "workspace" ? [userId, ...people] : people);
+    await setFields(unit, await requireSight(unit.db, workspaceId, userId), await held(unit.db, workspaceId, projectId), { access }, change);
     await announceProject(unit, workspaceId, projectId, "project.changed", before);
     const mine = await requireSight(unit.db, workspaceId, userId);
     return projectOf(mine, await held(unit.db, workspaceId, projectId));

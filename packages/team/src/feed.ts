@@ -12,6 +12,7 @@ export type FeedKind =
   | "project.created"
   | "project.changed"
   | "project.people"
+  | "project.gone"
   | "agent.created"
   | "task.created"
   | "task.changed"

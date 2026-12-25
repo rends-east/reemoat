@@ -11,6 +11,7 @@ export type Ref = [id: string, project: string | null, closed: boolean];
 
 export interface Links {
   parent: Ref | null;
+  original: Ref | null;
   blockers: Ref[];
   children: Ref[];
   /** A sibling of a lower stage is open. */
@@ -24,6 +25,7 @@ export function shownLinks(links: Links, sees: (project: string | null) => boole
   const children = links.children.filter((one) => sees(one[1]));
   return {
     parentId: links.parent !== null && sees(links.parent[1]) ? links.parent[0] : null,
+    duplicateOf: links.original !== null && sees(links.original[1]) ? links.original[0] : null,
     blockedBy: links.blockers.filter((one) => sees(one[1])).map((one) => one[0]),
     hiddenBlockers: links.blockers.filter((one) => !sees(one[1]) && !one[2]).length,
     waiting: waitingOf(links),
@@ -35,7 +37,7 @@ const ref = (row: pg.QueryResultRow): Ref => [row.id, row.project_id, closed(row
 
 /** The links of many tasks in a fixed number of queries. */
 export async function linksOf(db: pg.PoolClient, ids: string[]): Promise<Map<string, Links>> {
-  const found = new Map<string, Links>(ids.map((id) => [id, { parent: null, blockers: [], children: [], staged: false }]));
+  const found = new Map<string, Links>(ids.map((id) => [id, { parent: null, original: null, blockers: [], children: [], staged: false }]));
   const blockers = await db.query(
     "SELECT b.task_id AS of, t.id, t.project_id, t.status FROM task_blockers b JOIN tasks t ON t.id = b.blocker_id WHERE b.task_id = ANY($1) ORDER BY b.ord",
     [ids],
@@ -43,6 +45,8 @@ export async function linksOf(db: pg.PoolClient, ids: string[]): Promise<Map<str
   for (const row of blockers.rows) found.get(row.of)?.blockers.push(ref(row));
   const parents = await db.query("SELECT c.id AS of, p.id, p.project_id, p.status FROM tasks c JOIN tasks p ON p.id = c.parent_id WHERE c.id = ANY($1)", [ids]);
   for (const row of parents.rows) (found.get(row.of) as Links).parent = ref(row);
+  const originals = await db.query("SELECT c.id AS of, p.id, p.project_id, p.status FROM tasks c JOIN tasks p ON p.id = c.duplicate_of WHERE c.id = ANY($1)", [ids]);
+  for (const row of originals.rows) (found.get(row.of) as Links).original = ref(row);
   const children = await db.query("SELECT parent_id AS of, id, project_id, status FROM tasks WHERE parent_id = ANY($1) ORDER BY number", [ids]);
   for (const row of children.rows) found.get(row.of)?.children.push(ref(row));
   const staged = await db.query(
@@ -93,7 +97,7 @@ export async function around(db: pg.PoolClient, taskId: string, newParent: strin
   const { rows } = await db.query(
     "WITH homes(id) AS (SELECT parent_id FROM tasks WHERE id = $1 AND parent_id IS NOT NULL UNION SELECT $2::text WHERE $2::text IS NOT NULL) " +
       "SELECT $1::text AS id UNION SELECT task_id FROM task_blockers WHERE blocker_id = $1 " +
-      "UNION SELECT id FROM tasks WHERE parent_id = $1 UNION SELECT id FROM homes UNION SELECT id FROM tasks WHERE parent_id IN (SELECT id FROM homes)",
+      "UNION SELECT id FROM tasks WHERE parent_id = $1 OR duplicate_of = $1 UNION SELECT id FROM homes UNION SELECT id FROM tasks WHERE parent_id IN (SELECT id FROM homes)",
     [taskId, newParent],
   );
   return rows.map((row) => row.id as string);

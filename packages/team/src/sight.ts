@@ -103,7 +103,7 @@ export function seenEntry<T extends { kind: string; data: Record<string, unknown
     ),
   });
   if (entry.kind === "project") return only((id) => projects.has(id));
-  return entry.kind === "parent" || entry.kind === "blockers" ? only(named) : entry;
+  return ["parent", "blockers", "duplicate"].includes(entry.kind) ? only(named) : entry;
 }
 
 /** A guest is told how a run went and when, not what it said. */
@@ -169,7 +169,7 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       if (!projects.has(data.id)) return sawBefore() ? { kind: "project.gone", data: { id: data.id } } : HIDDEN;
       const mine = sight.listed.has(data.id);
       if (!outsider) return { kind, data: { ...data, mine } };
-      const { people: _people, ...project } = data;
+      const { people: _people, description: _description, ...project } = data;
       return { kind: kind === "project.people" ? "project.changed" : kind, data: { ...project, mine } };
     }
     case "task.created":
@@ -192,6 +192,8 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return seesTask(scope.project ?? null) ? { kind, data: { ...data, entry: seenEntry(projects, data.entry, named) } } : HIDDEN;
     }
     case "subscribers.changed":
+    case "project.gone":
+      return sawBefore() ? { kind, data } : HIDDEN;
     case "task.deleted":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "label.created":

@@ -6,6 +6,7 @@ export class Refusal extends Error {
     readonly status: ErrorStatus | 410 | 422,
     readonly code: string,
     message: string,
+    readonly detail: unknown = null,
   ) {
     super(message);
   }
