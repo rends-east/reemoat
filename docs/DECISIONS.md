@@ -32360,8 +32360,8 @@ switched it on, and All leads otherwise.
 
 #### Q3.725 — What does a task's page look like, and who does a task?
 
-**Question.** Point three of the same answer: copy the look of a ticket in Jira,
-Multica and the like, with particular attention to the assignee, since it was
+**Question.** Point three of the same answer: copy the look of a ticket in Jira
+and the like, with particular attention to the assignee, since it was
 effectively impossible to choose either the machine or the agent.
 
 **Decision. A task opens as its own page, laid out as a tracker's ticket**
@@ -32389,8 +32389,8 @@ phone, one box of properties in the settings kit's rows: **Status**, **Assignee*
   refused with the reason, since its sessions say those.
 
 **Why not the mockups' conversation-first opening** (Q3.723): the owner asked for a
-ticket, and every conversation is one press from it. **Why not Multica's split of agent
-and runtime**: there an agent is bound to one machine when it is made; here an agent is a
+ticket, and every conversation is one press from it. **Why not split agent
+from runtime**: elsewhere an agent is bound to one machine when it is made; here an agent is a
 harness any machine may offer, so the machine is part of the choice.
 
 **Measured, 2026-10-14**, Chromium against the scratch daemons: Codex chosen for a task
@@ -32534,17 +32534,17 @@ and so is the board's pressed Dispatch button. It is still in no list of convers
 #### Q3.731 — What does a card look like?
 
 **Question.** Points four, five and seven: separate the columns more plainly, drop the
-running animation, give every card one size, and draw the assignee as Multica, Jira and
+running animation, give every card one size, and draw the assignee as Jira and
 Plane do.
 
-**Read, 2026-10-14.** Multica: key and an agent badge on top, the title on two lines, the
+**Read, 2026-10-14.** One agent board: key and an agent badge on top, the title on two lines, the
 assignee's round mark and name at the bottom left, the time at the right; lanes tinted,
 rounded, borderless. Jira: a round avatar at the bottom right, a grey silhouette when
 nobody holds it, grey rounded lanes, agents as hexagons. Plane: one row of pills, an
 outlined people icon for nobody. Linear: the avatar top right, an outlined person for
 nobody.
 
-**Decision.** Multica's layout, the agent tracker among them, at one height (`h-30`):
+**Decision.** That first layout, the agent tracker among them, at one height (`h-30`):
 the project top left and Needs you top right; the title on two lines; at the bottom the
 holder's round mark and name (`HolderAvatar`: a dashed person for nobody, the person's
 initial for You, the harness's mark for an agent), then the machine and the age, its
