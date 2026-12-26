@@ -244,7 +244,8 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   // The image viewer's picture shows the magnifier (Q3.752).
   const HAND = "src/index.css";
   const CURSOR_ALLOWED: readonly string[] = [
-    // Its column edge is a resize handle, as the pane's is.
+    // The panel edge and the column edge are resize handles, as the pane's is.
+    "src/team/shell/Shell.tsx",
     "src/team/views/Table.tsx",
     "src/ui/ImageViewer.tsx",
     "src/ui/PaneHandle.tsx",

@@ -1,5 +1,5 @@
 import type { ViewDefinition, ViewPlace, ViewQualifier, ViewScope } from "@reemoat/protocol";
-import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { Button, Dropdown, FIELD, Icon, IconButton, tabPill } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
@@ -137,7 +137,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const builtins = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences);
   const viewName = (id: string): string => (isBuiltin(id) ? BUILTIN_NAME[id] : (views.views?.find((one) => one.id === id)?.name ?? id));
   const current = place.kind === "view" ? place.id : place.kind === "mine" ? "mine" : null;
-  const act = (words: string, icon: typeof Plus, work: () => void): ReactNode => (
+  const act = (words: string, icon: typeof Pin, work: () => void): ReactNode => (
     <Button size="sm" onClick={() => { setMenu(null); work(); }}>
       <Icon as={icon} size={14} />
       {words}
@@ -180,10 +180,10 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
         )}
         <IconButton icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} onClick={() => setMenu("display")} />
         {!writes ? null : phone ? (
-          <IconButton icon={Plus} label="New task" size="bar" onClick={() => ui.newTask(preset)} />
+          <IconButton icon={SquarePen} label="New task" size="bar" onClick={() => ui.newTask(preset)} />
         ) : (
           <Button tone="primary" size="sm" onClick={() => ui.newTask(preset)}>
-            <Icon as={Plus} size={14} />
+            <Icon as={SquarePen} size={14} />
             New task
           </Button>
         )}

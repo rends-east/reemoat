@@ -2,7 +2,7 @@ import { useAuto } from "../automation/hooks";
 import { STATUS_WORD } from "../automation/words";
 import { useChats } from "../chat/box";
 import { titleOf } from "../chat/model";
-import { AlarmClock, BarChart3, CircleDot, Cpu, FileText, FolderClosed, Gauge, LayoutGrid, Link2, MessageSquare, Pin, Plug, Plus, Repeat, Search, Settings, Signal, Sparkles, UserRound, Users, Workflow } from "lucide-react";
+import { AlarmClock, BarChart3, CircleDot, Cpu, FileText, FolderClosed, Gauge, LayoutGrid, Link2, MessageSquare, Pin, Plug, Plus, Repeat, Search, Settings, Signal, Sparkles, SquarePen, UserRound, Users, Workflow } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, FIELD, Icon, IconButton, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
@@ -157,7 +157,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
   // What is open goes with a new task: the task as its parent, or the project.
   const preset = here !== undefined ? { parentId: here.id, ...(here.projectId !== null && { projectId: here.projectId }) } : openProject !== undefined ? { projectId: openProject.id } : {};
   const actions = [
-    ...(!writes ? [] : [command("new", "Create a task", Plus, () => ui.newTask(openProject === undefined ? undefined : { projectId: openProject.id }), "C")]),
+    ...(!writes ? [] : [command("new", "Create a task", SquarePen, () => ui.newTask(openProject === undefined ? undefined : { projectId: openProject.id }), "C")]),
     ...(here === undefined
       ? []
       : [
