@@ -2,7 +2,6 @@ import { Archive, ArchiveRestore, ArrowLeft, Lock, Plus, Trash2, X } from "lucid
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import type { ProjectPatch } from "../api";
-import { heldView, holdView } from "../board/view";
 import { useApp } from "../context";
 import { PageBody, PersonAvatar, PriorityMark, StatusMark } from "../parts";
 import { Section } from "../people/TeamPage";
@@ -168,8 +167,7 @@ function Tasks({ project }: { project: Project }): ReactNode {
               size="sm"
               tone="ghost"
               onClick={() => {
-                holdView({ ...heldView(), project: project.id });
-                go(href.board);
+                go(href.projectTasks(project.id));
               }}
             >
               Show on the board

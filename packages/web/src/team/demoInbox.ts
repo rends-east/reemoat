@@ -24,6 +24,10 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     ...made(5 * HOUR, first, "new_comment", "g_reviewer", { excerpt: "Finished. Please take a look before I merge it." }),
     ...made(9 * HOUR, second, "status_changed", "g_builder", { details: { from: "in_progress", to: "in_review" } }),
     ...made(25 * HOUR, third, "mentioned", "g_reviewer", { unread: false }),
+    {
+      taskId: "doc_demo2", docId: "doc_demo2", key: "", title: "How we release", unread: false, kind: "doc_mentioned", level: "info", actor: { type: "person", id: "u_mira" }, at: Date.now() - 30 * HOUR,
+      commentId: null, runId: null, excerpt: "Should this be fifteen minutes?", details: null, snoozedUntil: null, archivedAt: null, target: {},
+    },
   ];
   const marks = new Set(rows.filter((row) => row.unread).map((row) => row.taskId));
   const awake = (row: InboxRow): boolean => row.archivedAt === null && (row.snoozedUntil === null || row.snoozedUntil <= Date.now());

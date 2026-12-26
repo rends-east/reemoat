@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Empty, Skeleton, tabPill } from "../../ui/bits";
 import { useNames } from "../comments/names";
-import { Thread } from "../comments/Thread";
+import { PinnedComments, Thread } from "../comments/Thread";
 import { useApp } from "../context";
 import { ago } from "../parts";
 import { actorName, answeredByComment, eventWords, feedItems } from "../talk";
@@ -59,6 +59,7 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
         <span className="flex-1" />
         <Button size="sm" tone="ghost" onClick={() => setFolded(!folded)}>{folded ? "Expand threads" : "Collapse threads"}</Button>
       </div>
+      <PinnedComments task={task} comments={(entries ?? []).flatMap((one) => (one.type === "comment" ? [one.comment] : []))} />
       {entries === undefined && failed ? (
         <Empty failed action={<Button onClick={load}>Retry</Button>}>The comments and history did not load.</Empty>
       ) : entries === undefined ? (

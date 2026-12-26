@@ -1,0 +1,204 @@
+import type { ViewDefinition, ViewSort } from "@reemoat/protocol";
+import { ArrowDown, ArrowUp, ChevronRight, EyeOff, MoveLeft, MoveRight } from "lucide-react";
+import { memo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { Button, Icon, Menu, menuRow } from "../../ui/bits";
+import type { LayoutProps } from "../board/Board";
+import { LabelChip, PRIORITY_NAME, PriorityMark, STATUS_NAME, StatusMark, taskKey, day } from "../parts";
+import { href } from "../route";
+import { dayWords, labelsOf, overdue } from "../ties";
+import type { Task } from "../types";
+import { COLUMN_NAME, columnsOf, DEFAULT_WIDTH, movedColumn, resized, tableRows, type ColumnId, type TableRow } from "./columns";
+import { nameOf, useLooks, type Looks } from "./context";
+import { GroupMark, groupName, useSettled } from "./groups";
+
+const SORT_OF: Partial<Record<ColumnId, ViewSort>> = { title: "title", status: "status", priority: "priority", startOn: "startOn", dueOn: "dueOn", createdAt: "createdAt", updatedAt: "updatedAt" };
+
+function cell(id: ColumnId, task: Task, looks: Looks): ReactNode {
+  switch (id) {
+    case "key": return <span className="text-2xs text-faint tabular-nums">{taskKey(task)}</span>;
+    case "status": return <span className="flex items-center gap-1.5"><StatusMark status={task.status} />{STATUS_NAME[task.status]}</span>;
+    case "priority": return task.priority === "none" ? null : <span className="flex items-center gap-1.5"><PriorityMark priority={task.priority} />{PRIORITY_NAME[task.priority]}</span>;
+    case "assignee": return task.agentId !== null ? (looks.agents.get(task.agentId)?.name ?? "Unknown agent") : task.personId !== null ? nameOf(looks.members.get(task.personId)) : null;
+    case "project": return task.projectId === null ? null : (looks.projects.get(task.projectId)?.name ?? null);
+    case "labels": return <span className="flex gap-1">{labelsOf(task, looks.labels).map((label) => <LabelChip key={label.id} label={label} />)}</span>;
+    case "stage": return task.stage;
+    case "subtasks": return task.children.total === 0 ? null : `${task.children.closed}/${task.children.total}`;
+    case "startOn": return task.startOn === null ? null : dayWords(task.startOn);
+    case "dueOn": return task.dueOn === null ? null : <span className={overdue(task, Date.now()) ? "font-medium text-danger" : ""}>{dayWords(task.dueOn)}</span>;
+    case "createdAt": return day(task.createdAt);
+    case "updatedAt": return day(task.updatedAt);
+    case "creator": return looks.agents.get(task.createdBy)?.name ?? nameOf(looks.members.get(task.createdBy));
+    case "title": return task.title;
+  }
+}
+
+const Line = memo(function Line({ row, order, fresh, onFold }: { row: Extract<TableRow, { kind: "task" }>; order: readonly ColumnId[]; fresh: boolean; onFold: (id: string) => void }): ReactNode {
+  const looks = useLooks();
+  const { task, depth, children, open } = row;
+  return (
+    <tr className="border-b border-edge hover:bg-raised/60">
+      {order.map((id) =>
+        id === "title" ? (
+          <td key={id} className="truncate px-2" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
+            <span className="flex min-h-11 min-w-0 items-center gap-1 sm:min-h-8">
+              {children > 0 && (
+                <button type="button" aria-expanded={open} aria-label={`Subtasks of ${taskKey(task)}`} onClick={() => onFold(task.id)} className="tap flex size-5 shrink-0 items-center justify-center">
+                  <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
+                </button>
+              )}
+              <a href={href.task(task.id)} data-row={task.id} className="min-w-0 truncate">{task.title}</a>
+              {fresh && <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
+            </span>
+          </td>
+        ) : (
+          <td key={id} className="overflow-hidden px-2 text-xs text-ellipsis whitespace-nowrap">{cell(id, task, looks)}</td>
+        ),
+      )}
+    </tr>
+  );
+});
+
+export function Table({ groups, definition, change, marks }: LayoutProps & { marks: ReadonlySet<string> }): ReactNode {
+  const looks = useLooks();
+  const settled = useSettled();
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const [limit, setLimit] = useState(150);
+  const [live, setLive] = useState<{ id: ColumnId; width: number } | null>(null);
+  const columns = columnsOf(definition);
+  const order = columns.map((one) => one.id);
+  const orderKey = order.join();
+  const [held, setHeld] = useState(order);
+  // The same array while the columns are the same, so that the rows are not drawn again.
+  if (held.join() !== orderKey) setHeld(order);
+  const rows = tableRows(groups, definition.group, definition.subtasks, folded);
+  const shown = rows.slice(0, settled ? limit : 30);
+  const widthOf = (id: ColumnId, width: number): number => (live?.id === id ? live.width : width);
+  const total = columns.reduce((sum, one) => sum + widthOf(one.id, one.width), 0);
+  const [fold] = useState(() => (id: string): void => setFolded((before) => {
+    const next = new Set(before);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }));
+  const put = (next: ViewDefinition["columns"]): void => change({ ...definition, columns: next });
+
+  const grip = (id: ColumnId, width: number) => ({
+    onPointerDown: (event: PointerEvent<HTMLSpanElement>) => {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const from = event.clientX;
+      const target = event.currentTarget;
+      let next = width;
+      const move = (at: globalThis.PointerEvent): void => {
+        next = Math.max(60, Math.min(800, width + at.clientX - from));
+        setLive({ id, width: next });
+      };
+      const up = (): void => {
+        target.removeEventListener("pointermove", move);
+        target.removeEventListener("pointerup", up);
+        target.removeEventListener("pointercancel", up);
+        setLive(null);
+        if (next !== width) put(resized(definition, id, next));
+      };
+      target.addEventListener("pointermove", move);
+      target.addEventListener("pointerup", up);
+      target.addEventListener("pointercancel", up);
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLSpanElement>) => {
+      const step = event.key === "ArrowLeft" ? -16 : event.key === "ArrowRight" ? 16 : 0;
+      if (step === 0) return;
+      event.preventDefault();
+      put(resized(definition, id, Math.max(60, Math.min(800, width + step))));
+    },
+  });
+
+  const sorting = (id: ColumnId): "ascending" | "descending" | undefined =>
+    SORT_OF[id] === definition.sort.key ? (definition.sort.dir === "asc" ? "ascending" : "descending") : undefined;
+
+  return (
+    <div className="relative min-h-0 min-w-0 flex-1 overflow-auto">
+      <table className="table-fixed border-collapse text-sm" style={{ width: total }}>
+        <colgroup>
+          {columns.map((one) => <col key={one.id} style={{ width: widthOf(one.id, one.width) }} />)}
+        </colgroup>
+        <thead>
+          <tr>
+            {columns.map((one, index) => (
+              <th key={one.id} scope="col" aria-sort={sorting(one.id)} className="sticky top-0 z-10 h-9 border-b border-edge bg-raised p-0 text-left text-2xs font-semibold text-muted">
+                <Menu
+                  panelClassName="w-48"
+                  trigger={(_open, toggle) => (
+                    <button type="button" onClick={toggle} aria-label={`Column ${COLUMN_NAME[one.id]}`} className="flex h-9 w-full items-center gap-1 truncate px-2 text-left hover:text-fg">
+                      <span className="truncate">{COLUMN_NAME[one.id]}</span>
+                      {sorting(one.id) !== undefined && <Icon as={sorting(one.id) === "ascending" ? ArrowUp : ArrowDown} size={11} />}
+                    </button>
+                  )}
+                >
+                  {(close) => {
+                    const item = (words: string, icon: typeof ArrowUp, work: () => void): ReactNode => (
+                      <button type="button" role="menuitem" onClick={() => { close(); work(); }} className={`${menuRow("center")} hover:bg-raised`}>
+                        <Icon as={icon} size={14} />
+                        {words}
+                      </button>
+                    );
+                    const key = SORT_OF[one.id];
+                    return (
+                      <>
+                        {key !== undefined && item("Sort ascending", ArrowUp, () => change({ ...definition, sort: { key, dir: "asc" } }))}
+                        {key !== undefined && item("Sort descending", ArrowDown, () => change({ ...definition, sort: { key, dir: "desc" } }))}
+                        {index > 0 && item("Move left", MoveLeft, () => put(movedColumn(definition, one.id, -1)))}
+                        {index < columns.length - 1 && item("Move right", MoveRight, () => put(movedColumn(definition, one.id, 1)))}
+                        {one.id !== "title" && item("Hide column", EyeOff, () => put(columns.filter((other) => other.id !== one.id)))}
+                      </>
+                    );
+                  }}
+                </Menu>
+                <span
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={`Width of ${COLUMN_NAME[one.id]}`}
+                  aria-valuenow={widthOf(one.id, one.width)}
+                  tabIndex={0}
+                  {...grip(one.id, one.width ?? DEFAULT_WIDTH[one.id])}
+                  className="absolute top-0 right-0 h-full w-2 cursor-col-resize touch-none border-r border-edge hover:border-brand focus-visible:border-brand"
+                />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((row) =>
+            row.kind === "group" ? (
+              <tr key={`g:${row.key}`} className="border-b border-edge bg-raised/60">
+                <th scope="colgroup" colSpan={columns.length} className="h-9 px-2 text-left text-xs">
+                  <span className="flex items-center gap-2">
+                    <GroupMark group={definition.group} id={row.key} looks={looks} />
+                    {groupName(definition.group, row.key, looks)}
+                    <span className="font-normal text-muted tabular-nums">{row.count}</span>
+                  </span>
+                </th>
+              </tr>
+            ) : (
+              <Line key={row.task.id} row={row} order={held} fresh={marks.has(row.task.id)} onFold={fold} />
+            ),
+          )}
+        </tbody>
+        {order.includes("stage") && (
+          <tfoot>
+            <tr>
+              {columns.map((one) => (
+                <td key={one.id} className="sticky bottom-0 h-8 border-t border-edge bg-surface px-2 text-2xs text-muted tabular-nums">
+                  {one.id === "stage" ? `Count: ${rows.filter((row) => row.kind === "task" && row.task.stage !== null).length}` : ""}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+      {settled && rows.length > shown.length && (
+        <Button size="sm" tone="ghost" className="sticky left-0" onClick={() => setLimit(limit + 200)}>
+          Show more ({rows.length - shown.length})
+        </Button>
+      )}
+    </div>
+  );
+}

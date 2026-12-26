@@ -35,11 +35,11 @@ function writeDraft(draft: Draft): void {
   }
 }
 
-export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string }; onClose: () => void }): ReactNode {
+export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; title?: string }; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
-  const [draft, setDraft] = useState(readDraft);
+  const [draft, setDraft] = useState(() => (preset.title === undefined ? readDraft() : { title: preset.title, description: "" }));
   const [status, setStatus] = useState<TaskStatus>(preset.status ?? "todo");
-  const [agentId, setAgentId] = useState("");
+  const [agentId, setAgentId] = useState(preset.agentId ?? "");
   const [projectId, setProjectId] = useState(preset.projectId ?? "");
   const [again, setAgain] = useState(false);
   const [mode, setMode] = useState<"manual" | "ask">("manual");

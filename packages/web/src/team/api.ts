@@ -1,4 +1,6 @@
 import { realChat, type ChatApi } from "./chat/api";
+import { realViews, type ViewsApi } from "./views/api";
+import { realDocs, type DocsApi } from "./docs/api";
 import { authHeader, changePassword, clearSession, createMachine, currentCredential, login, logout, machines as ownedAndShared, me, mintEnrollment, mintToken, onPasswordOwed, renameMachine, revokeMachine } from "../cp";
 import { fileRefusal, readFile, readFiles } from "./files";
 import { filledTask, sortedLabels } from "./ties";
@@ -152,6 +154,8 @@ export interface NewLinkInput {
 export interface TeamClient {
   extras: Extras | null;
   chat: ChatApi;
+  views: ViewsApi;
+  docs: DocsApi;
   /** What a page at an agent's session reaches its machine through. */
   sessions: SessionDeps;
   me(): Promise<Person>;
@@ -205,6 +209,7 @@ export interface TeamClient {
   editComment(w: string, id: string, input: CommentEdit): Promise<{ comment: Comment; outcomes: Outcome[] }>;
   deleteComment(w: string, id: string): Promise<void>;
   resolveComment(w: string, id: string, resolved: boolean): Promise<Comment>;
+  pinComment(w: string, id: string, pinned: boolean): Promise<Comment>;
   retryRun(w: string, runId: string, fresh: boolean): Promise<Run>;
   previewStarts(w: string, tasks: { taskId?: string; status?: TaskStatus; agentId?: string | null }[]): Promise<Start[]>;
   machines(w: string): Promise<Machine[]>;
@@ -353,11 +358,16 @@ export const filledAgent = (agent: Partial<Agent> & { id: string; name: string }
   machineId: "", harness: "", cwd: "", instructions: "", online: true, busy: false, ...agent,
 });
 
+/** A row about a document is told with no task; the inbox routes take the document's id in its place. */
+export const filledRow = (row: InboxRow): InboxRow => (row.docId ? { ...row, taskId: row.docId, key: "" } : row);
+
 export function createRealClient(): TeamClient {
   const ws = (w: string): string => `/workspaces/${enc(w)}`;
   const client: TeamClient = {
     extras: null,
     chat: realChat(),
+    views: realViews(),
+    docs: realDocs(() => authHeader(currentCredential()) ?? {}),
     sessions: browserSessionDeps(() => authHeader(currentCredential()) ?? {}),
     me: () => me(),
     signedIn: () => currentCredential() !== null,
@@ -411,6 +421,7 @@ export function createRealClient(): TeamClient {
     editComment: (w, c, input) => call("PATCH", `${ws(w)}/comments/${enc(c)}`, input),
     deleteComment: (w, c) => call("DELETE", `${ws(w)}/comments/${enc(c)}`),
     resolveComment: (w, c, resolved) => call(resolved ? "POST" : "DELETE", `${ws(w)}/comments/${enc(c)}/resolve`),
+    pinComment: (w, c, pinned) => call(pinned ? "POST" : "DELETE", `${ws(w)}/comments/${enc(c)}/pin`),
     retryRun: (w, r, fresh) => call("POST", `${ws(w)}/runs/${enc(r)}/retry`, { fresh }),
     previewStarts: async (w, tasks) => (await call<{ starts: Start[] }>("POST", `${ws(w)}/tasks/preview`, { tasks })).starts,
     machines: async (w) => (await call<{ machines: Machine[] }>("GET", `${ws(w)}/machines`)).machines,
@@ -480,9 +491,12 @@ export function createRealClient(): TeamClient {
     deleteFile: (w, id) => call("DELETE", `${ws(w)}/files/${enc(id)}`),
     fileTicket: (w, id) => call("POST", `${ws(w)}/files/${enc(id)}/ticket`, {}),
     contentUrl: (w, id, ticket, download) => `/team/v1${ws(w)}/files/${enc(id)}/content?ticket=${enc(ticket)}${download ? "&download=1" : ""}`,
-    inbox: async (w) => (await call<{ rows: InboxRow[] }>("GET", `${ws(w)}/inbox`)).rows,
-    snoozedInbox: async (w) => (await call<{ rows: InboxRow[] }>("GET", `${ws(w)}/inbox/snoozed`)).rows,
-    archivedInbox: (w, limit, cursor) => call("GET", `${ws(w)}/inbox/archived?limit=${limit}${cursor === null ? "" : `&cursor=${enc(cursor)}`}`),
+    inbox: async (w) => (await call<{ rows: InboxRow[] }>("GET", `${ws(w)}/inbox`)).rows.map(filledRow),
+    snoozedInbox: async (w) => (await call<{ rows: InboxRow[] }>("GET", `${ws(w)}/inbox/snoozed`)).rows.map(filledRow),
+    archivedInbox: async (w, limit, cursor) => {
+      const page = await call<{ rows: InboxRow[]; next: string | null }>("GET", `${ws(w)}/inbox/archived?limit=${limit}${cursor === null ? "" : `&cursor=${enc(cursor)}`}`);
+      return { ...page, rows: page.rows.map(filledRow) };
+    },
     inboxRow: (w, t, action) => call("POST", `${ws(w)}/inbox/${enc(t)}/${action}`, {}),
     inboxAll: (w, action) => call("POST", `${ws(w)}/inbox/${action}`, {}),
     snooze: (w, t, until) => call("POST", `${ws(w)}/inbox/${enc(t)}/snooze`, { until }),

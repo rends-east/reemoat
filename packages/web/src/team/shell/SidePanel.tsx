@@ -1,12 +1,17 @@
-import { AlertCircle, Archive, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Pin, Plus, Search, UserRound } from "lucide-react";
+import { AlertCircle, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Plus, Search, SlidersHorizontal, UserRound } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Icon, IconButton } from "../../ui/bits";
 import { useApp } from "../context";
+import { DocTree } from "../docs/DocTree";
 import { InboxList } from "../inbox/InboxList";
 import { AgentAvatar, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Route, type Section } from "../route";
 import { isActive, type Task } from "../types";
+import { arranged } from "../views/arrange";
+import { useViews } from "../views/box";
+import { Pinned } from "../views/Pinned";
+import { BUILTIN, BUILTIN_NAME, isBuiltin } from "../views/places";
 
 function Title({ children, action }: { children: ReactNode; action?: ReactNode }): ReactNode {
   return (
@@ -54,9 +59,9 @@ const soon = href.page;
 export function SidePanel({ route }: { route: Route }): ReactNode {
   if (route.section === "work") return <WorkPanel route={route} />;
   if (route.section === "team") return <TeamPanel />;
+  if (route.section === "docs") return <DocTree openId={route.page === "d" ? route.id : null} />;
   const rows: Partial<Record<Section, [string, string][]>> = {
     automations: [["All", "all"], ["List", "list"], ["Templates", "templates"]],
-    docs: [["All documents", "all"]],
   };
   return (
     <>
@@ -74,11 +79,12 @@ const SHOWN = 20;
 const SHOWN_ROWS = 8;
 
 function WorkPanel({ route }: { route: Route }): ReactNode {
-  const { state, extras, ui } = useApp();
+  const { store, state, ui } = useApp();
   const [closed, setClosed] = useState<readonly string[]>([]);
   const current = (task: Task): boolean => route.page === "task" && route.id === task.id;
   const writes = rightsOf(state.workspace?.role).write;
-  const pinned = extras === null ? [] : state.tasks.filter((task) => task.priority === "urgent");
+  const views = useViews(store.views);
+  const listed = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences).filter((id) => !views.preferences.hidden.includes(id));
   const projects = state.projects.filter((one) => !one.archived);
   return (
     <>
@@ -87,11 +93,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
         <span className="min-w-0 flex-1 truncate">Search tasks…</span>
         <kbd className="shrink-0 text-2xs text-faint">⌘K</kbd>
       </button>
-      <Row icon={LayoutGrid} to={href.board} active={route.page === ""}>Board</Row>
-      {pinned.length > 0 && <Title>Pinned</Title>}
-      {pinned.map((task) => (
-        <Row key={task.id} icon={Pin} to={href.task(task.id)} active={current(task)}>{task.title}</Row>
-      ))}
+      <Pinned route={route} />
       {route.page === "inbox" ? (
         <Row icon={Inbox} to={href.page("work", "inbox")} active>Inbox</Row>
       ) : (
@@ -99,9 +101,17 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
           <InboxList limit={SHOWN_ROWS} />
         </div>
       )}
-      <Title>Views</Title>
-      <Row icon={UserRound} to={soon("work", "mine")} active={route.page === "mine"}>My tasks</Row>
-      <Row icon={Archive} to={soon("work", "saved")} active={route.page === "saved"}>Saved views</Row>
+      <Title action={<IconButton icon={SlidersHorizontal} label="Manage views" size="sm" onClick={() => go(href.page("work", "saved"))} />}>Views</Title>
+      {listed.map((id) => {
+        const builtin = isBuiltin(id);
+        const to = id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id);
+        const active = id === "all" ? route.page === "" : id === "mine" ? route.page === "mine" : route.page === "views" && route.id === id;
+        return (
+          <Row key={id} icon={id === "mine" ? UserRound : LayoutGrid} to={to} active={active}>
+            {builtin ? BUILTIN_NAME[id] : views.views?.find((one) => one.id === id)?.name}
+          </Row>
+        );
+      })}
       <Title>Projects</Title>
       {projects.map((project) => {
         const open = !closed.includes(project.id);
@@ -120,6 +130,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
                 {project.access === "private" && <Icon as={Lock} size={11} className="text-faint" />}
                 <span className="text-2xs text-faint tabular-nums">{own.length}</span>
               </button>
+              <IconButton icon={LayoutGrid} label={`Tasks of ${project.name}`} size="sm" active={route.page === "of" && route.id === project.id} onClick={() => go(href.projectTasks(project.id))} />
               {writes && <IconButton icon={Plus} label={`New task in ${project.name}`} size="sm" onClick={() => ui.newTask({ projectId: project.id })} />}
             </div>
             {open &&

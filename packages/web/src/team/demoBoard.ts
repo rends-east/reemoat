@@ -18,26 +18,38 @@ interface World {
 export function demoBoard({ tasks, find, touch, changed, publish }: World): {
   calls: BoardCalls;
   shown(task: Task): Task;
+  all(): Task[];
   settle(taskId: string): void;
   top(status: TaskStatus): number;
 } {
   const labels: Label[] = demoLabels();
   let serial = 0;
-  const shown = (task: Task): Task => {
-    const children = tasks.filter((one) => one.parentId === task.id);
-    const waiting =
-      task.blockedBy.some((id) => tasks.some((one) => one.id === id && !closed(one.status))) ||
-      (task.stage !== null && tasks.some((one) => one.parentId === task.parentId && one.stage !== null && one.stage < task.stage! && !closed(one.status)));
-    return { ...task, waiting, children: { total: children.length, closed: children.filter((one) => closed(one.status)).length } };
+  // One index per pass, so that thousands of made-up tasks do not cost a scan each.
+  const indexed = (): ((task: Task) => Task) => {
+    const byId = new Map(tasks.map((one) => [one.id, one]));
+    const kids = new Map<string | null, Task[]>();
+    for (const one of tasks) {
+      const held = kids.get(one.parentId);
+      if (held === undefined) kids.set(one.parentId, [one]);
+      else held.push(one);
+    }
+    return (task) => {
+      const children = kids.get(task.id) ?? [];
+      const waiting =
+        task.blockedBy.some((id) => !closed(byId.get(id)?.status ?? "done")) ||
+        (task.stage !== null && (kids.get(task.parentId) ?? []).some((one) => one.stage !== null && one.stage < task.stage! && !closed(one.status)));
+      return { ...task, waiting, children: { total: children.length, closed: children.filter((one) => closed(one.status)).length } };
+    };
   };
+  const shown = (task: Task): Task => indexed()(task);
   const said = new Map<string, string>();
-  const derived = (task: Task): string => JSON.stringify([shown(task).waiting, shown(task).children]);
-  for (const task of tasks) said.set(task.id, derived(task));
+  const derived = (task: Task): string => JSON.stringify([task.waiting, task.children]);
+  for (const task of tasks.map(indexed())) said.set(task.id, derived(task));
   // Those whose shown values changed by a write to another.
   const settle = (written: string): void => {
-    for (const task of tasks) {
+    for (const task of tasks.map(indexed())) {
       const now = derived(task);
-      if (said.get(task.id) !== now && task.id !== written) changed(shown(task));
+      if (said.get(task.id) !== now && task.id !== written) changed(task);
       said.set(task.id, now);
     }
   };
@@ -53,6 +65,7 @@ export function demoBoard({ tasks, find, touch, changed, publish }: World): {
 
   return {
     shown,
+    all: () => tasks.map(indexed()),
     settle,
     top,
     calls: {

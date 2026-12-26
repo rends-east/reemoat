@@ -95,12 +95,12 @@ function Row({ row, tab, onOwnTime }: { row: InboxRow; tab: Tab; onOwnTime: () =
   const title = state.tasks.find((task) => task.id === row.taskId)?.title ?? row.title;
   const fresh = row.unread && tab !== "Snoozed";
   const open = (): void => {
-    go(href.task(row.taskId));
+    go(row.docId ? href.doc(row.docId) : href.task(row.taskId));
     void store.box.open(row);
   };
   return (
     <div className="relative flex items-start gap-2 rounded-md py-1.5 pr-1 pl-2 hover:bg-raised">
-      <button type="button" onClick={open} aria-label={`Open ${row.key} ${title}${row.unread ? ", unread" : ""}`} className="tap absolute inset-0 rounded-md" />
+      <button type="button" onClick={open} aria-label={`Open ${row.docId ? "document" : row.key} ${title}${row.unread ? ", unread" : ""}`} className="tap absolute inset-0 rounded-md" />
       <span aria-hidden="true" className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${fresh ? "bg-brand" : ""}`} />
       <span className="pointer-events-none min-w-0 flex-1">
         <span className={`block truncate text-xs ${fresh ? "font-semibold" : ""}`}>{title}</span>
@@ -111,7 +111,7 @@ function Row({ row, tab, onOwnTime }: { row: InboxRow; tab: Tab; onOwnTime: () =
       <span className="flex shrink-0 flex-col items-end">
         <span className="pointer-events-none text-2xs text-faint">{ago(row.at)}</span>
         <span className="relative flex">
-          <Menu align="right" panelClassName="w-52" trigger={(shown, toggle) => <IconButton icon={MoreHorizontal} label={`Actions for ${row.key}`} size="sm" expanded={shown} onClick={toggle} />}>
+          <Menu align="right" panelClassName="w-52" trigger={(shown, toggle) => <IconButton icon={MoreHorizontal} label={`Actions for ${row.docId ? title : row.key}`} size="sm" expanded={shown} onClick={toggle} />}>
             {(close) => {
               const act = (work: () => Promise<void>) => (): void => {
                 close();

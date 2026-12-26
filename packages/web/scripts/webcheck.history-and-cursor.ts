@@ -769,6 +769,8 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
       .filter((file) => /\bselect-(?:text|all|auto)\b/.test(stripComments(srcFile(file))))
       .sort(),
     [
+      // A machine's install command carries a code shown once.
+      "team/people/Machines.tsx",
       "ui/AskCard.tsx",
       "ui/Bubble.tsx",
       "ui/EventList.tsx",

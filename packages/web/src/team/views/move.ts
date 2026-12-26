@@ -1,0 +1,40 @@
+import type { ViewDefinition, ViewSection } from "@reemoat/protocol";
+import { toast } from "../../ui/Toast";
+import { useApp } from "../context";
+import { placeAt } from "../ties";
+import type { Task, TaskStatus } from "../types";
+import { useLooks } from "./context";
+import { groupPatch } from "./groups";
+
+const SORT_WORDS: Record<string, string> = { status: "status", priority: "priority", startOn: "start date", dueOn: "due date", createdAt: "creation", updatedAt: "last update", title: "title" };
+
+export const isManual = (definition: ViewDefinition): boolean => definition.group === "status" && definition.sort.key === "manual" && definition.sort.dir === "asc";
+export const sortedBy = (definition: ViewDefinition): string => SORT_WORDS[definition.sort.key] ?? "last update";
+
+/** A task dropped into a group: the grouped field changes, and in manual order its place too. */
+export function useMove(groups: ViewSection<Task>[], definition: ViewDefinition): (id: string, key: string, index: number | null) => void {
+  const { store, ui } = useApp();
+  const looks = useLooks();
+  return (id, key, index) => {
+    const task = store.get().tasks.find((one) => one.id === id);
+    if (task === undefined) return;
+    const column = groups.find((one) => one.key === key)?.tasks ?? [];
+    const same = column.some((one) => one.id === id);
+    const manual = isManual(definition);
+    const refused = (): void => void toast("error", `These are ordered by ${sortedBy(definition)}. Choose manual order to arrange them.`);
+    if (definition.group !== "status") {
+      if (same) return refused();
+      return ui.change(task, groupPatch(definition.group, key, looks));
+    }
+    if (!manual) {
+      if (same) return refused();
+      index = null;
+    }
+    const others = column.filter((one) => one.id !== id);
+    const at = index ?? 0;
+    if (same && column.findIndex((one) => one.id === id) === Math.min(at, others.length)) return;
+    const status = key as TaskStatus;
+    const make = (start: boolean): void => void store.moveTask(id, { ...placeAt(column, id, at), ...(!same && { status }), ...(!start && { start }) });
+    ui.change(task, same ? {} : { status }, make);
+  };
+}

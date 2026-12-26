@@ -1,0 +1,109 @@
+import { addDays } from "@reemoat/protocol";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Button } from "../../ui/bits";
+import type { LayoutProps } from "../board/Board";
+import { usePhone } from "../hooks";
+import { DueDate, StatusMark, taskKey } from "../parts";
+import { href } from "../route";
+import { closed, dayWords, localDay } from "../ties";
+import type { Task } from "../types";
+import { barOf, DAY_WIDTH, daysBetween, spanOf, split, type Span } from "./dates";
+import { useSettled } from "./groups";
+
+const Bar = memo(function Bar({ task, first, days, label }: { task: Task; first: string; days: number; label: number }): ReactNode {
+  const { from, to } = barOf(task);
+  const left = daysBetween(first, from);
+  const start = Math.max(0, left);
+  const end = Math.min(days - 1, daysBetween(first, to));
+  const said = from === to ? dayWords(from) : `${dayWords(from)} to ${dayWords(to)}`;
+  return (
+    <div className="flex h-9 border-b border-edge [content-visibility:auto] [contain-intrinsic-size:auto_2.25rem]">
+      <a href={href.task(task.id)} data-row={task.id} title={`${taskKey(task)} ${task.title}, ${said}`} className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-edge bg-surface px-2 text-sm hover:bg-raised" style={{ width: label }}>
+        <StatusMark status={task.status} />
+        <span className="truncate">{task.title}</span>
+        <span className="sr-only">{said}</span>
+      </a>
+      <div className="relative shrink-0" style={{ width: days * DAY_WIDTH }}>
+        {end >= start && (
+          <span aria-hidden="true" className={`absolute top-2 h-5 rounded-md ${closed(task.status) ? "bg-edge-strong" : "bg-brand"}`} style={{ left: start * DAY_WIDTH + 1, width: (end - start + 1) * DAY_WIDTH - 2 }} />
+        )}
+      </div>
+    </div>
+  );
+});
+
+function Head({ span, label, today }: { span: Span; label: number; today: string }): ReactNode {
+  const days = useMemo(() => Array.from({ length: span.days }, (_, index) => addDays(span.first, index)), [span.first, span.days]);
+  return (
+    <div className="sticky top-0 z-20 flex border-b border-edge bg-raised">
+      <div className="sticky left-0 z-10 shrink-0 border-r border-edge bg-raised px-2 text-2xs font-semibold text-muted" style={{ width: label }}>
+        <span className="flex h-10 items-end pb-1">Task</span>
+      </div>
+      {days.map((one, index) => {
+        const date = Number(one.slice(8));
+        return (
+          <div key={one} className={`relative flex h-10 shrink-0 flex-col justify-end pb-1 text-center text-2xs tabular-nums ${one === today ? "font-bold text-brand" : "text-faint"}`} style={{ width: DAY_WIDTH }}>
+            {(date === 1 || index === 0) && <span className="absolute top-1 left-1 font-semibold whitespace-nowrap text-muted">{new Date(`${one}T12:00:00Z`).toLocaleDateString("en", { month: "short", year: "2-digit" })}</span>}
+            {date}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Gantt({ groups }: LayoutProps): ReactNode {
+  const phone = usePhone();
+  const settled = useSettled();
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const [limit, setLimit] = useState(80);
+  const [loose, setLoose] = useState(50);
+  const tasks = groups[0]?.tasks;
+  const { dated, undated } = useMemo(() => split(tasks ?? []), [tasks]);
+  const today = localDay(Date.now());
+  const span = useMemo(() => spanOf(dated, today), [dated, today]);
+  const label = phone ? 140 : 260;
+  // Opened at today, a few days of the past still in sight.
+  useLayoutEffect(() => {
+    if (scroller.current !== null) scroller.current.scrollLeft = Math.max(0, (daysBetween(span.first, today) - 3) * DAY_WIDTH);
+  }, [span.first, today]);
+  return (
+    <div className="relative min-h-0 flex-1 overflow-y-auto">
+      <div ref={scroller} className="max-h-[70dvh] min-w-0 overflow-auto border-b border-edge" role="region" aria-label="Dates" tabIndex={0}>
+        <div className="relative w-max">
+          <Head span={span} label={label} today={today} />
+          <div aria-hidden="true" className="absolute top-10 bottom-0 w-0.5 bg-brand/40" style={{ left: label + (daysBetween(span.first, today) + 0.5) * DAY_WIDTH }} />
+          {dated.slice(0, settled ? limit : 20).map((task) => (
+            <Bar key={task.id} task={task} first={span.first} days={span.days} label={label} />
+          ))}
+        </div>
+        {dated.length === 0 && <p className="p-4 text-sm text-muted">No task here has a date.</p>}
+        {settled && dated.length > limit && (
+          <Button size="sm" tone="ghost" className="sticky left-0" onClick={() => setLimit(limit + 100)}>
+            Show more ({dated.length - limit})
+          </Button>
+        )}
+      </div>
+      {undated.length > 0 && (
+        <section aria-label="Without dates">
+          <h2 className="flex h-9 items-center gap-2 border-b border-edge bg-raised px-2 text-xs font-semibold">
+            Without dates <span className="font-normal text-muted tabular-nums">{undated.length}</span>
+          </h2>
+          {undated.slice(0, settled ? loose : 10).map((task) => (
+            <a key={task.id} href={href.task(task.id)} data-row={task.id} className="flex min-h-11 items-center gap-2 border-b border-edge px-2 text-sm hover:bg-raised sm:min-h-9">
+              <StatusMark status={task.status} />
+              <span className="hidden w-20 shrink-0 text-2xs text-faint sm:block">{taskKey(task)}</span>
+              <span className="min-w-0 flex-1 truncate">{task.title}</span>
+              <DueDate task={task} now={Date.now()} />
+            </a>
+          ))}
+          {settled && undated.length > loose && (
+            <Button size="sm" tone="ghost" onClick={() => setLoose(loose + 100)}>
+              Show more ({undated.length - loose})
+            </Button>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

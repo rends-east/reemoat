@@ -59,7 +59,7 @@ export class InboxBox {
 
   heard(event: FeedEvent): void {
     const held = this.deps.get();
-    if (event.kind === "inbox.changed") void this.load();
+    if (event.kind === "inbox.changed" || event.kind === "doc.deleted") void this.load();
     else if (event.kind === "unread.changed") void this.loadMarks();
     else if (event.kind === "preferences.changed") {
       if (held.preferences !== null) void this.loadPreferences();
@@ -195,7 +195,8 @@ export class InboxBox {
 
   async open(row: InboxRow): Promise<void> {
     this.deps.set({ focus: { taskId: row.taskId, ...row.target } });
-    await this.readTask(row.taskId);
+    if (row.docId) await this.quietly(async (w) => (await this.deps.client.inboxRow(w, row.taskId, "read"), {}));
+    else await this.readTask(row.taskId);
     await this.load();
   }
 

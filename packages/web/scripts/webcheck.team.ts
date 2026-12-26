@@ -93,18 +93,18 @@ process.stdout.write("\nthe team page: where a dropped card stands\n");
   });
   const column = [task("a", 30, "alpha", "urgent"), task("b", 20, "delta", "medium"), task("c", 10, "echo")];
   const card = task("d", 1, "charlie", "medium");
-  check("by last update it lands on top, a drop being an update", dropIndex(column, card, "updated"), 0);
-  check("by priority it leads its own rank", dropIndex(column, card, "priority"), 1);
-  check("by title it takes its letter's place", dropIndex(column, card, "title"), 1);
-  check("an empty column has one place", dropIndex([], card, "title"), 0);
-  check("a card already there is not counted against itself", dropIndex([...column, card], card, "title"), 1);
+  check("by last update it lands on top, a drop being an update", dropIndex(column, card, { key: "updatedAt", dir: "desc" }), 0);
+  check("by priority it leads its own rank", dropIndex(column, card, { key: "priority", dir: "asc" }), 1);
+  check("by title it takes its letter's place", dropIndex(column, card, { key: "title", dir: "asc" }), 1);
+  check("an empty column has one place", dropIndex([], card, { key: "title", dir: "asc" }), 0);
+  check("a card already there is not counted against itself", dropIndex([...column, card], card, { key: "title", dir: "asc" }), 1);
 }
 
 const { applyEvent } = await import("../src/team/apply.js");
 const { rightsOf, memberActions, projectRights } = await import("../src/team/roles.js");
 const { parseRoute, at } = await import("../src/team/route.js");
 const { refusalWords, stateWords, workspaceField } = await import("../src/team/join/refusals.js");
-const { visible, DEFAULT_VIEW, NOBODY } = await import("../src/team/board/view.js");
+const { applyView, DEFAULT_DEFINITION } = await import("@reemoat/protocol");
 
 process.stdout.write("\nthe team page: what a feed event does to what is held\n");
 {
@@ -167,7 +167,7 @@ process.stdout.write("\nthe team page: addresses and refusals\n");
   check("a waiting one says nothing and a closed one why", [stateWords("pending"), stateWords("declined") !== null], [null, true]);
   check("a refusal lands beside its field", ["slug_taken", "bad_slug", "bad_prefix", "bad_request"].map(workspaceField), ["slug", "slug", "prefix", "name"]);
   const tasks = [{ projectId: "p" }, { projectId: null }] as Task[];
-  check("the board filters by project", [visible(tasks, { ...DEFAULT_VIEW, project: "p" }, null).length, visible(tasks, { ...DEFAULT_VIEW, project: NOBODY }, null).length], [1, 1]);
+  check("the board filters by project", ["p", "none"].map((id) => applyView(tasks, { ...DEFAULT_DEFINITION, filter: { match: "all", rules: [{ field: "project", values: [id] }] } }, { me: "u", myAgents: [], projects: [], subscribed: [], unread: [], today: "2026-01-01", tz: "UTC" }).tasks.length), [1, 1]);
 }
 
 process.stdout.write("\nthe team page: the feed's close codes\n");
@@ -411,7 +411,7 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
 {
   const { placeAt, positionFor, stages, under, blocking, overdue, marked, hiddenWords, byPosition } = await import("../src/team/ties.js");
   const { applyEvent } = await import("../src/team/apply.js");
-  const { pageOf, sorted } = await import("../src/team/board/view.js");
+  const { pageOf } = await import("../src/team/board/view.js");
   const { TeamStore } = await import("../src/team/store.js");
   const { ApiError } = await import("../src/http.js");
   type Task = import("../src/team/types.js").Task;
@@ -419,7 +419,7 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
     filledTask({ id, number: 1, title: id, description: "", status: "todo", agentId: null, createdBy: "u", createdAt: 0, updatedAt: 0, run: null, projectId: null, key: id, position, ...extra });
   const column = [one("a", 1), one("b", 2), one("c", 3)];
 
-  check("lower is higher in a column", sorted([column[2]!, column[0]!, column[1]!], "manual").map((task) => task.id), ["a", "b", "c"]);
+  check("lower is higher in a column", [column[2]!, column[0]!, column[1]!].sort(byPosition).map((task) => task.id), ["a", "b", "c"]);
   check("a place is named by its neighbours, the card itself not counted", [placeAt(column, "c", 0), placeAt(column, "a", 1), placeAt(column, "x", 9), placeAt([], "x", 0)], [
     { above: null, below: "a" }, { above: "b", below: "c" }, { above: "c", below: null }, { above: null, below: null },
   ]);
@@ -467,7 +467,7 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
   await store.start();
   check("the fake workspace opened", [store.get().phase, store.get().error], ["ready", null]);
   const moving = store.moveTask("c", { above: null, below: "a" });
-  check("a moved card is drawn in its place at once", sorted(store.get().tasks, "manual").map((task) => task.id), ["c", "a", "b"]);
+  check("a moved card is drawn in its place at once", [...store.get().tasks].sort(byPosition).map((task) => task.id), ["c", "a", "b"]);
   await moving;
   check("a refused order puts it back, reads the column again and says so", [store.get().tasks.map((task) => task.id), store.get().tasks.find((task) => task.id === "c")?.position, lists, said.length], [["b", "a", "c"], 3, 2, 1]);
   check("order is by position then", [...store.get().tasks].sort(byPosition).map((task) => task.id), ["a", "b", "c"]);
@@ -896,4 +896,335 @@ process.stdout.write("\nthe team page: a person at their own machine's session\n
   const machines = [{ id: "a", mine: true, online: true }, { id: "b", mine: false, online: true }, { id: "c", mine: true, online: false }] as never;
   check("only the owner of an online machine is offered the session", ["a", "b", "c", "d"].map((id) => mayOpenSession(machines, id)), [true, false, false, false]);
   check("its address carries both ids", [parseRoute("#/w/acme/work/session/m1/s1").id, parseRoute("#/w/acme/work/session/m1/s1").sub], ["m1", "s1"]);
+}
+
+process.stdout.write("\nthe team page: a document being written, against a server that conflicts, is late and loses answers\n");
+{
+  const { DocSession, SAVE_AFTER_MS } = await import("../src/team/docs/save.js");
+  const { drafts, keep } = await import("../src/team/docs/shelf.js");
+  const { DocsBox } = await import("../src/team/docs/box.js");
+  const { ApiError } = await import("../src/http.js");
+  type Base = { revision: number; title: string; content: string };
+  type Draft = import("../src/team/docs/save.js").Draft;
+
+  const rig = (content = "one") => {
+    const server: Base = { revision: 1, title: "T", content };
+    const world = {
+      server,
+      kept: null as Draft | null,
+      patches: [] as unknown[],
+      mode: "ok" as "ok" | "offline" | "lose" | "long" | "gone" | "hold",
+      release: (): void => {},
+      timers: [] as { run: () => void; ms: number; on: boolean }[],
+      outed: 0,
+      write: (text: string): void => {
+        world.server = { ...world.server, revision: world.server.revision + 1, content: text };
+      },
+      deps: {
+        save: async (patch: { baseRevision: number; title?: string; content?: string }): Promise<Base> => {
+          world.patches.push(patch);
+          if (world.mode === "offline") throw new TypeError("offline");
+          if (world.mode === "long") throw new ApiError(413, "field_too_long", "too long");
+          if (world.mode === "hold") await new Promise<void>((resolve) => (world.release = resolve));
+          if (world.mode === "gone") throw new ApiError(404, "not_found", "gone");
+          if (patch.baseRevision !== world.server.revision) throw new ApiError(409, "revision_conflict", "changed", { current: { ...world.server } });
+          world.server = { revision: world.server.revision + 1, title: patch.title ?? world.server.title, content: patch.content ?? world.server.content };
+          if (world.mode === "lose") throw new TypeError("connection lost");
+          return { ...world.server };
+        },
+        read: async (): Promise<Base> => {
+          if (world.mode === "gone") throw new ApiError(404, "not_found", "gone");
+          return { ...world.server };
+        },
+        later: (run: () => void, ms: number) => {
+          const timer = { run, ms, on: true };
+          world.timers.push(timer);
+          return () => void (timer.on = false);
+        },
+        keep: (draft: Draft | null) => {
+          world.kept = draft === null ? null : (JSON.parse(JSON.stringify(draft)) as Draft);
+          return true;
+        },
+        changed: () => {},
+        signedOut: () => void (world.outed += 1),
+      },
+    };
+    return world;
+  };
+  const tick = async (world: ReturnType<typeof rig>): Promise<void> => {
+    const due = world.timers.filter((one) => one.on);
+    for (const one of due) {
+      one.on = false;
+      one.run();
+    }
+    await sleep(0);
+  };
+
+  {
+    const world = rig();
+    const session = DocSession.create({ ...world.server }, [], world.deps);
+    session.edit({ content: "one two" });
+    session.edit({ content: "one two three" });
+    check("typing is kept on the device at once and sent once it pauses", [world.kept?.content, world.patches.length, world.timers.filter((one) => one.on).map((one) => one.ms)], ["one two three", 0, [SAVE_AFTER_MS]]);
+    await tick(world);
+    check("saved: only what changed is sent, and no draft stays", [session.state, world.patches, world.kept], ["saved", [{ baseRevision: 1, content: "one two three" }], null]);
+    session.edit({ title: "Name " });
+    await tick(world);
+    check("a space being typed after the title is not eaten", [session.title, world.server.title, session.dirty], ["Name ", "Name", false]);
+  }
+  {
+    const world = rig();
+    const session = DocSession.create({ ...world.server }, [], world.deps);
+    world.mode = "hold";
+    session.edit({ content: "mine" });
+    await tick(world);
+    check("while the request goes it says saving", session.state, "saving");
+    session.edit({ content: "mine and more" });
+    world.write("theirs");
+    world.mode = "ok";
+    world.release();
+    await sleep(0);
+    check("a conflict while typing goes on: their text in the editor, all of mine beside it", [session.state, session.content, session.copies.map((one) => one.content), world.kept?.copies.length], ["conflict", "theirs", ["mine and more"], 1]);
+    session.edit({ content: "theirs, merged by hand" });
+    await tick(world);
+    check("and nothing is sent until the copy is let go", [world.patches.length, world.server.content, world.kept?.content], [1, "theirs", "theirs, merged by hand"]);
+    session.dropCopy(0);
+    await tick(world);
+    check("then saving goes on", [session.state, world.server.content], ["saved", "theirs, merged by hand"]);
+  }
+  {
+    const world = rig();
+    const session = DocSession.create({ ...world.server }, [], world.deps);
+    world.mode = "lose";
+    session.edit({ content: "written" });
+    await tick(world);
+    check("an answer lost is an error, with the draft kept", [session.state, world.kept?.content], ["error", "written"]);
+    session.edit({ content: "written, then more" });
+    check("an error stops the autosave", world.timers.filter((one) => one.on).length, 0);
+    world.mode = "ok";
+    await session.retry();
+    await tick(world);
+    check("retried, its own earlier words are no conflict", [session.state, session.copies.length, world.server.content], ["saved", 0, "written, then more"]);
+    world.mode = "lose";
+    session.edit({ content: "again" });
+    await tick(world);
+    const left = world.kept!;
+    const reopened = DocSession.create({ ...world.server }, [left], { ...world.deps });
+    check("reopened after a lost answer that had gone through, it is simply saved", [reopened.state, reopened.dirty, world.kept], ["saved", false, null]);
+  }
+  {
+    const world = rig();
+    const session = DocSession.create({ ...world.server }, [], world.deps);
+    world.mode = "long";
+    session.edit({ content: "very long" });
+    await tick(world);
+    check("too long is said and not tried again by itself", [session.state, world.timers.filter((one) => one.on).length, world.kept?.content], ["too_long", 0, "very long"]);
+    world.mode = "ok";
+    session.edit({ content: "short" });
+    await tick(world);
+    check("the next edit tries again", [session.state, world.server.content], ["saved", "short"]);
+  }
+  {
+    const world = rig();
+    const session = DocSession.create({ ...world.server }, [], world.deps);
+    world.write("theirs");
+    session.remote(2);
+    await sleep(0);
+    check("another's save is read in where nothing is waiting", [session.content, session.base.revision], ["theirs", 2]);
+    session.edit({ content: "mine" });
+    world.write("theirs again");
+    session.remote(3);
+    await sleep(0);
+    check("and never over a draft", [session.content, session.base.revision], ["mine", 2]);
+    world.mode = "gone";
+    session.deleted();
+    await tick(world);
+    check("deleted while being typed in: the words stay to be copied and nothing is sent", [session.gone, session.content, world.kept?.content, world.patches.length], [true, "mine", "mine", 0]);
+  }
+  {
+    const world = rig();
+    const session = DocSession.create({ ...world.server }, [], world.deps);
+    world.mode = "gone";
+    session.edit({ content: "taken private meanwhile" });
+    await tick(world);
+    check("a save refused as not there keeps the words", [session.gone, world.kept?.content], [true, "taken private meanwhile"]);
+  }
+  {
+    const world = rig("base");
+    const old = (content: string, revision: number, from = "base"): Draft => ({ base: { revision, title: "T", content: from }, title: "T", content, copies: [], sent: [] });
+    const same = DocSession.create({ ...world.server }, [old("own", 1)], world.deps);
+    check("a draft over the same revision is back in the editor", [same.content, same.copies.length], ["own", 0]);
+    const stale = DocSession.create({ revision: 5, title: "T", content: "newer" }, [old("own", 1)], world.deps);
+    check("one over an older text is set beside the newer", [stale.content, stale.copies.map((one) => one.content), stale.state], ["newer", ["own"], "conflict"]);
+    const two = DocSession.create({ ...world.server }, [old("this tab", 1), old("a closed tab", 1)], world.deps);
+    check("two drafts: one in the editor, the other beside, neither lost", [two.content, two.copies.map((one) => one.content)], ["this tab", ["a closed tab"]]);
+  }
+  {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => void map.set(key, value),
+      removeItem: (key: string) => void map.delete(key),
+      key: (at: number) => [...map.keys()][at] ?? null,
+      get length() {
+        return map.size;
+      },
+    };
+    const draft = (content: string): Draft => ({ base: { revision: 1, title: "T", content: "" }, title: "T", content, copies: [], sent: [] });
+    keep(storage, "u", "w", "d", "a", draft("from a"));
+    keep(storage, "u", "w", "d", "b", draft("from b"));
+    check("two tabs on one document keep two drafts", drafts(storage, "u", "w", "d", "a", new Set(["a", "b"])).list.map((one) => one.content), ["from a"]);
+    check("a closed tab's is taken up", drafts(storage, "u", "w", "d", "a", new Set(["a"])).list.map((one) => one.content), ["from a", "from b"]);
+    check("another person sees none", drafts(storage, "v", "w", "d", "a", new Set()).list, []);
+    map.clear();
+
+    const world = rig();
+    const meta = { id: "d1", number: 1, folderId: null, position: null, versions: 1, visibility: "workspace", createdBy: { type: "person", id: "u" }, createdAt: 0, updatedBy: { type: "person", id: "u" }, updatedAt: 0, may: { publish: false, take: true, delete: true } };
+    const other: Base = { revision: 1, title: "Other", content: "other" };
+    const refused: string[] = [];
+    const box = DocsBox.create({
+      api: {
+        list: async () => ({ folders: [], docs: [] }),
+        get: async (_w: string, d: string) => ({ ...meta, id: d, ...(d === "d1" ? await world.deps.read() : other) }),
+        patch: async (_w: string, d: string, patch: { baseRevision: number; content?: string }) => ({ ...meta, id: d, ...(await world.deps.save(patch)) }),
+      } as never,
+      user: () => "u",
+      workspace: () => "w",
+      refused: (text) => refused.push(text),
+      signedOut: () => {},
+      storage,
+      tab: async () => "a",
+      alive: async () => new Set(["a"]),
+      later: world.deps.later,
+    });
+    const first = await box.open("d1");
+    if (first === "missing" || "failed" in first) throw new Error("not opened");
+    world.mode = "hold";
+    first.edit({ content: "left behind" });
+    box.leave("d1");
+    await sleep(0);
+    const second = await box.open("d2");
+    if (second === "missing" || "failed" in second) throw new Error("not opened");
+    check("leaving a document saves it at once", [world.patches.length, box.unsaved()], [1, true]);
+    world.mode = "ok";
+    world.release();
+    await sleep(0);
+    check("a save finishing after the move lands on its own document alone", [world.server.content, second.content, second.base.revision, box.session("d1"), map.size], ["left behind", "other", 1, undefined, 0]);
+
+    const again = await box.open("d1");
+    if (again === "missing" || "failed" in again) throw new Error("not opened");
+    world.mode = "offline";
+    again.edit({ content: "offline words" });
+    box.leave("d1");
+    await sleep(0);
+    check("one that could not be saved is said, kept and marked", [refused.length, [...box.waiting()], box.session("d1")?.content], [1, ["d1"], "offline words"]);
+    box.reset();
+    await sleep(0);
+    check("reading the workspace anew drops nothing unsaved", box.session("d1")?.content, "offline words");
+    box.drop();
+    check("a session that ran out keeps the drafts", [...box.waiting()], ["d1"]);
+    box.wipe();
+    check("signing out wipes them", map.size, 0);
+  }
+}
+
+process.stdout.write("\nthe team page: a document's marks, quotes and tree\n");
+{
+  const { anchor, outline, toggled, tree, linkItem, reordered } = await import("../src/team/docs/model.js");
+  const { triggerAt } = await import("../src/team/docs/suggest.js");
+  const text = "# A\n\n- [ ] ship **it**\n\n```\n# not a heading\n- [ ] not a box\n```\n\n## B\n\nsame words here. Later: same words there.\n";
+  check("headings outside code, up to three", outline(text).map((one) => [one.level, one.text]), [[1, "A"], [2, "B"]]);
+  check("a ticked box changes its own line only", toggled(text, 3).split("\n")[2], "- [x] ship **it**");
+  const second = anchor(text, "same words", "Later: ", " there");
+  check("a quote is found by what surrounds it", second === null ? null : text.slice(second.start, second.end + 6), "same words there");
+  const marked = anchor(text, "ship it");
+  check("and through the marks of the source", marked === null ? null : text.slice(marked.start, marked.end), "ship **it");
+  check("words no longer there have no place", anchor(text, "gone words"), null);
+  check("a task's link lands on the item it came from", linkItem("x\n- [ ] a\n", 1, "a", "[K](mention://task/t)"), "x\n- [ ] a [K](mention://task/t)\n");
+  check("a moved item goes before the named one", reordered(["a", "b", "c"], "c", "a"), ["c", "a", "b"]);
+  const folder = { id: "f", parentId: null, name: "F", position: null, visibility: "workspace", createdAt: 0, updatedAt: 0 } as never;
+  const doc = (id: string, title: string, folderId: string | null): never => ({ id, title, folderId, position: null, createdAt: 0, updatedAt: id === "a" ? 9 : 1 }) as never;
+  const made = tree([folder], [doc("a", "Note 10", "f"), doc("b", "Note 9", "f")], "title");
+  check("folders hold their documents, numbers sorted as numbers", [made.folders[0]?.docs.map((one) => one.id), made.folders[0]?.count, made.folders[0]?.touched, made.docs], [["b", "a"], 2, 9, []]);
+  check("@ and # offer names, a heading does not", [triggerAt("hi @Bu", 6)?.sign, triggerAt("see #12", 7)?.query, triggerAt("## ", 3)], ["@", "12", null]);
+}
+
+process.stdout.write("\nthe team page: views, their filter, columns, dates, recent rows and pins\n");
+{
+  const { toggleValue, ruleWords, trimmed, conditionCount } = await import("../src/team/views/filter.js");
+  const { tableRows, columnsOf, movedColumn } = await import("../src/team/views/columns.js");
+  const { barOf, spanOf, split } = await import("../src/team/views/dates.js");
+  const { arranged, movedIn } = await import("../src/team/views/arrange.js");
+  const { rank, rankProjects, noteRecent, readRecent, openedBy } = await import("../src/team/views/recent.js");
+  const { readDisplay, writeDisplay, wipeDevice } = await import("../src/team/views/places.js");
+  const { demoBulk } = await import("../src/team/views/demoBulk.js");
+  const { ViewsBox } = await import("../src/team/views/box.js");
+  const { demoViews } = await import("../src/team/views/demo.js");
+  const { ApiError } = await import("../src/http.js");
+  type Task = import("../src/team/types.js").Task;
+  const one = (id: string, extra: Partial<Task> = {}): Task =>
+    filledTask({ id, number: 1, title: id, description: "", status: "todo", agentId: null, createdBy: "u", createdAt: 0, updatedAt: 0, run: null, projectId: null, key: id, ...extra });
+
+  const none = { match: "all" as const, rules: [] };
+  const two = toggleValue(toggleValue(none, "priority", "high"), "priority", "urgent");
+  check("values of one field are one condition", two.rules, [{ field: "priority", values: ["high", "urgent"] }]);
+  check("and it goes with its last value", toggleValue(toggleValue(two, "priority", "high"), "priority", "urgent").rules, []);
+  const grouped = { match: "all" as const, rules: [{ match: "any" as const, rules: [{ field: "status" as const, values: [] }, { field: "priority" as const, values: ["low"] }] }] };
+  check("a group is counted by its conditions and saved without the empty ones", [conditionCount(grouped), conditionCount(trimmed(grouped))], [2, 1]);
+  check("said in words", ruleWords({ field: "assignee", values: ["none", "u"], not: true }, { members: [{ userId: "u", name: "Ada", email: null }], agents: [], projects: [], labels: [] }), "Assignee is not Unassigned, Ada");
+
+  const table = { ...DEFAULT_DEFINITION, layout: "table" as const, group: "none" as const, subtasks: true };
+  const family = [one("c", { parentId: "p" }), one("p"), one("o", { parentId: "gone" })];
+  check("a subtask stands under its parent", tableRows([{ key: "", tasks: family }], "none", true, new Set()).map((row) => (row.kind === "task" ? [row.task.id, row.depth] : [])), [["p", 0], ["c", 1], ["o", 0]]);
+  check("and is folded away with it", tableRows([{ key: "", tasks: family }], "none", true, new Set(["p"])).length, 2);
+  check("a column moves, the title is never lost", [movedColumn(table, "title", -1)[0]?.id, columnsOf({ ...table, columns: [{ id: "key", width: 90 }, { id: "nonsense", width: 1 }] }).map((c) => c.id)], ["title", ["title", "key"]]);
+
+  check("a bar with one date is a day, a wrong way round is turned", [barOf({ startOn: null, dueOn: "2026-05-02" }), barOf({ startOn: "2026-05-09", dueOn: "2026-05-02" })], [
+    { from: "2026-05-02", to: "2026-05-02" }, { from: "2026-05-02", to: "2026-05-09" },
+  ]);
+  const dated = split([one("a", { startOn: "2026-05-01", dueOn: "2026-05-05" }), one("b")]);
+  check("undated ones are apart, and the days cover the bars", [dated.dated.length, dated.undated.length, spanOf(dated.dated, "2026-05-03")], [1, 1, { first: "2026-04-28", days: 11 }]);
+  check("views stand in the person's order, the rest after", [arranged(["all", "mine", "v"], { order: ["v", "all"], hidden: [] }), movedIn([1, 2, 3], 0, 2)], [["v", "all", "mine"], [2, 3, 1]]);
+  check("rank: exact, start, word, inside", ["abc", "abcd", "x abc", "xabc", "no"].map((name) => rank(name, "abc")), [0, 1, 2, 3, null]);
+  const projects = [
+    { name: "Old relay", status: "in_progress", archived: true }, { name: "Relay", status: "completed", archived: false }, { name: "Web", status: "in_progress", archived: false, description: "talks to the relay" },
+  ];
+  check("projects: closed and archived lower", rankProjects(projects, "relay").map((each) => each.project.name), ["Web", "Relay", "Old relay"]);
+
+  const map = new Map<string, string>();
+  const shelf = { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => void map.set(key, value), removeItem: (key: string) => void map.delete(key), get length() { return map.size; }, key: (at: number) => [...map.keys()][at] ?? null };
+  noteRecent(shelf, "w", { type: "task", id: "a" });
+  noteRecent(shelf, "w", { type: "project", id: "p" });
+  noteRecent(shelf, "w", { type: "task", id: "a" });
+  check("the last opened leads, once", readRecent(shelf, "w").map((each) => each.id), ["a", "p"]);
+  check("an address says what it opens", [openedBy({ section: "work", page: "task", id: "t" }), openedBy({ section: "work", page: "views", id: "v" })], [{ type: "task", id: "t" }, null]);
+  writeDisplay(shelf, "w", "all", table);
+  check("how a place was shown is kept, another has its default", [readDisplay(shelf, "w", "all").layout, readDisplay(shelf, "w", "mine").layout, readDisplay(shelf, "w", "working").filter.rules.length], ["table", "board", 1]);
+  shelf.setItem("other", "kept");
+  wipeDevice(shelf);
+  check("sign-out wipes display and recent rows alone", [...map.keys()], ["other"]);
+
+  const said: string[] = [];
+  const api = demoViews("u", [], () => {});
+  const box = ViewsBox.create({ api, workspace: () => "w", refused: (text) => said.push(text), signedOut: () => {}, storage: null });
+  await box.load();
+  const view = box.get().views![0]!;
+  box.draft(view.id, { ...view.definition, layout: "board" });
+  await api.patch("w", view.id, { expectedRevision: view.revision, name: "Renamed elsewhere" });
+  check("a save over somebody's change is refused and said", [await box.patch(view.id, { definition: box.get().drafts.get(view.id) }), box.get().conflict, box.get().drafts.has(view.id), said], [false, view.id, true, ["The view was changed by somebody else."]]);
+  check("saving once more goes through", [await box.patch(view.id, { definition: box.get().drafts.get(view.id) }), box.get().drafts.size], [true, 0]);
+  await box.togglePin({ type: "task", id: "t" });
+  await box.orderPins([...box.get().pins].reverse());
+  check("pins are added at the end and reordered", (await api.pins("w")).map((pin) => pin.id), ["t", view.id]);
+  check("a refusal of a pin twice is the server's", await api.pin("w", { type: "task", id: "t" }).then(() => "", (cause) => (ApiError.isApiError(cause) ? cause.code : "?")), "already_pinned");
+
+  const many = demoBulk([one("s", { key: "W-1" })], 5000);
+  const ctx = { me: "u", myAgents: [], projects: [], subscribed: [], unread: [], today: "2026-05-03", tz: "UTC" };
+  const definition = { ...DEFAULT_DEFINITION, sort: { key: "title" as const, dir: "asc" as const }, filter: { match: "all" as const, rules: [{ field: "priority" as const, values: ["high", "low"] }] } };
+  applyView(many, definition, ctx);
+  const started = performance.now();
+  for (let round = 0; round < 10; round += 1) applyView(many, definition, ctx);
+  const passed = (performance.now() - started) / 10;
+  process.stdout.write(`  the pass over ${many.length + 1} tasks: ${passed.toFixed(1)} ms\n`);
+  check("the pass over 5000 tasks is well under a tenth of a second", passed < 100, true);
 }

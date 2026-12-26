@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { elicitationAnswer, elicitationForm, displacedBy, type DraftValue, type ElicitationDraft, type ElicitationForm, type RenderField } from "../../elicitation";
 import { errorText } from "../../http";
 import { optionLabel, permissionButtons, permissionContext, permissionHeadline, permissionLayout, truncationNotice } from "../../permission";
+import { CHECKBOX } from "../../ui/kit/Field";
 import { AskAction, AskCard } from "../../ui/AskCard";
 import { Spinner } from "../../ui/bits";
 import { DiffView } from "../../ui/DiffView";
@@ -91,7 +92,7 @@ function Field({ one, value, set }: { one: RenderField; value: DraftValue | unde
             <input
               type={many ? "checkbox" : "radio"}
               name={one.key}
-              className="mt-1"
+              className={many ? `mt-1 ${CHECKBOX}` : "mt-1"}
               checked={picked.includes(option.value)}
               onChange={(event) => set(!many ? option.value : event.target.checked ? [...picked, option.value] : picked.filter((v) => v !== option.value))}
             />
@@ -107,7 +108,7 @@ function Field({ one, value, set }: { one: RenderField; value: DraftValue | unde
   if (kind.k === "boolean") {
     return (
       <label className="flex min-h-9 items-center gap-2">
-        <input type="checkbox" checked={value === true} onChange={(event) => set(event.target.checked)} />
+        <input type="checkbox" className={CHECKBOX} checked={value === true} onChange={(event) => set(event.target.checked)} />
         {legend}
       </label>
     );

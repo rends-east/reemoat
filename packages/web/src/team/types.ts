@@ -6,6 +6,8 @@ export type RunStatus = "queued" | "claimed" | "waiting_folder" | "running" | "s
 export interface Run {
   id: string;
   taskId: string;
+  /** A run of a document, which has no task. */
+  docId?: string | null;
   agentId: string;
   machineId: string;
   status: RunStatus;
@@ -236,7 +238,13 @@ export type FeedEvent =
   | { seq: number; kind: "chat.changed" | "chat.deleted"; data: { chatId: string } }
   | { seq: number; kind: "run.events"; data: { run: string; last: number } }
   | { seq: number; kind: "inbox.changed" | "unread.changed" | "subscribers.changed"; data: { taskId: string | null } }
-  | { seq: number; kind: "preferences.changed"; data: Record<string, never> };
+  | { seq: number; kind: "preferences.changed"; data: Record<string, never> }
+  | { seq: number; kind: "view.changed" | "view.deleted"; data: { id: string } }
+  | { seq: number; kind: "pins.changed" | "view_preferences.changed"; data: Record<string, never> }
+  | { seq: number; kind: "doc.changed"; data: { id: string; revision: number } }
+  | { seq: number; kind: "doc.deleted"; data: { id: string } }
+  | { seq: number; kind: "docs.tree"; data: Record<string, never> }
+  | { seq: number; kind: "doc.comments"; data: { docId: string } };
 
 export type MentionType = "agent" | "member" | "all";
 
@@ -269,6 +277,7 @@ export interface Comment {
   resolved: { at: number; by: unknown } | null;
   deleted: boolean;
   files?: TeamFile[];
+  pinned?: { at: number; by: unknown } | null;
   system: { code: string; runId?: string; targets?: string[]; detail?: { code: string | null; message: string | null } } | null;
 }
 
@@ -298,7 +307,9 @@ export interface Start {
 }
 
 export interface InboxRow {
+  /** The document's id where the row is about one, as the inbox routes take it. */
   taskId: string;
+  docId?: string | null;
   key: string;
   title: string;
   unread: boolean;

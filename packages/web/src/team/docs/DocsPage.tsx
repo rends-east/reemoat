@@ -1,0 +1,372 @@
+import { BookOpen, Copy, History as HistoryIcon, ListPlus, Lock, MessageSquare, MessageSquarePlus, PencilLine, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
+import { VERBATIM_FIELD } from "../../ui/composing";
+import { toast } from "../../ui/Toast";
+import { currentLayers, shortcutsEnabled } from "../../ui/overlay";
+import { useApp } from "../context";
+import { AttachButton, useFileTarget } from "../fileUi";
+import { fileRefusal } from "../files";
+import { useMedia } from "../hooks";
+import { ago, copy, PageBody } from "../parts";
+import { go, href } from "../route";
+import { PageHeader, useShell } from "../shell/PageHeader";
+import type { Opened } from "./box";
+import { DocTree } from "./DocTree";
+import { History } from "./History";
+import { useDocs } from "./hooks";
+import { MakeTask, type TaskFrom } from "./MakeTask";
+import { anchor, linkLabel, outline, titled, toggled } from "./model";
+import { Rendered } from "./Rendered";
+import type { DocSession } from "./save";
+import { offeredIn, triggerAt } from "./suggest";
+import { SuggestArea } from "./SuggestArea";
+import { Talk, type Quote } from "./Talk";
+
+export function DocsPage({ id }: { id: string | null }): ReactNode {
+  return id === null ? <Landing /> : <DocPage key={id} id={id} />;
+}
+
+function Landing(): ReactNode {
+  const shell = useShell();
+  const docs = useDocs();
+  const listed = shell.phone || shell.collapsed;
+  return (
+    <>
+      <PageHeader title="Documents" />
+      <PageBody>
+        {listed ? (
+          <DocTree openId={null} />
+        ) : (
+          <Empty>{docs.docs.length === 0 && docs.loaded ? "No documents yet. Make one from the side panel." : "Pick a document in the side panel, or make a new one there."}</Empty>
+        )}
+      </PageBody>
+    </>
+  );
+}
+
+function DocPage({ id }: { id: string }): ReactNode {
+  const { store, state } = useApp();
+  const w = state.workspace?.id;
+  useDocs();
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const asked = store.docs.open(id);
+    void asked.then((found) => live && setOpened(found));
+    return () => {
+      live = false;
+      // Named, since by now the page may be in another workspace.
+      void asked.then(() => store.docs.leave(id, w));
+    };
+  }, [store, id, attempt]);
+
+  const session = store.docs.session(id);
+  if (session !== undefined) return <Editing id={id} session={session} />;
+  return (
+    <>
+      <PageHeader title="Documents" />
+      <PageBody>
+        {opened === null ? (
+          <Skeleton rows={6} />
+        ) : typeof opened === "object" && "failed" in opened ? (
+          <Empty failed action={<Button onClick={() => (setOpened(null), setAttempt(attempt + 1))}>Retry</Button>}>{opened.failed}</Empty>
+        ) : (
+          <Empty action={<Button onClick={() => go(href.section("docs"))}>All documents</Button>}>This document does not exist, or you may not see it.</Empty>
+        )}
+      </PageBody>
+    </>
+  );
+}
+
+function stateWords(session: DocSession): string {
+  if (session.state === "saving") return "Saving…";
+  if (session.state === "error") return "Not saved";
+  if (session.state === "conflict") return "Saving stopped";
+  if (session.state === "too_long") return "Too long to save";
+  return session.dirty ? "Not saved yet" : "Saved";
+}
+
+function Editing({ id, session }: { id: string; session: DocSession }): ReactNode {
+  const { store, state } = useApp();
+  const docs = useDocs();
+  const shell = useShell();
+  const wide = useMedia("(min-width: 1280px)");
+  const meta = docs.docs.find((one) => one.id === id);
+  const [writing, setWriting] = useState(session.content === "");
+  const [panel, setPanel] = useState(state.focus?.taskId === id);
+  const [history, setHistory] = useState(false);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [selection, setSelection] = useState<{ start: number; end: number; text: string } | null>(null);
+  const [from, setFrom] = useState<TaskFrom | null>(null);
+  const [uploading, setUploading] = useState(0);
+  const area = useRef<HTMLTextAreaElement | null>(null);
+  const read = useRef<HTMLDivElement | null>(null);
+  const goTo = useRef<{ start: number; end: number } | null>(null);
+  const fresh = useRef(session.title === "" && session.content === "");
+  const { gone, content } = session;
+  const waiting = docs.comments.get(id)?.filter((one) => one.parentId === null && one.resolved === null).length ?? 0;
+
+  useEffect(() => {
+    if (!gone) void store.docs.loadTalk(id);
+  }, [store, id, gone]);
+  useEffect(() => {
+    if (state.focus?.taskId === id) setPanel(true);
+  }, [state.focus, id]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || (event.key !== "e" && event.key !== "s")) return;
+      event.preventDefault();
+      if (!shortcutsEnabled(currentLayers())) return;
+      if (event.key === "e") setWriting((now) => !now);
+      else void store.docs.session(id)?.retry();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [store, id]);
+
+  const select = (start: number, end: number): void => {
+    goTo.current = { start, end };
+    setWriting(true);
+    if (!wide) setPanel(false);
+  };
+  useEffect(() => {
+    const to = goTo.current;
+    const box = area.current;
+    if (to === null || box === null) return;
+    goTo.current = null;
+    box.focus();
+    box.setSelectionRange(to.start, to.end);
+    // The box grows with its text, so the page is what scrolls.
+    const line = box.value.slice(0, to.start).split("\n").length;
+    box.closest("[data-scroll]")?.scrollTo({ top: box.offsetTop + line * 22 - 160 });
+  });
+
+  /** What is selected, in the box or in the text as read. */
+  const picked = (): { start: number; end: number; text: string } | null => {
+    if (writing) return selection;
+    const chosen = window.getSelection();
+    const text = chosen?.toString().trim() ?? "";
+    if (text === "" || read.current?.contains(chosen!.anchorNode) !== true) return null;
+    const found = anchor(content, text);
+    return { start: found?.start ?? 0, end: found?.end ?? 0, text };
+  };
+
+  const comment = (): void => {
+    const one = picked();
+    if (one !== null && one.text.length > 4000) return void toast("error", "Select 4000 characters at most to comment on.");
+    setQuote(one === null ? null : { quote: one.text, prefix: content.slice(Math.max(0, one.start - 64), one.start), suffix: content.slice(one.end, one.end + 64) });
+    setPanel(true);
+  };
+
+  const task = (): void => {
+    const one = picked();
+    if (one === null) return void toast("error", "Select the words the task is to be made from.");
+    setFrom({ kind: "selection", text: one.text });
+  };
+
+  const toggle = useCallback((line: number) => session.edit({ content: toggled(session.content, line) }), [session]);
+  const fromItem = useCallback((line: number, text: string) => setFrom({ kind: "item", line, text }), []);
+
+  const put = (words: string): void => {
+    const box = area.current;
+    const now = session.content;
+    const at = box === null ? now.length : box.selectionStart;
+    session.edit({ content: `${now.slice(0, at)}${words}${now.slice(at)}` });
+  };
+  const attach = (files: File[]): void => {
+    const w = state.workspace?.id;
+    if (w === undefined) return;
+    for (const file of files) {
+      setUploading((n) => n + 1);
+      store.client.docs.keep(w, file, file.name).then(
+        (kept) => {
+          setUploading((n) => n - 1);
+          put(`${kept.type.startsWith("image/") ? "!" : "!file"}[${linkLabel(kept.name)}](attachment://${kept.id})\n`);
+        },
+        (cause) => {
+          setUploading((n) => n - 1);
+          toast("error", `${file.name}: ${fileRefusal(cause)}`);
+        },
+      );
+    }
+  };
+  const target = useFileTarget(gone ? null : attach);
+  const headings = outline(content);
+
+  return (
+    <>
+      <PageHeader
+        title={
+          <>
+            {meta?.visibility === "private" && <Icon as={Lock} size={13} className="text-muted" />}
+            <a href={href.section("docs")} className="hidden text-muted hover:text-fg sm:inline">Documents</a>
+            <span className="hidden text-faint sm:inline">/</span>
+            <span className="min-w-0 truncate">{titled(session.title)}</span>
+          </>
+        }
+      >
+        {!gone && (
+          <span role="status" className={`text-2xs whitespace-nowrap ${session.state === "saved" || session.state === "saving" ? "text-faint" : "font-semibold text-danger"}`}>
+            {stateWords(session)}
+          </span>
+        )}
+        {session.state === "error" && <Button size="sm" onClick={() => void session.retry()}>Retry</Button>}
+        {!gone && (
+          <>
+            <IconButton icon={writing ? BookOpen : PencilLine} label={writing ? "Read (⌘E)" : "Write (⌘E)"} size="nav" onClick={() => setWriting(!writing)} />
+            {!shell.phone && <IconButton icon={ListPlus} label="Create a task from the selection" size="nav" onClick={task} />}
+            <IconButton icon={MessageSquarePlus} label="Comment on the selection or the document" size="nav" onClick={comment} />
+            <span className="relative flex">
+              <IconButton icon={MessageSquare} label={`Discussions, ${waiting} open`} size="nav" active={panel} onClick={() => setPanel(!panel)} />
+              {waiting > 0 && <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0 min-w-4 rounded-full bg-raised px-1 text-center text-2xs">{waiting}</span>}
+            </span>
+            <IconButton icon={HistoryIcon} label="History" size="nav" onClick={() => setHistory(true)} />
+          </>
+        )}
+      </PageHeader>
+      <div className="relative flex min-h-0 flex-1">
+        <div data-scroll className="relative min-h-0 min-w-0 flex-1 overflow-y-auto" {...target.handlers}>
+          <div className={`mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 ${target.over ? "bg-raised" : ""}`}>
+            {session.problem !== null && <p role="alert" className="mb-2 text-xs text-danger">{session.problem} Your text is kept here.</p>}
+            {session.unkept && session.dirty && <p role="alert" className="mb-2 text-xs text-danger">This device could not keep a draft. Keep this tab open until the text is saved.</p>}
+            {gone && (
+              <div role="alert" className="mb-3 rounded-lg border border-danger/50 p-3 text-sm">
+                <p>This document was deleted, or you may no longer see it.{session.dirty || session.copies.length > 0 ? " Copy what was not saved before you discard it." : ""}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {session.dirty && <Button size="sm" onClick={() => copy(`${session.title}\n\n${content}`, "Text")}>Copy the text</Button>}
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    onClick={() => {
+                      store.docs.discard(id);
+                      go(href.section("docs"));
+                    }}
+                  >
+                    {session.dirty || session.copies.length > 0 ? "Discard and close" : "Close"}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {session.copies.map((one, at) => (
+              <Copied key={`${at}:${one.title}:${one.content.length}`} title={one.title} content={one.content} onDrop={() => session.dropCopy(at)} />
+            ))}
+            {meta !== undefined && !gone && (
+              <p className="mb-1 text-2xs text-faint">
+                {meta.visibility === "private" ? "Private" : "Shared"} · changed {ago(meta.updatedAt)}
+              </p>
+            )}
+            <textarea
+              {...VERBATIM_FIELD}
+              rows={1}
+              maxLength={300}
+              autoFocus={fresh.current}
+              readOnly={gone}
+              value={session.title}
+              aria-label="Title"
+              placeholder="Untitled"
+              onChange={(event) => session.edit({ title: event.target.value.replaceAll("\n", " ") })}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                setWriting(true);
+                window.setTimeout(() => area.current?.focus());
+              }}
+              className="-mx-2 mb-2 block w-[calc(100%+1rem)] resize-none rounded-md border border-transparent bg-transparent px-2 py-1 text-xl font-semibold outline-none [field-sizing:content] hover:border-edge focus:border-edge-strong"
+            />
+            {writing && !gone ? (
+              <>
+                <SuggestArea
+                  areaRef={area}
+                  value={content}
+                  list="below"
+                  aria-label="Text"
+                  placeholder="Write in Markdown. @ names people, agents and documents, # names tasks."
+                  trigger={triggerAt}
+                  options={(at) => offeredIn(state, docs.docs, at)}
+                  onText={(text) => session.edit({ content: text })}
+                  onPick={(one, at) => {
+                    const head = `${content.slice(0, at.start)}${one.insert} `;
+                    session.edit({ content: head + content.slice(at.start + 1 + at.query.length).replace(/^ /, "") });
+                    return head.length;
+                  }}
+                  onSelect={(event) => {
+                    const { selectionStart: start, selectionEnd: end, value } = event.currentTarget;
+                    setSelection(start === end ? null : { start, end, text: value.slice(start, end).trim() });
+                  }}
+                  className="no-focus-ring -mx-2 block min-h-[50dvh] w-[calc(100%+1rem)] resize-none rounded-md border border-transparent bg-transparent px-2 py-1 font-mono text-sm leading-[22px] outline-none [field-sizing:content] focus:border-edge-strong"
+                />
+                <div className="mt-1 flex items-center gap-2 text-xs text-muted">
+                  <AttachButton onPick={attach} />
+                  {uploading > 0 && <span role="status">Uploading {uploading === 1 ? "a file" : `${uploading} files`}…</span>}
+                  {shell.phone && <Button size="sm" tone="ghost" onClick={task}>Task from selection</Button>}
+                </div>
+              </>
+            ) : (
+              <div ref={read} className="min-h-[30dvh]">
+                {content === "" ? (
+                  <p className="text-sm text-faint">This document is empty.</p>
+                ) : (
+                  <Rendered content={content} onToggle={gone ? undefined : toggle} onTask={gone ? undefined : fromItem} />
+                )}
+                {shell.phone && !gone && <Button size="sm" tone="ghost" onClick={task}>Task from selection</Button>}
+              </div>
+            )}
+          </div>
+        </div>
+        {wide && !panel && headings.length >= 3 && (
+          <nav aria-label="Outline" className="w-52 shrink-0 overflow-y-auto border-l border-edge p-3">
+            {headings.map((one) => (
+              <button
+                key={one.line}
+                type="button"
+                onClick={() => {
+                  if (!writing) return void document.getElementById(`h-${one.line}`)?.scrollIntoView({ block: "start" });
+                  const start = content.split("\n").slice(0, one.line - 1).join("\n").length + (one.line > 1 ? 1 : 0);
+                  select(start, start);
+                }}
+                style={{ paddingLeft: (one.level - 1) * 10 + 8 }}
+                className="tap block w-full truncate rounded-md py-1 text-left text-xs text-muted hover:bg-raised hover:text-fg"
+              >
+                {one.text}
+              </button>
+            ))}
+          </nav>
+        )}
+        {panel && !gone && (
+          <Talk docId={id} content={content} quote={quote} onQuote={setQuote} onShow={select} onClose={() => setPanel(false)} />
+        )}
+      </div>
+      {history && <History docId={id} session={session} onClose={() => setHistory(false)} />}
+      {from !== null && <MakeTask docId={id} session={session} from={from} onClose={() => setFrom(null)} />}
+    </>
+  );
+}
+
+/** Words of the person's that found no place, to be carried over by hand. */
+function Copied({ title, content, onDrop }: { title: string; content: string; onDrop: () => void }): ReactNode {
+  const [armed, setArmed] = useState(false);
+  return (
+    <section aria-label="Your text" className="mb-3 rounded-lg border border-danger/50 p-3">
+      <p className="text-sm font-semibold">Somebody else changed this document.</p>
+      <p className="mb-2 text-xs text-muted">The editor now holds their text. Yours is below: carry over what you want, then discard this copy to go on saving.</p>
+      <p className="truncate text-xs font-semibold">{titled(title)}</p>
+      <textarea {...VERBATIM_FIELD} readOnly value={content} aria-label="Your text, not saved" className="max-h-60 min-h-20 w-full resize-y rounded-md border border-edge bg-raised p-2 font-mono text-xs [field-sizing:content]" />
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => copy(content === "" ? title : content, "Your text")}>
+          <Icon as={Copy} size={12} />
+          Copy
+        </Button>
+        <TwoStep
+          armed={armed}
+          onArm={setArmed}
+          question="Discard your copy? It cannot be brought back."
+          act={{ label: "Discard", danger: true, icon: Trash2 }}
+          onAct={onDrop}
+          rest={<Button size="sm" tone="ghost" onClick={() => setArmed(true)}>Discard my copy</Button>}
+        />
+      </div>
+    </section>
+  );
+}

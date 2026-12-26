@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, errorText } from "../http";
 import { ChatBox } from "./chat/box";
+import { ViewsBox } from "./views/box";
+import { DocsBox } from "./docs/box";
+import { openTabs, tabName } from "./docs/tab";
 import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, ProjectPatch, ProjectTasks, TaskMove, TaskPatch, TeamClient, BatchAnswer, BatchInput, WrittenTask } from "./api";
 import { applyEvent, deletedTasks, upsert } from "./apply";
 import { wholeRefusal } from "./board/select";
@@ -62,6 +65,8 @@ export class TeamStore {
   readonly tickets: Tickets;
   readonly box: InboxBox;
   readonly chat: ChatBox;
+  readonly views: ViewsBox;
+  readonly docs: DocsBox;
 
   private constructor(
     readonly client: TeamClient,
@@ -86,6 +91,27 @@ export class TeamStore {
     this.box = InboxBox.create({ client, get: () => this.state, set: (patch) => this.set(patch), refused: (cause) => this.refusal(cause), signedOut: () => this.signedOut() });
     client.watchPassword?.(() => this.owePassword());
     this.chat = ChatBox.create({ api: client.chat, workspace: () => (rightsOf(this.value.workspace?.role).chat ? (this.value.workspace?.id ?? null) : null), refused: onFailure, signedOut: () => this.signedOut() });
+    this.views = ViewsBox.create({
+      api: client.views,
+      workspace: () => this.value.workspace?.id ?? null,
+      refused: onFailure,
+      signedOut: () => this.signedOut(),
+      storage: typeof window === "undefined" ? null : window.localStorage,
+    });
+    this.docs = DocsBox.create({
+      api: client.docs,
+      user: () => this.value.me?.id ?? null,
+      workspace: () => (rightsOf(this.value.workspace?.role).write ? (this.value.workspace?.id ?? null) : null),
+      refused: onFailure,
+      signedOut: () => this.signedOut(),
+      storage: typeof window === "undefined" ? null : window.localStorage,
+      tab: tabName,
+      alive: openTabs,
+      later: (run, ms) => {
+        const timer = setTimeout(run, ms);
+        return () => clearTimeout(timer);
+      },
+    });
   }
 
   static create(client: TeamClient, onFailure: (text: string) => void): TeamStore {
@@ -178,6 +204,8 @@ export class TeamStore {
     this.uploads.reset();
     this.box.reset();
     this.chat.reset();
+    this.views.reset();
+    this.docs.drop();
     this.client.forget();
     this.set({ ...EMPTY, phase: "signedout" });
   }
@@ -188,7 +216,11 @@ export class TeamStore {
   }
 
   async signOut(): Promise<void> {
+    // Unsaved words get a few seconds to reach the server before the drafts are wiped.
+    await Promise.race([this.docs.flush(), new Promise((resolve) => setTimeout(resolve, 3000))]);
     await this.client.logout();
+    this.docs.wipe();
+    this.views.wipe();
     this.signedOut();
   }
 
@@ -199,6 +231,8 @@ export class TeamStore {
     this.queue.drop();
     this.box.reset();
     this.chat.reset();
+    this.views.reset();
+    this.docs.reset();
     nameAddresses(workspace.slug);
     this.set({ ...EMPTY, me: this.state.me, workspaces: this.state.workspaces, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspace });
     try {
@@ -216,6 +250,8 @@ export class TeamStore {
       void this.box.load();
       void this.box.loadMarks();
       void this.chat.load();
+      void this.views.load();
+      void this.docs.load();
       this.unsubscribe = this.client.subscribe(w, list.seq, {
         event: (event) => void (generation === this.generation && this.queue.push(event)),
         state: (live) => this.set({ live }),
@@ -253,6 +289,8 @@ export class TeamStore {
     if (why !== "self") this.onFailure(why === "deleted" ? `${gone.name} was deleted.` : `You are no longer a member of ${gone.name}.`);
     this.box.reset();
     this.chat.reset();
+    this.views.reset();
+    this.docs.reset();
     nameAddresses(null);
     this.set({ ...EMPTY, me: this.state.me, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
     const next = workspaces[0];
@@ -411,6 +449,8 @@ export class TeamStore {
     }
     this.box.heard(event);
     this.chat.heard(event);
+    this.views.heard(event);
+    this.docs.heard(event);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
     // Read once after a group, however many of its events ask for it.

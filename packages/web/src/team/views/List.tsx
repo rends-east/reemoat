@@ -1,0 +1,172 @@
+import { ChevronRight, Plus } from "lucide-react";
+import { memo, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { CHECKBOX } from "../../ui/kit/Field";
+import { Badge, Button, Dropdown, Icon, IconButton } from "../../ui/bits";
+import { WorkingMark } from "../../ui/Mark";
+import { LAYER } from "../../ui/overlay";
+import { useCardDrag } from "../board/drag";
+import type { LayoutProps } from "../board/Board";
+import { pageOf } from "../board/view";
+import { useApp } from "../context";
+import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, STATUS_NAME, StatusMark, taskKey } from "../parts";
+import { go, href } from "../route";
+import { labelsOf } from "../ties";
+import { STATUSES, type Task, type TaskStatus } from "../types";
+import { nameOf, useLooks, useStable } from "./context";
+import { FIRST_DRAW, GroupMark, groupName, useSettled } from "./groups";
+import { useMove } from "./move";
+
+interface RowCalls {
+  open(event: MouseEvent, task: Task): void;
+  down(event: PointerEvent<HTMLElement>, task: Task): void;
+  key(event: KeyboardEvent<HTMLButtonElement>, task: Task): void;
+  status(task: Task, status: TaskStatus): void;
+}
+
+const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: Task; selected: boolean | undefined; fresh: boolean; writes: boolean; calls?: RowCalls }): ReactNode {
+  const looks = useLooks();
+  const agent = task.agentId === null ? undefined : looks.agents.get(task.agentId);
+  const person = task.personId === null ? null : nameOf(looks.members.get(task.personId));
+  const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
+  const labels = labelsOf(task, looks.labels);
+  return (
+    <div
+      data-card={task.id}
+      onPointerDown={calls === undefined ? undefined : (event) => calls.down(event, task)}
+      className={`relative flex min-h-11 items-center gap-2 border-b border-edge px-3 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
+        selected === true ? "bg-brand/8" : "bg-surface hover:bg-raised/60"
+      }`}
+    >
+      {selected !== undefined && <input type="checkbox" aria-hidden="true" tabIndex={-1} checked={selected} readOnly className={`pointer-events-none ${CHECKBOX}`} />}
+      <PriorityMark priority={task.priority} />
+      {writes && selected === undefined && calls !== undefined ? (
+        <span className="relative z-10 flex shrink-0" onPointerDown={(event) => event.stopPropagation()}>
+          <Dropdown<TaskStatus>
+            variant="chip"
+            label={`Status of ${taskKey(task)}`}
+            items={STATUSES.map((status) => ({ value: status, label: STATUS_NAME[status], adornment: <StatusMark status={status} /> }))}
+            value={task.status}
+            onChange={(status) => calls.status(task, status)}
+            trigger={<StatusMark status={task.status} />}
+          />
+        </span>
+      ) : (
+        <StatusMark status={task.status} />
+      )}
+      <span className="hidden w-20 shrink-0 truncate text-2xs text-faint tabular-nums sm:block">{taskKey(task)}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <button
+          type="button"
+          data-open
+          onClick={(event) => calls?.open(event, task)}
+          onKeyDown={(event) => calls?.key(event, task)}
+          aria-pressed={selected}
+          aria-label={`${taskKey(task)} ${task.title}`}
+          className="min-w-0 truncate text-left text-sm after:absolute after:inset-0"
+        >
+          {task.title}
+        </button>
+        {fresh && <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
+        {task.run?.status === "running" && <WorkingMark />}
+      </span>
+      <span className="hidden min-w-0 items-center gap-1 md:flex">
+        {project !== undefined && <Badge tone="strong">{project.name}</Badge>}
+        {labels.slice(0, 2).map((label) => (
+          <LabelChip key={label.id} label={label} />
+        ))}
+      </span>
+      <DueDate task={task} now={Date.now()} />
+      <span className="flex w-6 shrink-0 justify-center">{person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null}</span>
+    </div>
+  );
+});
+
+export function List({ groups, definition, selection, writes, preset }: LayoutProps): ReactNode {
+  const { ui, state } = useApp();
+  const looks = useLooks();
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const settled = useSettled();
+  const [shut, setShut] = useState<readonly string[]>([]);
+  const [more, setMore] = useState<Readonly<Record<string, number>>>({});
+  const group = definition.group;
+  const move = useMove(groups, definition);
+  const drag = useCardDrag(scroller, move);
+  const limitOf = (key: string): number => (settled ? (more[key] ?? pageOf(key)) : FIRST_DRAW);
+  const drawn = groups.filter((one) => !shut.includes(one.key)).flatMap((one) => one.tasks.slice(0, limitOf(one.key)));
+  selection.order.current = () => drawn.map((task) => task.id);
+  const selected = selection.chosen;
+  const carried = useMemo(() => state.tasks.find((task) => task.id === drag.carried?.id), [state.tasks, drag.carried?.id]);
+  const focus = (id: string | undefined): void => {
+    if (id !== undefined) document.querySelector<HTMLElement>(`[data-card="${id}"] [data-open]`)?.focus();
+  };
+
+  const calls = useStable<RowCalls>({
+    open: (event, task) => {
+      if (drag.swallowed()) return;
+      if (writes && event.shiftKey) selection.extend(task.id);
+      else if (writes && (selected !== null || event.metaKey || event.ctrlKey)) selection.toggle(task.id);
+      else go(href.task(task.id));
+    },
+    down: (event, task) => {
+      if (!writes || selected !== null || group === "none" || event.shiftKey || event.metaKey || event.ctrlKey) return;
+      const from = groups.find((one) => one.tasks.some((other) => other.id === task.id))?.key;
+      if (from !== undefined) drag.start(event, task.id, from);
+    },
+    key: (event, task) => {
+      if (writes && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        return selection.add(selection.order.current());
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const order = selection.order.current();
+      const at = order.indexOf(task.id);
+      const next = event.key === "ArrowDown" || event.key === "j" ? order[at + 1] : event.key === "ArrowUp" || event.key === "k" ? order[at - 1] : null;
+      if (event.key === "x" && writes) selection.toggle(task.id);
+      else if (next !== null) {
+        if (next !== undefined && writes && event.shiftKey) selection.extend(next, task.id);
+        focus(next);
+      } else return;
+      event.preventDefault();
+    },
+    status: (task, status) => {
+      if (status !== task.status) ui.change(task, { status });
+    },
+  });
+
+  return (
+    <div ref={drag.scrollerRef} className="relative min-h-0 flex-1 overflow-y-auto">
+      {groups.map((section) => {
+        const key = section.key;
+        const open = !shut.includes(key);
+        const limit = limitOf(key);
+        const name = groupName(group, key, looks);
+        return (
+          <section key={key} data-column={key} aria-label={name} className={drag.carried?.over === key && drag.carried.from !== key ? "bg-brand/8 ring-2 ring-brand/35 ring-inset" : ""}>
+            {group !== "none" && (
+              <h2 className="sticky top-0 z-20 flex h-9 items-center gap-2 border-b border-edge bg-raised px-2">
+                <button type="button" aria-expanded={open} onClick={() => setShut(open ? [...shut, key] : shut.filter((one) => one !== key))} className="tap flex min-w-0 flex-1 items-center gap-2 text-left">
+                  <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
+                  <GroupMark group={group} id={key} looks={looks} />
+                  <span className="truncate text-xs font-semibold">{name}</span>
+                  <span className="text-xs text-muted tabular-nums">{section.tasks.length}</span>
+                </button>
+                {writes && <IconButton icon={Plus} label={`New task in ${name}`} size="sm" onClick={() => ui.newTask(group === "status" ? { ...preset, status: key as TaskStatus } : preset)} />}
+              </h2>
+            )}
+            {open && section.tasks.slice(0, limit).map((task) => <Row key={task.id} task={task} selected={selected?.has(task.id)} fresh={state.marks.has(task.id)} writes={writes} calls={calls} />)}
+            {open && settled && section.tasks.length > limit && (
+              <Button size="sm" tone="ghost" onClick={() => setMore({ ...more, [key]: limit + pageOf(key) })}>
+                Show more ({section.tasks.length - limit})
+              </Button>
+            )}
+          </section>
+        );
+      })}
+      {drag.carried !== null && carried !== undefined && (
+        <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 rounded-md border border-brand shadow-lg ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
+          <Row task={carried} selected={undefined} fresh={false} writes={false} />
+        </div>
+      )}
+    </div>
+  );
+}

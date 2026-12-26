@@ -1,6 +1,7 @@
 import { Copy, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
+import { controlPlaneOrigin } from "../../native";
 import { ApiError, errorText } from "../../http";
 import { Button, DangerButton, FIELD, Icon, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -197,7 +198,7 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
     return () => window.clearInterval(timer);
   }, [linked, store]);
 
-  const command = installCommand(ticket.address, ticket.code);
+  const command = installCommand(controlPlaneOrigin(), ticket.code);
   const expired = now >= ticket.expiresAt;
   const agents = machine?.harnesses.map((one) => one.name).join(", ") ?? "";
 

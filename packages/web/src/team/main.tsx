@@ -15,7 +15,7 @@ if (root === null) throw new Error("no #root");
 installTheme();
 const demo = new URLSearchParams(window.location.search).get("demo") === "1";
 // Outside React: StrictMode's double mount would open two feeds.
-const store = TeamStore.create(demo ? createDemoClient() : createRealClient(), (text) => toast("error", text));
+const store = TeamStore.create(demo ? createDemoClient(Number(new URLSearchParams(window.location.search).get("tasks")) || 0) : createRealClient(), (text) => toast("error", text));
 provideSignIn(store);
 void store.start();
 

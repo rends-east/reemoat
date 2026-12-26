@@ -1,0 +1,280 @@
+import { Check, RotateCcw, Send, Square, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ApiError, errorText } from "../../http";
+import { Button, Icon, IconButton, tabPill, TwoStep } from "../../ui/bits";
+import { Markdown } from "../../ui/Markdown";
+import { useNames } from "../comments/names";
+import { useApp } from "../context";
+import { ago, AgentAvatar, PersonAvatar } from "../parts";
+import { actorName, composed, insertMention, mentionAt, MENTION_TYPE_NAME, offered, readDraft, shownText, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
+import { isActive } from "../types";
+import { useDocs } from "./hooks";
+import { anchor } from "./model";
+import { DOC_KEYS } from "./shelf";
+import { SuggestArea, type Option } from "./SuggestArea";
+import type { DocComment } from "./types";
+
+export interface Quote {
+  quote: string;
+  prefix: string;
+  suffix: string;
+}
+
+export function Talk({
+  docId,
+  content,
+  quote,
+  onQuote,
+  onShow,
+  onClose,
+}: {
+  docId: string;
+  content: string;
+  quote: Quote | null;
+  onQuote: (next: Quote | null) => void;
+  onShow: (start: number, end: number) => void;
+  onClose: () => void;
+}): ReactNode {
+  const { store, state } = useApp();
+  const docs = useDocs();
+  const names = useNames();
+  const [done, setDone] = useState(false);
+  const all = docs.comments.get(docId);
+  const roots = all?.filter((one) => one.parentId === null) ?? [];
+  const shown = roots.filter((one) => (one.resolved !== null) === done);
+  const runs = docs.runs.get(docId) ?? [];
+  const latest = [...new Map([...runs].sort((a, b) => a.queuedAt - b.queuedAt).map((run) => [run.agentId, run])).values()].filter((run) => isActive(run) || run.status === "failed");
+
+  const focus = state.focus?.taskId === docId ? state.focus : null;
+  useEffect(() => {
+    if (focus === null || all === undefined) return;
+    const found = all.find((one) => one.id === focus.commentId);
+    if (found !== undefined) setDone(all.find((one) => one.id === (found.parentId ?? found.id))?.resolved != null);
+    window.setTimeout(() => document.getElementById(focus.commentId ?? "")?.scrollIntoView({ block: "center" }));
+    store.box.focused();
+  }, [focus, all, store]);
+
+  return (
+    <aside aria-label="Discussions" className="absolute inset-0 z-10 flex min-h-0 flex-col bg-surface lg:static lg:w-80 lg:shrink-0 lg:border-l lg:border-edge">
+      <div className="flex shrink-0 items-center gap-1 border-b border-edge px-2 py-1.5">
+        <div role="tablist" aria-label="Discussions" className="flex min-w-0 flex-1 gap-1">
+          <button type="button" role="tab" aria-selected={!done} onClick={() => setDone(false)} className={tabPill(!done)}>
+            Open {roots.filter((one) => one.resolved === null).length}
+          </button>
+          <button type="button" role="tab" aria-selected={done} onClick={() => setDone(true)} className={tabPill(done)}>
+            Resolved {roots.filter((one) => one.resolved !== null).length}
+          </button>
+        </div>
+        <IconButton icon={X} label="Close discussions" size="sm" onClick={onClose} />
+      </div>
+      <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
+        {latest.map((run) => (
+          <div key={run.id} className="mb-2 flex items-center gap-2 rounded-md border border-edge px-2 py-1 text-xs">
+            <AgentAvatar agent={state.agents.find((one) => one.id === run.agentId)} size={20} />
+            <span className={`min-w-0 flex-1 wrap-anywhere ${run.status === "failed" ? "text-danger" : "text-muted"}`}>
+              {names.agent(run.agentId)}{" "}
+              {run.status === "failed"
+                ? `failed: ${run.error?.message ?? "the run did not finish"}. Reply to ask again.`
+                : run.cancelling
+                  ? "is stopping"
+                  : run.status === "queued"
+                    ? "is waiting to start"
+                    : "is working"}
+            </span>
+            {isActive(run) && !run.cancelling && (
+              <IconButton icon={Square} label={`Stop ${names.agent(run.agentId)}`} size="sm" onClick={() => void store.docs.act((w) => store.client.cancelRun(w, run.id)).then(() => store.docs.loadTalk(docId))} />
+            )}
+          </div>
+        ))}
+        {all === undefined && <p className="px-1 text-xs text-faint">Loading…</p>}
+        {all !== undefined && shown.length === 0 && <p className="px-1 py-2 text-xs text-faint">{done ? "Nothing resolved." : "No open discussions."}</p>}
+        {shown.map((root) => (
+          <ThreadBox key={root.id} docId={docId} content={content} root={root} replies={all!.filter((one) => one.parentId === root.id)} onShow={onShow} />
+        ))}
+      </div>
+      {!done && (
+        <div className="shrink-0 border-t border-edge p-2">
+          {quote !== null && (
+            <div className="mb-1 flex items-start gap-1 text-xs text-muted">
+              <p className="line-clamp-3 min-w-0 flex-1 border-l-2 border-edge-strong pl-2 wrap-anywhere">{quote.quote}</p>
+              <IconButton icon={X} label="Comment on the whole document instead" size="sm" onClick={() => onQuote(null)} />
+            </div>
+          )}
+          <Write docId={docId} at="new" extra={quote ?? {}} placeholder={quote === null ? "Comment on the document…" : "Comment on the selection…"} onSent={() => onQuote(null)} />
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function ThreadBox({ docId, content, root, replies, onShow }: { docId: string; content: string; root: DocComment; replies: DocComment[]; onShow: (start: number, end: number) => void }): ReactNode {
+  const { store } = useApp();
+  const names = useNames();
+  const [replying, setReplying] = useState<string | null>(null);
+  const found = root.quote === null ? null : anchor(content, root.quote, root.prefix ?? "", root.suffix ?? "");
+  const resolve = (on: boolean): void => void store.docs.act((w) => store.client.docs.resolve(w, docId, root.id, on)).then(() => store.docs.loadTalk(docId));
+  const target = [root, ...replies].find((one) => one.id === replying);
+  return (
+    <article className="mb-2 rounded-lg border border-edge p-2">
+      {root.quote !== null &&
+        (found === null ? (
+          <p className="mb-2 border-l-2 border-edge pl-2 text-xs text-faint wrap-anywhere">
+            <span className="line-clamp-2">{root.quote}</span>
+            The text has changed.
+          </p>
+        ) : (
+          <button type="button" onClick={() => onShow(found.start, found.end)} title="Show in the text" className="tap mb-2 block w-full border-l-2 border-brand pl-2 text-left text-xs text-muted hover:text-fg">
+            <span className="line-clamp-3 wrap-anywhere">{root.quote}</span>
+          </button>
+        ))}
+      <div className="flex flex-col gap-2">
+        {[root, ...replies].map((comment) => (
+          <Said key={comment.id} docId={docId} comment={comment} onReply={root.resolved === null ? () => setReplying(comment.id) : undefined} />
+        ))}
+      </div>
+      <div className="mt-1">
+        <Button size="sm" tone="ghost" onClick={() => resolve(root.resolved === null)}>
+          <Icon as={root.resolved === null ? Check : RotateCcw} size={13} />
+          {root.resolved === null ? "Resolve" : "Reopen"}
+        </Button>
+      </div>
+      {target !== undefined && root.resolved === null && (
+        <div className="mt-1">
+          <Write key={target.id} docId={docId} at={target.id} extra={{ parentId: target.id }} placeholder={`Reply to ${actorName(target.by, names)}…`} onSent={() => setReplying(null)} autoFocus />
+          <Button size="sm" tone="ghost" onClick={() => setReplying(null)}>Close</Button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Said({ docId, comment, onReply }: { docId: string; comment: DocComment; onReply?: () => void }): ReactNode {
+  const { store, state } = useApp();
+  const names = useNames();
+  const [armed, setArmed] = useState(false);
+  const author = actorName(comment.by, names);
+  const mine = comment.by.type === "person" && comment.by.id === state.me?.id;
+  return (
+    <div id={comment.id} className={`flex gap-2 ${comment.parentId === null ? "" : "ml-3 border-l border-edge pl-2"}`}>
+      {comment.by.type === "agent" ? <AgentAvatar agent={state.agents.find((one) => one.id === comment.by.id)} size={20} /> : <PersonAvatar name={author} size={20} />}
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-baseline gap-x-2 text-xs">
+          <span className="font-semibold">{author}</span>
+          <span className="text-2xs text-faint">{ago(comment.createdAt)}</span>
+        </p>
+        <div className="text-sm wrap-anywhere">
+          <Markdown text={shownText(comment.text)} finished />
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {onReply !== undefined && <Button size="sm" tone="ghost" onClick={onReply}>Reply</Button>}
+          {mine && (
+            <TwoStep
+              armed={armed}
+              onArm={setArmed}
+              question={comment.parentId === null ? "Delete this discussion with every reply?" : "Delete this reply?"}
+              act={{ label: "Delete", danger: true, icon: Trash2 }}
+              onAct={() => void store.docs.act((w) => store.client.docs.deleteComment(w, docId, comment.id)).then(() => store.docs.loadTalk(docId))}
+              rest={<IconButton icon={Trash2} label="Delete comment" size="sm" onClick={() => setArmed(true)} />}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Person = Option & { mention: Mention };
+
+/** A new discussion or a reply. What is written stays on the device until the server has it. */
+function Write({
+  docId,
+  at,
+  extra,
+  placeholder,
+  onSent,
+  autoFocus = false,
+}: {
+  docId: string;
+  at: string;
+  extra: Partial<Quote> & { parentId?: string };
+  placeholder: string;
+  onSent: () => void;
+  autoFocus?: boolean;
+}): ReactNode {
+  const { store, state } = useApp();
+  const slot = `${DOC_KEYS}${state.me?.id}:${state.workspace?.id}:~talk:${docId}:${at}`;
+  const [draft, setDraft] = useState<Draft>(() => {
+    try {
+      return readDraft(window.localStorage.getItem(slot));
+    } catch {
+      return EMPTY_DRAFT;
+    }
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const write = (next: Draft): void => {
+    setDraft(next);
+    try {
+      if (next.text === "") window.localStorage.removeItem(slot);
+      else window.localStorage.setItem(slot, JSON.stringify(next));
+    } catch {
+      // The draft lasts as long as the page does.
+    }
+  };
+  const people = useMemo<Mention[]>(
+    () => [
+      ...state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name })),
+      ...state.members.filter((one) => one.userId !== state.me?.id).map((one): Mention => ({ type: "member", id: one.userId, name: one.name || one.email || "Somebody" })),
+      { type: "all", id: "all", name: "all" },
+    ],
+    [state.agents, state.members, state.me],
+  );
+  const send = async (): Promise<void> => {
+    const w = state.workspace?.id;
+    const text = composed(draft);
+    if (w === undefined || busy || text.trim() === "") return;
+    setBusy(true);
+    setError(null);
+    try {
+      await store.client.docs.comment(w, docId, { text, ...extra });
+      write(EMPTY_DRAFT);
+      onSent();
+      await store.docs.loadTalk(docId);
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+      else setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="flex items-end gap-1 rounded-lg border border-edge-strong p-1 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
+        <SuggestArea<Person>
+          value={draft.text}
+          autoFocus={autoFocus}
+          rows={1}
+          aria-label={placeholder}
+          placeholder={placeholder}
+          trigger={(text, caret) => {
+            const found = mentionAt(text, caret);
+            return found === null ? null : { ...found, sign: "@" };
+          }}
+          options={(found) => offered(people, found.query).map((one) => ({ key: `${one.type}:${one.id}`, name: one.name, hint: MENTION_TYPE_NAME[one.type], mention: one }))}
+          onText={(text) => write({ ...draft, text })}
+          onPick={(one, found) => {
+            const next = insertMention(draft, found, one.mention);
+            write(next.draft);
+            return next.caret;
+          }}
+          onKeys={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+          }}
+          className="no-focus-ring block max-h-40 min-h-8 w-full resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
+        />
+        <IconButton icon={Send} label="Send" size="chip" tone="primary" disabled={busy || draft.text.trim() === ""} onClick={() => void send()} />
+      </div>
+      {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
+    </>
+  );
+}

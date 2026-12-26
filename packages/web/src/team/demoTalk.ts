@@ -5,7 +5,7 @@ import { COMMENTS, HISTORY, ME } from "./demoData";
 import { decomposed } from "./talk";
 import type { Agent, Comment, Outcome, Run, Start, Task, TimelineEntry } from "./types";
 
-type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "retryRun" | "previewStarts" | "setMaxRuns">;
+type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "setMaxRuns">;
 
 interface World {
   agents: Agent[];
@@ -92,6 +92,12 @@ export function demoTalk({ agents, runs, files, find, queue, publish, runChanged
     resolveComment: async (_w, id, resolved) => {
       const comment = held(id);
       Object.assign(comment, { resolved: resolved ? { at: Date.now(), by: { type: "person", id: ME } } : null, revision: comment.revision + 1 });
+      return shown(comment);
+    },
+    pinComment: async (_w, id, pinned) => {
+      const comment = held(id);
+      if (pinned !== (comment.pinned != null)) comment.pinned = pinned ? { at: Date.now(), by: { type: "person", id: ME } } : null;
+      publish(shown(comment));
       return shown(comment);
     },
     retryRun: async (_w, runId) => {

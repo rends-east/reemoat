@@ -1,73 +1,71 @@
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, Copy, Hourglass, MoreHorizontal, Trash2, UserRound } from "lucide-react";
-import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from "react";
+import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Badge, Dropdown, Icon, IconButton, Menu, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
-import { useApp } from "../context";
 import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, ProgressRing, STATUS_NAME, StatusMark, taskKey } from "../parts";
 import { labelsOf } from "../ties";
-import { isActive, type Task, type TaskStatus } from "../types";
-import { assigneeItems, assigneeOf, personName } from "./Assign";
+import { nameOf, useLooks } from "../views/context";
+import { isActive, STATUSES, type Task, type TaskStatus } from "../types";
+import { assigneeItems, assigneeOf } from "./Assign";
 
 export type Step = "up" | "down" | "top" | "bottom";
 
-/** What a card's menu does, the same moves a drag makes. */
-export interface CardActions {
-  columns: readonly TaskStatus[];
-  to(status: TaskStatus): void;
-  /** Absent where the order is not the board's own to change. */
-  step?: (way: Step) => void;
-  remove?: () => void;
+/** What a card does, one object for the whole layout; the card says which task it is about. */
+export interface CardCalls {
+  open(event: MouseEvent, task: Task): void;
+  down?(event: PointerEvent<HTMLElement>, task: Task): void;
+  key(event: KeyboardEvent<HTMLButtonElement>, task: Task): void;
+  assign(task: Task, value: string): void;
+  to(task: Task, status: TaskStatus): void;
+  step(task: Task, way: Step): void;
+  remove(task: Task): void;
 }
 
 const STEPS: readonly (readonly [Step, string, typeof ArrowUp])[] = [
   ["up", "Move up", ArrowUp], ["down", "Move down", ArrowDown], ["top", "Move to the top", ArrowUpToLine], ["bottom", "Move to the bottom", ArrowDownToLine],
 ];
 
-export function Card({
-  task,
-  description,
-  lifted = false,
-  chosen = false,
-  onOpen,
-  onPointerDown,
-  onKeyDown,
-  onAssign,
-  actions,
-  selected,
-}: {
+interface CardProps {
   task: Task;
   description: boolean;
   lifted?: boolean;
   /** Picked up by the keyboard. */
   chosen?: boolean;
-  onOpen?: (event: MouseEvent) => void;
-  onPointerDown?: (event: PointerEvent<HTMLElement>) => void;
-  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
-  onAssign?: (value: string) => void;
-  actions?: CardActions;
   /** Absent while nothing is being selected. */
   selected?: boolean;
-}): ReactNode {
-  const { state } = useApp();
-  const agent = state.agents.find((one) => one.id === (isActive(task.run) ? task.run?.agentId : task.agentId));
-  const person = isActive(task.run) ? null : personName(state.members, task.personId);
+  fresh?: boolean;
+  /** The key of what it duplicates, where that is seen. */
+  original?: string | null;
+  /** Absent on the card being carried. */
+  calls?: CardCalls;
+  /** May be given to somebody and moved: absent for a reader and while selecting. */
+  writes?: boolean;
+  /** The column's order is the board's own to change. */
+  ordered?: boolean;
+  removable?: boolean;
+}
+
+export const Card = memo(function Card({ task, description, lifted = false, chosen = false, selected, fresh = false, original = null, calls, writes = false, ordered = false, removable = false }: CardProps): ReactNode {
+  const looks = useLooks();
+  const agentId = isActive(task.run) ? task.run?.agentId : task.agentId;
+  const agent = agentId == null ? undefined : looks.agents.get(agentId);
+  const person = isActive(task.run) || task.personId === null ? null : nameOf(looks.members.get(task.personId));
   const queued = task.run?.status === "queued" || task.run?.status === "claimed" || task.run?.status === "waiting_folder";
   const running = task.run?.status === "running";
-  const labels = labelsOf(task, state.labels);
-  const original = task.duplicateOf === null ? undefined : state.tasks.find((one) => one.id === task.duplicateOf);
-  const project = state.projects.find((one) => one.id === task.projectId);
+  const labels = labelsOf(task, looks.labels);
+  const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
   const face = person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} dim={queued} /> : null;
 
   return (
     <article
       data-card={task.id}
-      onPointerDown={onPointerDown}
+      onPointerDown={calls?.down === undefined ? undefined : (event) => calls.down!(event, task)}
       className={`group relative shrink-0 rounded-lg border bg-surface p-3 shadow-sm select-none [-webkit-touch-callout:none] ${
         chosen || selected === true ? "border-brand ring-2 ring-brand/35" : "border-edge hover:border-edge-strong"
       } ${lifted ? "opacity-40" : ""}`}
     >
-      {onOpen !== undefined && (
-        <button type="button" data-open onClick={onOpen} onKeyDown={onKeyDown} aria-pressed={selected} aria-label={`${taskKey(task)} ${task.title}`} className="absolute inset-0 rounded-lg" />
+      {calls !== undefined && (
+        <button type="button" data-open onClick={(event) => calls.open(event, task)} onKeyDown={(event) => calls.key(event, task)} aria-pressed={selected} aria-label={`${taskKey(task)} ${task.title}`} className="absolute inset-0 rounded-lg" />
       )}
       <div className="flex min-h-4 items-center gap-1.5">
         {selected !== undefined && (
@@ -76,7 +74,7 @@ export function Card({
           </span>
         )}
         <span className="text-2xs text-faint tabular-nums">{taskKey(task)}</span>
-        {state.marks.has(task.id) && (
+        {fresh && (
           <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand">
             <span className="sr-only">New activity</span>
           </span>
@@ -102,10 +100,10 @@ export function Card({
           </span>
         )}
         {task.run?.status === "failed" && <span className="text-2xs font-medium text-danger">Run failed</span>}
-        {actions !== undefined && (
+        {writes && calls !== undefined && (
           <span className="relative -my-1 -mr-1 flex" onPointerDown={(event) => event.stopPropagation()}>
             <Menu align="right" panelClassName="w-52" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label={`Actions for ${taskKey(task)}`} size="sm" expanded={open} onClick={toggle} />}>
-              {(close) => <MoveMenu task={task} actions={actions} close={close} />}
+              {(close) => <MoveMenu task={task} calls={calls} ordered={ordered} removable={removable} close={close} />}
             </Menu>
           </span>
         )}
@@ -115,7 +113,7 @@ export function Card({
       {task.duplicateOf !== null && (
         <p className="mt-1 flex min-w-0 items-center gap-1 text-2xs text-muted">
           <Icon as={Copy} size={11} />
-          <span className="truncate">{original === undefined ? "Duplicate" : `Duplicate of ${taskKey(original)}`}</span>
+          <span className="truncate">{original === null ? "Duplicate" : `Duplicate of ${original}`}</span>
         </p>
       )}
       {(project !== undefined || labels.length > 0) && (
@@ -128,16 +126,16 @@ export function Card({
         </div>
       )}
       <div className="mt-2 flex min-h-6 items-center gap-2">
-        {onAssign === undefined ? (
+        {!writes || calls === undefined ? (
           face
         ) : (
           <span className="relative flex min-w-0 items-center" onPointerDown={(event) => event.stopPropagation()}>
             <Dropdown
               variant="chip"
               label="Assignee"
-              items={assigneeItems(state.agents, state.members)}
+              items={assigneeItems(looks.agentList, looks.memberList)}
               value={assigneeOf(task)}
-              onChange={onAssign}
+              onChange={(value) => calls.assign(task, value)}
               className="-ml-2"
               trigger={
                 face === null ? (
@@ -161,9 +159,9 @@ export function Card({
       </div>
     </article>
   );
-}
+});
 
-function MoveMenu({ task, actions, close }: { task: Task; actions: CardActions; close: () => void }): ReactNode {
+function MoveMenu({ task, calls, ordered, removable, close }: { task: Task; calls: CardCalls; ordered: boolean; removable: boolean; close: () => void }): ReactNode {
   const act = (work: () => void) => (): void => {
     close();
     work();
@@ -171,26 +169,24 @@ function MoveMenu({ task, actions, close }: { task: Task; actions: CardActions; 
   const row = `${menuRow("center")} hover:bg-raised`;
   return (
     <>
-      {actions.step !== undefined &&
+      {ordered &&
         STEPS.map(([way, words, icon]) => (
-          <button key={way} type="button" role="menuitem" className={row} onClick={act(() => actions.step!(way))}>
+          <button key={way} type="button" role="menuitem" className={row} onClick={act(() => calls.step(task, way))}>
             <Icon as={icon} size={14} />
             {words}
           </button>
         ))}
       <p className={MENU_HEADING}>Move to</p>
-      {actions.columns
-        .filter((status) => status !== task.status)
-        .map((status) => (
-          <button key={status} type="button" role="menuitem" className={row} onClick={act(() => actions.to(status))}>
-            <span aria-hidden="true" className="flex">
-              <StatusMark status={status} />
-            </span>
-            {STATUS_NAME[status]}
-          </button>
-        ))}
-      {actions.remove !== undefined && (
-        <button type="button" role="menuitem" className={`${row} text-danger`} onClick={act(actions.remove)}>
+      {STATUSES.filter((status) => status !== task.status).map((status) => (
+        <button key={status} type="button" role="menuitem" className={row} onClick={act(() => calls.to(task, status))}>
+          <span aria-hidden="true" className="flex">
+            <StatusMark status={status} />
+          </span>
+          {STATUS_NAME[status]}
+        </button>
+      ))}
+      {removable && (
+        <button type="button" role="menuitem" className={`${row} text-danger`} onClick={act(() => calls.remove(task))}>
           <Icon as={Trash2} size={14} />
           Delete task…
         </button>

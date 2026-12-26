@@ -129,6 +129,8 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   ...({ mention: ({ name }: { name?: unknown }) => (typeof name === "string" ? <MentionLink name={name} /> : null) } as object),
 };
 
+export const OutsideLink = COMPONENTS!.a as (props: { href?: string; children?: ReactNode }) => ReactNode;
+
 function plainText(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map((one: ReactNode) => plainText(one)).join("");
@@ -200,7 +202,7 @@ function selectWholeSpan(event: MouseEvent<HTMLElement>): void {
 }
 
 // Offers a download, never a preview, for a span naming a file this session touched.
-function InlineCode({ text, children }: { text: string; children: ReactNode }): ReactNode {
+export function InlineCode({ text, children }: { text: string; children: ReactNode }): ReactNode {
   const files = useFileAccess();
   const [busy, setBusy] = useState(false);
   const rel = files?.spanTarget(text) ?? null;

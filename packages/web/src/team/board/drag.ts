@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { currentLayers, shortcutsEnabled } from "../../ui/overlay";
 import { useTouchGesture } from "../../ui/rowDrag";
-import type { TaskStatus } from "../types";
 
 const SLOP_PX = 5;
 const HOLD_MS = 350;
@@ -11,14 +10,14 @@ const EDGE_PX = 56;
 export interface Carried {
   id: string;
   width: number;
-  from: TaskStatus;
-  over: TaskStatus | null;
+  from: string;
+  over: string | null;
   /** Where among the others of the column under it. */
   index: number;
 }
 
 /** Cards dragged by pointer events: a mouse starts after a small move, a finger after a long press. */
-export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: (id: string, to: TaskStatus, index: number) => void) {
+export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: (id: string, to: string, index: number) => void) {
   const [carried, setCarried] = useState<Carried | null>(null);
   const ghost = useRef<HTMLDivElement | null>(null);
   const at = useRef({ x: 0, y: 0 });
@@ -47,7 +46,7 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
   };
   useEffect(place);
 
-  const start = (event: ReactPointerEvent<HTMLElement>, id: string, from: TaskStatus): void => {
+  const start = (event: ReactPointerEvent<HTMLElement>, id: string, from: string): void => {
     if (event.button !== 0 || end.current !== null) return;
     const touch = event.pointerType !== "mouse";
     const card = event.currentTarget.getBoundingClientRect();
@@ -58,10 +57,9 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
     let frame = 0;
     dragged.current = false;
 
-    const columnAt = (): TaskStatus | null =>
-      (document.elementFromPoint(pointer.x, pointer.y)?.closest<HTMLElement>("[data-column]")?.dataset["column"] as TaskStatus | undefined) ?? null;
-    const indexIn = (column: TaskStatus): number =>
-      [...document.querySelectorAll<HTMLElement>(`[data-column="${column}"] [data-card]`)]
+    const columnAt = (): string | null => document.elementFromPoint(pointer.x, pointer.y)?.closest<HTMLElement>("[data-column]")?.dataset["column"] ?? null;
+    const indexIn = (column: string): number =>
+      [...document.querySelectorAll<HTMLElement>(`[data-column="${CSS.escape(column)}"] [data-card]`)]
         .filter((one) => one.dataset["card"] !== id)
         .filter((one) => {
           const box = one.getBoundingClientRect();
@@ -82,10 +80,11 @@ export function useCardDrag(scroller: RefObject<HTMLDivElement | null>, onDrop: 
       if (box !== null) {
         const rect = box.getBoundingClientRect();
         const step = pointer.x < rect.left + EDGE_PX ? -12 : pointer.x > rect.right - EDGE_PX ? 12 : 0;
-        if (step !== 0) {
-          box.scrollLeft += step;
-          follow();
-        }
+        const down = pointer.y < rect.top + EDGE_PX ? -12 : pointer.y > rect.bottom - EDGE_PX ? 12 : 0;
+        const before = box.scrollLeft + box.scrollTop;
+        box.scrollLeft += step;
+        box.scrollTop += down;
+        if (box.scrollLeft + box.scrollTop !== before) follow();
       }
       frame = window.requestAnimationFrame(scroll);
     };

@@ -2,6 +2,7 @@ import { ApiError } from "../http";
 import type { TaskPatch, TeamClient } from "./api";
 import { demoBatch } from "./demoBatch";
 import { demoBoard } from "./demoBoard";
+import { demoDocs } from "./demoDocs";
 import { demoFiles } from "./demoFiles";
 import { demoInbox } from "./demoInbox";
 import { demoMachines } from "./demoMachines";
@@ -9,6 +10,8 @@ import { demoPeople } from "./demoPeople";
 import { demoProjects } from "./demoProjects";
 import { demoSessions } from "./demoSession";
 import { demoTalk } from "./demoTalk";
+import { demoViews } from "./views/demo";
+import { demoBulk } from "./views/demoBulk";
 import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
@@ -19,9 +22,10 @@ const STEP_MS = 2500;
 const REPLY_MS = 900;
 
 /** The in-memory stand-in behind `?demo=1`: same interface, and nothing leaves the page. */
-export function createDemoClient(): TeamClient {
+export function createDemoClient(bulk = 0): TeamClient {
   const agents: Agent[] = AGENTS.map((agent) => ({ ...agent }));
   const tasks: Task[] = seedTasks();
+  tasks.push(...demoBulk(tasks, bulk));
   const runs: Run[] = RUNS.map((run) => ({ ...run }));
   const events = seedEvents();
   for (const run of runs) run.lastEvent = events.get(run.id)?.length ?? 0;
@@ -111,6 +115,8 @@ export function createDemoClient(): TeamClient {
 
   const files = demoFiles({ find, touch: (taskId) => void touch(find(taskId)) });
 
+  const docs = demoDocs({ me: ME, agents, publish, upload: (file, name) => files.calls.uploadFile("", file, name, () => {}, new AbortController().signal) });
+
   const patchTask = async (taskId: string, patch: TaskPatch): Promise<Task> => {
     const task = find(taskId);
     const before = task.agentId;
@@ -144,7 +150,9 @@ export function createDemoClient(): TeamClient {
       (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
     ),
     extras: { me: ME },
+    views: demoViews(ME, tasks, publish),
     sessions: demoSessions(),
+    docs,
     chat: demoChat({
       me: ME, now: Date.now(), events, script: LIVE_SCRIPT, stepMs: REPLY_MS,
       file: (fileId) => files.calls.file("", fileId),
@@ -166,7 +174,7 @@ export function createDemoClient(): TeamClient {
       publish({ kind: "agent.created", data: agent });
       return agent;
     },
-    tasks: async () => ({ tasks: tasks.map(board.shown), seq }),
+    tasks: async () => ({ tasks: board.all(), seq }),
     task: async (_w, taskId) => ({ ...board.shown(find(taskId)), runs: runs.filter((run) => run.taskId === taskId).reverse().map((run) => ({ ...run })) }),
     createTask: async (_w, input) => {
       const now = Date.now();
@@ -193,7 +201,8 @@ export function createDemoClient(): TeamClient {
       return { events: list.filter((event) => event.seq > after), last: list.length };
     },
     cancelRun: async (_w, runId) => {
-      const run = runs.find((one) => one.id === runId)!;
+      const run = runs.find((one) => one.id === runId);
+      if (run === undefined) return docs.cancel(runId);
       if (!isActive(run)) throw new ApiError(409, "run_finished", "That run already finished");
       run.status = "cancelled";
       run.finishedAt = Date.now();

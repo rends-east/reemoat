@@ -25,6 +25,10 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
       return by("created it in your name", "Created in your name");
     case "mentioned":
       return by("mentioned you", "You were mentioned");
+    case "doc_mentioned":
+      return by("mentioned you in a document", "You were mentioned in a document");
+    case "doc_comment":
+      return by("commented on a document", "New comment on a document");
     case "new_comment":
       return by("commented", "New comment");
     case "status_changed":

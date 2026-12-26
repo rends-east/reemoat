@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Copy, CornerDownRight, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Copy, CornerDownRight, Pencil, Pin, PinOff, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
@@ -7,6 +7,7 @@ import { ago, AgentAvatar, copy, PersonAvatar } from "../parts";
 import { FileList } from "../fileUi";
 import { readFiles } from "../files";
 import { rightsOf } from "../roles";
+import type { TeamStore } from "../store";
 import { actorName, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
 import type { Comment, Task } from "../types";
 import { Composer, dropEdit } from "./Composer";
@@ -85,6 +86,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
           <div className="-ml-1.5 flex flex-wrap items-center">
             <IconButton icon={CornerDownRight} label={`Reply to ${author}`} size="sm" onClick={onReply} />
             <IconButton icon={Copy} label="Copy text" size="sm" onClick={() => copy(comment.text, "Text")} />
+            {rights.write && <IconButton icon={comment.pinned ? PinOff : Pin} label={comment.pinned ? "Unpin comment" : "Pin comment"} size="sm" active={comment.pinned != null} onClick={() => void pin(store, task.id, comment)} />}
             {mine && <IconButton icon={Pencil} label="Edit comment" size="sm" onClick={() => setEditing(true)} />}
             {(mine || rights.people) && (
               <TwoStep
@@ -104,6 +106,39 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
         )}
       </div>
     </div>
+  );
+}
+
+async function pin(store: TeamStore, taskId: string, comment: Comment): Promise<void> {
+  await store.act(async (w) => {
+    await store.client.pinComment(w, comment.id, comment.pinned == null);
+    await store.loadTalk(taskId);
+  });
+}
+
+/** The task's pinned comments, above the discussion and in its order. */
+export function PinnedComments({ task, comments }: { task: Task; comments: readonly Comment[] }): ReactNode {
+  const { store, state } = useApp();
+  const names = useNames();
+  const pinned = comments.filter((one) => one.pinned != null && !one.deleted).sort((a, b) => a.createdAt - b.createdAt);
+  if (pinned.length === 0) return null;
+  return (
+    <section aria-label="Pinned comments" className="mb-3 flex flex-col gap-2">
+      {pinned.map((comment) => (
+        <div key={comment.id} className="flex items-start gap-2 rounded-lg border border-edge bg-raised/60 p-2">
+          <Icon as={Pin} size={13} className="mt-1 shrink-0 text-muted" />
+          <div className="min-w-0 flex-1">
+            <button type="button" className="tap text-xs font-semibold" onClick={() => document.getElementById(comment.id)?.scrollIntoView({ block: "center" })}>
+              {actorName(comment.author, names)}
+            </button>
+            <div className="max-h-32 overflow-y-auto text-sm wrap-anywhere">
+              <Markdown text={shownText(comment.text)} finished />
+            </div>
+          </div>
+          {rightsOf(state.workspace?.role).write && <IconButton icon={PinOff} label="Unpin comment" size="sm" onClick={() => void pin(store, task.id, comment)} />}
+        </div>
+      ))}
+    </section>
   );
 }
 

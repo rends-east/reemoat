@@ -4,7 +4,7 @@ import { useTeam, type TeamState, type TeamStore } from "./store";
 import type { Task, TaskStatus } from "./types";
 
 export interface Ui {
-  newTask(preset?: { status?: TaskStatus; parentId?: string; projectId?: string }): void;
+  newTask(preset?: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; personId?: string; title?: string }): void;
   newWorkspace(): void;
   search(): void;
   /** A change of status or agent, asked about first when it would start a run. */

@@ -11,13 +11,15 @@ import { PasswordWall } from "./PasswordWall";
 import { rightsOf } from "./roles";
 import { at, go, href, parseRoute, useRoute, type Route, type Section } from "./route";
 import { useTeam, type TeamStore } from "./store";
-import type { TaskStatus } from "./types";
-import { Board } from "./board/Board";
+import { SavedViews } from "./views/SavedViews";
+import { TasksPage } from "./views/TasksPage";
+import { noteRecent, openedBy } from "./views/recent";
 import { useStartAsk } from "./comments/StartAsk";
 import { NewAgent } from "./board/NewAgent";
 import { NewTask } from "./board/NewTask";
 import { InboxPage } from "./inbox/InboxPage";
 import { ChatPage } from "./chat/ChatPage";
+import { DocsPage } from "./docs/DocsPage";
 import { JoinPage } from "./join/JoinPage";
 import { TeamPage } from "./people/TeamPage";
 import { ProjectPage } from "./projects/ProjectPage";
@@ -31,7 +33,7 @@ import { SECTION_NAME } from "./shell/Rail";
 import { Shell } from "./shell/Shell";
 import { TaskPage } from "./task/TaskPage";
 
-const JUMPS: Record<string, string> = { i: "work/inbox", c: "chat", m: "work/mine", t: "work", p: "work/projects", a: "team" };
+const JUMPS: Record<string, string> = { d: "docs", i: "work/inbox", c: "chat", m: "work/mine", t: "work", p: "work/projects", a: "team" };
 
 /** The app's own sign-in form, served by this page's store: no device is named and the shell's doors do not exist here. */
 export function provideSignIn(store: TeamStore): void {
@@ -46,7 +48,7 @@ export function provideSignIn(store: TeamStore): void {
 export function App({ store }: { store: TeamStore }): ReactNode {
   const state = useTeam(store);
   const route = useRoute();
-  const [creating, setCreating] = useState<{ status?: TaskStatus; parentId?: string; projectId?: string } | null>(null);
+  const [creating, setCreating] = useState<Parameters<Ui["newTask"]>[0] | null>(null);
   const [founding, setFounding] = useState(false);
   const [searching, setSearching] = useState(false);
   const [agent, setAgent] = useState(false);
@@ -59,6 +61,10 @@ export function App({ store }: { store: TeamStore }): ReactNode {
 
   const writes = rightsOf(state.workspace?.role).write;
   const here = state.workspace;
+  useEffect(() => {
+    const opened = openedBy(route);
+    if (opened !== null && state.phase === "ready" && here !== null) noteRecent(window.localStorage, here.id, opened);
+  }, [state.phase, here?.id, route.section, route.page, route.id]);
   // The address leads: naming another workspace opens it, and one naming none is given the open one's.
   const elsewhere = route.outside === null && here !== null && route.slug !== null && route.slug !== here.slug;
   const named = elsewhere ? state.workspaces.find((one) => one.slug === route.slug) : undefined;
@@ -89,8 +95,24 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     };
   }, [store, state.phase]);
 
-  // A guest has no chats, so the address of one leads to the board.
-  const barred = state.phase === "ready" && route.section === "chat" && !rightsOf(here?.role).chat;
+  // Unsaved words are sent when the tab is hidden, and closing it with some asks first.
+  useEffect(() => {
+    const send = (): void => void (document.visibilityState === "hidden" && store.docs.flush());
+    const ask = (event: BeforeUnloadEvent): void => {
+      if (!store.docs.unsaved()) return;
+      void store.docs.flush();
+      event.preventDefault();
+    };
+    document.addEventListener("visibilitychange", send);
+    window.addEventListener("beforeunload", ask);
+    return () => {
+      document.removeEventListener("visibilitychange", send);
+      window.removeEventListener("beforeunload", ask);
+    };
+  }, [store]);
+
+  // A guest has no chats or documents, so the address of one leads to the board.
+  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || (route.section === "docs" && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
     window.history.replaceState(null, "", href.board);
@@ -139,7 +161,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
       )}
       {starts.dialog}
       {founding && <NewWorkspace onClose={() => setFounding(false)} />}
-      {creating !== null && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
+      {creating !== null && creating !== undefined && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
       {searching && state.phase === "ready" && <Palette onClose={() => setSearching(false)} />}
       {agent && state.phase === "ready" && <NewAgent onClose={() => setAgent(false)} />}
       <ToastHost />
@@ -149,7 +171,11 @@ export function App({ store }: { store: TeamStore }): ReactNode {
 
 function Page({ route }: { route: Route }): ReactNode {
   const { section, page, id } = route;
-  if (section === "work" && page === "") return <Board />;
+  if (section === "work" && page === "") return <TasksPage place={{ kind: "view", id: "all" }} />;
+  if (section === "work" && page === "mine") return <TasksPage place={{ kind: "mine", tab: id }} />;
+  if (section === "work" && page === "views" && id !== null) return <TasksPage place={{ kind: "view", id }} />;
+  if (section === "work" && page === "of" && id !== null) return <TasksPage place={{ kind: "project", id }} />;
+  if (section === "work" && page === "saved") return <SavedViews />;
   if (section === "work" && page === "task" && id !== null) return <TaskPage key={id} id={id} />;
   if (section === "work" && page === "inbox") return <InboxPage />;
   if (section === "work" && page === "session" && id !== null && route.sub !== undefined) return <SessionPage machineId={id} sessionId={route.sub} />;
@@ -157,6 +183,7 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && page === "") return <TeamPage />;
   if (section === "settings" && page === "") return <SettingsPage />;
   if (section === "chat") return <ChatPage id={id} />;
+  if (section === "docs") return <DocsPage id={page === "d" ? id : null} />;
   const title = section === "work" || page !== "" ? pageName(section, page) : SECTION_NAME[section];
   return (
     <>
