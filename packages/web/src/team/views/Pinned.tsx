@@ -63,7 +63,7 @@ export function Pinned({ route }: { route: Route }): ReactNode {
         {order.map((row, index) => {
           const active = window.location.hash === row.to;
           return (
-            <li key={`${row.pin.type}:${row.pin.id}`} className={`group flex min-h-8 items-center rounded-md [@media(pointer:coarse)]:min-h-11 ${active ? "bg-raised font-medium" : "hover:bg-raised"}`}>
+            <li key={`${row.pin.type}:${row.pin.id}`} className={`group mb-0.5 flex min-h-8 items-center rounded-md [@media(pointer:coarse)]:min-h-11 ${active ? "bg-raised font-medium" : "hover:bg-raised/60"}`}>
               <button type="button" aria-label={`Move ${row.name}; arrows move it`} {...grip(index)} className="flex h-8 w-5 shrink-0 touch-none items-center justify-center text-faint">
                 <Icon as={GripVertical} size={12} />
               </button>

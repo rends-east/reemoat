@@ -381,9 +381,21 @@ body {
   button {
     touch-action: manipulation;
   }
+
+  :where(
+    a[href],
+    button:not(:disabled),
+    summary,
+    select:not(:disabled),
+    label:has(input:not(:disabled):where([type="checkbox"], [type="radio"], [type="file"])),
+    input:not(:disabled):where([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="submit"], [type="button"]),
+    :where([role="button"], [role="link"], [role="tab"], [role="option"], [role="switch"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]):not([aria-disabled="true"])
+  ) {
+    cursor: pointer;
+  }
 }
 
-/* Only PaneHandle's separator and the session title may change the mouse shape (CURSOR_ALLOWED); that sweep reads comments too. */
+/* The hand is given here alone; the few other mouse shapes are CURSOR_ALLOWED's, and that sweep reads comments too. */
 
 /* 16px stops iOS focus zoom; unlayered on purpose so it beats text-sm. */
 input,

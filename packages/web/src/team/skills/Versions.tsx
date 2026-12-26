@@ -40,7 +40,7 @@ export function Versions({ skill, restored, onClose }: { skill: SkillFull; resto
                   type="button"
                   aria-current={chosen?.number === one.number}
                   onClick={() => show(one.number)}
-                  className={`tap block min-h-11 w-full rounded-md px-2 py-1 text-left ${chosen?.number === one.number ? "bg-raised" : "hover:bg-raised"}`}
+                  className={`tap mb-0.5 block min-h-11 w-full rounded-md px-2 py-1 text-left ${chosen?.number === one.number ? "bg-raised" : "hover:bg-raised/60"}`}
                 >
                   <span className="block text-sm">
                     {ACTION[one.action]}

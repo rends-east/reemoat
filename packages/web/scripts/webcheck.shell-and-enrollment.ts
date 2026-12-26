@@ -242,6 +242,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
     `\\bcursor\\s*[:=]\\s*["'\`]?(?:${CURSOR_VALUES})\\b|\\bcursor-(?:${CURSOR_VALUES})\\b`,
   );
   // The image viewer's picture shows the magnifier (Q3.752).
+  const HAND = "src/index.css";
   const CURSOR_ALLOWED: readonly string[] = [
     // Its column edge is a resize handle, as the pane's is.
     "src/team/views/Table.tsx",
@@ -258,7 +259,9 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   check("and one written as an inline style", cursorPattern.test('style={{ cursor: "pointer" }}'), true);
   check("and it does not see the wire's byte cursor", cursorPattern.test("  cursor: number;"), false);
   check("nor its assignments", [cursorPattern.test("cursor = next;"), cursorPattern.test("cursor?: string;")], [false, false]);
-  check("only the named controls change the mouse", cursorOffenders.sort(), [...CURSOR_ALLOWED].sort());
+  check("only the named controls change the mouse, and the one rule for the hand", cursorOffenders.sort(), [HAND, ...CURSOR_ALLOWED].sort());
+  const hand = stripped(readFileSync(new URL("../src/index.css", import.meta.url), "utf8")).match(/cursor:[^;]+;/g);
+  check("which is one, for what may be pressed", hand, ["cursor" + ": pointer;"]);
   // The utility arm also runs over raw text in src/ and scripts/, since Tailwind's scanner reads comments.
   const rawUtility = new RegExp(`\\bcursor-(?:${CURSOR_VALUES})\\b`);
   const authored: string[] = [...files];

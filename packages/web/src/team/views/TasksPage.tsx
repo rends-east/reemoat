@@ -1,7 +1,7 @@
 import type { ViewDefinition, ViewPlace, ViewQualifier, ViewScope } from "@reemoat/protocol";
-import { BookmarkPlus, ListChecks, ListFilter, MoreHorizontal, Pencil, Pin, PinOff, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
-import { Button, Dropdown, FIELD, Icon, IconButton, Menu, menuRow, tabPill } from "../../ui/bits";
+import { Button, Dropdown, FIELD, Icon, IconButton, tabPill } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { Board, type LayoutProps } from "../board/Board";
@@ -17,7 +17,7 @@ import { isActive } from "../types";
 import { arranged } from "./arrange";
 import { useViews } from "./box";
 import { LooksContext, useApplied, useLooksValue } from "./context";
-import { DisplayMenu, LAYOUT_NAME, withLayout } from "./DisplayMenu";
+import { DISPLAY_HEADING, DisplayMenu, LAYOUT_NAME } from "./DisplayMenu";
 import { conditionCount, ruleWords, toggleValue, trimmed, withRule } from "./filter";
 import { FilterMenu } from "./FilterMenu";
 import { Gantt } from "./Gantt";
@@ -126,7 +126,6 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const present = useMemo(() => new Set(groups.flatMap((one) => one.tasks.map((task) => task.id))), [groups]);
   const selectable = drawn.layout === "board" || drawn.layout === "list" || drawn.layout === "lanes";
   const selection = useSelection(present, writes && selectable);
-  const selecting = selection.chosen !== null;
   const busy = useMemo(() => state.tasks.filter((task) => isActive(task.run) && task.run?.status === "running").length, [state.tasks]);
   const working = definition.filter.rules.some((rule) => !("rules" in rule) && rule.field === "working");
   const conditions = conditionCount(definition.filter);
@@ -138,24 +137,33 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const builtins = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences);
   const viewName = (id: string): string => (isBuiltin(id) ? BUILTIN_NAME[id] : (views.views?.find((one) => one.id === id)?.name ?? id));
   const current = place.kind === "view" ? place.id : place.kind === "mine" ? "mine" : null;
+  const act = (words: string, icon: typeof Plus, work: () => void): ReactNode => (
+    <Button size="sm" onClick={() => { setMenu(null); work(); }}>
+      <Icon as={icon} size={14} />
+      {words}
+    </Button>
+  );
   const props: LayoutProps = { groups, definition: drawn, selection, change: held.change, writes, preset };
 
   return (
     <>
       <PageHeader
         title={
-          current === null ? (
-            <button type="button" className="tap min-w-0 truncate text-sm font-semibold" onClick={() => place.kind === "project" && go(href.project(place.id))}>{held.title}</button>
-          ) : (
-            <Dropdown
-              variant="chip"
-              label="View"
-              items={builtins.map((id) => ({ value: id, label: viewName(id) }))}
-              value={current}
-              onChange={(id) => go(id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id))}
-              trigger={<span className="truncate text-sm font-semibold text-fg">{held.title}</span>}
-            />
-          )
+          <>
+            {current === null ? (
+              <button type="button" className="tap min-w-0 truncate text-sm font-semibold" onClick={() => place.kind === "project" && go(href.project(place.id))}>{held.title}</button>
+            ) : (
+              <Dropdown
+                variant="chip"
+                label="View"
+                items={builtins.map((id) => ({ value: id, label: viewName(id) }))}
+                value={current}
+                onChange={(id) => go(id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id))}
+                trigger={<span className="truncate text-sm font-semibold text-fg">{held.title}</span>}
+              />
+            )}
+            <IconButton icon={ListFilter} label="Filter" size={phone ? "bar" : "nav"} active={conditions > 0} onClick={() => setMenu("filter")} />
+          </>
         }
       >
         {(busy > 0 || working) && !phone && (
@@ -170,41 +178,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
             <span className="hidden lg:inline">{busy === 1 ? "agent working" : "agents working"}</span>
           </button>
         )}
-        <IconButton icon={ListFilter} label="Filter" size={phone ? "bar" : "nav"} active={conditions > 0} onClick={() => setMenu("filter")} />
         <IconButton icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} onClick={() => setMenu("display")} />
-        {!phone && (
-          <Dropdown
-            variant="chip"
-            label="Layout"
-            align="right"
-            items={(Object.keys(LAYOUT_NAME) as (keyof typeof LAYOUT_NAME)[]).map((value) => ({ value, label: LAYOUT_NAME[value] }))}
-            value={definition.layout}
-            onChange={(layout) => held.change(withLayout(definition, layout))}
-            trigger={<span className="text-xs">{LAYOUT_NAME[definition.layout]}</span>}
-          />
-        )}
-        {state.workspace?.role !== undefined && (
-          <Menu align="right" panelClassName="w-56" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label="View actions" size={phone ? "bar" : "nav"} expanded={open} onClick={toggle} />}>
-            {(close) => {
-              const item = (words: string, icon: typeof Plus, work: () => void): ReactNode => (
-                <button type="button" role="menuitem" onClick={() => { close(); work(); }} className={`${menuRow("center")} hover:bg-raised`}>
-                  <Icon as={icon} size={14} />
-                  {words}
-                </button>
-              );
-              return (
-                <>
-                  {writes && item("Save as a view…", BookmarkPlus, () => setMenu("save"))}
-                  {pin !== null && item(store.views.isPinned(pin) ? "Unpin" : "Pin to the side panel", store.views.isPinned(pin) ? PinOff : Pin, () => void store.views.togglePin(pin))}
-                  {mayChange && item("Rename or share…", Pencil, () => setMenu("rename"))}
-                  {mayChange && item("Delete view", Trash2, () => void store.views.remove(view.id).then((done) => done && go(href.board)))}
-                  {item("Manage views", SlidersHorizontal, () => go(href.page("work", "saved")))}
-                </>
-              );
-            }}
-          </Menu>
-        )}
-        {writes && selectable && <IconButton icon={ListChecks} label="Select tasks" size={phone ? "bar" : "nav"} active={selecting} onClick={() => (selecting ? selection.done() : selection.start())} />}
         {!writes ? null : phone ? (
           <IconButton icon={Plus} label="New task" size="bar" onClick={() => ui.newTask(preset)} />
         ) : (
@@ -276,7 +250,23 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
         <SelectBar chosen={groups.flatMap((one) => one.tasks.filter((task) => selection.chosen!.has(task.id)))} shown={selection.order.current().length} onAll={() => selection.add(selection.order.current())} onDone={selection.done} />
       )}
       {menu === "filter" && <FilterMenu filter={definition.filter} change={(filter) => held.change({ ...definition, filter })} reset={held.reset} onClose={() => setMenu(null)} />}
-      {menu === "display" && <DisplayMenu definition={definition} change={held.change} onClose={() => setMenu(null)} />}
+      {menu === "display" && (
+        <DisplayMenu definition={definition} change={held.change} onClose={() => setMenu(null)}>
+          {(writes || pin !== null || mayChange) && (
+            <fieldset className="mt-4 border-t border-edge">
+              <legend className="sr-only">This view</legend>
+              <p aria-hidden="true" className={DISPLAY_HEADING}>This view</p>
+              <div className="flex flex-wrap gap-2">
+                {writes && act("Save as a view…", BookmarkPlus, () => setMenu("save"))}
+                {pin !== null && act(store.views.isPinned(pin) ? "Unpin" : "Pin to the side panel", store.views.isPinned(pin) ? PinOff : Pin, () => void store.views.togglePin(pin))}
+                {mayChange && act("Rename or share…", Pencil, () => setMenu("rename"))}
+                {mayChange && act("Delete view", Trash2, () => void store.views.remove(view.id).then((done) => done && go(href.board)))}
+                {writes && selectable && act("Select tasks", ListChecks, selection.start)}
+              </div>
+            </fieldset>
+          )}
+        </DisplayMenu>
+      )}
       {menu === "save" && <NameView title="Save as a view" held={held} tab={tab} place={place} onClose={() => setMenu(null)} />}
       {menu === "rename" && view !== undefined && <RenameView id={view.id} name={view.name} shared={view.visibility === "workspace"} mine={view.scope === "my"} onClose={() => setMenu(null)} />}
     </>

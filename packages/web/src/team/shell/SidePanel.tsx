@@ -48,8 +48,8 @@ function Row({
       type="button"
       onClick={() => go(to)}
       aria-current={active ? "page" : undefined}
-      className={`tap flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm [@media(pointer:coarse)]:min-h-11 ${
-        active ? "bg-raised font-medium" : "hover:bg-raised"
+      className={`tap mb-0.5 flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm [@media(pointer:coarse)]:min-h-11 ${
+        active ? "bg-raised font-medium" : "hover:bg-raised/60"
       }`}
     >
       {icon !== undefined && <Icon as={icon} size={15} className="text-muted" />}

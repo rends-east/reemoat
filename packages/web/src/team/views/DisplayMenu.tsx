@@ -1,12 +1,13 @@
 import { LAYOUT_GROUPS, VIEW_LAYOUTS, VIEW_SORTS, type ViewDefinition, type ViewGroup, type ViewLayout, type ViewSort } from "@reemoat/protocol";
 import type { ReactNode } from "react";
-import { Button, MENU_HEADING, tabPill } from "../../ui/bits";
+import { Button, tabPill } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { Modal, useStatuses } from "../parts";
 import { liveStatuses } from "../statuses";
 import { COLUMN_IDS, COLUMN_NAME, columnsOf, DEFAULT_WIDTH } from "./columns";
 
 export const LAYOUT_NAME: Record<ViewLayout, string> = { board: "Board", list: "List", table: "Table", lanes: "Swimlanes", gantt: "Dates" };
+export const DISPLAY_HEADING = "pt-3 pb-1.5 text-2xs font-semibold tracking-wider text-faint uppercase";
 const GROUP_NAME: Record<ViewGroup, string> = { status: "Status", assignee: "Assignee", project: "Project", parent: "Parent task", none: "Nothing" };
 export const SORT_NAME: Record<ViewSort, string> = {
   manual: "Manual order", status: "Status", priority: "Priority", startOn: "Start date", dueOn: "Due date", createdAt: "Created", updatedAt: "Last updated", title: "Title",
@@ -22,7 +23,7 @@ export function withLayout(definition: ViewDefinition, layout: ViewLayout): View
 function Pills<T extends string>({ label, values, name, value, onChange }: { label: string; values: readonly T[]; name: Record<T, string>; value: T; onChange: (next: T) => void }): ReactNode {
   return (
     <fieldset>
-      <legend className={MENU_HEADING}>{label}</legend>
+      <legend className={DISPLAY_HEADING}>{label}</legend>
       <div className="flex flex-wrap gap-1">
         {values.map((one) => (
           <button key={one} type="button" aria-pressed={one === value} onClick={() => onChange(one)} className={tabPill(one === value)}>
@@ -43,7 +44,7 @@ function Toggle({ on, onToggle, children, disabled = false }: { on: boolean; onT
   );
 }
 
-export function DisplayMenu({ definition, change, onClose }: { definition: ViewDefinition; change: (next: ViewDefinition) => void; onClose: () => void }): ReactNode {
+export function DisplayMenu({ definition, change, onClose, children }: { definition: ViewDefinition; change: (next: ViewDefinition) => void; onClose: () => void; children?: ReactNode }): ReactNode {
   const { layout, group, sort } = definition;
   const statuses = useStatuses();
   const statused = layout === "board" || layout === "list" ? group === "status" : layout === "lanes" || group === "status";
@@ -66,7 +67,7 @@ export function DisplayMenu({ definition, change, onClose }: { definition: ViewD
       )}
       {statused && (
         <fieldset>
-          <legend className={MENU_HEADING}>Statuses shown</legend>
+          <legend className={DISPLAY_HEADING}>Statuses shown</legend>
           <div className="grid grid-cols-2">
             {liveStatuses(statuses).map(({ key: status, name }) => (
               <Toggle
@@ -82,14 +83,14 @@ export function DisplayMenu({ definition, change, onClose }: { definition: ViewD
       )}
       {(layout === "board" || layout === "lanes") && (
         <fieldset>
-          <legend className={MENU_HEADING}>On the card</legend>
+          <legend className={DISPLAY_HEADING}>On the card</legend>
           <Toggle on={definition.card.includes("description")} onToggle={() => flip("description")}>Description</Toggle>
           <Toggle on={definition.card.includes("pulls")} onToggle={() => flip("pulls")}>Pull requests</Toggle>
         </fieldset>
       )}
       {layout === "table" && (
         <fieldset>
-          <legend className={MENU_HEADING}>Columns</legend>
+          <legend className={DISPLAY_HEADING}>Columns</legend>
           <Toggle on={definition.subtasks} onToggle={() => change({ ...definition, subtasks: !definition.subtasks })}>Subtasks under their parent</Toggle>
           <div className="grid grid-cols-2">
             {COLUMN_IDS.map((id) => {
@@ -103,6 +104,7 @@ export function DisplayMenu({ definition, change, onClose }: { definition: ViewD
           </div>
         </fieldset>
       )}
+      {children}
     </Modal>
   );
 }

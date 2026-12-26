@@ -162,7 +162,7 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
         }}
         {...drop(one.kind === "folder" ? into : here, one)}
         style={{ paddingLeft: depth * 12 }}
-        className={`group flex items-center rounded-md ${current ? "bg-raised font-medium" : "hover:bg-raised"} ${over === item.id ? "outline-2 outline-edge-strong" : ""}`}
+        className={`group mb-0.5 flex items-center rounded-md ${current ? "bg-raised font-medium" : "hover:bg-raised/60"} ${over === item.id ? "outline-2 outline-edge-strong" : ""}`}
       >
         {renaming === item.id ? (
           <input
