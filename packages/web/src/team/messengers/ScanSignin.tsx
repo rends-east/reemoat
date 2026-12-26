@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, FIELD, Skeleton } from "../../ui/bits";
-import { FIELD_LABEL } from "../../ui/kit/Field";
+import { Button, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
 import { kindName, refusalWords, signinWords, timeLeft } from "./model";
@@ -30,8 +29,6 @@ function Scan({ agentId, kind, region, onAgain, onDone }: { agentId: string; kin
   const [start, setStart] = useState<SigninStart | null>(null);
   const [status, setStatus] = useState<SigninState>({ status: "waiting" });
   const [failed, setFailed] = useState<string | null>(null);
-  const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
   const asked = useRef<Promise<SigninStart> | null>(null);
   const over = status.status === "done" || status.status === "error" || failed !== null;
   const now = useNow(!over);
@@ -81,19 +78,6 @@ function Scan({ agentId, kind, region, onAgain, onDone }: { agentId: string; kin
     };
   }, [store, w, agentId, kind, region]);
 
-  const verify = async (): Promise<void> => {
-    if (start === null) return;
-    setSent(true);
-    try {
-      await store.client.messengers.verify(w, start.signinId, code);
-      setCode("");
-    } catch (cause) {
-      setFailed(refusalWords(cause));
-    } finally {
-      setSent(false);
-    }
-  };
-
   const bad = failed ?? (status.status === "error" ? signinWords(status, kind) : expired ? "This code ran out." : null);
   if (bad !== null) {
     return (
@@ -116,21 +100,6 @@ function Scan({ agentId, kind, region, onAgain, onDone }: { agentId: string; kin
     <div className="flex flex-col gap-3">
       {status.status === "waiting" && <QrCode text={start.qr} label={`QR code to scan with ${kindName(kind)}`} />}
       <p role="status" className="text-center text-sm">{signinWords(status, kind)}</p>
-      {status.status === "need_code" && (
-        <form
-          className="flex flex-wrap items-end justify-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (code !== "" && !sent) void verify();
-          }}
-        >
-          <label className={FIELD_LABEL}>
-            Number on your phone
-            <input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 12))} className={`mt-1 block w-40 ${FIELD}`} />
-          </label>
-          <Button type="submit" tone="primary" disabled={code === "" || sent}>Send</Button>
-        </form>
-      )}
       {left !== null && <p className="text-center text-xs text-faint tabular-nums">The code works for {left}</p>}
     </div>
   );

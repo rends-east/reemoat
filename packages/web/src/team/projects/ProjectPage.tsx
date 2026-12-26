@@ -2,6 +2,9 @@ import { Archive, ArchiveRestore, ArrowLeft, Lock, Plus, Trash2, X } from "lucid
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import type { ProjectPatch } from "../api";
+import { leadChat } from "../checkins/api";
+import { CheckinSection } from "../checkins/CheckinSection";
+import { LeadChat } from "../checkins/LeadChat";
 import { useApp } from "../context";
 import { ProjectRepos } from "../git/ProjectRepos";
 import { PageBody, PersonAvatar, PriorityMark, StatusMark } from "../parts";
@@ -14,7 +17,7 @@ import { byPosition, closed } from "../ties";
 import type { Access, Member, Project } from "../types";
 import { Editable } from "../task/Editable";
 import { DeleteProject } from "./DeleteProject";
-import { DayPick, Field, LeadPick, PriorityPick, Progress, StatusPick } from "./fields";
+import { DayPick, Field, LeadPick, PriorityPick, Progress, StatusPick, type Lead } from "./fields";
 import { late, projectCan } from "./words";
 
 export const ACCESS_NAME: Record<Access, string> = { workspace: "Open to the workspace", private: "Private" };
@@ -22,9 +25,17 @@ export const accessItems = (Object.keys(ACCESS_NAME) as Access[]).map((value) =>
 
 const list = (): void => go(href.page("work", "projects"));
 
+const LEAD_FIELD = "project-lead";
+const pickLead = (): void => {
+  const button = document.getElementById(LEAD_FIELD)?.querySelector("button");
+  button?.scrollIntoView({ block: "center" });
+  button?.focus();
+};
+
 export function ProjectPage({ id }: { id: string }): ReactNode {
   const { store, state, ui } = useApp();
   const [deleting, setDeleting] = useState(false);
+  const [greeted, setGreeted] = useState<{ projectId: string; chatId: string } | null>(null);
   const project = state.projects.find((one) => one.id === id);
   const back = <IconButton icon={ArrowLeft} label="All projects" size="bar" onClick={list} />;
   if (project === undefined) {
@@ -45,6 +56,17 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
   const save = async (patch: ProjectPatch): Promise<void> => void (await store.patchProject(project.id, patch));
   const access = async (next: Access): Promise<void> => {
     if (next !== project.access && (await store.patchProject(project.id, { access: next }))) await store.refreshPeople();
+  };
+
+  const chooseLead = async (lead: Lead): Promise<void> => {
+    const w = state.workspace?.id ?? "";
+    const openLead = lead.leadType === "agent";
+    setGreeted(null);
+    const before = openLead ? await leadChat(store.client.checkins, w, project.id) : null;
+    if (!(await store.patchProject(project.id, { ...lead, ...(openLead && { openLead }) }))) return;
+    await store.refreshPeople();
+    const chatId = openLead && before === null ? await leadChat(store.client.checkins, w, project.id) : null;
+    if (chatId !== null) setGreeted({ projectId: project.id, chatId });
   };
 
   return (
@@ -90,7 +112,9 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
             <PriorityPick value={project.priority} writes={can.edit} onChange={(priority) => void save({ priority })} />
           </Field>
           <Field name="Lead">
-            <LeadPick lead={project} writes={can.lead} onChange={(lead) => void save(lead).then(() => store.refreshPeople())} />
+            <div id={LEAD_FIELD}>
+              <LeadPick lead={project} writes={can.lead} onChange={(lead) => void chooseLead(lead)} />
+            </div>
           </Field>
           <Field name="Access">
             {rights.close || rights.open ? (
@@ -121,6 +145,8 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
             <Progress project={project} />
           </Field>
         </section>
+        {greeted?.projectId === project.id && <LeadChat chatId={greeted.chatId} project={project.name} onClose={() => setGreeted(null)} />}
+        {writes && <CheckinSection project={project} onPickLead={can.lead ? pickLead : null} />}
         {writes && <ProjectRepos projectId={project.id} />}
         <Tasks project={project} />
         {writes && (

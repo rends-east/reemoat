@@ -54,6 +54,7 @@ export interface TeamState extends InboxState {
   limitsTick: number;
   /** Moved by a bot or a link of one's own changing. */
   messengerTick: number;
+  checkinTick: number;
   machines: Machine[];
   members: Member[];
   projects: Project[];
@@ -80,7 +81,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -519,6 +520,7 @@ export class TeamStore {
     if (event.kind === "run.changed") this.set({ runTick: this.state.runTick + 1 });
     if (event.kind === "limits.changed") this.limitsMoved();
     if (event.kind === "messenger.changed" || event.kind === "messenger.linked") this.set({ messengerTick: this.state.messengerTick + 1 });
+    if (event.kind === "checkin.changed") this.set({ checkinTick: this.state.checkinTick + 1 });
     if (event.kind === "wakeups.changed") void this.refreshTask(event.data.taskId);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);

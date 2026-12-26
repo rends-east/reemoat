@@ -168,6 +168,18 @@ export function demoProcesses(world: World): { api: ProcessApi; handOff(task: Ta
       own.splice(own.findIndex((one) => one.id === id), 1);
       world.publish({ kind: "process.deleted", data: { id } });
     },
+    copyFor: async (_w, id, _status, _step, projectId) => {
+      const source = found(id);
+      const held = project(projectId);
+      if (!source.projectIds.includes(projectId)) throw new ApiError(409, "process_mismatch", "that project does not use this process");
+      const made: TeamProcess = { ...source, id: `pr_${(serial += 1)}`, name: `${source.name} (${held.name})`, ownerId: world.me, steps: source.steps.map((one) => ({ ...one })), projectIds: [], revision: 1 };
+      own.push(made);
+      held.processId = made.id;
+      world.publish({ kind: "project.changed", data: { ...held } });
+      said(made.id);
+      said(id);
+      return found(made.id);
+    },
     brief: async (_w, _id, input) => {
       const steps = await built(input.steps, false);
       return brief(input.status, steps);

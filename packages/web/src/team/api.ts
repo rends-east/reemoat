@@ -11,6 +11,7 @@ import { realGit, type GitApi } from "./git/api";
 import { realUsage, type UsageApi } from "./usage/api";
 import { realMessengers, type MessengersApi } from "./messengers/api";
 import { realProcesses, type ProcessApi } from "./processes/api";
+import { realCheckins, type CheckinApi } from "./checkins/api";
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
 import { authHeader, changePassword, clearSession, createMachine, currentCredential, login, logout, machines as ownedAndShared, me, mintEnrollment, mintToken, onPasswordOwed, renameMachine, revokeMachine } from "../cp";
@@ -169,7 +170,7 @@ export type ProjectFields = Partial<{
   startOn: string | null;
   dueOn: string | null;
 }>;
-export type ProjectPatch = ProjectFields & Partial<{ name: string; access: Access; people: string[] }>;
+export type ProjectPatch = ProjectFields & Partial<{ name: string; access: Access; people: string[]; openLead: boolean }>;
 /** What becomes of a deleted project's tasks. */
 export type ProjectTasks = "keep" | "delete";
 
@@ -226,7 +227,7 @@ export interface TeamClient {
   showLink(code: string): Promise<PublicLink>;
   joinByLink(code: string): Promise<Joined>;
   projects(w: string): Promise<Project[]>;
-  createProject(w: string, name: string, access: Access, fields?: ProjectFields): Promise<Project>;
+  createProject(w: string, name: string, access: Access, fields?: ProjectFields & { openLead?: boolean }): Promise<Project>;
   archiveProject(w: string, id: string, archived: boolean): Promise<Project>;
   deleteProject(w: string, id: string, tasks: ProjectTasks | null): Promise<void>;
   patchProject(w: string, id: string, patch: ProjectPatch): Promise<Project>;
@@ -264,6 +265,7 @@ export interface TeamClient {
   moveTask(w: string, id: string, move: TaskMove): Promise<WrittenTask>;
   deleteTask(w: string, id: string): Promise<void>;
   processes: ProcessApi;
+  checkins: CheckinApi;
   statuses(w: string): Promise<Status[]>;
   createStatus(w: string, input: StatusInput): Promise<Status>;
   patchStatus(w: string, key: string, patch: StatusPatch): Promise<Status>;
@@ -512,6 +514,7 @@ export function createRealClient(): TeamClient {
     batchTasks: (w, input) => call("POST", `${ws(w)}/tasks/batch`, input),
     batchDelete: (w, ids, dryRun) => call("POST", `${ws(w)}/tasks/batch-delete`, { ids, dryRun }),
     processes: realProcesses,
+    checkins: realCheckins(),
     statuses: async (w) => (await call<{ statuses: Status[] }>("GET", `${ws(w)}/statuses`)).statuses,
     createStatus: (w, input) => call("POST", `${ws(w)}/statuses`, input),
     patchStatus: (w, key, patch) => call("PATCH", `${ws(w)}/statuses/${enc(key)}`, patch),

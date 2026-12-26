@@ -96,6 +96,21 @@ export function stepsInput(steps: readonly DraftStep[]): StepInput[] {
   });
 }
 
+/** The projects whose own process a project that has none may take a copy of. */
+export function copySources<P extends { id: string; processId?: string | null }>(processes: readonly TeamProcess[], projects: readonly P[], projectId: string): { project: P; process: TeamProcess }[] {
+  if (processFor(processes, projects, projectId)?.id !== DEFAULT) return [];
+  return projects.flatMap((project) => {
+    const process = processFor(processes, projects, project.id);
+    return project.id !== projectId && process !== undefined && process.id !== DEFAULT && process.may.change ? [{ project, process }] : [];
+  });
+}
+
+/** A step written back as it stands, which is how the server is asked for a copy. */
+export function unchangedStep(process: TeamProcess): { status: string; step: Omit<StepInput, "status" | "newStatus"> } {
+  const { status, newStatus: _newStatus, ...step } = stepsInput(draftOf(process.steps.filter((one) => one.status === "cancelled")))[0]!;
+  return { status: status!, step };
+}
+
 /** Where a task goes on from a step when nothing says: the following status that is not closed, but `blocked`. */
 export function defaultNext(all: readonly Status[], keys: readonly string[], status: string): string | null {
   const at = keys.indexOf(status);

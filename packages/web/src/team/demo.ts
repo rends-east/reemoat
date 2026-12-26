@@ -12,6 +12,7 @@ import { demoMachines } from "./demoMachines";
 import { demoPeople } from "./demoPeople";
 import { demoProjects } from "./demoProjects";
 import { demoProcesses } from "./processes/demo";
+import { demoCheckins } from "./checkins/demo";
 import { demoStatuses } from "./demoStatuses";
 import { demoSessions } from "./demoSession";
 import { demoTalk } from "./demoTalk";
@@ -189,6 +190,23 @@ export function createDemoClient(bulk = 0): TeamClient {
     return { ...run };
   };
 
+  const chat = demoChat({
+    me: ME, now: Date.now(), events, script: LIVE_SCRIPT, stepMs: REPLY_MS,
+    file: (fileId) => files.calls.file("", fileId),
+    changed: (chatId) => publish({ kind: "chat.changed", data: { chatId } }),
+    deleted: (chatId) => publish({ kind: "chat.deleted", data: { chatId } }),
+    ran: (run, last) => publish({ kind: "run.events", data: { run, last } }),
+  });
+  const checkins = demoCheckins({
+    projects,
+    chat: async (agentId, title) => {
+      const made = await chat.create("", agentId);
+      await chat.patch("", made.id, { title });
+      return made.id;
+    },
+    changed: (projectId) => publish({ kind: "checkin.changed", data: { projectId } }),
+  });
+
   return {
     ...board.calls,
     ...statuses.calls,
@@ -208,6 +226,19 @@ export function createDemoClient(bulk = 0): TeamClient {
     ...files.calls,
     ...people,
     ...shelves.calls,
+    createProject: async (w, name, access, fields) => {
+      const { openLead, ...rest } = fields ?? {};
+      const made = await shelves.calls.createProject(w, name, access, rest);
+      if (openLead === true) await checkins.greet(made.id);
+      return made;
+    },
+    patchProject: async (w, projectId, patch) => {
+      const { openLead, ...rest } = patch;
+      const made = await shelves.calls.patchProject(w, projectId, rest);
+      if (openLead === true) await checkins.greet(projectId);
+      return made;
+    },
+    checkins: checkins.api,
     ...demoTalk({ statuses: statuses.list, leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
     ...demoInbox(
       tasks,
@@ -229,13 +260,7 @@ export function createDemoClient(bulk = 0): TeamClient {
       changed: (botId, agentId) => publish({ kind: "messenger.changed", data: { botId, agentId } }),
     }),
     automation: demoAutomation({ me: ME, agents, tasks, runs, publish }),
-    chat: demoChat({
-      me: ME, now: Date.now(), events, script: LIVE_SCRIPT, stepMs: REPLY_MS,
-      file: (fileId) => files.calls.file("", fileId),
-      changed: (chatId) => publish({ kind: "chat.changed", data: { chatId } }),
-      deleted: (chatId) => publish({ kind: "chat.deleted", data: { chatId } }),
-      ran: (run, last) => publish({ kind: "run.events", data: { run, last } }),
-    }),
+    chat,
     me: async () => ({ id: ME, name: ME }),
     signedIn: () => true,
     login: async () => {},

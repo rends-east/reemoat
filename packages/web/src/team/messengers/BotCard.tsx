@@ -10,7 +10,7 @@ import { useApp } from "../context";
 import { ago, day } from "../parts";
 import { rightsOf } from "../roles";
 import { LinkDialog } from "./LinkDialog";
-import { botAddress, hasGroups, kindName, linksByCode, refusalWords, stateWords } from "./model";
+import { botAddress, kindName, refusalWords, stateWords } from "./model";
 import type { AccountLink, Bot, Conversation } from "./types";
 
 export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot; links: readonly AccountLink[]; showAgent: boolean; onKeys: () => void; onChanged: () => void }): ReactNode {
@@ -51,7 +51,7 @@ export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot
       </div>
       {words.detail !== null && <p role="status" className="mt-1 text-xs text-danger">{words.detail}</p>}
 
-      {active && hasGroups(bot.kind) && (bot.may.groups || bot.groups) && (
+      {active && (bot.may.groups || bot.groups) && (
         <div className="mt-3">
           <label className="flex min-h-9 items-start gap-2 text-sm">
             <input
@@ -88,10 +88,10 @@ export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot
         </ul>
       )}
 
-      {bot.may.remove && hasGroups(bot.kind) && active && <Conversations bot={bot} />}
+      {bot.may.remove && active && <Conversations bot={bot} />}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {active && linksByCode(bot.kind) && (
+        {active && (
           <Button size="sm" tone={mine.length === 0 ? "primary" : "plain"} onClick={() => setLinking(true)}>
             <Icon as={Link2} size={13} />
             {mine.length === 0 ? "Link my account" : "Link another account"}

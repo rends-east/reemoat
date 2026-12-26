@@ -1715,7 +1715,7 @@ process.stdout.write("\nthe team page: messengers, their words and the QR code\n
     ["a", "https://example.com/reemoat/signin?ticket=abc123", "t".repeat(1000)].map(print),
     [[21, "e8ab680854e4019c"], [33, "eed693a8cfc50f56"], [121, "4e79195d649db016"]],
   );
-  check("who connects which", [words.mayConnect("telegram", false, true), words.mayConnect("slack", false, true), words.mayConnect("wecom", true, false), words.mayConnect("weixin", false, false)], [false, true, true, false]);
+  check("who connects which", [words.mayConnect("telegram", false, true), words.mayConnect("slack", false, true), words.mayConnect("wecom", true, false), words.mayConnect("wecom", false, true)], [false, true, true, false]);
   check("a bot's state in words", [words.stateWords({ status: "active", link: "connected", problem: null }).word, words.stateWords({ status: "active", link: "connecting", problem: null }).word, words.stateWords({ status: "revoked", link: "connecting", problem: null }).word], ["Connected", "Connecting", "Disconnected"]);
   const problems = ["keys_rejected", "unreachable", "conflict", "secret_unreadable", "rate_limited", "unknown", "garbage", "expired", "failed"];
   check("every problem has words of its own", new Set(problems.map((problem) => words.stateWords({ status: "active", link: "failing", problem }).detail)).size, problems.length);
@@ -1734,7 +1734,7 @@ process.stdout.write("\nthe team page: messengers, their words and the QR code\n
   const inGroup = chats.find((one) => one.channel?.group === true)!;
   check("the stand-in's group chat takes no writing", await demo.chat.send("w", inGroup.id, { text: "hi", key: "k" }).then(() => "sent", (cause) => (cause as { code: string }).code), "channel_chat");
   const held = await demo.messengers.list("w");
-  check("and it shows a sign-in by scanning", held.kinds.some((one) => one.connect === "qr"), true);
+  check("and it shows a sign-in by scanning", held.kinds.some((one) => one.connect !== "keys"), true);
   check("keys are not answered back", JSON.stringify([await demo.messengers.connect("w", "g_builder", "telegram", { bot_token: "s3cret" }), await demo.messengers.list("w")]).includes("s3cret"), false);
 }
 
@@ -1829,4 +1829,40 @@ process.stdout.write("\nthe team page: processes\n");
   check("and hands it on", [moved.agentId, moved.run?.step], ["g_builder", "in_progress"]);
   const slack = await import("../src/team/messengers/model.js");
   check("the Slack manifest has what the server uses", ["socket_mode_enabled: true", "message.im", "users:read", "command: /link"].filter((one) => !slack.SLACK_MANIFEST.includes(one)), []);
+}
+
+process.stdout.write("\nthe team page: a project's check-ins and a copied process\n");
+{
+  const words = await import("../src/team/checkins/model.js");
+  const { ApiError } = await import("../src/http.js");
+  const last = (status: "idle" | "running" | "silent" | "failed" | "timeout", lastOutcome: string | null, lastNote: string | null = null): string => words.outcomeWords({ status, checkin: { lastOutcome, lastNote } });
+  check("what came of the last one", [last("idle", null), last("running", "triggered"), last("silent", "silent", "All quiet."), last("timeout", "failed")], ["None yet.", "A check is running now.", "Nothing needed you: All quiet.", "It ran out of time."]);
+  check("a skipped one is told from a run", [words.skipped("skipped_offline"), words.skipped("reported"), words.skipped(null)], [true, false, false]);
+  check("every pause has words of its own", new Set(["idle_paused", "project_closed", "session_archived", "permission_revoked"].map(words.pausedWords)).size, 4);
+  const codes = ["checkin_forbidden", "checkin_unavailable", "chat_busy", "lead_offline"];
+  check("every check-in refusal is in words", codes.filter((code) => words.checkinRefusal(new ApiError(409, code, "raw")) === "raw"), []);
+
+  const { createDemoClient } = await import("../src/team/demo.js");
+  const demo = createDemoClient();
+  const off = await demo.checkins.read("w", "p_web");
+  check("a project has none until turned on", [off.checkin.state, off.checkin.chatId], ["off", null]);
+  check("without a lead agent it is not turned on", await demo.checkins.change("w", "p_web", { enabled: true }).then(() => "done", (cause) => (cause as { code: string }).code), "bad_request");
+  await demo.patchProject("w", "p_web", { leadType: "agent", leadId: "g_builder", openLead: true });
+  const chatId = (await demo.checkins.read("w", "p_web")).checkin.chatId;
+  check("choosing a lead agent opens a chat with it", (await demo.chat.list("w")).find((one) => one.id === chatId)?.agentId, "g_builder");
+  const on = await demo.checkins.change("w", "p_web", { enabled: true });
+  check("turned on, the chat is kept and the next one planned", [on.checkin.chatId === chatId, on.checkin.state, on.checkin.nextAt !== null], [true, "on", true]);
+
+  const p = await import("../src/team/processes/model.js");
+  const fresh = createDemoClient();
+  const processes = await fresh.processes.list("w");
+  const projects = await fresh.projects("w");
+  check("a project with no process may copy another's", p.copySources(processes, projects, "p_daemon").map((one) => one.project.id), ["p_web"]);
+  check("and one with its own may not", p.copySources(processes, projects, "p_web"), []);
+  const source = processes.find((one) => one.id === "pr_app")!;
+  const { status, step } = p.unchangedStep(source);
+  check("the step written back hands to nobody", [status, step.handler.type], ["cancelled", "none"]);
+  await fresh.processes.choose("w", "p_daemon", source.id, { in_progress: "in_progress" });
+  const copy = await fresh.processes.copyFor("w", source.id, status, step, "p_daemon");
+  check("the copy is that project's alone", [copy.id !== source.id, copy.projectIds], [true, ["p_daemon"]]);
 }

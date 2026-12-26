@@ -12,12 +12,11 @@ const LINK_MS = 8_000;
 const SCAN_MS = 2_500;
 const HOUR = 3_600_000;
 
-/** WeCom and WeChat are here to show a sign-in by scanning, which the server does not offer yet. */
+/** WeCom is here to show a sign-in by scanning. */
 const KINDS: KindOffer[] = [
   { kind: "telegram", connect: "keys", keys: ["bot_token"], filesOut: true },
   { kind: "slack", connect: "keys", keys: ["bot_token", "app_token"], filesOut: false },
   { kind: "wecom", connect: "both", keys: ["bot_id", "secret"], filesOut: true },
-  { kind: "weixin", connect: "qr", keys: [], filesOut: true },
 ];
 
 export function demoMessengers(deps: DemoMessengersDeps): MessengersApi {
@@ -30,7 +29,7 @@ export function demoMessengers(deps: DemoMessengersDeps): MessengersApi {
   ];
   let links: AccountLink[] = [{ id: "l_demo", botId: "b_demo_telegram", accountName: "Rin (@rin)", at: Date.now() - 48 * HOUR }];
   const talks = new Map<string, Conversation[]>([["b_demo_telegram", [{ id: "t_demo", title: "Release crew", group: true, count: 14, lastAt: Date.now() - HOUR }]]]);
-  const signins = new Map<string, { agentId: string; kind: string; step: number; verified: boolean; refused: boolean }>();
+  const signins = new Map<string, { agentId: string; kind: string; step: number }>();
 
   const find = (botId: string): Bot => {
     const bot = bots.find((one) => one.id === botId);
@@ -84,7 +83,7 @@ export function demoMessengers(deps: DemoMessengersDeps): MessengersApi {
     signin: async (_w, agentId, kind) => {
       if (bots.some((one) => one.agentId === agentId && one.kind === kind && one.status === "active")) throw new ApiError(409, "other_bot_connected", "disconnect the bot this agent has first");
       const signinId = id("s");
-      signins.set(signinId, { agentId, kind, step: 0, verified: false, refused: false });
+      signins.set(signinId, { agentId, kind, step: 0 });
       return { signinId, qr: `https://example.com/scan/${signinId}`, expiresAt: Date.now() + 5 * 60_000 };
     },
     signinState: async (_w, signinId) => {
@@ -93,20 +92,9 @@ export function demoMessengers(deps: DemoMessengersDeps): MessengersApi {
       if (held === undefined) throw new ApiError(404, "not_found", "There is no such sign-in");
       held.step += 1;
       const state = (status: SigninState["status"]): SigninState => ({ status });
-      if (held.refused) return { status: "error", error: "failed" };
       if (held.step < 3) return state("waiting");
       if (held.step === 3) return state("scanned");
-      if (held.kind === "weixin" && !held.verified) return state("need_code");
-      const bot = put(held.agentId, held.kind, held.kind === "weixin" ? "WeChat" : "WeCom");
-      if (held.kind === "weixin") links = [...links, { id: id("l"), botId: bot.id, accountName: "Rin", at: Date.now() }];
-      return { status: "done", botId: bot.id };
-    },
-    // 000000 stands for a number the messenger refuses.
-    verify: async (_w, signinId, code) => {
-      const held = signins.get(signinId);
-      if (held === undefined) throw new ApiError(404, "not_found", "There is no such sign-in");
-      held.verified = true;
-      held.refused = code === "000000";
+      return { status: "done", botId: put(held.agentId, held.kind, "WeCom").id };
     },
     cancel: async (_w, signinId) => void signins.delete(signinId),
   };

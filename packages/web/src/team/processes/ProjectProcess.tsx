@@ -8,13 +8,13 @@ import { liveStatuses } from "../statuses";
 import type { Project } from "../types";
 import { useStatusName } from "./hooks";
 import { MappingDialog } from "./MappingDialog";
-import { DEFAULT, processOf, refusalText, type Mapping } from "./model";
+import { copySources, DEFAULT, processOf, refusalText, unchangedStep, type Mapping } from "./model";
 
 /** A project's process: shown, and chosen by who may, with where its tasks go. */
 export function ProjectProcess({ project }: { project: Project }): ReactNode {
   const { store, state } = useApp();
   const name = useStatusName();
-  const [asking, setAsking] = useState<{ processId: string; plan: TeamProcessPlan } | null>(null);
+  const [asking, setAsking] = useState<{ processId: string; plan: TeamProcessPlan; copy: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const held = processOf(state.processes, project.processId);
@@ -23,29 +23,34 @@ export function ProjectProcess({ project }: { project: Project }): ReactNode {
   if (held === undefined) return <span className="text-muted">{state.processesFailed ? "Did not load" : "Loading…"}</span>;
   const processes = state.processes!;
 
-  const apply = async (processId: string, mapping?: Mapping): Promise<string | null> => {
+  const sources = may ? copySources(processes, state.projects, project.id) : [];
+  const apply = async (processId: string, copy: boolean, mapping?: Mapping): Promise<string | null> => {
     try {
       await store.client.processes.choose(state.workspace!.id, project.id, processId === DEFAULT ? null : processId, mapping);
+      if (copy) {
+        const { status, step } = unchangedStep(processes.find((one) => one.id === processId)!);
+        await store.client.processes.copyFor(state.workspace!.id, processId, status, step, project.id);
+      }
       await Promise.all([store.refreshPeople(), store.refreshTasks(), store.loadProcesses()]);
       setAsking(null);
       return null;
     } catch (cause) {
       const plan = ApiError.isApiError(cause) && cause.code === "mapping_required" ? (cause.detail as { plan?: TeamProcessPlan } | null)?.plan : undefined;
       if (plan !== undefined && mapping === undefined) {
-        setAsking({ processId, plan });
+        setAsking({ processId, plan, copy });
         return null;
       }
       return refusalText(cause, name);
     }
   };
-  const choose = async (processId: string): Promise<void> => {
+  const choose = async (processId: string, copy = false): Promise<void> => {
     if (processId === held.id) return;
     setError(null);
     setBusy(true);
     try {
       const plan = await store.client.processes.planChoose(state.workspace!.id, project.id, processId === DEFAULT ? null : processId);
-      if (plan.required.length > 0) setAsking({ processId, plan });
-      else setError(await apply(processId));
+      if (plan.required.length > 0) setAsking({ processId, plan, copy });
+      else setError(await apply(processId, copy));
     } catch (cause) {
       setError(refusalText(cause, name));
     }
@@ -67,6 +72,17 @@ export function ProjectProcess({ project }: { project: Project }): ReactNode {
       ) : (
         <span className="truncate">{held.name}</span>
       )}
+      {sources.length > 0 && (
+        <Dropdown
+          variant="chip"
+          label="Copy from another project"
+          items={sources.map((one) => ({ value: one.project.id, label: one.project.name, description: one.process.name }))}
+          value=""
+          disabled={busy}
+          onChange={(from) => void choose(sources.find((one) => one.project.id === from)!.process.id, true)}
+          trigger={<span className="text-xs">Copy from another project</span>}
+        />
+      )}
       <a href={href.process(held.id)} className="text-2xs text-muted underline underline-offset-2 hover:text-fg">See its steps</a>
       {error !== null && <span role="alert" className="text-xs text-danger">{error}</span>}
       {asking !== null && target !== undefined && (
@@ -74,7 +90,7 @@ export function ProjectProcess({ project }: { project: Project }): ReactNode {
           plan={asking.plan}
           into={target.steps.flatMap((step) => liveStatuses(state.statuses).filter((one) => one.key === step.status))}
           onClose={() => setAsking(null)}
-          onApply={(mapping) => apply(asking.processId, mapping)}
+          onApply={(mapping) => apply(asking.processId, asking.copy, mapping)}
         />
       )}
     </span>

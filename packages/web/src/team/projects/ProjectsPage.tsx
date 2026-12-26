@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Dropdown, FIELD, Icon, tabPill } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import type { ProjectFields } from "../api";
+import { leadChat } from "../checkins/api";
+import { LeadChat } from "../checkins/LeadChat";
 import { useApp } from "../context";
 import { PageBody, PriorityMark } from "../parts";
 import { Section } from "../people/TeamPage";
@@ -83,6 +85,7 @@ const BLANK = { description: "", status: "planned", priority: "none", leadType: 
 
 function NewProject(): ReactNode {
   const { store } = useApp();
+  const [greeted, setGreeted] = useState<{ chatId: string; project: string } | null>(null);
   const [name, setName] = useState("");
   const [access, setAccess] = useState<Access>("workspace");
   const [more, setMore] = useState(false);
@@ -93,7 +96,13 @@ function NewProject(): ReactNode {
   const create = async (): Promise<void> => {
     if (name.trim() === "" || busy) return;
     setBusy(true);
-    const made = await store.act((w) => store.client.createProject(w, name.trim(), access, fields));
+    const openLead = fields.leadType === "agent";
+    setGreeted(null);
+    const made = await store.act(async (w) => {
+      const project = await store.client.createProject(w, name.trim(), access, { ...fields, ...(openLead && { openLead }) });
+      const chatId = openLead ? await leadChat(store.client.checkins, w, project.id) : null;
+      if (chatId !== null) setGreeted({ chatId, project: project.name });
+    });
     setBusy(false);
     if (!made) return;
     setName("");
@@ -118,6 +127,7 @@ function NewProject(): ReactNode {
           Create
         </Button>
       </div>
+      {greeted !== null && <LeadChat chatId={greeted.chatId} project={greeted.project} onClose={() => setGreeted(null)} />}
       <Button size="sm" tone="ghost" className="self-start" onClick={() => setMore(!more)}>{more ? "Fewer options" : "More options"}</Button>
       {more && (
         <div className="flex flex-col gap-2 rounded-lg border border-edge p-3">

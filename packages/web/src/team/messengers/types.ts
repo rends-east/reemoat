@@ -48,7 +48,7 @@ export interface SigninStart {
 }
 
 export interface SigninState {
-  status: "waiting" | "scanned" | "need_code" | "done" | "error";
+  status: "waiting" | "scanned" | "done" | "error";
   botId?: string;
   error?: string;
 }

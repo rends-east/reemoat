@@ -17,6 +17,8 @@ export interface ProcessApi {
   change(w: string, id: string, patch: ProcessChange): Promise<TeamProcess>;
   plan(w: string, id: string, patch: ProcessChange): Promise<TeamProcessPlan>;
   remove(w: string, id: string): Promise<void>;
+  /** Writes one step on a copy of `id` made for that project, which moves to the copy. */
+  copyFor(w: string, id: string, status: string, step: Omit<StepInput, "status" | "newStatus">, projectId: string): Promise<TeamProcess>;
   /** `id` may be `new`; nothing is written. */
   brief(w: string, id: string, input: { status: string; steps: StepInput[]; projectId?: string }): Promise<string>;
   planChoose(w: string, projectId: string, processId: string | null): Promise<TeamProcessPlan>;
@@ -33,6 +35,7 @@ export const realProcesses: ProcessApi = {
   change: (w, id, patch) => call("PATCH", `${ws(w)}/processes/${enc(id)}`, patch),
   plan: async (w, id, patch) => (await call<{ plan: TeamProcessPlan }>("PATCH", `${ws(w)}/processes/${enc(id)}`, { ...patch, dryRun: true })).plan,
   remove: (w, id) => call("DELETE", `${ws(w)}/processes/${enc(id)}`),
+  copyFor: (w, id, status, step, projectId) => call("PUT", `${ws(w)}/processes/${enc(id)}/steps/${enc(status)}`, { ...step, copyForProjectId: projectId }),
   brief: async (w, id, input) => (await call<{ brief: string }>("POST", `${ws(w)}/processes/${enc(id)}/brief`, input)).brief,
   planChoose: async (w, projectId, processId) => (await call<{ plan: TeamProcessPlan }>("PUT", `${ws(w)}/projects/${enc(projectId)}/process`, { processId, dryRun: true })).plan,
   choose: (w, projectId, processId, statusMapping) => call("PUT", `${ws(w)}/projects/${enc(projectId)}/process`, { processId, ...(statusMapping !== undefined && { statusMapping }) }),

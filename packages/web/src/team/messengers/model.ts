@@ -2,19 +2,14 @@
 import { ApiError, errorText } from "../../http";
 import type { AccountLink, Bot, Channel, SigninState } from "./types";
 
-const NAMES: Record<string, string> = { telegram: "Telegram", slack: "Slack", lark: "Lark", dingtalk: "DingTalk", wecom: "WeCom", weixin: "WeChat" };
+const NAMES: Record<string, string> = { telegram: "Telegram", slack: "Slack", lark: "Lark", dingtalk: "DingTalk", wecom: "WeCom" };
 
 export const kindName = (kind: string): string => NAMES[kind] ?? kind;
 
 /** The server does not say this per kind, so it is written here as the contract has it. */
-const OWNER_CONNECTS = new Set(["slack", "lark", "dingtalk", "weixin"]);
+const OWNER_CONNECTS = new Set(["slack", "lark", "dingtalk"]);
 
 export const mayConnect = (kind: string, administers: boolean, ownsAgent: boolean): boolean => administers || (ownsAgent && OWNER_CONNECTS.has(kind));
-
-export const hasGroups = (kind: string): boolean => kind !== "weixin";
-
-/** WeChat links the account that scanned and takes no code. */
-export const linksByCode = (kind: string): boolean => kind !== "weixin";
 
 const FIELDS: Record<string, string> = { bot_token: "Bot token", app_token: "App-level token", client_id: "Client ID", client_secret: "Client secret", bot_id: "Bot ID", secret: "Secret", bot_name: "Bot name" };
 const OPEN_FIELDS = new Set(["client_id", "bot_id", "bot_name"]);
@@ -70,7 +65,6 @@ ${["app_mention", "message.channels", "message.groups", "message.im"].map((one) 
 export const SCAN_STEPS: Record<string, readonly string[]> = {
   lark: ["Choose Feishu or Lark, the one your organisation uses.", "Scan the code with that app and confirm. It makes the bot for you, and your account is linked."],
   wecom: ["Scan the code with WeCom and confirm the new bot."],
-  weixin: ["Scan the code with your own WeChat.", "If your phone shows a number, type it here. Only the account that scanned can write to the agent."],
 };
 
 export interface StateWords {
@@ -126,7 +120,6 @@ export function signinWords(state: SigninState, kind: string): string {
   const name = kindName(kind);
   if (state.status === "waiting") return `Waiting for you to scan the code with ${name}.`;
   if (state.status === "scanned") return `Scanned. Confirm on your phone.`;
-  if (state.status === "need_code") return `Type the number ${name} shows on your phone.`;
   if (state.status === "done") return "Connected.";
   const known = state.error === undefined ? undefined : (REFUSALS[state.error] ?? PROBLEMS[state.error]);
   return known ?? "The sign-in failed. Get a new code and try again.";
