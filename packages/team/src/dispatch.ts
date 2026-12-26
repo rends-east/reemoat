@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { admits } from "./access.js";
 import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import type { Mention } from "./mentions.js";
@@ -29,7 +30,7 @@ export async function personActed(db: pg.PoolClient, taskId: string): Promise<vo
 export async function chainAfter(db: pg.PoolClient, runId: string): Promise<number> {
   const { rows } = await db.query(
     "SELECT r.chain, r.ord < COALESCE(t.person_mark, d.person_mark) AS acted FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN docs d ON d.id = r.doc_id " +
-      "WHERE r.id = $1 AND (t.id IS NOT NULL OR d.id IS NOT NULL)",
+      "WHERE r.id = $1 AND (t.id IS NOT NULL OR d.id IS NOT NULL OR r.fire_id IS NOT NULL)",
     [runId],
   );
   const row = rows[0];
@@ -56,14 +57,16 @@ export async function mayStart(
 ): Promise<{ agent: Placed } | { reason: string }> {
   if (!/^g_[0-9a-f]+$/.test(agentId)) return { reason: "target_unavailable" };
   const row = (
-    await db.query("SELECT a.machine_id, a.archived, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])
+    await db.query("SELECT a.machine_id, a.archived, a.access_mode, a.access_targets, h.owner_id, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])
   ).rows[0];
   if (row === undefined) return { reason: "invocation_not_allowed" };
   if (row.archived) return { reason: "target_unavailable" };
+  if (row.removed_at !== null) return { reason: "agent_runtime_required" };
+  const listed = admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, initiator);
   const project = projectId === null ? null : (await db.query("SELECT id, access FROM projects WHERE id = $1", [projectId])).rows[0];
   for (const person of [initiator, row.owner_id as string]) {
     const sight = await sightOf(db, workspaceId, person);
-    if (sight === null || (person === initiator && guest(sight))) return { reason: "invocation_not_allowed" };
+    if (sight === null || (person === initiator && (guest(sight) || !listed))) return { reason: "invocation_not_allowed" };
     if (access && !(project === null ? !guest(sight) : seesProject(sight, { id: project.id, access: project.access }))) return { reason: "project_access_blocked" };
   }
   return { agent: { id: agentId, machineId: row.machine_id } };

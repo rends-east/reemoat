@@ -239,7 +239,7 @@ const CITED_BUT_UNRESOLVED = [
   "PrefixPattern", "SPINNER_AFTER_MS", "adaptiveLabel", "checkAndFail", "completeCommandExecutionEvent",
   "detectSlashIntent", "elapsedTimeSeconds", "formatUserCode", "looksBinary", "nextStep",
   "remainingText", "scheduleAvailableCommandsUpdate", "subagentRetry",
-  "supportsEffort", "toolDetail", "totalDurationMs",
+  "supportsEffort", "totalDurationMs",
 ];
 
 /** camelCase, PascalCase or CONST_CASE, five characters or more. */

@@ -20,8 +20,10 @@ import {
 import type { AgentId } from "../acp/agents.js";
 import type { AgentHandle } from "../events.js";
 import { describeError } from "../http.js";
+import { Mask } from "../mask.js";
 import type { ManagedSession, SessionRegistry, SessionSnapshot } from "../registry.js";
-import { runEvent, Said, storable } from "./events.js";
+import { ModelNotPinnedError } from "../session.js";
+import { Outgoing, runEvent, Said, storable } from "./events.js";
 import { FolderError, type Folders, type FolderStay, type FolderWait, type Handover } from "./folders.js";
 import { descendants, killPids } from "./killtree.js";
 import type { TeamDesk } from "./tools.js";
@@ -64,6 +66,8 @@ interface Finish {
 interface Run {
   readonly claimed: TeamClaimedRun;
   readonly said: Said;
+  readonly mask: Mask | null;
+  readonly outgoing: Outgoing;
   managed: ManagedSession | null;
   /** What the server is still to be told of a wait. */
   wait: FolderWait | null;
@@ -89,9 +93,12 @@ interface Run {
 }
 
 function newRun(claimed: TeamClaimedRun): Run {
+  const mask = Mask.of(claimed.settings);
   return {
     claimed,
-    said: new Said(),
+    mask,
+    outgoing: new Outgoing(mask),
+    said: new Said(mask),
     managed: null,
     wait: null,
     waited: null,
@@ -353,7 +360,8 @@ export class TeamRunner {
     if (run.finish !== null) return;
     if (run.grace !== null) clearTimeout(run.grace);
     run.wait = null;
-    run.finish = run.cancelled ? { outcome: "cancelled", text, error: null, handover } : { ...end, text, handover };
+    const done: Finish = run.cancelled ? { outcome: "cancelled", text, error: null, handover } : { ...end, text, handover };
+    run.finish = run.mask === null ? done : run.mask.value(done);
     this.changed();
   }
 
@@ -419,14 +427,14 @@ export class TeamRunner {
     try {
       // Given up while it waited its turn.
       if (run.orphaned) return;
-      // The protocol lets through only a run of a task, a chat or a document.
-      const about = (claimed.task ?? claimed.chat ?? claimed.doc)!;
+      // The protocol lets through only a run of a task, a chat, a document or an autopilot.
+      const about = (claimed.task ?? claimed.chat ?? claimed.doc ?? claimed.fire)!;
       const request = {
         run: claimed.run,
         path: claimed.cwd,
         mode: claimed.mode,
         agent: claimed.agent.name,
-        conversation: claimed.doc === undefined ? String(about.number) : `doc-${about.number}`,
+        conversation: claimed.doc !== undefined ? `doc-${about.number}` : claimed.fire !== undefined ? `fire-${about.number}` : String(about.number),
         owner: `${claimed.agent.id}/${about.id}`,
       };
       stay = await this.folders.enter(request, { signal: run.abort.signal, onWait: (wait) => this.waits(run, wait) });
@@ -434,10 +442,16 @@ export class TeamRunner {
       if (run.cancelled || this.closing) return;
       managed = await this.open(claimed, stay.cwd);
       if (run.cancelled || this.closing) return;
+      const short = await this.effort(managed, claimed.settings?.effort ?? null);
+      if (short !== null) {
+        end = failure("effort_unavailable", short);
+        return;
+      }
+      if (run.cancelled || this.closing) return;
       run.managed = managed;
       run.handle = managed.agentHandle;
       run.wait = null;
-      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), folder: stay.cwd }) ?? null;
+      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
       this.changed();
       const prompt = stay.notice === null ? claimed.prompt : `${stay.notice}\n\n${claimed.prompt}`;
       end = await this.follow(run, managed, prompt);
@@ -447,7 +461,7 @@ export class TeamRunner {
         if (mend !== null && !run.cancelled && !this.closing) await this.follow(run, managed, mend, MEND_MS);
       }
     } catch (error) {
-      if (!run.abort.signal.aborted) end = await this.broke(error, claimed.cwd);
+      if (!run.abort.signal.aborted) end = await this.broke(error, claimed.cwd, run.mask);
     } finally {
       if (this.closing && !run.cancelled) end = failure("daemon_shutdown", "the daemon was shutting down");
       run.revoke?.();
@@ -455,6 +469,8 @@ export class TeamRunner {
         if (managed !== null) {
           if (run.handle?.kind === "local") tree = await descendants(run.handle.pid);
           await this.release(managed);
+          // Whoever takes the conversation up later starts it without them.
+          managed.setRunSettings(null);
           killPids(tree);
           this.stopping.delete(managed.id);
           run.handle = null;
@@ -475,8 +491,20 @@ export class TeamRunner {
     }
   }
 
-  private async broke(error: unknown, path: string): Promise<TurnEnd> {
-    if (!(error instanceof FolderError)) return failure("start_failed", describeError(error));
+  /** Why the run's effort could not be set, or null. */
+  private async effort(managed: ManagedSession, wanted: string | null): Promise<string | null> {
+    if (wanted === null) return null;
+    const option = managed.snapshot().agentConfig.options.find((one) => one.category === "thought_level");
+    if (option === undefined) return "this agent offers no choice of effort on this machine";
+    if (option.value === wanted) return null;
+    const result = await managed.setConfigOption(option.id, wanted);
+    return result.kind === "ok" ? null : `this agent does not offer the effort ${JSON.stringify(wanted)} on this machine`;
+  }
+
+  private async broke(error: unknown, path: string, mask: Mask | null): Promise<TurnEnd> {
+    const said = describeError(error);
+    if (error instanceof ModelNotPinnedError) return failure("model_not_pinned", mask?.text(said) ?? said);
+    if (!(error instanceof FolderError)) return failure("start_failed", mask?.text(said) ?? said);
     return failure(error.code, hidden(error.message, [path, await real(path)]));
   }
 
@@ -485,17 +513,20 @@ export class TeamRunner {
     if (earlier !== undefined) {
       await this.stopping.get(earlier.id);
       if (earlier.resumable && earlier.agent === claimed.harness && (await real(earlier.requestedCwd)) === (await real(cwd))) {
+        earlier.setRunSettings(claimed.settings ?? null);
         try {
           await earlier.resume();
           return earlier;
         } catch (error) {
-          this.warn(`${earlier.id}: not resumed for team run ${claimed.run}: ${describeError(error)}`);
+          const why = describeError(error);
+          this.warn(`${earlier.id}: not resumed for team run ${claimed.run}: ${Mask.of(claimed.settings)?.text(why) ?? why}`);
+          earlier.setRunSettings(null);
           void this.release(earlier);
         }
       }
     }
     // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
-    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined });
+    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, runSettings: claimed.settings ?? null });
   }
 
   private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {
@@ -539,8 +570,9 @@ export class TeamRunner {
         managed.log.subscribe(({ ts, event }) => {
           try {
             run.said.add(event);
-            const told = runEvent(event);
-            if (told !== null && !run.orphaned) {
+            for (const passed of run.outgoing.pass(event)) {
+              const told = runEvent(passed);
+              if (told === null || run.orphaned) continue;
               run.events.push({ seq: ++run.seq, at: ts, ...told });
               this.changed();
             }

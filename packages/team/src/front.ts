@@ -76,6 +76,12 @@ function fromRight(header: string | string[] | undefined, hops: number): string 
   return entries[entries.length - hops] ?? null;
 }
 
+/** Who is asking, as the owner's proxies say it, else the socket. */
+export function clientAddress(forwarded: string | string[] | undefined, hops: number, socket: string | undefined): string {
+  const address = fromRight(forwarded, hops) ?? socket ?? "unknown";
+  return (address.startsWith("::ffff:") ? address.slice(7) : address).slice(0, MAX_ADDRESS_CHARS);
+}
+
 function endToEnd(raw: string[]): [string, string][] {
   const pairs: [string, string][] = [];
   for (let i = 0; i + 1 < raw.length; i += 2) pairs.push([raw[i] as string, raw[i + 1] as string]);
@@ -169,11 +175,11 @@ export class Front {
       const held = headers[key];
       headers[key] = held === undefined ? value : [...(typeof held === "string" ? [held] : held), value];
     }
-    const address = fromRight(request.headers["x-forwarded-for"], this.hops) ?? request.socket.remoteAddress ?? "unknown";
+    const address = clientAddress(request.headers["x-forwarded-for"], this.hops, request.socket.remoteAddress);
     const proto = fromRight(request.headers["x-forwarded-proto"], this.hops)?.toLowerCase();
     const named = fromRight(request.headers["x-forwarded-host"], this.hops);
     headers["host"] = host;
-    headers["x-forwarded-for"] = (address.startsWith("::ffff:") ? address.slice(7) : address).slice(0, MAX_ADDRESS_CHARS);
+    headers["x-forwarded-for"] = address;
     headers["x-forwarded-proto"] = proto === "https" ? "https" : "http";
     headers["x-forwarded-host"] = named !== null && HOST.test(named) ? named : host;
     if (request.headers["transfer-encoding"] !== undefined) headers["transfer-encoding"] = "chunked";

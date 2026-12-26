@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { happened } from "./wakeevents.js";
 import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { chosenFor, dispatch, personActed, withdraw, type Outcome } from "./dispatch.js";
@@ -216,6 +217,10 @@ export async function editComment(
       Date.now(),
     ]);
     await announceComment(unit, rows[0], "comment.changed");
+    const said = (kind: string, ref: string): void => happened(unit, { workspaceId, taskId: held.task_id, actor: { type: "person", id: userId }, runId: null, kind, ref });
+    said("comment.edited", commentId);
+    for (const file of files) if (!before.includes(file)) said("file.added", file);
+    for (const file of before) if (!files.includes(file)) said("file.removed", file);
     if (reworded) await edited(unit, held, rows[0]);
     let outcomes: Outcome[] = [];
     // Other files under the same words start nobody again.
@@ -253,6 +258,7 @@ export async function deleteComment(feed: Feed, store: Store | null, workspaceId
         gone = parent?.deleted === true && !(await answered(unit.db, parent.id)) ? parent : undefined;
       }
     }
+    happened(unit, { workspaceId, taskId: held.task_id, actor: { type: "person", id: userId }, runId: null, kind: "comment.deleted", ref: commentId });
     await withdraw(unit, workspaceId, runs, commentId, tell);
     await announceTask(unit, workspaceId, held.task_id);
   });
@@ -271,6 +277,7 @@ export async function resolveComment(feed: Feed, workspaceId: string, userId: st
     }
     const { rows } = await unit.db.query("UPDATE comments SET resolved_at = $2, resolved_by = $3 WHERE id = $1 RETURNING *", [commentId, resolved ? Date.now() : null, resolved ? userId : null]);
     await announceComment(unit, rows[0], "comment.changed");
+    happened(unit, { workspaceId, taskId: held.task_id, actor: { type: "person", id: userId }, runId: null, kind: resolved ? "comment.resolved" : "comment.unresolved", ref: commentId });
     return seenComment(sight, await fullComment(unit.db, rows[0]));
   });
 }

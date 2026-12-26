@@ -15,6 +15,7 @@ import {
   hasLoginFlow,
   isBuiltinAgentId,
   resolveAgent,
+  runEnv,
   type AgentId,
   type AgentLaunchConfig,
   type BuiltinAgentId,
@@ -33,6 +34,7 @@ import type {
   Liveness,
   LoginProcess,
   ReapDecision,
+  RunLaunch,
   SessionRuntime,
   StartRefusal,
 } from "./types.js";
@@ -449,15 +451,15 @@ export class LocalRuntime implements SessionRuntime {
     return sessionKey === null ? join(this.doorHomes, agent) : join(this.doorHomes, agent, sessionKey);
   }
 
-  async launch(agent: AgentId, extra: NodeJS.ProcessEnv = {}, routed = false, cwd?: string): Promise<AgentProcess> {
+  async launch(agent: AgentId, extra: NodeJS.ProcessEnv = {}, routed = false, cwd?: string, run: RunLaunch | null = null): Promise<AgentProcess> {
     const config = resolveAgent(agent, this.machine);
     const chosen = await this.agentCli(agent);
     const { command, env: cliEnv } = spawnPlan(config.command, chosen, this.builtinLogin(agent)?.executableEnv ?? null);
     // Detached so the whole group can be killed: adapters' own children are not cleaned up under SIGKILL.
-    const child = spawn(command, config.args, {
+    const child = spawn(command, run === null ? config.args : [...config.args, ...run.args], {
       // Secrets after the ambient env so a pasted token wins; extra last so a pinned model beats the host's.
       // A routed session gets no harness credentials: it is aimed at another vendor's endpoint.
-      env: { ...config.env, ...cliEnv, ...(routed ? {} : this.secrets(agent)), ...extra },
+      env: { ...config.env, ...cliEnv, ...(routed ? {} : this.secrets(agent)), ...runEnv(run?.env ?? {}), ...extra },
       ...(config.inSessionCwd && cwd !== undefined ? { cwd } : {}),
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,

@@ -126,6 +126,7 @@ export interface Daemon {
 export interface World {
   url: string;
   identityUrl: string;
+  databaseUrl: string;
   db: DatabaseSync;
   person(name: string): Person;
   machine(owner: Person, name: string): Machine;
@@ -139,7 +140,12 @@ export interface World {
   close(): Promise<void>;
 }
 
-export async function world(): Promise<World> {
+export interface Clock {
+  now: () => number;
+  tickMs: number;
+}
+
+export async function world(clock: Partial<Clock> = {}, secretKey: string | null = null): Promise<World> {
   const database = await testDatabase();
   const db = new DatabaseSync(":memory:");
   applyControlPlaneSchema(db);
@@ -150,7 +156,7 @@ export async function world(): Promise<World> {
   });
   const identityUrl = `http://127.0.0.1:${portOf(identity)}`;
   const boot = (port: number): ReturnType<typeof startTeam> =>
-    startTeam({ databaseUrl: database.url, identityUrl, port, lostAfterMs: LOST_AFTER_MS, identityTtlMs: 200, filesDir: FILES, onWarning: (message) => void (process.env["TEAMCHECK_WARN"] === "1" && process.stdout.write(`  warn  ${message}\n`)) });
+    startTeam({ databaseUrl: database.url, identityUrl, port, lostAfterMs: LOST_AFTER_MS, identityTtlMs: 200, filesDir: FILES, secretKey, ...clock, onWarning: (message) => void (process.env["TEAMCHECK_WARN"] === "1" && process.stdout.write(`  warn  ${message}\n`)) });
   let team = await boot(0);
   const port = Number(new URL(team.url).port);
   const closers: (() => Promise<void>)[] = [];
@@ -174,6 +180,7 @@ export async function world(): Promise<World> {
   return {
     url: team.url,
     identityUrl,
+    databaseUrl: database.url,
     db,
     person: (name) => {
       const id = newId("u");

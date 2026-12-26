@@ -1,6 +1,7 @@
 import { TEAM_RUN_TEXT_MAX_CHARS } from "@reemoat/protocol";
 
 import type { SessionEvent } from "../events.js";
+import type { Mask } from "../mask.js";
 
 const MAX_STRING_CHARS = 16 * 1024;
 const MAX_ITEMS = 200;
@@ -42,10 +43,45 @@ export function runEvent(event: SessionEvent): { kind: string; data: unknown } |
   return { kind: type, data: Buffer.byteLength(JSON.stringify(data)) > MAX_DATA_BYTES ? { truncated: true } : data };
 }
 
+type Text = Extract<SessionEvent, { type: "text" }>;
+
+/** A secret may arrive split over two chunks, so a chunk's end that could begin one waits for the next. */
+export class Outgoing {
+  private held: Text | null = null;
+
+  constructor(private readonly mask: Mask | null) {}
+
+  pass(event: SessionEvent): SessionEvent[] {
+    const mask = this.mask;
+    if (mask === null) return [event];
+    // What is not passed on does not come between two chunks.
+    if (runEvent(event) === null) return [];
+    if (event.type !== "text") return [...this.flush(), mask.value(event)];
+    const goesOn = this.held !== null && this.held.thought === event.thought && this.held.messageId === event.messageId;
+    const before = goesOn ? [] : this.flush();
+    const text = mask.text((goesOn ? this.held!.text : "") + event.text);
+    const cut = text.length - mask.unfinished(text);
+    this.held = cut < text.length ? { ...event, text: text.slice(cut) } : null;
+    return cut > 0 ? [...before, { ...event, text: text.slice(0, cut) }] : before;
+  }
+
+  private flush(): SessionEvent[] {
+    const held = this.held;
+    this.held = null;
+    return held === null ? [] : [held];
+  }
+}
+
 /** The agent's words of one turn, its thinking left out. */
 export class Said {
   private text = "";
   private messageId: string | null = null;
+
+  constructor(private readonly mask: Mask | null = null) {}
+
+  private shown(): string {
+    return this.mask === null ? this.text : this.mask.text(this.text);
+  }
 
   add(event: SessionEvent): void {
     if (event.type !== "text" || event.role !== "agent" || event.thought) return;
@@ -53,11 +89,11 @@ export class Said {
     if (another && this.text.length > 0 && !this.text.endsWith("\n")) this.text += "\n\n";
     this.messageId = event.messageId;
     this.text += event.text;
-    if (this.text.length > 2 * TEAM_RUN_TEXT_MAX_CHARS) this.text = this.text.slice(-TEAM_RUN_TEXT_MAX_CHARS);
+    if (this.text.length > 2 * TEAM_RUN_TEXT_MAX_CHARS) this.text = this.shown().slice(-TEAM_RUN_TEXT_MAX_CHARS);
   }
 
   /** The end is kept where it is too long: the answer is there. */
   get final(): string {
-    return storable(this.text.slice(-TEAM_RUN_TEXT_MAX_CHARS));
+    return storable(this.shown().slice(-TEAM_RUN_TEXT_MAX_CHARS));
   }
 }

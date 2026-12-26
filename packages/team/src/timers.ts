@@ -1,0 +1,87 @@
+import type pg from "pg";
+import { dropBodies, dueSchedules, failSchedule, monitor, runSchedule } from "./autopilots.js";
+import type { Feed } from "./feed.js";
+import type { Env } from "./firings.js";
+import { dueWakeups, failWakeup, runWakeup } from "./wakeups.js";
+
+export interface TimerOptions {
+  pool: pg.Pool;
+  feed: Feed;
+  env: Env;
+  tickMs: number;
+  onWarning: (message: string) => void;
+}
+
+const FIRST_LOOK_MS = 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Runs what has fallen due by `feed.now()`, one pass at a time; a write that made something due asks for another. */
+export class Timers {
+  private passing: Promise<void> | null = null;
+  private again = false;
+  private stopped = false;
+  private lookAt: number;
+  private readonly startedAt: number;
+  private readonly every: NodeJS.Timeout;
+
+  private constructor(private readonly options: TimerOptions) {
+    this.startedAt = options.feed.now();
+    this.lookAt = this.startedAt + FIRST_LOOK_MS;
+    this.every = setInterval(() => this.kick(), options.tickMs);
+    options.feed.onDue = () => this.kick();
+  }
+
+  static start(options: TimerOptions): Timers {
+    const timers = new Timers(options);
+    timers.kick();
+    return timers;
+  }
+
+  private kick(): void {
+    if (this.stopped) return;
+    if (this.passing !== null) {
+      this.again = true;
+      return;
+    }
+    this.passing = this.pass()
+      .catch((error: unknown) => this.options.onWarning(`timers: ${String(error)}`))
+      .then(() => {
+        this.passing = null;
+        const more = this.again;
+        this.again = false;
+        if (more) this.kick();
+      });
+  }
+
+  private async pass(): Promise<void> {
+    const { pool, feed, env, onWarning } = this.options;
+    for (const due of await dueSchedules(pool, feed.now())) {
+      if (this.stopped) return;
+      try {
+        await runSchedule(feed, due.id, due.workspaceId, env, this.startedAt);
+      } catch (error) {
+        onWarning(`schedule ${due.id}: ${String(error)}`);
+        await failSchedule(feed, due.id, due.workspaceId, error);
+      }
+    }
+    for (const due of await dueWakeups(pool, feed.now())) {
+      if (this.stopped) return;
+      try {
+        await runWakeup(feed, due.id, due.workspaceId, env.tell);
+      } catch (error) {
+        onWarning(`wake-up ${due.id}: ${String(error)}`);
+        await failWakeup(feed, due.id, error);
+      }
+    }
+    if (feed.now() < this.lookAt) return;
+    this.lookAt = feed.now() + DAY_MS;
+    await monitor(feed, pool);
+    await dropBodies(pool, feed.now());
+  }
+
+  async close(): Promise<void> {
+    this.stopped = true;
+    clearInterval(this.every);
+    await this.passing;
+  }
+}

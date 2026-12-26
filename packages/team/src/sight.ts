@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { admits, type AccessTarget } from "./access.js";
 import { notFound, Refusal } from "./refusal.js";
 import { shownLinks, type Links } from "./ties.js";
 
@@ -117,8 +118,8 @@ export function seenTask<T extends { run: unknown }>(sight: Sight, task: T): T {
 
 export function seenWorkspace<T extends { description: string; context: string }>(sight: Sight, workspace: T): Omit<T, "description" | "context"> | T {
   if (!guest(sight)) return workspace;
-  const { description: _description, context: _context, ...rest } = workspace;
-  return rest;
+  const { description: _description, context: _context, quiet: _quiet, ...rest } = workspace as T & { quiet?: unknown };
+  return rest as Omit<T, "description" | "context">;
 }
 
 /** What a feed row keeps so that it can be judged when it is sent. */
@@ -133,6 +134,8 @@ export interface Scope {
   links?: Links;
   /** The projects of the tasks a history entry names. */
   tasks?: Record<string, string | null>;
+  /** Never a guest's, whatever project it names. */
+  staff?: boolean;
   /** The one person a personal row is for. */
   to?: string;
   /** Whose a view is, and whether it is or was shared. */
@@ -148,8 +151,29 @@ const HIDDEN: Seen = { kind: "hidden" };
 
 const PERSONAL = new Set(["inbox.changed", "unread.changed", "preferences.changed", "pins.changed", "view_preferences.changed"]);
 
+/** Who may read an agent in full, as it is when the row is sent. */
+export interface AgentReaders {
+  ownerId: string;
+  mode: string;
+  targets: AccessTarget[];
+}
+
+/** An agent's row, which holds no arguments: whole for who may see it so, else the brief (CONTRACT-11 B). */
+function seenAgent(sight: Sight, now: AgentReaders, data: any): unknown {
+  const owner = now.ownerId === sight.userId;
+  const administers = sight.role === "owner" || sight.role === "admin";
+  const admitted = admits(now, sight.userId);
+  const may = { start: data.archived !== true && admitted, edit: owner || administers, access: owner, secrets: owner };
+  if (owner || administers || admitted) {
+    const { args: _args, ...full } = data;
+    return { ...full, may };
+  }
+  const { id, name, description = "", avatar = null, machineId, online, busy, archived } = data;
+  return { id, name, description, avatar, machineId, online, busy, archived, may };
+}
+
 /** One feed row as `sight` may read it; `projects` is what `visibleProjects` answered. */
-export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: string, data: any, scope: Scope): Seen {
+export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: string, data: any, scope: Scope, agents: ReadonlyMap<string, AgentReaders> = new Map()): Seen {
   const outsider = guest(sight);
   const seesTask = taskSeer(sight, projects);
   // Before anything else of the row is looked at: nobody, an owner included, hears of another's.
@@ -158,12 +182,15 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
     if (scope.to !== sight.userId || (outsider && !PERSONAL.has(kind))) return HIDDEN;
     return scope.project === undefined || seesTask(scope.project) ? { kind, data } : HIDDEN;
   }
+  if (scope.staff === true && outsider) return HIDDEN;
   const sawBefore = (): boolean => scope.before !== undefined && (scope.before.people.includes(sight.userId) || (scope.before.access === "workspace" && !outsider));
   switch (kind) {
     case "workspace.changed":
       return { kind, data: seenWorkspace(sight, data) };
-    case "agent.created":
-      return outsider ? HIDDEN : { kind, data };
+    case "agent.created": {
+      const now = agents.get(data.id);
+      return outsider || now === undefined ? HIDDEN : { kind, data: seenAgent(sight, now, data) };
+    }
     case "member.added":
     case "member.changed":
     case "member.removed":
@@ -193,7 +220,13 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return seesTask(scope.project ?? null) ? { kind, data: seenComment(sight, data) } : HIDDEN;
     case "comment.deleted":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "autopilot.changed":
+    case "autopilot.deleted":
+    case "autopilot.firing":
+    case "wakeups.changed":
+      return !outsider && seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "history.added": {
+      if (outsider && String(data.entry.kind).startsWith("wakeup_")) return HIDDEN;
       const named = (id: string): boolean => scope.tasks?.[id] !== undefined && seesTask(scope.tasks[id] as string | null);
       return seesTask(scope.project ?? null) ? { kind, data: { ...data, entry: seenEntry(projects, data.entry, named) } } : HIDDEN;
     }

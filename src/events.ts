@@ -819,6 +819,8 @@ const MAX_JOINED_TEXT_CHARS = 16 * 1024;
 export class SessionLog {
   private readonly listeners = new Set<EventListener>();
   private held: { event: TextEvent; timer: NodeJS.Timeout } | null = null;
+  /** Applied to what is about to be kept, after words are joined, so a secret said in two chunks is one by then. */
+  redact: ((event: SessionEvent) => SessionEvent) | null = null;
 
   constructor(
     readonly sessionId: string,
@@ -855,7 +857,7 @@ export class SessionLog {
 
   /** Synchronous, so seq order is delivery order; a throwing listener is evicted without skipping the others. */
   private write(event: SessionEvent): StoredEvent {
-    const stored = this.store.append(this.sessionId, event);
+    const stored = this.store.append(this.sessionId, this.redact === null ? event : this.redact(event));
     for (const listener of [...this.listeners]) {
       try {
         listener(stored);

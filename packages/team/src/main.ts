@@ -20,6 +20,7 @@ try {
     port,
     filesDir: process.env["REEMOAT_TEAM_FILES"] || null,
     pageDir: process.env["REEMOAT_TEAM_PAGE"] || null,
+    secretKey: process.env["REEMOAT_TEAM_SECRET_KEY"] || null,
     trustedProxyHops: hops,
     waitForDatabaseMs: 60_000,
     onWarning: (message) => process.stderr.write(`team: ${message}\n`),

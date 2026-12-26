@@ -316,8 +316,8 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   );
   // The session title is the second, on the owner's word: a name edited in place shows the text caret (Q3.665). The board's
   // card drag holds the closed hand while it carries a card (Q3.728). The image viewer's picture shows the magnifier (Q3.752).
-  // The team table's column edge is a resize handle, as the pane's is.
   const CURSOR_ALLOWED: readonly string[] = [
+    // Its column edge is a resize handle, as the pane's is.
     "src/team/views/Table.tsx",
     "src/ui/ImageViewer.tsx",
     "src/ui/MentionLink.tsx",

@@ -2,7 +2,7 @@ import type pg from "pg";
 import { WebSocket } from "ws";
 import { transaction } from "./db.js";
 import { notFound } from "./refusal.js";
-import { requireSight, seenEvent, sightOf, visibleProjects, type Role, type Scope, type Sight } from "./sight.js";
+import { requireSight, seenEvent, sightOf, visibleProjects, type AgentReaders, type Role, type Scope, type Sight } from "./sight.js";
 
 export type FeedKind =
   | "workspace.changed"
@@ -39,7 +39,11 @@ export type FeedKind =
   | "view.changed"
   | "view.deleted"
   | "pins.changed"
-  | "view_preferences.changed";
+  | "view_preferences.changed"
+  | "autopilot.changed"
+  | "autopilot.deleted"
+  | "autopilot.firing"
+  | "wakeups.changed";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;
@@ -58,6 +62,10 @@ export interface Unit {
   defer(key: string, work: () => Promise<void>): void;
   /** Runs once the write is committed. */
   after(then: () => void): void;
+  /** The server's clock, by which everything that falls due is judged. */
+  now(): number;
+  /** Something may be due already: the timers look once this is committed. */
+  due(): void;
 }
 
 /** Answers the ids that were there to lock. */
@@ -87,18 +95,23 @@ const PAGE = 200;
 export class Feed {
   private readonly watchers = new Map<string, Set<Watcher>>();
 
+  /** Told after a write that left something due. */
+  onDue: () => void = () => {};
+
   private constructor(
     private readonly pool: pg.Pool,
     private readonly onWarning: (message: string) => void,
+    readonly now: () => number,
   ) {}
 
-  static create(pool: pg.Pool, onWarning: (message: string) => void): Feed {
-    return new Feed(pool, onWarning);
+  static create(pool: pg.Pool, onWarning: (message: string) => void, now: () => number = Date.now): Feed {
+    return new Feed(pool, onWarning, now);
   }
 
   async write<T>(work: (unit: Unit) => Promise<T>): Promise<T> {
     const touched = new Set<string>();
     const later: (() => void)[] = [];
+    let due = false;
     const deferred = new Map<string, () => Promise<void>>();
     const result = await transaction(this.pool, async (db) => {
       const done = await work({
@@ -128,6 +141,8 @@ export class Feed {
           touched.add(workspaceId);
         },
         after: (then) => later.push(then),
+        now: this.now,
+        due: () => (due = true),
       });
       // What one of these defers runs in turn.
       for (const then of deferred.values()) await then();
@@ -135,6 +150,7 @@ export class Feed {
     });
     // Before the pumps: whoever is put out reads nothing more.
     for (const then of later) then();
+    if (due) this.onDue();
     for (const id of touched) for (const watcher of this.watchers.get(id) ?? []) this.pump(watcher);
     return result;
   }
@@ -181,7 +197,7 @@ export class Feed {
   }
 
   /** A page of rows and what the reader sees now, in one snapshot. */
-  private page(watcher: Watcher): Promise<{ rows: pg.QueryResultRow[]; sight: Sight | null; projects: Set<string>; gone: boolean }> {
+  private page(watcher: Watcher): Promise<{ rows: pg.QueryResultRow[]; sight: Sight | null; projects: Set<string>; agents: Map<string, AgentReaders>; gone: boolean }> {
     return transaction(
       this.pool,
       async (db) => {
@@ -189,7 +205,13 @@ export class Feed {
         const sight = await sightOf(db, watcher.workspaceId, watcher.userId);
         const projects = sight === null ? new Set<string>() : await visibleProjects(db, sight);
         const gone = sight === null && (await db.query("SELECT 1 FROM workspaces WHERE id = $1", [watcher.workspaceId])).rowCount === 0;
-        return { rows, sight, projects, gone };
+        const named = rows.filter((row) => row.kind === "agent.created").map((row) => String(row.data.id));
+        const found =
+          named.length === 0
+            ? []
+            : (await db.query("SELECT a.id, h.owner_id, a.access_mode, a.access_targets FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = ANY($1)", [named])).rows;
+        const agents = new Map<string, AgentReaders>(found.map((row) => [row.id, { ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }]));
+        return { rows, sight, projects, agents, gone };
       },
       "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
     );
@@ -200,12 +222,12 @@ export class Feed {
       watcher.dirty = false;
       for (;;) {
         if (watcher.socket.readyState !== WebSocket.OPEN) return;
-        const { rows, sight, projects, gone } = await this.page(watcher);
+        const { rows, sight, projects, agents, gone } = await this.page(watcher);
         if (sight === null) return watcher.socket.close(gone ? FEED_DELETED : FEED_LEFT);
         if (sight.role !== watcher.role) return watcher.socket.close(FEED_ROLE);
         let flushed: Promise<void> | null = null;
         for (const row of rows) {
-          const seen = seenEvent(sight, projects, row.kind, row.data, row.meta ?? {});
+          const seen = seenEvent(sight, projects, row.kind, row.data, row.meta ?? {}, agents);
           const message = JSON.stringify({ type: "event", seq: Number(row.seq), ...seen });
           flushed = new Promise((resolve) => watcher.socket.send(message, () => resolve()));
           watcher.sent = Number(row.seq);

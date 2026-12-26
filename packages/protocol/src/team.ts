@@ -61,12 +61,20 @@ export interface TeamHandover {
 }
 
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean }
   | { type: "claim"; id: string; max: number }
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string }
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
   | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null };
+
+/** An agent's own launch settings: handed to one run's process and kept nowhere on the machine. */
+export interface TeamRunSettings {
+  model: string | null;
+  effort: string | null;
+  args: string[];
+  env: Record<string, string>;
+}
 
 export interface TeamClaimedRun {
   run: string;
@@ -82,13 +90,17 @@ export interface TeamClaimedRun {
   token: string;
   /** Which workspace's routes the token works on. */
   workspace: string;
-  /** Null for a turn of a chat or a run of a document, which `chat` or `doc` then names. */
+  /** Null for a turn of a chat, a run of a document or one of an autopilot alone, which `chat`, `doc` or `fire` then names. */
   task: { id: string; number: number; title: string } | null;
   /** Sent only to a machine whose hello said `chats`; `number` counts in the workspace. */
   chat?: { id: string; number: number; title: string };
   /** Sent only to a machine whose hello said `docs`. */
   doc?: { id: string; number: number; title: string };
+  /** Sent only to a machine whose hello said `automations`: an autopilot's occasion with no task. */
+  fire?: { id: string; number: number; title: string };
   agent: { id: string; name: string };
+  /** Sent only to a machine whose hello said `settings`, and only where the agent has one set. */
+  settings?: TeamRunSettings;
 }
 
 export type TeamRefusal = "stale" | "not_yours" | "gap" | "unknown_run";
@@ -168,6 +180,10 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       if (chats !== undefined && typeof chats !== "boolean") throw new Malformed();
       const docs = m["docs"];
       if (docs !== undefined && typeof docs !== "boolean") throw new Malformed();
+      const settings = m["settings"];
+      const automations = m["automations"];
+      if (automations !== undefined && typeof automations !== "boolean") throw new Malformed();
+      if (settings !== undefined && typeof settings !== "boolean") throw new Malformed();
       return {
         type,
         protocol: TEAM_PROTOCOL,
@@ -182,6 +198,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         }),
         ...(chats === undefined ? {} : { chats }),
         ...(docs === undefined ? {} : { docs }),
+        ...(settings === undefined ? {} : { settings }),
+        ...(automations === undefined ? {} : { automations }),
       };
     }
     case "claim":
@@ -215,6 +233,18 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
   }
 }
 
+function runSettings(value: unknown): TeamRunSettings {
+  const one = object(value);
+  const text = (field: unknown): string => string(field, TEAM_MAX_MESSAGE_BYTES);
+  const optional = (field: unknown): string | null => (field === null ? null : text(field));
+  return {
+    model: optional(one["model"]),
+    effort: optional(one["effort"]),
+    args: list(one["args"], 1_000, text),
+    env: Object.fromEntries(Object.entries(object(one["env"])).map(([key, held]) => [key, text(held)])),
+  };
+}
+
 function claimedRun(value: unknown): TeamClaimedRun {
   const one = object(value);
   const named = (value: unknown): { id: string; number: number; title: string } => {
@@ -224,8 +254,9 @@ function claimedRun(value: unknown): TeamClaimedRun {
   const task = one["task"] === null ? null : named(one["task"]);
   const chat = one["chat"] === undefined ? undefined : named(one["chat"]);
   const doc = one["doc"] === undefined ? undefined : named(one["doc"]);
-  // A run is of a task, a chat or a document.
-  if ([task !== null, chat !== undefined, doc !== undefined].filter(Boolean).length !== 1) throw new Malformed();
+  const fire = one["fire"] === undefined ? undefined : named(one["fire"]);
+  // A run is of a task, a chat, a document or an autopilot's occasion.
+  if ([task !== null, chat !== undefined, doc !== undefined, fire !== undefined].filter(Boolean).length !== 1) throw new Malformed();
   const agent = object(one["agent"]);
   const text = (field: unknown): string => string(field, TEAM_MAX_MESSAGE_BYTES);
   return {
@@ -242,7 +273,9 @@ function claimedRun(value: unknown): TeamClaimedRun {
     task,
     ...(chat === undefined ? {} : { chat }),
     ...(doc === undefined ? {} : { doc }),
+    ...(fire === undefined ? {} : { fire }),
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
+    ...(one["settings"] === undefined ? {} : { settings: runSettings(one["settings"]) }),
   };
 }
 

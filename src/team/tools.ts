@@ -13,6 +13,8 @@ export interface TeamGrant {
   doc?: string;
   /** The agent's working folder: what it may attach lies under it. */
   folder: string;
+  /** Takes the run's secrets out of what is written to the server. */
+  mask?: (body: unknown) => unknown;
 }
 
 export type TeamToolResult = { ok: true; answer: Record<string, unknown> } | { ok: false; message: string };
@@ -36,13 +38,13 @@ const DOC = text("A document's id; left out, the document you were called on. A 
 const SCOPE = { type: "string", enum: ["all", "workspace", "private"], description: "Left out: the workspace's shared ones." };
 const FOLDER = { type: ["string", "null"], description: "A folder's id, from team_docs; null for the top." };
 
-function tool(name: string, description: string, properties: Record<string, unknown>, required: string[] = [], readOnly = false): Record<string, unknown> {
+function tool(name: string, description: string, properties: Record<string, unknown>, required: string[] = [], readOnly = false, always = true): Record<string, unknown> {
   return {
     name,
     description,
     inputSchema: { type: "object", properties, required, additionalProperties: false },
     ...(readOnly ? { annotations: { readOnlyHint: true } } : {}),
-    _meta: ALWAYS_LOAD,
+    ...(always ? { _meta: ALWAYS_LOAD } : {}),
   };
 }
 
@@ -147,12 +149,69 @@ const DOC_TOOLS = [
   tool("team_doc_reply", "Answer in a discussion on a document. Mentioning another agent starts it.", { docId: DOC, replyTo: text("The id of the comment this answers."), text: text("Markdown.") }, ["replyTo", "text"]),
 ];
 
+const WAKE_FIELDS = {
+  instruction: text("What to do when woken."),
+  agentId: text("The agent to wake; left out, you."),
+  at: { type: "integer", description: "Once, at this time in milliseconds." },
+  inSeconds: { type: "integer", description: "Once, this long from now." },
+  everySeconds: { type: "integer", description: "Again and again, this often." },
+  cron: text("Again and again, on this five-field line."),
+  timezone: text("The zone `cron` is read in; left out, UTC."),
+  events: { type: "array", items: { type: "string" }, description: "When one of these happens on the task, such as run.failed or comment.created." },
+  filter: { type: "object", description: "Of events: {actor?, runId?, agentId?}." },
+  condition: { type: "object", description: "{field, equals}, {children: \"done\", stage?} or {task, is}." },
+  repeat: { type: "boolean", description: "Of events and conditions: stay after waking once." },
+  deadline: { type: "object", description: "{at} or {seconds}: when to give up waiting." },
+  onDeadline: { type: "string", enum: ["wake", "drop"] },
+  maxFires: { type: "integer" },
+  threadId: text("The thread to answer in."),
+};
+const WAKE_KEYS = Object.keys(WAKE_FIELDS);
+
+const AUTOPILOT = text("An autopilot's id, from team_autopilots.");
+const SAVE_KEYS = ["title", "prompt", "projectId", "mode", "status", "taskTitle"];
+const TRIGGER_KEYS = ["kind", "label", "enabled", "cron", "timezone", "source", "filters"];
+
+const WAKE_TOOLS = [
+  tool("team_wakeup_set", "Ask to be woken on a task: give one of at, inSeconds, everySeconds, cron, events or condition. With `id`, replace that wake-up.", { taskId: TASK, id: text("The wake-up to replace."), ...WAKE_FIELDS }, ["instruction"]),
+  tool("team_wakeups", "List the wake-ups of a task.", { taskId: TASK }, [], true),
+  tool("team_wakeup_off", "Turn a wake-up off, or delete it.", { id: text("The wake-up's id."), delete: { type: "boolean" } }, ["id"]),
+  tool("team_wakeup_checkin", "Record that a repeating check found nothing to report; nothing is then posted on the task.", { note: { type: "string" } }, ["note"]),
+];
+
+const AUTOPILOT_TOOLS = [
+  tool("team_autopilots", "List the workspace's autopilots: work that starts on a schedule or a webhook.", {}, [], true, false),
+  tool("team_autopilot_read", "Read an autopilot with its triggers and latest firings.", { id: AUTOPILOT }, ["id"], true, false),
+  tool(
+    "team_autopilot_save",
+    "Make an autopilot, or change the one `id` names. `trigger` adds a trigger, or changes the one its `id` names.",
+    {
+      id: AUTOPILOT,
+      title: { type: "string" },
+      prompt: { type: "string" },
+      agentId: text("The agent that does the work."),
+      mode: { type: "string", enum: ["create_task", "run_only"] },
+      projectId: { type: ["string", "null"] },
+      status: { type: "string", enum: ["active", "paused", "archived"] },
+      taskTitle: { type: ["string", "null"] },
+      trigger: { type: "object", description: "{id?, kind: schedule|webhook, cron?, timezone?, label?, enabled?, source?, filters?}" },
+    },
+    [],
+    false,
+    false,
+  ),
+  tool("team_autopilot_run", "Run an autopilot now.", { id: AUTOPILOT }, ["id"], false, false),
+];
+
 const CHAT_TOOLS = [
   tool("team_chat_history", "Read earlier messages of this chat, newest first; `next` of an answer is the `before` for older ones.", { before: { type: "string" } }, [], true),
   tool("team_chat_file", "Send a file to your user: it goes with your answer in this chat.", { path: text("A file under your working folder or one team_file_get saved.") }, ["path"]),
 ];
 
-export const teamTools = (chat: boolean): Record<string, unknown>[] => (chat ? [...TEAM_TOOLS, ...DOC_TOOLS, ...CHAT_TOOLS] : [...TEAM_TOOLS, ...DOC_TOOLS]);
+export const teamTools = (chat: boolean): Record<string, unknown>[] => {
+  const all = [...TEAM_TOOLS, ...DOC_TOOLS, ...WAKE_TOOLS, ...AUTOPILOT_TOOLS];
+  return chat ? [...all, ...CHAT_TOOLS] : all;
+};
 
 export const TEAM_TOOL_NAMES: readonly string[] = teamTools(true).map((one) => one["name"] as string);
 
@@ -163,7 +222,7 @@ export const teamInstructions = (chat: boolean, doc = false): string =>
     : doc
       ? "You were called in a discussion on a document of a team's workspace. team_doc_read reads it, team_doc_comments its discussions, team_doc_edit changes it " +
         "when you are asked to, and team_doc_reply answers. team_read, team_comment and team_task_update need a taskId here. "
-      : "You are working on a task of a team's workspace. The team_ tools read and write it: team_read for the task and its comments, team_people for who " +
+      : "You are working on a task of a team's workspace, unless your first message says there is none. The team_ tools read and write it: team_read for the task and its comments, team_people for who " +
         "can be mentioned, team_comment to answer or report, team_task_update and team_task_create for tasks. ") +
   "The team_doc tools read and write the workspace's documents. They work only while this run lasts.";
 
@@ -414,8 +473,57 @@ export class TeamDesk {
         const { outcome, ...made } = await this.ask(held, "POST", "/tasks", fileIds.length === 0 ? wanted : { ...wanted, fileIds });
         return { task: made, outcome: outcome ?? null };
       }
+      case "team_wakeup_set": {
+        const wanted = Object.fromEntries(WAKE_KEYS.flatMap((key) => (args[key] === undefined || args[key] === null ? [] : [[key, args[key]]])));
+        const replaced = id(args, "id");
+        return replaced === undefined ? this.ask(held, "POST", `/tasks/${task()}/wakeups`, wanted) : this.ask(held, "PUT", `/wakeups/${replaced}`, wanted);
+      }
+      case "team_wakeups":
+        return this.ask(held, "GET", `/tasks/${task()}/wakeups`);
+      case "team_wakeup_off": {
+        const rule = required(id(args, "id"), "id");
+        return args["delete"] === true ? this.ask(held, "DELETE", `/wakeups/${rule}`) : this.ask(held, "POST", `/wakeups/${rule}/disable`, {});
+      }
+      case "team_wakeup_checkin":
+        return this.ask(held, "POST", "/wakeups/current/checkin", { note: required(string(args, "note"), "note") });
       default:
+        if (name.startsWith("team_autopilot")) return this.autopilot(held, name, args);
         if (name.startsWith("team_doc")) return this.document(held, name, args);
+        throw new Refused(`bad_request: no tool called ${name}`);
+    }
+  }
+
+  private async autopilot(held: Held, name: string, args: Args): Promise<Args> {
+    const named = (): string => required(id(args, "id"), "id");
+    switch (name) {
+      case "team_autopilots":
+        return this.ask(held, "GET", "/autopilots");
+      case "team_autopilot_read": {
+        const at = `/autopilots/${named()}`;
+        const [read, fired] = await Promise.all([this.ask(held, "GET", at), this.ask(held, "GET", `${at}/firings`)]);
+        return { ...read, firings: fired["firings"] };
+      }
+      case "team_autopilot_save": {
+        const body = Object.fromEntries(SAVE_KEYS.flatMap((key) => (args[key] === undefined ? [] : [[key, args[key]]])));
+        const agent = id(args, "agentId");
+        if (agent !== undefined) body["assignee"] = { type: "agent", id: agent };
+        let at = id(args, "id");
+        let autopilot: Args | null = null;
+        if (at === undefined) {
+          autopilot = await this.ask(held, "POST", "/autopilots", body);
+          at = String(autopilot["id"]);
+        } else if (Object.keys(body).length > 0) autopilot = await this.ask(held, "PATCH", `/autopilots/${at}`, body);
+        const trigger = args["trigger"];
+        if (typeof trigger !== "object" || trigger === null) return { autopilot };
+        const sent = trigger as Args;
+        const wanted = Object.fromEntries(TRIGGER_KEYS.flatMap((key) => (sent[key] === undefined ? [] : [[key, sent[key]]])));
+        const own = id(sent, "id");
+        const saved = own === undefined ? await this.ask(held, "POST", `/autopilots/${at}/triggers`, wanted) : await this.ask(held, "PATCH", `/autopilots/${at}/triggers/${own}`, wanted);
+        return { autopilot: autopilot ?? { id: at }, trigger: saved };
+      }
+      case "team_autopilot_run":
+        return this.ask(held, "POST", `/autopilots/${named()}/run`, {});
+      default:
         throw new Refused(`bad_request: no tool called ${name}`);
     }
   }
@@ -570,7 +678,7 @@ export class TeamDesk {
   }
 
   private async ask(held: Held, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Args> {
-    const json = body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } };
+    const json = body === undefined ? {} : { body: JSON.stringify(held.grant.mask === undefined ? body : held.grant.mask(body)), headers: { "content-type": "application/json", ...headers } };
     return this.answer(held, await this.send(held, method, path, { ...json, ms: TIMEOUT_MS }));
   }
 
@@ -597,6 +705,7 @@ export class TeamDesk {
       // Not the team server's own answer, which is always JSON.
     }
     const answer = typeof read === "object" && read !== null && !Array.isArray(read) ? (read as Args) : null;
+    if (response.status === 204) return {};
     if (response.ok && answer !== null) return answer;
     const error = answer?.["error"] as { code?: unknown; message?: unknown; detail?: { failure?: unknown; current?: { revision?: unknown } } } | undefined;
     if (typeof error?.code === "string") {

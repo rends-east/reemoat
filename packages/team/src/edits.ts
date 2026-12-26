@@ -1,6 +1,8 @@
 import type pg from "pg";
 import { authorOf, enterActor, type Actor } from "./actor.js";
 import { follow } from "./assign.js";
+import { announceAutopilot } from "./autopilots.js";
+import { taskSettled } from "./firings.js";
 import { personActed, type Outcome } from "./dispatch.js";
 import type { Feed, Unit } from "./feed.js";
 import { attach, discard } from "./files.js";
@@ -125,64 +127,76 @@ async function ripple(unit: Unit, workspaceId: string, before: Map<string, Links
 }
 
 export async function createTask(feed: Feed, workspaceId: string, actor: Actor, wanted: NewTask, start: boolean, tell: Tell): Promise<Written> {
-  return feed.write(async (unit) => {
-    const sight = await enterActor(unit, workspaceId, actor);
-    need(sight, "owner", "admin", "member");
-    const parentId = wanted.parentId ?? null;
-    const parent = parentId === null ? null : await heldTask(unit.db, sight, parentId);
-    // Where nothing is said a subtask goes where its parent is, and an agent's task where its own is.
-    const inherited = parent !== null ? (parent.project_id as string | null) : actor.run?.taskId != null ? await projectOf(unit.db, actor.run.taskId) : null;
-    const projectId = wanted.projectId === undefined ? inherited : wanted.projectId;
-    await requireProject(unit, sight, projectId);
-    const agentId = wanted.agentId ?? null;
-    const personId = wanted.personId ?? null;
-    if (agentId !== null) await requireAgent(unit, sight, agentId, projectId);
-    if (personId !== null) await requirePerson(unit, sight, personId, projectId);
-    const stage = parentId === null ? null : (wanted.stage ?? null);
-    const number = (await unit.db.query("UPDATE workspaces SET task_seq = task_seq + 1 WHERE id = $1 RETURNING task_seq", [workspaceId])).rows[0].task_seq;
-    const id = newId("t");
-    const watched = parentId === null ? null : await watch(unit, id, parentId);
-    const now = Date.now();
-    await unit.db.query(
-      "INSERT INTO tasks (id, workspace_id, number, title, description, status, agent_id, project_id, created_by, created_at, updated_at, priority, person_id, parent_id, stage, start_on, due_on, position) " +
-        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17)",
-      [
-        id,
-        workspaceId,
-        number,
-        wanted.title,
-        wanted.description,
-        wanted.status,
-        agentId,
-        projectId,
-        actor.userId,
-        now,
-        wanted.priority ?? "none",
-        personId,
-        parentId,
-        stage,
-        wanted.startOn ?? null,
-        wanted.dueOn ?? null,
-        await topOf(unit.db, workspaceId, wanted.status, id),
-      ],
-    );
-    if (wanted.blockedBy !== undefined) await block(unit, sight, id, wanted.blockedBy);
-    if (wanted.labelIds !== undefined) await labelled(unit, workspaceId, id, wanted.labelIds);
-    if (parentId !== null || wanted.blockedBy !== undefined) await requireNoCircle(unit.db, id);
-    // Before anybody is started, so that the run is told of them.
-    await attach(unit.db, workspaceId, authorOf(actor), wanted.fileIds ?? [], id, null);
-    await emitTask(unit, workspaceId, "task.created", await loadTask(unit.db, id));
-    await record(unit, workspaceId, id, authorOf(actor), "created");
-    progressed(unit, workspaceId, projectId);
-    const made = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
-    await created(unit, made, authorOf(actor), actor.run === null ? null : actor.userId);
-    const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
-    const row = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
-    const outcome = await follow(unit, workspaceId, null, row, mover, start, tell);
-    if (watched !== null) await ripple(unit, workspaceId, watched, id, mover, start, tell);
-    if (outcome?.status === "queued") await announceTask(unit, workspaceId, id);
-    return { ...(await viewedTask(unit.db, sight, id)), outcome };
-  });
+  return feed.write(async (unit) => createTaskIn(unit, await enterActor(unit, workspaceId, actor), actor, wanted, start, tell));
+}
+
+/** `createTask` inside a write already begun; `by` is for a task an autopilot makes, authored by its agent for a person. */
+export async function createTaskIn(
+  unit: Unit,
+  sight: Sight,
+  actor: Actor,
+  wanted: NewTask,
+  start: boolean,
+  tell: Tell,
+  by?: { author: ReturnType<typeof authorOf>; runFor: string },
+): Promise<Written> {
+  const workspaceId = sight.workspaceId;
+  const author = by?.author ?? authorOf(actor);
+  need(sight, "owner", "admin", "member");
+  const parentId = wanted.parentId ?? null;
+  const parent = parentId === null ? null : await heldTask(unit.db, sight, parentId);
+  // Where nothing is said a subtask goes where its parent is, and an agent's task where its own is.
+  const inherited = parent !== null ? (parent.project_id as string | null) : actor.run?.taskId != null ? await projectOf(unit.db, actor.run.taskId) : null;
+  const projectId = wanted.projectId === undefined ? inherited : wanted.projectId;
+  await requireProject(unit, sight, projectId);
+  const agentId = wanted.agentId ?? null;
+  const personId = wanted.personId ?? null;
+  if (agentId !== null) await requireAgent(unit, sight, agentId, projectId);
+  if (personId !== null) await requirePerson(unit, sight, personId, projectId);
+  const stage = parentId === null ? null : (wanted.stage ?? null);
+  const number = (await unit.db.query("UPDATE workspaces SET task_seq = task_seq + 1 WHERE id = $1 RETURNING task_seq", [workspaceId])).rows[0].task_seq;
+  const id = newId("t");
+  const watched = parentId === null ? null : await watch(unit, id, parentId);
+  const now = Date.now();
+  await unit.db.query(
+    "INSERT INTO tasks (id, workspace_id, number, title, description, status, agent_id, project_id, created_by, created_at, updated_at, priority, person_id, parent_id, stage, start_on, due_on, position) " +
+      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17)",
+    [
+      id,
+      workspaceId,
+      number,
+      wanted.title,
+      wanted.description,
+      wanted.status,
+      agentId,
+      projectId,
+      actor.userId,
+      now,
+      wanted.priority ?? "none",
+      personId,
+      parentId,
+      stage,
+      wanted.startOn ?? null,
+      wanted.dueOn ?? null,
+      await topOf(unit.db, workspaceId, wanted.status, id),
+    ],
+  );
+  if (wanted.blockedBy !== undefined) await block(unit, sight, id, wanted.blockedBy);
+  if (wanted.labelIds !== undefined) await labelled(unit, workspaceId, id, wanted.labelIds);
+  if (parentId !== null || wanted.blockedBy !== undefined) await requireNoCircle(unit.db, id);
+  // Before anybody is started, so that the run is told of them.
+  await attach(unit.db, workspaceId, author, wanted.fileIds ?? [], id, null);
+  await emitTask(unit, workspaceId, "task.created", await loadTask(unit.db, id));
+  await record(unit, workspaceId, id, author, "created");
+  progressed(unit, workspaceId, projectId);
+  const made = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
+  await created(unit, made, author, by?.runFor ?? (actor.run === null ? null : actor.userId));
+  const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
+  const row = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
+  const outcome = await follow(unit, workspaceId, null, row, mover, start, tell);
+  if (watched !== null) await ripple(unit, workspaceId, watched, id, mover, start, tell);
+  if (outcome?.status === "queued") await announceTask(unit, workspaceId, id);
+  return { ...(await viewedTask(unit.db, sight, id)), outcome };
 }
 
 /** Applies a change to a task held by the writer; `position` is where it is put, if a place was given. */
@@ -259,6 +273,10 @@ async function apply(
   await said(differ(labels), "labels", { ...labels });
   await said(original !== before.duplicate_of, "duplicate", { from: before.duplicate_of, to: original });
   await said(startOn !== before.start_on || dueOn !== before.due_on, "dates", { from: { startOn: before.start_on, dueOn: before.due_on }, to: { startOn, dueOn } });
+  if (status !== before.status) {
+    if (status === "cancelled") await taskSettled(unit, taskId, "failed", "task_cancelled");
+    else if (actor.run === null && (status === "in_review" || status === "done")) await taskSettled(unit, taskId, "completed");
+  }
 
   if (noted !== undefined) noted.changes = changes;
   if (status !== before.status || moved) {
@@ -368,6 +386,7 @@ async function erase(unit: Unit, store: Store | null, sight: Sight, actor: Actor
       tell.notify(run.machine_id);
     }
   });
+  await taskSettled(unit, taskId, "failed", "task_deleted");
   await discard(unit, store, "task_id = $1", [taskId]);
   await unit.db.query("UPDATE tasks SET parent_id = NULL, stage = NULL WHERE parent_id = $1", [taskId]);
   await unit.db.query("UPDATE tasks SET duplicate_of = NULL WHERE duplicate_of = $1", [taskId]);
@@ -437,9 +456,11 @@ export async function deleteProject(feed: Feed, store: Store | null, workspaceId
         await emitTask(unit, workspaceId, "task.changed", await loadTask(unit.db, row.id), projectId);
       }
     }
+    const autopilots = (await unit.db.query("SELECT * FROM autopilots WHERE project_id = $1", [projectId])).rows;
     await dropProjectViews(unit, workspaceId, projectId, { access: project.access, people });
     await unit.db.query("DELETE FROM project_people WHERE project_id = $1", [projectId]);
     await unit.db.query("DELETE FROM projects WHERE id = $1", [projectId]);
+    for (const autopilot of autopilots) await announceAutopilot(unit, { ...autopilot, project_id: null });
     await unit.emit(workspaceId, "project.gone", { id: projectId }, { before: { access: project.access, people } });
   });
 }

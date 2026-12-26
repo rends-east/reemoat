@@ -2,9 +2,9 @@ import { spawn, type ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
+import { runEnv, type AgentId, type AgentLaunchConfig } from "../src/acp/agents.js";
 import { LocalRuntime } from "../src/runtime/local.js";
-import type { AgentAvailability, AgentCliChoice, AgentProcess } from "../src/runtime/types.js";
+import type { AgentAvailability, AgentCliChoice, AgentProcess, RunLaunch } from "../src/runtime/types.js";
 
 const PROGRAM = ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./fakecli.ts", import.meta.url))];
 
@@ -67,8 +67,8 @@ class FakeRuntime extends LocalRuntime {
     return null;
   }
 
-  override async launch(): Promise<AgentProcess> {
-    const child = spawn(process.execPath, PROGRAM, { env: process.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+  override async launch(_agent: AgentId, _extra?: NodeJS.ProcessEnv, _routed?: boolean, _cwd?: string, run: RunLaunch | null = null): Promise<AgentProcess> {
+    const child = spawn(process.execPath, [...PROGRAM, ...(run?.args ?? [])], { env: { ...process.env, ...runEnv(run?.env ?? {}) }, stdio: ["pipe", "pipe", "pipe"], detached: true });
     child.stdin.on("error", () => {});
     return held(child);
   }

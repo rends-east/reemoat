@@ -15,8 +15,10 @@ import { Identity } from "./identity.js";
 import { Live, type LiveTicket } from "./live.js";
 import { rememberPerson } from "./people.js";
 import { Refusal } from "./refusal.js";
+import { Vault } from "./secrets.js";
 import { folderStore } from "./store.js";
 import { Tickets } from "./tickets.js";
+import { Timers } from "./timers.js";
 
 export interface TeamOptions {
   databaseUrl: string;
@@ -31,10 +33,16 @@ export interface TeamOptions {
   waitForDatabaseMs?: number;
   /** The folder files are kept in; null keeps none. */
   filesDir: string | null;
+  /** 32 bytes in base64, which agents' secrets are sealed under; without one they are stored plain. */
+  secretKey?: string | null;
   /** The built page's folder; without one only identity and the team answer. */
   pageDir?: string | null;
   /** How many proxies of the owner's are in front; 0 when absent. */
   trustedProxyHops?: number;
+  /** The clock everything due is judged by. */
+  now?: () => number;
+  /** How often what has fallen due is looked for; 5 seconds by default. */
+  tickMs?: number;
 }
 
 export interface TeamServer {
@@ -59,18 +67,19 @@ function refuse(socket: Duplex, refusal: Refusal): void {
 export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const onWarning = options.onWarning ?? ((): void => {});
   const host = options.host ?? "127.0.0.1";
+  const vault = Vault.create(options.secretKey);
   // Before anything is opened, so a folder that cannot be made leaves nothing running.
   const store = options.filesDir === null ? null : await folderStore(options.filesDir);
   const front = await Front.create({ identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning });
   const pool = await openDatabase(options.databaseUrl, onWarning, options.waitForDatabaseMs);
   const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs);
-  const feed = Feed.create(pool, onWarning);
-  const hub = Hub.start({ pool, feed, identity, lostAfterMs: options.lostAfterMs ?? 3 * 60 * 60_000, onWarning });
+  const feed = Feed.create(pool, onWarning, options.now);
+  const hub = Hub.start({ pool, feed, identity, vault, lostAfterMs: options.lostAfterMs ?? 3 * 60 * 60_000, onWarning });
   const feedTickets = new Tickets<FeedTicket>();
   const liveTickets = new Tickets<LiveTicket>();
   const live = Live.create({ pool, identity, hub, tickets: liveTickets });
   hub.onGone = (machineId) => live.drop(machineId);
-  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store });
+  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, trustedProxyHops: options.trustedProxyHops ?? 0 });
   const answer = getRequestListener(app.fetch);
   const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
 
@@ -147,6 +156,8 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     throw error;
   }
   const { port } = server.address() as AddressInfo;
+  const env = { tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId) }, online: (machineId: string) => hub.online(machineId) };
+  const timers = Timers.start({ pool, feed, env, tickMs: options.tickMs ?? 5_000, onWarning });
 
   let sweeping: Promise<void> = Promise.resolve();
   const clear = (): void => {
@@ -159,6 +170,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const shut = async (): Promise<void> => {
     const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
     clearInterval(sweeper);
+    await timers.close();
     await sweeping;
     live.close();
     await hub.close();

@@ -24,9 +24,9 @@ async function live(db: pg.PoolClient, taskId: string): Promise<boolean> {
 }
 
 async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<boolean> {
-  if (run.try >= (TRIES[run.error_code] ?? 1)) return false;
-  const agent = (await unit.db.query("SELECT machine_id, archived FROM agents WHERE id = $1", [run.agent_id])).rows[0];
-  if (agent === undefined || agent.archived) return false;
+  if (run.try >= (TRIES[run.error_code] ?? 1) || (run.fire_id !== null && run.task_id === null)) return false;
+  const agent = (await unit.db.query("SELECT a.machine_id, a.archived, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [run.agent_id])).rows[0];
+  if (agent === undefined || agent.archived || agent.removed_at !== null) return false;
   const slot = run.doc_id === null ? "task_id" : "doc_id";
   const waiting = await unit.db.query(`SELECT 1 FROM runs WHERE ${slot} = $1 AND agent_id = $2 AND thread IS NOT DISTINCT FROM $3 AND status = 'queued' LIMIT 1`, [run.doc_id ?? run.task_id, run.agent_id, run.thread]);
   if (waiting.rowCount !== 0) return false;
@@ -42,6 +42,9 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<bo
     retryOf: run.id,
     cause: "retry",
     resumeFrom: run.id,
+    rules: run.rules,
+    ...(run.fire_id === null ? {} : { fireId: run.fire_id }),
+    ...(run.wakeup_id === null ? {} : { wakeupId: run.wakeup_id }),
     ...(run.chat_id === null ? {} : { chatId: run.chat_id, messageId: run.message_id }),
     ...(run.doc_id === null ? {} : { docId: run.doc_id }),
     notBefore: delay === 0 ? null : Date.now() + delay,
@@ -76,8 +79,8 @@ async function wake(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<voi
 /** A run that just failed, `run` being its row as it now is, and it was not being cancelled. */
 export async function failed(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<void> {
   if (await again(unit, run, tell)) return;
-  // A chat says its failure itself, and a document shows it from its runs.
-  if (run.chat_id !== null || run.doc_id !== null) return;
+  // A chat says its failure itself; a document and an autopilot show it from their runs.
+  if (run.task_id === null) return;
   const trigger = run.trigger_id === null ? undefined : await commentRow(unit.db, run.trigger_id);
   await systemLine(unit, run.workspace_id, run.task_id, trigger ?? null, "The agent's run failed.", {
     code: "run_failed",

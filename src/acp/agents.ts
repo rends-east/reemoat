@@ -94,6 +94,16 @@ export const DAEMON_ENV_PREFIX = "REEMOAT_";
 /** Added after agentEnv(), so the agent keeps it; the prefix keeps it from the agents of any daemon that agent starts. */
 export const MCP_BEARER_ENV = "REEMOAT_MCP_BEARER";
 
+/** What an agent's own environment on a team server may not replace; dropped without a word (AGT-032). */
+const KEPT_ENV = new Set(
+  "HOME PATH USER SHELL TERM TMPDIR TMP TEMP CODEX_HOME REASONIX_STATE_HOME CURSOR_DATA_DIR OPENCLAW_CONFIG_PATH OPENCLAW_INCLUDE_ROOTS CURSOR_MCP_AUTH_SOURCE".split(" "),
+);
+
+export function runEnv(env: Record<string, string>): Record<string, string> {
+  const allowed = ([name, value]: [string, string]): boolean => /^[A-Za-z_]\w*$/.test(name) && !name.startsWith(DAEMON_ENV_PREFIX) && !KEPT_ENV.has(name) && !value.includes("\u0000");
+  return Object.fromEntries(Object.entries(env).filter(allowed));
+}
+
 export function agentEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const key of SESSION_SCOPED_ENV) delete env[key];

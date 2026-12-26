@@ -1,9 +1,10 @@
 import type pg from "pg";
+import { historyHappened } from "./wakeevents.js";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import type { Unit } from "./feed.js";
 import { newId } from "./refusal.js";
-import { seenComment, seenEntry, taskSeer, visibleProjects } from "./sight.js";
+import { guest, seenComment, seenEntry, taskSeer, visibleProjects } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { commentsOf, projectOf } from "./thread.js";
 
@@ -30,6 +31,7 @@ export async function record(unit: Unit, workspaceId: string, taskId: string, ac
     actor.id,
     JSON.stringify(data),
   ]);
+  historyHappened(unit, workspaceId, taskId, actor, kind, data);
   // `task.created` already says a task is new.
   if (kind === "created") return;
   const named = await projectsOf(unit.db, namedIn([entry]));
@@ -60,7 +62,8 @@ export async function timeline(pool: pg.Pool, workspaceId: string, actor: Actor,
         (await db.query(`SELECT * FROM ${table} WHERE task_id = $1 ORDER BY ord DESC LIMIT ${PAGE + 1}`, [taskId])).rows;
       const comments = await newest("comments");
       const events = await newest("history");
-      const said = events.slice(0, PAGE).reverse().map(
+      const shownEvents = events.slice(0, PAGE).filter((row) => !(guest(sight) && String(row.kind).startsWith("wakeup_")));
+      const said = shownEvents.reverse().map(
         (row) => ({ type: "event", id: row.id, at: Number(row.at), kind: row.kind, actor: { type: row.actor_type, id: row.actor_id }, data: row.data }) as Entry,
       );
       const projects = await projectsOf(db, namedIn(said));

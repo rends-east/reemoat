@@ -61,6 +61,7 @@ export { drawable } from "./drawable.js";
 export { COMMAND_PROMPTS, commandRefusal, drawnRuns, MAX_RUN_COMMAND_BYTES, withoutPrompt, withPrompt, type CommandRefusal } from "./command.js";
 export { lastUtf8, outputMessage, screenText, SENT_OUTPUT_BYTES } from "./runText.js";
 export {
+  type TeamRunSettings,
   parseMachineMessage,
   parseServerMessage,
   TEAM_CLAIM_MAX,
@@ -138,3 +139,4 @@ export {
   type ViewTask,
   type ViewVisibility,
 } from "./views.js";
+export { argSecrets, maskArgs, SECRET_MASK, unmaskArgs } from "./args.js";

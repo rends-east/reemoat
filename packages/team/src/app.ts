@@ -5,7 +5,13 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { bearerToken, boundedInt, errorEnvelope, jsonError, readJsonObject, type ErrorStatus } from "../../../src/http.js";
 import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "./actor.js";
-import { changeAgent, createAgent, listAgents, listMachines, restoreAgent, renameMachine } from "./agents.js";
+import { agentRoutes } from "./agentroutes.js";
+import { autopilotRoutes } from "./autoroutes.js";
+import { quietOf } from "./autopilots.js";
+import { wakeupRoutes } from "./wakeroutes.js";
+import { hook, Limits } from "./hooks.js";
+import { clientAddress } from "./front.js";
+import { listMachines, renameMachine } from "./agents.js";
 import { previewStarts } from "./assign.js";
 import { chatRoutes } from "./chatroutes.js";
 import { docRoutes, isDocWrite } from "./docroutes.js";
@@ -34,6 +40,7 @@ import { usablePrefix, usableSlug } from "./slugs.js";
 import { listTasks, PRIORITIES, readTask, TASK_STATUSES } from "./tasks.js";
 import { viewRoutes } from "./viewroutes.js";
 import { longText } from "./text.js";
+import type { Vault } from "./secrets.js";
 import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
 import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange } from "./workspaces.js";
@@ -55,6 +62,9 @@ export interface AppOptions {
   onWarning: (message: string) => void;
   /** Null for a server that keeps no files. */
   store: Store | null;
+  vault: Vault;
+  /** How many proxies of the owner's are in front, for the webhook's count by address. */
+  trustedProxyHops: number;
 }
 
 type Env = { Variables: { person: Person; credential: string; actor: Actor } };
@@ -66,12 +76,10 @@ const FILES_AT_ONCE = 20;
 const NAME_MAX = 80;
 const TITLE_MAX = 500;
 const WORKSPACE_TEXT_MAX = 32_000;
-const INSTRUCTIONS_MAX = 16_000;
 const CONTEXT_MAX = 16_000;
 const PROJECT_NAME_MAX = 120;
 const EMAIL_MAX = 254;
 const PATH_MAX = 4_096;
-const AGENT_MODES = ["in_place", "worktree"] as const;
 const COMMENT_KINDS = ["comment", "progress_update"] as const;
 const KEY_MAX = 255;
 const LABEL_NAME_MAX = 60;
@@ -255,6 +263,16 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.get("/team/v1/health", (c) => c.json({ ok: true, version }));
   app.get("/team/v1/links/:code", async (c) => c.json(await showLink(pool, linkCode(c))));
 
+  const fired = { tell, online };
+  const limits = Limits.create(() => feed.now());
+  app.post("/team/v1/hooks/:key", async (c) => {
+    const socket = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket;
+    const address = clientAddress(c.req.header("x-forwarded-for"), options.trustedProxyHops, socket?.remoteAddress);
+    const said = await hook(feed, pool, limits, c.req.param("key"), address, c.req.raw, fired);
+    if (said.retryAfter !== undefined) c.header("retry-after", String(said.retryAfter));
+    return c.json(said.body, said.status);
+  });
+
   const files = { pool, feed, store: options.store };
   const tickets = fileTickets();
   ticketedContent(app, files, "/team/v1/workspaces/:w/files/:f/content", tickets);
@@ -297,6 +315,9 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   };
   const W = "/team/v1/workspaces/:w";
 
+  autopilotRoutes(app, { pool, feed, env: fired, actor, member, body });
+  wakeupRoutes(app, { pool, feed, tell, actor, member, body });
+  agentRoutes(app, { pool, feed, vault: options.vault, online, tell, me, actor, member, body });
   chatRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   inboxRoutes(app, { pool, feed, me, member, body });
   viewRoutes(app, { pool, feed, me, actor, member, body });
@@ -326,6 +347,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const limit = count(wanted["chainLimit"], "chainLimit", 100);
     if (limit !== null) change.chainLimit = limit;
     if (wanted["childDone"] !== undefined) change.childDone = flag(wanted["childDone"], "childDone", true);
+    if (wanted["quiet"] !== undefined) change.quiet = quietOf(wanted["quiet"]);
     return c.json(await changeWorkspace(feed, workspaceId, me(c), change));
   });
   app.delete(W, async (c) => {
@@ -437,37 +459,6 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.post(`${W}/projects/:p/join`, async (c) => c.json(await joinProject(feed, await member(c), me(c), param(c, "p"))));
 
   app.get(`${W}/machines`, async (c) => c.json({ machines: await listMachines(pool, await member(c), me(c), online) }));
-
-  app.post(`${W}/agents`, async (c) => {
-    const workspaceId = await member(c);
-    const wanted = await body(c);
-    const agent = {
-      name: name(wanted["name"]),
-      machineId: text(wanted["machineId"], "machineId", 100, 1),
-      harness: text(wanted["harness"], "harness", 100, 1),
-      cwd: text(wanted["cwd"], "cwd", PATH_MAX, 1),
-      mode: oneOf(wanted["mode"] ?? "in_place", AGENT_MODES, "bad_request", "mode"),
-      instructions: text(wanted["instructions"] ?? "", "instructions", INSTRUCTIONS_MAX),
-    };
-    return c.json(await createAgent(feed, workspaceId, me(c), agent, online), 201);
-  });
-  app.get(`${W}/agents`, async (c) => c.json({ agents: await listAgents(pool, await member(c), actor(c), c.req.query("archived") === "1", online) }));
-  app.patch(`${W}/agents/:a`, async (c) => {
-    const workspaceId = await member(c);
-    const wanted = await body(c);
-    const max = (): number => {
-      const read = count(wanted["maxRuns"], "maxRuns", 50);
-      if (read === null) throw badRequest("maxRuns must be 1 to 50");
-      return read;
-    };
-    return c.json(await changeAgent(feed, workspaceId, me(c), param(c, "a"), max, online, tell.notify));
-  });
-  app.post(`${W}/agents/:a/restore`, async (c) => {
-    const workspaceId = await member(c);
-    const wanted = await body(c);
-    const machineId = wanted["machineId"] === undefined ? null : id(wanted["machineId"]);
-    return c.json(await restoreAgent(feed, workspaceId, me(c), param(c, "a"), machineId, online));
-  });
 
   app.post(`${W}/tasks`, async (c) => {
     const workspaceId = await member(c);

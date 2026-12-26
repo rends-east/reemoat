@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { transaction } from "./db.js";
 import { enter, FEED_DELETED, type Feed } from "./feed.js";
+import type { Quiet } from "./autopilots.js";
 import { discard } from "./files.js";
 import { TOLD } from "./notify.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
@@ -28,6 +29,7 @@ export interface WorkspaceChange {
   prefix?: string;
   chainLimit?: number;
   childDone?: boolean;
+  quiet?: Quiet | null;
 }
 
 /** A given address is taken or refused; one made from the name takes the next free. */
@@ -54,7 +56,7 @@ export async function createWorkspace(pool: pg.Pool, userId: string, name: strin
   });
 }
 
-const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, w.chain_limit AS \"chainLimit\", w.child_done AS \"childDone\", m.role, m.pinned_at IS NOT NULL AS pinned FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
+const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, w.chain_limit AS \"chainLimit\", w.child_done AS \"childDone\", m.role, m.pinned_at IS NOT NULL AS pinned, w.quiet FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
 
 /** A member's workspace named by id or address, else 404 as for one that does not exist. */
 export async function resolveWorkspace(pool: pg.Pool, ref: string, userId: string): Promise<string> {
@@ -63,17 +65,20 @@ export async function resolveWorkspace(pool: pg.Pool, ref: string, userId: strin
   return rows[0].id as string;
 }
 
-const seen = (row: Workspace): object => (row.role === "guest" ? { id: row.id, name: row.name, slug: row.slug, prefix: row.prefix, role: row.role, pinned: row.pinned } : row);
+function seen({ quiet, ...row }: Workspace & { quiet: Quiet | null }): object {
+  if (row.role === "guest") return { id: row.id, name: row.name, slug: row.slug, prefix: row.prefix, role: row.role, pinned: row.pinned };
+  return quiet === null ? row : { ...row, quiet };
+}
 
 export async function listWorkspaces(pool: pg.Pool, userId: string): Promise<object[]> {
   const { rows } = await pool.query(`${SELECT} ORDER BY m.pinned_at DESC NULLS LAST, w.created_at, w.id`, [userId]);
-  return (rows as Workspace[]).map(seen);
+  return (rows as (Workspace & { quiet: Quiet | null })[]).map(seen);
 }
 
 export async function readWorkspace(pool: pg.Pool | pg.PoolClient, workspaceId: string, userId: string): Promise<object> {
   const { rows } = await pool.query(`${SELECT} AND w.id = $2`, [userId, workspaceId]);
   if (rows[0] === undefined) throw notFound();
-  return seen(rows[0] as Workspace);
+  return seen(rows[0]);
 }
 
 export async function changeWorkspace(feed: Feed, workspaceId: string, userId: string, change: WorkspaceChange): Promise<object> {
@@ -81,10 +86,11 @@ export async function changeWorkspace(feed: Feed, workspaceId: string, userId: s
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin");
     const { rows } = await unit.db.query(
-      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix), chain_limit = COALESCE($6, chain_limit), child_done = COALESCE($7, child_done) " +
-        'WHERE id = $1 RETURNING id, name, slug, prefix, description, context, chain_limit AS "chainLimit", child_done AS "childDone"',
-      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null, change.chainLimit ?? null, change.childDone ?? null],
+      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix), chain_limit = COALESCE($6, chain_limit), child_done = COALESCE($7, child_done), quiet = CASE WHEN $8 THEN $9::json ELSE quiet END " +
+        'WHERE id = $1 RETURNING id, name, slug, prefix, description, context, chain_limit AS "chainLimit", child_done AS "childDone", quiet',
+      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null, change.chainLimit ?? null, change.childDone ?? null, change.quiet !== undefined, change.quiet == null ? null : JSON.stringify(change.quiet)],
     );
+    if (rows[0].quiet === null) delete rows[0].quiet;
     await unit.emit(workspaceId, "workspace.changed", rows[0]);
     const mine = await sightOf(unit.db, workspaceId, userId);
     return mine === null ? rows[0] : { ...seenWorkspace(mine, rows[0]), role: mine.role };

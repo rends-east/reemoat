@@ -27,6 +27,8 @@ const WHY: Record<string, string> = {
   retry: "You were started to try an earlier run again.",
   blockers_done: "You were started because everything this task waited for is closed.",
   child_done: "You were started because subtasks of this task were closed.",
+  autopilot: "You were started by an autopilot.",
+  wakeup: "You were started by a wake-up on this task.",
 };
 
 /** The subtasks the machine's owner sees: nothing else is named to their agent. */

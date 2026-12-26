@@ -1,23 +1,67 @@
+import { createHash } from "node:crypto";
 import type pg from "pg";
-import type { TeamAgentMode, TeamHarness } from "@reemoat/protocol";
+import { maskArgs, unmaskArgs, type TeamAgentMode, type TeamHarness } from "@reemoat/protocol";
+import { admits, type Access, type AccessTarget } from "./access.js";
 import { actorSight, type Actor } from "./actor.js";
+import { cancelAgentRuns } from "./agentruns.js";
 import { transaction } from "./db.js";
-import { enter, type Feed } from "./feed.js";
-import { newId, notFound, Refusal } from "./refusal.js";
-import { guest, need, requireSight, taskCondition } from "./sight.js";
+import { enter, type Feed, type Unit } from "./feed.js";
+import type { Tell } from "./members.js";
+import { badRequest, newId, notFound, Refusal } from "./refusal.js";
+import { announceRun, runOf } from "./runs.js";
+import type { Vault } from "./secrets.js";
+import { guest, need, requireSight, taskCondition, type Sight } from "./sight.js";
 
-export interface Agent {
+/** An agent as it is kept, read by who may read it, and changed by who may change it. */
+
+export type Online = (machineId: string) => boolean;
+
+export interface AgentsContext {
+  feed: Feed;
+  pool: pg.Pool;
+  vault: Vault;
+  online: Online;
+  tell: Tell;
+}
+
+export interface Starter {
+  label: string;
+  text: string;
+}
+
+export type Avatar = { emoji: string } | { image: string } | null;
+
+export interface AgentBrief {
   id: string;
   name: string;
+  description: string;
+  avatar: Avatar;
   machineId: string;
+  online: boolean;
+  busy: boolean;
+  archived: boolean;
+  may: { start: boolean; edit: boolean; access: boolean; secrets: boolean };
+}
+
+export interface AgentFull extends AgentBrief {
   harness: string;
   cwd: string;
   mode: TeamAgentMode;
   instructions: string;
-  online: boolean;
-  busy: boolean;
-  archived: boolean;
+  starters: Starter[];
+  model: string | null;
+  effort: string | null;
+  args: string[];
+  envKeys: number;
+  access: Access;
+  toolDetails: "everyone" | "restricted";
   maxRuns: number;
+  owner: { id: string; name: string };
+  offlineSince: number | null;
+  load: "working" | "queued" | "idle";
+  ready: { state: "ok" | "wait" | "no"; reason: string | null };
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface NewAgent {
@@ -27,27 +71,105 @@ export interface NewAgent {
   cwd: string;
   mode: TeamAgentMode;
   instructions: string;
+  description: string;
+  avatarEmoji: string | null;
+  starters: Starter[];
+  model: string | null;
+  effort: string | null;
+  args: string[];
+  env: Record<string, string>;
+  access: Access;
+  toolDetails: "everyone" | "restricted";
+  maxRuns: number;
 }
 
-type Online = (machineId: string) => boolean;
+export type AgentChange = Partial<Omit<NewAgent, "env">>;
 
 const SELECT =
-  "SELECT a.id, a.name, a.machine_id, a.harness, a.cwd, a.mode, a.instructions, a.archived, a.max_runs, " +
-  "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('claimed', 'running')) AS busy FROM agents a WHERE a.workspace_id = $1";
+  "SELECT a.*, h.owner_id, h.removed_at, h.harnesses, h.settings AS takes_settings, h.seen_at, h.lost_at, p.name AS owner_name, v.etag, " +
+  "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('claimed', 'running')) AS busy, " +
+  "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status = 'running') AS working, " +
+  "EXISTS (SELECT 1 FROM runs r WHERE r.agent_id = a.id AND r.status IN ('queued', 'claimed', 'waiting_folder')) AS pending " +
+  "FROM agents a JOIN machines h ON h.id = a.machine_id LEFT JOIN people p ON p.id = h.owner_id LEFT JOIN agent_avatars v ON v.agent_id = a.id WHERE a.workspace_id = $1";
 
-const agentOf = (row: pg.QueryResultRow, online: Online): Agent => ({
-  id: row.id,
-  name: row.name,
-  machineId: row.machine_id,
-  harness: row.harness,
-  cwd: row.cwd,
-  mode: row.mode,
-  instructions: row.instructions,
-  online: online(row.machine_id),
-  busy: row.busy,
-  archived: row.archived,
-  maxRuns: row.max_runs,
-});
+async function rowOf(db: pg.PoolClient, workspaceId: string, agentId: string): Promise<pg.QueryResultRow> {
+  const row = (await db.query(`${SELECT} AND a.id = $2`, [workspaceId, agentId])).rows[0];
+  if (row === undefined) throw notFound();
+  return row;
+}
+
+const avatarOf = (row: pg.QueryResultRow): Avatar => (row.etag !== null ? { image: row.etag } : row.avatar_emoji !== null ? { emoji: row.avatar_emoji } : null);
+
+const ownedBy = (row: pg.QueryResultRow): { ownerId: string; mode: string; targets: AccessTarget[] } => ({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets });
+
+const administers = (sight: Sight): boolean => sight.role === "owner" || sight.role === "admin";
+
+const accessOf = (mode: string, targets: AccessTarget[]): Access => (mode === "private" ? { mode: "private" } : { mode: "public_to", targets });
+
+function readiness(context: AgentsContext, row: pg.QueryResultRow, hasSettings: boolean): AgentFull["ready"] {
+  const no = (reason: string): AgentFull["ready"] => ({ state: "no", reason });
+  if (row.archived) return no("target_unavailable");
+  if (row.removed_at !== null) return no("agent_runtime_required");
+  const online = context.online(row.machine_id);
+  if (online && !(row.harnesses as TeamHarness[]).some((one) => one.id === row.harness)) return no("runtime_unusable");
+  if (hasSettings && !row.takes_settings) return no("machine_outdated");
+  return online ? { state: "ok", reason: null } : { state: "wait", reason: "runtime_offline" };
+}
+
+/** Everything but `may`, with the arguments masked. */
+function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull, "may"> {
+  const args = context.vault.args(row.workspace_id, row.id, row.args);
+  const env = context.vault.env(row.workspace_id, row.id, row.env);
+  const envKeys = env === null ? 0 : Object.keys(env).length;
+  const online = context.online(row.machine_id);
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    avatar: avatarOf(row),
+    machineId: row.machine_id,
+    online,
+    busy: row.busy,
+    archived: row.archived,
+    harness: row.harness,
+    cwd: row.cwd,
+    mode: row.mode,
+    instructions: row.instructions,
+    starters: row.starters,
+    model: row.model,
+    effort: row.effort,
+    args: maskArgs(args ?? []),
+    envKeys,
+    access: accessOf(row.access_mode, row.access_targets),
+    toolDetails: row.tool_details,
+    maxRuns: row.max_runs,
+    owner: { id: row.owner_id, name: row.owner_name ?? "" },
+    offlineSince: online ? null : Number(row.lost_at ?? row.seen_at),
+    load: row.working ? "working" : row.pending ? "queued" : "idle",
+    ready: readiness(context, row, row.model !== null || row.effort !== null || row.args !== null || row.env !== null),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at ?? row.created_at),
+  };
+}
+
+/** The row as `sight` reads it: `token` is an agent's run, which is given no rights and no secrets. */
+export function agentFor(context: AgentsContext, row: pg.QueryResultRow, sight: Sight, token: boolean): AgentFull | AgentBrief {
+  const owner = !token && row.owner_id === sight.userId;
+  const admitted = admits(ownedBy(row), sight.userId);
+  const may = { start: !token && !row.archived && admitted, edit: !token && (owner || administers(sight)), access: owner, secrets: owner };
+  const full = fullOf(context, row);
+  if (!token && !owner && !administers(sight) && !admitted) {
+    const { id, name, description, avatar, machineId, online, busy, archived } = full;
+    return { id, name, description, avatar, machineId, online, busy, archived, may };
+  }
+  return { ...full, args: owner ? (context.vault.args(row.workspace_id, row.id, row.args) ?? []) : full.args, may };
+}
+
+/** The feed's row: no arguments in it, and cut again when it is sent. */
+async function announce(context: AgentsContext, unit: Unit, workspaceId: string, row: pg.QueryResultRow): Promise<void> {
+  const { args: _args, ...data } = fullOf(context, row);
+  await unit.emit(workspaceId, "agent.created", data);
+}
 
 /** Only the machine's owner may put an agent on it. */
 async function requireMachine(db: pg.PoolClient, machineId: string, userId: string): Promise<void> {
@@ -56,73 +178,344 @@ async function requireMachine(db: pg.PoolClient, machineId: string, userId: stri
   if (machine.owner_id !== userId) throw new Refusal(403, "machine_not_yours", "only the machine's owner may place an agent on it");
 }
 
-export async function createAgent(feed: Feed, workspaceId: string, userId: string, wanted: NewAgent, online: Online): Promise<Agent> {
-  return feed.write(async (unit) => {
-    need(await enter(unit, workspaceId, userId), "owner", "admin", "member");
-    await requireMachine(unit.db, wanted.machineId, userId);
-    const id = newId("g");
-    await unit.db.query(
-      "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-      [id, workspaceId, wanted.name, wanted.machineId, wanted.harness, wanted.cwd, wanted.mode, wanted.instructions, userId, Date.now()],
-    );
-    const agent: Agent = { id, ...wanted, online: online(wanted.machineId), busy: false, archived: false, maxRuns: 6 };
-    await unit.emit(workspaceId, "agent.created", agent);
-    return agent;
-  });
+/** Asked under the workspace's lock: there is no index, since older data may repeat a name. */
+async function requireFreeName(db: pg.PoolClient, workspaceId: string, name: string, but: string): Promise<void> {
+  const taken = await db.query("SELECT 1 FROM agents WHERE workspace_id = $1 AND name = $2 AND NOT archived AND id <> $3 LIMIT 1", [workspaceId, name, but]);
+  if (taken.rowCount !== 0) throw new Refusal(409, "name_taken", "another agent here has that name");
 }
 
-/** Brought back onto a machine of the caller's, who is its owner from then on. */
-export async function restoreAgent(feed: Feed, workspaceId: string, userId: string, agentId: string, machineId: string | null, online: Online): Promise<Agent> {
-  return feed.write(async (unit) => {
-    need(await enter(unit, workspaceId, userId), "owner", "admin");
-    const held = (await unit.db.query("SELECT machine_id, archived FROM agents WHERE id = $1 AND workspace_id = $2", [agentId, workspaceId])).rows[0];
-    if (held === undefined) throw notFound();
-    if (!held.archived) throw new Refusal(409, "not_archived", "that agent is not archived");
-    const onto = machineId ?? (held.machine_id as string);
-    await requireMachine(unit.db, onto, userId);
-    await unit.db.query("UPDATE agents SET archived = false, machine_id = $2, created_by = $3 WHERE id = $1", [agentId, onto, userId]);
-    const agent = agentOf((await unit.db.query(`${SELECT} AND a.id = $2`, [workspaceId, agentId])).rows[0], online);
-    await unit.emit(workspaceId, "agent.created", agent);
-    return agent;
-  });
-}
-
-/** How many of an agent's runs may be at work at once. */
-export async function changeAgent(feed: Feed, workspaceId: string, userId: string, agentId: string, maxRuns: () => number, online: Online, notify: (machineId: string) => void): Promise<Agent> {
-  return feed.write(async (unit) => {
+export async function createAgent(context: AgentsContext, workspaceId: string, userId: string, wanted: NewAgent): Promise<AgentFull | AgentBrief> {
+  return context.feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
-    const held = (await unit.db.query("SELECT a.machine_id, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
-    if (held === undefined || guest(sight)) throw notFound();
-    if (held.owner_id !== userId) need(sight, "owner", "admin");
-    await unit.db.query("UPDATE agents SET max_runs = $2 WHERE id = $1", [agentId, maxRuns()]);
-    const agent = agentOf((await unit.db.query(`${SELECT} AND a.id = $2`, [workspaceId, agentId])).rows[0], online);
-    await unit.emit(workspaceId, "agent.created", agent);
-    unit.after(() => notify(held.machine_id));
-    return agent;
+    need(sight, "owner", "admin", "member");
+    await requireMachine(unit.db, wanted.machineId, userId);
+    await requireFreeName(unit.db, workspaceId, wanted.name, "");
+    const id = newId("g");
+    const now = Date.now();
+    await unit.db.query(
+      "INSERT INTO agents (id, workspace_id, name, machine_id, harness, cwd, mode, instructions, created_by, created_at, updated_at, description, avatar_emoji, starters, model, effort, args, env, " +
+        "access_mode, access_targets, tool_details, max_runs) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+      [
+        id,
+        workspaceId,
+        wanted.name,
+        wanted.machineId,
+        wanted.harness,
+        wanted.cwd,
+        wanted.mode,
+        wanted.instructions,
+        userId,
+        now,
+        wanted.description,
+        wanted.avatarEmoji,
+        JSON.stringify(wanted.starters),
+        wanted.model,
+        wanted.effort,
+        wanted.args.length === 0 ? null : context.vault.seal(workspaceId, id, "args", wanted.args),
+        Object.keys(wanted.env).length === 0 ? null : context.vault.seal(workspaceId, id, "env", wanted.env),
+        wanted.access.mode,
+        JSON.stringify(wanted.access.mode === "private" ? [] : wanted.access.targets),
+        wanted.toolDetails,
+        wanted.maxRuns,
+      ],
+    );
+    const row = await rowOf(unit.db, workspaceId, id);
+    await announce(context, unit, workspaceId, row);
+    return agentFor(context, row, sight, false);
   });
 }
 
-/** A guest is told the names of the agents met in their tasks, and nothing else of them. */
-export async function listAgents(pool: pg.Pool, workspaceId: string, actor: Actor, archived: boolean, online: Online): Promise<(Agent | { id: string; name: string })[]> {
+const forbidden = (): Refusal => new Refusal(403, "forbidden", "only the agent's owner may change that");
+
+/** The agent, for somebody who may change it: its owner, or the workspace's owner or admin. */
+async function editable(unit: Unit, workspaceId: string, userId: string, agentId: string): Promise<{ sight: Sight; row: pg.QueryResultRow; owner: boolean }> {
+  const sight = await enter(unit, workspaceId, userId);
+  if (guest(sight)) throw notFound();
+  const row = await rowOf(unit.db, workspaceId, agentId);
+  const owner = row.owner_id === userId;
+  if (!owner) need(sight, "owner", "admin");
+  return { sight, row, owner };
+}
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const targetKeys = (access: Access): string[] => (access.mode === "private" ? ["private"] : [...new Set(access.targets.map((one) => `${one.type}:${one.id ?? ""}`))].sort());
+
+export async function changeAgent(context: AgentsContext, workspaceId: string, userId: string, agentId: string, read: () => AgentChange): Promise<AgentFull | AgentBrief> {
+  return context.feed.write(async (unit) => {
+    const { sight, row, owner } = await editable(unit, workspaceId, userId, agentId);
+    const change = read();
+    const set: [string, unknown][] = [];
+    const put = (column: string, value: unknown): void => void set.push([column, value]);
+
+    if (change.access !== undefined && !same(targetKeys(change.access), targetKeys(accessOf(row.access_mode, row.access_targets)))) {
+      if (!owner) throw forbidden();
+      put("access_mode", change.access.mode);
+      put("access_targets", JSON.stringify(change.access.mode === "private" ? [] : change.access.targets));
+    }
+    if (change.args !== undefined) {
+      const held = context.vault.args(workspaceId, agentId, row.args);
+      const args = unmaskArgs(change.args, held ?? []);
+      if (args === null) throw badRequest("an argument with **** matches none that is kept");
+      if (held === null || !same(args, held)) {
+        if (!owner) throw forbidden();
+        put("args", args.length === 0 ? null : context.vault.seal(workspaceId, agentId, "args", args));
+      }
+    }
+    for (const [key, column] of [["machineId", "machine_id"], ["harness", "harness"], ["cwd", "cwd"], ["mode", "mode"]] as const) {
+      const value = change[key];
+      if (value === undefined || value === row[column]) continue;
+      if (!owner) throw forbidden();
+      if (key === "machineId") await requireMachine(unit.db, value, userId);
+      put(column, value);
+    }
+    if (change.name !== undefined && change.name !== row.name) {
+      if (!row.archived) await requireFreeName(unit.db, workspaceId, change.name, agentId);
+      put("name", change.name);
+    }
+    const harnessed = change.harness !== undefined && change.harness !== row.harness;
+    if (change.model !== undefined || harnessed) put("model", change.model ?? null);
+    if (change.effort !== undefined || harnessed) put("effort", change.effort ?? null);
+    for (const [key, column] of [["description", "description"], ["instructions", "instructions"], ["toolDetails", "tool_details"], ["maxRuns", "max_runs"]] as const) {
+      if (change[key] !== undefined) put(column, change[key]);
+    }
+    if (change.starters !== undefined) put("starters", JSON.stringify(change.starters));
+    if (change.avatarEmoji !== undefined) {
+      put("avatar_emoji", change.avatarEmoji);
+      if (change.avatarEmoji !== null) await unit.db.query("DELETE FROM agent_avatars WHERE agent_id = $1", [agentId]);
+    }
+    put("updated_at", Date.now());
+    await unit.db.query(`UPDATE agents SET ${set.map(([column], i) => `${column} = $${i + 2}`).join(", ")} WHERE id = $1`, [agentId, ...set.map(([, value]) => value)]);
+
+    const moved = change.machineId !== undefined && change.machineId !== row.machine_id;
+    if (moved) {
+      const runs = await unit.db.query("UPDATE runs SET machine_id = $2 WHERE agent_id = $1 AND status = 'queued' RETURNING *", [agentId, change.machineId]);
+      for (const run of runs.rows) await announceRun(unit, workspaceId, runOf(run));
+    }
+    const now = await rowOf(unit.db, workspaceId, agentId);
+    await announce(context, unit, workspaceId, now);
+    unit.after(() => context.tell.notify(now.machine_id));
+    return agentFor(context, now, sight, false);
+  });
+}
+
+export async function archiveAgent(context: AgentsContext, workspaceId: string, userId: string, agentId: string): Promise<AgentFull | AgentBrief> {
+  return context.feed.write(async (unit) => {
+    const { sight, row } = await editable(unit, workspaceId, userId, agentId);
+    if (row.archived) throw new Refusal(409, "already_archived", "that agent is already archived");
+    await unit.db.query("UPDATE agents SET archived = true, updated_at = $2 WHERE id = $1", [agentId, Date.now()]);
+    await cancelAgentRuns(unit, agentId, userId, context.tell);
+    const now = await rowOf(unit.db, workspaceId, agentId);
+    await announce(context, unit, workspaceId, now);
+    return agentFor(context, now, sight, false);
+  });
+}
+
+export async function cancelAllRuns(context: AgentsContext, workspaceId: string, userId: string, agentId: string): Promise<{ cancelled: number }> {
+  return context.feed.write(async (unit) => {
+    await editable(unit, workspaceId, userId, agentId);
+    return { cancelled: await cancelAgentRuns(unit, agentId, userId, context.tell) };
+  });
+}
+
+/** Brought back onto a machine of the caller's, who is its owner from then on; somebody else's secrets do not come along. */
+export async function restoreAgent(context: AgentsContext, workspaceId: string, userId: string, agentId: string, machineId: string | null): Promise<AgentFull | AgentBrief> {
+  return context.feed.write(async (unit) => {
+    const { sight, row, owner } = await editable(unit, workspaceId, userId, agentId);
+    if (!row.archived) throw new Refusal(409, "not_archived", "that agent is not archived");
+    await requireFreeName(unit.db, workspaceId, row.name, agentId);
+    const onto = machineId ?? (row.machine_id as string);
+    await requireMachine(unit.db, onto, userId);
+    await unit.db.query(`UPDATE agents SET archived = false, machine_id = $2, created_by = $3, updated_at = $4${owner ? "" : ", env = NULL, args = NULL"} WHERE id = $1`, [agentId, onto, userId, Date.now()]);
+    const now = await rowOf(unit.db, workspaceId, agentId);
+    await announce(context, unit, workspaceId, now);
+    return agentFor(context, now, sight, false);
+  });
+}
+
+const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
+
+/** The agents met in the tasks `sight` sees, which is all a guest is told of. */
+async function met(db: pg.PoolClient, sight: Sight, only: string | null): Promise<pg.QueryResultRow[]> {
+  const params: unknown[] = [sight.workspaceId, only];
+  const seen = taskCondition(sight, params, "t.project_id");
+  const { rows } = await db.query(
+    `${SELECT} AND ($2::text IS NULL OR a.id = $2) AND EXISTS (SELECT 1 FROM tasks t WHERE t.workspace_id = $1 AND ${seen} ` +
+      "AND (t.agent_id = a.id OR EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.agent_id = a.id))) ORDER BY a.created_at, a.id",
+    params,
+  );
+  return rows;
+}
+
+const nameOnly = (row: pg.QueryResultRow): { id: string; name: string; avatar: Avatar } => ({ id: row.id, name: row.name, avatar: avatarOf(row) });
+
+export async function listAgents(context: AgentsContext, workspaceId: string, actor: Actor, archived: boolean): Promise<object[]> {
   return transaction(
-    pool,
+    context.pool,
+    async (db) => {
+      const sight = await actorSight(db, workspaceId, actor);
+      if (guest(sight)) return (await met(db, sight, null)).map(nameOnly);
+      const { rows } = await db.query(`${SELECT} ${archived ? "" : "AND NOT a.archived"} ORDER BY a.created_at, a.id`, [workspaceId]);
+      return rows.map((row) => agentFor(context, row, sight, actor.run !== null));
+    },
+    reading,
+  );
+}
+
+export async function readAgent(context: AgentsContext, workspaceId: string, actor: Actor, agentId: string): Promise<object> {
+  return transaction(
+    context.pool,
     async (db) => {
       const sight = await actorSight(db, workspaceId, actor);
       if (guest(sight)) {
-        const params: unknown[] = [workspaceId];
-        const seen = taskCondition(sight, params, "t.project_id");
-        const { rows } = await db.query(
-          `SELECT a.id, a.name FROM agents a WHERE a.workspace_id = $1 AND EXISTS (SELECT 1 FROM tasks t WHERE t.workspace_id = $1 AND ${seen} ` +
-            "AND (t.agent_id = a.id OR EXISTS (SELECT 1 FROM runs r WHERE r.task_id = t.id AND r.agent_id = a.id))) ORDER BY a.created_at, a.id",
-          params,
-        );
-        return rows as { id: string; name: string }[];
+        const row = (await met(db, sight, agentId))[0];
+        if (row === undefined) throw notFound();
+        return nameOnly(row);
       }
-      const { rows } = await db.query(`${SELECT} ${archived ? "" : "AND NOT a.archived"} ORDER BY a.created_at, a.id`, [workspaceId]);
-      return rows.map((row) => agentOf(row, online));
+      const agent = agentFor(context, await rowOf(db, workspaceId, agentId), sight, actor.run !== null);
+      if (!("cwd" in agent)) throw new Refusal(403, "forbidden", "you may not see this agent");
+      return agent;
     },
-    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+    reading,
   );
+}
+
+export const AVATAR_BYTES = 256 * 1024;
+
+function imageType(bytes: Buffer): string | null {
+  const starts = (at: number, ...wanted: number[]): boolean => wanted.every((byte, i) => bytes[at + i] === byte);
+  if (starts(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (starts(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (bytes.subarray(0, 6).toString("latin1") === "GIF87a" || bytes.subarray(0, 6).toString("latin1") === "GIF89a") return "image/gif";
+  if (bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  return null;
+}
+
+/** Null takes the image away. */
+export async function setAvatar(context: AgentsContext, workspaceId: string, userId: string, agentId: string, bytes: Buffer | null): Promise<void> {
+  await context.feed.write(async (unit) => {
+    await editable(unit, workspaceId, userId, agentId);
+    if (bytes === null) await unit.db.query("DELETE FROM agent_avatars WHERE agent_id = $1", [agentId]);
+    else {
+      if (bytes.length > AVATAR_BYTES) throw new Refusal(413, "payload_too_large", "an avatar is at most 256 KiB");
+      const type = imageType(bytes);
+      if (type === null) throw badRequest("an avatar is a PNG, JPEG, GIF or WebP image");
+      await unit.db.query("INSERT INTO agent_avatars (agent_id, type, etag, bytes) VALUES ($1, $2, $3, $4) ON CONFLICT (agent_id) DO UPDATE SET type = $2, etag = $3, bytes = $4", [
+        agentId,
+        type,
+        createHash("sha256").update(bytes).digest("hex").slice(0, 32),
+        bytes,
+      ]);
+      await unit.db.query("UPDATE agents SET avatar_emoji = NULL WHERE id = $1", [agentId]);
+    }
+    await unit.db.query("UPDATE agents SET updated_at = $2 WHERE id = $1", [agentId, Date.now()]);
+    await announce(context, unit, workspaceId, await rowOf(unit.db, workspaceId, agentId));
+  });
+}
+
+export async function readAvatar(context: AgentsContext, workspaceId: string, actor: Actor, agentId: string): Promise<{ type: string; etag: string; bytes: Buffer }> {
+  return transaction(
+    context.pool,
+    async (db) => {
+      const sight = await actorSight(db, workspaceId, actor);
+      if (guest(sight) && (await met(db, sight, agentId)).length === 0) throw notFound();
+      const { rows } = await db.query("SELECT v.type, v.etag, v.bytes FROM agent_avatars v JOIN agents a ON a.id = v.agent_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId]);
+      if (rows[0] === undefined) throw notFound();
+      return rows[0];
+    },
+    reading,
+  );
+}
+
+/** The env is its owner's alone, a person only. */
+async function owned(db: pg.PoolClient, sight: Sight, agentId: string): Promise<pg.QueryResultRow> {
+  if (guest(sight)) throw notFound();
+  const row = await rowOf(db, sight.workspaceId, agentId);
+  if (row.owner_id !== sight.userId) throw new Refusal(403, "forbidden", "only the agent's owner may read or change its environment");
+  return row;
+}
+
+const audit = (db: pg.PoolClient, workspaceId: string, agentId: string, userId: string, action: string, keys: string[]): Promise<unknown> =>
+  db.query("INSERT INTO agent_audit (workspace_id, agent_id, user_id, action, keys, at) VALUES ($1, $2, $3, $4, $5, $6)", [workspaceId, agentId, userId, action, JSON.stringify(keys), Date.now()]);
+
+const unreadable = (): Refusal => new Refusal(500, "secret_unreadable", "the stored environment cannot be opened");
+
+export async function readEnv(context: AgentsContext, workspaceId: string, userId: string, agentId: string): Promise<{ env: Record<string, string>; revision: number }> {
+  return transaction(context.pool, async (db) => {
+    const row = await owned(db, await requireSight(db, workspaceId, userId), agentId);
+    const env = context.vault.env(workspaceId, agentId, row.env);
+    if (env === null) throw unreadable();
+    await audit(db, workspaceId, agentId, userId, "env_revealed", Object.keys(env));
+    return { env, revision: row.env_revision };
+  });
+}
+
+export const ENV_KEYS = 100;
+export const ENV_BYTES = 64 * 1024;
+
+const tooLarge = (env: Record<string, string>): boolean =>
+  Object.keys(env).length > ENV_KEYS || Object.entries(env).reduce((sum, [key, value]) => sum + Buffer.byteLength(key) + Buffer.byteLength(value), 0) > ENV_BYTES;
+
+export function requireEnvSize(env: Record<string, string>): void {
+  if (tooLarge(env)) throw badRequest(`an environment is at most ${ENV_KEYS} keys and 64 KiB`);
+}
+
+async function writeEnv(context: AgentsContext, unit: Unit, workspaceId: string, userId: string, row: pg.QueryResultRow, env: Record<string, string>): Promise<number> {
+  const stored = Object.keys(env).length === 0 ? null : context.vault.seal(workspaceId, row.id, "env", env);
+  const { rows } = await unit.db.query("UPDATE agents SET env = $2, env_revision = env_revision + 1, updated_at = $3 WHERE id = $1 RETURNING env_revision", [row.id, stored, Date.now()]);
+  await audit(unit.db, workspaceId, row.id, userId, "env_updated", Object.keys(env));
+  await announce(context, unit, workspaceId, await rowOf(unit.db, workspaceId, row.id));
+  return rows[0].env_revision;
+}
+
+export async function replaceEnv(context: AgentsContext, workspaceId: string, userId: string, agentId: string, wanted: Record<string, string>, revision: number): Promise<{ keys: string[]; revision: number }> {
+  return context.feed.write(async (unit) => {
+    const row = await owned(unit.db, await enter(unit, workspaceId, userId), agentId);
+    if (row.env_revision !== revision) throw new Refusal(409, "revision_conflict", "the environment was changed by somebody else", { revision: row.env_revision });
+    const held = context.vault.env(workspaceId, agentId, row.env);
+    if (held === null && Object.values(wanted).includes("****")) throw unreadable();
+    const env = Object.fromEntries(
+      Object.entries(wanted).flatMap(([key, value]): [string, string][] => {
+        if (value !== "****") return [[key, value]];
+        return held !== null && Object.hasOwn(held, key) ? [[key, held[key] as string]] : [];
+      }),
+    );
+    requireEnvSize(env);
+    return { keys: Object.keys(env), revision: await writeEnv(context, unit, workspaceId, userId, row, env) };
+  });
+}
+
+export interface BatchResult {
+  agentId: string;
+  result: "updated" | "unchanged" | "skipped" | "failed";
+  reason?: "not_found" | "forbidden" | "error";
+}
+
+export async function batchEnv(context: AgentsContext, workspaceId: string, userId: string, agentIds: string[], set: Record<string, string>, unset: string[], dry: boolean): Promise<{ results: BatchResult[] }> {
+  const results: BatchResult[] = [];
+  for (const agentId of agentIds) {
+    try {
+      results.push(
+        await context.feed.write(async (unit): Promise<BatchResult> => {
+          const sight = await enter(unit, workspaceId, userId);
+          const row = (await unit.db.query(`${SELECT} AND a.id = $2`, [workspaceId, agentId])).rows[0];
+          if (row === undefined || guest(sight)) return { agentId, result: "skipped", reason: "not_found" };
+          if (row.owner_id !== userId) return { agentId, result: "skipped", reason: "forbidden" };
+          const held = context.vault.env(workspaceId, agentId, row.env);
+          if (held === null) return { agentId, result: "failed", reason: "error" };
+          const env = Object.fromEntries([...Object.entries(held).filter(([key]) => !unset.includes(key) && !Object.hasOwn(set, key)), ...Object.entries(set)]);
+          if (tooLarge(env)) return { agentId, result: "failed", reason: "error" };
+          const changed = Object.keys(env).length !== Object.keys(held).length || Object.entries(env).some(([key, value]) => held[key] !== value);
+          if (!changed) return { agentId, result: "unchanged" };
+          if (!dry) await writeEnv(context, unit, workspaceId, userId, row, env);
+          return { agentId, result: "updated" };
+        }),
+      );
+    } catch (error) {
+      if (error instanceof Refusal && error.status === 404) throw error;
+      results.push({ agentId, result: "failed", reason: "error" });
+    }
+  }
+  return { results };
 }
 
 export interface Machine {
@@ -131,23 +524,40 @@ export interface Machine {
   online: boolean;
   harnesses: TeamHarness[];
   mine: boolean;
+  ownerName: string;
+  offlineSince: number | null;
+  takesSettings: boolean;
 }
+
+const MACHINE =
+  "SELECT m.id, m.name, m.owner_id, m.harnesses, m.settings, m.seen_at, m.lost_at, COALESCE(p.name, '') AS owner_name FROM machines m LEFT JOIN people p ON p.id = m.owner_id";
+
+const machineOf = (row: pg.QueryResultRow, userId: string, online: Online): Machine => ({
+  id: row.id,
+  name: row.name,
+  online: online(row.id),
+  harnesses: row.harnesses,
+  mine: row.owner_id === userId,
+  ownerName: row.owner_name,
+  offlineSince: online(row.id) ? null : Number(row.lost_at ?? row.seen_at),
+  takesSettings: row.settings,
+});
 
 export async function listMachines(pool: pg.Pool, workspaceId: string, userId: string, online: Online): Promise<Machine[]> {
   return transaction(pool, async (db) => {
     if (guest(await requireSight(db, workspaceId, userId))) return [];
     const { rows } = await db.query(
-      "SELECT id, name, owner_id, harnesses FROM machines WHERE removed_at IS NULL AND (owner_id = $2 OR id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived)) ORDER BY name, id",
+      `${MACHINE} WHERE m.removed_at IS NULL AND (m.owner_id = $2 OR m.id IN (SELECT machine_id FROM agents WHERE workspace_id = $1 AND NOT archived)) ORDER BY m.name, m.id`,
       [workspaceId, userId],
     );
-    return rows.map((row) => ({ id: row.id, name: row.name, online: online(row.id), harnesses: row.harnesses, mine: row.owner_id === userId }));
+    return rows.map((row) => machineOf(row, userId, online));
   });
 }
 
 /** The owner's new name for it, which the machine itself says again when it next links. */
 export async function renameMachine(pool: pg.Pool, machineId: string, userId: string, name: string, online: Online): Promise<Machine> {
-  const { rows } = await pool.query("UPDATE machines SET name = $3 WHERE id = $1 AND owner_id = $2 AND removed_at IS NULL RETURNING id, name, harnesses", [machineId, userId, name]);
-  const row = rows[0];
-  if (row === undefined) throw notFound();
-  return { id: row.id, name: row.name, online: online(row.id), harnesses: row.harnesses, mine: true };
+  const changed = await pool.query("UPDATE machines SET name = $3 WHERE id = $1 AND owner_id = $2 AND removed_at IS NULL", [machineId, userId, name]);
+  if (changed.rowCount === 0) throw notFound();
+  const row = (await pool.query(`${MACHINE} WHERE m.id = $1`, [machineId])).rows[0];
+  return machineOf(row, userId, online);
 }

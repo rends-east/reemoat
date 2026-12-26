@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { wakeAnswer } from "./wakeups.js";
 import { dispatch } from "./dispatch.js";
 import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
@@ -28,7 +29,9 @@ export async function answer(unit: Unit, run: pg.QueryResultRow, text: string, t
   if (spoke.rowCount !== 0) return;
   let body = masked(text);
   if (longerThan(body, ANSWER_MAX)) body = `The answer is too long to show here. It is in the record of run ${run.id}.`;
-  const trigger = run.trigger_id === null ? undefined : await commentRow(unit.db, run.trigger_id);
+  // A wake-up may name the thread its runs answer in.
+  const under = run.trigger_id ?? (await wakeAnswer(unit.db, run)).thread;
+  const trigger = under === null ? undefined : await commentRow(unit.db, under);
   const row = await writeComment(unit, run.workspace_id, {
     taskId: run.task_id,
     parent: trigger === undefined || trigger.deleted ? null : trigger,

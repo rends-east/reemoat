@@ -10,6 +10,12 @@ export type Liveness = "alive" | "dead" | "unknown";
 
 export type { AgentHandle } from "../events.js";
 
+/** One run's own environment and arguments, which the process alone is told. */
+export interface RunLaunch {
+  env: Record<string, string>;
+  args: string[];
+}
+
 export interface AgentProcess {
   readonly stdin: Writable;
   readonly stdout: Readable;
@@ -89,7 +95,7 @@ export interface SessionRuntime {
   forgetStartRefusal(agent?: AgentId): void;
 
   /** extra is daemon-table routing and the reemoat server's bearer, never a harness credential; routed omits the harness's own credentials; cwd is used only where the harness asks for it. */
-  launch(agent: AgentId, extra?: NodeJS.ProcessEnv, routed?: boolean, cwd?: string): Promise<AgentProcess>;
+  launch(agent: AgentId, extra?: NodeJS.ProcessEnv, routed?: boolean, cwd?: string, run?: RunLaunch | null): Promise<AgentProcess>;
 
   /** Null when no key is present: an id selects API-key auth and breaks a CLI login (Q6.110). */
   authMethod(agent: AgentId, routed?: boolean): string | null;

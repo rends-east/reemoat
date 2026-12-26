@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
 import { enter, lockWorkspaces, type Unit } from "./feed.js";
+import { causedBy } from "./wakeevents.js";
 import { notFound, Refusal } from "./refusal.js";
 import { guest, requireSight, ROLES, sightOf, type Sight } from "./sight.js";
 
@@ -54,6 +55,7 @@ export async function enterActor(unit: Unit, workspaceId: string, actor: Actor):
   if ((await lockWorkspaces(unit.db, [workspaceId])).length === 0) throw notFound();
   const live = await unit.db.query(`SELECT 1 FROM runs r WHERE r.id = $1 AND r.token_hash = $2 AND ${LIVE}`, [actor.run.id, actor.run.hash]);
   if (live.rowCount === 0) throw expired();
+  causedBy(unit, actor.run.id);
   return actorSight(unit.db, workspaceId, actor);
 }
 
@@ -64,6 +66,7 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/runs\/\w+$/ },
   { method: "GET", path: /^\/members$/ },
   { method: "GET", path: /^\/agents$/ },
+  { method: "GET", path: /^\/agents\/\w+$/ },
   { method: "POST", path: /^\/tasks\/\w+\/comments$/, fields: ["text", "parentId", "kind", "suppressAgentIds", "fileIds"] },
   { method: "POST", path: /^\/files$/ },
   { method: "GET", path: /^\/files\/\w+$/ },
@@ -93,6 +96,17 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "POST", path: /^\/doc-folders$/ },
   { method: "PATCH", path: /^\/doc-folders\/\w+$/ },
   { method: "POST", path: /^\/doc-folders\/\w+\/move$/, fields: ["parentId"] },
+  { method: "GET", path: /^\/autopilots(\/cron-preview|\/\w+(\/(firings|deliveries)(\/\w+)?)?)?$/ },
+  { method: "POST", path: /^\/autopilots(\/\w+\/(triggers|run|deliveries\/\w+\/replay))?$/ },
+  { method: "PATCH", path: /^\/autopilots\/\w+(\/triggers\/\w+)?$/ },
+  { method: "DELETE", path: /^\/autopilots\/\w+(\/triggers\/\w+)?$/ },
+  { method: "GET", path: /^\/tasks\/\w+\/wakeups$/ },
+  { method: "POST", path: /^\/tasks\/\w+\/wakeups$/ },
+  { method: "PUT", path: /^\/wakeups\/\w+$/ },
+  { method: "PATCH", path: /^\/wakeups\/\w+\/instruction$/ },
+  { method: "POST", path: /^\/wakeups\/\w+\/(disable|trigger|checkin)$/ },
+  { method: "DELETE", path: /^\/wakeups\/\w+$/ },
+  { method: "GET", path: /^\/wakeups\/\w+\/runs$/ },
 ];
 
 const forbidden = (): Refusal => new Refusal(403, "run_forbidden", "an agent may not do this");

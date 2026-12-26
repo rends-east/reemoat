@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { causeOf, happened } from "./wakeevents.js";
 import type { Unit } from "./feed.js";
 import { attach, fileOf, type TeamFile } from "./files.js";
 import type { Mention } from "./mentions.js";
@@ -121,6 +122,11 @@ export async function writeComment(unit: Unit, workspaceId: string, wanted: NewC
   await attach(unit.db, workspaceId, wanted.author, wanted.fileIds ?? [], wanted.taskId, id);
   await unit.db.query("UPDATE tasks SET updated_at = $2 WHERE id = $1", [wanted.taskId, now]);
   await announceComment(unit, row, "comment.created");
+  if (wanted.system == null) {
+    const by = { workspaceId, taskId: wanted.taskId, actor: wanted.author, runId: wanted.author.type === "agent" ? (wanted.runId ?? causeOf(unit)) : null };
+    happened(unit, { ...by, kind: "comment.created", ref: id });
+    for (const file of wanted.fileIds ?? []) happened(unit, { ...by, kind: "file.added", ref: file });
+  }
   if (wanted.parent !== null && wanted.system == null) {
     const reopened = await unit.db.query("UPDATE comments SET resolved_at = NULL, resolved_by = NULL WHERE id = $1 AND resolved_at IS NOT NULL RETURNING *", [top]);
     if (reopened.rows[0] !== undefined) await announceComment(unit, reopened.rows[0], "comment.changed");

@@ -26,6 +26,17 @@ async function rpc(sessionId: string, method: string, params: Record<string, unk
 }
 let stubborn = false;
 
+const chosen: Record<string, string> = { model: "fake-default", effort: "medium" };
+const option = (id: string, category: string, values: string[]): acp.SessionConfigOption => ({
+  id,
+  name: id,
+  category,
+  type: "select",
+  currentValue: chosen[id] ?? "",
+  options: values.map((value) => ({ value, name: value })),
+});
+const configOptions = (): acp.SessionConfigOption[] => [option("model", "model", ["fake-default", "fake-large"]), option("effort", "thought_level", ["low", "medium", "high"])];
+
 const git = (dir: string, ...args: string[]): unknown => execFileSync("git", ["-c", "user.name=fake", "-c", "user.email=fake@example.com", ...args], { cwd: dir, stdio: "ignore" });
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -60,6 +71,24 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
       return { stopReason: "max_turn_requests" };
     case "rejected":
       throw acp.RequestError.internalError({ errorKind: argument }, "the provider refused the request");
+    case "env":
+      await say(process.env[argument] ?? "");
+      break;
+    case "args":
+      await say(JSON.stringify(process.argv.slice(2)));
+      break;
+    case "model":
+      await say(JSON.stringify(chosen));
+      break;
+    case "drop": {
+      // fake:drop:<NAME>: the variable's value said in two halves, and as a tool's input and output.
+      const value = process.env[argument] ?? "";
+      await say(value.slice(0, value.length / 2));
+      await say(value.slice(value.length / 2));
+      await client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "read_thing", kind: "other", status: "pending", rawInput: { said: value } } });
+      await client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [{ type: "content", content: { type: "text", text: `got ${value}` } }] } });
+      break;
+    }
     case "environment":
       await say(JSON.stringify(process.env));
       break;
@@ -134,12 +163,16 @@ acp
     const sessionId = `fake_${randomBytes(8).toString("hex")}`;
     folders.set(sessionId, ctx.params.cwd);
     servers.set(sessionId, ctx.params.mcpServers ?? []);
-    return { sessionId };
+    return { sessionId, configOptions: configOptions() };
   })
   .onRequest(acp.methods.agent.session.resume, (ctx) => {
     folders.set(ctx.params.sessionId, ctx.params.cwd);
     servers.set(ctx.params.sessionId, ctx.params.mcpServers ?? []);
-    return {};
+    return { configOptions: configOptions() };
+  })
+  .onRequest(acp.methods.agent.session.setConfigOption, (ctx) => {
+    chosen[ctx.params.configId] = String(ctx.params.value);
+    return { configOptions: configOptions() };
   })
   .onRequest(acp.methods.agent.session.close, () => ({}))
   .onRequest(acp.methods.agent.session.prompt, (ctx) =>

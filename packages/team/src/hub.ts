@@ -11,9 +11,11 @@ import {
 } from "@reemoat/protocol";
 import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
 import { bearerToken } from "../../../src/http.js";
+import { cancelQueuedOn } from "./agentruns.js";
 import type { Feed } from "./feed.js";
 import type { Identity, MachineIdentity } from "./identity.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
+import type { Vault } from "./secrets.js";
 import { appendEvents, claimRuns, finishRun, settleRuns, startRun, waitRun, type Ack } from "./runs.js";
 
 const HELLO_WAIT_MS = 10_000;
@@ -40,6 +42,7 @@ export interface HubOptions {
   feed: Feed;
   identity: Identity;
   lostAfterMs: number;
+  vault: Vault;
   onWarning: (message: string) => void;
 }
 
@@ -201,6 +204,7 @@ export class Hub {
       // Marked last, so a removal that failed half way can be asked again.
       await settleRuns(feed, machineId, null, this.tell);
       await pool.query("UPDATE machines SET removed_at = $2 WHERE id = $1", [machineId, Date.now()]);
+      await cancelQueuedOn(feed, machineId, this.tell);
     });
   }
 
@@ -219,10 +223,12 @@ export class Hub {
     const { machine, socket } = link;
     if (socket.readyState !== WebSocket.OPEN) return;
     const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
+    // A computer that changed hands does not get the earlier owner's secrets.
+    await pool.query("UPDATE agents SET env = NULL, args = NULL WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     await pool.query(
-      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs) VALUES ($1, $2, $3, $4, $5, $6, $7) " +
-        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, removed_at = NULL",
-      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true],
+      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) " +
+        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, removed_at = NULL, lost_at = NULL",
+      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true],
     );
     const older = this.links.get(machine.id);
     this.links.set(machine.id, link);
@@ -246,7 +252,7 @@ export class Hub {
     const answer = (reply: TeamServerMessage): void => {
       if (link.socket.readyState === WebSocket.OPEN) link.socket.send(JSON.stringify(reply));
     };
-    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell) });
+    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell, this.options.vault) });
     let ack: Ack;
     if (message.type === "run_waiting") ack = await waitRun(feed, machineId, message.run, message.attempt, message.folder, message.by);
     else if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session, this.tell);
@@ -260,6 +266,9 @@ export class Hub {
     if (this.links.get(machineId) !== link) return;
     this.links.delete(machineId);
     this.goneAt.set(machineId, Date.now());
+    this.options.pool
+      .query("UPDATE machines SET lost_at = $2 WHERE id = $1", [machineId, Date.now()])
+      .catch((error: unknown) => this.options.onWarning(`link ${machineId}: ${String(error)}`));
     for (const dial of this.dials.values()) if (dial.machineId === machineId) dial.fail(offline());
     this.onGone(machineId);
   }

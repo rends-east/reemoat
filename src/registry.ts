@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
+import type { TeamRunSettings } from "@reemoat/protocol";
+import { Mask } from "./mask.js";
 import { AgentUnavailableError, ASK_NOTE_HARNESSES, QUESTION_TOOL_HARNESSES, type AgentId } from "./acp/agents.js";
 import {
   isTerminalAsyncTaskState,
@@ -1073,6 +1075,8 @@ export class ManagedSession {
   private pinnedValue: boolean;
   private peerMessagesOffValue: boolean;
   private purposeValue: SessionPurpose | null;
+  private runSettings: TeamRunSettings | null = null;
+  private mask: Mask | null = null;
   readonly teamRun: boolean;
   /** A team run that is a turn of a chat, which the team tools differ for. */
   readonly teamChat: boolean;
@@ -1580,6 +1584,16 @@ export class ManagedSession {
     return this.ultracodeChoice ?? this.ultracodeDefault();
   }
 
+  /** A team run's own settings: held in this object while the run lasts, and written to no row and no log. */
+  setRunSettings(settings: TeamRunSettings | null): void {
+    this.runSettings = settings;
+    const mask = Mask.of(settings);
+    // Kept once set: the process may still speak after the run has let go of it.
+    if (mask === null) return;
+    this.mask = mask;
+    this.log.redact = (event) => mask.value(event);
+  }
+
   private get assembled(): { system?: SystemId; model?: string } {
     if (this.customAgent === null) return {};
     const one = this.resolveCustomAgent(this.customAgent);
@@ -1603,6 +1617,8 @@ export class ManagedSession {
     return {
       agent: this.agent,
       ...this.assembled,
+      ...(this.runSettings === null ? {} : { launch: { env: this.runSettings.env, args: this.runSettings.args } }),
+      ...((this.runSettings?.model ?? null) === null ? {} : { model: this.runSettings!.model, requireModel: true }),
       cwd: this.cwd,
       sessionKey: this.id,
       permissions: this.resolvePermission,
@@ -1714,7 +1730,9 @@ export class ManagedSession {
     }
 
     const previousExit = this.exitRecord;
-    const wantedConfig = this.agentConfigState;
+    // What the run sets for itself is not put back to what the conversation last ran on.
+    const own = [(this.runSettings?.model ?? null) === null ? null : "model", (this.runSettings?.effort ?? null) === null ? null : "thought_level"];
+    const wantedConfig = { ...this.agentConfigState, options: this.agentConfigState.options.filter((one) => !own.includes(one.category)) };
     this.armForStart();
 
     if (!quiet) {
@@ -2109,7 +2127,7 @@ export class ManagedSession {
     if (this.exitRecord) return;
     this.exitRecord = {
       reason: this.startAbandoned ? "start_timeout" : "start_failed",
-      detail: clip(describeError(error), MAX_EXIT_DETAIL_CHARS),
+      detail: clip(this.mask?.text(describeError(error)) ?? describeError(error), MAX_EXIT_DETAIL_CHARS),
       at: Date.now(),
       agentHandle: null,
       agentConfirmedDead: true,
@@ -3536,6 +3554,8 @@ export interface CreateSessionOptions {
   teamRun?: boolean;
   teamChat?: boolean;
   teamDoc?: boolean;
+  /** A team run's launch settings. Never read from a request body and never stored. */
+  runSettings?: TeamRunSettings | null;
 }
 
 export type WorktreePolicy = "auto" | "require" | "never";
@@ -4165,8 +4185,15 @@ export class SessionRegistry {
     // Announced before launch so observers attach before the agent's first event; origin is kept nowhere.
     this.announce(managed, "created", options.origin ?? null);
 
+    managed.setRunSettings(options.runSettings ?? null);
     // On failure the worktree is deliberately kept; the session stays listed and terminal.
-    await managed.start();
+    try {
+      await managed.start();
+    } catch (error) {
+      // Or a person taking the session up would start it with them.
+      managed.setRunSettings(null);
+      throw error;
+    }
     return managed;
   }
 

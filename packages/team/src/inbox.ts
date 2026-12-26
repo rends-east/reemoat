@@ -17,6 +17,7 @@ export interface Row {
   /** Null for a row of a document, which `docId` then names. */
   taskId: string | null;
   docId?: string;
+  autopilotId?: string;
   key: string | null;
   title: string;
   unread: boolean;
@@ -52,7 +53,7 @@ function query(sight: Sight) {
   const seen = taskCondition(sight, params, "t.project_id");
   const own = "i.workspace_id = $1 AND i.user_id = $2 AND $3::bigint > 0";
   const task = `t.id IS NOT NULL AND ${seen}`;
-  const either = guest(sight) ? `i.doc_id IS NULL AND ${task}` : `(i.doc_id IS NOT NULL OR (${task}))`;
+  const either = guest(sight) ? `i.doc_id IS NULL AND i.autopilot_id IS NULL AND ${task}` : `(i.doc_id IS NOT NULL OR i.autopilot_id IS NOT NULL OR (${task}))`;
   return {
     params,
     bind: (value: unknown): string => `$${params.push(value)}`,
@@ -75,7 +76,7 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
     "SELECT n.comment_id, n.run_id FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.read_to AND NOT n.retired " +
     "AND (n.comment_id IS NOT NULL OR n.kind = 'task_failed') ORDER BY n.ord LIMIT 1";
   const found = await db.query(
-    `SELECT i.task_id, i.doc_id, i.unread, i.snoozed_until, i.archived_at, ${SORT} AS at, t.number, t.title, x.kind, x.level, x.actor_type, x.actor_id, x.comment_id, x.run_id, x.details, ` +
+    `SELECT i.task_id, i.doc_id, i.autopilot_id, i.unread, i.snoozed_until, i.archived_at, ${SORT} AS at, t.number, t.title, x.kind, x.level, x.actor_type, x.actor_id, x.comment_id, x.run_id, x.details, ` +
       `c.text, o.comment_id AS old_comment, o.run_id AS old_run ${FROM} ${narrow === "" ? "LEFT JOIN" : "JOIN"} LATERAL (${shown}) x ON true ` +
       `LEFT JOIN LATERAL (${oldest}) o ON true LEFT JOIN comments c ON c.id = x.comment_id AND NOT c.deleted WHERE ${where} ORDER BY ${order} ${limit}`,
     built.params,
@@ -83,7 +84,7 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
   return found.rows.map((row) => {
     const [commentId, runId] = row.old_comment === null && row.old_run === null ? [row.comment_id, row.run_id] : [row.old_comment, row.old_run];
     return {
-      ...(row.doc_id === null ? { taskId: row.task_id, key: `${sight.prefix}-${row.number}`, title: row.title } : { docId: row.doc_id, taskId: null, key: null, title: row.details?.title ?? "" }),
+      ...about(row, sight),
       unread: row.unread,
       kind: row.kind,
       level: row.level,
@@ -91,13 +92,20 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
       at: Number(row.at),
       commentId: row.comment_id,
       runId: row.run_id,
-      excerpt: row.doc_id !== null ? excerpt(row.details?.excerpt ?? "") : row.text === null ? null : excerpt(row.text),
+      excerpt: row.doc_id !== null ? excerpt(row.details?.excerpt ?? "") : row.autopilot_id !== null ? null : row.text === null ? null : excerpt(row.text),
       details: row.details,
       snoozedUntil: row.snoozed_until === null || Number(row.snoozed_until) <= Number(built.params[2]) ? null : Number(row.snoozed_until),
       archivedAt: row.archived_at === null ? null : Number(row.archived_at),
       target: { ...(commentId === null ? {} : { commentId }), ...(runId === null ? {} : { runId }) },
     };
   });
+}
+
+/** A row is of a task, a document or an autopilot; the last two keep their title in the notice. */
+function about(row: pg.QueryResultRow, sight: Sight): Pick<Row, "taskId" | "docId" | "autopilotId" | "key" | "title"> {
+  if (row.doc_id !== null) return { docId: row.doc_id, taskId: null, key: null, title: row.details?.title ?? "" };
+  if (row.autopilot_id !== null) return { autopilotId: row.autopilot_id, taskId: null, key: null, title: row.details?.title ?? "" };
+  return { taskId: row.task_id, key: `${sight.prefix}-${row.number}`, title: row.title };
 }
 
 const excerpt = (text: string): string => clean(text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").replace(/\s+/g, " ").trim().slice(0, EXCERPT));
@@ -151,8 +159,8 @@ export async function archivedRows(pool: pg.Pool, workspaceId: string, userId: s
     const page = found.slice(0, limit);
     const last = page.at(-1);
     if (found.length <= limit || last === undefined) return { rows: page, next: null };
-    const stood = (await db.query("SELECT sort_at FROM inbox WHERE task_id = $1 AND user_id = $2", [last.docId ?? last.taskId, userId])).rows[0].sort_at;
-    return { rows: page, next: Buffer.from(`${mark} ${stood} ${last.docId ?? last.taskId}`).toString("base64url") };
+    const stood = (await db.query("SELECT sort_at FROM inbox WHERE task_id = $1 AND user_id = $2", [last.docId ?? last.autopilotId ?? last.taskId, userId])).rows[0].sort_at;
+    return { rows: page, next: Buffer.from(`${mark} ${stood} ${last.docId ?? last.autopilotId ?? last.taskId}`).toString("base64url") };
   });
 }
 
@@ -183,9 +191,11 @@ async function own<T>(feed: Feed, workspaceId: string, userId: string, work: (un
 }
 
 /** What a row's address names: a task the person sees, or a document they have a row for. */
-async function heldRow(db: pg.PoolClient, sight: Sight, id: string): Promise<{ project: string | null | undefined; taskId: string | null; docId?: string; task: pg.QueryResultRow | null }> {
-  const doc = guest(sight) ? 0 : (await db.query("SELECT 1 FROM inbox WHERE task_id = $1 AND user_id = $2 AND workspace_id = $3 AND doc_id IS NOT NULL", [id, sight.userId, sight.workspaceId])).rowCount;
-  if (doc !== 0) return { project: undefined, taskId: null, docId: id, task: null };
+async function heldRow(db: pg.PoolClient, sight: Sight, id: string): Promise<{ project: string | null | undefined; taskId: string | null; docId?: string; autopilotId?: string; task: pg.QueryResultRow | null }> {
+  const other = guest(sight)
+    ? undefined
+    : (await db.query("SELECT doc_id, autopilot_id FROM inbox WHERE task_id = $1 AND user_id = $2 AND workspace_id = $3 AND (doc_id IS NOT NULL OR autopilot_id IS NOT NULL)", [id, sight.userId, sight.workspaceId])).rows[0];
+  if (other !== undefined) return { project: undefined, taskId: null, ...(other.doc_id === null ? { autopilotId: id } : { docId: id }), task: null };
   const task = await heldTask(db, sight, id);
   return { project: task.project_id, taskId: id, task };
 }
@@ -207,7 +217,7 @@ export async function actOnRow(feed: Feed, workspaceId: string, userId: string, 
     const row = await heldRow(unit.db, sight, taskId);
     const { set, when } = ACTIONS[action];
     const done = await unit.db.query(`UPDATE inbox i SET ${set} WHERE i.task_id = $1 AND i.user_id = $2 AND $3::bigint > 0 AND ${when}`, [taskId, userId, Date.now()]);
-    if (done.rowCount !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId);
+    if (done.rowCount !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId, row.autopilotId);
     return { changed: done.rowCount ?? 0 };
   });
 }
@@ -247,7 +257,7 @@ export async function snooze(feed: Feed, workspaceId: string, userId: string, ta
         "WHERE i.task_id = $1 AND i.user_id = $2",
       [taskId, userId, until],
     );
-    await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId);
+    await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId, row.autopilotId);
     const built = query(sight);
     return (await rows(unit.db, sight, built, `${built.mine} AND i.task_id = ${built.bind(taskId)}`, "i.task_id"))[0] as Row;
   });
@@ -268,7 +278,7 @@ export async function unsnooze(feed: Feed, workspaceId: string, userId: string, 
       const unread = wanted.read ? ", unread = EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.snoozed_at)" : "";
       changed = (await unit.db.query(`UPDATE inbox i SET snoozed_until = NULL${unread} WHERE ${asleep}`, params)).rowCount ?? 0;
     }
-    if (changed !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId);
+    if (changed !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId, row.autopilotId);
     return { changed };
   });
 }
@@ -284,7 +294,7 @@ export async function removeRow(feed: Feed, workspaceId: string, userId: string,
     const there = await unit.db.query(`SELECT 1 FROM inbox WHERE task_id = $1 AND user_id = $2 AND archived_at IS ${archived ? "NOT NULL" : "NULL"}`, [taskId, userId]);
     if (there.rowCount === 0) throw notFound();
     await erase(unit, taskId, userId);
-    await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId);
+    await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId, row.autopilotId);
   });
 }
 

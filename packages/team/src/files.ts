@@ -1,4 +1,5 @@
 import type { IncomingMessage } from "node:http";
+import { happened } from "./wakeevents.js";
 import type pg from "pg";
 import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
@@ -183,6 +184,7 @@ export async function attachToTask(feed: Feed, workspaceId: string, actor: Actor
       await unit.db.query("UPDATE tasks SET updated_at = $2 WHERE id = $1", [taskId, Date.now()]);
       await announceTask(unit, workspaceId, taskId);
     }
+    for (const id of ids) happened(unit, { workspaceId, taskId, actor: authorOf(actor), runId: actor.run?.id ?? null, kind: "file.added", ref: id });
     const { rows } = await unit.db.query("SELECT * FROM files WHERE id = ANY($1) ORDER BY ord", [ids]);
     return rows.map(fileOf);
   });
@@ -198,6 +200,7 @@ export async function deleteFile(feed: Feed, store: Store, workspaceId: string, 
     if (row.by_type !== "person" || row.by_id !== actor.userId) need(sight, "owner", "admin");
     await discard(unit, store, "id = $1", [fileId]);
     if (row.task_id === null) return;
+    happened(unit, { workspaceId, taskId: row.task_id, actor: authorOf(actor), runId: actor.run?.id ?? null, kind: "file.removed", ref: fileId });
     const comment = row.comment_id === null ? undefined : await commentRow(unit.db, row.comment_id);
     if (comment !== undefined) await announceComment(unit, comment, "comment.changed");
     else await announceTask(unit, workspaceId, row.task_id);

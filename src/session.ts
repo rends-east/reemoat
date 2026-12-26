@@ -87,7 +87,7 @@ import type {
   SessionEvent,
 } from "./events.js";
 import { LocalRuntime } from "./runtime/local.js";
-import type { AgentHandle, SessionRuntime } from "./runtime/types.js";
+import type { AgentHandle, SessionRuntime, RunLaunch } from "./runtime/types.js";
 import { describeError } from "./http.js";
 
 const AUTH_REQUIRED = -32000;
@@ -210,6 +210,10 @@ export interface SessionOptions {
   mcpServers?: ((capabilities: acp.McpCapabilities, launch: McpLaunch) => acp.McpServer[]) | null;
   // The registry's own id for this session, the same at every launch: it names a home a door keeps per session.
   sessionKey?: string | null;
+  // A run's own environment and arguments on a team server.
+  launch?: RunLaunch | null;
+  // The model is the run's own: unpinned, the launch fails on a resume too.
+  requireModel?: boolean;
 }
 
 /** A bearer minted before the spawn and already in the agent's environment under `env`. */
@@ -248,6 +252,13 @@ export class SystemRoutingError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SystemRoutingError";
+  }
+}
+
+export class ModelNotPinnedError extends SystemRoutingError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ModelNotPinnedError";
   }
 }
 
@@ -553,7 +564,7 @@ export class Session {
     const session = Session.adopt(options, client, response.sessionId, response, mcpServers);
     try {
       const unpinned = await pinNativeModel(session, options);
-      if (unpinned !== null) throw new SystemRoutingError(unpinned);
+      if (unpinned !== null) throw options.requireModel === true ? new ModelNotPinnedError(unpinned) : new SystemRoutingError(unpinned);
     } catch (error) {
       await session.dispose();
       throw error;
@@ -648,6 +659,10 @@ export class Session {
       unpinned =
         `${options.agent} would not put this conversation back on ` +
         `${JSON.stringify(options.model ?? "")} (${describeError(error)}).`;
+    }
+    if (unpinned !== null && options.requireModel === true) {
+      await session.dispose();
+      throw new ModelNotPinnedError(unpinned);
     }
     if (unpinned !== null) {
       const current = session.modelOption?.value;
@@ -2150,7 +2165,7 @@ async function launchThroughDoor(
   try {
     client = await AcpClient.launch(
       config,
-      await runtime.launch(options.agent, { ...spawnEnvOf(options, bearer), ...door?.env }, pairing, options.cwd),
+      await runtime.launch(options.agent, { ...spawnEnvOf(options, bearer), ...door?.env }, pairing, options.cwd, options.launch),
       {
         fileIo,
         elicitation: options.elicitations != null,

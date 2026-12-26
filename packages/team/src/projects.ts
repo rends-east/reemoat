@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { pauseAutopilots } from "./autopilots.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
@@ -138,6 +139,7 @@ export async function archiveProject(feed: Feed, workspaceId: string, userId: st
     if (before.archived === archived) throw new Refusal(409, archived ? "project_archived" : "project_not_archived", archived ? "that project is archived" : "that project is not archived");
     await unit.db.query("UPDATE projects SET archived = $2 WHERE id = $1", [projectId, archived]);
     await announceProject(unit, workspaceId, projectId, "project.changed");
+    if (archived) await pauseAutopilots(unit, workspaceId, { project: projectId });
     return projectOf(sight, await held(unit.db, workspaceId, projectId));
   });
 }
