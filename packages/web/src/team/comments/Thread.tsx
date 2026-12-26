@@ -13,6 +13,7 @@ import { SkillChips } from "../skills/Chips";
 import { actorName, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
 import type { Comment, Task } from "../types";
 import { Composer, dropEdit } from "./Composer";
+import { InRunsSession } from "../session/RunLink";
 import { useNames } from "./names";
 
 export function SystemLine({ comment }: { comment: Comment }): ReactNode {
@@ -67,7 +68,9 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
           </div>
         ) : (
           <div className="text-sm wrap-anywhere">
-            <Markdown text={shownText(comment.text)} finished />
+            <InRunsSession runId={comment.runId}>
+              <Markdown text={shownText(comment.text)} finished />
+            </InRunsSession>
           </div>
         )}
         {!editing && <SkillChips text={comment.text} className="mt-1" />}
