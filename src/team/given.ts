@@ -70,12 +70,12 @@ export class Given {
     return new Given(root);
   }
 
-  async lay(runId: string, skills: TeamClaimedSkill[], fetch: (skillId: string) => Promise<SkillBundle>): Promise<Laid> {
+  async lay(runId: string, skills: TeamClaimedSkill[], load: (skillId: string) => Promise<SkillBundle>): Promise<Laid> {
     const given: TeamRunGiven = { instructions: true, skills: [], not: [] };
     const listed: string[] = [];
     const taken = new Set<string>();
     for (const skill of skills) {
-      const bundle = await fetch(skill.id);
+      const bundle = await load(skill.id);
       const slug = slugOf(bundle.name, taken);
       const folder = join(this.root, runId, "skills", slug);
       await mkdir(folder, { recursive: true, mode: 0o700 });
