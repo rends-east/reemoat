@@ -358,7 +358,7 @@ function Foot({ connection, session, events, agent, sessionId, down }: {
       {off === null && ended && <p className="text-xs text-muted">This session ended. Saying something takes it up again.</p>}
       {result?.kind === "sent" && result.note !== null && <p role="status" className="text-xs text-muted">{result.note}</p>}
       {result !== null && result.kind !== "sent" && <p role="alert" className="text-xs text-danger">{result.message}</p>}
-      <div className="shrink-0 rounded-2xl border border-edge-strong bg-surface p-2 shadow-sm">
+      <div className="shrink-0 rounded-2xl border border-edge-strong bg-surface p-2 shadow-sm [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
         <textarea
           {...VERBATIM_FIELD}
           rows={1}
@@ -372,7 +372,7 @@ function Foot({ connection, session, events, agent, sessionId, down }: {
           aria-label="Message"
           aria-keyshortcuts="Meta+Enter Control+Enter"
           placeholder={`Message ${agent}…`}
-          className="block max-h-40 w-full resize-none bg-transparent px-2 py-1 text-base outline-none [field-sizing:content] sm:text-sm"
+          className="no-focus-ring block max-h-40 w-full resize-none bg-transparent px-2 py-1 text-base outline-none [field-sizing:content] sm:text-sm"
         />
         <div className="mt-1 flex items-center justify-end gap-1.5">
           {canCancelTurn(session) && (

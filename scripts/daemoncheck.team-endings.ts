@@ -199,6 +199,28 @@ await step(101_000);
 await until(() => (quiet.pump(), quiet.finish("r_tool")), 3_000);
 check("and that has its end as well", quiet.finish("r_tool")?.error?.code, "idle_watchdog");
 
+// An adapter that answers the words sent into its turn and never says the turn is over.
+process.env["FAKECLI_STEERS"] = "1";
+const deaf = daemon({ clock: () => wall, monotonic: () => mono, watchdog: { idleMs: 10 * HOUR, toolMs: 10 * HOUR } });
+const pass = async (ms: number): Promise<void> => {
+  wall += ms;
+  mono += ms;
+  await pause(1_200);
+  deaf.pump();
+};
+for (const run of ["r_deaf", "r_plain"]) deaf.runner.take(claimed(run, "fake:deaf", { cwd: tmp("daemoncheck-endings-deaf-") }));
+await until(() => (deaf.pump(), ["r_deaf", "r_plain"].every((run) => deaf.heard.some((one) => one.type === "run_events" && one.run === run && JSON.stringify(one).includes("WORKING")))));
+check("a person's words go into a turn under way", await deaf.runner.say("r_deaf", 1, "MORE"), "delivered");
+await pass(60_000);
+check("a minute of silence after them does not end it", deaf.finish("r_deaf"), undefined);
+await pass(61_000);
+await until(() => (deaf.pump(), deaf.finish("r_deaf")), 3_000);
+check("two do, and what it answered is its answer", [deaf.finish("r_deaf")?.outcome, deaf.finish("r_deaf")?.text?.includes("HEARD MORE")], ["succeeded", true]);
+check("a turn nobody spoke into is left alone", deaf.finish("r_plain"), undefined);
+deaf.runner.cancel("r_plain");
+await until(() => (deaf.pump(), deaf.finish("r_plain")), 3_000);
+delete process.env["FAKECLI_STEERS"];
+
 // Folders left behind.
 const git = (dir: string, ...args: string[]): string => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", ...args], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const repo = tmp("daemoncheck-endings-repo-");

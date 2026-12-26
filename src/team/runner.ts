@@ -43,6 +43,8 @@ const CHANNEL_NOTE = "This chat is held in a messenger. team_channel_history rea
 const DEFAULT_SLOTS = 4;
 const CANCEL_GRACE_MS = 5_000;
 const LOOK_EVERY_MS = 500;
+/** claude's adapter now and then answers words sent into a turn and never says the turn is over; this much silence after the answer ends it. */
+const STEERED_SILENCE_MS = 120_000;
 const UNANSWERED_MS = 30_000;
 const BATCH_BYTES = 3 * 1024 * 1024;
 const MEND_MS = 10 * 60_000;
@@ -133,6 +135,8 @@ interface Run {
   revoke: (() => void) | null;
   /** Ends the wait on the turn. */
   settle: (() => void) | null;
+  /** The person's words went into the turn under way. */
+  steered: boolean;
   /** The server no longer wants to hear of it. */
   orphaned: boolean;
 }
@@ -178,6 +182,7 @@ function newRun(claimed: TeamClaimedRun): Run {
     cancelled: false,
     grace: null,
     settle: null,
+    steered: false,
     revoke: null,
     orphaned: false,
   };
@@ -327,9 +332,13 @@ export class TeamRunner {
     const run = this.runs.get(id);
     const managed = run?.managed ?? null;
     if (run === undefined || managed === null || run.claimed.attempt !== attempt || run.cancelled || run.finish !== null || this.closing) return "refused";
-    const delivery = managed.snapshot().midTurnDelivery;
+    const { midTurnDelivery: delivery, turn } = managed.snapshot();
+    // With no turn yet the words would become the run's first prompt.
+    if (turn === null) return "refused";
     if (delivery !== "steer") return delivery === null ? "refused" : "unsupported";
-    return (await managed.sendMidTurn(text, [], "plugin")).kind === "steered" ? "delivered" : "refused";
+    if ((await managed.sendMidTurn(text, [], "plugin")).kind !== "steered") return "refused";
+    run.steered = true;
+    return "delivered";
   }
 
   /** The daemon is going: each run stops its agent and leaves its folder, as far as the time allows. */
@@ -764,6 +773,9 @@ export class TeamRunner {
       const meter = managed.meter;
       const before = { spentUsd: meter?.spentUsd ?? 0, unpriced: meter?.unpriced ?? 0 };
       let ended = false;
+      let answered = false;
+      let closing = false;
+      run.steered = false;
       const settle = (end: TurnEnd): void => {
         if (over) return;
         over = true;
@@ -781,6 +793,7 @@ export class TeamRunner {
         if (over) return;
         managed.log.flush();
         if (over) return;
+        if (closing) return settle({ outcome: "succeeded", error: null });
         const why = said ?? managed.exit?.detail ?? "the agent stopped before its turn ended";
         const reason = failureReason({ text: why, error: data });
         settle(failure(reason === "agent_error" && managed.terminal ? "agent_exited" : reason, why));
@@ -811,6 +824,8 @@ export class TeamRunner {
               if (event.status === "completed" || event.status === "failed") running.delete(event.toolCallId);
               else if (event.type === "tool_call" || event.status === "in_progress") running.add(event.toolCallId);
             }
+            if (event.type === "text") answered = event.role === "agent" && !event.thought;
+            else if (event.type === "tool_call" || event.type === "prompt") answered = false;
             run.said.add(event);
             for (const passed of run.outgoing.pass(event)) {
               const told = runEvent(passed);
@@ -826,7 +841,7 @@ export class TeamRunner {
             ended = true;
             if (event.models === undefined) run.spent.tokensLost = true;
             else counted(run.spent, event.models);
-            if (event.stopReason === "end_turn") settle({ outcome: "succeeded", error: null });
+            if (event.stopReason === "end_turn" || closing) settle({ outcome: "succeeded", error: null });
             else if (event.stopReason === "cancelled") settle({ outcome: "cancelled", error: null });
             else {
               const why = said ?? `the agent's turn ended with ${event.stopReason}`;
@@ -843,6 +858,11 @@ export class TeamRunner {
         const [nowWall, nowMono] = [this.clock(), this.monotonic()];
         quiet += Math.max(0, Math.min(nowWall - wall, nowMono - mono));
         [wall, mono] = [nowWall, nowMono];
+        if (run.steered && answered && prompted && !over && running.size === 0 && quiet >= STEERED_SILENCE_MS) {
+          run.steered = false;
+          closing = true;
+          return void managed.cancelTurn().catch(() => undefined);
+        }
         const limit = running.size > 0 ? this.watchdog.toolMs : this.watchdog.idleMs;
         if (over || !prompted || limit <= 0 || quiet < limit) return;
         const snapshot = managed.snapshot();

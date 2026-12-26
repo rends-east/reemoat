@@ -116,6 +116,10 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
       await client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "tool_call", toolCallId: "long", title: "build", kind: "execute", status: "in_progress" } });
       await stopped;
       break;
+    case "deaf":
+      await say("WORKING");
+      await stopped;
+      return { stopReason: "cancelled" };
     case "silent":
       await stopped;
       return { stopReason: "cancelled" };
@@ -167,6 +171,7 @@ process.stdin.on("end", () => {
 acp
   .agent()
   .onRequest(acp.methods.agent.initialize, () => ({
+    ...(process.env["FAKECLI_STEERS"] === "1" ? { _meta: { steering: { supported: true } } } : {}),
     protocolVersion: acp.PROTOCOL_VERSION,
     agentCapabilities: { sessionCapabilities: { resume: {}, close: {} }, mcpCapabilities: { http: true } },
     authMethods: [],
@@ -187,6 +192,15 @@ acp
     return { configOptions: configOptions() };
   })
   .onRequest(acp.methods.agent.session.close, () => ({}))
+  .onRequest(
+    "_session/steering",
+    (params) => params as { sessionId: string; prompt: { type: string; text?: string }[] },
+    async (ctx) => {
+      const text = ctx.params.prompt.map((block) => block.text ?? "").join("");
+      await ctx.client.notify(acp.methods.client.session.update, { sessionId: ctx.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `HEARD ${text}` } } });
+      return { outcome: "injected" };
+    },
+  )
   .onRequest(acp.methods.agent.session.prompt, (ctx) =>
     turn(ctx.params.sessionId, ctx.params.prompt.map((block) => (block.type === "text" ? block.text : "")).join(""), ctx.client),
   )

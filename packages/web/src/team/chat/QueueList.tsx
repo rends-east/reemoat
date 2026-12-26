@@ -61,7 +61,7 @@ export function QueueList({ chat, waiting }: { chat: Chat; waiting: Queue["waiti
               setDragged(null);
             }}
             onDragEnd={() => setDragged(null)}
-            className={`rounded-lg border border-edge bg-surface px-2.5 py-1 ${dragged === message.id ? "opacity-50" : ""}`}
+            className={`rounded-lg border border-edge bg-surface px-2.5 py-1 has-[textarea:focus]:border-fg ${dragged === message.id ? "opacity-50" : ""}`}
           >
             {editing?.id === message.id ? (
               <>
@@ -71,7 +71,7 @@ export function QueueList({ chat, waiting }: { chat: Chat; waiting: Queue["waiti
                   value={editing.text}
                   aria-label="Waiting message"
                   onChange={(event) => setEditing({ ...editing, text: event.target.value })}
-                  className="block max-h-32 w-full resize-none bg-transparent py-1 text-sm outline-none [field-sizing:content]"
+                  className="no-focus-ring block max-h-32 w-full resize-none bg-transparent py-1 text-sm outline-none [field-sizing:content]"
                 />
                 <div className="flex justify-end gap-1">
                   <Button size="sm" tone="ghost" onClick={() => setEditing(null)}>Cancel</Button>

@@ -108,7 +108,7 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
       {drafts.some((one) => one.chatId === chat.id) && !busy && back === null && <p className="mb-1.5 text-xs text-muted">A returned message is waiting. It comes here once the input is empty.</p>}
       {error !== null && <p role="alert" className="mb-1.5 text-xs text-danger">{error}</p>}
       {note && running !== null && <p role="status" className="mb-1.5 text-xs text-muted">{NEXT_NOTE}</p>}
-      <div className={`${target.over ? "bg-raised" : "bg-surface"} rounded-2xl border border-edge-strong p-2 shadow-sm`}>
+      <div className={`${target.over ? "bg-raised" : "bg-surface"} rounded-2xl border border-edge-strong p-2 shadow-sm [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg`}>
         {(input.files.length > 0 || uploads.length > 0) && (
           <div className="mb-1.5 flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto">
             <FileList files={input.files} onTakeOut={(file) => write({ ...input, files: input.files.filter((one) => one.id !== file.id) })} />
@@ -150,7 +150,7 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
           }}
           aria-label="Message"
           placeholder={`Message ${agent?.name ?? "the agent"}…`}
-          className="block max-h-40 w-full resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
+          className="no-focus-ring block max-h-40 w-full resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
         />
         <div className="mt-1 flex items-center">
           <AttachButton disabled={archived} onPick={(chosen) => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES, taken: input.files.length })} />

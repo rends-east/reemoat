@@ -5,7 +5,8 @@ import { useApp } from "../context";
 import { ago } from "../parts";
 import { go, href } from "../route";
 import { marked } from "../ties";
-import type { ChatHit } from "./model";
+import { useChats } from "./box";
+import { titleOf, type ChatHit } from "./model";
 import { chatErrorText } from "./words";
 
 export function SearchField({ value, onChange }: { value: string; onChange: (next: string) => void }): ReactNode {
@@ -36,6 +37,7 @@ const PAUSE_MS = 250;
 
 export function SearchHits({ query }: { query: string }): ReactNode {
   const { store, state } = useApp();
+  const { chats, feeds } = useChats(store.chat);
   const w = state.workspace?.id ?? "";
   const [found, setFound] = useState<{ q: string; hits: ChatHit[]; more: boolean } | { error: string } | null>(null);
   useEffect(() => {
@@ -62,13 +64,17 @@ export function SearchHits({ query }: { query: string }): ReactNode {
     }
   };
   const drawn = (text: string): ReactNode => marked(text, found.q).map((part, index) => (part.hit ? <mark key={index} className="rounded-sm bg-raised font-semibold text-fg">{part.text}</mark> : part.text));
+  const named = (hit: ChatHit): string => {
+    const chat = chats?.find((one) => one.id === hit.chatId);
+    return hit.title || (chat === undefined ? "New chat" : titleOf(chat, feeds.get(chat.id)));
+  };
   return (
     <ul aria-label="Found in chats">
       {found.hits.map((hit) => (
         <li key={`${hit.chatId}:${hit.messageId ?? ""}`}>
           <button type="button" onClick={() => go(href.chat(hit.chatId, hit.messageId ?? undefined))} className="tap flex w-full flex-col rounded-lg px-2.5 py-2 text-left hover:bg-raised/50">
             <span className="flex w-full items-center gap-1.5">
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{drawn(hit.title || "New chat")}</span>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{drawn(named(hit))}</span>
               <span className="text-2xs text-faint">{ago(hit.at)}</span>
             </span>
             {hit.excerpt !== null && <span className="line-clamp-2 text-xs text-muted wrap-anywhere">{drawn(hit.excerpt)}</span>}
