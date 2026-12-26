@@ -132,6 +132,15 @@ check("linked again, the run is still held", of("hello").at(-1)?.holding, [{ run
 socket!.send(JSON.stringify({ type: "cancel", run: "r_quiet" }));
 await until(() => of("run_finished").some((one) => one.run === "r_quiet") && working() === 0);
 
+// codex's tokens were once withheld; its adapter now sums a turn's requests (patches/).
+hand({ ...claimed("r_spend", 1, "fake:spend"), harness: "codex" });
+await until(() => of("run_finished").some((one) => one.run === "r_spend"), 20_000);
+check("a codex run says what it used, by model, like any other", of("run_finished").find((one) => one.run === "r_spend")?.usage, {
+  models: [{ model: "fake-large", input: 20, output: 10, cacheRead: 6, cacheWrite: 0 }],
+  costUsd: null,
+});
+await until(() => working() === 0);
+
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);

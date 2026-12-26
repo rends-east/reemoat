@@ -35,7 +35,8 @@ minimumReleaseAgeExclude:
   - '@agentclientprotocol/claude-agent-acp@0.73.0'
   - '@agentclientprotocol/codex-acp@1.8.0'
 
-# The claude adapter's one patch (Q6.121, Q6.130). A bump of the pin is a re-patch: pnpm refuses one that no longer applies.
-# `build-daemon.mjs` applies the same file, and `pincheck` holds the key to the pin.
+# claude's asks for the effort level (Q6.121, Q6.130), codex's sums a turn's tokens. A bump of a pin is a re-patch: pnpm refuses one that no longer applies.
+# `build-daemon.mjs` applies the same files, and `pincheck` holds each key to its pin.
 patchedDependencies:
   '@agentclientprotocol/claude-agent-acp@0.73.0': patches/@agentclientprotocol__claude-agent-acp@0.73.0.patch
+  '@agentclientprotocol/codex-acp@1.8.0': patches/@agentclientprotocol__codex-acp@1.8.0.patch

@@ -80,9 +80,6 @@ interface Spent {
   costLost: boolean;
 }
 
-// Its figures are of the last model request alone, so a turn's would be too low.
-const NO_TOKENS: ReadonlySet<string> = new Set(["codex"]);
-
 /** Events and the finish stay here until the server has acked them. */
 interface Run {
   readonly claimed: TeamClaimedRun;
@@ -177,8 +174,8 @@ function counted(spent: Spent, models: readonly TeamModelUse[]): void {
   }
 }
 
-function usageOf(spent: Spent, harness: string): { usage?: TeamRunUsage } {
-  const models = spent.tokensLost || NO_TOKENS.has(harness) ? [] : [...spent.models.values()];
+function usageOf(spent: Spent): { usage?: TeamRunUsage } {
+  const models = spent.tokensLost ? [] : [...spent.models.values()];
   const costUsd = spent.costLost || !(spent.costUsd > 0) ? null : Math.min(Math.round(spent.costUsd * 1e9) / 1e9, TEAM_COST_MAX_USD);
   return models.length === 0 && costUsd === null ? {} : { usage: { models, costUsd } };
 }
@@ -416,7 +413,7 @@ export class TeamRunner {
     if (run.grace !== null) clearTimeout(run.grace);
     run.wait = null;
     const ran: Finish = run.cancelled ? { outcome: "cancelled", text, error: null, handover } : { ...end, text, handover };
-    const done: Finish = { ...ran, ...usageOf(run.spent, run.claimed.harness) };
+    const done: Finish = { ...ran, ...usageOf(run.spent) };
     run.finish = run.mask === null ? done : run.mask.value(done);
     this.changed();
   }

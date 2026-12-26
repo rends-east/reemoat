@@ -81,7 +81,7 @@ for (const adapter of ADAPTERS) {
   }
 }
 
-// A patch is keyed on a version, so it is one more place a pin is written; the claude adapter's carries `_reemoat/effort` (Q6.121).
+// A patch is keyed on a version, so it is one more place a pin is written. claude's carries `_reemoat/effort` (Q6.121), codex's a turn's tokens.
 const patchBlock = (workspaceYaml.split(/^patchedDependencies:\s*$/m)[1] ?? "").split(/^(?=[^\s#])/m)[0] ?? "";
 const patches = [...patchBlock.matchAll(/^\s+'((?:@[^/\s']+\/)?[^@\s']+)@([^']+)':\s*(\S+)\s*$/gm)].map((match) => ({
   name: match[1] ?? "",
@@ -93,6 +93,9 @@ check(
   patches.some((patch) => patch.name === "@agentclientprotocol/claude-agent-acp"),
   true,
 );
+// Without it codex's usage is its last model request alone, which src/team/runner.ts would report as the run's.
+const codexPatch = patches.find((patch) => patch.name === "@agentclientprotocol/codex-acp");
+check("the codex adapter is patched to sum a turn's tokens", codexPatch !== undefined && readFileSync(new URL(codexPatch.file, root), "utf8").includes("+      this.sessionState.turnTokenUsage ="), true);
 for (const patch of patches) {
   const inPackage = capture(packageJson, new RegExp(`"${escapeForRegex(patch.name)}":\\s*"([^"]+)"`));
   check(`the patch for ${patch.name} names the pinned version`, patch.version, inPackage);

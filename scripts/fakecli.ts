@@ -67,6 +67,14 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
   }
   const [, word, argument = ""] = /fake:(\w+)(?::(\S+))?/.exec(prompt) ?? [];
   switch (word) {
+    case "spend":
+      // A turn's tokens as an adapter names them, in the answer and by model.
+      await say("spent");
+      return {
+        stopReason: "end_turn",
+        usage: { totalTokens: 36, inputTokens: 20, cachedReadTokens: 6, outputTokens: 10 },
+        _meta: { quota: { model_usage: [{ model: "fake-large", token_count: { inputTokens: 20, cachedInputTokens: 6, outputTokens: 10 } }] } },
+      };
     case "steps":
       return { stopReason: "max_turn_requests" };
     case "rejected":
