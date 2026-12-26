@@ -3,7 +3,7 @@ import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import type { Unit } from "./feed.js";
 import { notFound } from "./refusal.js";
-import { runOf, type Run } from "./runs.js";
+import { runOf, stampStop, type Run } from "./runs.js";
 import { requireSight, seenRun, seenTask, taskCondition, taskSeer, visibleProjects, type Sight } from "./sight.js";
 import { reactionsOf, type Reaction } from "./reactions.js";
 import { linksOf, shownLinks, type Links } from "./ties.js";
@@ -140,7 +140,8 @@ export async function readTask(pool: pg.Pool, workspaceId: string, actor: Actor,
       await heldTask(db, sight, taskId);
       const task = await viewedTask(db, sight, taskId);
       const runs = (await db.query(RUNS_OF, [taskId])).rows.map((one) => seenRun(sight, runOf(one)));
-      return { ...task, runs };
+      const stamped = await stampStop(db, sight, runs);
+      return { ...task, run: stamped[0] ?? null, runs: stamped };
     },
     reading,
   );

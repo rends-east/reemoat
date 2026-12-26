@@ -17,6 +17,7 @@ const Providers = lazy(() => import("./Providers").then((module) => ({ default: 
 const Plugins = lazy(() => import("./Plugins").then((module) => ({ default: module.Plugins })));
 const Behaviour = lazy(() => import("./Behaviour").then((module) => ({ default: module.Behaviour })));
 const Messaging = lazy(() => import("./Behaviour").then((module) => ({ default: module.Messaging })));
+const SelfUpdate = lazy(() => import("./SelfUpdate").then((module) => ({ default: module.SelfUpdate })));
 const ThisMachine = lazy(() => import("./ThisMachine").then((module) => ({ default: module.ThisMachine })));
 
 const LOOK_MS = 15_000;
@@ -132,6 +133,11 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
             )
           )}
           {online && <Kept machineId={id} />}
+          {online && (
+            <Part title="Updates">
+              <SelfUpdate daemon={daemon} told={machine?.update} />
+            </Part>
+          )}
           <Part title="This machine">
             <ThisMachine machineId={id} name={name} linked={machine !== undefined} health={online ? health : null} onRenamed={onRenamed} />
           </Part>

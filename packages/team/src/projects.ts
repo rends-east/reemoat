@@ -28,6 +28,8 @@ export interface Project {
   createdBy: string;
   /** Null for the workspace's default. */
   processId: string | null;
+  /** The folder it is listed in; not told to a guest. */
+  folderId?: string | null;
   progress: { total: number; done: number; cancelled: number };
 }
 
@@ -56,14 +58,14 @@ const PROGRESS =
   "(SELECT json_build_object('total', count(*), 'done', count(*) FILTER (WHERE k.category = 'done'), 'cancelled', count(*) FILTER (WHERE k.category = 'closed')) " +
   "FROM tasks k WHERE k.project_id = p.id) AS progress";
 const FIELDS =
-  'p.description, p.status, p.priority, p.lead_type AS "leadType", p.lead_id AS "leadId", p.start_on AS "startOn", p.due_on AS "dueOn", p.archived, p.created_by AS "createdBy", p.process_id AS "processId"';
+  'p.description, p.status, p.priority, p.lead_type AS "leadType", p.lead_id AS "leadId", p.start_on AS "startOn", p.due_on AS "dueOn", p.archived, p.created_by AS "createdBy", p.process_id AS "processId", p.folder_id AS "folderId"';
 const SELECT = `SELECT p.id, p.name, p.access, ${MANAGER}, ${PEOPLE}, ${FIELDS}, ${PROGRESS} FROM projects p`;
 
 type Held = Required<Omit<Project, "mine">> & { people: string[] };
 
 export function shownProject(sight: Sight, row: Held): Project {
-  const { people: _people, description, ...shown } = row;
-  return { ...shown, mine: sight.listed.has(row.id), ...(guest(sight) ? {} : { description }) };
+  const { people: _people, description, folderId, ...shown } = row;
+  return { ...shown, mine: sight.listed.has(row.id), ...(guest(sight) ? {} : { description, folderId }) };
 }
 
 async function held(db: pg.PoolClient, workspaceId: string, projectId: string): Promise<Held> {
@@ -172,6 +174,19 @@ export async function listProjects(pool: pg.Pool, workspaceId: string, userId: s
       const { rows } = await db.query(`${SELECT} WHERE p.workspace_id = $1 AND ${projectCondition(sight, params, "p")} ORDER BY p.created_at, p.id`, params);
       const followed = new Set((await db.query("SELECT project_id FROM project_followers WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId])).rows.map((row) => row.project_id as string));
       return (rows as Held[]).map((row) => ({ ...shownProject(sight, row), following: followed.has(row.id) }));
+    },
+    reading,
+  );
+}
+
+export async function readProject(pool: pg.Pool, workspaceId: string, userId: string, projectId: string): Promise<Project> {
+  return transaction(
+    pool,
+    async (db) => {
+      const sight = await requireSight(db, workspaceId, userId);
+      const row = await seen(db, sight, projectId);
+      const following = (await db.query("SELECT 1 FROM project_followers WHERE project_id = $1 AND user_id = $2", [projectId, userId])).rowCount !== 0;
+      return { ...shownProject(sight, row), following };
     },
     reading,
   );

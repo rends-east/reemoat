@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 import { homedir, uptime } from "node:os";
 import { mkdirSync } from "node:fs";
 import { isAbsolute, join, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import {
   CompositeVerifier,
@@ -67,6 +68,7 @@ import { Launches } from "../src/team/launches/launches.js";
 import { TeamLink } from "../src/team/link.js";
 import { FinishedRuns } from "../src/team/finished.js";
 import { TeamRunner } from "../src/team/runner.js";
+import { SelfUpdate } from "../src/selfupdate.js";
 import { TeamDesk } from "../src/team/tools.js";
 import { ServerPeers } from "../src/peers/server.js";
 import { resolveUploadRoot, Uploads } from "../src/uploads.js";
@@ -611,10 +613,23 @@ const { app, injectWebSocket } = createApp({
   machineKey: liveMachineKey,
   listensOn,
   runs: commandRuns,
+  selfUpdate: () => selfUpdate,
 });
 
 let teamLink: TeamLink | null = null;
 let teamRunner: TeamRunner | null = null;
+let selfUpdate: SelfUpdate | null = null;
+let listeningOn = 0;
+let claimsHeld = false;
+
+/** What an update would cut short; null when nothing works here. */
+function workingHere(): string | null {
+  if (teamRunner?.working === true || teamLink?.claimOut === true) return "a team run";
+  const busy = registry.list().some((session) => ["starting", "running", "blocked"].includes(session.status));
+  if (busy) return "a session in a turn";
+  if (agentScriptGate.holder !== null) return "an agent install";
+  return teamLaunches?.launching === true ? "a launch that is starting" : null;
+}
 
 const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   console.log(`Reemoat daemon ${instanceId} listening on http://${host}:${info.port}`);
@@ -640,6 +655,20 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   }
   // Inside the listening callback: the bound address is unknown until the bind completes, which REEMOAT_PORT=0 depends on.
   const local = localAddress(info, host, port);
+  listeningOn = local.port;
+  selfUpdate = SelfUpdate.start({
+    root: fileURLToPath(new URL("..", import.meta.url)),
+    dir: join(stateHome, "selfupdate"),
+    version: DAEMON_VERSION,
+    port: () => listeningOn,
+    env: process.env,
+    busy: workingHere,
+    hold: (held) => {
+      claimsHeld = held;
+      if (!held) teamLink?.lookAgain();
+    },
+    log: (line) => console.log(line),
+  });
   startTeamLink(local);
 });
 
@@ -675,6 +704,8 @@ function startTeamLink(local: { host: string; port: number }): void {
     version: DAEMON_VERSION,
     local,
     localOnly: () => localOnly.on,
+    held: () => claimsHeld,
+    ...(selfUpdate === null ? {} : { update: selfUpdate }),
     ...(teamLaunches === null ? {} : { launches: teamLaunches }),
     ...(serverPeers === null ? {} : { peers: serverPeers }),
     runner: (teamRunner = new TeamRunner({
@@ -797,6 +828,7 @@ async function shutdown(signal: string): Promise<void> {
   }, SHUTDOWN_HARD_LIMIT_MS);
   hard.unref();
 
+  selfUpdate?.close();
   // Before the sessions, so the team server stops handing this daemon new work.
   await teamLink?.close();
   // What it started runs on, and is picked up by the next daemon.

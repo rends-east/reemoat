@@ -5,6 +5,7 @@ import { groupAutopilots } from "../automation/words";
 import { Icon, IconButton } from "../../ui/bits";
 import { useApp } from "../context";
 import { DocTree } from "../docs/DocTree";
+import { draggedProject, FolderTree } from "../projects/FolderTree";
 import { InboxList } from "../inbox/InboxList";
 import { SquadMark } from "../board/Assign";
 import { newSquad } from "../squads/Squads";
@@ -131,11 +132,13 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
         );
       })}
       <Title>Projects</Title>
-      {projects.map((project) => {
+      <FolderTree
+        projects={projects}
+        row={(project, menu) => {
         const open = !closed.includes(project.id);
         const own = state.tasks.filter((task) => task.projectId === project.id && !finishedTask(task));
         return (
-          <div key={project.id}>
+          <div {...draggedProject(project, writes)}>
             <div className="flex items-center">
               <button
                 type="button"
@@ -150,6 +153,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
               </button>
               <IconButton icon={LayoutGrid} label={`Tasks of ${project.name}`} size="sm" active={route.page === "of" && route.id === project.id} onClick={() => go(href.projectTasks(project.id))} />
               {writes && <IconButton icon={Plus} label={`New task in ${project.name}`} size="sm" onClick={() => ui.newTask({ projectId: project.id })} />}
+              {menu}
             </div>
             {open &&
               own.slice(0, SHOWN).map((task) => (
@@ -160,7 +164,8 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
             {open && own.length > SHOWN && <p className="ml-6 px-2 py-1 text-2xs text-faint">{own.length - SHOWN} more on the board</p>}
           </div>
         );
-      })}
+        }}
+      />
       {projects.length === 0 && <p className="px-2 py-1 text-xs text-faint">No projects yet.</p>}
       <Row icon={FolderCog} to={soon("work", "projects")} active={route.page === "projects"}>{writes ? "Manage projects" : "All projects"}</Row>
     </>

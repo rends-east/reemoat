@@ -5,7 +5,7 @@ import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { notFound, Refusal } from "./refusal.js";
-import { announceRun, runOf } from "./runs.js";
+import { announceRun, runOf, stampStop } from "./runs.js";
 import { guest, requireSight, taskCondition } from "./sight.js";
 
 /** An agent's runs: all of them cancelled at once, and the list of them. */
@@ -62,8 +62,9 @@ export async function listAgentRuns(pool: pg.Pool, workspaceId: string, userId: 
           "WHERE r.workspace_id = $1 AND r.agent_id = $2 AND ($3::text IS NULL OR r.ord < (SELECT b.ord FROM runs b WHERE b.id = $3 AND b.agent_id = $2)) ORDER BY r.ord DESC LIMIT $4",
         params,
       );
-      const runs = rows.slice(0, limit).map((row) => {
-        const run = runOf(row);
+      const page = await stampStop(db, sight, rows.slice(0, limit).map(runOf));
+      const runs = rows.slice(0, limit).map((row, at) => {
+        const run = page[at]!;
         const seesAbout = run.taskId !== null ? row.seen_task : run.chatId !== null ? row.seen_chat : row.seen_doc || row.own_doc;
         const about =
           run.taskId !== null
@@ -85,6 +86,7 @@ export async function listAgentRuns(pool: pg.Pool, workspaceId: string, userId: 
           error: seesAbout ? run.error : null,
           cause: seesAbout ? run.cause : null,
           usage: seesAbout ? run.usage : null,
+          canStop: seesAbout && run.canStop,
         };
       });
       return { runs, next: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null };

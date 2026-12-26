@@ -25,7 +25,7 @@ import { filterQuery, type InboxFilter } from "./inbox";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, KeptFolder, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Reaction, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, KeptFolder, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectFolder, ProjectStatus, PublicLink, Reaction, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 import type { Status, StatusInput, StatusPatch } from "./statuses";
 
@@ -267,6 +267,12 @@ export interface TeamClient {
   showLink(code: string): Promise<PublicLink>;
   joinByLink(code: string): Promise<Joined>;
   projects(w: string): Promise<Project[]>;
+  projectFolders(w: string): Promise<ProjectFolder[]>;
+  createProjectFolder(w: string, name: string, parentId: string | null): Promise<ProjectFolder>;
+  renameProjectFolder(w: string, id: string, name: string): Promise<ProjectFolder>;
+  moveProjectFolder(w: string, id: string, parentId: string | null): Promise<ProjectFolder>;
+  deleteProjectFolder(w: string, id: string): Promise<void>;
+  fileProject(w: string, projectId: string, folderId: string | null): Promise<Project>;
   createProject(w: string, name: string, access: Access, fields?: ProjectFields & { openLead?: boolean }): Promise<Project>;
   archiveProject(w: string, id: string, archived: boolean): Promise<Project>;
   deleteProject(w: string, id: string, tasks: ProjectTasks | null): Promise<void>;
@@ -645,6 +651,12 @@ export function createRealClient(): TeamClient {
     quickTask: async (w, input) => void (await call("POST", `${ws(w)}/quick-tasks`, input)),
     reassignRun: (w, r, agentId) => call("POST", `${ws(w)}/runs/${enc(r)}/reassign`, { agentId }),
     clearLog: (w, r) => call("DELETE", `${ws(w)}/runs/${enc(r)}/events`),
+    projectFolders: async (w) => (await call<{ folders: ProjectFolder[] }>("GET", `${ws(w)}/project-folders`)).folders,
+    createProjectFolder: (w, name, parentId) => call("POST", `${ws(w)}/project-folders`, { name, parentId }),
+    renameProjectFolder: (w, id, name) => call("PATCH", `${ws(w)}/project-folders/${enc(id)}`, { name }),
+    moveProjectFolder: (w, id, parentId) => call("POST", `${ws(w)}/project-folders/${enc(id)}/move`, { parentId }),
+    deleteProjectFolder: (w, id) => call("DELETE", `${ws(w)}/project-folders/${enc(id)}`),
+    fileProject: (w, projectId, folderId) => call("POST", `${ws(w)}/project-folders/file`, { projectId, folderId }),
     followProject: (w, p, following) => call(following ? "PUT" : "DELETE", `${ws(w)}/projects/${enc(p)}/follow`),
     projectActivity: (w, p, cursor) => call("GET", `${ws(w)}/projects/${enc(p)}/activity${cursor === null ? "" : `?cursor=${enc(cursor)}`}`),
     react: async (w, target, emoji, given) => {

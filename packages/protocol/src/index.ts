@@ -82,6 +82,8 @@ export {
   type TeamLaunch,
   type TeamLaunchAction,
   type TeamLaunchState,
+  type TeamSelfUpdate,
+  type TeamSelfUpdateState,
 } from "./team.js";
 export {
   addDays,

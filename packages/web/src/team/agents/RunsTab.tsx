@@ -5,7 +5,6 @@ import { Square } from "lucide-react";
 import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
 import { ago, duration } from "../parts";
-import { rightsOf } from "../roles";
 import { href } from "../route";
 import { CAUSE_WORD, RUN_WORD } from "../task/RunBlock";
 import type { AgentDetail } from "../types";
@@ -26,7 +25,6 @@ export function RunsTab({ agent }: { agent: AgentDetail }): ReactNode {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [armed, setArmed] = useState(false);
-  const write = rightsOf(state.workspace?.role).write;
 
   // The pages shown are read again whole, so that a run that moved is not left as it was.
   useEffect(() => {
@@ -97,7 +95,7 @@ export function RunsTab({ agent }: { agent: AgentDetail }): ReactNode {
                 {run.about !== null && run.startedAt !== null && run.finishedAt !== null && <span className="block text-2xs text-faint tabular-nums">{runUsageWords(run.usage)}</span>}
                 {run.error !== null && <span className="block text-2xs text-danger wrap-anywhere">{runErrorWords(run.error)}</span>}
               </span>
-              {write && run.about !== null && open(run) && (
+              {run.canStop === true && run.about !== null && open(run) && (
                 <Button size="sm" tone="ghost" onClick={() => void store.cancelRun(run.id).then(again)}>Cancel</Button>
               )}
             </li>

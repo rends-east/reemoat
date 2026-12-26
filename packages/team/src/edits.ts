@@ -7,7 +7,7 @@ import { taskSettled } from "./firings.js";
 import { personActed, release, type Outcome } from "./dispatch.js";
 import { boardOf, processOf, requireInProcess } from "./boards.js";
 import { judge, type Judged } from "./handoff.js";
-import { announceRun, runOf } from "./runs.js";
+import { announceRun, needStop, runOf } from "./runs.js";
 import type { Feed, Unit } from "./feed.js";
 import { attach, discard } from "./files.js";
 import { record } from "./history.js";
@@ -310,12 +310,14 @@ async function repin(unit: Unit, workspaceId: string, taskId: string, status: st
 }
 
 /** Every live run of whoever had the task, a squad's included. */
-async function stopRuns(unit: Unit, workspaceId: string, before: pg.QueryResultRow, tell: Tell): Promise<void> {
+async function stopRuns(unit: Unit, sight: Sight, before: pg.QueryResultRow, tell: Tell): Promise<void> {
   if (before.agent_id === null) return;
   const { rows } = await unit.db.query(
     "SELECT * FROM runs WHERE task_id = $1 AND (agent_id = $2 OR squad_id = $3) AND status IN ('queued', 'claimed', 'waiting_folder', 'running') AND NOT cancelling ORDER BY ord",
     [before.id, before.agent_id, before.squad_id],
   );
+  await needStop(unit.db, sight, rows);
+  const workspaceId = sight.workspaceId;
   for (const run of rows) {
     const queued = run.status === "queued";
     const changed = await unit.db.query(
@@ -450,7 +452,7 @@ async function apply(
     await recordStep(unit, workspaceId, taskId, who, status, judged);
   }
   if (status !== before.status) await repin(unit, workspaceId, taskId, status, agentId, actor);
-  if (change.stopPrevious === true && actor.run === null) await stopRuns(unit, workspaceId, before, tell);
+  if (change.stopPrevious === true && actor.run === null) await stopRuns(unit, sight, before, tell);
   if (status !== before.status) {
     if (category === "closed") await taskSettled(unit, taskId, "failed", "task_cancelled");
     else if (actor.run === null && (status === "in_review" || category === "done")) await taskSettled(unit, taskId, "completed");

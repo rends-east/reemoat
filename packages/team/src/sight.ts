@@ -206,7 +206,7 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       if (!projects.has(data.id)) return sawBefore() ? { kind: "project.gone", data: { id: data.id } } : HIDDEN;
       const mine = sight.listed.has(data.id);
       if (!outsider) return { kind, data: { ...data, mine } };
-      const { people: _people, description: _description, ...project } = data;
+      const { people: _people, description: _description, folderId: _folderId, ...project } = data;
       return { kind: kind === "project.people" ? "project.changed" : kind, data: { ...project, mine } };
     }
     case "task.created":
@@ -249,6 +249,8 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return !outsider && seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "pulls.changed":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "folder.changed":
+    case "folder.deleted":
     case "limits.changed":
     case "git.changed":
     case "messenger.changed":

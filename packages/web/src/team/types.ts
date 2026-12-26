@@ -182,6 +182,10 @@ export interface Machine {
   ownerName?: string;
   offlineSince?: number | null;
   takesSettings?: boolean;
+  /** While linked. */
+  version?: string;
+  /** The owner's own machine only. */
+  update?: { state: string; reason: string; wanted: string | null };
 }
 
 /** A machine of the person's own, as the identity server names it. */
@@ -274,7 +278,15 @@ export interface Joined {
 
 export type Access = "workspace" | "private";
 
+export interface ProjectFolder {
+  id: string;
+  parentId: string | null;
+  name: string;
+}
+
 export interface Project {
+  /** Not told to a guest. */
+  folderId?: string | null;
   id: string;
   name: string;
   access: Access;
@@ -315,6 +327,8 @@ export type FeedEvent =
   | { seq: number; kind: "workspace.changed"; data: Partial<Workspace> & { id: string } }
   | { seq: number; kind: "member.added" | "member.changed" | "member.removed"; data: Member }
   | { seq: number; kind: "project.created" | "project.changed" | "project.people"; data: Omit<Project, "mine"> & { mine: boolean; people?: string[] } }
+  | { seq: number; kind: "folder.changed"; data: ProjectFolder }
+  | { seq: number; kind: "folder.deleted"; data: { id: string } }
   | { seq: number; kind: "project.gone" | "task.gone" | "task.deleted" | "label.deleted"; data: { id: string } }
   | { seq: number; kind: "label.created" | "label.changed"; data: Label }
   | { seq: number; kind: "agent.created"; data: Agent }

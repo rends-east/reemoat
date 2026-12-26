@@ -54,7 +54,7 @@ auth gate.
 
 ---
 
-## The daemon — 101 routes
+## The daemon — 103 routes
 
 Runs on your machine. `pnpm client` drives it against a daemon on **this** computer, through `REEMOAT_URL`.
 
@@ -275,6 +275,13 @@ key, and delivered to that machine by its owner's app. `.claude/rules/agent-mess
 | | |
 |---|---|
 | `PUT /local-only` | `{on}`, `machine:admin`. On, the machine dials no server, calls no other machine and answers `localOnly: true`, here and on `GET /health`; off, it links again. `409 local_only_needs_loopback` from a daemon whose `REEMOAT_HOST` is not loopback. A machine kept local by an earlier version stays so. Q1.666 |
+
+### Updating itself
+
+| | |
+|---|---|
+| `GET /self-update` | `machine:admin`. `{state, reason, wanted, version, enabled, locked}`; `state` is `current`, `waiting`, `updating`, `failed`, `off` or `unsupported`, `wanted` the release the team server named, `locked` that `REEMOAT_SELF_UPDATE=off` holds it off. `503 self_update_unavailable` before the daemon listens |
+| `POST /self-update` | `machine:admin`. `{}` looks again now and forgets a failure, still waiting for running work; `{on}` is the machine's own switch, kept on the machine |
 
 ## The control plane — 103 routes
 

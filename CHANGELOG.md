@@ -28,6 +28,10 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- A machine updates its own daemon to the team server's release once nothing runs on it, and goes back if the new one does not answer. Its page shows the state and a switch; `REEMOAT_SELF_UPDATE=off` turns it off.
+- A run is stopped by the agent's owner, whoever started it, or an owner or admin, not by every member who sees it.
+- Projects can be grouped in nested folders, which open and close in the list and give no access.
+
 ## [0.16.0] - 2026-12-26
 
 Reemoat is now a team server. One server holds workspaces, tasks, chats and documents, and the machines that run agents

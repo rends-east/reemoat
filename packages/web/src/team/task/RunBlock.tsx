@@ -10,7 +10,7 @@ import { useNow } from "../hooks";
 import { movedOnWords, passesOn } from "../processes/model";
 import { statusName } from "../statuses";
 import { ago, AgentAvatar, copy, duration, Modal, useStatuses } from "../parts";
-import { rightsOf } from "../roles";
+import { mayStop, rightsOf } from "../roles";
 import { OpenSession } from "../session/OpenSession";
 import { InSession } from "../session/RunLink";
 import { GivenList } from "../skills/Given";
@@ -114,7 +114,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
               {(run.chain ?? 1) > 1 && ` · step ${run.chain} of a chain`}
             </span>
           </button>
-          {active && rights.write && (
+          {active && mayStop(state.workspace?.role, state.me?.id, run, agent) && (
             <TwoStep
               armed={armed}
               onArm={setArmed}

@@ -30,7 +30,7 @@ import { demoPolicy } from "./machine/policy";
 import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
-import { AGENTS, HISTORY, LIVE_SCRIPT, DEMO_PROJECTS, ME, RUNS, seedEvents, taskId as taskIdOf, tasks as seedTasks } from "./demoData";
+import { AGENTS, HISTORY, LIVE_SCRIPT, DEMO_FOLDERS, DEMO_PROJECTS, ME, RUNS, seedEvents, taskId as taskIdOf, tasks as seedTasks } from "./demoData";
 import { isActive, type AgentDetail, type FeedEvent, type Project, type Run, type RunEvent, type Task } from "./types";
 
 const STEP_MS = 2500;
@@ -125,7 +125,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     for (const task of tasks) task.key = `${prefix}-${task.number}`;
   }, projects);
   const shelves = demoProjects({
-    people, projects, tasks, publish,
+    people, projects, folders: DEMO_FOLDERS.map((one) => ({ ...one })), tasks, publish,
     changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }),
     erase: (taskId) => board.calls.deleteTask("", taskId),
   });

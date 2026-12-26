@@ -11,6 +11,7 @@ import {
   TEAM_PROTOCOL,
   TEAM_STREAM_PATH,
   type TeamMachineMessage,
+  type TeamSelfUpdate,
   type TeamServerMessage,
 } from "@reemoat/protocol";
 import { createWebSocketStream, WebSocket } from "ws";
@@ -40,6 +41,14 @@ export interface TeamLinkOptions {
   launches?: Launches;
   /** Absent, this machine takes nothing from its owner's other machines. */
   peers?: Pick<ServerPeers, "renew" | "up" | "down">;
+  /** Absent, this machine says nothing of updating itself. */
+  update?: {
+    serverSays(version: string | undefined): void;
+    view(): TeamSelfUpdate;
+    onChange(listener: () => void): () => void;
+  };
+  /** While true nothing is claimed. */
+  held?: () => boolean;
 }
 
 export class TeamLink {
@@ -57,10 +66,12 @@ export class TeamLink {
   private told = "";
   private stale = false;
   private looks = 0;
+  private updates = 0;
   private readonly offAgents: () => void;
   private readonly streams = new Set<() => void>();
   private readonly off: () => void;
   private readonly offLaunches: () => void;
+  private readonly offUpdate: () => void;
   private readonly every: NodeJS.Timeout;
 
   private constructor(private readonly options: TeamLinkOptions) {
@@ -70,6 +81,7 @@ export class TeamLink {
       this.retell();
     });
     this.offLaunches = options.launches?.onChange(() => this.wake()) ?? (() => {});
+    this.offUpdate = options.update?.onChange(() => this.sayUpdate()) ?? (() => {});
     this.every = setInterval(() => {
       this.reconsider();
       this.flush();
@@ -119,9 +131,27 @@ export class TeamLink {
     return this.welcomed && this.socket?.readyState === WebSocket.OPEN;
   }
 
+  /** A claim sent and not yet answered may still bring a run. */
+  get claimOut(): boolean {
+    return this.claiming !== null && Date.now() - this.claiming.at < CLAIM_EVERY_MS;
+  }
+
+  /** Claiming was held back and no longer is. */
+  lookAgain(): void {
+    this.wake();
+  }
+
+  private sayUpdate(): void {
+    const { socket } = this;
+    const update = this.options.update?.view();
+    if (socket === null || !this.connected || update === undefined) return;
+    this.send(socket, { type: "self_update", id: `u${++this.updates}`, state: update.state, reason: update.reason, wanted: update.wanted });
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.offUpdate();
     this.off();
     this.offAgents();
     this.offLaunches();
@@ -268,7 +298,7 @@ export class TeamLink {
   private claim(): void {
     const socket = this.socket;
     const max = Math.min(this.options.runner.free, TEAM_CLAIM_MAX);
-    if (socket === null || !this.connected || max < 1) return;
+    if (socket === null || !this.connected || max < 1 || this.options.held?.() === true) return;
     if (this.claiming !== null && Date.now() - this.claiming.at < CLAIM_EVERY_MS) return;
     this.more = false;
     this.claiming = { id: `c${++this.claims}`, at: Date.now() };
@@ -295,6 +325,8 @@ export class TeamLink {
         this.options.peers?.up();
         if (this.stale) this.retell();
         this.options.launches?.resay();
+        this.options.update?.serverSays(message.version);
+        this.sayUpdate();
         this.flush();
         this.claim();
         return;

@@ -13,6 +13,7 @@ import { href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import type { Access, PrivateProject, Project } from "../types";
 import { Dates, DayPick, Field, LeadName, LeadPick, PriorityPick, Progress, StatusPick } from "./fields";
+import { draggedProject, FolderTree, NewFolderMenu, useDrop } from "./FolderTree";
 import { ACCESS_NAME, accessItems } from "./ProjectPage";
 import { PROJECT_STATUS_NAME } from "./words";
 
@@ -22,26 +23,46 @@ export function ProjectsPage(): ReactNode {
   const [archived, setArchived] = useState(false);
   const shelved = state.projects.filter((one) => one.archived).length;
   const shown = state.projects.filter((one) => one.archived === archived);
+  const top = useDrop(null);
+  const foldered = !archived && state.folders.length > 0;
 
   return (
     <>
       <PageHeader title="Projects" />
       <PageBody>
         <Section title="Projects" first>
+          {rights.write && !archived && (
+            <div className={`flex justify-end rounded-md ${top.over ? "outline-2 outline-edge-strong" : ""}`} {...top.on}>
+              <NewFolderMenu />
+            </div>
+          )}
           {(shelved > 0 || archived) && (
             <div role="group" aria-label="Which projects" className="mb-2 flex gap-1">
               <button type="button" aria-pressed={!archived} onClick={() => setArchived(false)} className={tabPill(!archived)}>Active</button>
               <button type="button" aria-pressed={archived} onClick={() => setArchived(true)} className={tabPill(archived)}>Archived ({shelved})</button>
             </div>
           )}
-          {shown.length === 0 ? (
+          {shown.length === 0 && !foldered ? (
             <p className="text-sm text-muted">{archived ? "No archived projects." : "No projects yet."}</p>
-          ) : (
+          ) : archived ? (
             <ul className="divide-y divide-edge rounded-lg border border-edge">
-              {shown.map((project) => (
-                <ProjectRow key={project.id} project={project} />
+              {[...shown].sort((a, b) => a.name.localeCompare(b.name)).map((project) => (
+                <li key={project.id}>
+                  <ProjectRow project={project} />
+                </li>
               ))}
             </ul>
+          ) : (
+            <FolderTree
+              className="rounded-lg border border-edge p-1"
+              projects={shown}
+              row={(project, menu) => (
+                <div className="flex items-center" {...draggedProject(project, rights.write)}>
+                  <ProjectRow project={project} />
+                  {menu}
+                </div>
+              )}
+            />
           )}
           {rights.write && !archived && <NewProject />}
         </Section>
@@ -53,8 +74,7 @@ export function ProjectsPage(): ReactNode {
 
 function ProjectRow({ project }: { project: Project }): ReactNode {
   return (
-    <li>
-      <a href={href.project(project.id)} className="tap flex flex-col gap-1 px-3 py-2 hover:bg-raised">
+      <a href={href.project(project.id)} className="tap flex min-w-0 flex-1 flex-col gap-1 rounded-md px-3 py-2 hover:bg-raised">
         <span className="flex min-w-0 items-center gap-2">
           {project.access === "private" && (
             <span className="inline-flex shrink-0">
@@ -77,7 +97,6 @@ function ProjectRow({ project }: { project: Project }): ReactNode {
           )}
         </span>
       </a>
-    </li>
   );
 }
 

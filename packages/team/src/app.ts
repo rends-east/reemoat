@@ -45,7 +45,8 @@ import { createLink, joinByLink, listLinks, revokeLinks, showLink } from "./link
 import { owns, type LiveTicket } from "./live.js";
 import { changeRole, leaveWorkspace, listMembers, removeMember, setGuestProjects, type Tell } from "./members.js";
 import { foldEmail } from "./people.js";
-import { addToProject, archiveProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, LEAD_TYPES, PROJECT_ACCESS, PROJECT_STATUSES, removeFromProject, type ProjectFields } from "./projects.js";
+import { createFolder, deleteFolder, fileProject, listFolders, moveFolder, renameFolder } from "./folders.js";
+import { addToProject, archiveProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, readProject, LEAD_TYPES, PROJECT_ACCESS, PROJECT_STATUSES, removeFromProject, type ProjectFields } from "./projects.js";
 import { badRequest, clean, notFound, Refusal, tooLarge } from "./refusal.js";
 import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, clearEvents, readEvents, readRun } from "./runs.js";
@@ -133,6 +134,7 @@ const SEARCH_MAX = 200;
 const SEARCH_LIMIT = 50;
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+export const RELEASE = version;
 
 async function body(c: Context): Promise<Record<string, unknown>> {
   const read = await readJsonObject(c);
@@ -596,6 +598,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.get(`${W}/projects`, async (c) => c.json({ projects: await listProjects(pool, await member(c), me(c)) }));
   app.get(`${W}/projects/private`, async (c) => c.json({ projects: await listPrivate(pool, await member(c), me(c)) }));
+  app.get(`${W}/projects/:p`, async (c) => c.json(await readProject(pool, await member(c), me(c), param(c, "p"))));
   app.patch(`${W}/projects/:p`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
@@ -631,7 +634,26 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.post(`${W}/projects/:p/join`, async (c) => c.json(await joinProject(feed, await member(c), me(c), param(c, "p"))));
 
-  app.get(`${W}/machines`, async (c) => c.json({ machines: await listMachines(pool, await member(c), me(c), online) }));
+  const folders = `${W}/project-folders`;
+  app.get(folders, async (c) => c.json(await listFolders(pool, await member(c), actor(c))));
+  app.post(folders, async (c) => c.json(await createFolder(feed, await member(c), actor(c), await body(c)), 201));
+  app.post(`${folders}/file`, async (c) => c.json(await fileProject(feed, await member(c), actor(c), await body(c))));
+  app.patch(`${folders}/:f`, async (c) => c.json(await renameFolder(feed, await member(c), actor(c), param(c, "f"), await body(c))));
+  app.post(`${folders}/:f/move`, async (c) => c.json(await moveFolder(feed, await member(c), actor(c), param(c, "f"), await body(c))));
+  app.delete(`${folders}/:f`, async (c) => {
+    await deleteFolder(feed, await member(c), actor(c), param(c, "f"));
+    return c.body(null, 204);
+  });
+
+  app.get(`${W}/machines`, async (c) => {
+    const rows = await listMachines(pool, await member(c), me(c), online);
+    // Everybody sees the release a machine runs; how it updates itself is its owner's alone.
+    const machines = rows.map((row) => {
+      const said = hub.release(row.id);
+      return said === null ? row : { ...row, version: said.version, ...(row.mine && said.update !== null ? { update: said.update } : {}) };
+    });
+    return c.json({ machines });
+  });
 
   app.post(`${W}/tasks`, async (c) => {
     const workspaceId = await member(c);

@@ -1,5 +1,5 @@
 import { localDay } from "./ties";
-import type { Agent, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, Run, RunEvent, Task, TaskStatus } from "./types";
+import type { Agent, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, ProjectFolder, Run, RunEvent, Task, TaskStatus } from "./types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -93,12 +93,18 @@ export const blankProject = (id: string, name: string, access: Project["access"]
 
 const dayFrom = (days: number): string => localDay(T0 + days * DAY);
 
+export const DEMO_FOLDERS: ProjectFolder[] = [
+  { id: "pf_product", parentId: null, name: "Product" },
+  { id: "pf_services", parentId: "pf_product", name: "Services" },
+];
+
 export const DEMO_PROJECTS: Project[] = [
   blankProject("p_web", "Web app", "workspace", {
+    folderId: "pf_product",
     description: "The browser client: the board, task pages and chat.", status: "in_progress", priority: "high", leadType: "person", leadId: "u_mira", startOn: dayFrom(-30), dueOn: dayFrom(20),
   }),
-  blankProject("p_daemon", "Daemon", "private", { status: "in_progress", priority: "urgent", leadType: "agent", leadId: "g_builder", dueOn: dayFrom(-3) }),
-  blankProject("p_cp", "Control plane", "workspace", { status: "paused", priority: "medium", createdBy: "u_mira" }),
+  blankProject("p_daemon", "Daemon", "private", { folderId: "pf_services", status: "in_progress", priority: "urgent", leadType: "agent", leadId: "g_builder", dueOn: dayFrom(-3) }),
+  blankProject("p_cp", "Control plane", "workspace", { folderId: "pf_services", status: "paused", priority: "medium", createdBy: "u_mira" }),
   blankProject("p_relay", "Relay"),
   blankProject("p_docs", "Docs", "workspace", { priority: "low", createdBy: "u_tom" }),
   blankProject("p_site", "Old website", "workspace", { status: "completed", archived: true }),

@@ -1,7 +1,7 @@
 import { toldAgent } from "./agents/model";
 import { upsertComment } from "./talk";
 import { filledTask, sortedLabels } from "./ties";
-import type { Agent, FeedEvent, Label, Member, Project, Run, Task, TimelineEntry, Workspace } from "./types";
+import type { Agent, FeedEvent, Label, Member, Project, ProjectFolder, Run, Task, TimelineEntry, Workspace } from "./types";
 
 export interface Held {
   workspace: Workspace | null;
@@ -10,6 +10,7 @@ export interface Held {
   agents: Agent[];
   members: Member[];
   projects: Project[];
+  folders?: ProjectFolder[];
   labels: Label[];
   /** Deleted while the page was open, so that the page of one can say so. */
   deleted: ReadonlySet<string>;
@@ -104,6 +105,10 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
       const appeared = event.kind !== "project.created" && (before === undefined || (project.mine && !before.mine));
       return appeared ? { patch, reread: true } : { patch };
     }
+    case "folder.changed":
+      return { patch: { folders: upsert(held.folders ?? [], event.data) } };
+    case "folder.deleted":
+      return { patch: { folders: (held.folders ?? []).filter((one) => one.id !== event.data.id) } };
     case "project.gone":
       return {
         patch: {

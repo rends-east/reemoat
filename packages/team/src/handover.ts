@@ -3,7 +3,7 @@ import { enter, type Feed } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { notFound, Refusal } from "./refusal.js";
-import { announceRun, heldRun, queueRun, runOf, type Run } from "./runs.js";
+import { announceRun, heldRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { need, seenRun } from "./sight.js";
 import { announceTask } from "./thread.js";
 
@@ -52,6 +52,6 @@ export async function reassignRun(feed: Feed, workspaceId: string, userId: strin
     await announceRun(unit, workspaceId, made);
     await release(unit, workspaceId, runId, tell);
     await announceTask(unit, workspaceId, row.task_id);
-    return seenRun(sight, made);
+    return (await stampStop(unit.db, sight, [seenRun(sight, made)]))[0]!;
   });
 }

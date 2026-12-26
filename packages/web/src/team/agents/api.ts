@@ -16,6 +16,7 @@ export interface AgentRun {
   about: { type: "task" | "chat" | "doc"; id: string; title: string } | null;
   error: { code: string; message: string } | null;
   cause: string | null;
+  canStop?: boolean;
   usage?: RunUsage | null;
 }
 

@@ -7,7 +7,7 @@ import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
-import { announceRun, queueRun, runOf, type Run } from "./runs.js";
+import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { guest, need, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { isFinal, liveStatuses } from "./statuses.js";
@@ -966,5 +966,5 @@ export const wakeupRuns = (pool: pg.Pool, workspaceId: string, actor: Actor, id:
         "FROM wakeup_runs x JOIN runs r ON r.id = x.run_id WHERE x.wakeup_id = $1 ORDER BY r.ord DESC LIMIT 50",
       [id],
     );
-    return { runs: rows.map((row) => ({ ...runOf(row), cause: row.woken_by, note: row.note, commented: row.commented })) };
+    return { runs: await stampStop(db, sight, rows.map((row) => ({ ...runOf(row), cause: row.woken_by, note: row.note, commented: row.commented }))) };
   });

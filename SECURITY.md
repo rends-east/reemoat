@@ -45,6 +45,8 @@ itself**, and a question it asks its user is cancelled: nobody is there to answe
 letting them use your account on that computer. A worktree keeps conversations apart; it confines nothing.
 
 - The daemon dials the server; nothing dials the machine. A machine kept to its own computer opens no link at all.
+- The server's release number makes a machine run that tag of its own `origin`, so whoever can tag there runs code on it;
+  `REEMOAT_SELF_UPDATE=off` turns this off.
 - The daemon's own listener is on `127.0.0.1` by default, needs a token, and refuses a web page from another origin and a
   `Host` that is not this computer. A program already running on the computer, holding a token, is not kept out.
 - A person opening their own machine through the server sends a token of that machine, which the server passes on.

@@ -83,8 +83,9 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 ## Projects
 
 - `POST W/projects` member. `{name, access?: workspace|private, openLead?, description?, status?, priority?, leadType?, leadId?, startOn?, dueOn?}`; 201.
-- `GET W/projects` reader. `{projects}`.
+- `GET W/projects` reader. `{projects}`, each with its `folderId`; a guest is told none.
 - `GET W/projects/private` owner. Private projects, to join one.
+- `GET W/projects/:p` reader. The project; 404 for one the caller does not see.
 - `PATCH W/projects/:p` member. The same fields, plus `people`; changing who sees it is for its managers.
 - `POST W/projects/:p/archive` member. Archives.
 - `POST W/projects/:p/restore` member. Restores.
@@ -92,6 +93,12 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET W/projects/:p/people` member. `{people}`.
 - `POST W/projects/:p/people` manager of the project. `{people}`.
 - `DELETE W/projects/:p/people/:u` manager of the project. 204.
+- `GET W/project-folders` [run] reader. `{folders: [{id, parentId, name}]}`; a guest's is empty.
+- `POST W/project-folders` [run] member. `{name, parentId?}`; 201. 400 `bad_name`, `parent_not_found`; 409 `name_taken`.
+- `PATCH W/project-folders/:f` [run] member. `{name}`; 409 `name_taken`.
+- `POST W/project-folders/:f/move` [run] member. `{parentId|null}`; 400 `parent_not_found`, `folder_cycle`; 409 `name_taken`.
+- `DELETE W/project-folders/:f` [run] member. Its folders and projects move up; 204, or 409 `name_taken` and nothing moves.
+- `POST W/project-folders/file` [run] member. `{projectId, folderId|null}`, a project the caller sees; the project.
 - `POST W/projects/:p/join` owner. Adds yourself to a private project.
 - `PUT W/projects/:p/follow`, `DELETE W/projects/:p/follow` reader. 204. `GET W/projects` says `following`.
 - `GET W/projects/:p/activity` reader. `?cursor`; `{entries, next}`, newest first.
@@ -144,7 +151,7 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET W/runs/:r` [run] reader. One run; a guest sees no text.
 - `GET W/runs/:r/events` member. `?after`; `{events, last}`, tool details masked for some.
 - `POST W/runs/:r/retry` member. `{fresh?}`; 202.
-- `POST W/runs/:r/cancel` member. Stops it.
+- `POST W/runs/:r/cancel`. Stops it. A task's, a document's or an autopilot's run: the agent's owner, who started it, owners and admins; anybody else who sees it 403 `run_stop_forbidden`. A chat's run is stopped by whoever has the chat. A run in an answer says `canStop`; the feed does not. `stopPrevious` on a move is refused the same way, and the move with it.
 - `POST W/runs/:r/reassign` member. `{agentId}`; a waiting run handed over, 201 the new one. The old one is cancelled with error `reassigned` and `movedTo`. 409 `run_not_queued`, `target_already_pending`.
 - `DELETE W/runs/:r/events` who reads the run whole, or staff. Clears its log; the run has `logCleared: {at, by}`. 409 `run_not_finished`.
 - `POST W/quick-tasks` member. `{text, agentId, projectId?, fileIds?}`; 202 `{run}`. The agent files the task; inbox kind `quick_task_done` or `quick_task_failed`.
@@ -164,7 +171,7 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 
 ## Machines and agents
 
-- `GET W/machines` reader. Yours and the ones agents live on; a guest gets none.
+- `GET W/machines` reader. Yours and the ones agents live on; a guest gets none. A linked one carries `version`, and your own `update: {state, reason, wanted}` where its daemon says how it updates itself.
 - `PATCH /team/v1/machines/:m` the machine's owner. `{name}`.
 - `DELETE /team/v1/machines/:m` the machine's owner. 204.
 - `POST /team/v1/machines/:m/tickets` the machine's owner. `{machineToken, path}`, for a WebSocket to the machine.

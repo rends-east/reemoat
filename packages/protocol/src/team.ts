@@ -149,6 +149,8 @@ export type TeamMachineMessage =
   | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; peerSecret?: string }
   /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
   | { type: "agents"; harnesses: TeamHarness[] }
+  /** How this machine stands with its own updating, said on each link and after a change. */
+  | ({ type: "self_update"; id: string } & TeamSelfUpdate)
   | { type: "claim"; id: string; max: number }
   /** Every launch the machine holds, after any change and on each link. */
   | { type: "launches"; id: string; items: TeamLaunch[] }
@@ -251,10 +253,18 @@ export interface TeamClaimedRun {
   servers?: TeamClaimedServer[];
 }
 
+const SELF_UPDATE_STATES = ["current", "waiting", "updating", "failed", "off", "unsupported"] as const;
+export type TeamSelfUpdateState = (typeof SELF_UPDATE_STATES)[number];
+export interface TeamSelfUpdate {
+  state: TeamSelfUpdateState;
+  reason: string;
+  wanted: string | null;
+}
+
 export type TeamRefusal = "stale" | "not_yours" | "gap" | "unknown_run";
 
 export type TeamServerMessage =
-  | { type: "welcome"; protocol: 1; machine: string; owner: string }
+  | { type: "welcome"; protocol: 1; machine: string; owner: string; version?: string }
   | { type: "work" }
   | { type: "claimed"; id: string; runs: TeamClaimedRun[] }
   | { type: "ack"; id: string; refused?: TeamRefusal; last?: number }
@@ -482,6 +492,11 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
     }
     case "agents":
       return { type, harnesses: harnessList(m["harnesses"]) };
+    case "self_update": {
+      const state = SELF_UPDATE_STATES.find((one) => one === m["state"]);
+      if (state === undefined) throw new Malformed();
+      return { type, id: id(m["id"]), state, reason: string(m["reason"], TEAM_ID_MAX_CHARS * 2), wanted: m["wanted"] === null ? null : string(m["wanted"], TEAM_ID_MAX_CHARS) };
+    }
     case "kept":
       return keptAnswer(m);
     case "launches":
@@ -591,7 +606,9 @@ function fromServer(type: string, m: Fields): TeamServerMessage | null {
   switch (type) {
     case "welcome":
       if (m["protocol"] !== TEAM_PROTOCOL) throw new Malformed();
-      return { type, protocol: TEAM_PROTOCOL, machine: id(m["machine"]), owner: id(m["owner"]) };
+      // Three numbers or nothing: it names a tag, never an address, a branch or a commit.
+      const version = typeof m["version"] === "string" && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(m["version"]) ? m["version"] : null;
+      return { type, protocol: TEAM_PROTOCOL, machine: id(m["machine"]), owner: id(m["owner"]), ...(version === null ? {} : { version }) };
     case "work":
       return { type };
     case "claimed":

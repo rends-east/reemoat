@@ -5,6 +5,7 @@ import { Button, Icon, IconButton, tabPill, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
+import { mayStop } from "../roles";
 import { ago, AgentAvatar, PersonAvatar } from "../parts";
 import { mayStart } from "../agents/model";
 import { AgentName } from "../agents/AgentLink";
@@ -83,7 +84,7 @@ export function Talk({
                     ? "is waiting to start"
                     : "is working"}
             </span>
-            {isActive(run) && !run.cancelling && (
+            {isActive(run) && !run.cancelling && mayStop(state.workspace?.role, state.me?.id, run, state.agents.find((one) => one.id === run.agentId)) && (
               <IconButton icon={Square} label={`Stop ${names.agent(run.agentId)}`} size="sm" onClick={() => void store.docs.act((w) => store.client.cancelRun(w, run.id)).then(() => store.docs.loadTalk(docId))} />
             )}
           </div>

@@ -8,6 +8,7 @@ import {
   TEAM_MAX_MESSAGE_BYTES,
   type TeamKeptCopy,
   type TeamMachineMessage,
+  type TeamSelfUpdate,
   type TeamServerMessage,
 } from "@reemoat/protocol";
 import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
@@ -37,6 +38,8 @@ interface Link {
   ready: boolean;
   /** What its last hello said a request from another machine is to carry; null takes none. */
   peerSecret: string | null;
+  version: string;
+  update: TeamSelfUpdate | null;
 }
 
 interface Dial {
@@ -52,6 +55,8 @@ export interface HubOptions {
   lostAfterMs: number;
   vault: Vault;
   onWarning: (message: string) => void;
+  /** This server's release, which a machine behind it updates to. */
+  version?: string;
 }
 
 const offline = (): Refusal => new Refusal(503, "machine_offline", "the machine is not connected");
@@ -78,6 +83,12 @@ export class Hub {
     const hub = new Hub(options);
     hub.sweeper = setInterval(() => void hub.sweep(), Math.min(1_000, Math.ceil(options.lostAfterMs / 4)));
     return hub;
+  }
+
+  /** What a linked machine said of its own release; nothing for one that is away. */
+  release(machineId: string): { version: string; update: TeamSelfUpdate | null } | null {
+    const link = this.links.get(machineId);
+    return link?.ready === true ? { version: link.version, update: link.update } : null;
   }
 
   online(machineId: string): boolean {
@@ -189,7 +200,7 @@ export class Hub {
   }
 
   private attach(socket: WebSocket, machine: MachineIdentity, key: string): void {
-    const link: Link = { socket, machine, key, ready: false, peerSecret: null };
+    const link: Link = { socket, machine, key, ready: false, peerSecret: null, version: "", update: null };
     let greeted = false;
     let answered = true;
     let checked = Date.now();
@@ -302,7 +313,8 @@ export class Hub {
     older?.socket.close(TEAM_CLOSE_SUPERSEDED, "replaced by a newer link");
     this.goneAt.delete(machine.id);
     await settleRuns(feed, machine.id, hello.holding, this.tell);
-    socket.send(JSON.stringify({ type: "welcome", protocol: 1, machine: machine.id, owner: machine.ownerId } satisfies TeamServerMessage));
+    socket.send(JSON.stringify({ type: "welcome", protocol: 1, machine: machine.id, owner: machine.ownerId, ...(this.options.version === undefined ? {} : { version: this.options.version }) } satisfies TeamServerMessage));
+    link.version = clean(hello.version);
     link.peerSecret = hello.peerSecret ?? null;
     link.ready = true;
     // A cancel said while the machine was away, or a run given up on, is said again.
@@ -327,6 +339,10 @@ export class Hub {
     if (message.type === "agents") {
       const harnesses = message.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
       await this.options.pool.query("UPDATE machines SET harnesses = $2 WHERE id = $1", [machineId, JSON.stringify(harnesses)]);
+      return this.notify(machineId);
+    }
+    if (message.type === "self_update") {
+      link.update = { state: message.state, reason: clean(message.reason), wanted: message.wanted === null ? null : clean(message.wanted) };
       return this.notify(machineId);
     }
     if (message.type === "said") return said(feed, machineId, message.id, message.run, message.outcome, this.tell);

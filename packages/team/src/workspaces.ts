@@ -216,6 +216,7 @@ export async function eraseWorkspace(feed: Feed, unit: Unit, store: Store | null
     "agents WHERE workspace_id = $1",
     "project_people WHERE project_id IN (SELECT id FROM projects WHERE workspace_id = $1)",
     "projects WHERE workspace_id = $1",
+    "project_folders WHERE workspace_id = $1",
     "invitations WHERE workspace_id = $1",
     "links WHERE workspace_id = $1",
     "feed WHERE workspace_id = $1",

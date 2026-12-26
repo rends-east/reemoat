@@ -1,0 +1,63 @@
+import type { Project, ProjectFolder } from "../types";
+
+export interface Branch {
+  folder: ProjectFolder;
+  folders: Branch[];
+  projects: Project[];
+}
+
+export interface Shelf {
+  folders: Branch[];
+  projects: Project[];
+}
+
+const byName = (a: { name: string; id: string }, b: { name: string; id: string }): number => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
+
+/** A project whose folder is not held is listed at the top. */
+export function shelve(folders: readonly ProjectFolder[], projects: readonly Project[]): Shelf {
+  const known = new Set(folders.map((one) => one.id));
+  const home = (id: string | null | undefined): string | null => (id != null && known.has(id) ? id : null);
+  const level = (parent: string | null): Shelf => ({
+    folders: folders.filter((one) => home(one.parentId) === parent).sort(byName).map((folder) => ({ folder, ...level(folder.id) })),
+    projects: projects.filter((one) => home(one.folderId) === parent).sort(byName),
+  });
+  return level(null);
+}
+
+/** Every folder in the order drawn with its depth; `without` leaves out a folder and what is inside it. */
+export function flat(folders: readonly ProjectFolder[], without: string | null = null): { folder: ProjectFolder; depth: number }[] {
+  const walk = (branches: Branch[], depth: number): { folder: ProjectFolder; depth: number }[] =>
+    branches.flatMap((one) => (one.folder.id === without ? [] : [{ folder: one.folder, depth }, ...walk(one.folders, depth + 1)]));
+  return walk(shelve(folders, []).folders, 0);
+}
+
+const count = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
+
+export function deleteWords(folders: readonly ProjectFolder[], projects: readonly Project[], folder: ProjectFolder): string {
+  const inner = folders.filter((one) => one.parentId === folder.id).length;
+  const held = projects.filter((one) => one.folderId === folder.id).length;
+  if (inner + held === 0) return "No project is deleted.";
+  const moved = [inner > 0 ? count(inner, "folder") : "", held > 0 ? count(held, "project") : ""].filter(Boolean).join(" and ");
+  const to = folders.find((one) => one.id === folder.parentId);
+  return `${moved} ${inner + held === 1 ? "moves" : "move"} up to ${to === undefined ? "the top of the list" : `“${to.name}”`}. No project is deleted.`;
+}
+
+const slot = (workspace: string): string => `reemoat.team.folders.shut.${workspace}`;
+
+export function readShut(storage: Pick<Storage, "getItem"> | null, workspace: string): string[] {
+  try {
+    const held: unknown = JSON.parse(storage?.getItem(slot(workspace)) ?? "[]");
+    return Array.isArray(held) ? held.filter((one): one is string => typeof one === "string") : [];
+  } catch {
+    // Unreadable or refused: every folder is open.
+    return [];
+  }
+}
+
+export function writeShut(storage: Pick<Storage, "setItem"> | null, workspace: string, shut: readonly string[]): void {
+  try {
+    storage?.setItem(slot(workspace), JSON.stringify(shut));
+  } catch {
+    // Not remembered, which costs one press next time.
+  }
+}

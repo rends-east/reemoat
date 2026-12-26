@@ -6,7 +6,7 @@ import { TEAM_LINK_PATH, TEAM_PEERS_PATH, TEAM_STREAM_PATH } from "@reemoat/prot
 import { WebSocketServer, type WebSocket } from "ws";
 import { errorEnvelope } from "../../../src/http.js";
 import { Apps } from "./accounts.js";
-import { createTeamApp, type FeedTicket } from "./app.js";
+import { createTeamApp, RELEASE, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
 import { accountDeleted, eraseAccounts, requireErasable } from "./erasure.js";
 import { sweepKeys } from "./sweeps.js";
@@ -122,7 +122,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const pool = await openDatabase(options.databaseUrl, onWarning, options.waitForDatabaseMs);
   const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs, options.identityKey, options.now);
   const feed = Feed.create(pool, onWarning, options.now);
-  const hub = Hub.start({ pool, feed, identity, vault, lostAfterMs: options.lostAfterMs ?? 3 * 60 * 60_000, onWarning });
+  const hub = Hub.start({ pool, feed, identity, vault, lostAfterMs: options.lostAfterMs ?? 3 * 60 * 60_000, onWarning, version: RELEASE });
   const erasing = { pool, feed, store, tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId) }, forgetKeys: (workspaceId: string) => identity.forgetKeys(workspaceId) };
   const feedTickets = new Tickets<FeedTicket>();
   const liveTickets = new Tickets<LiveTicket>();

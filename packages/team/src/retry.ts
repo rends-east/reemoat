@@ -7,7 +7,7 @@ import type { Tell } from "./members.js";
 import { isMember, taskSquad } from "./squads.js";
 import { autoArchive } from "./notify.js";
 import { notFound, Refusal } from "./refusal.js";
-import { announceRun, queueRun, runOf, type Run } from "./runs.js";
+import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { need, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { announceTask, commentRow, systemLine } from "./thread.js";
@@ -158,7 +158,7 @@ async function retry(unit: Unit, sight: Sight, task: pg.QueryResultRow, source: 
   await record(unit, workspaceId, task.id, { type: "person", id: sight.userId }, "retried", { runId: run.id });
   for (const one of slot.rows) await release(unit, workspaceId, one.id, tell);
   await autoArchive(unit, task, sight.userId, ["auto_archive_on_agent_trigger"]);
-  return run;
+  return (await stampStop(unit.db, sight, [run]))[0]!;
 }
 
 export async function retryRun(feed: Feed, workspaceId: string, userId: string, runId: string, fresh: boolean, tell: Tell): Promise<Run> {

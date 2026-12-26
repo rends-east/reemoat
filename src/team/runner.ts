@@ -283,6 +283,11 @@ export class TeamRunner {
     return this.early ? 0 : Math.max(0, this.slots - this.used);
   }
 
+  /** Whether a run is claimed or under way here. */
+  get working(): boolean {
+    return this.alive.size > 0 || [...this.runs.values()].some((run) => !run.orphaned && run.finish === null);
+  }
+
   /** Told when there may be something to send, or a slot came free. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);

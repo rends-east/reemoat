@@ -29,7 +29,7 @@ import { TextWrites, twinOf, type TextSaved, type Twin } from "./texts";
 import { upsertComment } from "./talk";
 import { processRefusal } from "./processes/model";
 import { marking, positionFor, REFUSALS, sortedLabels } from "./ties";
-import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
+import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, ProjectFolder, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
 
 export interface TeamState extends InboxState {
   phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
@@ -66,6 +66,7 @@ export interface TeamState extends InboxState {
   machines: Machine[];
   members: Member[];
   projects: Project[];
+  folders: ProjectFolder[];
   labels: Label[];
   /** All of them, archived too, in column order; the seven until read. */
   statuses: readonly Status[];
@@ -89,7 +90,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], mayCreate: true, workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], mayCreate: true, workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], folders: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -301,6 +302,7 @@ export class TeamStore {
       if (generation !== this.generation) return;
       this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels, statuses });
       this.views.statusesRead();
+      void this.loadFolders();
       void this.loadSquads();
       void this.loadProcesses();
       void this.loadSkills();
@@ -423,8 +425,8 @@ export class TeamStore {
   /** What an action changed, without waiting for the feed to say it. */
   async refreshPeople(): Promise<void> {
     await this.act(async (w) => {
-      const [members, projects] = await Promise.all([this.client.members(w), this.client.projects(w)]);
-      this.set({ members, projects, peopleTick: this.state.peopleTick + 1 });
+      const [members, projects, folders] = await Promise.all([this.client.members(w), this.client.projects(w), this.client.projectFolders(w)]);
+      this.set({ members, projects, folders, peopleTick: this.state.peopleTick + 1 });
     });
   }
 
@@ -784,6 +786,29 @@ export class TeamStore {
   async answerQuestion(taskId: string, commentId: string, choices: string[], text: string): Promise<void> {
     await this.act((w) => this.client.answerComment(w, commentId, choices, text));
     await this.loadTalk(taskId);
+  }
+
+  private async loadFolders(): Promise<void> {
+    const w = this.state.workspace?.id;
+    const generation = this.generation;
+    if (w === undefined) return;
+    try {
+      const folders = await this.client.projectFolders(w);
+      if (generation === this.generation) this.set({ folders });
+    } catch (cause) {
+      // Without them the projects are listed flat.
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
+  }
+
+  /** The folders and what is in them are read again, whether it was done or refused. */
+  async changeFolders(work: (w: string) => Promise<unknown>): Promise<boolean> {
+    const done = await this.act(work);
+    await this.act(async (w) => {
+      const [folders, projects] = await Promise.all([this.client.projectFolders(w), this.client.projects(w)]);
+      this.set({ folders, projects });
+    });
+    return done;
   }
 
   private async reloadProjects(): Promise<void> {

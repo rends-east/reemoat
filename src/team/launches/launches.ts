@@ -177,6 +177,10 @@ export class Launches {
     clearInterval(this.watcher);
   }
 
+  get launching(): boolean {
+    return this.starting.size > 0 || [...this.entries.values()].some((one) => one.state === "starting");
+  }
+
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

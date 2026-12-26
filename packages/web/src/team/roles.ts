@@ -22,6 +22,12 @@ export function rightsOf(role: Role | undefined): Rights {
   return { write: inside, pin: inside, settings: boss, people: boss, owners: owner, delete: owner, joinPrivate: owner, restore: boss, runDetails: inside, chat: inside };
 }
 
+/** A task's, a document's or an autopilot's run: the agent's owner, who started it, owners and admins. */
+export function mayStop(role: Role | undefined, me: string | undefined, run: { startedBy?: string }, agent: { owner?: { id: string } } | undefined): boolean {
+  if (role === "owner" || role === "admin") return true;
+  return role === "member" && me !== undefined && (run.startedBy === me || agent?.owner?.id === me);
+}
+
 /** What may be done to one member: nothing to oneself here (leaving is in the settings), and only an owner touches an owner. */
 export function memberActions(role: Role, me: string, target: Pick<Member, "userId" | "role">): { roles: Role[]; remove: boolean; projects: boolean } {
   const rights = rightsOf(role);

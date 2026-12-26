@@ -52,6 +52,24 @@ The owner can rename or remove a machine. A workspace shows you your own machine
 
 The owner's linked machines can also send messages to each other's sessions through the server.
 
+### A machine updates its own daemon
+
+The server names its release when a machine links. A daemon that is behind updates its own checkout to the tag `v<that
+release>` of the checkout's `origin`, with `deploy/deploy.sh --ref`, and never downwards. The server can name nothing
+but three numbers. A tag `origin` does not have is looked for again in 6 hours.
+
+It does this only where the service manager runs it from a clean checkout with no commit of its own, on a fixed port,
+with `node`, `git` and `pnpm` to be found. It waits until no team run, no session in a turn, no agent install and no
+launch starting is under way, and claims nothing while it updates. A turn you start yourself during an update is cut
+off by the restart.
+
+The update runs as a job of its own (a transient systemd unit, or a one-shot launchd job). Where the new release does
+not answer `GET /health` within 60 seconds, that job puts the commit before back and restarts, and that release is not
+tried again until the server names a higher one or the owner presses Try again.
+
+The machine's page shows its owner the state, **Update now**, **Try again** and a switch. `REEMOAT_SELF_UPDATE=off` in
+`daemon.env` turns it off altogether. A daemon from before this is updated by hand with `deploy/deploy.sh`.
+
 ## Agents
 
 An agent is a name, placed on one machine by that machine's owner, with:
@@ -114,6 +132,9 @@ stopped. Only you read your chats.
 
 A **squad** is a group of agents and people with a leader agent. Mentioning or assigning a squad reaches the leader, who
 passes work on. A squad can be set to let members hand work to each other directly, within limits.
+
+A **project folder** groups projects in the list and gives no access: who sees a project is the project's own. Folders nest,
+a project is in one at most, and every member but a guest makes and fills them. A deleted folder's contents move up.
 
 A **project** groups tasks. It is open to the workspace or private to a list of people. It can have a lead, a process,
 resources (repositories) and a scheduled **check-in**, in which the lead agent looks at the project and answers or stays

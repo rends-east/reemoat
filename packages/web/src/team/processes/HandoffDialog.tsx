@@ -4,9 +4,10 @@ import { useState, type ReactNode } from "react";
 import { Button, Disclosure, Icon } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { Modal } from "../parts";
+import { mayStop } from "../roles";
 import { statusName } from "../statuses";
 import type { TeamStore } from "../store";
-import type { Task } from "../types";
+import { isActive, type Task } from "../types";
 
 /** Before a move that hands a task on: who gets it, why, and what becomes of the runs before it. */
 export function HandoffDialog({
@@ -31,9 +32,11 @@ export function HandoffDialog({
         : (agent?.name ?? "An agent");
   const step = statusName(state.statuses, handoff.to);
   const runs = handoff.previousRuns.length;
+  const live = (state.runs.get(task.id) ?? (task.run === null ? [] : [task.run])).filter((run) => isActive(run) && run.agentId === task.agentId);
+  const stoppable = live.every((run) => mayStop(state.workspace?.role, state.me?.id, run, state.agents.find((one) => one.id === run.agentId)));
   const go = (start: boolean): void => {
     onClose();
-    make(start, runs > 0 && stop);
+    make(start, runs > 0 && stoppable && stop);
   };
   return (
     <Modal
@@ -58,7 +61,8 @@ export function HandoffDialog({
         The process {handoff.processName} hands a task {again ? `in ${step}` : `that enters ${step}`} to them.
       </p>
       {agent?.online === false && <p className="mt-1 text-sm text-muted">Its machine is offline, so the run waits in the queue.</p>}
-      {runs > 0 && (
+      {runs > 0 && !stoppable && <p className="mt-3 text-sm text-muted">The run before goes on: you may not stop it.</p>}
+      {runs > 0 && stoppable && (
         <label className="mt-3 flex min-h-9 items-center gap-2 text-sm">
           <input type="checkbox" className={CHECKBOX} checked={stop} onChange={(event) => setStop(event.target.checked)} />
           {runs === 1 ? "Stop the previous run" : `Stop the ${runs} previous runs`}

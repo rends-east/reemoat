@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { authorOf, type Actor } from "./actor.js";
+import { actorSight, authorOf, type Actor } from "./actor.js";
 import { bare, masked } from "./answer.js";
 import { transaction } from "./db.js";
 import { chainAfter, mayStart, overChain, type Placed } from "./dispatch.js";
@@ -10,7 +10,7 @@ import type { Tell } from "./members.js";
 import { mentionsOf } from "./mentions.js";
 import { docCommented } from "./notify.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
-import { announceRun, queueRun, runOf, type Run } from "./runs.js";
+import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { longerThan } from "./text.js";
 
 /** A document's discussions: what is said, whom that starts, and what a finished run says back. */
@@ -265,7 +265,7 @@ export async function docRuns(pool: pg.Pool, workspaceId: string, actor: Actor, 
           `(SELECT * FROM runs WHERE doc_id = $1 AND NOT ${live} ORDER BY ord DESC LIMIT ${FINISHED_MAX})) x ORDER BY ord DESC`,
         [docId],
       );
-      return { runs: rows.map(runOf) };
+      return { runs: await stampStop(db, await actorSight(db, workspaceId, actor), rows.map(runOf)) };
     },
     reading,
   );

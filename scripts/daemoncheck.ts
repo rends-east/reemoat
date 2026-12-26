@@ -43,5 +43,6 @@ await import("./daemoncheck.team-tools.js");
 await import("./daemoncheck.team-endings.js");
 await import("./daemoncheck.team-launches.js");
 await import("./daemoncheck.other-agents.js");
+await import("./daemoncheck.self-update.js");
 
 finish();

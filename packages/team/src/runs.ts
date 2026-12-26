@@ -19,7 +19,6 @@ import { runEnded } from "./notify.js";
 import type { Tell } from "./members.js";
 import { promptFor } from "./prompt.js";
 import { linkRun, stampHead } from "./gitpulls.js";
-import { mayChange } from "./autopilots.js";
 import { firePrompt, runSettled } from "./firings.js";
 import { happened } from "./wakeevents.js";
 import { wakeAnswer, wakeBarred, wakeEnded, wakePrompt, wakeStarted } from "./wakeups.js";
@@ -76,6 +75,8 @@ export interface Run {
   /** The run this one was handed over to. */
   movedTo: string | null;
   logCleared: { at: number; by: string } | null;
+  /** Told per reader, on an answer only: never in the feed. */
+  canStop?: boolean;
 }
 
 /** What the server says back to a machine about a write. */
@@ -275,6 +276,26 @@ export async function heldRun(db: pg.PoolClient, sight: Sight, runId: string): P
   return rows[0];
 }
 
+/** A chat's run is its reader's to stop. */
+function mayStop(sight: Sight, run: Run, owner: string | undefined): boolean {
+  if (run.chatId !== null) return true;
+  return !guest(sight) && (sight.role === "owner" || sight.role === "admin" || run.startedBy === sight.userId || owner === sight.userId);
+}
+
+export async function stampStop<T extends Run>(db: pg.PoolClient, sight: Sight, runs: T[]): Promise<T[]> {
+  const { rows } = await db.query("SELECT a.id, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = ANY($1)", [runs.map((run) => run.agentId)]);
+  const owners = new Map(rows.map((row) => [row.id as string, row.owner_id as string]));
+  return runs.map((run) => ({ ...run, canStop: !FINAL.has(run.status) && mayStop(sight, run, owners.get(run.agentId)) }));
+}
+
+const stampOne = async (db: pg.PoolClient, sight: Sight, run: Run): Promise<Run> => (await stampStop(db, sight, [run]))[0]!;
+
+/** Throws unless every one of the rows is this person's to stop. */
+export async function needStop(db: pg.PoolClient, sight: Sight, rows: pg.QueryResultRow[]): Promise<void> {
+  const runs = await stampStop(db, sight, rows.map(runOf));
+  if (runs.some((run) => run.canStop === false && !FINAL.has(run.status))) throw new Refusal(403, "run_stop_forbidden", "you may not stop this run");
+}
+
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
 export async function readRun(pool: pg.Pool, workspaceId: string, actor: Actor, runId: string): Promise<Run> {
@@ -286,7 +307,7 @@ export async function readRun(pool: pg.Pool, workspaceId: string, actor: Actor, 
       if (row.chat_id !== null && actor.run !== null && actor.run.chatId !== row.chat_id) throw notFound();
       // A private document's run is closed to an agent whose person's private documents are.
       if (row.doc_id !== null && row.doc_visibility !== "workspace" && actor.run !== null && actor.run.ownerId !== actor.userId) throw notFound();
-      return seenRun(sight, runOf(row));
+      return stampOne(db, sight, seenRun(sight, runOf(row)));
     },
     reading,
   );
@@ -341,16 +362,12 @@ export async function readEvents(pool: pg.Pool, workspaceId: string, userId: str
 
 export async function cancelRun(feed: Feed, workspaceId: string, userId: string, runId: string, tell: (machineId: string, runId: string) => void): Promise<Run> {
   const stopped = await cancelChatRun(feed, workspaceId, userId, runId, tell);
-  if (stopped !== null) return stopped;
+  if (stopped !== null) return { ...stopped, canStop: !FINAL.has(stopped.status) };
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
-    need(sight, "owner", "admin", "member");
     const row = await heldRun(unit.db, sight, runId);
+    await needStop(unit.db, sight, [row]);
     if (FINAL.has(row.status)) throw new Refusal(409, "run_finished", "this run has already finished");
-    if (row.task_id === null && row.fire_id !== null && row.started_by !== userId) {
-      const autopilot = await unit.db.query("SELECT a.* FROM autopilots a JOIN firings f ON f.autopilot_id = a.id WHERE f.id = $1", [row.fire_id]);
-      if (!(await mayChange(unit.db, sight, autopilot.rows[0]))) throw new Refusal(403, "autopilot_forbidden", "you may not stop this autopilot's run");
-    }
     const queued = row.status === "queued";
     const changed = await unit.db.query(
       queued ? "UPDATE runs SET status = 'cancelled', finished_at = $2 WHERE id = $1 RETURNING *" : "UPDATE runs SET cancelling = true WHERE id = $1 AND $2::bigint > 0 RETURNING *",
@@ -360,7 +377,7 @@ export async function cancelRun(feed: Feed, workspaceId: string, userId: string,
     if (queued || row.cancelling === false) await announceRun(unit, workspaceId, run);
     if (!queued) unit.after(() => tell(run.machineId, run.id));
     if (run.taskId !== null && (queued || row.cancelling === false)) await record(unit, workspaceId, run.taskId, { type: "person", id: userId }, "run_cancelled", { runId });
-    return run;
+    return stampOne(unit.db, sight, run);
   });
 }
 

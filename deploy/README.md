@@ -244,6 +244,11 @@ changed:
 Only the root `package.json` names what the daemon loads, so a dependency of the web page moving restarts nothing. Then
 it waits for `GET /health` and exits non-zero if the daemon does not answer.
 
+A daemon linked to a team server also does this by itself when the server is newer: `deploy/selfupdate.sh`, launched as a
+job of its own, runs `deploy/deploy.sh --ref` and goes back if the new release does not answer. See `docs/TEAM.md`;
+`REEMOAT_SELF_UPDATE=off` turns it off. Its lines are in the daemon's log, and under systemd in
+`journalctl --user -u reemoat-update`.
+
 ### Rolling back
 
 `deploy/deploy.sh --ref <older-sha>`: a deployment is a checkout, and pinning the commit is the whole of it.

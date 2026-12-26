@@ -75,6 +75,7 @@ import {
 } from "./uploads.js";
 import { CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS, CORS_MAX_AGE_SECONDS } from "./cors.js";
 import { DAEMON_VERSION } from "./version.js";
+import type { SelfUpdate } from "./selfupdate.js";
 import type { PeerHub } from "./peers/hub.js";
 import { linksFromBody, policyFromBody, selfNameFromBody } from "./peers/links.js";
 import type { ServerPeers } from "./peers/server.js";
@@ -250,6 +251,8 @@ export interface ServerOptions {
   machineKey?: () => string | null;
   /** Absent, one is made here; `daemon.ts` passes its own so a shutdown reaches every run. */
   runs?: CommandRuns;
+  /** Null or absent, /self-update answers 503. */
+  selfUpdate?: () => SelfUpdate | null;
   /** How the listener is bound. `loopback` holds a request to this computer's own name; `beyond` refuses keeping the machine to its own computer. */
   listensOn?: "loopback" | "beyond";
 }
@@ -453,7 +456,7 @@ export function createApp(options: ServerOptions): AppBundle {
       shuttingDown: registry.isShuttingDown,
       time: Date.now(),
       authMode: verifier.mode,
-      // Announced, not negotiated: nothing may branch on version.
+      // Announced, not negotiated: nothing may branch on version but deploy/selfupdate.sh, asking which came up.
       version: DAEMON_VERSION,
       // Public: the key a message link names this machine by (Q1.657).
       ...(machineKey() === null ? {} : { machineKey: machineKey() }),
@@ -848,6 +851,23 @@ export function createApp(options: ServerOptions): AppBundle {
     // Off means nothing runs, so what was running stops with the switch (Q1.664).
     if (registry.runCommandsState !== "on") void runs.stopAll();
     return c.json({ saved: true, settings: registry.machineSettings() });
+  });
+
+  // machine:admin, as it moves the daemon to other code.
+  app.get("/self-update", admin, (c) => {
+    const update = options.selfUpdate?.() ?? null;
+    return update === null ? jsonError(c, 503, "self_update_unavailable", "this daemon does not update itself") : c.json(update.view());
+  });
+
+  app.post("/self-update", admin, async (c) => {
+    const update = options.selfUpdate?.() ?? null;
+    if (update === null) return jsonError(c, 503, "self_update_unavailable", "this daemon does not update itself");
+    const body = await requireJson(c);
+    if (body instanceof Response) return body;
+    const on = body["on"];
+    if (on === undefined) return c.json(await update.retry());
+    if (typeof on !== "boolean") return jsonError(c, 400, "bad_request", "on must be true or false");
+    return c.json(await update.setEnabled(on));
   });
 
   // Kept local, a machine dials no server. machine:admin: opening it again decides who can reach this computer.
