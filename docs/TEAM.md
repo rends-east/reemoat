@@ -1,0 +1,256 @@
+# The team server
+
+One server that a group of people share. It keeps the workspaces, the tasks and the queue of work, and it is the one
+address the page, scripts and machines talk to. Agents still run on people's own computers.
+
+The HTTP API is in [TEAM-API.md](TEAM-API.md).
+
+## What it is made of
+
+- **The team server** (`packages/team`): the API, the live feed, the queue, and the links to machines.
+- **An identity server**: accounts, sign-in, keys, mail and the keys machines enroll with. The team server asks it who a
+  credential belongs to, and passes its pages and `/v1` through, so there is one address.
+- **A PostgreSQL database**, and a folder for uploaded files.
+- **Machines**: computers running the daemon, linked to the server. They do the work.
+
+## Workspaces, people and roles
+
+A workspace holds everything: members, projects, agents, tasks, chats, documents, skills, tools, automations. One person
+can be in several. The person who creates a workspace is its owner.
+
+People join by an invitation sent to their email address (which must be verified to accept it), or by a join link. A join
+link can be limited in hours and in uses.
+
+| Role | In short |
+| --- | --- |
+| owner | Everything. Only an owner makes or unmakes an owner, deletes the workspace, sets its limits, or joins a private project uninvited. There is always at least one owner |
+| admin | Members and invitations, workspace settings, statuses, shared skills and tools, code host connections, messengers |
+| member | Works: tasks, comments, projects, agents on their own machines, chats, documents, automations |
+| guest | Sees only the projects that list them, and their tasks. May comment. Does not create tasks, start agents, chat, or see documents, skills or machines |
+
+Something you may not see answers `404 not_found`, the same as something that does not exist. `403` means you can see it
+but may not do that.
+
+## Machines
+
+A machine is a daemon linked to the server. It belongs to the account that enrolled it.
+
+To join a new computer, use the command the page gives:
+
+```sh
+curl -fsSL <address>/install.sh | sh -s -- --enroll-code <code>
+```
+
+The installer sees that the address is a team server and sets `REEMOAT_TEAM_URL` for the daemon, which then links by
+itself. For a daemon that is already installed and enrolled with this server's identity, set `REEMOAT_TEAM_URL=<address>`
+in its environment and restart it.
+
+The machine dials out, so it needs no open port. It reconnects after a dropped link. A machine that is kept to its own
+computer does not link. If a second daemon links with the same machine key, the first one stops linking until restarted.
+
+The owner can rename or remove a machine. A workspace shows you your own machines and the machines its agents live on.
+
+The owner's linked machines can also send messages to each other's sessions through the server.
+
+## Agents
+
+An agent is a name, placed on one machine by that machine's owner, with:
+
+- a harness (the agent program on that machine) and, where it allows, a model and effort;
+- a folder, worked in place or in a git worktree per conversation;
+- instructions, skills and tool servers;
+- environment variables and extra arguments, which only the machine's owner reads or sets;
+- who may start it: only its owner, or a list of members (or the whole workspace);
+- how many runs it may have at once (6 unless changed), and who sees the details of its tool calls.
+
+## Tasks, runs and the queue
+
+A task has a title, a description, a status, a priority, labels, dates, a project, a parent and blockers, and at most one
+of: an agent, a person, or a squad. A workspace can add its own statuses and processes. A process says, per status, who
+a task is handed to and with what instructions.
+
+A **run** is one turn of one agent. It is queued on the server and claimed by the agent's machine when that machine has a
+free slot (4 by default on the daemon). Only one run of a task, chat or document per agent is out at a time. Runs wait
+for their folder if another run holds it. What happens to them:
+
+- the machine reports events while it works, then the outcome;
+- a run that never reached the machine is queued again, for up to 10 minutes;
+- a machine away for 3 hours loses its runs;
+- some failures are retried by themselves (a lost machine once, a provider network failure twice);
+- a person can retry or cancel.
+
+Before a run is handed out the server checks again that whoever started it may still do so and that both they and the
+machine's owner still see the project.
+
+A run works for one person. The token its agent gets opens only its own workspace, a fixed list of calls, and never more
+than both that person and the machine's owner can see.
+
+## Comments, and how an agent is woken
+
+A comment can start agents. In order:
+
+1. A comment that is a note starts nobody.
+2. A comment that mentions agents (or a squad) starts those.
+3. A comment that mentions only people starts nobody.
+4. An agent's comment with no mention starts nobody.
+5. A reply to an agent's comment goes to that agent.
+6. A reply in a thread goes back to the agent the thread was addressed to, or to the agents that ran for it.
+7. Another reply to a person starts nobody.
+8. A new comment goes to the task's agent, if it has one.
+
+Agents that keep calling each other are stopped by the **chain limit** (10 by default, 1 to 100, a workspace setting).
+When a person acts on the task the count starts over.
+
+Agents can also be started by a task's assignment or status, by wake-ups on a task (a time, a schedule, or something
+happening), and by the events above. When delegated work fails, the delegating agent or squad leader is told, at most
+three times before the task asks for a person.
+
+## Chats
+
+A member can talk to an agent in a private chat. Messages queue while the agent works and can be edited, removed or
+stopped. Only you read your chats.
+
+## Squads, projects and folders
+
+A **squad** is a group of agents and people with a leader agent. Mentioning or assigning a squad reaches the leader, who
+passes work on. A squad can be set to let members hand work to each other directly, within limits.
+
+A **project** groups tasks. It is open to the workspace or private to a list of people. It can have a lead, a process,
+resources (repositories) and a scheduled **check-in**, in which the lead agent looks at the project and answers or stays
+quiet. A check-in only advises: it cannot create tasks or change what starts agents.
+
+The **folder** an agent works in is on its machine. In a worktree, each conversation gets its own branch, and the run
+reports what was committed. The server never reads the folder; it learns what the run reports.
+
+## Skills, tool servers and apps
+
+A **skill** is a text with files that an agent can follow. It has versions, can be imported from an address or an
+archive, and is given to agents.
+
+A **tool server** is either a command run beside the agent, a remote address, or an **app** that people sign in to. An app
+account is personal, or shared by the workspace (owner or admin only). Calls to a remote server or an app go through the
+server, which keeps the tokens; the agent never sees them.
+
+When somebody else changes a skill or tool server that an agent is given, the owner of that agent's machine accepts the
+new version before it reaches their agent. A remote address, an app, and environment values or headers need the server to
+have a secret key.
+
+## Autopilots
+
+An autopilot starts an agent or squad on a schedule, on a webhook, or by hand. It either creates a task or only runs.
+Webhooks have an address with a key, filters, and an optional signature secret; deliveries are listed and can be replayed.
+An autopilot whose occasions nearly all fail is paused and its creator is told.
+
+## Messengers
+
+An agent can be reached from Telegram, Slack, Lark, DingTalk or WeCom. The server dials out to the messenger, so no
+public address is needed for this. A secret key is required. A person links their messenger account with a code. Group
+use is switched on by the owner of the agent's machine.
+
+## Code hosts
+
+Connect GitHub, GitLab, Gitea or Forgejo, with a token or, for GitHub, with an app the server's operator set up. Pull
+requests are linked to tasks, checks are shown, and a merged pull request can complete its task. The host calls the
+server's webhook address, so for that part the server must be reachable from the host.
+
+## Documents
+
+A workspace keeps documents in folders, private or shared, with versions and discussions. A comment in a discussion can
+call an agent. Agents can read and edit what the people behind their run can.
+
+## Inbox, views, search
+
+Each person has an inbox of what needs them, subscriptions to tasks, saved views of tasks, pins and search.
+
+## Usage and limits
+
+Runs report the tokens and cost that their agent program says. Analytics groups them by day, agent, model and failure.
+An owner can limit a workspace: runs at once, runs per day, and bytes of files.
+
+## Programs outside, through `/mcp`
+
+Another program that speaks the tool protocol can work in your workspaces at `<address>/mcp`, or `<address>/w/<slug>/mcp`
+for one workspace. It signs in through a consent screen (read, or read and write), or uses a personal key. It can do what
+you can do, within the consent, and never members, keys, secrets or deletion. You see your connections and their log and
+can end them. This needs `REEMOAT_TEAM_PUBLIC_URL`.
+
+## Command line
+
+`pnpm reemoat <command>` (or `tsx packages/cli/src/bin.ts`), with `REEMOAT_SERVER` set to the address you sign in at and
+`REEMOAT_API_KEY` to a key made in the app's settings.
+
+```sh
+reemoat workspaces | machines | agents | projects | members
+reemoat task add --title "Fix the login" --assignee <agent>
+reemoat task list --mine
+reemoat task wait ID-12 --until "run finished"
+reemoat run show <run> --follow
+reemoat chat <agent> "what changed this week?" --wait
+reemoat doc list
+reemoat file put ID-12 ./report.pdf
+reemoat mcp
+```
+
+`--workspace` or `REEMOAT_WORKSPACE` is needed only if you are in several. `--json` prints machine-readable answers.
+Exit codes: 0 ok, 1 refused, 2 usage, 5 unreachable, 6 wait timed out. `reemoat mcp` offers the server's tools to
+programs that only start local tool servers. Run `reemoat --help` for every option.
+
+## First start
+
+See [The team server on one computer](../deploy/README.md#the-team-server-on-one-computer) for `deploy/team.sh`, the
+reverse proxy and backups. Choose the public address before the first start: machines and tokens carry it.
+
+## Environment variables
+
+Variables the team server reads, then those of the daemon, the deploy script and the tests.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REEMOAT_TEAM_DATABASE_URL` | required | PostgreSQL connection address |
+| `REEMOAT_TEAM_IDENTITY_URL` | required | Where the identity server is |
+| `REEMOAT_TEAM_IDENTITY_KEY` | none | Shared key to ask identity which accounts are switched on. Without it all are taken to be |
+| `REEMOAT_TEAM_HOST` | `127.0.0.1` | Address to listen on |
+| `REEMOAT_TEAM_PORT` | `7890` | Port to listen on |
+| `REEMOAT_TEAM_PUBLIC_URL` | none | The server's own public address. Needed for app sign-in and `/mcp`; the server refuses to fetch it |
+| `REEMOAT_TEAM_PAGE` | none (set in the image) | Folder of the built page |
+| `REEMOAT_TEAM_FILES` | none (set in the image) | Folder for uploaded files. Without it no files are kept |
+| `REEMOAT_TEAM_SECRET_KEY` | none | 32 bytes in base64 that stored secrets are sealed under. Without it, agent environment and arguments are stored plain, and features that hold credentials are refused |
+| `REEMOAT_TEAM_TRUSTED_PROXY_HOPS` | `0` | Proxies of yours in front, 0 to 8, for `x-forwarded-*` |
+| `REEMOAT_TEAM_GIT_ALLOW` | none | `host[:port]` and address ranges, comma separated, that code host connections may reach besides the public internet |
+| `REEMOAT_TEAM_GITHUB_API_URL` | public service | API address, for a self-hosted code host |
+| `REEMOAT_TEAM_GITHUB_WEB_URL` | public service | Web address, likewise |
+| `REEMOAT_TEAM_GITHUB_APP_ID` | none | Your app's id |
+| `REEMOAT_TEAM_GITHUB_APP_SLUG` | none | Your app's short name |
+| `REEMOAT_TEAM_GITHUB_APP_CLIENT_ID` | none | Your app's client id |
+| `REEMOAT_TEAM_GITHUB_APP_CLIENT_SECRET` | none | Your app's client secret |
+| `REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY` | none | Your app's private key, PEM |
+| `REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY_FILE` | none | A file holding it, if the variable above is unset |
+| `REEMOAT_TEAM_GITHUB_WEBHOOK_SECRET` | none | Secret the app's webhooks are signed with |
+| `REEMOAT_TEAM_URL` | none | Daemon: the team server to link to |
+| `REEMOAT_TEAM_DB_PASSWORD` | made by `team.sh` | Deploy: the database password |
+| `REEMOAT_TEAM_PUBLISH` | `127.0.0.1` | Deploy: host address the port is published on |
+| `REEMOAT_TEAM_ENV_FILE` | `~/.reemoat/team.env` | Deploy: the settings file |
+| `REEMOAT_TEAM_WAIT` | `120` | Deploy: seconds to wait for health |
+| `REEMOAT_TEAM_TEST_DATABASE_URL` | none | Tests: a database server to use instead of a throwaway container |
+
+## What the server sees and keeps
+
+It keeps everything that makes up a workspace: people and roles, tasks, comments, chats, documents, files, run prompts,
+run events (what the agent said and which tools it called), outcomes and usage. It relays the live view of a machine's
+session to that machine's owner, so it can read that traffic too; it is not end-to-end encrypted. Secrets are sealed with
+the secret key where there is one. A webhook's address key and signing secret, and a command tool server's arguments, are
+stored as they are, with or without it. Whoever runs the server can read all of it.
+
+It never: reads a machine's folders by itself; starts an agent except as the queue says; writes a person's sign-in
+credential to its database (it asks identity and remembers the answer for at most 10 seconds); gives an agent an app's token; or follows
+a redirect with a code host key attached.
+
+Run events and the change feed are not pruned. Webhook bodies are dropped after thirty days.
+
+## What does not exist, on purpose
+
+- No agents run on the server. It only queues.
+- No relay in this setup: machines dial the server directly.
+- No sandbox around an agent. It runs as the machine's user.
+- No end-to-end encryption between the page and a machine through this server.
+- No route to the identity server's administration beyond users, settings and mail. The rest is `cpctl`, on the server.

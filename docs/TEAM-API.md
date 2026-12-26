@@ -1,0 +1,453 @@
+# The team server's HTTP API
+
+For scripts. The product behind it is described in [TEAM.md](TEAM.md). There is a ready client in `packages/cli`.
+
+## Basics
+
+**Authentication.** Send `Authorization: Bearer <credential>`. A person's credential is whatever the identity server
+accepts: a signed-in session or a personal API key made in the app's settings. The server asks identity who it is and
+keeps the answer for at most 10 seconds. Three other credentials exist, each for one use:
+
+- a **run token** (`rt_`) is what a run's agent holds. It opens only its own workspace and only the calls marked
+  `[run]` below, some with a limited set of fields, and stops working when the run ends;
+- a **program's token** (`rma_`), issued after consent, opens `/mcp` only;
+- a **machine key** opens the machine routes at the end.
+
+**Errors** are `{"error": {"code": "...", "message": "...", "detail": null}}` with a matching status. What you are not a
+member of, or may not see, is `404 not_found`, the same as what does not exist. `403 forbidden` means your role does not
+allow it. `503 identity_unreachable` means identity did not answer. The OAuth routes answer
+`{"error", "error_description"}` instead.
+
+**Bodies** are JSON objects, at most 1 MiB; document writes 6 MiB; skill imports have their own limits; files are sent raw,
+up to 100 MiB.
+
+**Idempotency.** `Idempotency-Key` (1 to 255 characters) is read when creating a task, posting a comment, and running or
+replaying an autopilot. A repeated task or comment answers 200 with `replayed: true` instead of 201. A comment key used
+for another comment is `422 idempotency_mismatch`; a task key answers the task it first made, whatever is sent. Chat
+messages take a `key` field in the body instead. Webhooks use the header as the delivery key.
+
+**Paging** differs by list: `before` and `limit` (chat messages, an agent's runs, the connection log), `limit` and
+`offset` (search, firings, deliveries, wake-ups, app calls), `cursor` and `limit` (archived inbox, a view's tasks),
+`after` (run events), `since` (comments), `page` and `perPage` (repositories of an installation). The task list is not
+paged.
+
+**Live feed.** `POST /team/v1/workspaces/:w/tickets` answers `{ticket}`, good once and for 30 seconds. Open a WebSocket to
+`/team/v1/workspaces/:w/feed?ticket=…&after=<seq>`. The first message is `{"type": "hello", "seq"}`, then
+`{"type": "event", "seq", "kind", "data"}` for every change after `after`, in order and without gaps. An event you may not
+see arrives as `"kind": "hidden"` with no data, so numbers stay complete. The task list answers the `seq` to start from.
+Close codes: 4403 you are no longer a member, 4404 the workspace was deleted, 4409 your role changed (read everything
+again), 1008 signed out.
+
+## How to read the lists
+
+`W` is `/team/v1/workspaces/:w`, where `:w` is a workspace's id or slug. After the route comes who may call it:
+
+- **anyone**: no credential;
+- **person**: any signed-in person;
+- **reader**: any member of the workspace, guests included, for what they can see;
+- **member**: owner, admin or member; not a guest;
+- **staff**: owner or admin;
+- **owner**: owner.
+
+## Server, workspaces and people
+
+- `GET /team/v1/health` anyone. `{ok, version}`.
+- `POST /team/v1/workspaces` person. `{name, slug?, prefix?}`; 201, you are its owner.
+- `GET /team/v1/workspaces` person. `{workspaces}`.
+- `GET W` reader. The workspace; a guest gets less.
+- `PATCH W` staff. `{name?, description?, context?, prefix?, chainLimit?, childDone?, quiet?, repos?, github?}`.
+- `DELETE W` owner. `{name}` to confirm; 204.
+- `PUT W/pin` member. `{pinned}`.
+- `POST W/leave` reader. 204.
+- `GET W/members` [run] reader. `{members}`.
+- `PATCH W/members/:u` staff. `{role, projects?}`; only an owner touches the owner role.
+- `PUT W/members/:u/projects` staff. `{projects}`, a guest's list.
+- `DELETE W/members/:u` staff. Only an owner removes an owner; 204.
+- `POST W/invitations` staff. `{email, role?, projects?}`; 201.
+- `GET W/invitations` staff. `{invitations}`.
+- `DELETE W/invitations/:i` staff. Withdraws; 204.
+- `GET /team/v1/invitations` person. Those addressed to your verified email.
+- `GET /team/v1/invitations/:i` person. One of them.
+- `POST /team/v1/invitations/:i/accept` person. Joins.
+- `POST /team/v1/invitations/:i/decline` person. 204.
+- `POST W/links` staff. `{role: admin|member, hours?, uses?}`; 201 with the code.
+- `GET W/links` staff. `{links}`.
+- `DELETE W/links` staff. Revokes all; 204.
+- `GET /team/v1/links/:code` anyone. What the link joins.
+- `POST /team/v1/links/:code/join` person. Joins.
+
+## Projects
+
+- `POST W/projects` member. `{name, access?: workspace|private, openLead?, description?, status?, priority?, leadType?, leadId?, startOn?, dueOn?}`; 201.
+- `GET W/projects` reader. `{projects}`.
+- `GET W/projects/private` owner. Private projects, to join one.
+- `PATCH W/projects/:p` member. The same fields, plus `people`; changing who sees it is for its managers.
+- `POST W/projects/:p/archive` member. Archives.
+- `POST W/projects/:p/restore` member. Restores.
+- `DELETE W/projects/:p` staff or its creator. `?tasks=keep|delete`; 204.
+- `GET W/projects/:p/people` member. `{people}`.
+- `POST W/projects/:p/people` manager of the project. `{people}`.
+- `DELETE W/projects/:p/people/:u` manager of the project. 204.
+- `POST W/projects/:p/join` owner. Adds yourself to a private project.
+- `GET W/projects/:p/resources` reader. Repositories and links.
+- `POST W/projects/:p/resources` member. Adds one; 201.
+- `PUT W/projects/:p/resources/:r` member. Changes it.
+- `DELETE W/projects/:p/resources/:r` member. 204.
+- `PUT W/projects/:p/process` staff or its person lead. `{processId|null, statusMapping?, dryRun?}`.
+- `GET W/projects/:p/checkin` member. The check-in schedule.
+- `PUT W/projects/:p/checkin` member with the right to it. Sets the schedule.
+- `POST W/projects/:p/checkin/run` member with the right to it. Runs one now.
+- `POST W/projects/:p/checkin/silent` [run] the check-in's run. `{note}`; 204.
+
+## Tasks, labels, statuses and search
+
+- `POST W/tasks` [run] member. `{title, description?, status?, priority?, agentId?|personId?|squadId?, projectId?, parentId?, stage?, blockedBy?, labelIds?, startOn?, dueOn?, fileIds?, start?, prAutoCompleteDisabled?}`; 201.
+- `GET W/tasks` reader. `{tasks, seq}`.
+- `POST W/tasks/preview` member. `{tasks: [...]}`; what would start, changes nothing.
+- `GET W/tasks/:t` [run] reader. One task.
+- `POST W/tasks/batch` member. `{ids, change?, addLabelIds?, removeLabelIds?, start?, dryRun?}`.
+- `POST W/tasks/batch-delete` member. `{ids, dryRun?}`; your own, staff anything.
+- `PATCH W/tasks/:t` [run] member. The task fields; `duplicateOf` is sent alone.
+- `POST W/tasks/:t/move` member. `{status?, above?, below?, agentId?, personId?, squadId?, start?}`.
+- `DELETE W/tasks/:t` its creator or staff. 204.
+- `GET W/tasks/:t/timeline` reader. Comments and history.
+- `GET W/search` [run] reader. `?q&closed=1&projectId&limit&offset`.
+- `GET W/statuses` [run] reader. `{statuses}`.
+- `POST W/statuses` staff. `{name, category, description?, color?, parking?, key?}`; 201.
+- `PATCH W/statuses/:key` staff. `{name?, description?, color?, parking?, position?}`.
+- `DELETE W/statuses/:key` staff. Custom ones only; 204.
+- `GET W/labels` [run] reader. `{labels}`.
+- `POST W/labels` member. `{name, color}`; 201.
+- `PATCH W/labels/:l` member. `{name?, color?}`.
+- `DELETE W/labels/:l` member. 204.
+
+## Comments
+
+- `GET W/tasks/:t/comments` [run] reader. `?thread&since`.
+- `POST W/tasks/:t/comments` [run] reader. `{text, parentId?, kind?, suppressAgentIds?, fileIds?}`; a guest cannot call agents.
+- `POST W/tasks/:t/comments/preview` member. `{text, parentId?, commentId?}`; who it would start.
+- `PATCH W/comments/:c` its author. `{text, expectedRevision?, suppressAgentIds?, fileIds?}`.
+- `DELETE W/comments/:c` its author or staff. 204.
+- `POST W/comments/:c/pin` [run] member. Pins.
+- `DELETE W/comments/:c/pin` [run] member. Unpins.
+- `POST W/comments/:c/resolve` member. Resolves the thread.
+- `DELETE W/comments/:c/resolve` member. Reopens it.
+
+## Runs
+
+- `GET W/runs/:r` [run] reader. One run; a guest sees no text.
+- `GET W/runs/:r/events` member. `?after`; `{events, last}`, tool details masked for some.
+- `POST W/runs/:r/retry` member. `{fresh?}`; 202.
+- `POST W/runs/:r/cancel` member. Stops it.
+- `POST W/tasks/:t/retry` member. `{fresh?}`; 202.
+- `GET W/runs/:r/skills/:s` [run] that run only. A skill's files.
+- `POST W/gateway/:v` [run] a run only. One message to a remote tool server or app; 202 when there is no answer.
+
+## Files
+
+- `POST W/files` [run] reader. Raw body, `?name&doc=1&answer=1`; 201. `doc` is for members, `answer` for a chat's run.
+- `POST W/tasks/:t/files` member. `{fileIds}`, attaches.
+- `GET W/tasks/:t/files` [run] reader. `{files}`.
+- `GET W/files/:f` [run] reader. Its description.
+- `GET W/files/:f/content` [run] reader, or `?ticket=`. The bytes; ranges work, `?download` forces a download.
+- `POST W/files/:f/ticket` reader. A short ticket for the content address.
+- `DELETE W/files/:f` its uploader or staff. 204.
+
+## Machines and agents
+
+- `GET W/machines` reader. Yours and the ones agents live on; a guest gets none.
+- `PATCH /team/v1/machines/:m` the machine's owner. `{name}`.
+- `DELETE /team/v1/machines/:m` the machine's owner. 204.
+- `POST /team/v1/machines/:m/tickets` the machine's owner. `{machineToken, path}`, for a WebSocket to the machine.
+- `POST W/agents` member who owns the machine. `{name, machineId, harness, cwd, mode?, instructions?, description?, model?, effort?, args?, env?, access?, toolDetails?, maxRuns?, ...}`; 201.
+- `GET W/agents` [run] reader. `?archived=1`; what you see depends on your right to the agent.
+- `POST W/agents/env/batch` owner of the agents' machines. `{agentIds, set?, unset?, dry?}`.
+- `GET W/agents/:a` [run] reader. One agent.
+- `PATCH W/agents/:a` its owner or staff, some fields its owner only. `env` is not set here.
+- `POST W/agents/:a/archive` its owner or staff.
+- `POST W/agents/:a/restore` its owner or staff. `{machineId?}`.
+- `POST W/agents/:a/cancel-runs` its owner or staff.
+- `GET W/agents/:a/runs` member. `?before&limit`.
+- `PUT W/agents/:a/avatar` its owner or staff. Raw image up to 256 KiB; 204.
+- `DELETE W/agents/:a/avatar` its owner or staff. 204.
+- `GET W/agents/:a/avatar` reader. The image, with an ETag.
+- `GET W/agents/:a/env` the machine's owner. The environment and its revision.
+- `PUT W/agents/:a/env` the machine's owner. `{env, revision}`.
+
+## Squads
+
+- `GET W/squads` [run] member. `{squads}`.
+- `POST W/squads` [run] member. `{name, leaderId, description?, instructions?, routing?}`; 201.
+- `GET W/squads/:s` [run] member. One squad.
+- `PATCH W/squads/:s` [run] its creator or staff.
+- `DELETE W/squads/:s` [run] its creator or staff. Archives.
+- `GET W/squads/:s/status` [run] member. What its members are doing.
+- `GET W/squads/:s/briefs` [run] its creator or staff. What each agent is told.
+- `POST W/squads/:s/members` [run] its creator or staff. `{type, id, role?}`.
+- `PATCH W/squads/:s/members` [run] its creator or staff. Changes a role.
+- `DELETE W/squads/:s/members` [run] its creator or staff. Removes one.
+- `POST W/tasks/:t/squad-decision` [run] the leader's run. `{action, note}`.
+
+## Processes and wake-ups
+
+- `GET W/processes` [run] reader. `{processes}`.
+- `GET W/processes/:p` [run] reader. One process.
+- `POST W/processes` member. `{name, description?, steps?}`; 201.
+- `PATCH W/processes/:p` its owner or staff. `{baseRevision, ..., dryRun?}`.
+- `DELETE W/processes/:p` its owner or staff. 204.
+- `PUT W/processes/:p/steps/:status` its owner or staff. One step; `copyForProjectId` copies the process first.
+- `POST W/processes/:p/brief` member. The text an agent would get.
+- `GET W/tasks/:t/handoff` member. `?status&projectId`; who would get it.
+- `GET W/tasks/:t/wakeups` [run] member. A task's wake-ups.
+- `POST W/tasks/:t/wakeups` [run] member. `{agentId, instruction, and one of inSeconds|at|everySeconds|cron|events|condition ...}`; 201.
+- `GET W/wakeups` member. `?state&kind&source&agentId&q&limit&offset`.
+- `PUT W/wakeups/:k` [run] its creator or staff. Replaces it.
+- `PATCH W/wakeups/:k/instruction` [run] its creator or staff. 204.
+- `POST W/wakeups/:k/disable` [run] its creator or staff.
+- `POST W/wakeups/:k/restore` its creator or staff.
+- `POST W/wakeups/:k/enable` its creator or staff.
+- `POST W/wakeups/:k/trigger` [run] its creator or staff. Fires now; 204.
+- `POST W/wakeups/:k/checkin` [run] the run it started. 204.
+- `DELETE W/wakeups/:k` [run] its creator or staff. 204.
+- `GET W/wakeups/:k/runs` [run] member. Its runs.
+
+## Autopilots and webhooks
+
+"Changer" is its creator, staff, or a collaborator.
+
+- `GET W/autopilots` [run] member. The list.
+- `POST W/autopilots` [run] member. `{title, prompt, mode: create_task|run_only, assignee, ...}`; 201.
+- `GET W/autopilots/cron-preview` [run] member. `?cron&timezone`; next times.
+- `GET W/autopilots/:a` [run] member. One, with its triggers.
+- `PATCH W/autopilots/:a` [run] changer.
+- `DELETE W/autopilots/:a` [run] changer. Archives; 204.
+- `POST W/autopilots/:a/collaborators` its creator or staff. `{userId}`; 204.
+- `DELETE W/autopilots/:a/collaborators/:u` its creator or staff. 204.
+- `POST W/autopilots/:a/triggers` [run] changer. `{kind: schedule|webhook, ...}`; 201.
+- `PATCH W/autopilots/:a/triggers/:g` [run] changer.
+- `DELETE W/autopilots/:a/triggers/:g` [run] changer. 204.
+- `POST W/autopilots/:a/triggers/:g/rotate-key` changer. A new webhook address.
+- `PUT W/autopilots/:a/triggers/:g/secret` changer. `{secret}` for signatures.
+- `POST W/autopilots/:a/run` [run] changer. Runs it now.
+- `GET W/autopilots/:a/firings` [run] member. `?limit&offset`.
+- `GET W/autopilots/:a/firings/:f` [run] member. One.
+- `GET W/autopilots/:a/deliveries` [run] member. `?limit&offset`.
+- `GET W/autopilots/:a/deliveries/:d` [run] member. One.
+- `POST W/autopilots/:a/deliveries/:d/replay` [run] changer. 202.
+- `POST /team/v1/hooks/:key` anyone with the address. A JSON object or array up to 256 KiB; `x-hub-signature-256` where a secret is set; rate limited.
+
+## Chats
+
+A chat is read and written by its own person only.
+
+- `GET W/chats/drafts` member. Unsent files.
+- `DELETE W/chats/drafts/:d` member. 204.
+- `GET W/chats` member. `?status=all`.
+- `POST W/chats` member. `{agentId, title?}`; 201.
+- `GET W/chats/:c` member. One.
+- `PATCH W/chats/:c` member. `{title?, status?: active|archived}`.
+- `DELETE W/chats/:c` member. 204.
+- `GET W/chats/:c/messages` [run] member. `?before&limit`.
+- `POST W/chats/:c/messages` member. `{text, fileIds?, key?}`; 201.
+- `GET W/chats/:c/queue` member. Messages waiting.
+- `PATCH W/chats/:c/queue/:m` member. `{text}`.
+- `DELETE W/chats/:c/queue/:m` member. `?keep=1`; 204.
+- `POST W/chats/:c/stop` member. Stops the agent.
+- `POST W/chats/:c/read` member. 204.
+- `GET W/chats/:c/channel-history` [run] member or the chat's run. `?limit`; the messenger group's recent messages.
+
+## Messengers
+
+- `GET W/messengers` member. `{configured, kinds, bots}`.
+- `POST W/messengers` who may connect the agent (staff, or for some kinds the machine's owner). `{agentId, kind, keys}`; 201.
+- `POST W/messengers/signins` who may connect the agent. `{agentId, kind, region?}`; 201.
+- `GET W/messengers/signins/:s` who began it. Its state.
+- `DELETE W/messengers/signins/:s` who began it. 204.
+- `GET W/messengers/links` member. Linked accounts.
+- `DELETE W/messengers/links/:l` its person, or who may connect the agent. 204.
+- `PATCH W/messengers/:b` the machine's owner; off also by who may connect. `{groups}`.
+- `DELETE W/messengers/:b` who may connect the agent. 204.
+- `POST W/messengers/:b/code` member. A code to link your account.
+- `GET W/messengers/:b/conversations` who may connect the agent.
+- `DELETE W/messengers/:b/conversations/:t` who may connect the agent. 204.
+
+## Inbox, subscriptions and preferences
+
+Each person reads and changes their own.
+
+- `GET /team/v1/inbox/summary` person. Counts across workspaces.
+- `GET W/inbox` reader. Active rows.
+- `GET W/inbox/snoozed` reader.
+- `GET W/inbox/count` reader.
+- `GET W/inbox/archived` reader. Filters and `?cursor&limit`.
+- `POST W/inbox/:t/read` reader.
+- `POST W/inbox/:t/unread` reader.
+- `POST W/inbox/:t/archive` reader.
+- `POST W/inbox/:t/unarchive` reader.
+- `POST W/inbox/read-all` reader.
+- `POST W/inbox/archive-all` reader.
+- `POST W/inbox/archive-read` reader.
+- `POST W/inbox/archive-completed` reader.
+- `POST W/inbox/:t/snooze` reader. `{until}`.
+- `POST W/inbox/:t/unsnooze` reader. `?read=1&discard=1`.
+- `DELETE W/inbox/:t` reader. `?archived=1`; 204.
+- `POST W/tasks/:t/read` reader. 204.
+- `POST W/tasks/:t/unread` reader. 204.
+- `GET W/unread` reader. Unread tasks.
+- `GET W/preferences` reader. Notification preferences.
+- `PATCH W/preferences` reader. Changes them.
+- `GET W/tasks/:t/subscribers` reader. A guest sees only themselves.
+- `POST W/tasks/:t/subscribe` reader. `{userId?}`; a guest only their own.
+- `POST W/tasks/:t/unsubscribe` reader. 204.
+- `POST W/tasks/:t/unsubscribe/subtree` reader. The task and those under it; 204.
+- `POST W/tasks/:t/unsubscribe/undo` reader. 204.
+
+## Views and pins
+
+- `GET W/views` [run] reader. A guest gets none.
+- `POST W/views` member. `{name, definition, scope?, projectId?, qualifier?, visibility?}`; 201.
+- `GET W/views/:v` [run] member. One.
+- `PATCH W/views/:v` its owner; a shared one also staff. `{expectedRevision, ...}`.
+- `DELETE W/views/:v` its owner; a shared one also staff.
+- `GET W/views/:v/tasks` [run] member. `?today&tz&limit&cursor`.
+- `GET W/view-preferences` member.
+- `PUT W/view-preferences` member. `{hidden, order}`.
+- `GET W/pins` [run] member. Your pins.
+- `POST W/pins` [run] member. `{type, id}`; 201.
+- `PUT W/pins/order` member. `{pins}`; 204.
+- `DELETE W/pins/:type/:id` [run] member. 204.
+- `GET W/subscribed` reader. Tasks you follow.
+
+## Documents
+
+- `GET W/docs` [run] member. `?scope`; the tree.
+- `POST W/docs` [run] member. Creates; 201.
+- `GET W/docs/search` [run] member. `?q&scope&limit&offset`.
+- `POST W/docs/reorder` [run] member. 204.
+- `GET W/docs/:d` [run] member. The document.
+- `PATCH W/docs/:d` [run] member. Title, content, visibility, with `revision`.
+- `DELETE W/docs/:d` its owner if private; else its author or staff. 204.
+- `POST W/docs/:d/edits` [run] member. Partial edits.
+- `POST W/docs/:d/move` [run] member. `{folderId}`.
+- `GET W/docs/:d/versions` [run] member.
+- `GET W/docs/:d/versions/:n` [run] member.
+- `GET W/docs/:d/runs` [run] member. Runs about it.
+- `GET W/docs/:d/comments` [run] member. Discussions.
+- `POST W/docs/:d/comments` [run] member. `{text, parentId?}`; 201.
+- `DELETE W/docs/:d/comments/:c` its author. 204.
+- `POST W/docs/:d/comments/:c/resolve` member.
+- `POST W/docs/:d/comments/:c/reopen` member.
+- `POST W/doc-folders` [run] member. 201.
+- `PATCH W/doc-folders/:f` [run] member. Renames.
+- `DELETE W/doc-folders/:f` who may delete it. 204.
+- `POST W/doc-folders/:f/move` [run] member. `{parentId}`.
+
+## Skills
+
+- `GET W/skills` [run] member. `{skills}`.
+- `POST W/skills` [run] member. `{name, description, text, files?, visibility?, people?}`; 201.
+- `POST W/skills/import` member. `{url, on_conflict?}` as JSON, or an archive as the body.
+- `GET W/skills/:s` [run] member. `?include`.
+- `PATCH W/skills/:s` [run] its creator or staff. With `baseRevision`.
+- `DELETE W/skills/:s` its creator or staff. 204.
+- `PUT W/skills/:s/files` [run] its creator or staff. `{path, content, baseRevision?}`.
+- `DELETE W/skills/:s/files/:f` [run] its creator or staff. `?baseRevision`.
+- `GET W/skills/:s/versions` member.
+- `GET W/skills/:s/versions/:n` member.
+- `POST W/skills/:s/versions/:n/restore` its creator or staff.
+- `POST W/skills/:s/refresh` its creator or staff. Imports again from its address.
+- `GET W/agents/:a/skills` member. What the agent is given.
+- `PUT W/agents/:a/skills` the agent's owner or staff. `{skillIds}`, replaces.
+- `POST W/agents/:a/skills/add` the agent's owner or staff. `{skillIds}`.
+- `DELETE W/agents/:a/skills/:s` the agent's owner or staff. 204.
+- `PUT W/agents/:a/skills/:s/enabled` the agent's owner or staff. `{enabled}`.
+- `PUT W/agents/:a/skills/:s/accept` the machine's owner. `{content}`, the version accepted.
+
+## Tool servers and apps
+
+- `GET W/servers` member. `?agentId`.
+- `POST W/servers` staff; an agent's own also its owner. `{name, kind: command|remote|app, ...}`; 201.
+- `PATCH W/servers/:v` likewise.
+- `DELETE W/servers/:v` likewise. 204.
+- `GET W/agents/:a/servers` member.
+- `PUT W/agents/:a/servers/:v` the agent's owner or staff, some cases staff. `{enabled?, scope?, level?}`.
+- `PUT W/agents/:a/servers/:v/accept` the machine's owner. `{content}`.
+- `DELETE W/agents/:a/servers/:v` the agent's owner or staff. 204.
+- `GET W/accounts` member. Connected app accounts.
+- `POST W/servers/:v/signins` member; a team account staff. `{scope, requestId?}`; the address to open.
+- `POST W/signins/:i/finish` who began it. What the provider sent back.
+- `GET /team/v1/oauth/callback` anyone. Where an app sends the browser back.
+- `PATCH W/accounts/:c` its person; a team account staff. `{rules}`.
+- `DELETE W/accounts/:c` its person; a team account staff. 204.
+- `PUT W/accounts/:c/agents/:a` its person; a team account staff. Lets an agent use it; 204.
+- `DELETE W/accounts/:c/agents/:a` likewise. 204.
+- `GET W/accounts/:c/calls` its person; a team account staff. `?limit&offset`.
+- `GET W/tasks/:t/app-calls` member. Calls made for a task.
+- `POST W/connect-requests` [run] member or a run. `{serverId, note?}`; 201.
+- `POST W/connect-requests/:q/reject` member. `{reason}`.
+
+## Code hosts and pull requests
+
+- `GET W/git/connections` [run] member. `{connections, configured, canManage}`.
+- `POST W/git/connections` staff. `{provider, instanceUrl?, token}`; 201 with the webhook secret.
+- `POST W/git/connections/:c/rotate-webhook` staff.
+- `DELETE W/git/connections/:c` staff. 204.
+- `POST W/git/github/connect` staff. `{mode}`; where to go to install the app.
+- `POST /team/v1/git/github/setup` person. Finishes what the host sent back.
+- `POST /team/v1/git/github/setup/bind` person. Picks the installation.
+- `GET W/git/installations` [run] member.
+- `GET W/git/installations/:i/repositories` staff. `?page&perPage`.
+- `DELETE W/git/installations/:i` staff.
+- `GET W/tasks/:t/pull-requests` [run] reader.
+- `POST W/tasks/:t/pull-requests` [run] member. `{url}` or `{pullId}`.
+- `DELETE W/tasks/:t/pull-requests/:pr` [run] member.
+- `PUT W/tasks/:t/pr-auto-complete` [run] member. `{disabled}`.
+- `GET W/pull-requests` [run] reader. All you can see.
+- `POST /team/v1/git/hooks/:c` the code host, signed. A connection's webhook.
+- `POST /team/v1/git/github` the code host, signed. The app's webhook.
+
+## Usage and limits
+
+- `GET W/tasks/:t/usage` member.
+- `GET W/analytics` member. `?days&tz&projectId&machineId`; another's machine is for staff.
+- `GET W/limits` member.
+- `PUT W/limits` owner. `{atOnce, perDay, storageBytes}`, each a number or null.
+- `POST W/tickets` reader. A ticket for the live feed.
+
+## Programs outside
+
+- `ALL /mcp` a program's token or a personal key. The tool protocol, one POST at a time.
+- `ALL /w/:slug/mcp` the same, held to one workspace.
+- `GET /.well-known/oauth-protected-resource` anyone.
+- `GET /.well-known/oauth-protected-resource/mcp` anyone.
+- `GET /.well-known/oauth-protected-resource/w/:slug/mcp` anyone.
+- `GET /.well-known/oauth-authorization-server` anyone.
+- `GET /.well-known/openid-configuration` anyone.
+- `POST /team/v1/oauth/register` anyone, limited. Registers a program.
+- `POST /team/v1/oauth/token` the program. A code or refresh token for tokens.
+- `POST /team/v1/oauth/revoke` the program.
+- `GET /team/v1/oauth/authorize` a signed-in session, not a key. What the consent screen shows.
+- `POST /team/v1/oauth/authorize` a signed-in session. `{workspace, access, ...}`.
+- `GET /team/v1/connections` person. Your programs and the `/mcp` address.
+- `GET /team/v1/connections/log` person. `?client&outcome&action&before&limit`.
+- `DELETE /team/v1/connections/:g` person. Ends one.
+- `GET W/connections` staff. Programs connected to the workspace.
+- `GET W/connections/log` staff.
+- `DELETE W/connections/:g` staff.
+
+## Machines, and what is not in the lists above
+
+These are answered outside the route table.
+
+| Method and path | Who | What |
+| --- | --- | --- |
+| WebSocket `/team/v1/machine/link` | machine key | A daemon's link |
+| WebSocket `/team/v1/machine/stream/:id` | machine key | A connection the server asked the daemon to open |
+| `GET /team/v1/machine/peers` | machine key | The owner's other linked machines |
+| `GET /team/v1/machine/peers/:m/agents` | machine key | Sessions on another of them |
+| `POST /team/v1/machine/peers/:m/messages` | machine key | A message to one; 60 a minute |
+| `POST /team/v1/machine/peers/:m/notices` | machine key | A notice to one |
+| any `/team/v1/machines/:m/live/...` | the machine's owner | Forwarded to the daemon's own API, with its token in `x-reemoat-machine-token`; WebSockets with a ticket |
+| WebSocket `W/feed` | a feed ticket | The live feed |
+| any `/v1/...`, `/install.sh` | as identity says | Passed to the identity server; not `/v1/internal`, and of `/v1/admin` only users, settings and mail |
+| any other path | anyone | The page's files |
