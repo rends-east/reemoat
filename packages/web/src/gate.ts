@@ -99,9 +99,9 @@ export function gateNotice(config: InstanceConfig | null): string | null {
   const canRegister = showsGateLink("register", config);
   const canRecover = showsGateLink("forgot", config);
   if (canRegister && canRecover) return null;
-  if (canRegister) return "Lost your password? Ask whoever runs this control plane.";
-  if (canRecover) return "No account? Ask whoever runs this control plane.";
-  return "New accounts and lost passwords are both handled by whoever runs this control plane.";
+  if (canRegister) return "Lost your password? Ask whoever runs this server.";
+  if (canRecover) return "No account? Ask whoever runs this server.";
+  return "New accounts and lost passwords are both handled by whoever runs this server.";
 }
 
 export type SignupScreen = SignupMode | "waiting" | "unavailable";

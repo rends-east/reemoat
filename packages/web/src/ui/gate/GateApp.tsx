@@ -45,7 +45,7 @@ function LegalRoute({ doc, config }: { doc: LegalDoc; config: InstanceConfig | n
       return (
         <GateCard
           title="Cannot show this document"
-          lead="This control plane did not say which documents it publishes, so this page cannot tell whether this is one of them. It may be down, or it may be older than this screen."
+          lead="This server did not say which documents it publishes, so this page cannot tell whether this is one of them. It may be down, or it may be older than this screen."
           footer={<ToHome />}
         >
           <Button

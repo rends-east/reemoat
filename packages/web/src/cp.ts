@@ -157,7 +157,7 @@ async function publicPost<T>(path: string, body: unknown): Promise<T> {
 export async function instanceConfig(): Promise<InstanceConfig> {
   const response = await fetch("/v1/instance", { signal: withTimeout(CP_TIMEOUT_MS) });
   const config = parseInstanceConfig(await readJson<unknown>(response));
-  if (config === null) throw new Error("this control plane described itself in a shape this client cannot read");
+  if (config === null) throw new Error("this server described itself in a shape this client cannot read");
   return config;
 }
 

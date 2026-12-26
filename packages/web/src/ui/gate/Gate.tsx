@@ -190,7 +190,7 @@ function Register({ state }: { state: GateState }): ReactNode {
     return (
       <GateCard
         title="Cannot tell whether sign-up is open"
-        lead="This control plane did not say what it allows, so this form cannot know what to ask for. It may be down, or it may be older than this screen."
+        lead="This server did not say what it allows, so this form cannot know what to ask for. It may be down, or it may be older than this screen."
         footer={<ToHome />}
       >
         <Button
@@ -211,7 +211,7 @@ function Register({ state }: { state: GateState }): ReactNode {
     return (
       <GateCard
         title="Registration is closed"
-        lead="Ask whoever runs this control plane for an account."
+        lead="Ask whoever runs this server for an account."
         footer={<ToHome />}
       >
         <></>

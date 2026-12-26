@@ -53,7 +53,7 @@ export function signedOutText(failure: AuthFailure): string {
   }
 }
 
-export const CONTROL_PLANE_UNREACHABLE = "Cannot reach the control plane.";
+export const CONTROL_PLANE_UNREACHABLE = "Cannot reach the server.";
 
 export function signInError(error: unknown): string {
   if (!ApiError.isApiError(error)) {
@@ -130,7 +130,7 @@ export function registerError(error: unknown): string {
     case "name_taken":
       return "Somebody already has that name. Pick another.";
     case "registration_disabled":
-      return "This control plane does not accept new accounts.";
+      return "This server does not accept new accounts.";
     case "weak_password":
       return error.message;
     case "too_many_attempts":

@@ -259,7 +259,7 @@ export const OFFLINE_TEXT: Record<NonNullable<OfflineReason>, string> = {
   no_route: "unreachable",
   no_token: "no token",
   not_enrolled: "not set up yet",
-  cp_unreachable: "control plane unreachable",
+  cp_unreachable: "server unreachable",
   over_limit: "over the machine limit",
   owner_disabled: "its owner is disabled",
   no_machine_key: "needs a newer daemon",

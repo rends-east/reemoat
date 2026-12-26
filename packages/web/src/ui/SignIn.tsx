@@ -32,6 +32,7 @@ export function SignIn({
   const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [loaded, setLoaded] = useState<InstanceConfig | null>(null);
+  const [settled, setSettled] = useState(config !== null);
   const ways = config ?? loaded;
 
   const attempt = (work: () => Promise<unknown>): void => {
@@ -49,7 +50,7 @@ export function SignIn({
 
   useEffect(() => askSecondStep((step, failed) => new Promise((answer) => setAsked({ step, failed, answer, sending: false }))), []);
   useEffect(() => {
-    if (config === null) instanceConfig().then(setLoaded, () => {});
+    if (config === null) instanceConfig().then(setLoaded, () => {}).finally(() => setSettled(true));
     const back = googleReturn("signin", "error");
     if (back === null) return;
     if (back.kind === "error") setError(googleErrorText(back.value));
@@ -155,7 +156,7 @@ export function SignIn({
 
         {/* A new target: a same-origin navigation would discard what was typed. */}
         <div className="mt-4 min-h-5 text-sm">
-          {showsGateLink("forgot", config) && (
+          {settled && showsGateLink("forgot", ways) && (
             <a href="/forgot" target="_blank" rel="noreferrer" className={`tap ${LINK}`}>
               Forgot password?
             </a>
@@ -163,7 +164,7 @@ export function SignIn({
         </div>
 
         <div className="mt-8 space-y-2 text-sm text-muted">
-          {showsGateLink("register", config) && (
+          {settled && showsGateLink("register", ways) && (
             <p>
               No account?{" "}
               <a href="/register" target="_blank" rel="noreferrer" className={`tap ${LINK}`}>
@@ -171,7 +172,7 @@ export function SignIn({
               </a>
             </p>
           )}
-          {gateNotice(config) !== null && <p>{gateNotice(config)}</p>}
+          {settled && gateNotice(ways) !== null && <p>{gateNotice(ways)}</p>}
         </div>
       </div>
     </div>

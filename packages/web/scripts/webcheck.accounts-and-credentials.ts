@@ -613,7 +613,7 @@ process.stdout.write("\nyour own API keys\n");
   ];
   check("live keys newest first, revoked last", orderKeys(rows).map((row) => row.id), ["d", "c", "a", "b"]);
 
-  check("the constant is the sentence", CONTROL_PLANE_UNREACHABLE, "Cannot reach the control plane.");
+  check("the constant is the sentence", CONTROL_PLANE_UNREACHABLE, "Cannot reach the server.");
   const transport = new TypeError("Failed to fetch");
   check(
     "every error reader answers it for a transport failure",
