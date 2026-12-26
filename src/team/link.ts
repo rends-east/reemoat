@@ -4,6 +4,7 @@ import {
   parseServerMessage,
   TEAM_CLAIM_MAX,
   TEAM_CLOSE_MALFORMED,
+  TEAM_CLOSE_SUPERSEDED,
   TEAM_LINK_PATH,
   TEAM_MAX_MESSAGE_BYTES,
   TEAM_PROTOCOL,
@@ -188,6 +189,8 @@ export class TeamLink {
       this.claiming = null;
       this.options.runner.unsent();
       if (this.closed) return;
+      // Dialling again would take the link from the other, and it back, each time losing the runs of one.
+      if (code === TEAM_CLOSE_SUPERSEDED) return this.tell("warning", "another daemon linked with this machine's key; this one stays off until it is started again");
       this.tell("disconnected", why || `closed with ${code}`);
       this.again();
     });

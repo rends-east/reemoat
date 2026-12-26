@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { WebSocketServer } from "ws";
-import { Tape, check, createServer, portOf, until, type World } from "./teamcheck.world.js";
+import { Tape, check, createServer, portOf, sleep, until, type World } from "./teamcheck.world.js";
 
 const BIG = 24 * 1024 * 1024;
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
@@ -23,6 +23,9 @@ export async function live(w: World): Promise<void> {
   check("the machine's own API answers the same through the server", [through.status, timeless(through.body)], [direct.status, timeless(await direct.json())]);
   check("a bad machine token is refused by the machine", (await asOwner("/sessions", { "x-reemoat-machine-token": "nope" })).status, 401);
   check("a stranger gets nothing, with the right machine token or without", [(await w.call(bob, "GET", `${at}/sessions`, undefined, { "x-reemoat-machine-token": token })).status, (await w.call(bob, "GET", `${at}/sessions`)).status], [404, 404]);
+  const copied = await w.daemon(mac);
+  check("a second daemon with the same key takes the link, and the first does not take it back", [(await until(() => !daemon.link.connected)) !== null, await sleep(1_000).then(() => [daemon.link.connected, copied.link.connected])], [true, [false, true]]);
+  await copied.close();
   await daemon.close();
   const offline = await asOwner("/sessions");
   check("a machine that is away is said to be away", [offline.status, offline.body.error?.code], [503, "machine_offline"]);
