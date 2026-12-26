@@ -11,10 +11,14 @@ export class Unopenable extends Error {
   }
 }
 
-export type SecretField = "env" | "args";
+export type SecretField = "env" | "args" | "git_token" | "git_hook";
 
 export class Vault {
   private constructor(private readonly key: Buffer | null) {}
+
+  get keyed(): boolean {
+    return this.key !== null;
+  }
 
   /** Throws for a key that is set and is not 32 bytes of base64. */
   static create(key: string | null | undefined): Vault {

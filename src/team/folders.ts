@@ -3,6 +3,7 @@ import { access, mkdir, readdir, realpath, rmdir, stat } from "node:fs/promises"
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
+import { projectIdentity } from "../board/code.js";
 import { branchName } from "./folders/branch.js";
 import { CONFLICT_NOTICE, handOver, insideOf, makeCopy, mendable, type Copy, type Handover } from "./folders/copy.js";
 import { DEFAULT_LIMITS, FolderError, type FolderLimits } from "./folders/errors.js";
@@ -31,6 +32,8 @@ export interface FolderStay {
   cwd: string;
   /** What the agent must be told first. */
   notice: string | null;
+  /** The repository a copy was made of, `host/owner/name`; null in place and with no `origin`. */
+  origin: string | null;
   /** Called once the agent's processes are gone, `clean: false` where that could not be confirmed. Never throws; asked twice, answers the same. */
   leave(end: { clean: boolean }): Promise<Handover>;
   /** Why handing over would fail in a way the agent can mend, with the steps to tell it; null when all is well. */
@@ -111,6 +114,7 @@ export class Folders {
         return {
           cwd: real,
           notice: null,
+          origin: null,
           leave: () => (left ??= Promise.resolve((release(), { ...NOTHING }))),
           mend: () => Promise.resolve(null),
         };
@@ -148,7 +152,10 @@ export class Folders {
       unlock();
     }
     let left: Promise<Handover> | null = null;
+    // A repository with no `origin` is not one a server knows.
+    const url = await git.text(top, ["config", "--get", "remote.origin.url"]).catch(() => "");
     return {
+      origin: projectIdentity(url),
       cwd: copy.cwd,
       notice: copy.conflict ? CONFLICT_NOTICE : null,
       leave: (end) => (left ??= this.leave(copy, common, request.agent, end.clean)),

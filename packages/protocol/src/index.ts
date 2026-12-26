@@ -62,6 +62,9 @@ export { COMMAND_PROMPTS, commandRefusal, drawnRuns, MAX_RUN_COMMAND_BYTES, with
 export { lastUtf8, outputMessage, screenText, SENT_OUTPUT_BYTES } from "./runText.js";
 export {
   type TeamRunSettings,
+  TEAM_SKILLS_MAX,
+  type TeamClaimedSkill,
+  type TeamRunGiven,
   parseMachineMessage,
   parseServerMessage,
   TEAM_CLAIM_MAX,

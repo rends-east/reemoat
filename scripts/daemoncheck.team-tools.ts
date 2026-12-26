@@ -91,6 +91,20 @@ const server = createServer((request, response) => {
     if (path === "/agents") return say(200, { agents: [{ id: "g_2", name: "Reviewer" }] });
     if (path === "/tasks/t_2" && request.method === "PATCH") return say(200, { id: "t_2", ...body, outcome: null });
     if (path === "/tasks" && request.method === "POST") return say(201, { id: "t_3", title: body.title, outcome: { type: "agent", id: "g_2", status: "queued" } });
+    if (path === "/tasks/t_1/wakeups" && request.method === "POST") return say(201, { id: "wk_1" });
+    if (path === "/tasks/t_1/wakeups") return say(200, { wakeups: [] });
+    if (path === "/wakeups/wk_1/disable") return say(200, { id: "wk_1", enabled: false });
+    if (path === "/wakeups/current/checkin") return void response.writeHead(204).end();
+    if (path === "/autopilots" && request.method === "GET") return say(200, { autopilots: [] });
+    if (path === "/autopilots") return say(201, { id: "ap_1", title: body.title });
+    if (path === "/autopilots/ap_1") return say(200, { autopilot: { id: "ap_1" }, triggers: [] });
+    if (path === "/autopilots/ap_1/firings") return say(200, { firings: [], total: 0 });
+    if (path === "/autopilots/ap_1/triggers") return say(201, { id: "trg_1", kind: body.kind });
+    if (path === "/autopilots/ap_1/run") return say(200, { id: "fire_1", status: "task_created" });
+    if (path === "/squads" && request.method === "GET") return say(200, { squads: [{ id: "sq_1", name: "Docs [team]" }] });
+    if (path === "/squads") return say(201, { id: "sq_1", name: body.name });
+    if (path === "/squads/sq_1/members") return say(200, { id: "sq_1", members: [body] });
+    if (path === "/tasks/t_1/squad-decision") return say(201, {});
     return say(403, { error: { code: "run_forbidden", message: "not for a run" } });
   });
 });
@@ -328,6 +342,38 @@ const sentFile = await run(command("team_chat_file", { path: "answer.txt" }), ch
 check("team_chat_file sends a file with the answer", [asked.at(-1)?.path, String(uploaded.at(-1)?.bytes), (told(sentFile) as any)?.goes], ["/files?name=answer.txt&answer=1", "for you", "with your answer"]);
 await run(command("team_task_create", { title: "from the chat", files: ["answer.txt"] }), chat);
 check("a task made from a chat takes copies of files", [asked.at(-2)?.path, asked.at(-1)?.body], ["/files?name=answer.txt", { title: "from the chat", fileIds: [`f_${uploaded.length}`] }]);
+
+const calls = async (name: string, args: Record<string, unknown> = {}): Promise<unknown[]> => {
+  const from = asked.length;
+  const done = await run(command(name, args));
+  return [...asked.slice(from).map(wire), told(done)];
+};
+check("team_wakeup_set asks on the run's task", await calls("team_wakeup_set", { instruction: "look", inSeconds: 60 }), [["POST", "/tasks/t_1/wakeups", { instruction: "look", inSeconds: 60 }], { id: "wk_1" }]);
+check("team_wakeups lists them", await calls("team_wakeups"), [["GET", "/tasks/t_1/wakeups", null], { wakeups: [] }]);
+check("team_wakeup_off disables one", await calls("team_wakeup_off", { id: "wk_1" }), [["POST", "/wakeups/wk_1/disable", {}], { id: "wk_1", enabled: false }]);
+check("team_wakeup_checkin takes an empty answer", await calls("team_wakeup_checkin", { note: "quiet" }), [["POST", "/wakeups/current/checkin", { note: "quiet" }], {}]);
+check("team_autopilots lists them", await calls("team_autopilots"), [["GET", "/autopilots", null], { autopilots: [] }]);
+check(
+  "team_autopilot_save makes one and its trigger",
+  await calls("team_autopilot_save", { title: "daily", prompt: "report", agentId: "g_2", mode: "create_task", trigger: { kind: "schedule", cron: "0 9 * * *" } }),
+  [
+    ["POST", "/autopilots", { title: "daily", prompt: "report", mode: "create_task", assignee: { type: "agent", id: "g_2" } }],
+    ["POST", "/autopilots/ap_1/triggers", { kind: "schedule", cron: "0 9 * * *" }],
+    { autopilot: { id: "ap_1", title: "daily" }, trigger: { id: "trg_1", kind: "schedule" } },
+  ],
+);
+check("team_autopilot_read adds the firings", (await calls("team_autopilot_read", { id: "ap_1" })).at(-1), { autopilot: { id: "ap_1" }, triggers: [], firings: [] });
+check("team_autopilot_run runs one", await calls("team_autopilot_run", { id: "ap_1" }), [["POST", "/autopilots/ap_1/run", {}], { id: "fire_1", status: "task_created" }]);
+check("team_squads hands a mention ready to paste", (await calls("team_squads")).at(-1), { squads: [{ id: "sq_1", name: "Docs [team]", mention: "[@Docs  team](mention://squad/sq_1)" }] });
+check(
+  "team_squad_save makes one and adds a member",
+  (await calls("team_squad_save", { name: "Docs", leaderId: "g_2", member: { type: "person", id: "u_1", role: "asks" } })).slice(0, 2),
+  [
+    ["POST", "/squads", { name: "Docs", leaderId: "g_2" }],
+    ["POST", "/squads/sq_1/members", { type: "person", id: "u_1", role: "asks" }],
+  ],
+);
+check("team_squad_decide records on the run's task", await calls("team_squad_decide", { action: "no_action", note: "nothing" }), [["POST", "/tasks/t_1/squad-decision", { action: "no_action", note: "nothing" }], {}]);
 
 const environment = await run("fake:environment");
 const secrets = [...asked.map((one) => one.token), environment.token].filter((token) => token.startsWith("rt_secret"));

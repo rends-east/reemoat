@@ -12,6 +12,7 @@ import { guest, need, taskCondition, type Sight } from "./sight.js";
 import { heldTask, TASK_STATUSES } from "./tasks.js";
 import { closed } from "./ties.js";
 import { EVENTS, keep } from "./wakeevents.js";
+import { PR_CONDITIONS, prHolds, prStarted, prState, type PrCondition } from "./gitwake.js";
 
 /** Wake-ups: rules that start an agent on a task again, at a time or when something happens. */
 
@@ -48,6 +49,7 @@ export function wakeupOf(row: pg.QueryResultRow, sight: Sight): Record<string, u
     condition: row.condition,
     repeat: row.repeat,
     deadline: time(row.deadline),
+    deadlineSeconds: time(row.deadline_seconds),
     onDeadline: row.on_deadline,
     maxFires: row.max_fires,
     fires: row.fires,
@@ -268,9 +270,11 @@ interface Condition {
   stage?: number;
   task?: string;
   is?: "done" | "ended" | "in_review" | "blocked";
+  pr?: PrCondition;
 }
 
 async function holds(db: pg.PoolClient, taskId: string, condition: Condition): Promise<boolean> {
+  if (condition.pr !== undefined) return prHolds(db, taskId, condition.pr);
   if (condition.task !== undefined) {
     const status = (await db.query("SELECT status FROM tasks WHERE id = $1", [condition.task])).rows[0]?.status;
     return status !== undefined && (condition.is === "ended" ? closed(status) : status === condition.is);
@@ -306,12 +310,18 @@ export async function dueWakeups(pool: pg.Pool, now: number): Promise<{ id: stri
   );
   const found = rows.map((row) => ({ id: row.id as string, workspaceId: row.workspace_id as string }));
   const named = new Set(found.map((one) => one.id));
-  const watched = await pool.query("SELECT id, workspace_id, task_id, condition, held FROM wakeups WHERE enabled AND condition IS NOT NULL ORDER BY ord");
+  const watched = await pool.query("SELECT id, workspace_id, task_id, condition, held, pr_seen, problem FROM wakeups WHERE enabled AND condition IS NOT NULL ORDER BY ord");
   const client = watched.rows.length === 0 ? null : await pool.connect();
   try {
     for (const row of watched.rows) {
       if (found.length >= 2 * STEP_MAX) break;
-      if (!named.has(row.id) && (await holds(client as pg.PoolClient, row.task_id, row.condition)) !== row.held) found.push({ id: row.id, workspaceId: row.workspace_id });
+      if (named.has(row.id)) continue;
+      let due = (await holds(client as pg.PoolClient, row.task_id, row.condition)) !== row.held;
+      if (!due && row.condition.pr !== undefined) {
+        const now = await prState(client as pg.PoolClient, row);
+        due = now.fresh || now.problem !== row.problem;
+      }
+      if (due) found.push({ id: row.id, workspaceId: row.workspace_id });
     }
   } finally {
     client?.release();
@@ -341,6 +351,17 @@ export async function runWakeup(feed: Feed, ruleId: string, workspaceId: string,
       if (value !== rule.held) {
         await unit.db.query("UPDATE wakeups SET held = $2 WHERE id = $1", [ruleId, value]);
         if (value) await own(unit, rule, "condition");
+      }
+    }
+    if (rule.enabled && rule.condition?.pr !== undefined) {
+      const state = await prState(unit.db, rule);
+      if (state.fresh) {
+        await own(unit, rule, "condition");
+        await unit.db.query("UPDATE wakeups SET pr_seen = $2 WHERE id = $1", [ruleId, JSON.stringify(state.results)]);
+      }
+      if (state.problem !== rule.problem) {
+        await unit.db.query("UPDATE wakeups SET problem = $2 WHERE id = $1", [ruleId, state.problem]);
+        await changed(unit, rule);
       }
     }
     await deliver(unit, ruleId, tell);
@@ -501,8 +522,12 @@ const only = (value: Record<string, unknown>, keys: string[]): boolean => Object
 const word = (value: unknown): value is string => typeof value === "string" && /^\w{1,100}$/.test(value);
 
 async function conditionOf(unit: Unit, sight: Sight, taskId: string, value: unknown): Promise<Condition> {
-  const bad = badRequest("condition is {field, equals}, {children: \"done\", stage?} or {task, is}");
+  const bad = badRequest("condition is {field, equals}, {children: \"done\", stage?}, {task, is} or {pr}");
   if (!isObject(value)) throw bad;
+  if (value["pr"] !== undefined) {
+    if (!only(value, ["pr"]) || !(PR_CONDITIONS as readonly unknown[]).includes(value["pr"])) throw badRequest(`pr is one of ${PR_CONDITIONS.join(", ")}`);
+    return { pr: value["pr"] as PrCondition };
+  }
   if (value["field"] !== undefined) {
     const field = value["field"];
     const equals = value["equals"];
@@ -716,7 +741,7 @@ export async function saveWakeup(feed: Feed, workspaceId: string, actor: Actor, 
         values,
       );
     }
-    const rule = (await ruleRow(unit.db, id)) as pg.QueryResultRow;
+    const rule = await prStarted(unit.db, (await ruleRow(unit.db, id)) as pg.QueryResultRow);
     if (old === null) await noted(unit, rule, "created", authorOf(actor));
     await ended(unit, rule);
     await changed(unit, rule);
@@ -812,7 +837,7 @@ export async function enableWakeup(feed: Feed, workspaceId: string, actor: Actor
         "disabled_at = NULL, disabled_by = NULL, disabled_reason = NULL, expired_at = NULL, held = false, problem = NULL, revision = revision + 1 WHERE id = $1",
       [id, now, actor.userId, at, next, deadline],
     );
-    const made = (await ruleRow(unit.db, id)) as pg.QueryResultRow;
+    const made = await prStarted(unit.db, (await ruleRow(unit.db, id)) as pg.QueryResultRow);
     await noted(unit, made, "enabled", { type: "person", id: actor.userId });
     await ended(unit, made);
     await changed(unit, made);

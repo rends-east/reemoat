@@ -9,7 +9,12 @@ import { agentRoutes } from "./agentroutes.js";
 import { autopilotRoutes } from "./autoroutes.js";
 import { quietOf } from "./autopilots.js";
 import { wakeupRoutes } from "./wakeroutes.js";
+import { squadRoutes } from "./squadroutes.js";
 import { hook, Limits } from "./hooks.js";
+import { gitContext, type Git, type GitAddresses } from "./gitconnections.js";
+import { GitHooks } from "./githooks.js";
+import { githubOf, reposOf } from "./gitrepos.js";
+import { gitRoutes } from "./gitroutes.js";
 import { clientAddress } from "./front.js";
 import { listMachines, renameMachine } from "./agents.js";
 import { previewStarts } from "./assign.js";
@@ -39,6 +44,7 @@ import { ROLES, type Role } from "./sight.js";
 import { usablePrefix, usableSlug } from "./slugs.js";
 import { listTasks, PRIORITIES, readTask, TASK_STATUSES } from "./tasks.js";
 import { viewRoutes } from "./viewroutes.js";
+import { skillBodyBytes, skillRoutes } from "./skillroutes.js";
 import { longText } from "./text.js";
 import type { Vault } from "./secrets.js";
 import type { Store } from "./store.js";
@@ -65,6 +71,9 @@ export interface AppOptions {
   vault: Vault;
   /** How many proxies of the owner's are in front, for the webhook's count by address. */
   trustedProxyHops: number;
+  gitAddresses: GitAddresses;
+  /** Told the one context every Git part shares. */
+  onGit(git: Git): void;
 }
 
 type Env = { Variables: { person: Person; credential: string; actor: Actor } };
@@ -232,9 +241,12 @@ function projectFields(wanted: Record<string, unknown>): ProjectFields {
 function taskFields(wanted: Record<string, unknown>): TaskChange {
   const change: TaskChange = {};
   if (wanted["priority"] !== undefined) change.priority = oneOf(wanted["priority"], PRIORITIES, "bad_request", "priority");
+  if (wanted["prAutoCompleteDisabled"] !== undefined) change.prAutoCompleteDisabled = flag(wanted["prAutoCompleteDisabled"], "prAutoCompleteDisabled", false);
   if (wanted["agentId"] !== undefined) change.agentId = optionalId(wanted["agentId"]);
   if (wanted["personId"] !== undefined) change.personId = optionalId(wanted["personId"]);
   if (change.agentId != null && change.personId != null) throw badRequest("a task has an agent or a person, not both");
+  if (wanted["squadId"] !== undefined) change.squadId = optionalId(wanted["squadId"]);
+  if (change.squadId != null && (change.agentId != null || change.personId != null)) throw badRequest("a squad takes the place of an agent and of a person");
   if (wanted["projectId"] !== undefined) change.projectId = optionalId(wanted["projectId"]);
   if (wanted["parentId"] !== undefined) change.parentId = optionalId(wanted["parentId"]);
   if (wanted["stage"] !== undefined) change.stage = count(wanted["stage"], "stage", 1_000);
@@ -273,6 +285,16 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     return c.json(said.body, said.status);
   });
 
+  const git = gitContext(options.gitAddresses, { pool, feed, vault: options.vault, tell, onWarning: options.onWarning });
+  options.onGit(git);
+  const gitHooks = GitHooks.create(git);
+  app.post("/team/v1/git/hooks/:c", async (c) => {
+    const socket = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket;
+    const address = clientAddress(c.req.header("x-forwarded-for"), options.trustedProxyHops, socket?.remoteAddress);
+    const said = await gitHooks.deliver(c.req.param("c"), address, c.req.raw);
+    return c.json(said.body, said.status);
+  });
+
   const files = { pool, feed, store: options.store };
   const tickets = fileTickets();
   ticketedContent(app, files, "/team/v1/workspaces/:w/files/:f/content", tickets);
@@ -292,8 +314,12 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   const limit = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") });
   const limited = limit(BODY_BYTES);
   const larger = limit(DOC_BODY_BYTES);
+  const skillLimit = (c: Context<Env>): ReturnType<typeof limit> | null => {
+    const bytes = skillBodyBytes(c.req.method, c.req.path);
+    return bytes === null ? null : limit(bytes);
+  };
   // A file's bytes are counted as they are written instead.
-  app.use("/team/v1/*", (c, next) => (c.req.method === "POST" && UPLOAD_PATH.test(c.req.path) ? next() : (isDocWrite(c.req.method, c.req.path) ? larger : limited)(c, next)));
+  app.use("/team/v1/*", (c, next) => (c.req.method === "POST" && UPLOAD_PATH.test(c.req.path) ? next() : (skillLimit(c) ?? (isDocWrite(c.req.method, c.req.path) ? larger : limited))(c, next)));
   // An agent's token opens only what its list names.
   app.use("/team/v1/*", async (c, next) => {
     const run = c.get("actor").run;
@@ -315,13 +341,16 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   };
   const W = "/team/v1/workspaces/:w";
 
+  gitRoutes(app, { git, me, actor, member, body });
   autopilotRoutes(app, { pool, feed, env: fired, actor, member, body });
   wakeupRoutes(app, { pool, feed, tell, actor, member, body });
+  squadRoutes(app, { pool, feed, online, actor, member, body });
   agentRoutes(app, { pool, feed, vault: options.vault, online, tell, me, actor, member, body });
   chatRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   inboxRoutes(app, { pool, feed, me, member, body });
   viewRoutes(app, { pool, feed, me, actor, member, body });
   docRoutes(app, { pool, feed, tell, actor, member, body });
+  skillRoutes(app, { pool, feed, actor, member, body });
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);
     const made = await createWorkspace(
@@ -348,6 +377,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     if (limit !== null) change.chainLimit = limit;
     if (wanted["childDone"] !== undefined) change.childDone = flag(wanted["childDone"], "childDone", true);
     if (wanted["quiet"] !== undefined) change.quiet = quietOf(wanted["quiet"]);
+    if (wanted["repos"] !== undefined) change.repos = reposOf(wanted["repos"]);
+    if (wanted["github"] !== undefined) change.github = githubOf(wanted["github"]);
     return c.json(await changeWorkspace(feed, workspaceId, me(c), change));
   });
   app.delete(W, async (c) => {
@@ -484,6 +515,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
         taskId: each["taskId"] === undefined ? null : id(each["taskId"]),
         status: each["status"] === undefined ? null : status(each["status"]),
         agentId: each["agentId"] === undefined ? undefined : optionalId(each["agentId"]),
+        ...(each["squadId"] === undefined ? {} : { squadId: optionalId(each["squadId"]) }),
       };
     });
     return c.json({ starts: await previewStarts(pool, workspaceId, me(c), wanted) });
@@ -533,7 +565,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const workspaceId = await member(c);
     const taskId = param(c, "t");
     const wanted = await body(c);
-    const change = taskFields({ agentId: wanted["agentId"], personId: wanted["personId"] });
+    const change = taskFields({ agentId: wanted["agentId"], personId: wanted["personId"], squadId: wanted["squadId"] });
     if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
     const move = { above: optionalId(wanted["above"] ?? null), below: optionalId(wanted["below"] ?? null), change };
     return c.json(await moveTask(feed, workspaceId, actor(c), taskId, move, flag(wanted["start"], "start", true), tell));

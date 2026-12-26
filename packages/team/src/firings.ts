@@ -11,6 +11,7 @@ import { announceRun, queueRun } from "./runs.js";
 import { guest, sightOf, type Sight } from "./sight.js";
 import { TEXT_MAX } from "./text.js";
 import { announceTask } from "./thread.js";
+import { squadBlock } from "./squads.js";
 
 /** One occasion of an autopilot: its checks, what it starts, and how it ends. */
 
@@ -113,6 +114,7 @@ export async function firePrompt(db: pg.PoolClient, row: pg.QueryResultRow): Pro
   if (one === undefined) return row.instructions as string;
   const parts = [row.instructions, `Autopilot: ${one.title}`, `Started by ${one.source} at ${new Date(Number(one.started_at)).toISOString()}.`];
   if (one.payload !== null) parts.push(`${UNTRUSTED}\n${fenced(outside(one.payload))}`);
+  if (row.squad_role === "leader") parts.push(await squadBlock(db, row.squad_id, row.agent_id, "leader", true, false));
   parts.push(one.prompt, "There is no task for this work: your final message is the result of this occasion.");
   return parts.filter((part) => part !== "").join("\n\n");
 }
@@ -166,12 +168,13 @@ export async function fire(unit: Unit, autopilot: pg.QueryResultRow, occasion: O
   if ("code" in verdict) {
     await unit.db.query("UPDATE firings SET status = 'skipped', finished_at = $2, code = $3, reason = $4 WHERE id = $1", [id, now, verdict.code, REASONS[verdict.code] ?? verdict.code]);
   } else if (autopilot.mode === "run_only") {
-    const run = await queueRun(unit, workspaceId, null, verdict.agent, occasion.initiator, env.tell.notify, { cause: "autopilot", fireId: id, chain: occasion.chain });
+    const run = await queueRun(unit, workspaceId, null, verdict.agent, occasion.initiator, env.tell.notify, { cause: "autopilot", fireId: id, chain: occasion.chain, ...(autopilot.squad_id === null ? {} : { squadId: autopilot.squad_id }) });
     await unit.db.query("UPDATE firings SET run_id = $2 WHERE id = $1", [id, run.id]);
     await announceRun(unit, workspaceId, run);
   } else {
     const author = { type: "agent" as const, id: verdict.agent.id };
-    const wanted = { title, description: described(autopilot, occasion, now), status: "todo", agentId: verdict.agent.id, projectId: autopilot.project_id };
+    const assignee = autopilot.squad_id === null ? { agentId: verdict.agent.id } : { squadId: autopilot.squad_id as string };
+    const wanted = { title, description: described(autopilot, occasion, now), status: "todo", ...assignee, projectId: autopilot.project_id };
     const task = await createTaskIn(unit, verdict.sight, personActor(occasion.initiator), wanted, false, env.tell, { author, runFor: occasion.initiator });
     await unit.db.query(
       "INSERT INTO subscriptions AS s (workspace_id, task_id, user_id, reason) SELECT $1, $2, m.user_id, 'manual' FROM members m WHERE m.workspace_id = $1 AND m.user_id = ANY($3) " +

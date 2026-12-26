@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type pg from "pg";
 import { maskArgs, unmaskArgs, type TeamAgentMode, type TeamHarness } from "@reemoat/protocol";
 import { admits, type Access, type AccessTarget } from "./access.js";
+import { dropAcceptances, settleApprovals } from "./consent.js";
 import { actorSight, type Actor } from "./actor.js";
 import { cancelAgentRuns } from "./agentruns.js";
 import { transaction } from "./db.js";
@@ -304,6 +305,7 @@ export async function archiveAgent(context: AgentsContext, workspaceId: string, 
     if (row.archived) throw new Refusal(409, "already_archived", "that agent is already archived");
     await unit.db.query("UPDATE agents SET archived = true, updated_at = $2 WHERE id = $1", [agentId, Date.now()]);
     await cancelAgentRuns(unit, agentId, userId, context.tell);
+    await settleApprovals(unit, workspaceId, agentId, { type: "person", id: userId }, false);
     const now = await rowOf(unit.db, workspaceId, agentId);
     await announce(context, unit, workspaceId, now);
     return agentFor(context, now, sight, false);
@@ -326,6 +328,8 @@ export async function restoreAgent(context: AgentsContext, workspaceId: string, 
     const onto = machineId ?? (row.machine_id as string);
     await requireMachine(unit.db, onto, userId);
     await unit.db.query(`UPDATE agents SET archived = false, machine_id = $2, created_by = $3, updated_at = $4${owner ? "" : ", env = NULL, args = NULL"} WHERE id = $1`, [agentId, onto, userId, Date.now()]);
+    if (!owner) await dropAcceptances(unit, [agentId]);
+    await settleApprovals(unit, workspaceId, agentId, { type: "person", id: userId }, true);
     const now = await rowOf(unit.db, workspaceId, agentId);
     await announce(context, unit, workspaceId, now);
     return agentFor(context, now, sight, false);

@@ -4,6 +4,7 @@ import { chainAfter, chainLine, mayStart, overChain, personActed, release, start
 import { enter, type Feed, type Unit } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
+import { isMember, taskSquad } from "./squads.js";
 import { autoArchive } from "./notify.js";
 import { notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun, runOf, type Run } from "./runs.js";
@@ -15,7 +16,7 @@ import { announceTask, commentRow, systemLine } from "./thread.js";
 
 const SERVER_FAILED = new Set(["machine_lost", "delivery_timeout"]);
 /** Tries in all, by what a run may fail with and be tried again. */
-const TRIES: Record<string, number> = { machine_lost: 2, delivery_timeout: 2, provider_network: 3 };
+const TRIES: Record<string, number> = { machine_lost: 2, delivery_timeout: 2, provider_network: 3, skill_bundle_unavailable: 2 };
 const LAST_DELAY_MS = 5_000;
 const WAKES = 3;
 
@@ -45,6 +46,7 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<bo
     rules: run.rules,
     ...(run.fire_id === null ? {} : { fireId: run.fire_id }),
     ...(run.wakeup_id === null ? {} : { wakeupId: run.wakeup_id }),
+    ...(run.squad_id === null ? {} : { squadId: run.squad_id, squadRole: run.squad_role }),
     ...(run.chat_id === null ? {} : { chatId: run.chat_id, messageId: run.message_id }),
     ...(run.doc_id === null ? {} : { docId: run.doc_id }),
     notBefore: delay === 0 ? null : Date.now() + delay,
@@ -54,26 +56,41 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<bo
   return true;
 }
 
-/** The agent that delegated the failed work is started on a line saying so. */
-async function wake(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<void> {
-  if (run.by_run === null || run.wake) return;
-  const from = (await unit.db.query("SELECT r.task_id, r.agent_id, a.archived FROM runs r JOIN agents a ON a.id = r.agent_id WHERE r.id = $1", [run.by_run])).rows[0];
-  if (from === undefined || from.task_id === null || from.agent_id === run.agent_id || from.archived) return;
+/** The agent that answers for failed work is started on a line saying so; three times for one agent on a task. */
+async function woken(unit: Unit, run: pg.QueryResultRow, tell: Tell, to: { taskId: string; agentId: string; squadId: string | null }, code: string, detail: unknown): Promise<void> {
   const counted = await unit.db.query(
     "INSERT INTO wakes (workspace_id, task_id, agent_id, n) VALUES ($1, $2, $3, 1) ON CONFLICT (task_id, agent_id) DO UPDATE SET n = wakes.n + 1 RETURNING n",
-    [run.workspace_id, from.task_id, run.agent_id],
+    [run.workspace_id, to.taskId, run.agent_id],
   );
   if (counted.rows[0].n > WAKES) {
-    await systemLine(unit, run.workspace_id, from.task_id, null, "Delegated work keeps failing. A person has to look.", { code: "delegated_gave_up", runId: run.id });
+    await systemLine(unit, run.workspace_id, to.taskId, null, "Delegated work keeps failing. A person has to look.", { code: "delegated_gave_up", runId: run.id });
     return;
   }
-  const line = await systemLine(unit, run.workspace_id, from.task_id, null, "Work this agent delegated has failed.", { code: "delegated_failed", runId: run.id });
-  const task = (await unit.db.query("SELECT project_id FROM tasks WHERE id = $1", [from.task_id])).rows[0];
-  const may = await mayStart(unit.db, run.workspace_id, from.agent_id, run.started_by, task.project_id);
+  const line = await systemLine(unit, run.workspace_id, to.taskId, null, "Work this agent delegated has failed.", { code, runId: run.id, ...(detail === null ? {} : { detail }) });
+  const task = (await unit.db.query("SELECT project_id FROM tasks WHERE id = $1", [to.taskId])).rows[0];
+  const may = await mayStart(unit.db, run.workspace_id, to.agentId, run.started_by, task.project_id);
   if ("reason" in may) return;
   const chain = await chainAfter(unit.db, run.id);
-  if (await overChain(unit.db, run.workspace_id, chain)) return void (await chainLine(unit, run.workspace_id, from.task_id, line));
-  await startOn(unit, run.workspace_id, { agent: may.agent, comment: line, initiator: run.started_by, chain, byRun: run.id, wake: true }, tell);
+  if (await overChain(unit.db, run.workspace_id, chain)) return void (await chainLine(unit, run.workspace_id, to.taskId, line));
+  await startOn(unit, run.workspace_id, { agent: may.agent, comment: line, initiator: run.started_by, chain, byRun: run.id, wake: true, ...(to.squadId === null ? {} : { squadId: to.squadId }) }, tell);
+}
+
+/** On a squad's task its leader hears of a member's failure; anywhere else whoever delegated the work. */
+async function wake(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<void> {
+  if (run.wake) return;
+  const squad = await taskSquad(unit.db, run.task_id);
+  if (squad !== undefined) {
+    if (run.agent_id === squad.leader_id) return;
+    if (await isMember(unit.db, squad.id, run.agent_id)) {
+      const to = { taskId: run.task_id as string, agentId: squad.leader_id as string, squadId: squad.id as string };
+      const direct = squad.routing === "direct";
+      return woken(unit, run, tell, to, direct ? "squad_handoff" : "delegated_failed", direct ? { reason: "run_failed" } : null);
+    }
+  }
+  if (run.by_run === null) return;
+  const from = (await unit.db.query("SELECT r.task_id, r.agent_id, r.squad_id, r.squad_role, a.archived FROM runs r JOIN agents a ON a.id = r.agent_id WHERE r.id = $1", [run.by_run])).rows[0];
+  if (from === undefined || from.task_id === null || from.agent_id === run.agent_id || from.archived) return;
+  await woken(unit, run, tell, { taskId: from.task_id, agentId: from.agent_id, squadId: from.squad_role === "leader" ? from.squad_id : null }, "delegated_failed", null);
 }
 
 /** A run that just failed, `run` being its row as it now is, and it was not being cancelled. */
@@ -132,6 +149,7 @@ async function retry(unit: Unit, sight: Sight, task: pg.QueryResultRow, source: 
     resumeFrom: fresh ? null : (source?.id ?? null),
     fresh,
     cause: "retry",
+    ...(source === null || source.squad_id === null ? {} : { squadId: source.squad_id as string }),
   });
   await announceRun(unit, workspaceId, run);
   await record(unit, workspaceId, task.id, { type: "person", id: sight.userId }, "retried", { runId: run.id });

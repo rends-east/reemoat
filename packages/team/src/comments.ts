@@ -51,7 +51,7 @@ function written(value: unknown, before = "", carries = false): string {
 }
 
 function guestMayNot(sight: Sight, mentions: Mention[]): void {
-  if (guest(sight) && mentions.some((one) => one.type !== "member")) throw new Refusal(403, "guest_mention", "a guest may not call agents or everybody");
+  if (guest(sight) && mentions.some((one) => one.type !== "member" && one.type !== "squad")) throw new Refusal(403, "guest_mention", "a guest may not call agents or everybody");
 }
 
 /** The comment answered, which has to be one of this task's. */
@@ -68,6 +68,14 @@ async function requireMayReply(db: pg.PoolClient, actor: Actor, taskId: string, 
   const run = (await db.query("SELECT trigger_id, plan FROM runs WHERE id = $1", [actor.run.id])).rows[0];
   if (run.trigger_id === null || (parentId !== null && (run.plan as string[]).includes(parentId))) return;
   throw new Refusal(409, "reply_not_allowed", `answer under ${run.trigger_id}`);
+}
+
+/** A leader that decided nothing is to be done says nothing more on the task from that run. */
+async function requireHeard(db: pg.PoolClient, actor: Actor, taskId: string): Promise<void> {
+  if (actor.run === null || actor.run.taskId !== taskId) return;
+  if ((await db.query("SELECT 1 FROM runs WHERE id = $1 AND silent", [actor.run.id])).rowCount !== 0) {
+    throw new Refusal(409, "squad_no_action", "you recorded that nothing has to be done: this run writes no more on the task");
+  }
 }
 
 export interface NewComment {
@@ -113,6 +121,7 @@ export async function postComment(feed: Feed, workspaceId: string, actor: Actor,
     guestMayNot(sight, mentions);
     const parent = await parentOf(unit.db, taskId, wanted.parentId);
     await requireMayReply(unit.db, actor, taskId, wanted.parentId);
+    await requireHeard(unit.db, actor, taskId);
     if (actor.run === null && !guest(sight)) await personActed(unit.db, taskId);
     const row = await writeComment(unit, workspaceId, { taskId, parent, author: who, kind: wanted.kind, text, mentions, runId: actor.run?.id ?? null, fileIds: wanted.fileIds });
     if (wanted.key !== null) {

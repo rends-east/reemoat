@@ -43,7 +43,14 @@ export type FeedKind =
   | "autopilot.changed"
   | "autopilot.deleted"
   | "autopilot.firing"
-  | "wakeups.changed";
+  | "wakeups.changed"
+  | "git.changed"
+  | "pulls.changed"
+  | "squad.changed"
+  | "squad.deleted"
+  | "skill.changed"
+  | "skill.deleted"
+  | "extensions.changed";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;

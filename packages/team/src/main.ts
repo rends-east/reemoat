@@ -22,6 +22,8 @@ try {
     pageDir: process.env["REEMOAT_TEAM_PAGE"] || null,
     secretKey: process.env["REEMOAT_TEAM_SECRET_KEY"] || null,
     trustedProxyHops: hops,
+    githubApiUrl: process.env["REEMOAT_TEAM_GITHUB_API_URL"] || null,
+    githubWebUrl: process.env["REEMOAT_TEAM_GITHUB_WEB_URL"] || null,
     waitForDatabaseMs: 60_000,
     onWarning: (message) => process.stderr.write(`team: ${message}\n`),
   });

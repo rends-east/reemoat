@@ -23,6 +23,10 @@ export interface TaskBase {
   priority: string;
   agentId: string | null;
   personId: string | null;
+  /** While set, `agentId` is this squad's leader. */
+  squadId: string | null;
+  /** A wake-up still to come, else one that was stopped; null for a guest. */
+  wakeup: "planned" | "paused" | null;
   projectId: string | null;
   stage: number | null;
   labelIds: string[];
@@ -53,6 +57,11 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
   const labels = new Map<string, string[]>(ids.map((id) => [id, []]));
   for (const row of named.rows) labels.get(row.task_id)?.push(row.id);
   const links = await linksOf(db, ids);
+  const rules = await db.query(
+    "SELECT task_id, CASE WHEN bool_or(enabled) THEN 'planned' WHEN bool_or(disabled_at IS NULL AND paused_reason IS NOT NULL) THEN 'paused' END AS wakeup FROM wakeups WHERE task_id = ANY($1) GROUP BY task_id",
+    [ids],
+  );
+  const wakeups = new Map(rules.rows.map((row) => [row.task_id as string, row.wakeup as "planned" | "paused" | null]));
   return rows.map((row) => ({
     links: links.get(row.id) as Links,
     base: {
@@ -65,6 +74,8 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
       priority: row.priority,
       agentId: row.agent_id,
       personId: row.person_id,
+      squadId: row.squad_id,
+      wakeup: wakeups.get(row.id) ?? null,
       projectId: row.project_id,
       stage: row.stage,
       labelIds: labels.get(row.id) as string[],

@@ -3,6 +3,8 @@ import { constants, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { lstat, open, realpath, unlink, type FileHandle } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import type { SkillBundle } from "./given.js";
+
 /** What one run may do on the team server. The token stays in this object: nothing here writes, logs or answers it. */
 export interface TeamGrant {
   token: string;
@@ -89,11 +91,16 @@ export const TEAM_TOOLS = [
   ),
   tool("team_task_update", "Change a task.", {
     taskId: TASK,
+    squadId: { type: ["string", "null"], description: "A squad's id, from team_squads: its leader takes the task. Null unassigns a squad's task." },
     title: { type: "string" },
     description: { type: "string" },
     status: { type: "string", enum: STATUSES },
     ...PLACE,
+    prAutoComplete: { type: "boolean", description: "false: merged pull requests do not move this task." },
   }),
+  tool("team_prs", "List the pull requests linked to a task, with their checks and whether merging them moves it.", { taskId: TASK }, [], true),
+  tool("team_pr_link", "Link a pull request to a task by its address.", { url: text("The pull request's address."), taskId: TASK }, ["url"]),
+  tool("team_pr_unlink", "Take a pull request off a task; it is not linked to it again by itself.", { pullId: text("The pull request's id, from team_prs."), taskId: TASK }, ["pullId"]),
   tool(
     "team_task_create",
     "Make a new task in the workspace. Given an agentId and a status that is not parked or finished, that agent starts on it.",
@@ -102,6 +109,7 @@ export const TEAM_TOOLS = [
       description: { type: "string" },
       status: { type: "string", enum: STATUSES },
       agentId: text("An agent's id, from team_people."),
+      squadId: text("A squad's id, from team_squads, in place of an agent."),
       projectId: { type: "string" },
       files: { type: "array", items: { type: "string" }, maxItems: FILES_MAX, description: "Paths of files to copy to the task." },
       ...PLACE,
@@ -159,7 +167,7 @@ const WAKE_FIELDS = {
   timezone: text("The zone `cron` is read in; left out, UTC."),
   events: { type: "array", items: { type: "string" }, description: "When one of these happens on the task, such as run.failed or comment.created." },
   filter: { type: "object", description: "Of events: {actor?, runId?, agentId?}." },
-  condition: { type: "object", description: "{field, equals}, {children: \"done\", stage?} or {task, is}." },
+  condition: { type: "object", description: "{field, equals}, {children: \"done\", stage?}, {task, is} or {pr: checks_finished|merged|conflicts}." },
   repeat: { type: "boolean", description: "Of events and conditions: stay after waking once." },
   deadline: { type: "object", description: "{at} or {seconds}: when to give up waiting." },
   onDeadline: { type: "string", enum: ["wake", "drop"] },
@@ -177,6 +185,35 @@ const WAKE_TOOLS = [
   tool("team_wakeups", "List the wake-ups of a task.", { taskId: TASK }, [], true),
   tool("team_wakeup_off", "Turn a wake-up off, or delete it.", { id: text("The wake-up's id."), delete: { type: "boolean" } }, ["id"]),
   tool("team_wakeup_checkin", "Record that a repeating check found nothing to report; nothing is then posted on the task.", { note: { type: "string" } }, ["note"]),
+  tool(
+    "team_squad_decide",
+    "As a squad's leader, record what you did with the task: action (handed over or done), no_action (nothing to do; you then write nothing more) or failed.",
+    { action: { type: "string", enum: ["action", "no_action", "failed"] }, note: { type: "string" } },
+    ["action"],
+  ),
+];
+
+const MEMBER = { type: "object", description: "{type: agent|person, id, role?}" };
+
+const SQUAD_TOOLS = [
+  tool("team_squads", "List the workspace's squads: a leader and members a task can be given to, each with the `mention` that calls it.", {}, [], true, false),
+  tool(
+    "team_squad_save",
+    "Make a squad (`name`, `leaderId`), or change the one `id` names. `member` adds one, or changes its role; `removeMember` takes one out.",
+    {
+      id: text("A squad's id, from team_squads."),
+      name: { type: "string" },
+      leaderId: text("An agent's id."),
+      routing: { type: "string", enum: ["leader", "direct"] },
+      description: { type: "string" },
+      instructions: { type: "string" },
+      member: MEMBER,
+      removeMember: MEMBER,
+    },
+    [],
+    false,
+    false,
+  ),
 ];
 
 const AUTOPILOT_TOOLS = [
@@ -203,13 +240,39 @@ const AUTOPILOT_TOOLS = [
   tool("team_autopilot_run", "Run an autopilot now.", { id: AUTOPILOT }, ["id"], false, false),
 ];
 
+const SKILL = text("A skill's id, from team_skills.");
+
+const SKILL_TOOLS = [
+  tool("team_skills", "List the workspace's skills: instructions, with files, that agents are given.", {}, [], true, false),
+  tool("team_skill_read", "Read a skill: its SKILL.md text and its files.", { id: SKILL }, ["id"], true, false),
+  tool(
+    "team_skill_save",
+    "Make a skill, or change the one `id` names. A change is not used by any agent until its machine's owner accepts it.",
+    {
+      id: SKILL,
+      name: { type: "string" },
+      description: text("When to use it; an agent reads this before the text."),
+      text: text("The SKILL.md, in Markdown."),
+      files: {
+        type: "array",
+        description: "Its other files; on a change, all of them.",
+        items: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"], additionalProperties: false },
+      },
+      baseRevision: { type: "integer" },
+    },
+    [],
+    false,
+    false,
+  ),
+];
+
 const CHAT_TOOLS = [
   tool("team_chat_history", "Read earlier messages of this chat, newest first; `next` of an answer is the `before` for older ones.", { before: { type: "string" } }, [], true),
   tool("team_chat_file", "Send a file to your user: it goes with your answer in this chat.", { path: text("A file under your working folder or one team_file_get saved.") }, ["path"]),
 ];
 
 export const teamTools = (chat: boolean): Record<string, unknown>[] => {
-  const all = [...TEAM_TOOLS, ...DOC_TOOLS, ...WAKE_TOOLS, ...AUTOPILOT_TOOLS];
+  const all = [...TEAM_TOOLS, ...DOC_TOOLS, ...WAKE_TOOLS, ...SQUAD_TOOLS, ...AUTOPILOT_TOOLS, ...SKILL_TOOLS];
   return chat ? [...all, ...CHAT_TOOLS] : all;
 };
 
@@ -381,6 +444,26 @@ export class TeamDesk {
     };
   }
 
+  /** One skill of a claimed run, asked for with that run's own token. */
+  async bundle(run: { run: string; workspace: string; token: string }, skillId: string, signal: AbortSignal): Promise<SkillBundle> {
+    if (this.localOnly()) throw new Error("this machine is kept to its owner's own computer");
+    const response = await fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(run.workspace)}/runs/${encodeURIComponent(run.run)}/skills/${encodeURIComponent(skillId)}`, {
+      headers: { authorization: `Bearer ${run.token}` },
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(TRANSFER_MS)]),
+    }).catch(() => {
+      // A fetch's own words may name the address it went to.
+      throw new Error("the team server did not answer for a skill");
+    });
+    const said = response.ok ? ((await response.json().catch(() => null)) as Partial<SkillBundle> | null) : null;
+    const files = said?.files;
+    const whole = Array.isArray(files) && files.every((one) => typeof one?.path === "string" && typeof one.content === "string");
+    if (typeof said?.name !== "string" || typeof said.description !== "string" || typeof said.text !== "string" || !whole) {
+      throw new Error(`a skill was not to be had: the team server answered ${response.status}`);
+    }
+    return { name: said.name, description: said.description, text: said.text, files: files! };
+  }
+
   async call(sessionId: string, name: string, args: Args): Promise<TeamToolResult> {
     const held = this.held.get(sessionId);
     if (held === undefined) return { ok: false, message: "run_over: the run these tools were given for is over" };
@@ -462,13 +545,22 @@ export class TeamDesk {
       }
       case "team_task_update": {
         const at = `/tasks/${task()}`;
-        const change = { ...given(args, ["title", "description", "status"]), ...(await this.placed(held, args)) };
+        const change = { ...given(args, ["title", "description", "status", "squadId"]), ...(args["squadId"] === null ? { squadId: null } : {}), ...(await this.placed(held, args)) };
+        const auto = args["prAutoComplete"];
+        if (auto !== undefined && auto !== null && typeof auto !== "boolean") throw new Refused("bad_request: prAutoComplete must be true or false");
+        if (typeof auto === "boolean") Object.assign(change, { prAutoCompleteDisabled: !auto });
         const { outcome, ...changed } = await this.ask(held, "PATCH", at, change);
         return { task: changed, outcome: outcome ?? null };
       }
+      case "team_prs":
+        return this.ask(held, "GET", `/tasks/${task()}/pull-requests`);
+      case "team_pr_link":
+        return this.ask(held, "POST", `/tasks/${task()}/pull-requests`, { url: required(string(args, "url"), "url") });
+      case "team_pr_unlink":
+        return this.ask(held, "DELETE", `/tasks/${task()}/pull-requests/${required(id(args, "pullId"), "pullId")}`);
       case "team_task_create": {
         required(string(args, "title"), "title");
-        const wanted = { ...given(args, ["title", "description", "status", "agentId", "projectId"]), ...(await this.placed(held, args)) };
+        const wanted = { ...given(args, ["title", "description", "status", "agentId", "squadId", "projectId"]), ...(await this.placed(held, args)) };
         const fileIds = await this.upload(held, args["files"]);
         const { outcome, ...made } = await this.ask(held, "POST", "/tasks", fileIds.length === 0 ? wanted : { ...wanted, fileIds });
         return { task: made, outcome: outcome ?? null };
@@ -487,10 +579,58 @@ export class TeamDesk {
       case "team_wakeup_checkin":
         return this.ask(held, "POST", "/wakeups/current/checkin", { note: required(string(args, "note"), "note") });
       default:
+        if (name === "team_squad_decide") {
+          return this.ask(held, "POST", `/tasks/${task()}/squad-decision`, { action: required(string(args, "action"), "action"), ...given(args, ["note"]) });
+        }
+        if (name === "team_skills" || name === "team_skill_read" || name === "team_skill_save") return this.skill(held, name, args);
+        if (name === "team_squads" || name === "team_squad_save") return this.squad(held, name, args);
         if (name.startsWith("team_autopilot")) return this.autopilot(held, name, args);
         if (name.startsWith("team_doc")) return this.document(held, name, args);
         throw new Refused(`bad_request: no tool called ${name}`);
     }
+  }
+
+  private async skill(held: Held, name: string, args: Args): Promise<Args> {
+    if (name === "team_skills") return this.ask(held, "GET", "/skills");
+    if (name === "team_skill_read") return this.ask(held, "GET", `/skills/${required(id(args, "id"), "id")}`);
+    const saved = id(args, "id");
+    const base = whole(args, "baseRevision");
+    const wanted = {
+      ...given(args, ["name", "description", "text"]),
+      ...(args["files"] === undefined || args["files"] === null ? {} : { files: args["files"] }),
+      ...(saved === undefined || typeof base !== "number" ? {} : { baseRevision: base }),
+    };
+    return saved === undefined ? this.ask(held, "POST", "/skills", wanted) : this.ask(held, "PATCH", `/skills/${saved}`, wanted);
+  }
+
+  private async squad(held: Held, name: string, args: Args): Promise<Args> {
+    if (name === "team_squads") {
+      const { squads } = await this.ask(held, "GET", "/squads");
+      const called = (one: Args): string => `[@${String(one["name"]).replace(/[[\]\\\r\n]+/g, " ").trim()}](mention://squad/${String(one["id"])})`;
+      return { squads: rows(squads).map((one) => ({ ...one, mention: called(one) })) };
+    }
+    const body = given(args, ["name", "leaderId", "routing", "description", "instructions"]);
+    let at = id(args, "id");
+    let squad: Args | null = null;
+    if (at === undefined) {
+      squad = await this.ask(held, "POST", "/squads", body);
+      at = String(squad["id"]);
+    } else if (Object.keys(body).length > 0) squad = await this.ask(held, "PATCH", `/squads/${at}`, body);
+    const one = (field: string): Args | null => (typeof args[field] === "object" && args[field] !== null ? (args[field] as Args) : null);
+    const added = one("member");
+    if (added !== null) {
+      const member: Args = { type: added["type"], id: added["id"], ...given(added, ["role"]) };
+      squad = await this.ask(held, "POST", `/squads/${at}/members`, member).catch((error: unknown) => {
+        if (member["role"] === undefined || !(error instanceof Refused) || !error.message.startsWith("already_member")) throw error;
+        return this.ask(held, "PATCH", `/squads/${at}/members`, member);
+      });
+    }
+    const gone = one("removeMember");
+    if (gone !== null) {
+      const query = new URLSearchParams({ type: required(string(gone, "type"), "type"), id: required(id(gone, "id"), "id") });
+      squad = await this.ask(held, "DELETE", `/squads/${at}/members?${query}`);
+    }
+    return squad ?? this.ask(held, "GET", `/squads/${at}`);
   }
 
   private async autopilot(held: Held, name: string, args: Args): Promise<Args> {

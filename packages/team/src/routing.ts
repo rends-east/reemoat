@@ -5,6 +5,8 @@ export type Reason = "issue_assignee" | "mention_agent" | "thread_parent" | "con
 export interface Chosen {
   agentId: string;
   reason: Reason;
+  /** The squad it is called as the leader of. */
+  squadId?: string;
 }
 
 export interface Said {

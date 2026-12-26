@@ -1,5 +1,5 @@
 export interface Mention {
-  type: "agent" | "member" | "all";
+  type: "agent" | "member" | "squad" | "all";
   id: string;
   /** As typed, without the `@`. */
   name: string;
@@ -59,12 +59,18 @@ function withoutSpans(text: string): string {
   return out + text.slice(at);
 }
 
-const TARGET = /\]\(\s{0,10}mention:\/\/(agent|member|all)\/([\w-]{1,100})\s{0,10}\)/y;
+const TARGET = /\]\(\s{0,10}mention:\/\/(agent|member|squad|all)\/([\w-]{1,100})\s{0,10}\)/y;
+const SKILL = /\]\(\s{0,10}mention:\/\/(skill)\/([\w-]{1,100})\s{0,10}\)/y;
 
 /** Markdown inline links to `mention://`, each target once, in the order first named. */
-export function mentionsOf(text: string): Mention[] {
+export const mentionsOf = (text: string): Mention[] => linksIn(text, TARGET) as Mention[];
+
+/** The skills a text picks, outside its quotes and code. They call nobody, so `mentionsOf` leaves them out. */
+export const mentionedSkills = (text: string): string[] => linksIn(text.replace(/^ {0,3}>.*$/gm, ""), SKILL).map((one) => one.id);
+
+function linksIn(text: string, target: RegExp): { type: string; id: string; name: string }[] {
   const body = withoutSpans(prose(text));
-  const found = new Map<string, Mention>();
+  const found = new Map<string, { type: string; id: string; name: string }>();
   const open: { at: number; image: boolean }[] = [];
   for (let i = 0; i < body.length; i += 1) {
     const char = body[i];
@@ -73,10 +79,10 @@ export function mentionsOf(text: string): Mention[] {
     else if (char === "]") {
       const start = open.pop();
       if (start === undefined || start.image) continue;
-      TARGET.lastIndex = i;
-      const match = TARGET.exec(body);
+      target.lastIndex = i;
+      const match = target.exec(body);
       if (match === null) continue;
-      const type = match[1] as Mention["type"];
+      const type = match[1] as string;
       const id = match[2] as string;
       const name = body.slice(start.at, i).replace(/^\s*@/, "").trim();
       if (name === "" || (type === "all" && id !== "all")) continue;

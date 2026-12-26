@@ -1,5 +1,7 @@
 import type pg from "pg";
+import { repoLines, settingsOf } from "./gitrepos.js";
 import { sightOf, taskCondition } from "./sight.js";
+import { squadBlock } from "./squads.js";
 
 /** The first message of a run, from what the claiming transaction reads. */
 
@@ -40,9 +42,17 @@ async function childLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<st
   return rows.map((one) => `- ${sight.prefix}-${one.number} ${one.title} (${one.status})`);
 }
 
+/** What a change of code needs: the task's code for the pull request's title, and where the code is. */
+async function codeLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string[]> {
+  const { prefix } = await settingsOf(db, row.workspace_id);
+  const repos = await repoLines(db, row.workspace_id, row.project_id);
+  const code = `This task's code is ${prefix}-${row.number}: put it in the title of a pull request you open for it.`;
+  return repos.length === 0 ? [code] : [code, ["Repositories of this work:", ...repos].join("\n")];
+}
+
 export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const comments = await planLines(db, row.plan);
-  const task = [row.instructions, `Task #${row.number}: ${row.title}`, row.description];
+  const task = [row.instructions, `Task #${row.number}: ${row.title}`, row.description, ...(await codeLines(db, row))];
   if (comments.length > 0) task.push("Comments to answer, oldest first:", ...comments);
   const files = await fileLines(db, row.task_id);
   if (files.length > 0) task.push(["Files on this task (team_file_get fetches one by its id):", ...files].join("\n"));
@@ -51,12 +61,22 @@ export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Prom
     const children = await childLines(db, row);
     if (children.length > 0) task.push(["Its subtasks:", ...children].join("\n"));
   }
+  const squad = row.squad_role === "leader" || row.squad_role === "member" ? (row.squad_role as "leader" | "member") : null;
+  if (squad !== null) {
+    const own = (await db.query("SELECT 1 FROM tasks WHERE id = $1 AND squad_id = $2", [row.task_id, row.squad_id])).rowCount !== 0;
+    task.push(await squadBlock(db, row.squad_id, row.agent_id, squad, own));
+  }
+  const answers = row.trigger_id !== null && comments.length > 0;
+  // A squad's run has its status line in the squad's part.
+  const status = answers
+    ? `Reply with team_comment and replyTo ${row.trigger_id}.${squad === null ? " If you change the work, set in_progress when you start and in_review when it is ready, with team_task_update." : ""}`
+    : squad === null
+      ? "Set the status with team_task_update: in_progress when you start the work, in_review when a person should look at it."
+      : "";
   const guide = [
     "You work on a shared task board. Tools: team_read (the task and its comments), team_people (who can be mentioned), team_comment, team_task_update and team_task_create.",
-    row.trigger_id === null || comments.length === 0
-      ? "Set the status with team_task_update: in_progress when you start the work, in_review when a person should look at it."
-      : `Reply with team_comment and replyTo ${row.trigger_id}. If you change the work, set in_progress when you start and in_review when it is ready, with team_task_update.`,
+    status,
     "Your final message is posted on the task if you have not commented yourself. Mention an agent only when you want it to start working.",
-  ];
+  ].filter((line) => line !== "");
   return [...task, guide.join("\n")].filter((part) => part !== "").join("\n\n");
 }

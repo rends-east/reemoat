@@ -24,7 +24,7 @@ export const masked = (text: string): string => SECRETS.reduce((read, secret) =>
 export const bare = (text: string): boolean => BARE.has(text.trim().replace(/[\s\p{P}]+$/u, "").toLowerCase());
 
 export async function answer(unit: Unit, run: pg.QueryResultRow, text: string, tell: Tell): Promise<void> {
-  if (text.trim() === "" || (run.trigger_id !== null && bare(text))) return;
+  if (run.silent || text.trim() === "" || (run.trigger_id !== null && bare(text))) return;
   const spoke = await unit.db.query("SELECT 1 FROM comments WHERE run_id = $1 AND task_id = $2 AND NOT deleted LIMIT 1", [run.id, run.task_id]);
   if (spoke.rowCount !== 0) return;
   let body = masked(text);

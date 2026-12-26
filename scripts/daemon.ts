@@ -65,6 +65,7 @@ import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { TaskDesk } from "../src/tasks/desk.js";
 import { Folders } from "../src/team/folders.js";
+import { Given } from "../src/team/given.js";
 import { TeamLink } from "../src/team/link.js";
 import { TeamRunner } from "../src/team/runner.js";
 import { TeamDesk } from "../src/team/tools.js";
@@ -440,6 +441,7 @@ peers.serveTasks();
 const teamUrl = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
 const teamDesk = teamUrl.length === 0 ? null : TeamDesk.open({ url: teamUrl, files: join(stateHome, "team-run-files"), localOnly: () => deviceGate.localOnly });
 if (teamDesk !== null) peers.serveTeam();
+const teamGiven = teamDesk === null ? null : Given.open({ root: join(stateHome, "team-runs") });
 // Whatever the env and the policy say: ask_question and the board's tools need no messaging switch (Q2.250, Q2.259).
 const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks, teamDesk);
 peers.setEndpoint(peerEndpoint.url);
@@ -689,6 +691,7 @@ function startTeamLink(local: { host: string; port: number }): void {
     runner: (teamRunner = new TeamRunner({
       registry,
       ...(teamDesk === null ? {} : { tools: teamDesk }),
+      ...(teamGiven === null ? {} : { given: teamGiven }),
       folders: teamFolders,
       after: teamRecovered,
       onWarning: (detail) => console.error(`team: ${detail}`),
@@ -788,12 +791,7 @@ function resumeInterrupted(when: string): void {
 function startRelayTunnel(local: { host: string; port: number }): void {
   if (enrolledRelay === null) {
     if (machineId !== null) {
-      console.error(
-        "this machine enrolled but has no relay to dial, so nothing can reach it.\n" +
-          "  The daemon binds loopback and the registry holds no address for it, so the\n" +
-          "  tunnel is the only way in. Either the control plane runs no relay, or this\n" +
-          "  daemon enrolled before it did — re-enroll with a fresh code to pick one up.",
-      );
+      console.log("relay: none was given at enrollment, so no tunnel is dialed; a new enrollment code picks one up if there is one now");
     }
     return;
   }

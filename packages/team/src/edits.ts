@@ -10,6 +10,7 @@ import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { progressed } from "./projects.js";
 import { actionsOf, autoArchive, changed, created, TOLD } from "./notify.js";
+import { pullsChanged } from "./gitpulls.js";
 import { badRequest, notFound, newId, Refusal } from "./refusal.js";
 import { need, seesProject, sightOf, taskCondition, type Sight } from "./sight.js";
 import { blockersDone, childDone, childrenState, type Mover } from "./starts.js";
@@ -29,6 +30,8 @@ export interface TaskChange {
   priority?: string;
   agentId?: string | null;
   personId?: string | null;
+  /** Gives the task to a squad, whose leader becomes its agent. */
+  squadId?: string | null;
   projectId?: string | null;
   parentId?: string | null;
   stage?: number | null;
@@ -38,6 +41,7 @@ export interface TaskChange {
   dueOn?: string | null;
   /** Of a change only; it cancels the task. */
   duplicateOf?: string;
+  prAutoCompleteDisabled?: boolean;
 }
 
 export type NewTask = TaskChange & { title: string; description: string; status: string; fileIds?: string[] };
@@ -68,6 +72,14 @@ async function requireAgent(unit: Unit, sight: Sight, agentId: string, projectId
   if (projectId === null) return;
   const owner = await sightOf(unit.db, sight.workspaceId, row.owner_id);
   if (owner === null || !(await sees(unit, owner, projectId))) throw new Refusal(403, "agent_cannot_see_project", "that agent's owner does not see this project");
+}
+
+/** A squad a task may be given to: its leader, who is then judged as any agent. */
+async function requireSquad(unit: Unit, sight: Sight, squadId: string): Promise<string> {
+  const row = (await unit.db.query("SELECT leader_id, archived_at FROM squads WHERE id = $1 AND workspace_id = $2", [squadId, sight.workspaceId])).rows[0];
+  if (row === undefined) throw notFound();
+  if (row.archived_at !== null) throw new Refusal(409, "squad_archived", "that squad is archived");
+  return row.leader_id;
 }
 
 async function requirePerson(unit: Unit, sight: Sight, personId: string, projectId: string | null): Promise<void> {
@@ -149,7 +161,8 @@ export async function createTaskIn(
   const inherited = parent !== null ? (parent.project_id as string | null) : actor.run?.taskId != null ? await projectOf(unit.db, actor.run.taskId) : null;
   const projectId = wanted.projectId === undefined ? inherited : wanted.projectId;
   await requireProject(unit, sight, projectId);
-  const agentId = wanted.agentId ?? null;
+  const squadId = wanted.squadId ?? null;
+  const agentId = squadId === null ? (wanted.agentId ?? null) : await requireSquad(unit, sight, squadId);
   const personId = wanted.personId ?? null;
   if (agentId !== null) await requireAgent(unit, sight, agentId, projectId);
   if (personId !== null) await requirePerson(unit, sight, personId, projectId);
@@ -159,8 +172,8 @@ export async function createTaskIn(
   const watched = parentId === null ? null : await watch(unit, id, parentId);
   const now = Date.now();
   await unit.db.query(
-    "INSERT INTO tasks (id, workspace_id, number, title, description, status, agent_id, project_id, created_by, created_at, updated_at, priority, person_id, parent_id, stage, start_on, due_on, position) " +
-      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17)",
+    "INSERT INTO tasks (id, workspace_id, number, title, description, status, agent_id, project_id, created_by, created_at, updated_at, priority, person_id, parent_id, stage, start_on, due_on, position, squad_id) " +
+      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     [
       id,
       workspaceId,
@@ -179,10 +192,12 @@ export async function createTaskIn(
       wanted.startOn ?? null,
       wanted.dueOn ?? null,
       await topOf(unit.db, workspaceId, wanted.status, id),
+      squadId,
     ],
   );
   if (wanted.blockedBy !== undefined) await block(unit, sight, id, wanted.blockedBy);
   if (wanted.labelIds !== undefined) await labelled(unit, workspaceId, id, wanted.labelIds);
+  if (wanted.prAutoCompleteDisabled === true) await unit.db.query("UPDATE tasks SET pr_auto_complete_disabled = true WHERE id = $1", [id]);
   if (parentId !== null || wanted.blockedBy !== undefined) await requireNoCircle(unit.db, id);
   // Before anybody is started, so that the run is told of them.
   await attach(unit.db, workspaceId, author, wanted.fileIds ?? [], id, null);
@@ -210,6 +225,8 @@ async function apply(
   start: boolean,
   tell: Tell,
   noted?: { changes: number },
+  /** The server's own move, which starts nobody on the task itself; `status` goes into its history. */
+  system?: { status: Record<string, unknown> },
 ): Promise<Written> {
   const workspaceId = sight.workspaceId;
   const taskId = before.id as string;
@@ -222,8 +239,19 @@ async function apply(
   // Any other status takes the mark off.
   const original: string | null = duplicate ?? (status === "cancelled" ? before.duplicate_of : null);
   const priority = change.priority ?? before.priority;
-  // A task has an agent or a person, never both.
-  const agentId = change.agentId === undefined ? (change.personId == null ? before.agent_id : null) : change.agentId;
+  // A task has an agent, a squad or a person; naming one takes the others off.
+  const squadId: string | null = change.squadId !== undefined ? change.squadId : change.agentId === undefined && change.personId == null ? before.squad_id : null;
+  const newSquad = squadId !== null && squadId !== before.squad_id;
+  const unsquadded = change.squadId === null && before.squad_id !== null && change.agentId === undefined;
+  const agentId: string | null = newSquad
+    ? await requireSquad(unit, sight, squadId)
+    : squadId !== null
+      ? before.agent_id
+      : change.agentId === undefined
+        ? change.personId == null && !unsquadded
+          ? before.agent_id
+          : null
+        : change.agentId;
   const personId = change.personId === undefined ? (change.agentId == null ? before.person_id : null) : change.personId;
   const projectId = or(change.projectId, before.project_id);
   const parentId = or(change.parentId, before.parent_id);
@@ -232,7 +260,7 @@ async function apply(
   const dueOn = or(change.dueOn, before.due_on);
   const moved = projectId !== before.project_id;
   if (moved) await requireProject(unit, sight, projectId);
-  if (agentId !== before.agent_id && agentId !== null) await requireAgent(unit, sight, agentId, projectId);
+  if ((agentId !== before.agent_id || newSquad) && agentId !== null) await requireAgent(unit, sight, agentId, projectId);
   if (personId !== null && (personId !== before.person_id || moved)) await requirePerson(unit, sight, personId, projectId);
   if (parentId !== null && parentId !== before.parent_id) await heldTask(unit.db, sight, parentId);
   if (parentId === taskId) throw new Refusal(400, "task_cycle", "that would make tasks wait on or contain themselves");
@@ -245,14 +273,14 @@ async function apply(
 
   const place = position ?? (status === before.status ? before.position : await topOf(unit.db, workspaceId, status, taskId));
   await unit.db.query(
-    "UPDATE tasks SET title = $2, description = $3, status = $4, priority = $5, agent_id = $6, person_id = $7, project_id = $8, parent_id = $9, stage = $10, start_on = $11, due_on = $12, position = $13, duplicate_of = $14 WHERE id = $1",
-    [taskId, title, description, status, priority, agentId, personId, projectId, parentId, stage, startOn, dueOn, place, original],
+    "UPDATE tasks SET title = $2, description = $3, status = $4, priority = $5, agent_id = $6, person_id = $7, project_id = $8, parent_id = $9, stage = $10, start_on = $11, due_on = $12, position = $13, duplicate_of = $14, squad_id = $15 WHERE id = $1",
+    [taskId, title, description, status, priority, agentId, personId, projectId, parentId, stage, startOn, dueOn, place, original, squadId],
   );
   const blockers = change.blockedBy === undefined ? null : await block(unit, sight, taskId, change.blockedBy);
   const labels = change.labelIds === undefined ? null : await labelled(unit, workspaceId, taskId, change.labelIds);
   if (parentId !== before.parent_id || stage !== before.stage || blockers !== null) await requireNoCircle(unit.db, taskId);
 
-  const who = authorOf(actor);
+  const who = system === undefined ? authorOf(actor) : { type: "system" as const, id: "system" };
   let changes = 0;
   const said = async (differs: boolean, kind: string, data: Record<string, unknown> = {}): Promise<void> => {
     if (!differs) return;
@@ -262,9 +290,10 @@ async function apply(
   const differ = (set: { from: string[]; to: string[] } | null): boolean => set !== null && [...set.from].sort().join() !== [...set.to].sort().join();
   await said(title !== before.title, "title", { from: before.title, to: title });
   await said(description !== before.description, "description");
-  await said(status !== before.status, "status", { from: before.status, to: status });
+  await said(status !== before.status, "status", { from: before.status, to: status, ...system?.status });
   await said(priority !== before.priority, "priority", { from: before.priority, to: priority });
   await said(agentId !== before.agent_id, "agent", { from: before.agent_id, to: agentId });
+  await said(squadId !== before.squad_id, "squad", { from: before.squad_id, to: squadId });
   await said(personId !== before.person_id, "person", { from: before.person_id, to: personId });
   await said(moved, "project", { from: before.project_id, to: projectId });
   await said(parentId !== before.parent_id, "parent", { from: before.parent_id, to: parentId });
@@ -273,6 +302,12 @@ async function apply(
   await said(differ(labels), "labels", { ...labels });
   await said(original !== before.duplicate_of, "duplicate", { from: before.duplicate_of, to: original });
   await said(startOn !== before.start_on || dueOn !== before.due_on, "dates", { from: { startOn: before.start_on, dueOn: before.due_on }, to: { startOn, dueOn } });
+  const unwanted = change.prAutoCompleteDisabled !== undefined && change.prAutoCompleteDisabled !== before.pr_auto_complete_disabled;
+  if (unwanted) {
+    await unit.db.query("UPDATE tasks SET pr_auto_complete_disabled = $2 WHERE id = $1", [taskId, change.prAutoCompleteDisabled]);
+    pullsChanged(unit, workspaceId, taskId);
+  }
+  await said(unwanted, "pr_auto_complete_changed", { disabled: change.prAutoCompleteDisabled });
   if (status !== before.status) {
     if (status === "cancelled") await taskSettled(unit, taskId, "failed", "task_cancelled");
     else if (actor.run === null && (status === "in_review" || status === "done")) await taskSettled(unit, taskId, "completed");
@@ -289,18 +324,18 @@ async function apply(
     return { ...(await viewedTask(unit.db, sight, taskId)), outcome: null };
   }
   await unit.db.query("UPDATE tasks SET updated_at = $2 WHERE id = $1", [taskId, Date.now()]);
-  if (actor.run === null && (status !== before.status || agentId !== before.agent_id)) await personActed(unit.db, taskId);
+  if (system === undefined && actor.run === null && (status !== before.status || agentId !== before.agent_id || squadId !== before.squad_id)) await personActed(unit.db, taskId);
   const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
   const after = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [taskId])).rows[0];
-  const outcome = await follow(unit, workspaceId, { status: before.status, agentId: before.agent_id }, after, mover, start, tell);
+  const outcome = await follow(unit, workspaceId, { status: before.status, agentId: before.agent_id, squadId: before.squad_id }, after, mover, system === undefined && start, tell);
   // Its own change may be what freed it.
   await changed(unit, before, after, who);
-  if (actor.run === null) {
+  if (system === undefined && actor.run === null) {
     const started = outcome?.status === "queued" || outcome?.status === "coalesced";
     await autoArchive(unit, after, actor.userId, actionsOf(before, after, differ(labels), started));
   }
   const freed = waitingOf(watched.get(taskId) as Links) && !waitingOf((await linksOf(unit.db, [taskId])).get(taskId) as Links);
-  if (start && outcome === null && freed) await blockersDone(unit, workspaceId, taskId, mover, tell);
+  if (system === undefined && start && outcome === null && freed) await blockersDone(unit, workspaceId, taskId, mover, tell);
   await ripple(unit, workspaceId, watched, taskId, mover, start, tell);
   const closing = closed(status) && !closed(before.status);
   for (const id of parents) {
@@ -320,6 +355,17 @@ export async function changeTask(feed: Feed, workspaceId: string, actor: Actor, 
     need(sight, "owner", "admin", "member");
     return apply(unit, sight, actor, await heldTask(unit.db, sight, taskId), change, null, start, tell);
   });
+}
+
+/** A task moved by its merged pull requests: the ordinary change, made by nobody, in the name of who made the task. */
+export async function moveByPulls(unit: Unit, workspaceId: string, taskId: string, status: string, numbers: number[], tell: Tell): Promise<void> {
+  const before = (await unit.db.query("SELECT * FROM tasks WHERE id = $1 AND workspace_id = $2", [taskId, workspaceId])).rows[0];
+  if (before === undefined) return;
+  const { prefix } = (await unit.db.query("SELECT prefix FROM workspaces WHERE id = $1", [workspaceId])).rows[0];
+  const sight: Sight = { workspaceId, userId: before.created_by, role: "owner", prefix, listed: new Set() };
+  const actor: Actor = { userId: before.created_by, run: null };
+  // `follow` is told not to start; what this frees still starts.
+  await apply(unit, sight, actor, before, { status }, null, true, tell, undefined, { status: { source: "pr_automation", pulls: numbers } });
 }
 
 const orderChanged = (): Refusal => new Refusal(409, "order_changed", "the column is not in the order it was read in");

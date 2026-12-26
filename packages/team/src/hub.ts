@@ -12,7 +12,8 @@ import {
 import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
 import { bearerToken } from "../../../src/http.js";
 import { cancelQueuedOn } from "./agentruns.js";
-import type { Feed } from "./feed.js";
+import { dropAcceptances, settleApprovals } from "./consent.js";
+import { lockWorkspaces, type Feed } from "./feed.js";
 import type { Identity, MachineIdentity } from "./identity.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
@@ -225,11 +226,20 @@ export class Hub {
     const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
     // A computer that changed hands does not get the earlier owner's secrets.
     await pool.query("UPDATE agents SET env = NULL, args = NULL WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
+    const handed = await pool.query("SELECT a.id, a.workspace_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE h.id = $1 AND h.owner_id <> $2", [machine.id, machine.ownerId]);
     await pool.query(
-      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) " +
-        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, removed_at = NULL, lost_at = NULL",
-      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true],
+      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations, extensions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) " +
+        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, removed_at = NULL, lost_at = NULL",
+      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true],
     );
+    // Nor does its new owner take on what the earlier one accepted.
+    for (const agent of handed.rows) {
+      await feed.write(async (unit) => {
+        await lockWorkspaces(unit.db, [agent.workspace_id]);
+        await dropAcceptances(unit, [agent.id]);
+        await settleApprovals(unit, agent.workspace_id, agent.id, { type: "person", id: machine.ownerId }, true);
+      });
+    }
     const older = this.links.get(machine.id);
     this.links.set(machine.id, link);
     older?.socket.close(TEAM_CLOSE_SUPERSEDED, "replaced by a newer link");
@@ -255,7 +265,7 @@ export class Hub {
     if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell, this.options.vault) });
     let ack: Ack;
     if (message.type === "run_waiting") ack = await waitRun(feed, machineId, message.run, message.attempt, message.folder, message.by);
-    else if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session, this.tell);
+    else if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session, this.tell, message.given ?? null);
     else if (message.type === "run_events") ack = await appendEvents(feed, machineId, message.run, message.attempt, message.events);
     else ack = await finishRun(feed, machineId, message.run, message.attempt, message, this.tell);
     answer({ type: "ack", id: message.id, ...ack });

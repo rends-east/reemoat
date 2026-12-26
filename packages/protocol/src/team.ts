@@ -20,6 +20,8 @@ export const TEAM_ERROR_CODE_MAX_CHARS = 100;
 export const TEAM_ERROR_MESSAGE_MAX_CHARS = 4_000;
 export const TEAM_HARNESSES_MAX = 100;
 export const TEAM_HOLDING_MAX = 1_000;
+/** More than an agent may have and a run may have picked. */
+export const TEAM_SKILLS_MAX = 200;
 /** A path, or a ref named after one. */
 export const TEAM_PATH_MAX_CHARS = 4_096;
 
@@ -58,13 +60,15 @@ export interface TeamHandover {
   commits: number;
   leftovers: string | null;
   kept: string | null;
+  /** The repository the branch is of, `host/owner/name`; absent where there is none, and from an older daemon. */
+  repo?: string | null;
 }
 
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean }
   | { type: "claim"; id: string; max: number }
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
-  | { type: "run_started"; id: string; run: string; attempt: number; session: string }
+  | { type: "run_started"; id: string; run: string; attempt: number; session: string; given?: TeamRunGiven }
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
   | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null };
 
@@ -74,6 +78,27 @@ export interface TeamRunSettings {
   effort: string | null;
   args: string[];
   env: Record<string, string>;
+}
+
+/** A skill of a claimed run; its text and files are asked for by the run, one skill at a time. */
+export interface TeamClaimedSkill {
+  id: string;
+  name: string;
+  description: string;
+  revision: number;
+  sha256: string;
+  bytes: number;
+  /** A person named it for this run. */
+  picked: boolean;
+  /** Named but not accepted for this agent: it comes without its files. */
+  textOnly: boolean;
+}
+
+/** What the machine says it gave the run's agent. */
+export interface TeamRunGiven {
+  instructions: boolean;
+  skills: { id: string; revision: number }[];
+  not: { name: string; why: string }[];
 }
 
 export interface TeamClaimedRun {
@@ -101,6 +126,8 @@ export interface TeamClaimedRun {
   agent: { id: string; name: string };
   /** Sent only to a machine whose hello said `settings`, and only where the agent has one set. */
   settings?: TeamRunSettings;
+  /** Sent only to a machine whose hello said `extensions`, and only where there is one. */
+  skills?: TeamClaimedSkill[];
 }
 
 export type TeamRefusal = "stale" | "not_yours" | "gap" | "unknown_run";
@@ -162,7 +189,8 @@ function handover(value: unknown): TeamHandover | null {
   if (value === null || value === undefined) return null;
   const one = object(value);
   const optional = (field: unknown): string | null => (field === null ? null : string(field, TEAM_PATH_MAX_CHARS));
-  return { branch: optional(one["branch"]), commits: integer(one["commits"], 0), leftovers: optional(one["leftovers"]), kept: optional(one["kept"]) };
+  const repo = one["repo"] === undefined ? null : optional(one["repo"]);
+  return { branch: optional(one["branch"]), commits: integer(one["commits"], 0), leftovers: optional(one["leftovers"]), kept: optional(one["kept"]), ...(repo === null ? {} : { repo }) };
 }
 
 function mode(value: unknown): TeamAgentMode {
@@ -171,6 +199,40 @@ function mode(value: unknown): TeamAgentMode {
 }
 
 const attempt = (value: unknown): number => integer(value, 1, 2_147_483_647);
+
+const flag = (value: unknown): boolean => {
+  if (typeof value !== "boolean") throw new Malformed();
+  return value;
+};
+
+function runGiven(value: unknown): TeamRunGiven {
+  const one = object(value);
+  return {
+    instructions: flag(one["instructions"]),
+    skills: list(one["skills"], TEAM_SKILLS_MAX, (value) => {
+      const skill = object(value);
+      return { id: id(skill["id"]), revision: integer(skill["revision"], 1) };
+    }),
+    not: list(one["not"], TEAM_SKILLS_MAX, (value) => {
+      const left = object(value);
+      return { name: string(left["name"], TEAM_SESSION_MAX_CHARS), why: string(left["why"], TEAM_KIND_MAX_CHARS) };
+    }),
+  };
+}
+
+function claimedSkill(value: unknown): TeamClaimedSkill {
+  const one = object(value);
+  return {
+    id: id(one["id"]),
+    name: string(one["name"], TEAM_SESSION_MAX_CHARS),
+    description: string(one["description"], TEAM_PATH_MAX_CHARS),
+    revision: integer(one["revision"], 1),
+    sha256: string(one["sha256"], TEAM_ID_MAX_CHARS),
+    bytes: integer(one["bytes"], 0),
+    picked: flag(one["picked"]),
+    textOnly: flag(one["textOnly"]),
+  };
+}
 
 function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
   switch (type) {
@@ -182,6 +244,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       if (docs !== undefined && typeof docs !== "boolean") throw new Malformed();
       const settings = m["settings"];
       const automations = m["automations"];
+      const extensions = m["extensions"] === undefined ? undefined : flag(m["extensions"]);
       if (automations !== undefined && typeof automations !== "boolean") throw new Malformed();
       if (settings !== undefined && typeof settings !== "boolean") throw new Malformed();
       return {
@@ -200,6 +263,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(docs === undefined ? {} : { docs }),
         ...(settings === undefined ? {} : { settings }),
         ...(automations === undefined ? {} : { automations }),
+        ...(extensions === undefined ? {} : { extensions }),
       };
     }
     case "claim":
@@ -214,7 +278,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         by: m["by"] === null ? null : string(m["by"], TEAM_SESSION_MAX_CHARS),
       };
     case "run_started":
-      return { type, id: id(m["id"]), run: id(m["run"]), attempt: attempt(m["attempt"]), session: string(m["session"], TEAM_SESSION_MAX_CHARS) };
+      return { type, id: id(m["id"]), run: id(m["run"]), attempt: attempt(m["attempt"]), session: string(m["session"], TEAM_SESSION_MAX_CHARS), ...(m["given"] === undefined ? {} : { given: runGiven(m["given"]) }) };
     case "run_events":
       return { type, id: id(m["id"]), run: id(m["run"]), attempt: attempt(m["attempt"]), events: list(m["events"], TEAM_EVENTS_MAX, event) };
     case "run_finished":
@@ -276,6 +340,7 @@ function claimedRun(value: unknown): TeamClaimedRun {
     ...(fire === undefined ? {} : { fire }),
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
     ...(one["settings"] === undefined ? {} : { settings: runSettings(one["settings"]) }),
+    ...(one["skills"] === undefined ? {} : { skills: list(one["skills"], TEAM_SKILLS_MAX, claimedSkill) }),
   };
 }
 

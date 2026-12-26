@@ -10,6 +10,8 @@ export interface TimerOptions {
   env: Env;
   tickMs: number;
   onWarning: (message: string) => void;
+  /** Asks its Git servers on its own, so that a slow one holds nothing here back. */
+  git: { kick(): void };
 }
 
 const FIRST_LOOK_MS = 60_000;
@@ -55,6 +57,7 @@ export class Timers {
 
   private async pass(): Promise<void> {
     const { pool, feed, env, onWarning } = this.options;
+    this.options.git.kick();
     for (const due of await dueSchedules(pool, feed.now())) {
       if (this.stopped) return;
       try {

@@ -6,6 +6,7 @@ import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { announceRun, queueRun, runOf } from "./runs.js";
 import { need, taskCondition } from "./sight.js";
+import { liveSquad } from "./squads.js";
 import { notStarted, type Mover } from "./starts.js";
 import { isWaiting } from "./ties.js";
 
@@ -17,12 +18,16 @@ const parked = (status: string): boolean => status === "backlog" || FINAL.has(st
 export interface State {
   status: string;
   agentId: string | null;
+  squadId?: string | null;
 }
+
+/** A new squad is a new assignee even when its leader already was the agent. */
+const reassigned = (before: State, after: State): boolean => before.agentId !== after.agentId || (after.squadId != null && before.squadId !== after.squadId);
 
 /** Whether going from `before` (null for a new task) to `after` asks for a run, and why. */
 export function decide(before: State | null, after: State): "assign" | "status" | null {
   if (after.agentId === null) return null;
-  if (before === null || before.agentId !== after.agentId) return parked(after.status) ? null : "assign";
+  if (before === null || reassigned(before, after)) return parked(after.status) ? null : "assign";
   return before.status === "backlog" && !parked(after.status) ? "status" : null;
 }
 
@@ -61,9 +66,9 @@ export async function follow(
   wanted: boolean,
   tell: Tell,
 ): Promise<Outcome | null> {
-  const after: State = { status: task.status, agentId: task.agent_id };
+  const after: State = { status: task.status, agentId: task.agent_id, squadId: task.squad_id };
   if (before !== null) {
-    if (before.agentId !== null && before.agentId !== after.agentId) await cancelAssigned(unit, workspaceId, task.id, before.agentId);
+    if (before.agentId !== null && reassigned(before, after)) await cancelAssigned(unit, workspaceId, task.id, before.agentId);
     if (before.status === "in_review" && after.status !== "in_review" && after.agentId !== null) await cancelAssigned(unit, workspaceId, task.id, after.agentId);
   }
   const why = decide(before, after);
@@ -88,6 +93,7 @@ export interface Wanted {
   taskId: string | null;
   status: string | null;
   agentId: string | null | undefined;
+  squadId?: string | null;
 }
 
 /** What a set of changes would start, without making them. */
@@ -105,8 +111,12 @@ export async function previewStarts(pool: pg.Pool, workspaceId: string, userId: 
           row = (await db.query(`SELECT * FROM tasks t WHERE t.id = $1 AND t.workspace_id = $2 AND ${taskCondition(sight, params, "t.project_id")}`, params)).rows[0];
           if (row === undefined) continue;
         }
-        const before: State | null = row === undefined ? null : { status: row.status, agentId: row.agent_id };
-        const after: State = { status: one.status ?? before?.status ?? "todo", agentId: one.agentId === undefined ? (before?.agentId ?? null) : one.agentId };
+        const before: State | null = row === undefined ? null : { status: row.status, agentId: row.agent_id, squadId: row.squad_id };
+        const squad = one.squadId == null ? undefined : await liveSquad(db, workspaceId, one.squadId);
+        if (one.squadId != null && squad === undefined) continue;
+        const agentId: string | null = squad !== undefined ? squad.leader_id : one.agentId === undefined ? (before?.agentId ?? null) : one.agentId;
+        const squadId: string | null = squad !== undefined ? squad.id : one.agentId === undefined && one.squadId === undefined ? (before?.squadId ?? null) : null;
+        const after: State = { status: one.status ?? before?.status ?? "todo", agentId, squadId };
         const reason = decide(before, after);
         if (reason === null || after.agentId === null) continue;
         if (row !== undefined && (await isWaiting(db, row.id))) continue;

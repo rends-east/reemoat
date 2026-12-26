@@ -10,6 +10,8 @@ import { openDatabase } from "./db.js";
 import { Feed } from "./feed.js";
 import { sweep } from "./files.js";
 import { Front } from "./front.js";
+import { gitAddresses } from "./gitconnections.js";
+import { GitSync } from "./gitsync.js";
 import { Hub } from "./hub.js";
 import { Identity } from "./identity.js";
 import { Live, type LiveTicket } from "./live.js";
@@ -37,6 +39,9 @@ export interface TeamOptions {
   secretKey?: string | null;
   /** The built page's folder; without one only identity and the team answer. */
   pageDir?: string | null;
+  /** Where GitHub's API and its web pages are; the public service when absent. */
+  githubApiUrl?: string | null;
+  githubWebUrl?: string | null;
   /** How many proxies of the owner's are in front; 0 when absent. */
   trustedProxyHops?: number;
   /** The clock everything due is judged by. */
@@ -79,7 +84,9 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const liveTickets = new Tickets<LiveTicket>();
   const live = Live.create({ pool, identity, hub, tickets: liveTickets });
   hub.onGone = (machineId) => live.drop(machineId);
-  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, trustedProxyHops: options.trustedProxyHops ?? 0 });
+  const gitAt = gitAddresses(options.githubApiUrl, options.githubWebUrl);
+  let gitSync: GitSync | null = null;
+  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, onGit: (git) => (gitSync = GitSync.create(git)) });
   const answer = getRequestListener(app.fetch);
   const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
 
@@ -157,7 +164,8 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   }
   const { port } = server.address() as AddressInfo;
   const env = { tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId) }, online: (machineId: string) => hub.online(machineId) };
-  const timers = Timers.start({ pool, feed, env, tickMs: options.tickMs ?? 5_000, onWarning });
+  const git = gitSync as unknown as GitSync;
+  const timers = Timers.start({ pool, feed, env, tickMs: options.tickMs ?? 5_000, onWarning, git });
 
   let sweeping: Promise<void> = Promise.resolve();
   const clear = (): void => {
@@ -171,6 +179,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
     clearInterval(sweeper);
     await timers.close();
+    await git.close();
     await sweeping;
     live.close();
     await hub.close();

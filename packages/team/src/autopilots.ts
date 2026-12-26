@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type pg from "pg";
 import { actorSight, enterActor, type Actor } from "./actor.js";
 import { CronError, isZone, parse, wallOf } from "./cron.js";
-import { chainAfter } from "./dispatch.js";
+import { chainAfter, mayStart } from "./dispatch.js";
 import { transaction } from "./db.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { failedToFire, fire, firingOf, type Env } from "./firings.js";
@@ -88,7 +88,7 @@ function autopilotOf(sight: Sight, row: pg.QueryResultRow, collaborators: { user
     title: row.title,
     prompt: row.prompt,
     projectId: row.project_id,
-    assignee: { type: "agent", id: row.agent_id },
+    assignee: row.squad_id === null ? { type: "agent", id: row.agent_id } : { type: "squad", id: row.squad_id },
     mode: row.mode,
     status: row.status,
     pauseReason: row.pause_reason,
@@ -186,6 +186,7 @@ export const listAutopilots = (pool: pg.Pool, workspaceId: string, actor: Actor,
         return {
           ...autopilotOf(sight, row, collaborators.get(row.id) ?? []),
           triggerKinds: [...new Set(own.map((one) => one.kind as string))],
+          schedules: own.filter((one) => one.kind === "schedule").map((one) => ({ cron: one.cron, timezone: one.timezone, enabled: one.enabled })),
           nextRunAt: times.length === 0 ? null : Math.min(...times),
           lastStatus: statuses.get(row.id) ?? null,
         };
@@ -224,6 +225,7 @@ interface Fields {
   prompt: string;
   projectId: string | null;
   agentId: string;
+  squadId: string | null;
   mode: string;
   quiet: Quiet | null;
   taskTitle: string | null;
@@ -235,6 +237,7 @@ const fieldsOfRow = (row: pg.QueryResultRow): Fields => ({
   prompt: row.prompt,
   projectId: row.project_id,
   agentId: row.agent_id,
+  squadId: row.squad_id,
   mode: row.mode,
   quiet: row.quiet,
   taskTitle: row.task_title,
@@ -247,6 +250,17 @@ async function requireAgent(db: pg.PoolClient, workspaceId: string, agentId: str
   if (row.archived) throw new Refusal(422, "agent_archived", "that agent is archived");
 }
 
+/** The squad's leader, who has to be one the writer may start. */
+async function requireSquad(db: pg.PoolClient, sight: Sight, squadId: string, projectId: string | null): Promise<string> {
+  const squad = (await db.query("SELECT leader_id, archived_at FROM squads WHERE id = $1 AND workspace_id = $2", [squadId, sight.workspaceId])).rows[0];
+  if (squad === undefined) throw badRequest("there is no such assignee");
+  if (squad.archived_at !== null) throw new Refusal(409, "squad_archived", "that squad is archived");
+  await requireAgent(db, sight.workspaceId, squad.leader_id);
+  const may = await mayStart(db, sight.workspaceId, squad.leader_id, sight.userId, projectId);
+  if ("reason" in may) throw new Refusal(403, may.reason, "the squad's leader cannot be started here");
+  return squad.leader_id;
+}
+
 async function requireOpenProject(db: pg.PoolClient, sight: Sight, projectId: string | null): Promise<void> {
   if (projectId === null) return;
   const row = (await db.query("SELECT id, access, archived FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, sight.workspaceId])).rows[0];
@@ -257,7 +271,7 @@ async function requireOpenProject(db: pg.PoolClient, sight: Sight, projectId: st
 /** Only what was sent, over what there is. */
 async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, unknown>, before: Fields | null): Promise<Fields> {
   const sent = (key: string): boolean => body[key] !== undefined;
-  const out: Fields = before === null ? { title: "", prompt: "", projectId: null, agentId: "", mode: "", quiet: null, taskTitle: null, subscribers: [] } : { ...before };
+  const out: Fields = before === null ? { title: "", prompt: "", projectId: null, agentId: "", squadId: null, mode: "", quiet: null, taskTitle: null, subscribers: [] } : { ...before };
   if (before === null || sent("title")) {
     out.title = sized(body["title"], "title", TITLE_MAX);
     placeholders(out.title, "title");
@@ -269,10 +283,13 @@ async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, un
   }
   if (before === null || sent("assignee")) {
     const assignee = body["assignee"];
-    // Squads come here.
-    if (!isObject(assignee) || assignee["type"] !== "agent" || !word(assignee["id"])) throw badRequest("assignee is {type: \"agent\", id}");
-    if (before === null || assignee["id"] !== before.agentId) await requireAgent(db, sight.workspaceId, assignee["id"]);
-    out.agentId = assignee["id"];
+    if (!isObject(assignee) || (assignee["type"] !== "agent" && assignee["type"] !== "squad") || !word(assignee["id"])) throw badRequest("assignee is {type: \"agent\" or \"squad\", id}");
+    if (assignee["type"] === "squad") out.squadId = assignee["id"];
+    else {
+      if (before === null || before.squadId !== null || assignee["id"] !== before.agentId) await requireAgent(db, sight.workspaceId, assignee["id"]);
+      out.agentId = assignee["id"];
+      out.squadId = null;
+    }
   }
   if (sent("projectId")) {
     const projectId = body["projectId"];
@@ -280,6 +297,8 @@ async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, un
     if (before === null || projectId !== before.projectId) await requireOpenProject(db, sight, projectId);
     out.projectId = projectId;
   }
+  // After the project: a leader is asked about there.
+  if (out.squadId !== null && out.squadId !== (before?.squadId ?? null)) out.agentId = await requireSquad(db, sight, out.squadId, out.projectId);
   if (sent("quiet")) out.quiet = quietOf(body["quiet"]);
   if (sent("taskTitle")) {
     out.taskTitle = body["taskTitle"] === null || body["taskTitle"] === "" ? null : sized(body["taskTitle"], "taskTitle", TITLE_MAX);
@@ -301,7 +320,7 @@ async function capacity(db: pg.PoolClient, workspaceId: string): Promise<void> {
   if (rows[0].n >= AUTOPILOTS_MAX) throw new Refusal(409, "too_many_autopilots", `a workspace has at most ${AUTOPILOTS_MAX} autopilots`);
 }
 
-const values = (f: Fields): unknown[] => [f.title, f.prompt, f.projectId, f.agentId, f.mode, f.quiet === null ? null : JSON.stringify(f.quiet), f.taskTitle, f.subscribers];
+const values = (f: Fields): unknown[] => [f.title, f.prompt, f.projectId, f.agentId, f.mode, f.quiet === null ? null : JSON.stringify(f.quiet), f.taskTitle, f.subscribers, f.squadId];
 
 export const createAutopilot = (feed: Feed, workspaceId: string, actor: Actor, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
   write(feed, workspaceId, actor, async (unit, sight) => {
@@ -309,7 +328,7 @@ export const createAutopilot = (feed: Feed, workspaceId: string, actor: Actor, b
     await capacity(unit.db, workspaceId);
     const id = newId("ap");
     await unit.db.query(
-      "INSERT INTO autopilots (title, prompt, project_id, agent_id, mode, quiet, task_title, subscribers, id, workspace_id, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+      "INSERT INTO autopilots (title, prompt, project_id, agent_id, mode, quiet, task_title, subscribers, squad_id, id, workspace_id, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
       [...values(fields), id, workspaceId, actor.userId, unit.now()],
     );
     await announceAutopilot(unit, await heldAutopilot(unit.db, sight, id));
@@ -330,7 +349,8 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
       const wanted = body["status"];
       if (wanted !== "active" && wanted !== "paused" && wanted !== "archived") throw badRequest("status must be active, paused or archived");
       if (wanted === "active") {
-        await requireAgent(unit.db, workspaceId, fields.agentId);
+        if (fields.squadId === null) await requireAgent(unit.db, workspaceId, fields.agentId);
+        else await requireSquad(unit.db, sight, fields.squadId, fields.projectId);
         await requireOpenProject(unit.db, sight, fields.projectId);
       }
       if (before.status === "archived" && wanted !== "archived") await capacity(unit.db, workspaceId);
@@ -338,7 +358,7 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
       reason = null;
     }
     const { rows } = await unit.db.query(
-      "UPDATE autopilots SET title = $1, prompt = $2, project_id = $3, agent_id = $4, mode = $5, quiet = $6, task_title = $7, subscribers = $8, status = $9, pause_reason = $10, revision = revision + 1 WHERE id = $11 RETURNING *",
+      "UPDATE autopilots SET title = $1, prompt = $2, project_id = $3, agent_id = $4, mode = $5, quiet = $6, task_title = $7, subscribers = $8, squad_id = $9, status = $10, pause_reason = $11, revision = revision + 1 WHERE id = $12 RETURNING *",
       [...values(fields), status, reason, id],
     );
     await announceAutopilot(unit, rows[0]);
@@ -712,7 +732,7 @@ export async function monitor(feed: Feed, pool: pg.Pool): Promise<void> {
     await feed.write(async (unit) => {
       await lockWorkspaces(unit.db, [row.workspace_id]);
       if ((await unit.db.query(failing(" AND a.id = $2"), [unit.now() - WEEK_MS, row.id])).rowCount === 0) return;
-      const paused = (await unit.db.query("UPDATE autopilots SET status = 'paused', revision = revision + 1 WHERE id = $1 RETURNING *", [row.id])).rows[0];
+      const paused = (await unit.db.query("UPDATE autopilots SET status = 'paused', pause_reason = 'failures', revision = revision + 1 WHERE id = $1 RETURNING *", [row.id])).rows[0];
       await announceAutopilot(unit, paused);
       await noticed(unit, paused);
     });

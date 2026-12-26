@@ -3,6 +3,8 @@ import { transaction } from "./db.js";
 import { enter, FEED_DELETED, type Feed } from "./feed.js";
 import type { Quiet } from "./autopilots.js";
 import { discard } from "./files.js";
+import { gitChanged } from "./gitconnections.js";
+import type { GithubSettings, Repo } from "./gitrepos.js";
 import { TOLD } from "./notify.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, seenWorkspace, sightOf } from "./sight.js";
@@ -30,6 +32,8 @@ export interface WorkspaceChange {
   chainLimit?: number;
   childDone?: boolean;
   quiet?: Quiet | null;
+  repos?: Repo[];
+  github?: GithubSettings;
 }
 
 /** A given address is taken or refused; one made from the name takes the next free. */
@@ -52,11 +56,12 @@ export async function createWorkspace(pool: pg.Pool, userId: string, name: strin
       }
     }
     await db.query("INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ($1, $2, 'owner', $3)", [id, userId, now]);
-    return { id, name, slug: taken, prefix: prefix ?? defaultPrefix(taken), description: "", context: "", chainLimit: 10, childDone: true, role: "owner", pinned: false };
+    const github = { enabled: true, autoLink: true, sidebar: true, mergeStatus: "done" };
+    return { id, name, slug: taken, prefix: prefix ?? defaultPrefix(taken), description: "", context: "", chainLimit: 10, childDone: true, role: "owner", pinned: false, repos: [], github };
   });
 }
 
-const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, w.chain_limit AS \"chainLimit\", w.child_done AS \"childDone\", m.role, m.pinned_at IS NOT NULL AS pinned, w.quiet FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
+const SELECT = "SELECT w.id, w.name, w.slug, w.prefix, w.description, w.context, w.chain_limit AS \"chainLimit\", w.child_done AS \"childDone\", m.role, m.pinned_at IS NOT NULL AS pinned, w.quiet, w.repos, w.github FROM members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = $1";
 
 /** A member's workspace named by id or address, else 404 as for one that does not exist. */
 export async function resolveWorkspace(pool: pg.Pool, ref: string, userId: string): Promise<string> {
@@ -66,7 +71,11 @@ export async function resolveWorkspace(pool: pg.Pool, ref: string, userId: strin
 }
 
 function seen({ quiet, ...row }: Workspace & { quiet: Quiet | null }): object {
-  if (row.role === "guest") return { id: row.id, name: row.name, slug: row.slug, prefix: row.prefix, role: row.role, pinned: row.pinned };
+  if (row.role === "guest") {
+    const { github } = row as Workspace & { github: GithubSettings };
+    const switches = { enabled: github.enabled, autoLink: github.autoLink, sidebar: github.sidebar };
+    return { id: row.id, name: row.name, slug: row.slug, prefix: row.prefix, role: row.role, pinned: row.pinned, repos: [], github: switches };
+  }
   return quiet === null ? row : { ...row, quiet };
 }
 
@@ -86,12 +95,16 @@ export async function changeWorkspace(feed: Feed, workspaceId: string, userId: s
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin");
     const { rows } = await unit.db.query(
-      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix), chain_limit = COALESCE($6, chain_limit), child_done = COALESCE($7, child_done), quiet = CASE WHEN $8 THEN $9::json ELSE quiet END " +
-        'WHERE id = $1 RETURNING id, name, slug, prefix, description, context, chain_limit AS "chainLimit", child_done AS "childDone", quiet',
-      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null, change.chainLimit ?? null, change.childDone ?? null, change.quiet !== undefined, change.quiet == null ? null : JSON.stringify(change.quiet)],
+      "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix), chain_limit = COALESCE($6, chain_limit), child_done = COALESCE($7, child_done), quiet = CASE WHEN $8 THEN $9::json ELSE quiet END, repos = COALESCE($10::json, repos), github = COALESCE($11::json, github) " +
+        'WHERE id = $1 RETURNING id, name, slug, prefix, description, context, chain_limit AS "chainLimit", child_done AS "childDone", quiet, repos, github',
+      [workspaceId, change.name ?? null, change.description ?? null, change.context ?? null, change.prefix ?? null, change.chainLimit ?? null, change.childDone ?? null, change.quiet !== undefined, change.quiet == null ? null : JSON.stringify(change.quiet), change.repos === undefined ? null : JSON.stringify(change.repos), change.github === undefined ? null : JSON.stringify(change.github)],
     );
     if (rows[0].quiet === null) delete rows[0].quiet;
     await unit.emit(workspaceId, "workspace.changed", rows[0]);
+    if (change.repos !== undefined || change.github !== undefined) {
+      await gitChanged(unit, workspaceId);
+      unit.due();
+    }
     const mine = await sightOf(unit.db, workspaceId, userId);
     return mine === null ? rows[0] : { ...seenWorkspace(mine, rows[0]), role: mine.role };
   });
@@ -135,6 +148,8 @@ export async function deleteWorkspace(feed: Feed, store: Store | null, workspace
       "messages WHERE workspace_id = $1",
       "chats WHERE workspace_id = $1",
       "tasks WHERE workspace_id = $1",
+      "agent_skills WHERE workspace_id = $1",
+      "skills WHERE workspace_id = $1",
       "agents WHERE workspace_id = $1",
       "project_people WHERE project_id IN (SELECT id FROM projects WHERE workspace_id = $1)",
       "projects WHERE workspace_id = $1",

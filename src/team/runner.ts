@@ -15,6 +15,7 @@ import {
   type TeamOutcome,
   type TeamRefusal,
   type TeamRunError,
+  type TeamRunGiven,
 } from "@reemoat/protocol";
 
 import type { AgentId } from "../acp/agents.js";
@@ -24,6 +25,7 @@ import { Mask } from "../mask.js";
 import type { ManagedSession, SessionRegistry, SessionSnapshot } from "../registry.js";
 import { ModelNotPinnedError } from "../session.js";
 import { Outgoing, runEvent, Said, storable } from "./events.js";
+import type { Given } from "./given.js";
 import { FolderError, type Folders, type FolderStay, type FolderWait, type Handover } from "./folders.js";
 import { descendants, killPids } from "./killtree.js";
 import type { TeamDesk } from "./tools.js";
@@ -43,6 +45,8 @@ export interface TeamRunnerOptions {
   after?: Promise<unknown>;
   /** Without it a run's agent has no team tools. */
   tools?: TeamDesk;
+  /** Without it this machine takes no skills, and says so. */
+  given?: Given;
   slots?: number;
   onWarning?: (detail: string) => void;
 }
@@ -80,6 +84,8 @@ interface Run {
   events: TeamEvent[];
   seq: number;
   started: boolean;
+  /** What was written for the agent. */
+  given: TeamRunGiven | null;
   finish: Finish | null;
   sent: Sent | null;
   cancelled: boolean;
@@ -108,6 +114,7 @@ function newRun(claimed: TeamClaimedRun): Run {
     events: [],
     seq: 0,
     started: false,
+    given: null,
     finish: null,
     sent: null,
     cancelled: false,
@@ -140,9 +147,10 @@ function hidden(text: string, paths: string[]): string {
   return paths.filter((path) => basename(path) !== "").reduce((out, path) => out.replaceAll(path, basename(path)), text);
 }
 
-function wire(handover: Handover): TeamHandover {
+function wire(handover: Handover, origin: string | null): TeamHandover {
   const cut = (value: string | null): string | null => (value === null ? null : storable(value).slice(0, TEAM_PATH_MAX_CHARS));
-  return { branch: cut(handover.branch), commits: handover.commits, leftovers: cut(handover.leftovers), kept: cut(handover.kept) };
+  const repo = handover.branch === null || origin === null ? {} : { repo: cut(origin) };
+  return { branch: cut(handover.branch), commits: handover.commits, leftovers: cut(handover.leftovers), kept: cut(handover.kept), ...repo };
 }
 
 async function real(path: string): Promise<string> {
@@ -153,6 +161,7 @@ export class TeamRunner {
   private readonly registry: SessionRegistry;
   private readonly folders: Folders;
   private readonly tools: TeamDesk | null;
+  private readonly files: Given | null;
   private readonly slots: number;
   private readonly warn: (detail: string) => void;
   private readonly runs = new Map<string, Run>();
@@ -171,6 +180,7 @@ export class TeamRunner {
     this.registry = options.registry;
     this.folders = options.folders;
     this.tools = options.tools ?? null;
+    this.files = options.given ?? null;
     this.slots = options.slots ?? DEFAULT_SLOTS;
     this.warn = options.onWarning ?? (() => {});
     if (options.after !== undefined) {
@@ -181,6 +191,11 @@ export class TeamRunner {
       };
       void options.after.then(ready, ready);
     }
+  }
+
+  /** Whether a run here may be given more than a prompt. */
+  get takesExtensions(): boolean {
+    return this.files !== null && this.tools !== null;
   }
 
   get free(): number {
@@ -293,7 +308,7 @@ export class TeamRunner {
     }
     if (run.managed !== null && !run.started) {
       send("run_started");
-      return { type: "run_started", id, run: runId, attempt, session: run.managed.id };
+      return { type: "run_started", id, run: runId, attempt, session: run.managed.id, ...(run.given === null ? {} : { given: run.given }) };
     }
     if (run.events.length > 0) {
       const events: TeamEvent[] = [];
@@ -440,6 +455,11 @@ export class TeamRunner {
       stay = await this.folders.enter(request, { signal: run.abort.signal, onWait: (wait) => this.waits(run, wait) });
       await this.takeSlot(run);
       if (run.cancelled || this.closing) return;
+      const laid = await this.lay(run).catch((error: unknown) => {
+        if (!run.abort.signal.aborted) end = failure("skill_bundle_unavailable", describeError(error));
+        return null;
+      });
+      if (laid === null || run.cancelled || this.closing) return;
       managed = await this.open(claimed, stay.cwd);
       if (run.cancelled || this.closing) return;
       const short = await this.effort(managed, claimed.settings?.effort ?? null);
@@ -453,7 +473,7 @@ export class TeamRunner {
       run.wait = null;
       run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
       this.changed();
-      const prompt = stay.notice === null ? claimed.prompt : `${stay.notice}\n\n${claimed.prompt}`;
+      const prompt = [stay.notice, claimed.prompt, laid.note].filter((part) => part !== null && part !== "").join("\n\n");
       end = await this.follow(run, managed, prompt);
       text = run.said.final;
       if (end.outcome === "succeeded" && !run.cancelled && !this.closing) {
@@ -478,10 +498,15 @@ export class TeamRunner {
       } catch (error) {
         this.warn(`team run ${claimed.run}: could not clear its processes: ${describeError(error)}`);
       }
+      try {
+        this.files?.remove(claimed.run);
+      } catch (error) {
+        this.warn(`team run ${claimed.run}: could not remove what it was given: ${describeError(error)}`);
+      }
       let handover: TeamHandover | null = null;
       if (stay !== null) {
         const left = await stay.leave({ clean: managed === null || managed.exit?.agentConfirmedDead === true });
-        if (claimed.mode === "worktree") handover = wire(left);
+        if (claimed.mode === "worktree") handover = wire(left, stay.origin);
         if (left.error !== null && end.outcome === "succeeded") end = failure(left.error.code, hidden(left.error.message, [claimed.cwd]));
       }
       if (!run.orphaned) this.finish(run, end, text ?? run.said.final, handover);
@@ -489,6 +514,20 @@ export class TeamRunner {
       this.yieldSlot(run);
       this.changed();
     }
+  }
+
+  /** Writes what the run is given before its agent starts. */
+  private async lay(run: Run): Promise<{ note: string }> {
+    const { claimed } = run;
+    const skills = claimed.skills ?? [];
+    if (this.files === null || this.tools === null) {
+      if (skills.length > 0) throw new Error("this machine takes no skills");
+      return { note: "" };
+    }
+    const tools = this.tools;
+    const laid = await this.files.lay(claimed.run, skills, (skillId) => tools.bundle(claimed, skillId, run.abort.signal));
+    run.given = laid.given;
+    return laid;
   }
 
   /** Why the run's effort could not be set, or null. */

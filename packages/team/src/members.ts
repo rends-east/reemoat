@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { pauseAutopilots } from "./autopilots.js";
 import { dropCreator } from "./wakeups.js";
+import { leaveSquads } from "./squads.js";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { release } from "./dispatch.js";
@@ -124,8 +125,10 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
     await release(unit, workspaceId, one.id, tell);
   }
   await erasePrivate(unit, workspaceId, userId, tell);
+  await unit.db.query("UPDATE skills SET people = array_remove(people, $2) WHERE workspace_id = $1", [workspaceId, userId]);
   await pauseAutopilots(unit, workspaceId, { creator: userId });
   await dropCreator(unit, workspaceId, userId);
+  await leaveSquads(unit, workspaceId, userId);
 }
 
 /** Every place of theirs, the private ones included. */

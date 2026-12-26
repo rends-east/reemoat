@@ -74,13 +74,13 @@ const RETURNS = ["in_review", "blocked", "done", "cancelled"];
 const said = new WeakMap<Unit, Set<string>>();
 
 /** A hint to read again, to each person once in a write. */
-export async function hint(unit: Unit, workspaceId: string, kind: "inbox.changed" | "unread.changed", taskId: string | null, project: string | null | undefined, users: string[], docId?: string, autopilotId?: string): Promise<void> {
+export async function hint(unit: Unit, workspaceId: string, kind: "inbox.changed" | "unread.changed", taskId: string | null, project: string | null | undefined, users: string[], docId?: string, autopilotId?: string, agentId?: string): Promise<void> {
   let done = said.get(unit);
   if (done === undefined) said.set(unit, (done = new Set()));
-  const about = docId ?? autopilotId ?? taskId;
+  const about = docId ?? autopilotId ?? agentId ?? taskId;
   const fresh = users.filter((user) => !done.has(`${kind} ${user} ${about}`));
   for (const user of fresh) done.add(`${kind} ${user} ${about}`);
-  const data = docId !== undefined ? { taskId: null, docId } : autopilotId !== undefined ? { taskId: null, autopilotId } : { taskId };
+  const data = docId !== undefined ? { taskId: null, docId } : autopilotId !== undefined ? { taskId: null, autopilotId } : agentId !== undefined ? { taskId: null, agentId } : { taskId };
   if (fresh.length > 0) await unit.emitTo(workspaceId, kind, data, fresh, project === undefined ? {} : { project });
 }
 

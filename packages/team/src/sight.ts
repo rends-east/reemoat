@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { admits, type AccessTarget } from "./access.js";
+import type { GithubSettings } from "./gitrepos.js";
 import { notFound, Refusal } from "./refusal.js";
 import { shownLinks, type Links } from "./ties.js";
 
@@ -109,17 +110,18 @@ export function seenEntry<T extends { kind: string; data: Record<string, unknown
 
 /** A guest is told how a run went and when, not what it said. */
 export function seenRun<T>(sight: Sight, run: T): T {
-  return guest(sight) && run !== null ? { ...run, text: null, error: null, sessionId: null, waiting: null, handover: null } : run;
+  return guest(sight) && run !== null ? { ...run, squadId: null, given: null, text: null, error: null, sessionId: null, waiting: null, handover: null } : run;
 }
 
 export function seenTask<T extends { run: unknown }>(sight: Sight, task: T): T {
-  return { ...task, run: seenRun(sight, task.run) };
+  return { ...task, ...(guest(sight) ? { squadId: null, wakeup: null } : {}), run: seenRun(sight, task.run) };
 }
 
 export function seenWorkspace<T extends { description: string; context: string }>(sight: Sight, workspace: T): Omit<T, "description" | "context"> | T {
   if (!guest(sight)) return workspace;
-  const { description: _description, context: _context, quiet: _quiet, ...rest } = workspace as T & { quiet?: unknown };
-  return rest as Omit<T, "description" | "context">;
+  const { description: _description, context: _context, quiet: _quiet, repos: _repos, github, ...rest } = workspace as T & { quiet?: unknown; repos?: unknown; github?: GithubSettings };
+  const switches = github === undefined ? {} : { repos: [], github: { enabled: github.enabled, autoLink: github.autoLink, sidebar: github.sidebar } };
+  return { ...rest, ...switches } as unknown as Omit<T, "description" | "context">;
 }
 
 /** What a feed row keeps so that it can be judged when it is sent. */
@@ -220,19 +222,29 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return seesTask(scope.project ?? null) ? { kind, data: seenComment(sight, data) } : HIDDEN;
     case "comment.deleted":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "skill.changed":
+    case "skill.deleted":
+    case "extensions.changed":
+      return outsider ? HIDDEN : { kind, data };
     case "autopilot.changed":
     case "autopilot.deleted":
     case "autopilot.firing":
     case "wakeups.changed":
+    case "squad.changed":
+    case "squad.deleted":
       return !outsider && seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "history.added": {
-      if (outsider && String(data.entry.kind).startsWith("wakeup_")) return HIDDEN;
+      if (outsider && /^(wakeup_|squad)/.test(String(data.entry.kind))) return HIDDEN;
       const named = (id: string): boolean => scope.tasks?.[id] !== undefined && seesTask(scope.tasks[id] as string | null);
       return seesTask(scope.project ?? null) ? { kind, data: { ...data, entry: seenEntry(projects, data.entry, named) } } : HIDDEN;
     }
     case "subscribers.changed":
     case "project.gone":
       return sawBefore() ? { kind, data } : HIDDEN;
+    case "pulls.changed":
+      return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "git.changed":
+      return outsider ? HIDDEN : { kind, data };
     case "task.deleted":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "doc.changed":

@@ -12,8 +12,10 @@ import { MemoryEventStore } from "../../../src/events.js";
 import { SessionRegistry } from "../../../src/registry.js";
 import { createApp } from "../../../src/server.js";
 import { Folders } from "../../../src/team/folders.js";
+import { Given } from "../../../src/team/given.js";
 import { TeamLink } from "../../../src/team/link.js";
 import { TeamRunner } from "../../../src/team/runner.js";
+import { TeamDesk } from "../../../src/team/tools.js";
 import { fakeRuntime } from "../../../scripts/fakecli.runtime.js";
 import { tmp } from "../../../scripts/tmp.js";
 import { startTeam } from "../src/index.js";
@@ -120,6 +122,8 @@ export interface Daemon {
   registry: SessionRegistry;
   localPort: number;
   wire: Wire;
+  /** Where what a run is given lies while it lasts. */
+  given: string;
   close(): Promise<void>;
 }
 
@@ -143,6 +147,7 @@ export interface World {
 export interface Clock {
   now: () => number;
   tickMs: number;
+  githubApiUrl: string;
 }
 
 export async function world(clock: Partial<Clock> = {}, secretKey: string | null = null): Promise<World> {
@@ -213,12 +218,13 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
         localPort = portOf(local);
       }
       const wire = await Wire.start(team.url);
+      const given = tmp("team-given-");
       const link = TeamLink.start({
         url: wire.url,
         key: machine.key,
         version: "0.0.0-teamcheck",
         local: { host: "127.0.0.1", port: localPort },
-        runner: new TeamRunner({ registry, folders: Folders.open({ root: tmp("team-copies-") }), ...(options.slots === undefined ? {} : { slots: options.slots }) }),
+        runner: new TeamRunner({ registry, tools: TeamDesk.open({ url: wire.url, files: tmp("team-run-files-") }), given: Given.open({ root: given }), folders: Folders.open({ root: tmp("team-copies-") }), ...(options.slots === undefined ? {} : { slots: options.slots }) }),
         reconnectMinMs: 50,
       });
       check("the machine links to the server", (await until(() => link.connected)) !== null, true);
@@ -232,7 +238,7 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
         local?.close();
       };
       closers.push(close);
-      return { link, registry, localPort, wire, close };
+      return { link, registry, localPort, wire, given, close };
     },
     machineToken: async (who, machine) => {
       const response = await fetch(`${identityUrl}/v1/tokens`, { method: "POST", headers: { authorization: `Bearer ${who.key}`, "content-type": "application/json" }, body: JSON.stringify({ machine: machine.id }) });
