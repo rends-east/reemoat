@@ -108,7 +108,7 @@ export function planGroups(plans: readonly PlanSnapshot[], machines: readonly Pl
   const cards = plans.flatMap((snapshot): PlanCard[] => {
     const machine = machines.find((one) => one.id === snapshot.machineId);
     if (machine === undefined || snapshot.windows.length === 0) return [];
-    const program = machine.harnesses.find((one) => one.id === snapshot.harness)?.name ?? PROGRAMS[snapshot.harness] ?? snapshot.harness;
+    const program = PROGRAMS[snapshot.harness] ?? machine.harnesses.find((one) => one.id === snapshot.harness)?.name ?? snapshot.harness;
     return [{ key: `${snapshot.machineId} ${snapshot.harness}`, snapshot, machine, program }];
   });
   const sorted = cards.sort((a, b) => tightest(a.snapshot, now) - tightest(b.snapshot, now) || a.machine.name.localeCompare(b.machine.name) || a.program.localeCompare(b.program));
