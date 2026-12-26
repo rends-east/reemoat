@@ -75,7 +75,7 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
   );
 
   return (
-    <nav aria-label="Sections" className={`flex h-full min-h-0 shrink-0 flex-col items-center gap-1 py-2 ${labelled ? "w-22 px-1.5" : "w-13"}`}>
+    <nav aria-label="Sections" data-tips="right" className={`flex h-full min-h-0 shrink-0 flex-col items-center gap-1 py-2 ${labelled ? "w-22 px-1.5" : "w-13"}`}>
       <Switcher />
       {/* The menus at both ends stay outside what scrolls, which would clip them. */}
       <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">

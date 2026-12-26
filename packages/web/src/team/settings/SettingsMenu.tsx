@@ -102,8 +102,8 @@ export function SettingsMenu(): ReactNode {
             return (
               <div key={group} className="border-t border-edge py-2 first:border-t-0 first:pt-0">
                 {group === "workspace" && workspace !== null ? (
-                  <h3 className="flex min-h-8 items-center gap-2 px-2 text-sm font-semibold">
-                    <WorkspaceMark workspace={workspace} />
+                  <h3 className="mb-0.5 flex min-h-8 items-center gap-1.5 px-1.5 text-sm font-semibold">
+                    <WorkspaceMark workspace={workspace} size="line" />
                     <span className="min-w-0 truncate">{workspace.name}</span>
                   </h3>
                 ) : (

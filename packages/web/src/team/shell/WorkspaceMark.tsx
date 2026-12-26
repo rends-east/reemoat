@@ -7,8 +7,8 @@ import type { Workspace } from "../types";
 
 const urls = AvatarUrls.create({ create: imageUrl, revoke: (url) => URL.revokeObjectURL(url) });
 
-/** The workspace's picture, or the letter of its name. */
-export function WorkspaceMark({ workspace }: { workspace: Workspace | null }): ReactNode {
+/** The workspace's picture, or the letter of its name; `line` stands in a row of text. */
+export function WorkspaceMark({ workspace, size = "rail" }: { workspace: Workspace | null; size?: "rail" | "line" }): ReactNode {
   const store = useContext(TeamContext)?.store;
   const id = workspace?.id;
   const etag = workspace?.avatar?.image ?? null;
@@ -24,6 +24,7 @@ export function WorkspaceMark({ workspace }: { workspace: Workspace | null }): R
       taken.release();
     };
   }, [store, id, etag]);
-  if (url === null) return <Monogram name={workspace?.name ?? "?"} size="rail" className="bg-fg text-ink" />;
-  return <img src={url} alt="" className="h-8 w-8 rounded-md object-cover" />;
+  const line = size === "line";
+  if (url === null) return <Monogram name={workspace?.name ?? "?"} size="rail" className={`bg-fg text-ink ${line ? "h-5! w-5! rounded-sm! text-2xs!" : ""}`} />;
+  return <img src={url} alt="" className={`shrink-0 object-cover ${line ? "h-5 w-5 rounded-sm" : "h-8 w-8 rounded-md"}`} />;
 }

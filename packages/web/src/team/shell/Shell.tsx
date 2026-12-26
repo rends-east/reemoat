@@ -9,6 +9,7 @@ import { go, href, type Route } from "../route";
 import { ShellContext } from "./PageHeader";
 import { Rail, SECTION_NAME } from "./Rail";
 import { SidePanel } from "./SidePanel";
+import { Tooltips } from "./Tooltips";
 
 const PANEL_MIN = 200;
 const PANEL_MAX = 400;
@@ -61,6 +62,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
 
   return (
     <ShellContext.Provider value={{ phone, collapsed, hasPanel, expand: toggle, openDrawer: () => setDrawer(true) }}>
+      {!phone && <Tooltips />}
       <div className="relative flex h-dvh min-h-0 overflow-clip bg-ink pt-[env(safe-area-inset-top)]">
         {!phone && <Rail section={route.section} labelled={false} />}
         <div className="flex min-w-0 flex-1 flex-col">

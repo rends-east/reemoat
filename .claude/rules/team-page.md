@@ -31,3 +31,6 @@ the right from `rightsOf`, and remember the server decides: hiding a page is not
 
 **What returns from outside is read before anything else** (`main.tsx`): app sign-in codes and code host setup values are
 taken out of the address into memory.
+
+**`title` is drawn by the page itself** (`shell/Tooltips.tsx`, mouse only), so write `title` as usual and build no hint of
+your own. It stands under its element; inside `data-tips="right"` (the rail) it stands at the right.

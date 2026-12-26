@@ -191,7 +191,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       </PageHeader>
 
       {place.kind === "mine" && (
-        <div className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto border-b border-edge px-3 py-1.5">
+        <div className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto overscroll-x-contain border-b border-edge px-3 py-1.5">
           {TABS.map((one) => (
             <button key={one} type="button" aria-pressed={tab === one} onClick={() => go(href.mine(one))} className={tabPill(tab === one)}>
               {TAB_NAME[one]}

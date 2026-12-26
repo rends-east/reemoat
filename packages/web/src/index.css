@@ -444,9 +444,9 @@ kbd {
   }
 }
 
+/* No overscroll rule here: a board column wears it, and a sideways swipe over its cards has to reach the board. */
 .no-scrollbar {
   scrollbar-width: none;
-  overscroll-behavior-x: contain;
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;

@@ -49,7 +49,7 @@ export function InboxList({ limit }: { limit?: number }): ReactNode {
   return (
     <section aria-label="Inbox" ref={section}>
       <div className="mb-1 flex items-center gap-1 px-1">
-        <div role="tablist" aria-label="Inbox" className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div role="tablist" aria-label="Inbox" className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain">
           {TABS.map((one) => (
             <button key={one} type="button" role="tab" aria-selected={tab === one} onClick={() => setTab(one)} className={`${tabPill(tab === one)} px-2!`}>
               {one}
