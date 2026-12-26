@@ -123,8 +123,8 @@ export class Front {
 
   private async route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const path = normalPath(request.url ?? "");
-    // Accounts are administered on the server, so identity's admin routes are not reachable through here.
-    if (path === null || path === "/v1/admin" || path.startsWith("/v1/admin/")) return missing(response);
+    // People, sign-up and mail are the page's to administer; keys, the trust root and other people's machines only `cpctl` reaches, on the server itself.
+    if (path === null || (/^\/v1\/admin(\/|$)/i.test(path) && !/^\/v1\/admin\/(users|settings|mail)(\/|$)/.test(path))) return missing(response);
     if (path.startsWith("/v1/") || path === "/install.sh") return this.proxy(request, response);
     if (request.method !== "GET" && request.method !== "HEAD") return missing(response);
     if (await this.file(path, request, response)) return;
