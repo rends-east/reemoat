@@ -1,12 +1,12 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ApiError, errorText } from "../../http.js";
-import { Badge, Button } from "../../ui/bits";
+import { ApiError } from "../../http.js";
+import { Button, FIELD } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import type { Me } from "../../wire.js";
 import { imageUrl } from "../agents/Avatar.js";
-import { useApp } from "../context.js";
 import { PersonAvatar } from "../parts.js";
-import { Ask, TextField, useAccountApi, useRefusal } from "./bits.js";
+import { SettingRow, SettingsCard, SettingsGroup, type Autosave } from "../settings/kit.js";
+import { useAccountApi, useRefusal } from "./bits.js";
 import { setPicture } from "./pictures.js";
 
 const SIDE = 256;
@@ -22,12 +22,10 @@ async function squared(file: File): Promise<Blob> {
   return new Promise((done, failed) => canvas.toBlob((blob) => (blob === null ? failed(new Error("that picture cannot be read")) : done(blob)), "image/webp", 0.9));
 }
 
-export function Profile({ me, picture, reload, renamed }: { me: Me; picture: number | null; reload: () => void; renamed: () => void }): ReactNode {
+export function Profile({ me, picture, name, reload, email }: { me: Me; picture: number | null; name: Autosave; reload: () => void; email: ReactNode }): ReactNode {
   const api = useAccountApi();
   const refusal = useRefusal();
-  const { extras } = useApp();
   const chooser = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const put = (work: () => Promise<string | null>): void => {
@@ -57,62 +55,54 @@ export function Profile({ me, picture, reload, renamed }: { me: Me; picture: num
   };
 
   return (
-    <>
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <PersonAvatar id={me.id} name={me.name} size={64} />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 truncate text-lg font-semibold">{me.name}</span>
-            {me.isAdmin && <Badge tone="strong">admin</Badge>}
-          </div>
-          <div className="mt-1 flex flex-wrap gap-2">
-            <Button size="sm" disabled={busy} onClick={() => chooser.current?.click()}>{picture === null ? "Add picture" : "Change picture"}</Button>
-            {picture !== null && (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  put(async () => {
-                    await api.removePicture();
-                    return null;
-                  })
-                }
-              >
-                Remove picture
-              </Button>
-            )}
-            <Button size="sm" onClick={() => setName(me.name)}>Change name</Button>
-          </div>
-        </div>
-        <input
-          ref={chooser}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          hidden
-          onChange={(event) => {
-            chosen(event.target.files?.[0]);
-            event.target.value = "";
-          }}
-        />
-      </div>
-      {name !== null && (
-        <Ask
-          title="Change your name"
-          label="Change name"
-          words={errorText}
-          ready={name.trim() !== "" && name.trim() !== me.name}
-          onClose={() => setName(null)}
-          run={async () => {
-            await api.rename(name.trim());
-            setName(null);
-            // The rest of the page holds the old name until it starts again.
-            if (extras === null) window.location.reload();
-            else renamed();
-          }}
-        >
-          <TextField label="Name" value={name} onChange={setName} autoComplete="username" hint="You sign in with it too. At most three changes a day." autoFocus />
-        </Ask>
-      )}
-    </>
+    <SettingsGroup>
+      <SettingsCard>
+        <SettingRow label="Avatar" note="Press the picture to upload another.">
+          {picture !== null && (
+            <Button
+              size="sm"
+              tone="ghost"
+              disabled={busy}
+              onClick={() =>
+                put(async () => {
+                  await api.removePicture();
+                  return null;
+                })
+              }
+            >
+              Remove
+            </Button>
+          )}
+          <button type="button" disabled={busy} onClick={() => chooser.current?.click()} aria-label="Upload a picture" title="Upload a picture" className="tap press flex rounded-full disabled:opacity-60">
+            <PersonAvatar id={me.id} name={me.name} size={48} />
+          </button>
+          <input
+            ref={chooser}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(event) => {
+              chosen(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+        </SettingRow>
+        <SettingRow label="Name" note="You sign in with it too. At most three changes a day." htmlFor="profile-name" stacked>
+          <input
+            id="profile-name"
+            value={name.value}
+            maxLength={64}
+            autoComplete="username"
+            autoCapitalize="off"
+            spellCheck={false}
+            onChange={(event) => name.change(event.target.value)}
+            onBlur={name.flush}
+            onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && name.flush()}
+            className={`w-full ${FIELD}`}
+          />
+        </SettingRow>
+        {email}
+      </SettingsCard>
+    </SettingsGroup>
   );
 }

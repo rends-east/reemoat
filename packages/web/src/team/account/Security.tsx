@@ -5,14 +5,14 @@ import type { Proof, Security } from "../../cp.js";
 import { googleErrorText, googleProof, googleReturn, spendGoogleProof } from "../../googleReturn.js";
 import { errorText } from "../../http.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
-import { Badge, Button, LINK } from "../../ui/bits";
+import { Badge, Button, LINK, RowAction, RowMenu } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import type { Me } from "../../wire.js";
 import { passkeyCancelled, passkeysSupported } from "../../webauthn.js";
 import { useApp } from "../context.js";
 import { QrCode } from "../messengers/QrCode.js";
 import { day } from "../parts.js";
-import { Section } from "../people/TeamPage.js";
+import { SettingRow, SettingsCard, SettingsGroup } from "../settings/kit.js";
 import { href } from "../route.js";
 import { Ask, ROW, Secret, TextField, useAccountApi } from "./bits.js";
 
@@ -125,10 +125,10 @@ const Codes = ({ codes, onClose }: { codes: string[]; onClose: () => void }): Re
   <Secret title="Recovery codes" value={codes.join("\n")} note="Shown once. Each works one time, in place of the second step. Keep them somewhere safe." onClose={onClose} />
 );
 
-function TwoStep({ security, me, reload }: Shared): ReactNode {
+function Authenticator({ security, me, reload }: Shared): ReactNode {
   const api = useAccountApi();
   const { available, on, totp, recoveryLeft } = security.twoFactor;
-  const [asking, setAsking] = useState<"setup" | "remove" | "codes" | "off" | null>(null);
+  const [asking, setAsking] = useState<"setup" | "remove" | "codes" | null>(null);
   const [enrolling, setEnrolling] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -139,26 +139,15 @@ function TwoStep({ security, me, reload }: Shared): ReactNode {
     reload();
   };
   return (
-    <Section title="Two-step sign-in">
-      <div className={ROW}>
-        <span className="min-w-0 flex-1 text-sm">Authenticator app</span>
-        {totp ? <Badge tone="strong">on</Badge> : <span className="text-xs text-muted">{available ? "off" : "not offered by this server"}</span>}
+    <>
+      <SettingRow label="Authenticator app" note={totp ? "On: a code from your phone." : available ? "A code from your phone, asked for after your password." : "Not offered by this server."}>
+        {totp && <Badge tone="strong">on</Badge>}
         {totp ? <Button size="sm" onClick={() => setAsking("remove")}>Remove</Button> : available && <Button size="sm" onClick={() => setAsking("setup")}>Set up</Button>}
-      </div>
+      </SettingRow>
       {on && (
-        <div className={ROW}>
-          <span className="min-w-0 flex-1 text-sm">Recovery codes</span>
-          <span className="text-xs text-muted">{recoveryLeft} left</span>
+        <SettingRow label="Recovery codes" note={recoveryLeft <= 2 ? `${recoveryLeft} left. Running low.` : `${recoveryLeft} left`}>
           <Button size="sm" onClick={() => setAsking("codes")}>New codes</Button>
-        </div>
-      )}
-      <p className="mt-1 text-xs text-muted">
-        {on ? "Signing in asks for a second step: your app, a passkey or a recovery code." : "A code from your phone, asked for after your password."}
-      </p>
-      {on && (
-        <div className="mt-2 flex justify-end">
-          <Button size="sm" onClick={() => setAsking("off")}>Turn off two-step sign-in</Button>
-        </div>
+        </SettingRow>
       )}
       {asking === "setup" && (
         <Prove
@@ -208,16 +197,8 @@ function TwoStep({ security, me, reload }: Shared): ReactNode {
           done("The old codes no longer work.");
         }} />
       )}
-      {asking === "off" && (
-        <Prove title="Turn off two-step sign-in?" label="Turn off" danger security={security} me={me} onClose={close} run={async (proof) => {
-          await api.disableSecondFactor(proof);
-          done("Two-step sign-in is off.");
-        }}>
-          <p className="text-sm text-muted">The authenticator app, your passkeys and the recovery codes go.</p>
-        </Prove>
-      )}
       {codes !== null && <Codes codes={codes} onClose={() => setCodes(null)} />}
-    </Section>
+    </>
   );
 }
 
@@ -233,18 +214,22 @@ function Passkeys({ security, me, reload }: Shared): ReactNode {
   const [codes, setCodes] = useState<string[] | null>(null);
   const removed = list.find((one) => one.id === removing);
   return (
-    <Section title="Passkeys">
-      {list.length === 0 ? (
-        <p className="text-sm text-muted">No passkeys yet.</p>
-      ) : (
-        <ul>
+    <>
+      <SettingRow label="Passkeys" note={!available ? "Passkeys need this server at an https address." : !usable ? "This browser has no passkeys." : "Sign in with your fingerprint, face or a security key."}>
+        <Button size="sm" disabled={!usable || list.length >= limit} onClick={() => {
+          setName("");
+          setAdding(true);
+        }}>Add passkey</Button>
+      </SettingRow>
+      {list.length > 0 && (
+        <ul className="px-4">
           {list.map((one) => (
             <li key={one.id} className={ROW}>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{one.name}</span>
+                <span className="block truncate text-sm">{one.name}</span>
                 <span className="block text-2xs text-faint">
                   added {day(one.createdAt)}
-                  {one.lastUsedAt !== null && ` · last used ${ageText(Date.now() - one.lastUsedAt)} ago`}
+                  {one.lastUsedAt === null ? " · not used yet" : ` · last used ${ageText(Date.now() - one.lastUsedAt)} ago`}
                 </span>
               </span>
               <Button size="sm" onClick={() => {
@@ -256,15 +241,6 @@ function Passkeys({ security, me, reload }: Shared): ReactNode {
           ))}
         </ul>
       )}
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <p className="text-xs text-muted">
-          {!available ? "Passkeys need this server at an https address." : !usable ? "This browser has no passkeys." : "Sign in with your fingerprint, face or a security key."}
-        </p>
-        <Button size="sm" className="shrink-0" disabled={!usable || list.length >= limit} onClick={() => {
-          setName("");
-          setAdding(true);
-        }}>Add passkey</Button>
-      </div>
       {adding && (
         <Prove title="Add a passkey" label="Add passkey" security={security} me={me} ready={name.trim() !== ""} onClose={() => setAdding(false)} run={async (proof) => {
           const added = await api.addPasskey(proof, name.trim());
@@ -296,28 +272,22 @@ function Passkeys({ security, me, reload }: Shared): ReactNode {
         </Prove>
       )}
       {codes !== null && <Codes codes={codes} onClose={() => setCodes(null)} />}
-    </Section>
+    </>
   );
 }
 
-function Google({ security, me, reload }: Shared): ReactNode {
+export function GoogleRow({ security, me, reload }: Shared): ReactNode {
   const api = useAccountApi();
   const [asking, setAsking] = useState<"link" | "unlink" | null>(null);
   const [away, setAway] = useState<string | null>(null);
   const { linked, available } = security.google;
   if (!available && linked === null) return null;
   return (
-    <Section title="Google">
-      <div className={ROW}>
-        <span className="min-w-0 flex-1 truncate text-sm">{linked === null ? "Not linked" : (linked.email ?? "Linked")}</span>
+    <>
+      <SettingRow label="Google" note={linked === null ? "Sign in with a Google account as well." : `${linked.email ?? "Linked"}. You can sign in with it.`}>
+        {away !== null && <Away url={away} />}
         <Button size="sm" onClick={() => setAsking(linked === null ? "link" : "unlink")}>{linked === null ? "Link Google account" : "Unlink"}</Button>
-      </div>
-      <p className="mt-1 text-xs text-muted">{linked === null ? "Sign in with a Google account as well." : "You can sign in with this Google account."}</p>
-      {away !== null && (
-        <p className="mt-2">
-          <Away url={away} />
-        </p>
-      )}
+      </SettingRow>
       {asking === "link" && (
         <Prove title="Link a Google account" label="Continue to Google" security={security} me={me} onClose={() => setAsking(null)} run={async (proof) => {
           const { url } = await api.googleStart("link", proof, href.account);
@@ -334,7 +304,7 @@ function Google({ security, me, reload }: Shared): ReactNode {
           reload();
         }} />
       )}
-    </Section>
+    </>
   );
 }
 
@@ -345,45 +315,81 @@ export function PasswordByLetter({ me, config }: { me: Me; config: InstanceConfi
   const address = typeof me.email === "string" && me.email !== "" ? me.email : null;
   const can = mailUsable(config) && address !== null;
   return (
-    <Section title="Password">
-      <div className={ROW}>
-        <span className="min-w-0 flex-1 text-sm">Not set</span>
-        {can && (
-          <Button
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void api.sendReset(address).then(
-                () => toast("ok", `A link to set one was sent to ${address}.`),
-                (cause: unknown) => {
-                  setBusy(false);
-                  toast("error", errorText(cause));
-                },
-              );
-            }}
-          >
-            Send a link to set one
-          </Button>
-        )}
-      </div>
-      <p className="mt-1 text-xs text-muted">{can ? "You sign in with Google." : "You sign in with Google. This server cannot send the letter that sets a password."}</p>
-    </Section>
+    <SettingRow label="Password" note={can ? "Not set. You sign in with Google." : "Not set. You sign in with Google, and this server cannot send the letter that sets a password."}>
+      {can && (
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void api.sendReset(address).then(
+              () => toast("ok", `A link to set one was sent to ${address}.`),
+              (cause: unknown) => {
+                setBusy(false);
+                toast("error", errorText(cause));
+              },
+            );
+          }}
+        >
+          Send a link to set one
+        </Button>
+      )}
+    </SettingRow>
   );
 }
 
-export function SecuritySections(shared: Shared): ReactNode {
-  // What the trip to Google came back with, said once.
+/** What the trip to Google came back with, said once. */
+export function useGoogleReturn(): void {
   useEffect(() => {
     const back = googleReturn("linked", "error");
     if (back !== null) toast(back.kind === "error" ? "error" : "ok", back.kind === "error" ? googleErrorText(back.value) : "Google is linked.");
     else if (googleProof() !== null) toast("ok", "Confirmed with Google. Now do it again.");
   }, []);
+}
+
+export function SecuritySections(shared: Shared): ReactNode {
+  const api = useAccountApi();
+  const [off, setOff] = useState(false);
+  const { security, me, reload } = shared;
+  const { on } = security.twoFactor;
   return (
-    <>
-      <TwoStep {...shared} />
-      <Passkeys {...shared} />
-      <Google {...shared} />
-    </>
+    <SettingsGroup
+      title="Two-step verification"
+      note={on ? "Signing in asks for a second step: your app, a passkey or a recovery code." : undefined}
+      action={
+        on && (
+          <span className="flex items-center gap-2">
+            <Badge tone="strong">On</Badge>
+            <RowMenu label="Two-step verification">
+              {(close) => (
+                <RowAction
+                  label="Turn off two-step verification"
+                  danger
+                  onClick={() => {
+                    close();
+                    setOff(true);
+                  }}
+                />
+              )}
+            </RowMenu>
+          </span>
+        )
+      }
+    >
+      <SettingsCard>
+        <Passkeys {...shared} />
+        <Authenticator {...shared} />
+      </SettingsCard>
+      {off && (
+        <Prove title="Turn off two-step verification?" label="Turn off" danger security={security} me={me} onClose={() => setOff(false)} run={async (proof) => {
+          await api.disableSecondFactor(proof);
+          toast("ok", "Two-step verification is off.");
+          setOff(false);
+          reload();
+        }}>
+          <p className="text-sm text-muted">The authenticator app, your passkeys and the recovery codes go.</p>
+        </Prove>
+      )}
+    </SettingsGroup>
   );
 }

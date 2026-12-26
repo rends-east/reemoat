@@ -4,8 +4,9 @@ import { useNames } from "../comments/names";
 import { PinnedComments, Thread } from "../comments/Thread";
 import { useApp } from "../context";
 import { ago } from "../parts";
-import { actorName, answeredByComment, eventWords, feedItems } from "../talk";
+import { actorName, answeredByComment, eventWords, feedItems, isHandoff } from "../talk";
 import { duplicateWords } from "../ties";
+import { handoffGroups, usePrefs } from "../prefs";
 import type { Run, Task } from "../types";
 import { RunBlock } from "./RunBlock";
 
@@ -18,6 +19,8 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
   const [folded, setFolded] = useState(false);
   const entries = state.talk.get(task.id);
   const [failed, setFailed] = useState(false);
+  const prefs = usePrefs();
+  const [opened, setOpened] = useState<readonly string[]>([]);
   const missing = entries === undefined;
   const load = useCallback((): void => {
     setFailed(false);
@@ -47,6 +50,19 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
   }, [store, focus, entries, runs]);
   const items = feedItems(entries ?? [], runs).filter((item) => filter === "all" || (filter === "comments" ? item.kind === "thread" : item.kind !== "thread"));
 
+  const drawn = (item: (typeof items)[number]): ReactNode =>
+    item.kind === "event" ? (
+      <p key={item.key} className="flex items-center gap-2 px-1 text-xs text-muted">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-edge-strong" />
+        <span className="min-w-0 flex-1">{item.event.kind === "duplicate" ? duplicateWords(actorName(item.event.actor, names), item.event.data, names.task) : eventWords(item.event, names)}{item.event.via !== undefined && ` via ${item.event.via.client}`}</span>
+        <span className="shrink-0 text-faint">{ago(item.at)}</span>
+      </p>
+    ) : item.kind === "run" ? (
+      <RunBlock key={item.key} run={item.run} answered={answeredByComment(item.run, entries ?? [])} />
+    ) : (
+      <Thread key={item.key} task={task} thread={item.thread} folded={folded} />
+    );
+
   return (
     <section aria-label="Activity" className="mt-6 border-t border-edge pt-4">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -66,19 +82,20 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
         <Skeleton rows={3} />
       ) : (
         <div className="flex flex-col gap-3">
-          {items.map((item) =>
-            item.kind === "event" ? (
-              <p key={item.key} className="flex items-center gap-2 px-1 text-xs text-muted">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-edge-strong" />
-                <span className="min-w-0 flex-1">{item.event.kind === "duplicate" ? duplicateWords(actorName(item.event.actor, names), item.event.data, names.task) : eventWords(item.event, names)}{item.event.via !== undefined && ` via ${item.event.via.client}`}</span>
-                <span className="shrink-0 text-faint">{ago(item.at)}</span>
-              </p>
-            ) : item.kind === "run" ? (
-              <RunBlock key={item.key} run={item.run} answered={answeredByComment(item.run, entries)} />
+          {handoffGroups(items, (item) => prefs.foldHandoffs && isHandoff(item)).map((group) => {
+            if (!group.handoffs) return drawn(group.item);
+            const key = group.items[0]!.key;
+            // What the inbox points at is never left folded away.
+            const shown = opened.includes(key) || group.items.some((item) => item.key === focus?.commentId);
+            return shown ? (
+              group.items.map(drawn)
             ) : (
-              <Thread key={item.key} task={task} thread={item.thread} folded={folded} />
-            ),
-          )}
+              <button key={key} type="button" aria-expanded={false} onClick={() => setOpened([...opened, key])} className="tap flex min-h-8 items-center gap-2 px-1 text-left text-xs text-muted hover:text-fg">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-edge-strong" />
+                {group.items.length === 1 ? "A hand-off inside the squad" : `${group.items.length} hand-offs inside the squad`} · Show
+              </button>
+            );
+          })}
           {items.length === 0 && <p className="px-1 text-sm text-muted">Nothing here yet.</p>}
         </div>
       )}

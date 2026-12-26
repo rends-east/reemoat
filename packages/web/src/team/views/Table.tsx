@@ -12,6 +12,7 @@ import { COLUMN_NAME, columnsOf, DEFAULT_WIDTH, movedColumn, resized, tableRows,
 import { nameOf, useLooks, type Looks } from "./context";
 import { WakeMark } from "../squads/marks";
 import { GroupMark, groupName, useSettled } from "./groups";
+import { openFromLink } from "./open";
 
 const SORT_OF: Partial<Record<ColumnId, ViewSort>> = { title: "title", status: "status", priority: "priority", startOn: "startOn", dueOn: "dueOn", createdAt: "createdAt", updatedAt: "updatedAt" };
 
@@ -48,7 +49,7 @@ const Line = memo(function Line({ row, order, fresh, onFold }: { row: Extract<Ta
                   <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
                 </button>
               )}
-              <a href={href.task(task.id)} data-row={task.id} className="min-w-0 truncate">{task.title}</a>
+              <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className="min-w-0 truncate">{task.title}</a>
               {fresh && <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
               <WakeMark wakeup={task.wakeup} />
             </span>

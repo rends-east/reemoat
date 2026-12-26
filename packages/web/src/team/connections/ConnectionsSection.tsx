@@ -2,8 +2,8 @@ import { type ReactNode } from "react";
 import { CopyButton } from "../../ui/kit/CopyButton";
 import { Pending, useLoad } from "../account/bits";
 import { useApp } from "../context";
-import { Section } from "../people/TeamPage";
-import { CallLog, ConnectionList } from "./Lists";
+import { Panel } from "../settings/kit";
+import { ConnectionList } from "./Lists";
 import { snippets } from "./model";
 
 /** On one's own account page. */
@@ -11,25 +11,26 @@ export function ConnectionsSection(): ReactNode {
   const { store } = useApp();
   const list = useLoad(() => store.client.connections.list(null));
   return (
-    <Section title="Programs connected to your account">
+    <Panel title="Connected programs" note="Programs connected to your account.">
       {list.data === null ? (
         <Pending of={list} />
       ) : (
         <>
-          <ConnectionList w={null} rows={list.data.connections} onEnded={list.reload} />
-          <CallLog w={null} />
           <HowTo address={list.data.address} />
+          <div className="mt-4">
+            <ConnectionList w={null} rows={list.data.connections} onEnded={list.reload} />
+          </div>
         </>
       )}
-    </Section>
+    </Panel>
   );
 }
 
 function HowTo({ address }: { address: string | null }): ReactNode {
-  if (address === null) return <p className="mt-3 text-sm text-muted">This server has no public address set for programs outside, so none can be connected.</p>;
+  if (address === null) return <p className="text-sm text-muted">This server has no public address set for programs outside, so none can be connected.</p>;
   const { command, json } = snippets(address);
   return (
-    <div className="mt-3">
+    <div>
       <p className="mb-1 text-sm">To connect one, give it this address. Your browser then opens and asks you.</p>
       <Copied what="the address" text={address} />
       <p className="mt-2 mb-1 text-xs text-muted">In a terminal</p>

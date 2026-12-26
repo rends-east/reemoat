@@ -60,6 +60,7 @@ async function erase({ pool, feed, store, tell, forgetKeys }: Erasing, userId: s
   await transaction(pool, async (db) => {
     const held = (await db.query("SELECT name, email FROM people WHERE id = $1", [userId])).rows[0];
     await unnameFeed(db, userId, held?.email ?? null);
+    await db.query("DELETE FROM person_about WHERE user_id = $1", [userId]);
     await db.query("DELETE FROM invitations i USING people p WHERE p.id = $1 AND i.state = 'pending' AND (i.email = p.email OR i.invitee = p.id)", [userId]);
     await db.query(
       "INSERT INTO people (id, name, email, email_verified, updated_at, deleted) VALUES ($1, $2, NULL, false, $3, true) " +

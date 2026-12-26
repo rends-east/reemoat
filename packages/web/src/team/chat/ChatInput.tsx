@@ -1,4 +1,4 @@
-import { ArrowUp, Square, X, Zap } from "lucide-react";
+import { ArrowUp, Clock, Square, X, Zap } from "lucide-react";
 import { useEffect, useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 import { ApiError } from "../../http";
 import { IconButton } from "../../ui/bits";
@@ -6,6 +6,7 @@ import { useApp } from "../context";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { mayStart } from "../agents/model";
+import { usePrefs } from "../prefs";
 import { SuggestArea } from "../docs/SuggestArea";
 import { composed, decomposed, insertMention, mentionAt, offered, type Mention } from "../talk";
 import type { Agent, Run } from "../types";
@@ -67,6 +68,8 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
   }, [store, input.took]);
 
   const attached = input.files.length + files.ids.length;
+  const reply = usePrefs().reply;
+  const intoRun = reply === "now";
   const empty = input.text.trim() === "" && attached === 0;
   const held = archived || barred || empty || busy || files.waiting || files.failed;
 
@@ -146,7 +149,8 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
             return next.caret;
           }}
           onKeys={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send(input, event.shiftKey && running !== null);
+            // Shift takes the other way of the two.
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send(input, running !== null && event.shiftKey !== intoRun);
           }}
           aria-label="Message"
           placeholder={`Message ${agent?.name ?? "the agent"}…`}
@@ -158,13 +162,12 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
             <QuickMenu disabled={busy} onRun={(action) => void store.chat.change(chat.id, (workspace, api) => api.quickInChat(workspace, chat.id, action.id)).then(onSent)} />
           )}
           <span className="flex-1" />
-          {running !== null && !empty && (
-            <IconButton icon={Zap} label="Send now" title="Send now, into the running turn" size="send" shape="round" disabled={held} onClick={() => void send(input, true)} />
-          )}
+          {running !== null && !empty && !intoRun && <IconButton icon={Zap} label="Send now" title="Send now, into the running turn" size="send" shape="round" disabled={held} onClick={() => void send(input, true)} />}
+          {running !== null && !empty && intoRun && <IconButton icon={Clock} label="Send after this run" size="send" shape="round" disabled={held} onClick={() => void send(input)} />}
           {running !== null && empty ? (
             <IconButton icon={Square} label="Stop" size="send" shape="round" tone="primary" disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (workspace, api) => api.stop(workspace, chat.id))} />
           ) : (
-            <IconButton icon={ArrowUp} label="Send" size="send" shape="round" tone="primary" disabled={held} onClick={() => void send(input)} />
+            <IconButton icon={ArrowUp} label="Send" size="send" shape="round" tone="primary" disabled={held} onClick={() => void send(input, running !== null && intoRun)} />
           )}
         </div>
       </div>

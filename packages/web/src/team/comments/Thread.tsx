@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
+import { usePrefs } from "../prefs";
 import { ago, AgentAvatar, copy, PersonAvatar } from "../parts";
 import { FileList } from "../fileUi";
 import { readFiles } from "../files";
@@ -52,6 +53,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
   const [armed, setArmed] = useState(false);
   const [splitting, setSplitting] = useState(false);
   const [whole, setWhole] = useState(false);
+  const prefs = usePrefs();
   const body = useRef<HTMLDivElement>(null);
   const focused = state.focus?.commentId === comment.id;
   useEffect(() => {
@@ -63,6 +65,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
   const mine = comment.author.type === "person" && comment.author.id === state.me?.id;
   const author = actorName(comment.author, names);
   const outcomes = state.outcomes.get(comment.id) ?? [];
+  const long = prefs.foldLong && isLong(comment.text);
   const reactions = <Reactions reactions={comment.reactions ?? []} onReact={(emoji, given) => void store.react(task.id, comment.id, emoji, given)} />;
   return (
     <div id={comment.id} className="flex gap-2.5">
@@ -93,12 +96,12 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
           <QuestionCard asked={comment.question} onAnswer={(choices, text) => store.answerQuestion(task.id, comment.id, choices, text)} />
         ) : (
           <div ref={body} className="text-sm wrap-anywhere">
-            <div className={isLong(comment.text) && !whole ? "max-h-60 overflow-hidden" : undefined}>
+            <div className={long && !whole ? "max-h-60 overflow-hidden" : undefined}>
               <InRunsSession runId={comment.runId}>
                 <Markdown text={shownText(comment.text)} finished />
               </InRunsSession>
             </div>
-            {isLong(comment.text) && (
+            {long && (
               <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className="tap mt-1 text-xs text-muted underline underline-offset-2">
                 {whole ? "Show less" : "Show all"}
               </button>
@@ -108,7 +111,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
         {!editing && <SkillChips text={comment.text} className="mt-1" />}
         {!editing && (
           <div className="mt-1 empty:hidden">
-            <FileList files={readFiles(comment.files)} />
+            <FileList files={readFiles(comment.files)} full={prefs.images === "full"} />
           </div>
         )}
         {(comment.subtaskIds?.length ?? 0) > 0 && (

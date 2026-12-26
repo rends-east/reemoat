@@ -5,7 +5,7 @@ import { FIELD_LABEL } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
-import { Section } from "../people/TeamPage";
+import { Panel } from "../settings/kit";
 import { rightsOf } from "../roles";
 import { useLimits } from "./hooks";
 import { bytesWords, limitsDraft, limitsInput, type LimitsDraft, type LimitsRead } from "./model";
@@ -13,9 +13,9 @@ import { bytesWords, limitsDraft, limitsInput, type LimitsDraft, type LimitsRead
 export function LimitsSection(): ReactNode {
   const read = useLimits(true);
   return (
-    <Section title="Limits">
+    <Panel title="Spending limits">
       {read.data !== null ? <Form held={read.data} /> : read.failed !== null ? <Retry onRetry={read.retry}>{read.failed}</Retry> : <Skeleton rows={3} />}
-    </Section>
+    </Panel>
   );
 }
 

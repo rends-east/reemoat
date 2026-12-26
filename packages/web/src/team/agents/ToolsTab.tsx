@@ -126,7 +126,7 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
             <Icon as={Plus} size={13} />
             Add its own
           </Button>
-          <a href={href.page("team", "tools")} className="tap text-xs text-muted underline underline-offset-2">The library</a>
+          <a href={href.setting("mcp")} className="tap text-xs text-muted underline underline-offset-2">The library</a>
         </div>
       )}
       <Suspense fallback={null}>

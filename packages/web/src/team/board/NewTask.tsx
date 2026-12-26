@@ -11,6 +11,7 @@ import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { LabelDot, Modal, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
 import { DRAFT_KEY } from "../shell/Rail";
+import { CREATE_FIELDS, usePrefs, type CreateField } from "../prefs";
 import { statusName } from "../statuses";
 import { href } from "../route";
 import type { Priority, TaskStatus } from "../types";
@@ -83,6 +84,19 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   };
 
   const chosen = labelIds.filter((id) => state.labels.some((one) => one.id === id));
+
+  // A field already holding something is never out of sight.
+  const fields = usePrefs().createFields;
+  const [more, setMore] = useState(false);
+  const show: Record<CreateField, boolean> = {
+    status: more || fields.status || preset.status !== undefined,
+    project: more || fields.project || projectId !== "",
+    priority: more || fields.priority || priority !== "none",
+    labels: more || fields.labels || chosen.length > 0,
+    start: more || fields.start || startOn !== "",
+    due: more || fields.due || dueOn !== "",
+  };
+  const unshown = CREATE_FIELDS.some((one) => !show[one] && (one !== "labels" || state.labels.length > 0));
 
   const create = async (allowDuplicate = false): Promise<void> => {
     const title = draft.title.trim();
@@ -172,48 +186,58 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
             )}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Dropdown
-              items={statusItems}
-              value={status}
-              onChange={setStatus}
-              title="Status"
-              trigger={
-                <>
-                  <StatusMark status={status} />
-                  {statusName(statuses, status)}
-                </>
-              }
-            />
-            <Dropdown
-              items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
-              value={project?.id ?? ""}
-              onChange={setProjectId}
-              title="Project"
-              trigger={<span className="truncate">{project?.name ?? "No project"}</span>}
-            />
+            {show.status && (
+              <Dropdown
+                items={statusItems}
+                value={status}
+                onChange={setStatus}
+                title="Status"
+                trigger={
+                  <>
+                    <StatusMark status={status} />
+                    {statusName(statuses, status)}
+                  </>
+                }
+              />
+            )}
+            {show.project && (
+              <Dropdown
+                items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
+                value={project?.id ?? ""}
+                onChange={setProjectId}
+                title="Project"
+                trigger={<span className="truncate">{project?.name ?? "No project"}</span>}
+              />
+            )}
             <Dropdown items={runnerItems(state.agents, state.squads)} value={agentId} onChange={setAgentId} title="Assignee" trigger={<AssigneeLabel agent={agent} squad={squad} />} />
-            <Dropdown
-              items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
-              value={priority}
-              onChange={setPriority}
-              title="Priority"
-              trigger={
-                <>
-                  <PriorityMark priority={priority} />
-                  <span className="truncate">{PRIORITY_NAME[priority]}</span>
-                </>
-              }
-            />
-            <label className="flex items-center gap-2 text-xs text-muted">
-              <span className="w-8 shrink-0">Start</span>
-              <input type="date" aria-label="Start date" value={startOn} onChange={(event) => setStartOn(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
-            </label>
-            <label className="flex items-center gap-2 text-xs text-muted">
-              <span className="w-8 shrink-0">Due</span>
-              <input type="date" aria-label="Due date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
-            </label>
+            {show.priority && (
+              <Dropdown
+                items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
+                value={priority}
+                onChange={setPriority}
+                title="Priority"
+                trigger={
+                  <>
+                    <PriorityMark priority={priority} />
+                    <span className="truncate">{PRIORITY_NAME[priority]}</span>
+                  </>
+                }
+              />
+            )}
+            {show.start && (
+              <label className="flex items-center gap-2 text-xs text-muted">
+                <span className="w-8 shrink-0">Start</span>
+                <input type="date" aria-label="Start date" value={startOn} onChange={(event) => setStartOn(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
+              </label>
+            )}
+            {show.due && (
+              <label className="flex items-center gap-2 text-xs text-muted">
+                <span className="w-8 shrink-0">Due</span>
+                <input type="date" aria-label="Due date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
+              </label>
+            )}
           </div>
-          {state.labels.length > 0 && (
+          {show.labels && state.labels.length > 0 && (
             <div role="group" aria-label="Labels" className="flex flex-wrap gap-1.5">
               {state.labels.map((label) => {
                 const on = chosen.includes(label.id);
@@ -225,6 +249,9 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
                 );
               })}
             </div>
+          )}
+          {unshown && (
+            <Button size="sm" tone="ghost" onClick={() => setMore(true)}>More</Button>
           )}
           {shelved !== undefined && (
             <p role="status" className="text-xs text-muted">{shelved.name} is archived, so the task will be in no project.</p>

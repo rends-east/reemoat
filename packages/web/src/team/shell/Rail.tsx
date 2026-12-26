@@ -1,15 +1,16 @@
 import { useChats } from "../chat/box";
-import { BookOpen, CircleHelp, FileText, Gauge, Inbox, LogOut, MessageSquare, Monitor, Moon, Repeat, Search, Server, Settings, SquarePen, Sun, User, Users } from "lucide-react";
+import { BookOpen, FileText, Gauge, Inbox, Keyboard, LogOut, MessageSquare, Monitor, MessagesSquare, Moon, Repeat, Search, Settings, SquarePen, Sun, User, Users } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { subscribeTheme } from "../../theme";
 import { appearance, APPEARANCES, chooseAppearance } from "../account/appearance";
-import { Icon, Menu, menuRow, MENU_HEADING, TAP_GROW_Y } from "../../ui/bits";
+import { Icon, Menu, menuRow, TAP_GROW_Y } from "../../ui/bits";
 import { useApp } from "../context";
 import { PersonAvatar } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Section } from "../route";
 import { usePlans } from "../usage/hooks";
 import { PlansPanel } from "../usage/PlansPanel";
+import { DOCS, HelpButton } from "./HelpMenu";
 import { Switcher } from "./Switcher";
 
 export const SECTION_NAME: Record<Section, string> = {
@@ -85,7 +86,7 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
         {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one)))}
         <span className="flex-1" />
         <PlanButton labelled={labelled} />
-        {item("Help", CircleHelp, ui.help)}
+        <HelpButton labelled={labelled} />
         {item("Settings", Settings, () => go(href.section("settings")), section === "settings")}
       </div>
       <AccountMenu />
@@ -123,30 +124,37 @@ const APPEARANCE_ICON = { light: Sun, dark: Moon, system: Monitor } as const;
 function AccountMenu(): ReactNode {
   const { store, state, extras } = useApp();
   const chosen = useSyncExternalStore(subscribeTheme, appearance);
-  // Identity's answer carries more than `Person` names.
-  const admin = (state.me as { isAdmin?: boolean } | null)?.isAdmin === true;
-  const link = (to: string, icon: ComponentType<{ size?: number | string; className?: string }>, label: string, close: () => void): ReactNode => (
-    <a role="menuitem" href={to} onClick={close} className={`${menuRow("center")} hover:bg-raised`}>
+  const link = (to: string, icon: ComponentType<{ size?: number | string; className?: string }>, label: string, close: () => void, away = false): ReactNode => (
+    <a role="menuitem" href={to} onClick={close} {...(away && { target: "_blank", rel: "noreferrer" })} className={`${menuRow("center")} hover:bg-raised`}>
       <Icon as={icon} size={14} />
-      {label}
+      <span className="min-w-0 flex-1">{label}</span>
+      {away && <span aria-hidden="true" className="text-faint">↗</span>}
     </a>
   );
+  const name = state.me?.name ?? "You";
+  const address = state.members.find((one) => one.userId === state.me?.id)?.email ?? null;
   return (
     <Menu
       placement="up"
-      panelClassName="w-56"
+      panelClassName="w-64 max-h-[calc(100dvh-4rem)]!"
       trigger={(open, toggle) => (
         <button type="button" onClick={toggle} aria-expanded={open} aria-label="Account" className="tap press mt-1 flex rounded-full">
-          <PersonAvatar name={state.me?.name ?? "You"} size={28} />
+          <PersonAvatar name={name} size={28} />
         </button>
       )}
     >
       {(close) => (
         <>
-          {state.me !== null && <p className={MENU_HEADING}>{state.me.name}</p>}
-          {link(href.account, User, "Your account", close)}
-          {admin && link(href.server, Server, "This server", close)}
-          <div role="group" aria-label="Appearance" className="flex items-center gap-1 px-3 py-1">
+          <div className="flex items-center gap-2.5 px-2.5 py-1.5">
+            <PersonAvatar name={name} size={32} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">{name}</span>
+              {address !== null && <span className="block truncate text-xs text-muted">{address}</span>}
+            </span>
+          </div>
+          <span className="my-1 block h-px bg-edge" />
+          {link(href.setting("profile"), User, "Profile", close)}
+          <div role="group" aria-label="Appearance" className="flex items-center gap-1 px-2.5 py-0.5">
             <span className="min-w-0 flex-1 text-sm">Appearance</span>
             {APPEARANCES.map((one) => (
               <button
@@ -163,13 +171,18 @@ function AccountMenu(): ReactNode {
               </button>
             ))}
           </div>
+          {link(href.setting("shortcuts"), Keyboard, "Keyboard shortcuts", close)}
           <span className="my-1 block h-px bg-edge" />
-          {link("/", BookOpen, "Open the sessions app", close)}
+          {link(DOCS, BookOpen, "Documentation", close, true)}
+          {link("/", MessagesSquare, "Open the sessions app", close)}
           {extras === null && (
-            <button type="button" role="menuitem" onClick={() => void store.signOut()} className={`${menuRow("center")} hover:bg-raised`}>
-              <Icon as={LogOut} size={14} />
-              Sign out
-            </button>
+            <>
+              <span className="my-1 block h-px bg-edge" />
+              <button type="button" role="menuitem" onClick={() => void store.signOut()} className={`${menuRow("center")} text-danger hover:bg-raised`}>
+                <Icon as={LogOut} size={14} />
+                Sign out
+              </button>
+            </>
           )}
         </>
       )}

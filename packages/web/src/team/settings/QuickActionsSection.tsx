@@ -1,14 +1,16 @@
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Button, FIELD, IconButton, TwoStep } from "../../ui/bits";
+import { Button, DangerButton, FIELD, Icon, RowAction, RowMenu } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { AREA, Choice, Labelled, Pick } from "../automation/Fields";
 import type { QuickAction, QuickBody } from "../chat/model";
 import { chatErrorText } from "../chat/words";
 import { useApp } from "../context";
+import { Modal } from "../parts";
 import { rightsOf } from "../roles";
+import { SettingsBody, SettingsCard, SettingsGroup } from "./kit";
 
-const SCOPE = { private: "Only me", public: "Everybody here" } as const;
+const SCOPE = { private: "Just me", public: "Team" } as const;
 
 export function QuickActions(): ReactNode {
   const { store, state } = useApp();
@@ -16,7 +18,8 @@ export function QuickActions(): ReactNode {
   const staff = rightsOf(state.workspace?.role).settings;
   const [actions, setActions] = useState<QuickAction[]>([]);
   const [editing, setEditing] = useState<QuickAction | "new" | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<QuickAction | null>(null);
+  const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -39,55 +42,76 @@ export function QuickActions(): ReactNode {
       await load();
     }
   };
-  const groups = [["Everybody's", actions.filter((one) => one.visibility === "public")], ["Yours", actions.filter((one) => one.visibility === "private")]] as const;
   const swap = (list: readonly QuickAction[], at: number, to: number): void =>
     void act(async () => {
       await store.client.chat.changeQuick(w, list[at]!.id, { position: list[to]!.position });
       await store.client.chat.changeQuick(w, list[to]!.id, { position: list[at]!.position });
     });
+  const runsAs = ({ target }: QuickAction): string =>
+    target === null ? "No agent" : target.type === "agent" ? (state.agents.find((one) => one.id === target.id)?.name ?? "An agent") : `Squad ${state.squads.find((one) => one.id === target.id)?.name ?? ""}`;
+  const needle = query.trim().toLowerCase();
+  const shown = [...actions.filter((one) => one.visibility === "public"), ...actions.filter((one) => one.visibility === "private")].filter((one) => `${one.title} ${one.text}`.toLowerCase().includes(needle));
 
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-xs text-muted">Short requests offered beside a chat's input and on a task. Pressing one sends its words.</p>
-      {groups.map(([heading, list]) =>
-        list.length === 0 ? null : (
-          <div key={heading}>
-            <h3 className="mb-1 text-xs text-muted">{heading}</h3>
-            <ul aria-label={heading} className="divide-y divide-edge rounded-lg border border-edge">
-              {list.map((one, at) => {
+    <SettingsBody
+      title="Quick actions"
+      note="Short requests offered beside a chat's input and on a task. Pressing one sends its words."
+      wide
+      actions={
+        <Button tone="primary" onClick={() => setEditing("new")}>
+          <Icon as={Plus} size={14} />
+          New quick action
+        </Button>
+      }
+    >
+      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search quick actions" placeholder="Search quick actions" className={`mb-4 w-full sm:w-64 ${FIELD}`} />
+      {error !== null && <p role="alert" className="mb-3 text-xs text-danger">{error}</p>}
+      {shown.length === 0 ? (
+        <p className="py-4 text-sm text-muted">{actions.length === 0 ? "No quick actions yet" : "No matching quick actions"}</p>
+      ) : (
+        <SettingsGroup>
+          <SettingsCard>
+            <div aria-hidden="true" className="flex items-center gap-3 px-4 py-2 text-2xs font-semibold text-faint">
+              <span className="min-w-0 flex-1">Name</span>
+              <span className="hidden w-40 sm:block">Runs as</span>
+              <span className="w-14">Who</span>
+              <span className="w-11" />
+            </div>
+            <ul className="divide-y divide-edge">
+              {shown.map((one) => {
                 const may = one.visibility === "private" || staff;
+                const list = actions.filter((other) => other.visibility === one.visibility);
+                const at = list.indexOf(one);
                 return (
-                  <li key={one.id} className="flex flex-wrap items-center gap-1 px-3 py-1.5">
-                    <div className="min-w-0 flex-1 basis-40">
+                  <li key={one.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
+                    <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{one.title}</p>
-                      <p className="line-clamp-2 text-xs text-muted wrap-anywhere">{one.text}</p>
+                      <p className="truncate text-xs text-muted">{one.text}</p>
                     </div>
-                    {may && (
-                      <>
-                        <IconButton icon={ArrowUp} label={`Move ${one.title} up`} size="sm" disabled={at === 0} onClick={() => swap(list, at, at - 1)} />
-                        <IconButton icon={ArrowDown} label={`Move ${one.title} down`} size="sm" disabled={at === list.length - 1} onClick={() => swap(list, at, at + 1)} />
-                        <IconButton icon={Pencil} label={`Edit ${one.title}`} size="sm" onClick={() => setEditing(one)} />
-                        <TwoStep
-                          armed={deleting === one.id}
-                          onArm={(armed) => setDeleting(armed ? one.id : null)}
-                          question="Delete this action?"
-                          act={{ label: "Delete", danger: true, icon: Trash2 }}
-                          onAct={() => act(() => store.client.chat.removeQuick(w, one.id))}
-                          rest={<IconButton icon={Trash2} label={`Delete ${one.title}`} size="sm" onClick={() => setDeleting(one.id)} />}
-                        />
-                      </>
-                    )}
+                    <span className="hidden w-40 truncate text-xs text-muted sm:block">{runsAs(one)}</span>
+                    <span className="w-14 text-xs text-muted">{SCOPE[one.visibility]}</span>
+                    <span className="flex w-11 justify-end">
+                      {may && (
+                        <RowMenu label={`Actions for ${one.title}`}>
+                          {(close) => (
+                            <>
+                              <RowAction label="Edit" onClick={() => (close(), setEditing(one))} />
+                              {at > 0 && <RowAction label="Move up" onClick={() => (close(), swap(list, at, at - 1))} />}
+                              {at < list.length - 1 && <RowAction label="Move down" onClick={() => (close(), swap(list, at, at + 1))} />}
+                              <RowAction label="Delete" danger onClick={() => (close(), setDeleting(one))} />
+                            </>
+                          )}
+                        </RowMenu>
+                      )}
+                    </span>
                   </li>
                 );
               })}
             </ul>
-          </div>
-        ),
+          </SettingsCard>
+        </SettingsGroup>
       )}
-      {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      {editing === null ? (
-        <Button size="sm" className="self-start" onClick={() => setEditing("new")}>New quick action</Button>
-      ) : (
+      {editing !== null && (
         <Form
           key={editing === "new" ? "new" : editing.id}
           old={editing === "new" ? null : editing}
@@ -99,7 +123,21 @@ export function QuickActions(): ReactNode {
           }}
         />
       )}
-    </div>
+      {deleting !== null && (
+        <Modal
+          title={`Delete ${deleting.title}?`}
+          onClose={() => setDeleting(null)}
+          footer={
+            <>
+              <Button onClick={() => setDeleting(null)}>Cancel</Button>
+              <DangerButton icon={Trash2} onClick={() => void act(() => store.client.chat.removeQuick(w, deleting.id)).then(() => setDeleting(null))}>Delete</DangerButton>
+            </>
+          }
+        >
+          <p className="text-sm">It is offered no more.</p>
+        </Modal>
+      )}
+    </SettingsBody>
   );
 }
 
@@ -110,7 +148,7 @@ function Form({ old, staff, onSave, onCancel }: { old: QuickAction | null; staff
   const [visibility, setVisibility] = useState<keyof typeof SCOPE>(old?.visibility ?? "private");
   const [target, setTarget] = useState(old?.target == null ? "" : `${old.target.type}:${old.target.id}`);
   const items = [
-    { value: "", label: "Nobody in particular" },
+    { value: "", label: "No agent" },
     ...state.agents.filter((one) => !one.archived).map((one) => ({ value: `agent:${one.id}`, label: one.name })),
     ...state.squads.map((one) => ({ value: `squad:${one.id}`, label: `Squad ${one.name}` })),
   ];
@@ -119,21 +157,29 @@ function Form({ old, staff, onSave, onCancel }: { old: QuickAction | null; staff
     void onSave({ title: title.trim(), text: text.trim(), visibility, target: target === "" ? null : { type: type as "agent" | "squad", id: id! } });
   };
   return (
-    <form
-      className="flex flex-col gap-3 rounded-lg border border-edge p-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
+    <Modal
+      title={old === null ? "New quick action" : "Edit quick action"}
+      onClose={onCancel}
+      footer={
+        <>
+          <Button onClick={onCancel}>Cancel</Button>
+          <Button tone="primary" disabled={title.trim() === "" || text.trim() === ""} onClick={save}>Save</Button>
+        </>
+      }
     >
-      <Labelled label="Name">{(id) => <input id={id} autoFocus maxLength={32} value={title} onChange={(event) => setTitle(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}</Labelled>
-      <Labelled label="Text">{(id) => <textarea {...VERBATIM_FIELD} id={id} rows={3} maxLength={4_000} value={text} onChange={(event) => setText(event.target.value)} className={AREA} />}</Labelled>
-      {staff && <Choice label="Who has it" names={SCOPE} value={visibility} onChange={setVisibility} />}
-      <Pick label="On a task, call" items={items} value={target} onChange={setTarget} />
-      <div className="flex justify-end gap-2">
-        <Button size="sm" tone="ghost" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" type="submit" disabled={title.trim() === "" || text.trim() === ""}>Save</Button>
-      </div>
-    </form>
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <Labelled label="Name">{(id) => <input id={id} autoFocus maxLength={32} value={title} onChange={(event) => setTitle(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}</Labelled>
+        <Pick label="Runs as" items={items} value={target} onChange={setTarget} />
+        {staff && <Choice label="Who can use it" names={SCOPE} value={visibility} onChange={setVisibility} />}
+        <Labelled label="Prompt">{(id) => <textarea {...VERBATIM_FIELD} id={id} rows={4} maxLength={4_000} value={text} onChange={(event) => setText(event.target.value)} className={AREA} />}</Labelled>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
   );
 }

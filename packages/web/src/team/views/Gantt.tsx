@@ -9,6 +9,7 @@ import { closed, dayWords, localDay } from "../ties";
 import type { Task } from "../types";
 import { barOf, DAY_WIDTH, daysBetween, spanOf, split, type Span } from "./dates";
 import { useSettled } from "./groups";
+import { openFromLink } from "./open";
 
 const Bar = memo(function Bar({ task, first, days, label }: { task: Task; first: string; days: number; label: number }): ReactNode {
   const { from, to } = barOf(task);
@@ -18,7 +19,7 @@ const Bar = memo(function Bar({ task, first, days, label }: { task: Task; first:
   const said = from === to ? dayWords(from) : `${dayWords(from)} to ${dayWords(to)}`;
   return (
     <div className="flex h-9 border-b border-edge [content-visibility:auto] [contain-intrinsic-size:auto_2.25rem]">
-      <a href={href.task(task.id)} data-row={task.id} title={`${taskKey(task)} ${task.title}, ${said}`} className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-edge bg-surface px-2 text-sm hover:bg-raised" style={{ width: label }}>
+      <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} title={`${taskKey(task)} ${task.title}, ${said}`} className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-edge bg-surface px-2 text-sm hover:bg-raised" style={{ width: label }}>
         <StatusMark status={task.status} />
         <span className="truncate">{task.title}</span>
         <span className="sr-only">{said}</span>
@@ -90,7 +91,7 @@ export function Gantt({ groups }: LayoutProps): ReactNode {
             Without dates <span className="font-normal text-muted tabular-nums">{undated.length}</span>
           </h2>
           {undated.slice(0, settled ? loose : 10).map((task) => (
-            <a key={task.id} href={href.task(task.id)} data-row={task.id} className="flex min-h-11 items-center gap-2 border-b border-edge px-2 text-sm hover:bg-raised sm:min-h-9">
+            <a key={task.id} href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className="flex min-h-11 items-center gap-2 border-b border-edge px-2 text-sm hover:bg-raised sm:min-h-9">
               <StatusMark status={task.status} />
               <span className="hidden w-20 shrink-0 text-2xs text-faint sm:block">{taskKey(task)}</span>
               <span className="min-w-0 flex-1 truncate">{task.title}</span>

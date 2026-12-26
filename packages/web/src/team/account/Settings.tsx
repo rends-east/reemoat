@@ -7,7 +7,7 @@ import { fleetMachineLimitNotice, HARD_MACHINE_CEILING, machineLimitProblem, MAC
 import { Button, Dropdown, Spinner } from "../../ui/bits";
 import { CHECKBOX, Field } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
-import { Section } from "../people/TeamPage.js";
+import { Panel } from "../settings/kit.js";
 import { Ask, Pending, ROW, Secret, TextField, useAccountApi, useLoad, useRefusal } from "./bits.js";
 import { mailPatch } from "./words.js";
 
@@ -30,9 +30,9 @@ export function Settings(): ReactNode {
   const answer = settings.data;
   if (answer === null) {
     return (
-      <Section title="Sign-up, machines and mail">
+      <Panel title="Sign-up, machines and mail">
         <Pending of={settings} />
-      </Section>
+      </Panel>
     );
   }
   const save: Save = async (patch) => {
@@ -89,7 +89,7 @@ function Signup({ answer, save, busy }: Part): ReactNode {
     if (draft !== null) void save(patchOf(DOMAINS, draft)).then((done) => done && setDraft(null));
   };
   return (
-    <Section title="Who may sign up">
+    <Panel title="Who may sign up">
       <label className="flex min-h-9 items-start gap-2 text-sm">
         <input
           type="checkbox"
@@ -124,7 +124,7 @@ function Signup({ answer, save, busy }: Part): ReactNode {
           <p className="text-sm text-muted">{answer.mail.configured ? "A new address is confirmed by mail." : "Without email nobody is verified."}</p>
         </Ask>
       )}
-    </Section>
+    </Panel>
   );
 }
 
@@ -145,7 +145,7 @@ function Machines({ answer, save, busy }: Part): ReactNode {
     else setConfirming(true);
   };
   return (
-    <Section title="Machines">
+    <Panel title="Machines">
       <form onSubmit={submit} className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <TextField label="Machines per person" value={value} onChange={setDraft} error={problem} hint={`Empty allows ${HARD_MACHINE_CEILING}.`} />
@@ -166,7 +166,7 @@ function Machines({ answer, save, busy }: Part): ReactNode {
           <p className="text-sm">{cost}</p>
         </Ask>
       )}
-    </Section>
+    </Panel>
   );
 }
 
@@ -210,7 +210,7 @@ function Mail({ answer, save, busy }: Part): ReactNode {
   );
 
   return (
-    <Section title="Mail">
+    <Panel title="Mail">
       {trouble !== null && (
         <p role="alert" className="mb-3 rounded-md border border-edge-strong bg-raised p-3 text-sm">
           {trouble.text}
@@ -273,7 +273,7 @@ function Mail({ answer, save, busy }: Part): ReactNode {
           }}
         />
       )}
-    </Section>
+    </Panel>
   );
 }
 
@@ -323,7 +323,7 @@ function Provisioning(): ReactNode {
   const [asking, setAsking] = useState(false);
   const [minted, setMinted] = useState<string | null>(null);
   return (
-    <Section title="Provisioning key">
+    <Panel title="Provisioning key">
       {has.data === null ? (
         <Pending of={has} />
       ) : (
@@ -348,6 +348,6 @@ function Provisioning(): ReactNode {
         </Ask>
       )}
       {minted !== null && <Secret title="Provisioning key" value={minted} note="Shown once. Never store it on a daemon host." onClose={() => setMinted(null)} />}
-    </Section>
+    </Panel>
   );
 }

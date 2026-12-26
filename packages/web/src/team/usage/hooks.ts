@@ -5,6 +5,7 @@ import type { AnalyticsQuery } from "./api";
 import type { Analytics, LimitsRead, TaskUsage } from "./model";
 import type { PlanSnapshot } from "./plans";
 import { rightsOf } from "../roles";
+import { currentZone } from "../prefs";
 
 const AGAIN_MS = 30_000;
 
@@ -44,7 +45,7 @@ function useRead<T>(key: string | null, tick: number, gap: number, ask: () => Pr
   return { data: own?.data ?? null, failed: own?.failed ?? null, retry: () => setAttempt((now) => now + 1) };
 }
 
-export const readerZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+export const readerZone = (): string => currentZone();
 
 export function useAnalytics(query: Omit<AnalyticsQuery, "tz">, enabled = true): Read<Analytics> {
   const { store, state } = useApp();

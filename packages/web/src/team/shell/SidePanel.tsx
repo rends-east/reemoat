@@ -5,6 +5,7 @@ import { groupAutopilots } from "../automation/words";
 import { Icon, IconButton } from "../../ui/bits";
 import { useApp } from "../context";
 import { DocTree } from "../docs/DocTree";
+import { SettingsMenu } from "../settings/SettingsMenu";
 import { draggedProject, FolderTree } from "../projects/FolderTree";
 import { InboxList } from "../inbox/InboxList";
 import { SquadMark } from "../board/Assign";
@@ -28,7 +29,7 @@ function Title({ children, action }: { children: ReactNode; action?: ReactNode }
   );
 }
 
-function Row({
+export function Row({
   icon,
   lead,
   children,
@@ -63,6 +64,7 @@ function Row({
 const soon = href.page;
 
 export function SidePanel({ route }: { route: Route }): ReactNode {
+  if (route.section === "settings") return <SettingsMenu />;
   if (route.section === "work") return <WorkPanel route={route} />;
   if (route.section === "team") return <TeamPanel route={route} />;
   if (route.section === "automations") return <AutomationPanel route={route} />;
@@ -213,11 +215,10 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
       )}
       <Title>Resources</Title>
       <Row to={href.section("team")}>Members</Row>
-      <Row to={href.processes} active={route.page === "processes"}>Processes</Row>
       {rightsOf(state.workspace?.role).write && (
         <>
           <Row to={soon("team", "skills")} active={route.page === "skills"}>Skills</Row>
-          <Row to={soon("team", "tools")} active={route.page === "tools"}>Tools</Row>
+          <Row to={href.apps} active={route.page === "apps"}>Apps</Row>
           <Row to={soon("team", "runtimes")} active={route.page === "runtimes"}>Runtimes</Row>
           <Row to={href.analytics()} active={route.page === "analytics"}>Analytics</Row>
         </>

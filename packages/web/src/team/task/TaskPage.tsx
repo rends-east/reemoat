@@ -1,4 +1,4 @@
-import { ChevronLeft, Clock, GitPullRequest, Link2, MoreHorizontal, PanelRight, Search, Trash2, X, Pin, PinOff } from "lucide-react";
+import { ChevronLeft, Clock, GitPullRequest, Link2, Maximize2, MoreHorizontal, PanelRight, Search, Trash2, X, Pin, PinOff } from "lucide-react";
 import { Suspense, lazy, type ReactNode, useEffect, useRef, useState } from "react";
 import { Empty, Icon, IconButton, Menu, menuRow, MENU_HEADING, Skeleton } from "../../ui/bits";
 import { copyText } from "../../ui/clipboard";
@@ -10,6 +10,7 @@ import { LinkPull } from "../git/LinkPull";
 import { PullsBlock } from "../git/PullsBlock";
 import { useApp } from "../context";
 import { useMedia, useStored } from "../hooks";
+import { usePrefs } from "../prefs";
 import { ProgressRing, StatusMark, taskKey } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
@@ -34,10 +35,13 @@ import { FindDialog } from "./FindDialog";
 import { taskKeyPressed } from "./keys";
 
 const TaskAppRequests = lazy(() => import("../apps/TaskAppRequests").then((module) => ({ default: module.TaskAppRequests })));
-export function TaskPage({ id }: { id: string }): ReactNode {
+/** `preview` is given where the page stands in a panel over the board. */
+export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () => void; onFull: () => void } }): ReactNode {
   const { store, ui, state } = useApp();
   const phone = useShell().phone;
-  const wide = useMedia("(min-width: 1024px)");
+  const prefs = usePrefs();
+  // A panel over the board has no room for the properties beside the task.
+  const wide = useMedia("(min-width: 1024px)") && preview === undefined;
   const [hidden, setHidden] = useStored("reemoat.team.propsHidden", "0");
   const [drawer, setDrawer] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -91,7 +95,16 @@ export function TaskPage({ id }: { id: string }): ReactNode {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const back = <IconButton icon={ChevronLeft} label="Back to the board" size={phone ? "bar" : "nav"} onClick={() => go(href.board)} />;
+  const leave = preview?.onClose ?? ((): void => go(href.board));
+  const back =
+    preview === undefined ? (
+      <IconButton icon={ChevronLeft} label="Back to the board" size={phone ? "bar" : "nav"} onClick={leave} />
+    ) : (
+      <>
+        <IconButton icon={X} label="Close the preview" size={phone ? "bar" : "nav"} onClick={leave} />
+        <IconButton icon={Maximize2} label="Open in full" size={phone ? "bar" : "nav"} onClick={preview.onFull} />
+      </>
+    );
 
   if (task === undefined) {
     return (
@@ -107,6 +120,17 @@ export function TaskPage({ id }: { id: string }): ReactNode {
   const original = state.tasks.find((one) => one.id === task.duplicateOf);
   const waits = task.blockedBy.flatMap((one) => state.tasks.find((other) => other.id === one) ?? []).filter((one) => !closed(one));
   const agentName = state.agents.find((one) => one.id === task.agentId)?.name;
+
+  const comment = (
+    <div className="mx-auto w-full max-w-3xl px-4 pb-2 sm:px-8">
+      <div className="flex items-end gap-1">
+        {writes && <QuickMenu onRun={(action) => void store.act((w) => store.client.chat.quickOnTask(w, task.id, action.id))} />}
+        <div className="min-w-0 flex-1">
+          <Composer key={task.id} task={task} />
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -288,17 +312,9 @@ export function TaskPage({ id }: { id: string }): ReactNode {
               <TaskUsageBlock key={`usage:${task.id}`} taskId={task.id} runs={own} />
               <Activity task={task} runs={own} />
             </div>
+            {!prefs.pinComposer && <div className="pb-safe">{comment}</div>}
           </div>
-          <div className="pb-safe shrink-0 border-t border-edge bg-surface pt-2">
-            <div className="mx-auto w-full max-w-3xl px-4 pb-2 sm:px-8">
-              <div className="flex items-end gap-1">
-                {writes && <QuickMenu onRun={(action) => void store.act((w) => store.client.chat.quickOnTask(w, task.id, action.id))} />}
-                <div className="min-w-0 flex-1">
-                  <Composer key={task.id} task={task} />
-                </div>
-              </div>
-            </div>
-          </div>
+          {prefs.pinComposer && <div className="pb-safe shrink-0 border-t border-edge bg-surface pt-2">{comment}</div>}
         </div>
         {docked && (
           <aside aria-label="Properties" className="relative w-72 shrink-0 overflow-y-auto border-l border-edge p-4">
@@ -308,7 +324,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
       </div>
       {finding && <FindDialog task={task} onClose={() => setFinding(false)} onTop={() => top.current?.scrollTo({ top: 0, behavior: "smooth" })} />}
       {linking && <LinkPull taskId={task.id} onClose={() => setLinking(false)} />}
-      {removing && <DeleteTask task={task} onClose={() => setRemoving(false)} onDone={() => go(href.board)} />}
+      {removing && <DeleteTask task={task} onClose={() => setRemoving(false)} onDone={leave} />}
       {!wide && drawer && (
         <div className={`fixed inset-0 ${LAYER.overlay} flex justify-end`}>
           <button type="button" aria-label="Close properties" onClick={() => setDrawer(false)} className="animate-scrim flex-1 bg-scrim" />

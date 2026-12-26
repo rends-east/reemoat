@@ -7,6 +7,8 @@ import { Modal, PageBody, StatusMark, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { SettingsBody, SettingsCard, SettingsGroup } from "../settings/kit";
+import { StatusList } from "../settings/StatusesSection";
 import { useStatusName, useWho } from "./hooks";
 import { defaultNext, handlerWords, PROBLEM_WORDS, refusalText } from "./model";
 import { ProcessEditor } from "./ProcessEditor";
@@ -19,12 +21,12 @@ export function ProcessesPage({ id }: { id: string | null }): ReactNode {
   const writes = rightsOf(state.workspace?.role).write;
   const back = id === null ? undefined : <IconButton icon={ArrowLeft} label="All processes" size="bar" onClick={list} />;
   if (state.processes === null) {
+    const waiting = state.processesFailed ? <Empty failed action={<Button onClick={() => void store.loadProcesses()}>Retry</Button>}>The processes did not load.</Empty> : <Skeleton rows={3} />;
+    if (id === null) return <SettingsBody title="Processes & statuses" wide>{waiting}</SettingsBody>;
     return (
       <>
-        <PageHeader title="Processes" back={back} />
-        <PageBody>
-          {state.processesFailed ? <Empty failed action={<Button onClick={() => void store.loadProcesses()}>Retry</Button>}>The processes did not load.</Empty> : <Skeleton rows={3} />}
-        </PageBody>
+        <PageHeader title="Process" back={back} />
+        <PageBody>{waiting}</PageBody>
       </>
     );
   }
@@ -52,31 +54,39 @@ export function ProcessesPage({ id }: { id: string | null }): ReactNode {
     );
   }
   return (
-    <>
-      <PageHeader title="Processes">{writes && <IconButton icon={Plus} label="New process" size="nav" onClick={() => go(href.process("new"))} />}</PageHeader>
-      <PageBody>
-        <p className="mb-3 text-sm text-muted">A process says which statuses a project's tasks go through, who gets a task in each, and what they are told.</p>
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
-          {state.processes.map((one) => (
-            <li key={one.id}>
-              <a href={href.process(one.id)} className="tap flex min-h-12 flex-wrap items-center gap-x-2 px-3 py-2 hover:bg-raised">
-                <span className="min-w-0 flex-1 basis-40">
-                  <span className="block text-sm font-medium wrap-anywhere">{one.name}</span>
-                  {one.description !== "" && <span className="block text-xs text-muted wrap-anywhere">{one.description}</span>}
-                </span>
-                {one.steps.some((step) => step.problem !== null) && <Badge>Needs attention</Badge>}
-                <span className="text-xs text-muted">{count(one.steps.length, "step")} · {count(one.projectIds.length, "project")}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-        {writes && (
-          <Button size="sm" className="mt-3" onClick={() => go(href.process("new"))}>
+    <SettingsBody
+      title="Processes & statuses"
+      note="A process says which statuses a project's tasks go through, who gets a task in each, and what they are told."
+      wide
+      actions={
+        writes && (
+          <Button tone="primary" onClick={() => go(href.process("new"))}>
             <Plus size={14} aria-hidden="true" /> New process
           </Button>
-        )}
-      </PageBody>
-    </>
+        )
+      }
+    >
+      <SettingsGroup>
+        <SettingsCard>
+          {state.processes.map((one) => (
+            <a key={one.id} href={href.process(one.id)} className="tap flex min-h-14 flex-wrap items-center gap-x-2 px-4 py-2 first:rounded-t-lg last:rounded-b-lg hover:bg-raised">
+              <span className="min-w-0 flex-1 basis-40">
+                <span className="block text-sm font-medium wrap-anywhere">{one.name}</span>
+                {one.description !== "" && <span className="block text-xs text-muted wrap-anywhere">{one.description}</span>}
+              </span>
+              {one.steps.some((step) => step.problem !== null) && <Badge>Needs attention</Badge>}
+              <span className="text-xs text-muted">{count(one.steps.length, "step")} · {count(one.projectIds.length, "project")}</span>
+            </a>
+          ))}
+          {state.processes.length === 0 && <p className="px-4 py-3 text-sm text-muted">No processes yet.</p>}
+        </SettingsCard>
+      </SettingsGroup>
+      {writes && (
+        <SettingsGroup title="Statuses">
+          <StatusList writes={rightsOf(state.workspace?.role).settings} />
+        </SettingsGroup>
+      )}
+    </SettingsBody>
   );
 }
 

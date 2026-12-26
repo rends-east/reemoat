@@ -8,7 +8,7 @@ import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import type { CreatedUser, Me } from "../../wire.js";
 import { PersonAvatar } from "../parts.js";
-import { Section } from "../people/TeamPage.js";
+import { Panel } from "../settings/kit.js";
 import { Ask, Pending, ROW, Secret, TextField, useAccountApi, useLoad, useRefusal } from "./bits.js";
 import { findPeople, personActs, personBadge, type PersonAct } from "./words.js";
 import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
@@ -49,7 +49,7 @@ export function People({ me }: { me: Me }): ReactNode {
   };
 
   return (
-    <Section title="People" first>
+    <Panel>
       {users.data === null ? (
         <Pending of={users} />
       ) : (
@@ -154,7 +154,7 @@ export function People({ me }: { me: Me }): ReactNode {
           <SoleOwner workspaces={owned} onClose={() => setAsking(null)} />
         </Ask>
       )}
-    </Section>
+    </Panel>
   );
 }
 

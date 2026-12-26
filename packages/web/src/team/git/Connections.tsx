@@ -23,8 +23,7 @@ export function Connections(): ReactNode {
   useEffect(() => void store.git.loadConnections(), [store, epoch]);
 
   return (
-    <div className="mt-4">
-      <h3 className="mb-1 text-sm font-semibold">Connection to GitHub and other Git servers</h3>
+    <div>
       <Installations />
       {held === null ? (
         <Skeleton rows={2} />
@@ -77,7 +76,7 @@ function Row({ connection, manages, onReplace, onSecret }: { connection: Connect
     }
   };
   return (
-    <div className="mb-2 rounded-lg border border-edge px-3 py-2">
+    <div className="mb-2 rounded-lg border border-edge bg-surface px-4 py-3">
       <p className="text-sm wrap-anywhere">
         <span className="font-medium">{connection.account}</span> on {providerName(provider)} at <Outside url={connection.instanceUrl}>{connection.instanceUrl}</Outside>
       </p>

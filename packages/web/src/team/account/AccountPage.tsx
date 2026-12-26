@@ -1,58 +1,127 @@
-import { Check, LogOut, Trash2 } from "lucide-react";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { LogOut, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { ageText, deleteAccountError, orderKeys, passwordProblem, passwordProblemText, PASSWORD_MIN, thisBrowsersKey } from "../../account.js";
 import { clearSession, currentCredential } from "../../cp.js";
 import type { ApiKeyRecord } from "../../cp.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
-import type { Security } from "../../cp.js";
-import { shortDuration, Badge, Button, DangerButton, Icon } from "../../ui/bits";
+import { shortDuration, Badge, Button, DangerButton } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
-import { subscribeTheme } from "../../theme.js";
 import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
 import type { Me, SessionRecord } from "../../wire.js";
 import { useApp } from "../context.js";
-import { day, PageBody } from "../parts.js";
-import { Section } from "../people/TeamPage.js";
-import { go } from "../route.js";
-import { PageHeader } from "../shell/PageHeader.js";
+import { day } from "../parts.js";
+import { go, href } from "../route.js";
 import { ConnectionsSection } from "../connections/ConnectionsSection.js";
-import { appearance, APPEARANCES, chooseAppearance } from "./appearance.js";
-import { Ask, Pending, ROW, Secret, TextField, useAccountApi, useLoad, useRefusal, type Loaded } from "./bits.js";
+import { Calls } from "../connections/Lists.js";
+import { WorkspaceConnections } from "../connections/WorkspaceConnections.js";
+import { rightsOf } from "../roles.js";
+import { Panel, SaveMark, Segments, SettingRow, SettingsBody, SettingsCard, SettingsGroup, useAutosave } from "../settings/kit.js";
+import { AboutYou } from "./AboutYou.js";
+import { Ask, Pending, Secret, TextField, useAccountApi, useLoad, useRefusal } from "./bits.js";
 import { Profile } from "./Profile.js";
 import { KEY_ENDS, KEY_OPENS, keyOpens, keyScopes } from "./words.js";
 import { Pick } from "../automation/Fields.js";
-import { PasswordByLetter, SecuritySections } from "./Security.js";
+import { GoogleRow, PasswordByLetter, SecuritySections, useGoogleReturn } from "./Security.js";
 import { sessionName, sessionPlace } from "./words.js";
 
-export function AccountPage(): ReactNode {
+export function ProfilePage(): ReactNode {
   const api = useAccountApi();
   const me = useLoad(() => api.me());
+  if (me.data === null) {
+    return (
+      <SettingsBody title="Profile">
+        <Pending of={me} />
+      </SettingsBody>
+    );
+  }
+  return <ProfileBody me={me.data} reload={me.reload} />;
+}
+
+function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode {
+  const api = useAccountApi();
+  const { store } = useApp();
+  const refusal = useRefusal();
   const config = useLoad(() => api.config());
   const security = useLoad(() => api.security());
+  // On leaving the field only: the server takes three names a day.
+  const name = useAutosave(me.name, async (typed) => {
+    const next = typed.trim();
+    if (next === "") return "A name cannot be empty.";
+    if (next === me.name) return null;
+    try {
+      await api.rename(next);
+    } catch (cause) {
+      return refusal(cause);
+    }
+    store.renamed(next);
+    reload();
+    return null;
+  }, undefined, null);
+  useGoogleReturn();
+  const held = security.data;
   return (
-    <>
-      <PageHeader title="Your account" />
-      <PageBody>
-        {me.data === null ? <Pending of={me} /> : <Body me={me.data} config={config.data} security={security} reload={me.reload} />}
-      </PageBody>
-    </>
+    <SettingsBody title="Profile" actions={<SaveMark state={name.state} />}>
+      <Profile me={me} picture={held?.picture ?? null} name={name} reload={security.reload} email={<Email me={me} config={config.data} reload={reload} />} />
+      <AboutYou />
+      <SettingsGroup title="Sign-in">
+        <SettingsCard>
+          {held !== null && !held.hasPassword && held.google.linked !== null ? <PasswordByLetter me={me} config={config.data} /> : <Password me={me} reload={reload} />}
+          {held !== null && <GoogleRow security={held} me={me} reload={security.reload} />}
+        </SettingsCard>
+      </SettingsGroup>
+      {held === null ? <Pending of={security} /> : <SecuritySections security={held} me={me} reload={security.reload} />}
+      <Sessions me={me} />
+      <Delete me={me} />
+    </SettingsBody>
   );
 }
 
-function Body({ me, config, security, reload }: { me: Me; config: InstanceConfig | null; security: Loaded<Security>; reload: () => void }): ReactNode {
-  const held = security.data;
+type AccessTab = "programs" | "log" | "keys";
+
+export function AccessPage({ tab }: { tab: string | null }): ReactNode {
+  const api = useAccountApi();
+  const me = useLoad(() => api.me());
+  const { state } = useApp();
+  const workspace = state.workspace;
+  const rights = rightsOf(workspace?.role);
+  const [whose, setWhose] = useState<"mine" | "workspace">("mine");
+  // A guest has nothing here but the keys.
+  const guest = workspace?.role === "guest";
+  const shown: AccessTab = guest || tab === "keys" ? "keys" : tab === "log" ? "log" : "programs";
   return (
-    <>
-      <Profile me={me} picture={held?.picture ?? null} reload={security.reload} renamed={reload} />
-      <Email me={me} config={config} reload={reload} />
-      {held !== null && !held.hasPassword && held.google.linked !== null ? <PasswordByLetter me={me} config={config} /> : <Password me={me} reload={reload} />}
-      {held === null ? <Pending of={security} /> : <SecuritySections security={held} me={me} reload={security.reload} />}
-      <Look />
-      <Sessions me={me} />
-      <Keys me={me} />
-      <ConnectionsSection />
-      <Delete me={me} />
-    </>
+    <SettingsBody title="Developer access" note="How programs outside this page act as you.">
+      {!guest && (
+        <div className="mb-6">
+          <Segments<AccessTab>
+            label="Developer access"
+            items={[{ value: "programs", label: "Connected programs" }, { value: "log", label: "Log" }, { value: "keys", label: "API keys" }]}
+            value={shown}
+            onChange={(next) => go(href.setting("access", next === "programs" ? undefined : next))}
+          />
+        </div>
+      )}
+      {shown === "programs" && (
+        <>
+          <ConnectionsSection />
+          {rights.settings && (
+            <WorkspaceConnections w={workspace!.id} />
+          )}
+        </>
+      )}
+      {shown === "log" && (
+        <>
+          {rights.settings && (
+            <div className="mb-3">
+              <Segments label="Whose calls" items={[{ value: "mine", label: "Mine" }, { value: "workspace", label: "Workspace" }]} value={whose} onChange={setWhose} />
+            </div>
+          )}
+          <Panel>
+            <Calls key={whose} w={whose === "workspace" && rights.settings ? workspace!.id : null} />
+          </Panel>
+        </>
+      )}
+      {shown === "keys" && (me.data === null ? <Pending of={me} /> : <Keys me={me.data} />)}
+    </SettingsBody>
   );
 }
 
@@ -68,16 +137,19 @@ function Email({ me, config, reload }: { me: Me; config: InstanceConfig | null; 
     setAsking(true);
   };
   return (
-    <Section title="Email">
-      <div className={ROW}>
-        <span className="min-w-0 flex-1 truncate text-sm">{held ?? "No address"}</span>
-        {unconfirmed && <Badge tone="strong">unconfirmed</Badge>}
-        {mail && unconfirmed && <Button size="sm" onClick={() => open(held)}>Send the link again</Button>}
-        {mail && <Button size="sm" onClick={() => open("")}>{held === null ? "Add address" : "Change"}</Button>}
-      </div>
-      <p className="mt-1 text-xs text-muted">
-        {!mail ? "This server cannot send mail." : unconfirmed ? "Open the link we sent to confirm it." : held === null ? "Needed to reset your own password." : "Where a password reset goes."}
-      </p>
+    <>
+      <SettingRow
+        label="Email"
+        stacked
+        note={!mail ? "This server cannot send mail." : unconfirmed ? "Open the link we sent to confirm it." : held === null ? "Needed to reset your own password." : "Where a password reset goes."}
+      >
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="min-w-0 truncate text-sm text-muted">{held ?? "No address"}</span>
+          {unconfirmed && <Badge tone="strong">unconfirmed</Badge>}
+          {mail && unconfirmed && <Button size="sm" onClick={() => open(held)}>Send the link again</Button>}
+          {mail && <Button size="sm" onClick={() => open("")}>{held === null ? "Add address" : "Change"}</Button>}
+        </div>
+      </SettingRow>
       {asking && (
         <Ask
           title={held === null ? "Add an address" : "Email address"}
@@ -95,7 +167,7 @@ function Email({ me, config, reload }: { me: Me; config: InstanceConfig | null; 
           <TextField label="Address" type="email" autoComplete="email" value={address} onChange={setAddress} autoFocus />
         </Ask>
       )}
-    </Section>
+    </>
   );
 }
 
@@ -108,9 +180,8 @@ function Password({ me, reload }: { me: Me; reload: () => void }): ReactNode {
   const problem = next !== "" || again !== "" ? passwordProblem("", next, again) : null;
   const value = first ? "Not set" : typeof me.passwordChangedAt === "number" ? `Changed ${ageText(Date.now() - me.passwordChangedAt)} ago` : "Set";
   return (
-    <Section title="Password">
-      <div className={ROW}>
-        <span className="min-w-0 flex-1 text-sm">{value}</span>
+    <>
+      <SettingRow label="Password" note={value}>
         <Button
           size="sm"
           onClick={() => {
@@ -121,7 +192,7 @@ function Password({ me, reload }: { me: Me; reload: () => void }): ReactNode {
         >
           {first ? "Set password" : "Change password"}
         </Button>
-      </div>
+      </SettingRow>
       {asking && (
         <Ask
           title={first ? "Set a password" : "Change password"}
@@ -141,31 +212,7 @@ function Password({ me, reload }: { me: Me; reload: () => void }): ReactNode {
           {!first && <p className="text-xs text-muted">Changing it signs out other devices.</p>}
         </Ask>
       )}
-    </Section>
-  );
-}
-
-function Look(): ReactNode {
-  const chosen = useSyncExternalStore(subscribeTheme, appearance);
-  return (
-    <Section title="Appearance">
-      <div role="radiogroup" aria-label="Appearance" className="flex flex-wrap gap-2">
-        {APPEARANCES.map((one) => (
-          <button
-            key={one.value}
-            type="button"
-            role="radio"
-            aria-checked={chosen === one.value}
-            onClick={() => chooseAppearance(one.value)}
-            className={`tap press inline-flex min-h-9 items-center gap-1.5 rounded-md border px-3 text-sm ${chosen === one.value ? "border-brand font-medium" : "border-edge-strong text-muted hover:text-fg"}`}
-          >
-            {chosen === one.value && <Icon as={Check} size={13} />}
-            {one.label}
-          </button>
-        ))}
-      </div>
-      <p className="mt-2 text-xs text-muted">Kept in this browser.</p>
-    </Section>
+    </>
   );
 }
 
@@ -177,22 +224,16 @@ function Sessions({ me }: { me: Me }): ReactNode {
   const others = rows.data?.filter((one) => !one.current).length ?? 0;
   const one = rows.data?.find((row) => row.id === ending);
   return (
-    <Section title="Sessions">
+    <SettingsGroup title="Sessions" action={others > 0 && <Button size="sm" onClick={() => setEnding("others")}>Sign out all others</Button>}>
       {rows.data === null ? (
         <Pending of={rows} />
-      ) : rows.data.length === 0 ? (
-        <p className="text-sm text-muted">Signed in with an API key: there is nothing to end.</p>
       ) : (
-        <ul>
+        <SettingsCard>
+          {rows.data.length === 0 && <p className="px-4 py-3 text-sm text-muted">Signed in with an API key: there is nothing to end.</p>}
           {rows.data.map((row) => (
             <SessionRow key={row.id} row={row} onEnd={() => setEnding(row.id)} />
           ))}
-        </ul>
-      )}
-      {others > 0 && (
-        <div className="mt-2 flex justify-end">
-          <Button size="sm" onClick={() => setEnding("others")}>Sign out all others</Button>
-        </div>
+        </SettingsCard>
       )}
       {ending !== null && (
         <Ask
@@ -216,14 +257,14 @@ function Sessions({ me }: { me: Me }): ReactNode {
           <p className="text-sm text-muted">It has to sign in again with the password.</p>
         </Ask>
       )}
-    </Section>
+    </SettingsGroup>
   );
 }
 
 function SessionRow({ row, onEnd }: { row: SessionRecord; onEnd: () => void }): ReactNode {
   const place = sessionPlace(row);
   return (
-    <li className={ROW}>
+    <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2 text-sm">
           <span className="min-w-0 truncate font-medium" title={row.userAgent ?? undefined}>{sessionName(row)}</span>
@@ -235,7 +276,7 @@ function SessionRow({ row, onEnd }: { row: SessionRecord; onEnd: () => void }): 
         </span>
       </span>
       {!row.current && <Button size="sm" onClick={onEnd}>Sign out</Button>}
-    </li>
+    </div>
   );
 }
 
@@ -282,15 +323,18 @@ function Keys({ me }: { me: Me }): ReactNode {
     );
   };
   return (
-    <Section title="API keys">
+    <SettingsGroup
+      title="API keys"
+      note="A key opens your account: treat it like a password, and give it no more than it needs."
+      action={<Button size="sm" disabled={keys.data === null || live >= MAX_KEYS} onClick={open}>New key</Button>}
+    >
       {keys.data === null ? (
         <Pending of={keys} />
-      ) : keys.data.length === 0 ? (
-        <p className="text-sm text-muted">No keys yet.</p>
       ) : (
-        <ul>
+        <SettingsCard>
+          {keys.data.length === 0 && <p className="px-4 py-3 text-sm text-muted">No keys yet.</p>}
           {keys.data.map((key) => (
-            <li key={key.id} className={ROW}>
+            <div key={key.id} className="flex min-h-14 items-center gap-3 px-4 py-2.5">
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-sm ${key.revokedAt === null ? "" : "text-faint line-through"}`}>{key.name}</span>
                 <span className="block text-2xs text-faint">
@@ -305,14 +349,11 @@ function Keys({ me }: { me: Me }): ReactNode {
               </span>
               {key.expired && <span className="text-xs font-medium text-danger">Ended</span>}
               {key.revokedAt === null ? <Button size="sm" onClick={() => revoke(key)}>Revoke</Button> : <Badge>revoked</Badge>}
-            </li>
+            </div>
           ))}
-        </ul>
+        </SettingsCard>
       )}
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <p className="text-xs text-muted">{live >= MAX_KEYS ? `${MAX_KEYS} of ${MAX_KEYS}; revoke one first.` : "A key opens your account: give it no more than it needs."}</p>
-        <Button size="sm" disabled={keys.data === null || live >= MAX_KEYS} onClick={open}>New key</Button>
-      </div>
+      {live >= MAX_KEYS && <p className="mt-2 text-xs text-muted">{`${MAX_KEYS} of ${MAX_KEYS}; revoke one first.`}</p>}
       {asking && (
         <Ask
           title="New API key"
@@ -334,7 +375,7 @@ function Keys({ me }: { me: Me }): ReactNode {
         </Ask>
       )}
       {minted !== null && <Secret title="Your new API key" value={minted} note="Shown once. cpctl reads it from REEMOAT_CP_KEY." onClose={() => setMinted(null)} />}
-    </Section>
+    </SettingsGroup>
   );
 }
 
@@ -344,9 +385,12 @@ function Delete({ me }: { me: Me }): ReactNode {
   const [asking, setAsking] = useState(false);
   const [owned, setOwned] = useState<Owned[]>([]);
   return (
-    <Section title="Delete account">
-      <p className="mb-2 text-sm text-muted">Your sign-ins and API keys go, and your machines leave this server. This cannot be undone.</p>
-      <DangerButton icon={Trash2} onClick={() => setAsking(true)}>Delete account</DangerButton>
+    <SettingsGroup title="Danger zone">
+      <SettingsCard>
+        <SettingRow label="Delete account" note="Your sign-ins and API keys go, and your machines leave this server. This cannot be undone.">
+          <DangerButton icon={Trash2} onClick={() => setAsking(true)}>Delete account</DangerButton>
+        </SettingRow>
+      </SettingsCard>
       {asking && (
         <Ask
           title={`Delete ${me.name}?`}
@@ -373,6 +417,6 @@ function Delete({ me }: { me: Me }): ReactNode {
           <SoleOwner workspaces={owned} onClose={() => setAsking(false)} />
         </Ask>
       )}
-    </Section>
+    </SettingsGroup>
   );
 }

@@ -2,6 +2,7 @@
 import { errorText, ApiError } from "../../http";
 import { scheduleWords, spanWords } from "../automation/words";
 import type { ChatMessage, ChatWakeup } from "./model";
+import { zoneOf } from "../prefs.js";
 
 export const CHAT_WORDS: Record<string, string> = {
   quoted_message_unavailable: "That message cannot be quoted any more. Take the quote off to send.",
@@ -34,7 +35,7 @@ export const NEXT_NOTE = "The running turn is stopped, and this goes next.";
 const CONDITION_WORDS: Record<string, string> = { done: "is done", ended: "is done or cancelled", ready: "is ready for review" };
 
 export function chatWakeWhen(one: Pick<ChatWakeup, "kind" | "nextAt" | "seconds" | "cron" | "timezone" | "condition">, taskName: (id: string) => string): string {
-  if (one.kind === "at") return one.nextAt === null ? "Once" : `Once, ${new Date(one.nextAt).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+  if (one.kind === "at") return one.nextAt === null ? "Once" : `Once, ${new Date(one.nextAt).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zoneOf() })}`;
   if (one.kind === "check") return one.cron === null ? `Every ${spanWords(one.seconds ?? 0)}` : scheduleWords(one.cron, one.timezone);
   const c = one.condition ?? {};
   if (c.run !== undefined) return "When a run finishes";

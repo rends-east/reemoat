@@ -54,6 +54,8 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET /team/v1/health` anyone. `{ok, version, database}`; 503 with both false when the database does not answer within 2 seconds.
 - `POST /team/v1/workspaces` person. `{name, slug?, prefix?}`; 201, you are its owner. 403 `workspace_creation_disabled` where only the server's admins make them; 409 `too_many_workspaces` at the most one person may own.
 - `GET /team/v1/workspaces` person. `{workspaces, mayCreateWorkspace}`; a workspace with a picture has `avatar.image`, its ETag.
+- `GET /team/v1/me/about` person. `{about}`: what you wrote of yourself; nobody else's is served. A run's token and a key held to one workspace do not open it.
+- `PUT /team/v1/me/about` person. `{about}`, up to 2000 characters; empty forgets it. The brief of a run or chat turn you start carries it, except in a bot's group.
 - `GET W` reader. The workspace; a guest gets less.
 - `POST W/keys` a signed-in session, any member. `{name, days?, scopes?, currentPassword}`: an API key held to this workspace, made at identity; identity's status and body.
 - `PATCH W` staff. `{name?, description?, context?, prefix?, chainLimit?, childDone?, quiet?, repos?, github?}`.

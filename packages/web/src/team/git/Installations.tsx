@@ -49,7 +49,7 @@ export function Installations(): ReactNode {
   return (
     <div className="mb-3">
       {held.installations.length > 0 && (
-        <ul aria-label="GitHub App installations" className="mb-2 divide-y divide-edge rounded-lg border border-edge">
+        <ul aria-label="GitHub App installations" className="mb-2 divide-y divide-edge rounded-lg border border-edge bg-surface">
           {held.installations.map((one) => (
             <Row key={one.id} installation={one} manages={held.canManage} browse={held.browse} onAdd={() => setAdding(one)} />
           ))}

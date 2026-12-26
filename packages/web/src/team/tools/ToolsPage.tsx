@@ -1,5 +1,5 @@
 import { ChevronLeft, Plus, Terminal, Globe, Trash2 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Button, DangerButton, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
 import { useApp } from "../context";
@@ -7,16 +7,15 @@ import { PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { SettingsBody, SettingsCard, SettingsGroup, ViewOnly } from "../settings/kit";
 import { KIND_WORDS, refusalWords, usedWords } from "./model";
 import { ServerForm } from "./ServerForm";
 import { ServerShown } from "./ServerShown";
 import type { Server } from "./types";
 
-const AppsPart = lazy(() => import("../apps/AppsPart").then((module) => ({ default: module.AppsPart })));
-
 const writes = (role: string | undefined): boolean => role === "owner" || role === "admin";
-const all = (): void => go(href.page("team", "tools"));
-const add = (): void => go(href.page("team", "tools/new"));
+const all = (): void => go(href.setting("mcp"));
+const add = (): void => go(href.setting("mcp", "new"));
 
 function useLibrary(): { servers: Server[] | null; failed: string | null; load: () => Promise<void> } {
   const { store, state } = useApp();
@@ -36,52 +35,50 @@ function useLibrary(): { servers: Server[] | null; failed: string | null; load: 
   return { servers, failed, load };
 }
 
-export function ToolsPage(): ReactNode {
+export function ToolsSection(): ReactNode {
   const { state } = useApp();
   const { servers, failed, load } = useLibrary();
   const may = writes(state.workspace?.role);
   return (
-    <>
-      <PageHeader title="Tools">
-        {may && (
-          <Button size="sm" onClick={add}>
-            <Icon as={Plus} size={13} />
-            New
+    <SettingsBody
+      title="Shared MCP tools"
+      note="After adding a server, assign it from an agent's Tools tab."
+      actions={
+        may && (
+          <Button tone="primary" onClick={add}>
+            <Icon as={Plus} size={14} />
+            Add server
           </Button>
-        )}
-      </PageHeader>
-      <PageBody>
-        {!may && <p className="mb-3 text-xs text-muted">The workspace's owner and admins add and change these.</p>}
-        {servers === null ? (
-          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button onClick={() => void load()}>Retry</Button>}>The tools did not load.</Empty>
-        ) : servers.length === 0 ? (
-          <Empty action={may ? <Button onClick={add}>New server</Button> : undefined}>A tool server gives an agent things it can do outside: a command on its machine, or a service at an address.</Empty>
-        ) : (
-          <ul className="divide-y divide-edge rounded-lg border border-edge">
+        )
+      }
+    >
+      {!may && <ViewOnly />}
+      {servers === null ? (
+        failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button onClick={() => void load()}>Retry</Button>}>The tools did not load.</Empty>
+      ) : servers.length === 0 ? (
+        <Empty>No shared MCP servers</Empty>
+      ) : (
+        <SettingsGroup title="Shared servers">
+          <SettingsCard>
             {servers.map((server) => (
-              <li key={server.id}>
-                <a href={href.tool(server.id)} className="tap flex items-start gap-3 px-3 py-2 hover:bg-raised">
-                  <Icon as={server.kind === "command" ? Terminal : Globe} size={16} className="mt-0.5 shrink-0 text-muted" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium wrap-anywhere">{server.name}</span>
-                    <span className="block text-xs text-muted">
-                      {KIND_WORDS[server.kind]} · {usedWords(server.agents)}
-                    </span>
+              <a key={server.id} href={href.tool(server.id)} className="tap flex min-h-14 items-center gap-3 px-4 py-2 first:rounded-t-lg last:rounded-b-lg hover:bg-raised">
+                <Icon as={server.kind === "command" ? Terminal : Globe} size={16} className="shrink-0 text-muted" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium wrap-anywhere">{server.name}</span>
+                  <span className="block text-xs text-muted">
+                    {KIND_WORDS[server.kind]} · {usedWords(server.agents)}
                   </span>
-                </a>
-              </li>
+                </span>
+              </a>
             ))}
-          </ul>
-        )}
-        <Suspense fallback={<Skeleton rows={2} />}>
-          <AppsPart />
-        </Suspense>
-      </PageBody>
-    </>
+          </SettingsCard>
+        </SettingsGroup>
+      )}
+    </SettingsBody>
   );
 }
 
-const back = <IconButton icon={ChevronLeft} label="All tools" size="nav" onClick={all} />;
+const back = <IconButton icon={ChevronLeft} label="All tool servers" size="nav" onClick={all} />;
 
 export function NewTool(): ReactNode {
   const { state } = useApp();

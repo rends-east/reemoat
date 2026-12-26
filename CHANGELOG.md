@@ -25,6 +25,11 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- Settings are sections beside a menu with a search, in place of one long page: one's own, the workspace's, tasks, integrations and, for the server's admin, the server. Processes, tool servers, invitations and the account moved there; old addresses lead on.
+- The question mark opens a menu: the documentation, what is new, the repository, a report of a problem, the server's version. The list of keys opens by `?`.
+- The workspace's context for agents reaches them: it was kept and shown, but no run was given it.
+- Preferences, kept on the device: the time zone, what Send does while a chat's agent runs, images and folding in comments, a task opened beside the board, the fields of a new task.
+- "About you" in the profile: a text of one's own that agents one starts are given.
 - The gauge in the side rail shows what is left of each program's plan, Claude Code and Codex, by machine: the session, the week, and when each resets. The workspace's own limits stay in Settings.
 - The task page's header holds the view, its filter, the display settings and New task; saving, pinning, renaming a view and selecting tasks moved into Display.
 - API keys take a name (now required), an end, a scope (everything, or the tools to read or to write) and one workspace. `cpctl key` takes `--name`.

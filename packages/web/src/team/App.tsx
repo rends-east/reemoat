@@ -13,7 +13,7 @@ import { PasswordWall } from "./PasswordWall";
 import { rightsOf } from "./roles";
 import { useOauthReturn } from "./apps/oauth";
 import { useConsent } from "./connections/consent";
-import { at, go, href, parseRoute, useRoute, type Route } from "./route";
+import { at, go, href, moved, parseRoute, useRoute, type Route } from "./route";
 import { useTeam, type TeamStore } from "./store";
 import { SavedViews } from "./views/SavedViews";
 import { TasksPage } from "./views/TasksPage";
@@ -31,7 +31,6 @@ import { SetupPage } from "./git/SetupPage";
 import { JoinPage } from "./join/JoinPage";
 import { TeamPage } from "./people/TeamPage";
 import { MachinePage } from "./machine/MachinePage";
-import { ProcessesPage } from "./processes/ProcessesPage";
 import { ProjectPage } from "./projects/ProjectPage";
 import { ProjectsPage } from "./projects/ProjectsPage";
 import { SessionPage } from "./session/SessionPage";
@@ -39,8 +38,7 @@ import { NewSquad } from "./squads/NewSquad";
 import { SquadPage } from "./squads/SquadPage";
 import { SkillPage } from "./skills/SkillPage";
 import { NewSkill, SkillsPage } from "./skills/SkillsPage";
-import { NewTool, ToolPage, ToolsPage } from "./tools/ToolsPage";
-import { SettingsPage } from "./settings/SettingsPage";
+import { SettingsAlone, SettingsPage } from "./settings/SettingsPage";
 import { followSystem } from "./account/appearance";
 import { NewWorkspace, WorkspaceForm } from "./shell/NewWorkspace";
 import { Help } from "./shell/Help";
@@ -56,8 +54,7 @@ const AppPage = lazy(() => import("./apps/AppPage").then((module) => ({ default:
 const NewAppPage = lazy(() => import("./apps/AppPage").then((module) => ({ default: module.NewAppPage })));
 const AppAccountPage = lazy(() => import("./apps/AppAccount").then((module) => ({ default: module.AppAccountPage })));
 const ConsentPage = lazy(() => import("./connections/ConsentPage").then((module) => ({ default: module.ConsentPage })));
-const AccountPage = lazy(() => import("./account/AccountPage").then((module) => ({ default: module.AccountPage })));
-const ServerPage = lazy(() => import("./account/ServerPage").then((module) => ({ default: module.ServerPage })));
+const AppsPage = lazy(() => import("./apps/AppsPage").then((module) => ({ default: module.AppsPage })));
 
 const JUMPS: Record<string, string> = { d: "docs", i: "work/inbox", c: "chat", m: "work/mine", t: "work", p: "work/projects", a: "team" };
 
@@ -109,6 +106,13 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, [state.phase, here?.slug, route]);
 
+  useEffect(() => {
+    const rest = window.location.hash.replace(/^#\/?/, "");
+    if (moved(rest) === rest) return;
+    window.history.replaceState(null, "", `#/${moved(rest)}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  }, [route]);
+
   useEffect(followSystem, []);
 
   // Asked when the page opens, when its tab is shown again, and every minute while shown.
@@ -159,7 +163,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   }, [store]);
 
   // A guest has no chats, documents, automation, squads, skills, tools or usage, so the address of one leads to the board.
-  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && (route.page === "squads" || route.page === "skills" || route.page === "tools" || route.page === "apps" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
+  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && (route.page === "squads" || route.page === "skills" || route.page === "apps" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
     window.history.replaceState(null, "", href.board);
@@ -183,6 +187,8 @@ export function App({ store }: { store: TeamStore }): ReactNode {
       } else if (key === "g") {
         prefix = Date.now();
       } else if (event.key === "?") {
+        // Else the key is typed into the search the dialog opens on.
+        event.preventDefault();
         setHelping(true);
       } else if ((key === "j" || key === "k") && !event.defaultPrevented && document.activeElement === document.body) {
         // A board or list with nothing focused: the keys start at its first task.
@@ -218,17 +224,9 @@ export function App({ store }: { store: TeamStore }): ReactNode {
         ) : elsewhere && state.phase === "ready" ? (
           // Nothing is drawn under another workspace's address: its pages would ask the open one for them.
           named === undefined ? <Unknown own={here.slug} /> : <Loading />
-        ) : state.phase === "noworkspace" && route.section === "settings" && route.page === "account" ? (
+        ) : state.phase === "noworkspace" && route.section === "settings" ? (
           // Your own account needs no workspace.
-          <div className="flex h-dvh flex-col bg-surface">
-            <div className="flex justify-between px-3 pt-2">
-              <Button size="sm" onClick={() => go("#/")}>Back</Button>
-              <Button size="sm" onClick={() => void store.signOut()}>Sign out</Button>
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col">
-              <Page route={route} />
-            </div>
-          </div>
+          <SettingsAlone route={route} />
         ) : state.phase === "ready" ? (
           <Shell route={route}>
             {barred ? null : <Page route={route} />}
@@ -265,18 +263,14 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && page === "machines" && id !== null) return <MachinePage key={id} id={id} />;
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;
   if (section === "team" && page === "skills") return id === null ? <SkillsPage /> : id === "new" ? <NewSkill /> : <SkillPage key={id} id={id} />;
-  if (section === "team" && page === "tools") return id === null ? <ToolsPage /> : id === "new" ? <NewTool /> : <ToolPage key={id} id={id} />;
+  if (section === "team" && page === "apps" && id === null) return <Suspense fallback={<Skeleton rows={5} />}><AppsPage /></Suspense>;
   if (section === "team" && page === "apps" && id !== null) {
     const shown = id === "new" ? <NewAppPage /> : route.sub === undefined ? <AppPage key={id} id={id} /> : <AppAccountPage key={route.sub} serverId={id} accountId={route.sub} />;
     return <Suspense fallback={<Skeleton rows={5} />}>{shown}</Suspense>;
   }
-  if (section === "team" && page === "processes") return <ProcessesPage key={id ?? ""} id={id} />;
   if (section === "team" && page === "runtimes") return <RuntimesPage />;
   if (section === "team" && page === "analytics") return <AnalyticsPage key={id ?? ""} machineId={id} />;
-  if (section === "settings" && (page === "" || page === "limits")) return <SettingsPage limits={page === "limits"} />;
-  if (section === "settings" && (page === "account" || page === "server")) {
-    return <Suspense fallback={<Skeleton rows={5} />}>{page === "account" ? <AccountPage /> : <ServerPage />}</Suspense>;
-  }
+  if (section === "settings") return <SettingsPage route={route} />;
   if (section === "chat") return <ChatPage id={id} />;
   if (section === "docs") return <DocsPage id={page === "d" ? id : null} />;
   if (section === "automations") return <AutomationPage page={page} id={id} />;

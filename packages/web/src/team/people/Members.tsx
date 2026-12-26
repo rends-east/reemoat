@@ -5,29 +5,15 @@ import { useApp } from "../context";
 import { Modal, PersonAvatar, ProjectChecks, ROLE_NAME } from "../parts";
 import { memberActions } from "../roles";
 import type { Member, Role } from "../types";
-import { Section } from "./TeamPage";
 
-export function Members({ chosen }: { chosen: string | null }): ReactNode {
-  const { state } = useApp();
-  return (
-    <Section title={`Members · ${state.members.length}`} first>
-      <ul className="divide-y divide-edge rounded-lg border border-edge">
-        {state.members.map((member) => (
-          <Row key={member.userId} member={member} chosen={member.userId === chosen} />
-        ))}
-      </ul>
-    </Section>
-  );
-}
-
-function Row({ member, chosen: opened }: { member: Member; chosen: boolean }): ReactNode {
+export function MemberRow({ member, chosen: opened = false, manage = false }: { member: Member; chosen?: boolean; manage?: boolean }): ReactNode {
   const row = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
     if (opened) row.current?.scrollIntoView({ block: "center" });
   }, [opened]);
   const { store, state } = useApp();
   const me = state.me?.id ?? "";
-  const actions = memberActions(state.workspace?.role ?? "guest", me, member);
+  const actions = manage ? memberActions(state.workspace?.role ?? "guest", me, member) : { roles: [], remove: false, projects: false };
   const [armed, setArmed] = useState(false);
   /** Choosing projects: for a member becoming a guest, or a guest's own list. */
   const [placing, setPlacing] = useState(false);
@@ -55,7 +41,7 @@ function Row({ member, chosen: opened }: { member: Member; chosen: boolean }): R
   };
 
   return (
-    <li ref={row} aria-current={opened ? "true" : undefined} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 ${opened ? "bg-raised" : ""}`}>
+    <li ref={row} aria-current={opened ? "true" : undefined} className={`flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 ${opened ? "bg-raised" : ""}`}>
       <PersonAvatar name={name} size={32} />
       <span className="min-w-0 flex-1 basis-36">
         <span className="flex items-center gap-1.5">

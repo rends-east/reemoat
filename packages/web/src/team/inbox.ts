@@ -1,6 +1,7 @@
 /** The inbox in words and times; no React, so the checks can run it. */
 import { actorName, type Names } from "./talk";
 import type { InboxRow } from "./types";
+import { zoneOf } from "./prefs.js";
 
 /** What happened, said about the newest notice of a row. */
 export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined): string {
@@ -75,7 +76,7 @@ export function sleepUntil(choice: Sleep, now: number): number {
   return day.getTime();
 }
 
-export const wakeWords = (at: number): string => new Date(at).toLocaleString("en", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+export const wakeWords = (at: number): string => new Date(at).toLocaleString("en", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zoneOf() });
 
 /** A `datetime-local` value, or null where it is not a time within the next 366 days. */
 export function ownTime(value: string, now: number): number | null {

@@ -134,7 +134,7 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
         return (
           <div key={category} className="mb-3">
             <h3 className="mb-1 text-sm font-semibold">{CATEGORY_NAME[category]}</h3>
-            <ul className="divide-y divide-edge rounded-lg border border-edge">
+            <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface">
               {list.map((status, at) => (
                 <li key={status.key} className="flex min-h-11 flex-wrap items-center gap-x-2 px-3 py-1">
                   <StatusMark status={status.key} />

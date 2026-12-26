@@ -390,6 +390,10 @@ export function feedItems(entries: readonly TimelineEntry[], runs: readonly Run[
   ].sort((a, b) => a.at - b.at);
 }
 
+/** Work passed inside a squad: the history's lines of it, and a system line nobody answered. */
+export const isHandoff = (item: Item): boolean =>
+  item.kind === "event" ? item.event.kind === "squad_handoff" || item.event.kind === "squad_decision" : item.kind === "thread" && item.thread.root.system?.code === "squad_handoff" && item.thread.replies.length === 0;
+
 export function upsertComment(entries: readonly TimelineEntry[], comment: Comment): TimelineEntry[] {
   const known = entries.some((one) => one.type === "comment" && one.comment.id === comment.id);
   if (!known) return [...entries, { type: "comment", comment }];

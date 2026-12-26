@@ -3,7 +3,7 @@ import { ApiError, errorText } from "../../http";
 import { Button } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { Section } from "../people/TeamPage";
+import { Panel } from "../settings/kit";
 import { rightsOf } from "../roles";
 import type { Workspace } from "../types";
 import { QuietFields } from "./Fields";
@@ -23,7 +23,7 @@ export function QuietSection({ workspace }: { workspace: Workspace }): ReactNode
     setError(null);
     try {
       await store.client.patchWorkspace(workspace.id, { quiet: quietBody(shown) });
-      await store.enter(workspace.slug);
+      await store.rereadWorkspaces();
       toast("ok", "Saved");
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
@@ -32,8 +32,7 @@ export function QuietSection({ workspace }: { workspace: Workspace }): ReactNode
   };
 
   return (
-    <Section title="Quiet hours">
-      <p className="mb-2 text-xs text-muted">No schedule fires in these hours; one firing follows when they end. An autopilot may have its own.</p>
+    <Panel title="Quiet hours" note="No schedule fires in these hours; one firing follows when they end. An autopilot may have its own.">
       {rightsOf(workspace.role).settings ? (
         <>
           <QuietFields value={shown} onChange={setDraft} inherit={null} />
@@ -44,6 +43,6 @@ export function QuietSection({ workspace }: { workspace: Workspace }): ReactNode
       ) : (
         <p className="text-sm">{quietWords(workspace.quiet)}</p>
       )}
-    </Section>
+    </Panel>
   );
 }

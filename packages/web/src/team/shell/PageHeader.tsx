@@ -29,10 +29,10 @@ function NavButton({ onClick }: { onClick: () => void }): ReactNode {
 }
 
 /** One height on every page: the panel's button where needed, the title, then the page's own acts. */
-export function PageHeader({ title, children, back }: { title: ReactNode; children?: ReactNode; back?: ReactNode }): ReactNode {
+export function PageHeader({ title, children, back, plain = false }: { title: ReactNode; children?: ReactNode; back?: ReactNode; plain?: boolean }): ReactNode {
   const shell = useShell();
   return (
-    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-edge px-2 sm:px-3">
+    <header className={`flex h-12 shrink-0 items-center gap-1.5 border-b px-2 sm:px-3 ${plain ? "border-transparent" : "border-edge"}`}>
       {back}
       {back === undefined && shell.phone && <NavButton onClick={shell.openDrawer} />}
       {!shell.phone && shell.collapsed && shell.hasPanel && <IconButton icon={PanelLeftOpen} label="Show side panel" size="nav" onClick={shell.expand} />}

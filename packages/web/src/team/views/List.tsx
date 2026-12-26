@@ -12,12 +12,12 @@ import { pageOf } from "../board/view";
 import { useApp } from "../context";
 import { useAllowed } from "../processes/hooks";
 import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, StatusMark, taskKey, useStatusItems } from "../parts";
-import { go, href } from "../route";
 import { labelsOf } from "../ties";
 import type { Task, TaskStatus } from "../types";
 import { nameOf, useLooks, useStable } from "./context";
 import { FIRST_DRAW, GroupMark, groupName, useSettled } from "./groups";
 import { useMove } from "./move";
+import { openTask } from "./open";
 
 interface RowCalls {
   open(event: MouseEvent, task: Task): void;
@@ -115,9 +115,9 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
   const calls = useStable<RowCalls>({
     open: (event, task) => {
       if (drag.swallowed()) return;
-      if (writes && event.shiftKey) selection.extend(task.id);
+      if (writes && event.shiftKey && selected !== null) selection.extend(task.id);
       else if (writes && (selected !== null || event.metaKey || event.ctrlKey)) selection.toggle(task.id);
-      else go(href.task(task.id));
+      else openTask(task.id, event.shiftKey);
     },
     down: (event, task) => {
       if (!writes || selected !== null || group === "none" || event.shiftKey || event.metaKey || event.ctrlKey) return;

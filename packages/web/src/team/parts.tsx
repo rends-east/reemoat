@@ -15,6 +15,7 @@ import { liveStatuses, statusOf, SYSTEM, type Status } from "./statuses";
 import { dayWords, overdue } from "./ties";
 export { AgentAvatar } from "./agents/Avatar";
 import type { Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
+import { zoneOf } from "./prefs";
 
 /** Its own context, so that a memoised card or row is drawn again only when the statuses change. */
 export const StatusContext = createContext<readonly Status[]>(SYSTEM);
@@ -82,7 +83,7 @@ export function copy(text: string, what: string): void {
   void copyText(text).then((done) => toast(done ? "ok" : "error", done ? `${what} copied` : "Copying failed"));
 }
 
-export const day = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric" });
+export const day = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: zoneOf() });
 
 /** A page of settings-like sections, centred and scrolling on its own. */
 export function PageBody({ children }: { children: ReactNode }): ReactNode {

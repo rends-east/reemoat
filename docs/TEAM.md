@@ -91,7 +91,7 @@ An agent is a name, placed on one machine by that machine's owner, with:
 
 A task has a title, a description, a status, a priority, labels, dates, a project, a parent and blockers, and at most one
 of: an agent, a person, or a squad. A workspace can add its own statuses and processes. A process says, per status, who
-a task is handed to and with what instructions.
+a task is handed to and with what instructions. Both are under Settings › Processes & statuses.
 
 A **run** is one turn of one agent. It is queued on the server and claimed by the agent's machine when that machine has a
 free slot (4 by default on the daemon). Only one run of a task, chat or document per agent is out at a time. Runs wait
@@ -156,7 +156,8 @@ archive, and is given to agents.
 
 A **tool server** is either a command run beside the agent, a remote address, or an **app** that people sign in to. An app
 account is personal, or shared by the workspace (owner or admin only). Calls to a remote server or an app go through the
-server, which keeps the tokens; the agent never sees them.
+server, which keeps the tokens; the agent never sees them. Tool servers are under Settings › Shared MCP tools, apps under
+Team › Apps.
 
 When somebody else changes a skill or tool server that an agent is given, the owner of that agent's machine accepts the
 new version before it reaches their agent. A remote address, an app, and environment values or headers need the server to
@@ -174,13 +175,13 @@ An autopilot whose occasions nearly all fail is paused and its creator is told.
 
 An agent can be reached from Telegram, Slack, Lark, DingTalk or WeCom. The server dials out to the messenger, so no
 public address is needed for this. A secret key is required. A person links their messenger account with a code. Group
-use is switched on by the owner of the agent's machine.
+use is switched on by the owner of the agent's machine. All bots are under Settings › Messaging.
 
 ## Code hosts
 
 Connect GitHub, GitLab, Gitea or Forgejo, with a token or, for GitHub, with an app the server's operator set up. Pull
 requests are linked to tasks, checks are shown, and a merged pull request can complete its task. The host calls the
-server's webhook address, so for that part the server must be reachable from the host.
+server's webhook address, so for that part the server must be reachable from the host. This is Settings › Code.
 
 ## Documents
 
@@ -194,7 +195,7 @@ Each person has an inbox of what needs them, subscriptions to tasks, saved views
 ## Usage and limits
 
 Runs report the tokens and cost that their agent program says. Analytics groups them by day, agent, model and failure.
-An owner can limit a workspace: runs at once, runs per day, and bytes of files.
+An owner can limit a workspace (Settings › Agents & limits): runs at once, runs per day, and bytes of files.
 
 **Plan limits**, at the foot of the rail, is a different thing: what is left of the plan each agent program is signed in
 to, per machine (Claude Code and Codex; a program run with a provider's key has none). The machine asks the program a few
@@ -206,7 +207,7 @@ agent in the workspace; a guest sees none.
 Another program that speaks the tool protocol can work in your workspaces at `<address>/mcp`, or `<address>/w/<slug>/mcp`
 for one workspace. It signs in through a consent screen (read, or read and write), or uses a personal key. It can do what
 you can do, within the consent, and never members, keys, secrets or deletion. You see your connections and their log and
-can end them. This needs `REEMOAT_TEAM_PUBLIC_URL`.
+can end them, under Settings › Developer access, where keys are made too. This needs `REEMOAT_TEAM_PUBLIC_URL`.
 
 A personal key has a name and, if chosen, an end (the page offers 90 days), a scope (everything, or the tools to read, or to read
 and write) and one workspace it is held to. `docs/TEAM-API.md` says what each closes.
@@ -214,7 +215,7 @@ and write) and one workspace it is held to. `docs/TEAM-API.md` says what each cl
 ## Command line
 
 `pnpm reemoat <command>` (or `tsx packages/cli/src/bin.ts`), with `REEMOAT_SERVER` set to the address you sign in at and
-`REEMOAT_API_KEY` to a key made in the app's settings.
+`REEMOAT_API_KEY` to a key made under Settings › Developer access.
 
 ```sh
 reemoat workspaces | machines | agents | projects | members
@@ -296,6 +297,8 @@ the secret key where there is one; a webhook's signing secret is only ever kept 
 command tool server's arguments are stored as they are, with or without it. Whoever runs the server can read all of it.
 Of each agent program's plan a machine says the plan's name, the share used of each window, when it resets and any credit
 balance, never the account's name, address or sign-in.
+What a person writes under "About you" is kept too. Only they read it back through the API, but it goes into the brief of
+the runs and chat turns they start, so the owner of the machine that runs one reads it. It is deleted with the account.
 
 It never: reads a machine's folders by itself; starts an agent except as the queue says; writes a person's sign-in
 credential to its database (it asks identity and remembers the answer for at most 10 seconds); gives an agent an app's token; or follows

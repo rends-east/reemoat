@@ -10,6 +10,7 @@ import type { Machine, OwnMachine } from "../types";
 import { machineDaemon, type Health, type MachineDaemon } from "./daemon";
 import { Part } from "./Part";
 import { Runtimes } from "./Runtimes";
+import { zoneOf } from "../prefs";
 
 const Kept = lazy(() => import("./Kept").then((module) => ({ default: module.Kept })));
 const ImportBoard = lazy(() => import("./ImportBoard").then((module) => ({ default: module.ImportBoard })));
@@ -153,4 +154,4 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
   );
 }
 
-const stamp = (ms: number): string => new Date(ms).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const stamp = (ms: number): string => new Date(ms).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zoneOf() });

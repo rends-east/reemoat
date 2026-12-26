@@ -14,7 +14,7 @@ const source = (file: string): string => stripComments(srcFile(`team/${file}`));
 
 process.stdout.write("\nthe team page: what was typed, who is sent, which words were meant\n");
 {
-  check("a refused save of the settings keeps the draft", /save\(\)\.then\(\(taken\) => taken && \(setDraft/.test(source("settings/SettingsPage.tsx")), true);
+  check("a refused save of the settings keeps the draft", /if \(refused === null\) \{\s*setDraft/.test(source("settings/kit.tsx")), true);
   check("a subscriber who left is not sent back", pickedSubscribers(["gone", "a"], ["a", "b"], "b", true), ["a", "b"]);
   const text = "red fox here. Blue: red fox there.";
   check("a repeated phrase is anchored where it was selected", anchor(text, "red fox", "red fox here. Blue: ", " there.")?.start, text.lastIndexOf("red fox"));
@@ -33,7 +33,7 @@ process.stdout.write("\nthe team page: ways that lead somewhere\n");
 {
   check("a person found is opened", source("shell/Palette.tsx").includes("href.person(one.userId)"), true);
   check("a new task keeps what is open", source("shell/Palette.tsx").includes("title: needle, ...preset"), true);
-  check("Limits are still reached from the palette", source("shell/Palette.tsx").includes('href.page("settings", "limits")'), true);
+  check("every section is reached from the palette", source("shell/Palette.tsx").includes("sectionsFor(viewer)"), true);
   check("Agent settings opens the agent", source("chat/ChatPage.tsx").includes("go(href.agent(settings.id))"), true);
   const unbuilt = ["App.tsx", "parts.tsx", "board/NewTask.tsx", "chat/ChatPage.tsx"].filter((file) => /not built|NotBuilt/i.test(source(file)));
   check("nothing says it is not built", unbuilt, []);
@@ -173,7 +173,7 @@ process.stdout.write("\nthe team page: what the server added\n");
   check("an only owner is shown where to hand over", [source("account/AccountPage.tsx"), source("account/People.tsx")].map((one) => one.includes("<SoleOwner")), [true, true]);
   check("a task shows what its runs asked to connect", source("task/TaskPage.tsx").includes("<TaskAppRequests"), true);
   check("folders left behind are removed after a confirmation", [source("machine/Kept.tsx").includes("not committed is deleted"), source("machine/Kept.tsx").includes("<TwoStep")], [true, true]);
-  check("a workspace has a picture", source("settings/SettingsPage.tsx").includes("putWorkspacePicture"), true);
+  check("a workspace has a picture", source("settings/GeneralPage.tsx").includes("putWorkspacePicture"), true);
   check("a merge moves to any started or done status", /category === "started" \|\| one\.category === "done"/.test(source("git/GithubSwitches.tsx")), true);
   check("squad hand-offs are chosen", source("settings/NotificationsSection.tsx").includes('choice("squad_handoffs"'), true);
 }

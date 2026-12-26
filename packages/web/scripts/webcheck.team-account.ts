@@ -10,16 +10,16 @@ const { ApiError } = await import("../src/http.js");
 process.stdout.write("\nthe team page: your account and this server\n");
 {
   nameAddresses(null);
-  check("both pages have an address under settings", [href.account, href.server].map((one) => [parseRoute(one).section, parseRoute(one).page]), [["settings", "account"], ["settings", "server"]]);
+  check("both pages have an address under settings", [href.account, href.server].map((one) => [parseRoute(one).section, parseRoute(one).page]), [["settings", "profile"], ["settings", "people"]]);
 
-  const app = stripComments(srcFile("team/App.tsx"));
-  check("neither page is in the first bundle", /^import .*account\/(AccountPage|ServerPage)/m.test(app), false);
-  check("both are asked for on demand", ["AccountPage", "ServerPage"].map((one) => app.includes(`lazy(() => import("./account/${one}")`)), [true, true]);
+  const app = stripComments(srcFile("team/settings/SettingsPage.tsx"));
+  check("neither page is in the first bundle", /^import .*account\/(AccountPage|ServerPage)/m.test(app + stripComments(srcFile("team/App.tsx"))), false);
+  check("both are asked for on demand", ["AccountPage", "ServerPage"].map((one) => app.includes(`lazy(() => import("../account/${one}")`)), [true, true]);
   const own = [...closure("team/account/AccountPage.tsx", true), ...closure("team/account/ServerPage.tsx", true)].filter((file) => file.startsWith("team/account/"));
   check("nothing of the old store is pulled in", own.filter((file) => /from "(\.\.\/)+(store|router)(\.js)?"/.test(srcFile(file))), []);
 
   const rail = stripComments(srcFile("team/shell/Rail.tsx"));
-  check("the menu names both, the server's for its admin alone", [rail.includes('"Your account"'), /admin && link\(href\.server/.test(rail)], [true, true]);
+  check("the menu leads to the profile and the keys, and not to this server", [rail.includes('href.setting("profile")'), rail.includes('href.setting("shortcuts")'), rail.includes("This server")], [true, true, false]);
 }
 
 process.stdout.write("\nthe team page: a refusal that ends the sign-in, and one that does not\n");

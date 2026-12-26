@@ -244,7 +244,10 @@ export function createDemoClient(bulk = 0): TeamClient {
 
   /** Tasks made under a key, so a repeat answers the first. */
   const keyed = new Map<string, string>();
+  let about = "";
   const client: TeamClient = {
+    aboutMe: async () => about,
+    setAboutMe: async (next) => void (about = next),
     ...board.calls,
     ...statuses.calls,
     processes: processes.api,

@@ -17,8 +17,17 @@ export interface Route {
 
 const SECTIONS: readonly Section[] = ["work", "docs", "team", "chat", "automations", "settings"];
 
+/** Where an address of an earlier layout leads now; any other is answered as it came. */
+export function moved(path: string): string {
+  return path
+    .replace(/^((?:w\/[^/]+\/)?)settings\/account(?=$|\/)/, "$1settings/profile")
+    .replace(/^((?:w\/[^/]+\/)?)settings\/server(?=$|\/)/, "$1settings/people")
+    .replace(/^((?:w\/[^/]+\/)?)team\/tools(?=$|\/)/, "$1settings/mcp")
+    .replace(/^((?:w\/[^/]+\/)?)team\/processes(?=$|\/)/, "$1settings/processes");
+}
+
 export function parseRoute(hash: string): Route {
-  let parts = hash.replace(/^#\/?/, "").split("/");
+  let parts = moved(hash.replace(/^#\/?/, "")).split("/");
   let slug: string | null = null;
   let outside: Route["outside"] = null;
   const [head = "", value = ""] = parts;
@@ -53,18 +62,23 @@ export const href = {
   analytics: (machineId?: string): string => at(machineId === undefined ? "team/analytics" : `team/analytics/${machineId}`),
   squad: (id: string): string => at(`team/squads/${id}`),
   person: (id: string): string => at(`team/people/${id}`),
+  /** A section of the settings, and the tab or item inside it. */
+  setting: (section: string, tab?: string): string => at(tab === undefined ? `settings/${section}` : `settings/${section}/${tab}`),
   get account(): string {
-    return at("settings/account");
+    return at("settings/profile");
   },
   get server(): string {
-    return at("settings/server");
+    return at("settings/people");
   },
   get processes(): string {
-    return at("team/processes");
+    return at("settings/processes");
   },
-  process: (id: string): string => at(`team/processes/${id}`),
+  process: (id: string): string => at(`settings/processes/${id}`),
   skill: (id: string): string => at(`team/skills/${id}`),
-  tool: (id: string): string => at(`team/tools/${id}`),
+  tool: (id: string): string => at(`settings/mcp/${id}`),
+  get apps(): string {
+    return at("team/apps");
+  },
   app: (id: string): string => at(`team/apps/${id}`),
   appAccount: (serverId: string, accountId: string): string => at(`team/apps/${serverId}/${accountId}`),
   /** The tab of an agent where something waits to be accepted. */

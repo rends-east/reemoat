@@ -7,7 +7,6 @@ import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { HandlerMark } from "../processes/HandlerMark";
-import { go, href } from "../route";
 import { statusName } from "../statuses";
 import type { Task, TaskStatus } from "../types";
 import { useLooks, useStable } from "../views/context";
@@ -18,6 +17,7 @@ import { assigneeOf, useAssign } from "./Assign";
 import { Card, type CardCalls, type Step } from "./Card";
 import { useCardDrag } from "./drag";
 import { dropIndex, pageOf } from "./view";
+import { openTask } from "../views/open";
 
 export interface LayoutProps {
   groups: ViewSection<Task>[];
@@ -139,9 +139,9 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const calls = useStable<CardCalls>({
     open: (event, task) => {
       if (drag.swallowed()) return;
-      if (writes && event.shiftKey) selection.extend(task.id);
+      if (writes && event.shiftKey && selecting) selection.extend(task.id);
       else if (writes && (selecting || event.metaKey || event.ctrlKey)) selection.toggle(task.id);
-      else go(href.task(task.id));
+      else openTask(task.id, event.shiftKey);
     },
     down: (event, task) => {
       if (!writes || selecting || event.shiftKey || event.metaKey || event.ctrlKey) return;

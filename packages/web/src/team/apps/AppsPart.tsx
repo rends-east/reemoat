@@ -2,19 +2,18 @@ import { Plug, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, Empty, Icon, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
-import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { isStaff, useAppsHeld } from "./hooks";
 import { accountsOf, STATE_WORDS } from "./words";
 
-/** The "Apps" part of the Tools page. */
+/** What the Apps page holds. */
 export function AppsPart(): ReactNode {
   const { state } = useApp();
   const staff = isStaff(state.workspace?.role);
   const { held, failed, load } = useAppsHeld();
   const add = (): void => go(href.app("new"));
   return (
-    <Section title="Apps">
+    <section aria-label="Apps">
       <p className="mb-2 text-xs text-muted">A service people sign in to with their own account, or one account for the team, for agents to use.</p>
       {staff && held !== null && held.apps.length > 0 && (
         <Button size="sm" onClick={add}>
@@ -46,6 +45,6 @@ export function AppsPart(): ReactNode {
           })}
         </ul>
       )}
-    </Section>
+    </section>
   );
 }

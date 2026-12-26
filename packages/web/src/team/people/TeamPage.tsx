@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { Squads } from "../squads/Squads";
-import { SETTINGS_HEADING, SETTINGS_SECTION } from "../../ui/bits";
+import { LINK, SETTINGS_HEADING, SETTINGS_SECTION } from "../../ui/bits";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
 import { rightsOf } from "../roles";
+import { href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { Agents } from "./Agents";
-import { Invitations, ShareLink } from "./Invites";
 import { Machines } from "./Machines";
-import { Members } from "./Members";
+import { MemberRow } from "./Members";
 
 export function Section({ title, first = false, children }: { title: string; first?: boolean; children: ReactNode }): ReactNode {
   return (
@@ -26,9 +26,18 @@ export function TeamPage({ person }: { person?: string | null }): ReactNode {
     <>
       <PageHeader title="Team" />
       <PageBody>
-        <Members chosen={person ?? null} />
-        {rights.people && <Invitations />}
-        {rights.people && <ShareLink />}
+        <Section title={`Members · ${state.members.length}`} first>
+          <ul className="divide-y divide-edge rounded-lg border border-edge">
+            {state.members.map((member) => (
+              <MemberRow key={member.userId} member={member} chosen={member.userId === person} />
+            ))}
+          </ul>
+          {rights.people && (
+            <p className="mt-2 text-sm">
+              <a href={href.setting("members")} className={LINK}>Manage members</a>
+            </p>
+          )}
+        </Section>
         {rights.write && <Machines />}
         <Agents />
         {rights.write && <Squads />}

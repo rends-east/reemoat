@@ -12,8 +12,8 @@ import { isStaff, useAct, useAppsHeld } from "./hooks";
 import type { Account, AccountScope } from "./types";
 import { accountsOf, REMOVAL, STATE_WORDS } from "./words";
 
-const all = (): void => go(href.page("team", "tools"));
-const back = <IconButton icon={ChevronLeft} label="All tools" size="nav" onClick={all} />;
+const all = (): void => go(href.apps);
+const back = <IconButton icon={ChevronLeft} label="All apps" size="nav" onClick={all} />;
 
 export function NewAppPage(): ReactNode {
   const { state } = useApp();

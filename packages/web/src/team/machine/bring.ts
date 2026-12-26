@@ -2,6 +2,7 @@
 import { columnById, parseBoard, type Board } from "@reemoat/board";
 import type { TaskCommentView, TaskSnapshot } from "../../wire.js";
 import type { TeamClient } from "../api.js";
+import { zoneOf } from "../prefs.js";
 
 /** The server's bounds of a task's title, of a long text and of a file. */
 const TITLE_MAX = 500;
@@ -53,7 +54,7 @@ export function mapping(tasks: readonly TaskSnapshot[], board: Board | null): Ma
 /** The server answers a key used before with the task it made then, so a second press makes nothing. */
 export const importKey = (machineId: string, taskId: string): string => `board:${machineId}:${taskId}`;
 
-const when = (ms: number): string => new Date(ms).toLocaleString("en", { month: "long", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+const when = (ms: number): string => new Date(ms).toLocaleString("en", { month: "long", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zoneOf() });
 
 /** The last summary and what was said, as one comment; null where there is neither. */
 export function commentOf(task: Pick<TaskSnapshot, "summary" | "summaryAt">, comments: readonly Pick<TaskCommentView, "at" | "author" | "text">[]): string | null {

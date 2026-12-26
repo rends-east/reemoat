@@ -29,7 +29,7 @@ export const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, 
     "Anywhere",
     [
       ["⌘/Ctrl K", "Search and commands"], ["C", "New task"], ["⌘/Ctrl B", "Side panel"], ["G then I", "Inbox"], ["G then C", "Chat"],
-      ["G then M", "My tasks"], ["G then T", "All tasks"], ["G then P", "Projects"], ["G then A", "Team"], ["G then D", "Documents"], ["?", "This help"],
+      ["G then M", "My tasks"], ["G then T", "All tasks"], ["G then P", "Projects"], ["G then A", "Team"], ["G then D", "Documents"], ["?", "Keyboard shortcuts"],
     ],
   ],
   ["Boards and lists", [["J / K", "Next, previous task"], ["X", "Select"], ["M", "Pick up and move"]]],

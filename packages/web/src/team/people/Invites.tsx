@@ -1,13 +1,13 @@
-import { Copy, Link2 } from "lucide-react";
+import { Check, Copy, Link2, X } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Dropdown, FIELD, Icon } from "../../ui/bits";
+import { Button, Dropdown, FIELD, Icon, IconButton } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
-import { copy, day, ProjectChecks, ROLE_NAME } from "../parts";
+import { copy, day, Modal, ProjectChecks, ROLE_NAME } from "../parts";
 import { href, shareable } from "../route";
 import type { Invitation, Link, Role } from "../types";
-import { Section } from "./TeamPage";
+import { Panel, SettingsCard, SettingsGroup } from "../settings/kit";
 
 /** A dropdown beside fields and buttons takes their height. */
 const TALL = "flex [&>button]:min-h-11";
@@ -21,95 +21,130 @@ const INVITE_REFUSAL: Record<string, string> = {
   invitation_rate_limited: "Too many invitations were sent lately. Try again later.",
 };
 
-export function Invitations(): ReactNode {
+const ROLE_WORDS: Record<Exclude<Role, "owner">, string> = {
+  admin: "Manage members and settings",
+  member: "Create and work on tasks",
+  guest: "Views and comments on the projects shared with them. Can't run agents.",
+};
+
+export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
-  const [list, setList] = useState<Invitation[]>([]);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("member");
+  const [role, setRole] = useState<Exclude<Role, "owner">>("member");
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<(Invitation & { mailed?: boolean }) | null>(null);
-
-  const load = useCallback(async (): Promise<void> => {
-    await store.act(async (id) => setList(await store.client.invitations(id)));
-  }, [store]);
-  useEffect(() => void load(), [load, w, state.peopleTick]);
+  const ready = email.trim() !== "" && (role !== "guest" || chosen.length > 0);
 
   const submit = async (): Promise<void> => {
+    if (!ready) return;
     setError(null);
     try {
-      const invitation = await store.client.invite(w, email.trim(), role, role === "guest" ? chosen : undefined);
-      setMade(invitation);
-      setEmail("");
-      await load();
+      setMade(await store.client.invite(w, email.trim(), role, role === "guest" ? chosen : undefined));
+      await store.refreshPeople();
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
       else setError((ApiError.isApiError(cause) ? INVITE_REFUSAL[cause.code] : undefined) ?? errorText(cause));
     }
   };
-  const ready = email.trim() !== "" && (role !== "guest" || chosen.length > 0);
 
   return (
-    <Section title="Invite by email">
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready) void submit();
-        }}
-      >
-        <div className="flex flex-wrap gap-2">
-          <input {...VERBATIM_FIELD} type="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-label="Email address" placeholder="name@example.com" className={`min-w-0 flex-1 basis-48 ${FIELD}`} />
-          <Dropdown<Role> className={TALL} label="Role" items={roleItems(["admin", "member", "guest"])} value={role} onChange={setRole} trigger={<span>{ROLE_NAME[role]}</span>} />
-          <Button type="submit" tone="primary" disabled={!ready}>Invite</Button>
-        </div>
-        {role === "guest" && <ProjectChecks projects={state.projects} chosen={chosen} onChange={setChosen} />}
-        {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      </form>
-      {made !== null && (
-        <div role="status" className="mt-2 rounded-md bg-raised px-3 py-2">
+    <Modal
+      title="Invite member"
+      onClose={onClose}
+      footer={
+        made === null ? (
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button tone="primary" disabled={!ready} onClick={() => void submit()}>{role === "guest" ? "Invite guest" : "Invite"}</Button>
+          </>
+        ) : (
+          <Button tone="primary" onClick={onClose}>Done</Button>
+        )
+      }
+    >
+      {made !== null ? (
+        <div role="status">
           {made.mailed === true ? (
-            <p className="text-xs">A letter was sent to {made.email}.</p>
+            <p className="text-sm">A letter was sent to {made.email}.</p>
           ) : (
             <>
-              <p className="text-xs">No letter was sent. Give {made.email} this link:</p>
+              <p className="text-sm">No letter was sent. Give {made.email} this link:</p>
               <CopyRow value={shareable(href.invite(made.id))} what="Link" />
             </>
           )}
         </div>
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
+          <input {...VERBATIM_FIELD} autoFocus type="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-label="Email address" placeholder="name@example.com" className={`w-full ${FIELD}`} />
+          <div role="radiogroup" aria-label="Role" className="flex flex-col gap-2">
+            {(["member", "admin", "guest"] as const).map((one) => (
+              <button
+                key={one}
+                type="button"
+                role="radio"
+                aria-checked={role === one}
+                onClick={() => setRole(one)}
+                className={`tap flex items-start gap-3 rounded-lg border px-3 py-2 text-left ${role === one ? "border-brand bg-raised" : "border-edge hover:border-edge-strong"}`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{ROLE_NAME[one]}</span>
+                  <span className="block text-xs text-muted">{ROLE_WORDS[one]}</span>
+                </span>
+                {role === one && <Icon as={Check} size={15} className="mt-0.5 shrink-0" />}
+              </button>
+            ))}
+          </div>
+          {role === "guest" && <ProjectChecks projects={state.projects} chosen={chosen} onChange={setChosen} />}
+          {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
+          <button type="submit" hidden />
+        </form>
       )}
-      {list.length > 0 && (
-        <ul aria-label="Waiting invitations" className="mt-3 divide-y divide-edge rounded-lg border border-edge">
-          {list.map((one) => (
-            <li key={one.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-              <span className="min-w-0 flex-1 basis-40">
-                <span className="block truncate text-sm">{one.email}</span>
-                <span className="block text-xs text-muted">{ROLE_NAME[one.role]} · waits until {day(one.expiresAt)}</span>
-              </span>
-              <span className="ml-auto flex gap-1">
-                <Button size="sm" tone="ghost" onClick={() => copy(shareable(href.invite(one.id)), "Link")}>
-                  <Icon as={Copy} size={13} />
-                  Copy link
-                </Button>
-                <Button
-                  size="sm"
-                  tone="ghost"
-                  onClick={() =>
-                    void store.act((id) => store.client.withdrawInvitation(id, one.id)).then(() => {
-                      if (made?.id === one.id) setMade(null);
-                      return load();
-                    })
-                  }
-                >
-                  Withdraw
-                </Button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
+    </Modal>
+  );
+}
+
+export function useInvitations(may: boolean): { list: Invitation[]; load: () => Promise<void> } {
+  const { store, state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const [list, setList] = useState<Invitation[]>([]);
+  const load = useCallback(async (): Promise<void> => {
+    if (may) await store.act(async (id) => setList(await store.client.invitations(id)));
+  }, [store, may]);
+  useEffect(() => void load(), [load, w, state.peopleTick]);
+  return { list, load };
+}
+
+export function PendingInvitations({ list, onChanged }: { list: readonly Invitation[]; onChanged: () => Promise<void> }): ReactNode {
+  const { store } = useApp();
+  if (list.length === 0) return <p className="py-4 text-sm text-muted">No pending invitations.</p>;
+  return (
+    <SettingsGroup>
+      <SettingsCard>
+        {list.map((one) => (
+          <div key={one.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+            <span className="min-w-0 flex-1 basis-40">
+              <span className="block truncate text-sm">{one.email}</span>
+              <span className="block text-xs text-muted">{ROLE_NAME[one.role]} · Sent {day(one.createdAt)} · Expires {day(one.expiresAt)}</span>
+            </span>
+            <span className="ml-auto flex items-center gap-1">
+              <Button size="sm" tone="ghost" onClick={() => copy(shareable(href.invite(one.id)), "Link")}>
+                <Icon as={Copy} size={13} />
+                Copy link
+              </Button>
+              <IconButton icon={X} label={`Withdraw the invitation to ${one.email}`} size="sm" onClick={() => void store.act((id) => store.client.withdrawInvitation(id, one.id)).then(onChanged)} />
+            </span>
+          </div>
+        ))}
+      </SettingsCard>
+    </SettingsGroup>
   );
 }
 
@@ -157,7 +192,7 @@ export function ShareLink(): ReactNode {
   );
 
   return (
-    <Section title="Invite link">
+    <Panel title="Invite link" note="Anybody with the link joins; a new one ends the old.">
       {link !== null && (
         <div className="mb-3 rounded-lg border border-edge px-3 py-2">
           <p className="text-xs text-muted">
@@ -183,6 +218,6 @@ export function ShareLink(): ReactNode {
           {link === null ? "Create link" : "Replace link"}
         </Button>
       </div>
-    </Section>
+    </Panel>
   );
 }

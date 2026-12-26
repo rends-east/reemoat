@@ -10,7 +10,6 @@ import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { StatusMark } from "../parts";
-import { go, href } from "../route";
 import { useAllowed } from "../processes/hooks";
 import { liveKeys, statusName } from "../statuses";
 import { placeAt } from "../ties";
@@ -18,6 +17,7 @@ import type { Task, TaskStatus } from "../types";
 import { useLooks, useStable } from "./context";
 import { GroupMark, groupName, groupPatch, useSettled } from "./groups";
 import { isManual } from "./move";
+import { openTask } from "./open";
 
 const SEP = "|";
 const CELL = 5;
@@ -154,9 +154,9 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
   const calls = useStable<CardCalls>({
     open: (event, task) => {
       if (drag.swallowed()) return;
-      if (writes && event.shiftKey) selection.extend(task.id);
+      if (writes && event.shiftKey && selected !== null) selection.extend(task.id);
       else if (writes && (selected !== null || event.metaKey || event.ctrlKey)) selection.toggle(task.id);
-      else go(href.task(task.id));
+      else openTask(task.id, event.shiftKey);
     },
     down: (event, task) => {
       if (!writes || selected !== null || event.shiftKey || event.metaKey || event.ctrlKey) return;

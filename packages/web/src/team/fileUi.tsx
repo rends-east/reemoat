@@ -183,7 +183,7 @@ function Chip({ file, remove }: { file: TeamFile; remove: ReactNode }): ReactNod
   );
 }
 
-function Picture({ file, remove }: { file: TeamFile; remove: ReactNode }): ReactNode {
+function Picture({ file, remove, full }: { file: TeamFile; remove: ReactNode; full: boolean }): ReactNode {
   const { store } = useApp();
   const address = useContent(file);
   const download = useDownload(file);
@@ -210,7 +210,7 @@ function Picture({ file, remove }: { file: TeamFile; remove: ReactNode }): React
           setKeyed(event.detail === 0);
           address().then(setLarge, (cause) => toast("error", fileRefusal(cause)));
         }}
-        className="tap flex h-24 w-32 max-w-full items-center justify-center overflow-hidden rounded-md border border-edge bg-raised"
+        className={`tap flex max-w-full items-center justify-center overflow-hidden rounded-md border border-edge bg-raised ${full ? "min-h-24 min-w-32" : "h-24 w-32"}`}
       >
         {url !== null && (
           <img
@@ -225,7 +225,7 @@ function Picture({ file, remove }: { file: TeamFile; remove: ReactNode }): React
               store.tickets.drop(file.id);
               show();
             }}
-            className="h-full w-full object-contain"
+            className={full ? "h-auto max-w-full" : "h-full w-full object-contain"}
           />
         )}
       </button>
@@ -239,7 +239,7 @@ function Picture({ file, remove }: { file: TeamFile; remove: ReactNode }): React
 }
 
 /** The files of a task or a comment; `onTakeOut` takes one out of an edit instead of deleting it. */
-export function FileList({ files, onTakeOut, readOnly = false }: { files: readonly TeamFile[]; onTakeOut?: (file: TeamFile) => void; readOnly?: boolean }): ReactNode {
+export function FileList({ files, onTakeOut, readOnly = false, full = false }: { files: readonly TeamFile[]; onTakeOut?: (file: TeamFile) => void; readOnly?: boolean; full?: boolean }): ReactNode {
   const { state } = useApp();
   if (files.length === 0) return null;
   const remove = (file: TeamFile): ReactNode =>
@@ -252,7 +252,7 @@ export function FileList({ files, onTakeOut, readOnly = false }: { files: readon
     <ul className="flex flex-wrap items-start gap-2" aria-label="Files">
       {files.map((file) => (
         <li key={file.id} className="max-w-full min-w-0">
-          {isPicture(file) ? <Picture file={file} remove={remove(file)} /> : <Chip file={file} remove={remove(file)} />}
+          {isPicture(file) ? <Picture file={file} remove={remove(file)} full={full} /> : <Chip file={file} remove={remove(file)} />}
         </li>
       ))}
     </ul>

@@ -1,6 +1,7 @@
 /** What tasks are to each other and where they stand; no React, so the checks can run it. */
 import { categoryOf, finished, type Category } from "./statuses";
 import type { Label, Task, TaskStatus } from "./types";
+import { zoneOf } from "./prefs.js";
 
 export const closed = (task: { status: string; category?: Category }): boolean => finished(categoryOf(task));
 
@@ -86,6 +87,8 @@ export const hiddenWords = (hidden: number, shown: number): string => `${shown >
 
 /** `YYYY-MM-DD` of the reader's own calendar day. */
 export function localDay(at: number): string {
+  const zone = zoneOf();
+  if (zone !== undefined) return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
   const date = new Date(at);
   const two = (n: number): string => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;

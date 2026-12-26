@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { aboutSection } from "./about.js";
 import { leadPrompt } from "./checkins.js";
 import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunSettings, type TeamRunUsage } from "@reemoat/protocol";
 import { admits } from "./access.js";
@@ -453,6 +454,9 @@ function settingsFor(row: pg.QueryResultRow, vault: Vault): { settings: TeamRunS
   return { settings: { model: row.model, effort: row.effort, args, env } };
 }
 
+/** What the workspace's owner or admins wrote for every agent in it. */
+const contextSection = (context: string): string => (context.trim() === "" ? "" : `About this workspace, for every agent in it:\n${context.trim()}`);
+
 async function promptOf(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null): Promise<string> {
   if (row.chat_id !== null) return chatPrompt(db, row, resume);
   if (row.doc_id !== null) return docPrompt(db, row);
@@ -497,9 +501,9 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       [machineId, workspaces, max, now, Date.now(), starters, now - NOW_MS],
     );
     const { rows } = await unit.db.query(
-      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, EXISTS (SELECT 1 FROM bot_talks k WHERE k.chat_id = r.chat_id) AS chat_channel, " +
+      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, w.context AS workspace_context, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, EXISTS (SELECT 1 FROM bot_talks k WHERE k.chat_id = r.chat_id) AS chat_channel, " +
         "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner " +
-        "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id " +
+        "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id JOIN workspaces w ON w.id = r.workspace_id " +
         "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) WHERE r.id = ANY($1) ORDER BY r.ord",
       [taken.rows.map((row) => row.id)],
     );
@@ -560,7 +564,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       const run: TeamClaimedRun = {
         run: row.id,
         attempt: row.attempt,
-        prompt: [row.lead_project === null ? await promptOf(unit.db, row, resume) : await leadPrompt(unit.db, row, unit.now()), tools.notes].filter((part) => part !== "").join("\n\n"),
+        prompt: [contextSection(row.workspace_context), row.lead_project === null ? await promptOf(unit.db, row, resume) : await leadPrompt(unit.db, row, unit.now()), await aboutSection(unit.db, row), tools.notes].filter((part) => part !== "").join("\n\n"),
         ...(checking ? { checkin: { project: row.lead_project } } : {}),
         cwd: row.cwd,
         mode: row.mode,

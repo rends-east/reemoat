@@ -4,6 +4,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { bearerToken, boundedInt, errorEnvelope, jsonError, readJsonObject, type ErrorStatus } from "../../../src/http.js";
+import { ABOUT_MAX, readAbout, saveAbout } from "./about.js";
 import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "./actor.js";
 import { launchRoutes } from "./launchroutes.js";
 import { agentRoutes } from "./agentroutes.js";
@@ -446,6 +447,12 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   appRoutes(app, { pool, apps: options.apps, feed, tell, actor, member, body });
   usageRoutes(app, { pool, feed, actor, member, body });
   launchRoutes(app, { pool, feed, links: { online, command: (machineId, message) => hub.command(machineId, message) }, actor, member, body });
+  app.get("/team/v1/me/about", async (c) => c.json({ about: await readAbout(pool, me(c)) }));
+  app.put("/team/v1/me/about", async (c) => {
+    const about = text((await body(c))["about"], "about", ABOUT_MAX);
+    await saveAbout(pool, me(c), about);
+    return c.json({ about: await readAbout(pool, me(c)) });
+  });
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);
     const made = await createWorkspace(

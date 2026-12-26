@@ -69,9 +69,9 @@ export function OauthPage({ arrival }: { arrival: OauthArrival }): ReactNode {
               {outcome.ok || kept !== null ? (
                 <Button tone="primary" onClick={() => leave(back)}>{outcome.ok ? "Continue" : "Go back"}</Button>
               ) : (
-                <Button tone="primary" onClick={() => leave(href.page("team", "tools"))}>Begin again</Button>
+                <Button tone="primary" onClick={() => leave(href.apps)}>Begin again</Button>
               )}
-              {!outcome.ok && kept !== null && <Button onClick={() => leave(href.page("team", "tools"))}>Begin again</Button>}
+              {!outcome.ok && kept !== null && <Button onClick={() => leave(href.apps)}>Begin again</Button>}
             </div>
           </>
         )}

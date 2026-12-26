@@ -60,20 +60,8 @@ export function ConnectionList({ w, rows, onEnded }: { w: string | null; rows: r
   );
 }
 
-/** Thirty days of calls, without their contents; asked for when opened. */
-export function CallLog({ w }: { w: string | null }): ReactNode {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="mt-2">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="tap min-h-9 text-sm text-muted underline underline-offset-2 hover:text-fg">
-        {open ? "Hide the log" : "Show the log"}
-      </button>
-      {open && <Calls w={w} />}
-    </div>
-  );
-}
-
-function Calls({ w }: { w: string | null }): ReactNode {
+/** Thirty days of calls, without their contents. */
+export function Calls({ w }: { w: string | null }): ReactNode {
   const { store } = useApp();
   const refusal = useRefusal();
   const first = useLoad(() => store.client.connections.log(w, null));

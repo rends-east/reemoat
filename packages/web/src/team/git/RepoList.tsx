@@ -21,13 +21,11 @@ export function RepoList({ workspace, writes }: { workspace: Workspace; writes: 
     if (error !== null) toast("error", error);
   };
   return (
-    <div className="mb-4">
-      <h3 className="mb-1 text-sm font-semibold">Repositories</h3>
-      <p className="mb-2 text-xs text-muted">Agents are told of these unless a project names its own. Nothing is cloned.</p>
+    <div>
       {repos.length === 0 ? (
-        <p className="mb-2 text-sm text-muted">None listed.</p>
+        <p className="mb-2 text-sm text-muted">No repositories yet.</p>
       ) : (
-        <ul className="mb-2 divide-y divide-edge rounded-lg border border-edge">
+        <ul className="mb-2 divide-y divide-edge rounded-lg border border-edge bg-surface">
           {repos.map((repo, at) => (
             <Row key={repo.url} repo={repo} writes={writes} onEdit={() => setEditing(at)} onRemove={() => remove(at)} />
           ))}

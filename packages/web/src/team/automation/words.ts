@@ -1,7 +1,8 @@
 /** Schedules, states and reasons in words; no React, so the checks can run it. */
 import { wakeWords } from "../inbox";
-import { dayWords } from "../ties";
+import { dayWords, localDay } from "../ties";
 import type { Delivery, Firing, FiringStatus, ListedAutopilot, Quiet, Wakeup } from "./types";
+import { currentZone, zoneOf } from "../prefs.js";
 
 export type ScheduleKind = "hourly" | "daily" | "weekdays" | "weekly" | "custom";
 
@@ -43,7 +44,7 @@ export function fromCron(line: string): Schedule {
   return custom;
 }
 
-export const ownZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+export const ownZone = (): string => currentZone();
 
 export function scheduleWords(cron: string, timezone: string | null, viewer: string = ownZone()): string {
   const one = fromCron(cron);
@@ -222,8 +223,5 @@ export function timesWords(rule: Pick<Wakeup, "maxFires" | "fires" | "repeat">):
   return `${left} ${left === 1 ? "time" : "times"} left`;
 }
 
-export const untilWords = (deadline: number): string => {
-  const at = new Date(deadline);
-  const pad = (value: number): string => two(value);
-  return `until ${dayWords(`${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`)} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
-};
+export const untilWords = (deadline: number): string =>
+  `until ${dayWords(localDay(deadline))} ${new Date(deadline).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() })}`;

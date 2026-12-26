@@ -27,6 +27,7 @@ import { BUILTIN, BUILTIN_NAME, builtinDefinition, builtinPlace, isBuiltin, type
 import { useSelection } from "./selection";
 import { Table } from "./Table";
 import { FirstSteps } from "./FirstSteps";
+import { TaskPreview } from "./TaskPreview";
 
 export type Place = { kind: "view"; id: string } | { kind: "mine"; tab: string | null } | { kind: "project"; id: string };
 
@@ -269,6 +270,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       )}
       {menu === "save" && <NameView title="Save as a view" held={held} tab={tab} place={place} onClose={() => setMenu(null)} />}
       {menu === "rename" && view !== undefined && <RenameView id={view.id} name={view.name} shared={view.visibility === "workspace"} mine={view.scope === "my"} onClose={() => setMenu(null)} />}
+      <TaskPreview />
     </>
   );
 }

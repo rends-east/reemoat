@@ -4,6 +4,7 @@ import { Button, Icon, IconButton } from "../../ui/bits";
 import { currentLayers, LAYER, shortcutsEnabled, useDismissible } from "../../ui/overlay";
 import { useApp } from "../context";
 import { useMedia, usePhone, useStored } from "../hooks";
+import { REVEAL_EVENT } from "../settings/reveal";
 import { go, href, type Route } from "../route";
 import { ShellContext } from "./PageHeader";
 import { Rail, SECTION_NAME } from "./Rail";
@@ -19,12 +20,18 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const [folded, setFolded] = useStored("reemoat.team.panelFolded", "0");
   const [width, setWidth] = useStored("reemoat.team.panelWidth", "248");
   const [drawer, setDrawer] = useState(false);
-  const hasPanel = route.section !== "chat" && route.section !== "settings";
+  const hasPanel = route.section !== "chat";
   const collapsed = folded === "1";
   const toggle = (): void => setFolded(collapsed ? "0" : "1");
 
   useEffect(() => setDrawer(false), [route.section, route.page, route.id]);
   useDismissible("menu", () => setDrawer(false), drawer);
+  // A setting found in the open section changes no address, and the drawer must still get out of its way.
+  useEffect(() => {
+    const close = (): void => setDrawer(false);
+    window.addEventListener(REVEAL_EVENT, close);
+    return () => window.removeEventListener(REVEAL_EVENT, close);
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if ((event.metaKey || event.ctrlKey) && event.key === "b" && shortcutsEnabled(currentLayers())) {

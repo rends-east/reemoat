@@ -249,6 +249,9 @@ export interface TeamClient {
   pinWorkspace(w: string, pinned: boolean): Promise<void>;
   leaveWorkspace(w: string): Promise<void>;
   deleteWorkspace(w: string, name: string): Promise<void>;
+  /** What the person wrote of themselves for their agents. */
+  aboutMe(): Promise<string>;
+  setAboutMe(about: string): Promise<void>;
   members(w: string): Promise<Member[]>;
   changeMember(w: string, userId: string, role: Role, projects?: string[]): Promise<void>;
   setGuestProjects(w: string, userId: string, projects: string[]): Promise<void>;
@@ -517,6 +520,8 @@ export function createRealClient(): TeamClient {
     pinWorkspace: (w, pinned) => call("PUT", `${ws(w)}/pin`, { pinned }),
     leaveWorkspace: (w) => call("POST", `${ws(w)}/leave`),
     deleteWorkspace: (w, name) => call("DELETE", ws(w), { name }),
+    aboutMe: async () => (await call<{ about: string }>("GET", "/me/about")).about,
+    setAboutMe: async (about) => void (await call("PUT", "/me/about", { about })),
     members: async (w) => (await call<{ members: Member[] }>("GET", `${ws(w)}/members`)).members,
     changeMember: (w, u, role, projects) => call("PATCH", `${ws(w)}/members/${enc(u)}`, { role, projects }),
     setGuestProjects: (w, u, projects) => call("PUT", `${ws(w)}/members/${enc(u)}/projects`, { projects }),

@@ -397,6 +397,13 @@ export class TeamStore {
     }
   }
 
+  /** Your own new name, wherever this page holds the old one. */
+  renamed(name: string): void {
+    const me = this.state.me;
+    if (me === null) return;
+    this.set({ me: { ...me, name }, members: this.state.members.map((one) => (one.userId === me.id ? { ...one, name } : one)) });
+  }
+
   /** The open workspace's own settings again, with nothing else read anew. */
   async rereadWorkspaces(): Promise<void> {
     const workspaces = await this.client.workspaces();

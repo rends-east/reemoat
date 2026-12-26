@@ -2,7 +2,7 @@ import { useAuto } from "../automation/hooks";
 import { STATUS_WORD } from "../automation/words";
 import { useChats } from "../chat/box";
 import { titleOf } from "../chat/model";
-import { AlarmClock, BarChart3, CircleDot, Cpu, FileText, FolderClosed, Gauge, LayoutGrid, Link2, MessageSquare, Pin, Plug, Plus, Repeat, Search, Settings, Signal, Sparkles, SquarePen, UserRound, Users, Workflow } from "lucide-react";
+import { AlarmClock, BarChart3, CircleDot, Cpu, FileText, FolderClosed, Keyboard, LayoutGrid, Link2, MessageSquare, Pin, Plug, Plus, Repeat, Search, Settings, Signal, Sparkles, SquarePen, UserRound, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, FIELD, Icon, IconButton, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
@@ -18,6 +18,8 @@ import { go, href, shareable, useRoute } from "../route";
 import { closed, marked } from "../ties";
 import { useAllowed } from "../processes/hooks";
 import { useViews } from "../views/box";
+import { SECTION_ICON, useViewer } from "../settings/SettingsMenu";
+import { sectionsFor } from "../settings/sections";
 import type { Priority, Task } from "../types";
 import { byRank, rank, rankProjects, readRecent } from "../views/recent";
 
@@ -65,6 +67,7 @@ const WHERE: Record<Found["where"], string> = { title: "Title", description: "In
 export function Palette({ onClose }: { onClose: () => void }): ReactNode {
   const { store, state, ui } = useApp();
   const route = useRoute();
+  const viewer = useViewer();
   const { chats: chatList } = useChats(store.chat);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -189,13 +192,12 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       : []),
     command("settings", "Go to settings", Settings, () => go(href.section("settings"))),
     ...(writes ? [command("agent", "New agent", Plus, () => ui.newAgent()), ...(state.mayCreate ? [command("workspace", "New workspace", Plus, () => ui.newWorkspace())] : [])] : []),
-    command("account", "Go to your account", Settings, () => go(href.account)),
+    ...sectionsFor(viewer).map((one) => command(`settings:${one.id}`, `Settings: ${one.label}`, SECTION_ICON[one.id], () => go(href.setting(one.id)))),
+    command("keys", "Keyboard shortcuts", Keyboard, () => ui.help()),
     ...(writes
       ? [
-          command("limits", "Go to limits", Gauge, () => go(href.page("settings", "limits"))),
           command("skills", "Go to skills", Sparkles, () => go(href.page("team", "skills"))),
-          command("tools", "Go to tool servers", Plug, () => go(href.page("team", "tools"))),
-          command("processes", "Go to processes", Workflow, () => go(href.page("team", "processes"))),
+          command("apps", "Go to apps", Plug, () => go(href.apps)),
           command("runtimes", "Go to runtimes", Cpu, () => go(href.page("team", "runtimes"))),
           command("analytics", "Go to analytics", BarChart3, () => go(href.analytics())),
           command("wakeups", "Go to wake-ups", AlarmClock, () => go(href.page("automations", "wakeups"))),

@@ -36,6 +36,6 @@ process.stdout.write("\nthe team page: connected programs\n");
   const asked = readAsked("/oauth/authorize", "?client_id=c&redirect_uri=http%3A%2F%2F127.0.0.1%3A9%2Fcb&scope=mcp%3Aread&state=s")!;
   const screen = await api.screen(asked);
   check("the lesser rights are preset where only that was asked, and no carries the state", [screen.access, new URL(screen.denyTo).searchParams.get("state")], ["ro", "s"]);
-  const settings = stripComments(srcFile("team/settings/SettingsPage.tsx"));
-  check("the workspace's list is its owner's and admins'", /rights\.settings && \(\s*<Section title="Connected programs">/.test(settings), true);
+  const access = stripComments(srcFile("team/account/AccountPage.tsx"));
+  check("the workspace's list is its owner's and admins'", /rights\.settings && \(\s*<WorkspaceConnections/.test(access), true);
 }

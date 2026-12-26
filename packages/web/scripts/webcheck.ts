@@ -39,6 +39,7 @@ await import("./webcheck.board.js");
 await import("./webcheck.team.js");
 await import("./webcheck.team-commands.js");
 await import("./webcheck.team-account.js");
+await import("./webcheck.team-settings.js");
 await import("./webcheck.team-apps.js");
 await import("./webcheck.team-machine.js");
 await import("./webcheck.team-connections.js");
