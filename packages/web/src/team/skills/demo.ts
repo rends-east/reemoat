@@ -1,6 +1,6 @@
 import { ApiError } from "../../http";
-import type { SkillApi } from "./api";
-import type { SkillBody, SkillFull, SkillLink, SkillSnapshot, SkillVersion } from "./types";
+import type { ImportOptions, SkillApi } from "./api";
+import type { Imported, Skill, SkillBody, SkillFull, SkillLink, SkillSnapshot, SkillVersion } from "./types";
 
 type Version = SkillVersion & SkillSnapshot;
 interface Link {
@@ -49,6 +49,7 @@ export function demoSkills({ me, owns, publish }: {
   record(review, "update", "u_mira");
   add("sk_deploy", "Deploy checklist", "What to look at before and after a deploy.", "1. Run the checks.\n2. Deploy.\n3. Read the logs for ten minutes.\n", { visibility: "members", people: ["u_mira"], source: { type: "archive" } });
   add("sk_voice", "House voice", "How we write to people outside.", "Plain words. Short sentences.\n", { createdBy: "u_mira", may: { change: false, delete: false } });
+  add("sk_commits", "Commit messages", "How a commit is described.", "Say why, not what.\n", { source: { type: "github", url: "https://github.com/example/skills/tree/main/commit-messages" } });
 
   links.set("g_builder", [
     { skillId: "sk_release", enabled: true, accepted: 1 },
@@ -115,6 +116,25 @@ export function demoSkills({ me, owns, publish }: {
   };
   const said = (agentId: string): void => publish({ kind: "extensions.changed", data: { agentId } });
 
+  const imported = (name: string, source: Skill["source"], { conflict, visibility, people }: ImportOptions): Imported => {
+    const holder = [...skills.values()].find((one) => one.name === name);
+    const skipped = [{ path: "LICENSE", why: "license" }];
+    let taken = name;
+    if (holder !== undefined) {
+      if (conflict === "fail") throw new ApiError(409, "conflict", "another skill here has that name");
+      if (conflict === "skip") return { status: "skipped", skill: structuredClone(holder), skipped };
+      if (conflict === "overwrite") {
+        if (holder.createdBy !== me) throw new ApiError(403, "forbidden", "only its creator may overwrite a skill by import");
+        holder.source = source;
+        return { status: "updated", skill: save(holder, { text: "Imported again.\n" }, "import"), skipped };
+      }
+      taken = `${name}-2`;
+    }
+    const made = create({ name: taken, text: `# ${taken}\n`, visibility, people }, source.type, "import");
+    held(made.id).source = source;
+    return { status: "created", skill: structuredClone(held(made.id)), skipped };
+  };
+
   return {
     list: async () => [...skills.values()].sort((a, b) => a.name.localeCompare(b.name)).map(({ text: _text, files: _files, ...skill }) => structuredClone(skill)),
     get: async (_w, id) => structuredClone(held(id)),
@@ -138,21 +158,16 @@ export function demoSkills({ me, owns, publish }: {
       const { name, description, text, files } = versions.get(id)!.find((one) => one.number === n)!;
       return save(held(id), { name, description, text, files }, "restore", n);
     },
-    // The archive is not opened: its own name stands for the skill's.
-    importZip: async (_w, archive, { conflict, visibility, people }) => {
-      let name = (archive instanceof File ? archive.name : "Imported skill").replace(/\.(zip|skill)$/i, "");
-      const holder = [...skills.values()].find((one) => one.name === name);
-      const skipped = [{ path: "LICENSE", why: "license" }];
-      if (holder !== undefined) {
-        if (conflict === "fail") throw new ApiError(409, "conflict", "another skill here has that name");
-        if (conflict === "skip") return { status: "skipped", skill: structuredClone(holder), skipped };
-        if (conflict === "overwrite") {
-          if (holder.createdBy !== me) throw new ApiError(403, "forbidden", "only its creator may overwrite a skill by import");
-          return { status: "updated", skill: save(holder, { text: "Imported again.\n" }, "import"), skipped };
-        }
-        name = `${name}-2`;
-      }
-      return { status: "created", skill: create({ name, text: `# ${name}\n`, visibility, people }, "archive", "import"), skipped };
+    // Neither is opened: the archive's own name, or the address's last part, stands for the skill's.
+    importZip: async (_w, archive, options) => imported((archive instanceof File ? archive.name : "Imported skill").replace(/\.(zip|skill)$/i, ""), { type: "archive" }, options),
+    importUrl: async (_w, url, options) => {
+      if (!/^(https?:\/\/)?(www\.)?(github\.com|skills\.sh)\//i.test(url)) throw new ApiError(400, "bad_request", "a skill is imported from github.com or skills.sh");
+      return imported(decodeURIComponent(url.replace(/\/(SKILL\.md)?$/i, "").split("/").at(-1)!), { type: "github", url }, options);
+    },
+    refresh: async (_w, id) => {
+      const skill = held(id);
+      if (skill.source.type !== "github") throw new ApiError(422, "bad_source", "only a skill imported from an address is refreshed");
+      return { ...save(skill, { text: "As the source reads now.\n" }, "refresh"), skipped: [{ path: "LICENSE", why: "license" }] };
     },
     links: async (_w, a) => (links.get(a) ?? []).map((link) => linkOf(a, link)).sort((x, y) => x.name.localeCompare(y.name)),
     give: async (_w, a, ids) => {

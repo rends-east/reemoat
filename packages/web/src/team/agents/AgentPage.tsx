@@ -19,10 +19,12 @@ import { Restore } from "./Restore";
 import { RunsTab } from "./RunsTab";
 import { InstructionsTab, SettingsTab } from "./SettingsTab";
 import { SkillsTab } from "./SkillsTab";
+import { ToolsTab } from "./ToolsTab";
+import { waitingTab } from "./waiting";
 
-const TABS = ["settings", "instructions", "skills", "environment", "arguments", "access", "runs"] as const;
+const TABS = ["settings", "instructions", "skills", "tools", "environment", "arguments", "access", "runs"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_NAME: Record<Tab, string> = { settings: "Settings", instructions: "Instructions", skills: "Skills", environment: "Environment", arguments: "Arguments", access: "Access", runs: "Runs" };
+const TAB_NAME: Record<Tab, string> = { settings: "Settings", instructions: "Instructions", skills: "Skills", tools: "Tools", environment: "Environment", arguments: "Arguments", access: "Access", runs: "Runs" };
 
 type Read = AgentDetail | "brief" | "gone" | { failed: string } | null;
 
@@ -35,7 +37,15 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   const [read, setRead] = useState<Read>(null);
   const [attempt, setAttempt] = useState(0);
   const sub = useRoute().sub;
-  const [tab, setTab] = useState<Tab>(TABS.find((one) => one === sub) ?? "settings");
+  const [tab, setTab] = useState<Tab>(TABS.find((one) => one === sub) ?? (sub === "waiting" ? "skills" : "settings"));
+  useEffect(() => {
+    if (guest || sub !== "waiting") return;
+    Promise.all([store.client.skills.links(w, id), store.client.tools.links(w, id)]).then(
+      ([skills, tools]) => setTab(waitingTab(skills, tools)),
+      // The tab of skills says what went wrong.
+      () => {},
+    );
+  }, [store, w, id, guest, sub]);
   const [edits, setEdits] = useState<Partial<Fields>>({});
 
   useEffect(() => {
@@ -96,6 +106,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
                   {tab === "settings" && <SettingsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
                   {tab === "instructions" && <InstructionsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
                   {tab === "skills" && <SkillsTab agent={detail} />}
+                  {tab === "tools" && <ToolsTab agent={detail} />}
                   {tab === "environment" && <EnvTab agent={detail} />}
                   {tab === "arguments" && <ArgsTab agent={detail} onSaved={saved} />}
                   {tab === "access" && <AccessTab agent={detail} onSaved={saved} />}

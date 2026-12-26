@@ -20,6 +20,9 @@ export interface SkillApi {
   version(w: string, id: string, n: number): Promise<SkillVersion & SkillSnapshot>;
   restore(w: string, id: string, n: number): Promise<SkillFull>;
   importZip(w: string, archive: Blob, options: ImportOptions): Promise<Imported>;
+  importUrl(w: string, url: string, options: ImportOptions): Promise<Imported>;
+  /** Reads the skill again from the address it came from. */
+  refresh(w: string, id: string): Promise<SkillFull & { skipped: Imported["skipped"] }>;
   links(w: string, agentId: string): Promise<SkillLink[]>;
   give(w: string, agentId: string, skillIds: string[]): Promise<SkillLink[]>;
   take(w: string, agentId: string, skillId: string): Promise<void>;
@@ -52,6 +55,9 @@ export function realSkills(auth: () => Record<string, string>): SkillApi {
       if (!response.ok || parsed === null) throw new ApiError(response.status, parsed?.error?.code ?? `http_${response.status}`, parsed?.error?.message ?? `HTTP ${response.status}`);
       return parsed;
     },
+    importUrl: (w, url, { conflict, visibility, people }) =>
+      call("POST", `${ws(w)}/import`, { url, on_conflict: conflict, visibility, ...(visibility === "members" && { people }) }),
+    refresh: (w, id) => call("POST", `${one(w, id)}/refresh`, {}),
     links: async (w, a) => (await call<{ links: SkillLink[] }>("GET", given(w, a))).links,
     give: async (w, a, skillIds) => (await call<{ links: SkillLink[] }>("POST", `${given(w, a)}/add`, { skillIds })).links,
     take: (w, a, s) => call("DELETE", `${given(w, a)}/${enc(s)}`),

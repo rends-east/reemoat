@@ -43,6 +43,7 @@ export interface TeamState extends InboxState {
   /** Moved by every word of a skill, and of what an agent is given. */
   skillTick: number;
   extensionTick: number;
+  serverTick: number;
   /** Moved by every word of an agent or one of its runs, so that its page reads again. */
   agentTicks: ReadonlyMap<string, number>;
   machines: Machine[];
@@ -66,7 +67,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, agentTicks: new Map(), machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -496,6 +497,7 @@ export class TeamStore {
     if (event.kind === "squad.changed" || event.kind === "squad.deleted") void this.loadSquads();
     if (event.kind === "skill.changed" || event.kind === "skill.deleted") void this.loadSkills();
     if (event.kind === "extensions.changed") this.set({ extensionTick: this.state.extensionTick + 1 });
+    if (event.kind === "server.changed" || event.kind === "server.deleted") this.set({ serverTick: this.state.serverTick + 1 });
     if (event.kind === "wakeups.changed") void this.refreshTask(event.data.taskId);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);

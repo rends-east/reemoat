@@ -15,6 +15,10 @@ export function audienceWords(skill: Pick<Skill, "visibility" | "people">): stri
   return n === 0 ? "Only its creator and admins" : `Its creator, admins and ${n} ${n === 1 ? "other person" : "other people"}`;
 }
 
+export function refreshedWords(before: { content: number }, after: { content: number }): string {
+  return before.content === after.content ? "Read again. Nothing an agent reads has changed." : "Read again. The skill now reads as its source does, and agents wait for it to be accepted.";
+}
+
 export function sourceWords(source: Skill["source"]): string {
   if (source.type === "archive") return "Imported from an archive";
   if (source.type === "github") return "From GitHub";
@@ -144,6 +148,12 @@ export function refusalWords(cause: unknown): string {
   if (cause.code === "skill_access_denied") return "This skill is shared with particular people, and you are not one of them.";
   if (cause.code === "skill_name_taken") return "Another skill here has that name. Choose another one.";
   if (cause.code === "revision_conflict") return "It has changed since you read it.";
+  if (cause.code === "bad_source") return `The address did not work: ${cause.message}.`;
+  if (cause.code === "upstream_unavailable") return "The source did not answer as it should. Try again later.";
+  if (cause.code === "upstream_limited") return "The source takes no more requests for now. Try again later.";
+  if (cause.code === "upstream_timeout") return "The source did not answer in time. Try again.";
+  if (cause.code === "payload_too_large") return "It is larger than a skill may be.";
+  if (cause.code === "too_many_skills") return "There are as many skills as there may be.";
   return errorText(cause);
 }
 

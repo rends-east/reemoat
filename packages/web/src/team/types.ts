@@ -302,6 +302,7 @@ export type FeedEvent =
   | { seq: number; kind: "squad.changed" | "squad.deleted"; data: { id: string } }
   | { seq: number; kind: "skill.changed" | "skill.deleted"; data: { id: string } }
   | { seq: number; kind: "extensions.changed"; data: { agentId: string } }
+  | { seq: number; kind: "server.changed" | "server.deleted"; data: { id: string } }
   | { seq: number; kind: "git.changed"; data: Record<string, never> }
   | { seq: number; kind: "pulls.changed"; data: { taskId: string } };
 

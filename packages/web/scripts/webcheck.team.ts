@@ -1575,3 +1575,43 @@ process.stdout.write("\nthe team page: skills\n");
   await demo.skills.accept("w", "g_builder", "sk_review", 2);
   check("and the one shown is taken", (await links())[0], "sk_review:active");
 }
+
+process.stdout.write("\nthe team page: tool servers\n");
+{
+  const tools = await import("../src/team/tools/model.js");
+  const { ApiError } = await import("../src/http.js");
+  check("arguments are one a line, as written", tools.argsOf("-y\n\n  two words \n\n"), ["-y", "", "  two words "]);
+  const values = (rows: [string, string][]): { replace: boolean; rows: { key: number; name: string; value: string }[] } => ({ replace: true, rows: rows.map(([name, value], key) => ({ key, name, value })) });
+  const made = tools.bodyOf({ ...tools.formOf(null), name: "db", command: "run", args: "a\nb", env: values([["TOKEN", "s3cret"]]) }, null, "g_1");
+  check("a new command is sent whole", made, { body: { kind: "command", agentId: "g_1", name: "db", command: "run", args: ["a", "b"], env: { TOKEN: "s3cret" } } });
+  const held = { id: "srv_1", name: "db", kind: "command" as const, agentId: null, content: 1, agents: 0, command: "run", args: ["a"], envKeys: ["TOKEN"] };
+  check("an untouched one sends nothing, and leaves what is saved", tools.bodyOf(tools.formOf(held), held), { body: {} });
+  check("no value can be read into the form", tools.formOf(held).env, { replace: false, rows: [] });
+  check("replacing with no rows removes them all", tools.bodyOf({ ...tools.formOf(held), env: values([]) }, held), { body: { env: {} } });
+  const refused = tools.bodyOf({ ...tools.formOf(held), env: values([["TOKEN", "s3cret"], ["TOKEN", "other"]]) }, held);
+  check("what is refused is said without the value", ["error" in refused, JSON.stringify(refused).includes("s3cret")], [true, false]);
+  const far = { id: "srv_2", name: "far", kind: "remote" as const, agentId: null, content: 1, agents: 0, url: "https://a.example.com/mcp", headerKeys: ["Authorization"] };
+  check("another host drops the saved headers, another path does not", [tools.dropsHeaders({ ...tools.formOf(far), url: "https://b.example.com/mcp" }, far), tools.dropsHeaders({ ...tools.formOf(far), url: "https://a.example.com/x" }, far)], [true, false]);
+  for (const code of ["secrets_not_configured", "address_not_allowed", "name_taken", "too_many_servers", "revision_conflict"]) {
+    check(`${code} is said in words`, tools.refusalWords(new ApiError(409, code, "raw")) === "raw", false);
+  }
+
+  const { waitingTab } = await import("../src/team/agents/waiting.js");
+  check("an approval leads to where something waits", [waitingTab([{ state: "active" }], [{ state: "changed" }]), waitingTab([{ state: "pending" }], [{ state: "pending" }]), waitingTab([], [])], ["tools", "skills", "skills"]);
+
+  const demo = (await import("../src/team/demo.js")).createDemoClient();
+  const links = async (): Promise<string[]> => (await demo.tools.links("w", "g_builder")).map((one) => `${one.serverId}:${one.state}`);
+  check("the stand-in has a changed one and an active one", await links(), ["srv_notes:active", "srv_db:changed"]);
+  const stale = await demo.tools.accept("w", "g_builder", "srv_db", 1).then(() => "accepted", () => "refused");
+  await demo.tools.accept("w", "g_builder", "srv_db", 2);
+  check("only the content that was shown is accepted", [stale, (await links())[1]], ["refused", "srv_db:active"]);
+  const saved = await demo.tools.create("w", { name: "k", kind: "command", command: "x", env: { A: "s3cret" } });
+  check("a saved value is not answered back", JSON.stringify([saved, await demo.tools.list("w")]).includes("s3cret"), false);
+
+  const skillWords = await import("../src/team/skills/model.js");
+  check("a refresh that moved nothing says so", skillWords.refreshedWords({ content: 1 }, { content: 1 }) === skillWords.refreshedWords({ content: 1 }, { content: 2 }), false);
+  const url = "https://github.com/example/skills/tree/main/Sprint%20summary";
+  const options = { conflict: "fail" as const, visibility: "workspace" as const, people: [] };
+  const got = await demo.skills.importUrl("w", url, options);
+  check("an address is imported, and again is a conflict", [got.status, got.skill?.source.type, await demo.skills.importUrl("w", url, options).then(() => "", (cause) => (cause as { code: string }).code)], ["created", "github", "conflict"]);
+}

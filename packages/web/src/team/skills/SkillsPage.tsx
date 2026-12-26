@@ -2,7 +2,9 @@ import { BookOpen, Plus, Search, Upload } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Button, Empty, FIELD, Icon, SEARCH_FIELD, Skeleton } from "../../ui/bits";
+import { VERBATIM_FIELD } from "../../ui/composing";
 import { Field } from "../../ui/kit/Field";
+import { Choice } from "../automation/Fields";
 import { useApp } from "../context";
 import { Modal, PageBody } from "../parts";
 import { go, href } from "../route";
@@ -78,6 +80,8 @@ export function SkillsPage(): ReactNode {
 function Import({ onClose }: { onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
+  const [from, setFrom] = useState<"archive" | "address">("archive");
+  const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [seen, setSeen] = useState<Seen>({ visibility: "workspace", people: [] });
   const [over, setOver] = useState(false);
@@ -95,11 +99,13 @@ function Import({ onClose }: { onClose: () => void }): ReactNode {
   };
 
   const send = async (conflict: Conflict): Promise<void> => {
-    if (file === null || busy) return;
+    const address = url.trim();
+    if (busy || (from === "archive" ? file === null : address === "")) return;
     setBusy(true);
     setError(null);
     try {
-      setDone(await store.client.skills.importZip(w, file, { conflict, ...seen }));
+      const options = { conflict, ...seen };
+      setDone(await (from === "archive" ? store.client.skills.importZip(w, file!, options) : store.client.skills.importUrl(w, address, options)));
       void store.loadSkills();
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
@@ -139,23 +145,32 @@ function Import({ onClose }: { onClose: () => void }): ReactNode {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div
-            onDragOver={(event) => {
-              event.preventDefault();
-              setOver(true);
-            }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setOver(false);
-              choose(event.dataTransfer.files[0]);
-            }}
-            className={`flex flex-col items-center gap-2 rounded-lg border border-dashed border-edge-strong px-3 py-6 text-center ${over ? "bg-raised" : ""}`}
-          >
-            <p className="text-sm wrap-anywhere">{file === null ? "Drop a ZIP with a SKILL.md here" : file.name}</p>
-            <Button size="sm" onClick={() => picker.current?.click()}>Choose a file</Button>
-            <input ref={picker} type="file" accept=".zip,.skill,application/zip" aria-label="ZIP archive" className="sr-only" tabIndex={-1} onChange={(event) => choose(event.target.files?.[0])} />
-          </div>
+          <Choice label="Where from" names={{ archive: "ZIP archive", address: "Address" }} value={from} onChange={(next) => (setFrom(next), setTaken(false), setError(null))} />
+          {from === "address" ? (
+            <Field label="Address of the skill" hint="A repository, folder or SKILL.md on github.com, or a skill's page on skills.sh.">
+              {({ id, describedBy }) => (
+                <input {...VERBATIM_FIELD} id={id} aria-describedby={describedBy} type="url" value={url} onChange={(event) => (setUrl(event.target.value), setTaken(false), setError(null))} className={`w-full min-w-0 ${FIELD}`} />
+              )}
+            </Field>
+          ) : (
+            <div
+              onDragOver={(event) => {
+                event.preventDefault();
+                setOver(true);
+              }}
+              onDragLeave={() => setOver(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setOver(false);
+                choose(event.dataTransfer.files[0]);
+              }}
+              className={`flex flex-col items-center gap-2 rounded-lg border border-dashed border-edge-strong px-3 py-6 text-center ${over ? "bg-raised" : ""}`}
+            >
+              <p className="text-sm wrap-anywhere">{file === null ? "Drop a ZIP with a SKILL.md here" : file.name}</p>
+              <Button size="sm" onClick={() => picker.current?.click()}>Choose a file</Button>
+              <input ref={picker} type="file" accept=".zip,.skill,application/zip" aria-label="ZIP archive" className="sr-only" tabIndex={-1} onChange={(event) => choose(event.target.files?.[0])} />
+            </div>
+          )}
           <Audience value={seen} creator={state.me?.id} onChange={setSeen} />
           {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
           {taken ? (
@@ -170,7 +185,7 @@ function Import({ onClose }: { onClose: () => void }): ReactNode {
             </div>
           ) : (
             <div className="flex justify-end">
-              <Button tone="primary" disabled={file === null || busy} onClick={() => void send("fail")}>Import</Button>
+              <Button tone="primary" disabled={busy || (from === "archive" ? file === null : url.trim() === "")} onClick={() => void send("fail")}>{busy && from === "address" ? "Reading…" : "Import"}</Button>
             </div>
           )}
         </div>

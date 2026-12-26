@@ -1,4 +1,4 @@
-import { ChevronLeft, History, Trash2 } from "lucide-react";
+import { ChevronLeft, History, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Button, DangerButton, Empty, FIELD, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
@@ -13,7 +13,7 @@ import { PageHeader } from "../shell/PageHeader";
 import { Audience, seenBody, type Seen } from "./Audience";
 import { Changes } from "./Changes";
 import { Files } from "./Files";
-import { audienceWords, changes, conflicted, dirty, editingOf, overTheirs, patchOf, rebase, refusalWords, sourceWords, type Editing } from "./model";
+import { audienceWords, changes, conflicted, dirty, editingOf, overTheirs, patchOf, rebase, refreshedWords, refusalWords, skippedWords, sourceWords, type Editing } from "./model";
 import { TextField } from "./TextField";
 import type { SkillFull } from "./types";
 import { Versions } from "./Versions";
@@ -148,6 +148,7 @@ export function SkillPage({ id }: { id: string }): ReactNode {
               </>
             )}
 
+            {skill.may.change && skill.source.type === "github" && skill.source.url !== undefined && <Source key={skill.id} skill={skill} write={write} />}
             <Section title="Files">
               <Files skill={skill} write={write} reread={reread} />
             </Section>
@@ -176,6 +177,46 @@ export function SkillPage({ id }: { id: string }): ReactNode {
         )}
       </PageBody>
     </>
+  );
+}
+
+function Source({ skill, write }: { skill: SkillFull; write: (work: () => Promise<SkillFull>) => Promise<boolean> }): ReactNode {
+  const { store, state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ words: string; skipped: { path: string; why: string }[] } | null>(null);
+  const refresh = async (): Promise<void> => {
+    setBusy(true);
+    setDone(null);
+    await write(async () => {
+      const next = await store.client.skills.refresh(w, skill.id);
+      setDone({ words: refreshedWords(skill, next), skipped: next.skipped });
+      return next;
+    });
+    setBusy(false);
+  };
+  return (
+    <Section title="Source">
+      <p className="mb-2 text-xs text-muted">Reading it again replaces the name, description, text and files with what the address holds now. History keeps what was here.</p>
+      <Button size="sm" disabled={busy} onClick={() => void refresh()}>
+        <Icon as={RefreshCw} size={13} />
+        {busy ? "Reading…" : "Refresh from its source"}
+      </Button>
+      {done !== null && (
+        <div role="status" className="mt-2 text-sm">
+          <p>{done.words}</p>
+          {done.skipped.length > 0 && (
+            <ul className="mt-1 text-xs text-muted">
+              {done.skipped.map((one) => (
+                <li key={one.path} className="wrap-anywhere">
+                  Left out: <code>{one.path}</code>, {skippedWords(one.why)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Section>
   );
 }
 

@@ -17,6 +17,7 @@ import { demoViews } from "./views/demo";
 import { demoBulk } from "./views/demoBulk";
 import { demoSquads } from "./squads/demo";
 import { demoSkills } from "./skills/demo";
+import { demoTools } from "./tools/demo";
 import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
@@ -187,6 +188,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     docs,
     squads: squads.api,
     skills: demoSkills({ me: ME, owns: (agentId) => agents.find((one) => one.id === agentId)?.owner?.id === ME, publish }),
+    tools: demoTools({ owns: (agentId) => agents.find((one) => one.id === agentId)?.owner?.id === ME, publish }),
     git: demoGit({ me: ME, tasks, workspaces: people.workspaces, publish }),
     automation: demoAutomation({ me: ME, agents, tasks, runs, publish }),
     chat: demoChat({

@@ -95,7 +95,7 @@ function Row({ row, tab, onOwnTime }: { row: InboxRow; tab: Tab; onOwnTime: () =
   const title = state.tasks.find((task) => task.id === row.taskId)?.title ?? row.title;
   const fresh = row.unread && tab !== "Snoozed";
   const open = (): void => {
-    go(row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentSkills(row.agentId) : href.task(row.taskId));
+    go(row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentWaiting(row.agentId) : href.task(row.taskId));
     void store.box.open(row);
   };
   return (

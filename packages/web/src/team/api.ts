@@ -6,6 +6,7 @@ import { realDocs, type DocsApi } from "./docs/api";
 import { realAutomation, type AutoApi } from "./automation/api";
 import { realSquads, type SquadApi } from "./squads/api";
 import { realSkills, type SkillApi } from "./skills/api";
+import { realTools, type ToolApi } from "./tools/api";
 import { realGit, type GitApi } from "./git/api";
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
@@ -179,6 +180,7 @@ export interface TeamClient {
   automation: AutoApi;
   squads: SquadApi;
   skills: SkillApi;
+  tools: ToolApi;
   git: GitApi;
   agent: AgentApi;
   /** What a page at an agent's session reaches its machine through. */
@@ -395,6 +397,7 @@ export function createRealClient(): TeamClient {
     automation: realAutomation(),
     squads: realSquads(),
     skills: realSkills(() => authHeader(currentCredential()) ?? {}),
+    tools: realTools(),
     git: realGit(),
     agent: realAgents(() => authHeader(currentCredential()) ?? {}),
     sessions: browserSessionDeps(() => authHeader(currentCredential()) ?? {}),

@@ -56,6 +56,8 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
     case "skill.changed":
     case "skill.deleted":
     case "extensions.changed":
+    case "server.changed":
+    case "server.deleted":
     case "pulls.changed":
       return { patch: {} };
     case "comment.created":
