@@ -14,7 +14,7 @@ interface Grant {
 }
 
 /** A tool server and the place people sign in to it, on localhost, under two names. */
-async function provider(): Promise<{
+export async function provider(): Promise<{
   port: number;
   hits: string[];
   calls: { tool: string; token: string }[];
