@@ -512,7 +512,7 @@ export class TeamRunner {
       run.managed = managed;
       run.handle = managed.agentHandle;
       run.wait = null;
-      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
+      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), ...(claimed.checkin === undefined ? {} : { checkin: claimed.checkin.project }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
       this.changed();
       const prompt = [stay.notice, claimed.prompt, laid.note, this.told(run)].filter((part) => part !== null && part !== "").join("\n\n");
       end = await this.follow(run, managed, prompt);

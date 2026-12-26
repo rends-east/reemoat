@@ -2,6 +2,7 @@ import type pg from "pg";
 import { dropBodies, dueSchedules, failSchedule, monitor, runSchedule } from "./autopilots.js";
 import type { Feed } from "./feed.js";
 import type { Env } from "./firings.js";
+import { dueCheckins, runCheckin } from "./checkins.js";
 import { dueWakeups, failWakeup, runWakeup } from "./wakeups.js";
 
 export interface TimerOptions {
@@ -74,6 +75,14 @@ export class Timers {
       } catch (error) {
         onWarning(`wake-up ${due.id}: ${String(error)}`);
         await failWakeup(feed, due.id, error);
+      }
+    }
+    for (const due of await dueCheckins(pool, feed.now())) {
+      if (this.stopped) return;
+      try {
+        await runCheckin(feed, due.projectId, due.workspaceId, env, this.startedAt);
+      } catch (error) {
+        onWarning(`check-in ${due.projectId}: ${String(error)}`);
       }
     }
     if (feed.now() < this.lookAt) return;

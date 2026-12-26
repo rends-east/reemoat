@@ -54,13 +54,13 @@ export function quietOf(value: unknown): Quiet | null {
   return { start, end, timezone };
 }
 
-function inQuiet(at: number, quiet: Quiet): boolean {
+export function inQuiet(at: number, quiet: Quiet): boolean {
   const shown = new Date(wallOf(at, quiet.timezone as string)).toISOString().slice(11, 16);
   const [start, end] = [quiet.start as string, quiet.end as string];
   return start < end ? shown >= start && shown < end : shown >= start || shown < end;
 }
 
-function windowEnd(at: number, quiet: Quiet): number {
+export function windowEnd(at: number, quiet: Quiet): number {
   const [hour, minute] = (quiet.end as string).split(":").map(Number);
   return parse(`${minute} ${hour} * * *`).next(at, quiet.timezone as string) as number;
 }

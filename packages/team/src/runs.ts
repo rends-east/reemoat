@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { leadPrompt } from "./checkins.js";
 import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunSettings, type TeamRunUsage } from "@reemoat/protocol";
 import { admits } from "./access.js";
 import { actorSight, newRunToken, type Actor } from "./actor.js";
@@ -144,6 +145,8 @@ export interface Queued {
   step?: string | null;
   /** Who wrote the step that hands this on, asked again at the claim. */
   setBy?: string | null;
+  /** The project whose lead this run is of its own accord: it only advises. */
+  leadProject?: string | null;
 }
 
 export async function queueRun(
@@ -162,8 +165,8 @@ export async function queueRun(
   }
   const squadRole = squadId === null ? null : more.squadRole !== undefined ? more.squadRole : await roleIn(unit.db, squadId, agent.id);
   const { rows } = await unit.db.query(
-    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by) " +
-      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29) RETURNING *",
+    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by, lead_project) " +
+      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29, $30) RETURNING *",
     [
       newId("r"),
       workspaceId,
@@ -194,6 +197,7 @@ export async function queueRun(
       squadRole,
       more.step ?? null,
       more.setBy ?? null,
+      more.leadProject ?? null,
     ],
   );
   if (taskId !== null) await stampHead(unit.db, rows[0].id, taskId);
@@ -333,6 +337,9 @@ async function barred(unit: Unit, row: pg.QueryResultRow): Promise<{ code: strin
     const writer = await mayStart(unit.db, row.workspace_id, row.agent_id, row.set_by, null, false);
     if ("reason" in mover || "reason" in writer) return { code: "invocation_not_allowed", message: "whoever handed this on may no longer start the agent" };
   }
+  if (row.lead_project !== null && "reason" in (await mayStart(unit.db, row.workspace_id, row.agent_id, row.started_by, row.lead_project))) {
+    return { code: "invocation_not_allowed", message: "whoever this is for may no longer start the lead on this project" };
+  }
   if (row.chat_id !== null) {
     const asked = await channelBarred(unit.db, row, unit.now());
     if (asked !== null) return asked;
@@ -368,6 +375,7 @@ async function session(db: pg.PoolClient, run: pg.QueryResultRow): Promise<strin
       "WHERE COALESCE(task_id, chat_id, doc_id, fire_id) = $1 AND agent_id = $2 AND machine_id = $3 AND session_id IS NOT NULL AND status IN ('succeeded', 'failed', 'cancelled') ORDER BY session_id, ord DESC) s " +
       "WHERE NOT (status = 'failed' AND COALESCE(error_code, '') IN ('context_overflow', 'iteration_limit', 'api_invalid_request')) " +
       // After `/clear` a chat's earlier sessions are not gone on in.
+      "AND NOT EXISTS (SELECT 1 FROM runs k JOIN messages km ON km.id = k.message_id WHERE k.id = s.id AND km.kind = 'project_checkin') " +
       "AND NOT EXISTS (SELECT 1 FROM chats c JOIN messages mine ON mine.chat_id = c.id AND mine.id = $5 AND mine.ord > c.context_from JOIN runs was ON was.id = s.id JOIN messages old ON old.id = was.message_id WHERE old.ord <= c.context_from) " +
       "ORDER BY (id = $4) DESC NULLS LAST, ord DESC LIMIT 1",
     [run.task_id ?? run.chat_id ?? run.doc_id ?? run.fire_id, run.agent_id, run.machine_id, run.resume_from, run.message_id],
@@ -458,7 +466,10 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       const tools = "code" in extensions ? extensions : await claimedServers(unit.db, row, vault);
       const outdated = "skills" in extensions && "servers" in tools && extensions.skills.length + tools.servers.length > 0 && !row.extensions;
       const unread = row.task_id !== null && !row.processes && (await boardHasOwn(unit.db, row.workspace_id, row.project_id, row.task_status));
-      const lacking = unread
+      const checking = row.lead_project !== null && row.cause !== "intro";
+      const lacking = checking && !row.processes
+        ? { code: "machine_outdated", message: "that machine has to be updated before it can run a project's check-in" }
+        : unread
         ? { code: "machine_outdated", message: "that machine has to be updated before it can work on a board with statuses of its own" }
         : outdated
           ? { code: "machine_outdated", message: "that machine has to be updated before it can run an agent with skills or tool servers" }
@@ -482,7 +493,8 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       const run: TeamClaimedRun = {
         run: row.id,
         attempt: row.attempt,
-        prompt: await promptOf(unit.db, row),
+        prompt: row.lead_project === null ? await promptOf(unit.db, row) : await leadPrompt(unit.db, row, unit.now()),
+        ...(checking ? { checkin: { project: row.lead_project } } : {}),
         cwd: row.cwd,
         mode: row.mode,
         harness: row.harness,
@@ -507,7 +519,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         await release(unit, row.workspace_id, row.id, tell);
         continue;
       }
-      await unit.db.query("UPDATE runs SET token_hash = $2, skills = $3 WHERE id = $1", [row.id, credential.hash, JSON.stringify(extensions.kept)]);
+      await unit.db.query("UPDATE runs SET token_hash = $2, skills = $3, read_mark = $4 WHERE id = $1", [row.id, credential.hash, JSON.stringify(extensions.kept), Date.now()]);
       runs.push(run);
       if (row.chat_id !== null) await chatClaimed(unit, row);
       await announceRun(unit, row.workspace_id, runOf(row));

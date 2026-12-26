@@ -13,6 +13,8 @@ export interface TeamGrant {
   task: string | null;
   chat?: string;
   doc?: string;
+  /** The project a turn of a chat is a scheduled check of. */
+  checkin?: string;
   /** The agent's working folder: what it may attach lies under it. */
   folder: string;
   /** Takes the run's secrets out of what is written to the server. */
@@ -271,6 +273,7 @@ const SKILL_TOOLS = [
 
 const CHAT_TOOLS = [
   tool("team_chat_history", "Read earlier messages of this chat, newest first; `next` of an answer is the `before` for older ones.", { before: { type: "string" } }, [], true),
+  tool("team_checkin_silent", "In a scheduled check of a project that found nothing worth telling: end without a message, saying why in `note`.", { note: { type: "string" } }, ["note"]),
   tool("team_chat_file", "Send a file to your user: it goes with your answer in this chat.", { path: text("A file under your working folder or one team_file_get saved.") }, ["path"]),
 ];
 
@@ -539,6 +542,11 @@ export class TeamDesk {
           members: rows(members["members"]).map((one) => ({ name: one["name"], mention: mention("member", String(one["name"]), String(one["userId"])) })),
           agents: rows(agents["agents"]).map((one) => ({ id: one["id"], name: one["name"], mention: mention("agent", String(one["name"]), String(one["id"])) })),
         };
+      }
+      case "team_checkin_silent": {
+        if (held.grant.checkin === undefined) throw new Refused(`bad_request: no tool called ${name}`);
+        await this.ask(held, "POST", `/projects/${held.grant.checkin}/checkin/silent`, { note: required(string(args, "note"), "note") });
+        return { silent: true };
       }
       case "team_chat_history": {
         const at = `/chats/${chat()}/messages`;

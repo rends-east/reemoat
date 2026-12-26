@@ -21,6 +21,8 @@ import { clientAddress } from "./front.js";
 import { listMachines, renameMachine } from "./agents.js";
 import { previewStarts } from "./assign.js";
 import { processRoutes } from "./processroutes.js";
+import { checkinRoutes } from "./checkinroutes.js";
+import { introduce } from "./checkins.js";
 import { chatRoutes } from "./chatroutes.js";
 import { docRoutes, isDocWrite } from "./docroutes.js";
 import { inboxRoutes } from "./inboxroutes.js";
@@ -360,7 +362,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const run = c.get("actor").run;
     if (run === null) return next();
     const { rows } = await pool.query("SELECT slug FROM workspaces WHERE id = $1", [run.workspaceId]);
-    await requireAgentMay(c.req.method, c.req.path, [run.workspaceId, rows[0]?.slug], () => body(c), run.group);
+    await requireAgentMay(c.req.method, c.req.path, [run.workspaceId, rows[0]?.slug], () => body(c), run.group, run.advisory);
     return next();
   });
 
@@ -381,6 +383,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   wakeupRoutes(app, { pool, feed, tell, actor, member, body });
   squadRoutes(app, { pool, feed, online, actor, member, body });
   processRoutes(app, { pool, feed, me, actor, member, body });
+  checkinRoutes(app, { feed, env: fired, me, actor, member, body });
   agentRoutes(app, { pool, feed, vault: options.vault, online, tell, me, actor, member, body });
   chatRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   messengerRoutes(app, { ctx: options.messengers.context, me, actor, member, body });
@@ -491,11 +494,22 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.post("/team/v1/links/:code/join", async (c) => c.json(await joinByLink(feed, c.get("person"), linkCode(c))));
 
+  /** The lead's first message never fails the project's write. */
+  const greet = async (workspaceId: string, userId: string, projectId: string): Promise<void> => {
+    await introduce(feed, workspaceId, userId, projectId, fired).catch((error: unknown) => options.onWarning(`first message of ${projectId}: ${String(error)}`));
+  };
+  const opening = (value: unknown): boolean => {
+    if (value !== undefined && typeof value !== "boolean") throw badRequest("openLead must be true or false");
+    return value === true;
+  };
   app.post(`${W}/projects`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
     const access = oneOf(wanted["access"] ?? "workspace", PROJECT_ACCESS, "bad_request", "access");
-    return c.json(await createProject(feed, workspaceId, me(c), name(wanted["name"], PROJECT_NAME_MAX), access, projectFields(wanted)), 201);
+    const open = opening(wanted["openLead"]);
+    const made = await createProject(feed, workspaceId, me(c), name(wanted["name"], PROJECT_NAME_MAX), access, projectFields(wanted));
+    if (open) await greet(workspaceId, me(c), made.id);
+    return c.json(made, 201);
   });
   app.get(`${W}/projects`, async (c) => c.json({ projects: await listProjects(pool, await member(c), me(c)) }));
   app.get(`${W}/projects/private`, async (c) => c.json({ projects: await listPrivate(pool, await member(c), me(c)) }));
@@ -506,7 +520,11 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     if (wanted["name"] !== undefined) change.name = name(wanted["name"], PROJECT_NAME_MAX);
     if (wanted["access"] !== undefined) change.access = oneOf(wanted["access"], PROJECT_ACCESS, "bad_request", "access");
     if (wanted["people"] !== undefined) change.people = people(wanted["people"]);
-    return c.json(await changeProject(feed, workspaceId, me(c), param(c, "p"), change));
+    const open = opening(wanted["openLead"]);
+    const led = open && (await pool.query("SELECT 1 FROM projects WHERE id = $1 AND lead_type = 'agent'", [param(c, "p")])).rowCount !== 0;
+    const changed = await changeProject(feed, workspaceId, me(c), param(c, "p"), change);
+    if (open && !led) await greet(workspaceId, me(c), changed.id);
+    return c.json(changed);
   });
   for (const [path, archived] of [["archive", true], ["restore", false]] as const) {
     app.post(`${W}/projects/:p/${path}`, async (c) => c.json(await archiveProject(feed, await member(c), me(c), param(c, "p"), archived)));

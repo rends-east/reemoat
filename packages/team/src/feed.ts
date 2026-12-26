@@ -34,6 +34,7 @@ export type FeedKind =
   | "unread.changed"
   | "preferences.changed"
   | "chat.changed"
+  | "checkin.changed"
   | "chat.deleted"
   | "doc.changed"
   | "doc.deleted"

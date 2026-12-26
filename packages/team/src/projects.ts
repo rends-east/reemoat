@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { pauseAutopilots } from "./autopilots.js";
+import { described, settleCheckin } from "./checkins.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
@@ -92,6 +93,7 @@ export async function announceProject(unit: Unit, workspaceId: string, projectId
   const { people, ...fields } = row;
   const data = { ...fields, ...(kind === "project.people" ? { people } : {}) };
   await unit.emit(workspaceId, kind, data, before === undefined ? {} : { before: { access: before.access, people: before.people } });
+  unit.defer(`checkin ${projectId}`, () => settleCheckin(unit, projectId));
 }
 
 export const heldProject = held;
@@ -122,6 +124,7 @@ async function setFields(unit: Unit, sight: Sight, before: Held, after: { access
       if (leadType === "person" && after.access === "private") await addPeople(unit.db, before.id, [leadId as string]);
     }
   }
+  if (change.description !== undefined && change.description !== before.description) await described(unit.db, before.id);
   await unit.db.query("UPDATE projects SET description = $2, status = $3, priority = $4, lead_type = $5, lead_id = $6, start_on = $7, due_on = $8 WHERE id = $1", [
     before.id,
     change.description === undefined ? before.description : longText(change.description, "description", before.description),

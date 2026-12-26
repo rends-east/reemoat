@@ -25,7 +25,7 @@ async function live(db: pg.PoolClient, taskId: string): Promise<boolean> {
 }
 
 async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<boolean> {
-  if (run.try >= (TRIES[run.error_code] ?? 1) || (run.fire_id !== null && run.task_id === null)) return false;
+  if (run.cause === "intro" || run.try >= (TRIES[run.error_code] ?? 1) || (run.fire_id !== null && run.task_id === null)) return false;
   const agent = (await unit.db.query("SELECT a.machine_id, a.archived, h.removed_at FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [run.agent_id])).rows[0];
   if (agent === undefined || agent.archived || agent.removed_at !== null) return false;
   const slot = run.doc_id === null ? "task_id" : "doc_id";
@@ -46,6 +46,7 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<bo
     rules: run.rules,
     step: run.step,
     setBy: run.set_by,
+    ...(run.lead_project === null ? {} : { leadProject: run.lead_project as string, fresh: true, resumeFrom: null }),
     ...(run.fire_id === null ? {} : { fireId: run.fire_id }),
     ...(run.wakeup_id === null ? {} : { wakeupId: run.wakeup_id }),
     ...(run.squad_id === null ? {} : { squadId: run.squad_id, squadRole: run.squad_role }),

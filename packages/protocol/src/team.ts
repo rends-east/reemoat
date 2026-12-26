@@ -163,6 +163,8 @@ export interface TeamClaimedRun {
   /** Sent only to a machine whose hello said `automations`: an autopilot's occasion with no task. */
   fire?: { id: string; number: number; title: string };
   agent: { id: string; name: string };
+  /** Sent only to a machine whose hello said `processes`: a scheduled check of this project, a turn of `chat`. */
+  checkin?: { project: string };
   /** Sent only to a machine whose hello said `settings`, and only where the agent has one set. */
   settings?: TeamRunSettings;
   /** Sent only to a machine whose hello said `extensions`, and only where there is one. */
@@ -418,6 +420,7 @@ function claimedRun(value: unknown): TeamClaimedRun {
     ...(chat === undefined ? {} : { chat }),
     ...(doc === undefined ? {} : { doc }),
     ...(fire === undefined ? {} : { fire }),
+    ...(one["checkin"] === undefined ? {} : { checkin: { project: id(object(one["checkin"])["project"]) } }),
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
     ...(one["settings"] === undefined ? {} : { settings: runSettings(one["settings"]) }),
     ...(one["skills"] === undefined ? {} : { skills: list(one["skills"], TEAM_SKILLS_MAX, claimedSkill) }),

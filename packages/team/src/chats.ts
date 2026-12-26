@@ -1,6 +1,7 @@
 import { freed } from "./limits.js";
 import type pg from "pg";
 import { actorSight, type Actor } from "./actor.js";
+import { chatSpoken, leadEnded, saidAfterChecks, settleChat } from "./checkins.js";
 import { masked } from "./answer.js";
 import { transaction } from "./db.js";
 import { mayStart, type Placed } from "./dispatch.js";
@@ -160,6 +161,7 @@ export async function changeChat(feed: Feed, workspaceId: string, userId: string
     await unit.db.query("UPDATE chats SET title = $2, status = $3 WHERE id = $1", [chatId, change.title ?? chat.title, change.status ?? chat.status]);
     if (change.status === "archived") await unlinkChat(unit.db, chatId, false);
     await changed(unit, chat);
+    if (change.status !== undefined) await settleChat(unit, chatId);
     return chatShown(unit.db, chatId);
   });
 }
@@ -181,6 +183,7 @@ export async function deleteChat(feed: Feed, store: Store | null, workspaceId: s
       await unit.db.query(`DELETE FROM ${table}`, [chatId]);
     }
     await unit.emitTo(workspaceId, "chat.deleted", { chatId }, [chat.user_id], {});
+    await settleChat(unit, chatId);
   });
 }
 
@@ -255,6 +258,7 @@ export async function sendMessage(feed: Feed, workspaceId: string, userId: strin
     await unit.db.query("UPDATE chats SET last_at = $2 WHERE id = $1", [chatId, now]);
     await announceRun(unit, workspaceId, run);
     await changed(unit, chat);
+    await chatSpoken(unit, chatId);
     return { message: await messageOf(unit.db, id), run, waiting };
   });
 }
@@ -263,7 +267,7 @@ export const queueOf = (pool: pg.Pool, workspaceId: string, userId: string, chat
   read(pool, workspaceId, userId, async (db, sight) => {
     await held(db, sight, chatId);
     const head = await headRun(db, chatId);
-    const { rows } = await db.query("SELECT * FROM messages WHERE chat_id = $1 AND place IS NULL AND id IS DISTINCT FROM $2 ORDER BY ord", [chatId, head?.message_id ?? null]);
+    const { rows } = await db.query("SELECT * FROM messages WHERE chat_id = $1 AND place IS NULL AND kind = 'message' AND id IS DISTINCT FROM $2 ORDER BY ord", [chatId, head?.message_id ?? null]);
     const waiting: object[] = [];
     for (const message of await messagesOf(db, rows)) {
       const run = (await db.query("SELECT * FROM runs WHERE message_id = $1 ORDER BY ord DESC LIMIT 1", [message.id])).rows[0];
@@ -274,7 +278,7 @@ export const queueOf = (pool: pg.Pool, workspaceId: string, userId: string, chat
 
 /** A message not yet taken and not at the head, with its run. */
 async function waitingOne(unit: Unit, chat: pg.QueryResultRow, messageId: string): Promise<{ message: pg.QueryResultRow; run: pg.QueryResultRow }> {
-  const message = (await unit.db.query("SELECT * FROM messages WHERE id = $1 AND chat_id = $2 AND place IS NULL", [messageId, chat.id])).rows[0];
+  const message = (await unit.db.query("SELECT * FROM messages WHERE id = $1 AND chat_id = $2 AND place IS NULL AND kind = 'message'", [messageId, chat.id])).rows[0];
   const run = (await unit.db.query("SELECT * FROM runs WHERE message_id = $1 AND status = 'queued'", [messageId])).rows[0];
   if (message === undefined || run === undefined || (await headRun(unit.db, chat.id))?.message_id === messageId) {
     throw new Refusal(409, "not_waiting", "that message is not waiting");
@@ -388,7 +392,7 @@ export async function markRead(feed: Feed, workspaceId: string, userId: string, 
   });
 }
 
-const enterFeed = (db: pg.PoolClient, messageId: string): Promise<unknown> => db.query("UPDATE messages SET place = nextval('message_place') WHERE id = $1 AND place IS NULL", [messageId]);
+const enterFeed = (db: pg.PoolClient, messageId: string): Promise<unknown> => db.query("UPDATE messages SET place = nextval('message_place') WHERE id = $1 AND place IS NULL AND kind = 'message'", [messageId]);
 
 /** A chat's run has been handed out: its message is in the feed from now. */
 export async function chatClaimed(unit: Unit, run: pg.QueryResultRow): Promise<void> {
@@ -396,7 +400,7 @@ export async function chatClaimed(unit: Unit, run: pg.QueryResultRow): Promise<v
   await changed(unit, (await unit.db.query("SELECT * FROM chats WHERE id = $1", [run.chat_id])).rows[0]);
 }
 
-async function reply(unit: Unit, run: pg.QueryResultRow, kind: string, text: string, error: object | null): Promise<string> {
+export async function reply(unit: Unit, run: pg.QueryResultRow, kind: string, text: string, error: object | null): Promise<string> {
   const id = newId("n");
   await unit.db.query(
     "INSERT INTO messages (id, place, workspace_id, chat_id, author, kind, text, run_id, error, at) VALUES ($1, nextval('message_place'), $2, $3, 'agent', $4, $5, $6, $7, $8)",
@@ -412,6 +416,7 @@ export async function chatEnded(unit: Unit, runId: string): Promise<void> {
   const chat = (await unit.db.query("SELECT * FROM chats WHERE id = $1", [run.chat_id])).rows[0];
   const message = (await unit.db.query("SELECT * FROM messages WHERE id = $1", [run.message_id])).rows[0];
   if (message === undefined) return;
+  if (message.kind !== "message") return leadEnded(unit, run, chat, message);
   const files = (await unit.db.query("SELECT id FROM files WHERE run_id IN (SELECT id FROM runs WHERE message_id = $1) AND message_id IS NULL", [message.id])).rows.map((row) => row.id as string);
   if (run.status === "succeeded") {
     await enterFeed(unit.db, message.id);
@@ -459,5 +464,7 @@ export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow): Pro
     ? "People in a group are talking to you. Your final message is your answer to them. Tools: team_chat_history (what was said before), team_chat_file (send a file with the answer) and team_file_get. The team's tasks and documents are closed here."
     : "A person is chatting with you. Your final message is your answer to them. Tools: team_chat_history (what was said before), team_chat_file (send a file with the answer), " +
     "team_file_get, and team_read, team_people, team_comment, team_task_update and team_task_create for the team's tasks.";
-  return [row.instructions, channel ?? "", message.text, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
+  const said = await saidAfterChecks(db, row.chat_id, row.message_id);
+  const checked = said === null ? "" : `After a scheduled check you wrote here:\n${said}`;
+  return [row.instructions, channel ?? "", checked, message.text, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
 }
