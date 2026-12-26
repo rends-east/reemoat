@@ -27,7 +27,12 @@ export async function personActed(db: pg.PoolClient, taskId: string): Promise<vo
 
 /** The chain of what an agent causes from inside the run. */
 export async function chainAfter(db: pg.PoolClient, runId: string): Promise<number> {
-  const row = (await db.query("SELECT r.chain, r.ord < t.person_mark AS acted FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = $1", [runId])).rows[0];
+  const { rows } = await db.query(
+    "SELECT r.chain, r.ord < COALESCE(t.person_mark, d.person_mark) AS acted FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN docs d ON d.id = r.doc_id " +
+      "WHERE r.id = $1 AND (t.id IS NOT NULL OR d.id IS NOT NULL)",
+    [runId],
+  );
+  const row = rows[0];
   return row === undefined || row.acted ? 1 : row.chain + 1;
 }
 

@@ -16,6 +16,7 @@ import { emitTask, heldTask, loadTask, viewedTask, type Task } from "./tasks.js"
 import { longText } from "./text.js";
 import { announceTask, projectOf } from "./thread.js";
 import { around, closed, linksOf, requireNoCircle, waitingOf, type Links } from "./ties.js";
+import { dropProjectViews } from "./views.js";
 
 /** Making, changing, moving and deleting tasks, with what each does to the tasks around. */
 
@@ -436,6 +437,7 @@ export async function deleteProject(feed: Feed, store: Store | null, workspaceId
         await emitTask(unit, workspaceId, "task.changed", await loadTask(unit.db, row.id), projectId);
       }
     }
+    await dropProjectViews(unit, workspaceId, projectId, { access: project.access, people });
     await unit.db.query("DELETE FROM project_people WHERE project_id = $1", [projectId]);
     await unit.db.query("DELETE FROM projects WHERE id = $1", [projectId]);
     await unit.emit(workspaceId, "project.gone", { id: projectId }, { before: { access: project.access, people } });

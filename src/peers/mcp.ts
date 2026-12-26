@@ -170,7 +170,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
             desk !== null ? TASK_INSTRUCTIONS : null,
             desk?.isDispatch(caller) === true ? DISPATCH_INSTRUCTIONS : null,
             desk?.isBoardAgent(caller) === true ? BOARD_AGENT_INSTRUCTIONS : null,
-            run !== null ? teamInstructions(hub.listsTeamChat(caller)) : null,
+            run !== null ? teamInstructions(hub.listsTeamChat(caller), hub.listsTeamDoc(caller)) : null,
             SUBAGENT_INSTRUCTIONS,
           ]
             .filter((part): part is string => part !== null)

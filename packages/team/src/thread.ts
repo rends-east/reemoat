@@ -28,6 +28,7 @@ export interface Comment {
   createdAt: number;
   editedAt: number | null;
   resolved: { at: number; by: string } | null;
+  pinned: { at: number; by: string } | null;
   deleted: boolean;
   system: SystemLine | null;
   files: TeamFile[];
@@ -47,6 +48,7 @@ function commentOf(row: pg.QueryResultRow, files: TeamFile[]): Comment {
     createdAt: Number(row.created_at),
     editedAt: row.edited_at === null ? null : Number(row.edited_at),
     resolved: row.resolved_at === null ? null : { at: Number(row.resolved_at), by: row.resolved_by },
+    pinned: row.pinned_at === null ? null : { at: Number(row.pinned_at), by: row.pinned_by },
     deleted: row.deleted,
     system: row.system,
     files,

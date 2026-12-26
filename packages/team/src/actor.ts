@@ -7,7 +7,7 @@ import { guest, requireSight, ROLES, sightOf, type Sight } from "./sight.js";
 /** Who asks: a person, or an agent working for one with the token of its run. */
 export interface Actor {
   userId: string;
-  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; workspaceId: string; ownerId: string; hash: string } | null;
+  run: { id: string; agentId: string; taskId: string | null; chatId: string | null; docId: string | null; workspaceId: string; ownerId: string; hash: string } | null;
 }
 
 export const personActor = (userId: string): Actor => ({ userId, run: null });
@@ -29,12 +29,12 @@ const LIVE = "r.status IN ('claimed', 'waiting_folder', 'running') AND NOT r.can
 export async function runActor(pool: pg.Pool, token: string): Promise<Actor> {
   const hash = hashed(token);
   const { rows } = await pool.query(
-    `SELECT r.id, r.agent_id, r.task_id, r.chat_id, r.workspace_id, r.started_by, h.owner_id FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
+    `SELECT r.id, r.agent_id, r.task_id, r.chat_id, r.doc_id, r.workspace_id, r.started_by, h.owner_id FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.token_hash = $1 AND ${LIVE}`,
     [hash],
   );
   const row = rows[0];
   if (row === undefined) throw expired();
-  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, chatId: row.chat_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash } };
+  return { userId: row.started_by, run: { id: row.id, agentId: row.agent_id, taskId: row.task_id, chatId: row.chat_id, docId: row.doc_id, workspaceId: row.workspace_id, ownerId: row.owner_id, hash } };
 }
 
 /** For an agent, what both the person it works for and its machine's owner see, with the lower of their roles. */
@@ -74,6 +74,25 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/chats\/\w+\/messages$/ },
   { method: "GET", path: /^\/search$/ },
   { method: "GET", path: /^\/labels$/ },
+  { method: "GET", path: /^\/views(\/\w+(\/tasks)?)?$/ },
+  { method: "GET", path: /^\/pins$/ },
+  { method: "POST", path: /^\/pins$/, fields: ["type", "id"] },
+  { method: "DELETE", path: /^\/pins\/\w+\/\w+$/ },
+  { method: "POST", path: /^\/comments\/\w+\/pin$/ },
+  { method: "DELETE", path: /^\/comments\/\w+\/pin$/ },
+  { method: "GET", path: /^\/docs$/ },
+  { method: "GET", path: /^\/docs\/\w+$/ },
+  { method: "GET", path: /^\/docs\/\w+\/versions(\/\w+)?$/ },
+  { method: "GET", path: /^\/docs\/\w+\/(comments|runs)$/ },
+  { method: "POST", path: /^\/docs$/ },
+  { method: "PATCH", path: /^\/docs\/\w+$/ },
+  { method: "POST", path: /^\/docs\/\w+\/edits$/ },
+  { method: "POST", path: /^\/docs\/reorder$/ },
+  { method: "POST", path: /^\/docs\/\w+\/move$/, fields: ["folderId"] },
+  { method: "POST", path: /^\/docs\/\w+\/comments$/, fields: ["text", "parentId"] },
+  { method: "POST", path: /^\/doc-folders$/ },
+  { method: "PATCH", path: /^\/doc-folders\/\w+$/ },
+  { method: "POST", path: /^\/doc-folders\/\w+\/move$/, fields: ["parentId"] },
 ];
 
 const forbidden = (): Refusal => new Refusal(403, "run_forbidden", "an agent may not do this");

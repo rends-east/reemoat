@@ -8,11 +8,12 @@ import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "
 import { changeAgent, createAgent, listAgents, listMachines, restoreAgent, renameMachine } from "./agents.js";
 import { previewStarts } from "./assign.js";
 import { chatRoutes } from "./chatroutes.js";
+import { docRoutes, isDocWrite } from "./docroutes.js";
 import { inboxRoutes } from "./inboxroutes.js";
 import { changeTask, changeTasks, createTask, deleteProject, deleteTask, deleteTasks, moveTask, type TaskChange } from "./edits.js";
 import { changeLabel, createLabel, deleteLabel, LABEL_COLORS, listLabels } from "./labels.js";
 import { searchTasks } from "./search.js";
-import { deleteComment, editComment, listComments, postComment, previewComment, resolveComment } from "./comments.js";
+import { deleteComment, editComment, listComments, pinComment, postComment, previewComment, resolveComment } from "./comments.js";
 import type { Feed } from "./feed.js";
 import { fileRoutes, fileTickets, ticketedContent } from "./fileroutes.js";
 import { requireStore } from "./files.js";
@@ -31,6 +32,7 @@ import { cancelRun, readEvents, readRun } from "./runs.js";
 import { ROLES, type Role } from "./sight.js";
 import { usablePrefix, usableSlug } from "./slugs.js";
 import { listTasks, PRIORITIES, readTask, TASK_STATUSES } from "./tasks.js";
+import { viewRoutes } from "./viewroutes.js";
 import { longText } from "./text.js";
 import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
@@ -58,6 +60,7 @@ export interface AppOptions {
 type Env = { Variables: { person: Person; credential: string; actor: Actor } };
 
 const BODY_BYTES = 1024 * 1024;
+const DOC_BODY_BYTES = 6 * 1024 * 1024;
 const UPLOAD_PATH = /^\/team\/v1\/workspaces\/[^/]+\/files$/;
 const FILES_AT_ONCE = 20;
 const NAME_MAX = 80;
@@ -268,9 +271,11 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     c.set("credential", credential ?? "");
     return next();
   });
-  const limited = bodyLimit({ maxSize: BODY_BYTES, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") });
+  const limit = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") });
+  const limited = limit(BODY_BYTES);
+  const larger = limit(DOC_BODY_BYTES);
   // A file's bytes are counted as they are written instead.
-  app.use("/team/v1/*", (c, next) => (c.req.method === "POST" && UPLOAD_PATH.test(c.req.path) ? next() : limited(c, next)));
+  app.use("/team/v1/*", (c, next) => (c.req.method === "POST" && UPLOAD_PATH.test(c.req.path) ? next() : (isDocWrite(c.req.method, c.req.path) ? larger : limited)(c, next)));
   // An agent's token opens only what its list names.
   app.use("/team/v1/*", async (c, next) => {
     const run = c.get("actor").run;
@@ -294,6 +299,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   chatRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   inboxRoutes(app, { pool, feed, me, member, body });
+  viewRoutes(app, { pool, feed, me, actor, member, body });
+  docRoutes(app, { pool, feed, tell, actor, member, body });
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);
     const made = await createWorkspace(
@@ -628,6 +635,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     await deleteComment(feed, options.store, await member(c), me(c), param(c, "c"), tell);
     return c.body(null, 204);
   });
+  app.post(`${W}/comments/:c/pin`, async (c) => c.json(await pinComment(feed, await member(c), actor(c), param(c, "c"), true)));
+  app.delete(`${W}/comments/:c/pin`, async (c) => c.json(await pinComment(feed, await member(c), actor(c), param(c, "c"), false)));
   app.post(`${W}/comments/:c/resolve`, async (c) => c.json(await resolveComment(feed, await member(c), me(c), param(c, "c"), true)));
   app.delete(`${W}/comments/:c/resolve`, async (c) => c.json(await resolveComment(feed, await member(c), me(c), param(c, "c"), false)));
 

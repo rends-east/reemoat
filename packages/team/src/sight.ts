@@ -135,6 +135,8 @@ export interface Scope {
   tasks?: Record<string, string | null>;
   /** The one person a personal row is for. */
   to?: string;
+  /** Whose a view is, and whether it is or was shared. */
+  view?: { owner: string; shared: boolean };
 }
 
 export interface Seen {
@@ -144,7 +146,7 @@ export interface Seen {
 
 const HIDDEN: Seen = { kind: "hidden" };
 
-const PERSONAL = new Set(["inbox.changed", "unread.changed", "preferences.changed"]);
+const PERSONAL = new Set(["inbox.changed", "unread.changed", "preferences.changed", "pins.changed", "view_preferences.changed"]);
 
 /** One feed row as `sight` may read it; `projects` is what `visibleProjects` answered. */
 export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: string, data: any, scope: Scope): Seen {
@@ -200,6 +202,17 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return sawBefore() ? { kind, data } : HIDDEN;
     case "task.deleted":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "doc.changed":
+    case "doc.deleted":
+    case "docs.tree":
+    case "doc.comments":
+      return outsider ? HIDDEN : { kind, data };
+    case "view.changed":
+    case "view.deleted": {
+      if (scope.view?.owner === sight.userId) return { kind, data };
+      const project = scope.project ?? null;
+      return scope.view?.shared === true && !outsider && (project === null || projects.has(project) || sawBefore()) ? { kind, data } : HIDDEN;
+    }
     case "label.created":
     case "label.changed":
     case "label.deleted":

@@ -84,9 +84,11 @@ async function peek(store: Store, id: string, at: number, length: number): Promi
 }
 
 /** The bytes are kept first; a row that cannot be made takes them away again. */
-export async function upload(feed: Feed, pool: pg.Pool, store: Store, workspaceId: string, actor: Actor, name: string, incoming: IncomingMessage, answer = false): Promise<TeamFile> {
+export async function upload(feed: Feed, pool: pg.Pool, store: Store, workspaceId: string, actor: Actor, name: string, incoming: IncomingMessage, answer = false, kept = false): Promise<TeamFile> {
   try {
-    await transaction(pool, (db) => actorSight(db, workspaceId, actor));
+    const sight = await transaction(pool, (db) => actorSight(db, workspaceId, actor));
+    if (kept) need(sight, "owner", "admin", "member");
+    if (kept && answer) throw badRequest("a file is a document's or an answer's");
     // A file that goes with a chat's answer.
     const turn = answer ? actor.run : null;
     if (answer && turn?.chatId == null) throw badRequest("only a chat's agent sends a file with its answer");
@@ -99,8 +101,8 @@ export async function upload(feed: Feed, pool: pg.Pool, store: Store, workspaceI
       return await feed.write(async (unit) => {
         await enterActor(unit, workspaceId, actor);
         const { rows } = await unit.db.query(
-          "INSERT INTO files (id, workspace_id, name, size, type, width, height, by_type, by_id, created_at, chat_id, run_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *",
-          [id, workspaceId, name, size, look.type, look.width, look.height, who.type, who.id, Date.now(), turn?.chatId ?? null, turn?.id ?? null],
+          "INSERT INTO files (id, workspace_id, name, size, type, width, height, by_type, by_id, created_at, chat_id, run_id, kept) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *",
+          [id, workspaceId, name, size, look.type, look.width, look.height, who.type, who.id, Date.now(), turn?.chatId ?? null, turn?.id ?? null, kept],
         );
         return fileOf(rows[0]);
       });
@@ -120,7 +122,7 @@ export async function attach(db: pg.PoolClient, workspaceId: string, by: { type:
   if (wanted.length === 0) return;
   const { rowCount } = await db.query(
     "UPDATE files SET task_id = $5, comment_id = $6 WHERE id = ANY($1) AND workspace_id = $2 AND by_type = $3 AND by_id = $4 " +
-      "AND chat_id IS NULL AND (task_id IS NULL OR ($6::text IS NOT NULL AND comment_id = $6))",
+      "AND chat_id IS NULL AND NOT kept AND (task_id IS NULL OR ($6::text IS NOT NULL AND comment_id = $6))",
     [wanted, workspaceId, by.type, by.id, taskId, commentId],
   );
   if (rowCount !== wanted.length) throw new Refusal(409, "file_taken", "only your own files that are not attached elsewhere can be attached");
@@ -138,7 +140,11 @@ export async function discard(unit: Unit, store: Store | null, condition: string
 export async function heldFile(db: pg.PoolClient, sight: Sight, actor: Actor, fileId: string): Promise<pg.QueryResultRow> {
   const row = (await db.query("SELECT * FROM files WHERE id = $1 AND workspace_id = $2", [fileId, sight.workspaceId])).rows[0];
   if (row === undefined) throw notFound();
-  if (row.chat_id !== null) {
+  if (row.kept) {
+    // A document's file: every member's by its id, a guest only their own.
+    const who = authorOf(actor);
+    if (guest(sight) && (row.by_type !== who.type || row.by_id !== who.id)) throw notFound();
+  } else if (row.chat_id !== null) {
     // Its chat's person, and the agent of one of that chat's runs.
     const chat = await db.query("SELECT 1 FROM chats WHERE id = $1 AND user_id = $2", [row.chat_id, sight.userId]);
     if (guest(sight) || chat.rowCount === 0 || (actor.run !== null && actor.run.chatId !== row.chat_id)) throw notFound();
@@ -188,7 +194,7 @@ export async function deleteFile(feed: Feed, store: Store, workspaceId: string, 
     const row = await heldFile(unit.db, sight, actor, fileId);
     // A chat's files go with its messages and drafts.
     if (row.chat_id !== null) throw new Refusal(409, "file_taken", "that file belongs to a chat");
-    if (guest(sight)) need(sight, "owner");
+    if (guest(sight) && !row.kept) need(sight, "owner");
     if (row.by_type !== "person" || row.by_id !== actor.userId) need(sight, "owner", "admin");
     await discard(unit, store, "id = $1", [fileId]);
     if (row.task_id === null) return;
@@ -201,7 +207,7 @@ export async function deleteFile(feed: Feed, store: Store, workspaceId: string, 
 /** Drafts nobody attached, and bytes with no row, once a day old. */
 export async function sweep(pool: pg.Pool, store: Store): Promise<void> {
   const before = Date.now() - STALE_MS;
-  const drafts = await pool.query("DELETE FROM files WHERE task_id IS NULL AND chat_id IS NULL AND created_at < $1 RETURNING id", [before]);
+  const drafts = await pool.query("DELETE FROM files WHERE task_id IS NULL AND chat_id IS NULL AND NOT kept AND created_at < $1 RETURNING id", [before]);
   for (const row of drafts.rows) await store.remove(row.id);
   const old = (await store.list()).filter((one) => one.at < before);
   if (old.length === 0) return;

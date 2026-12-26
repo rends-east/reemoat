@@ -220,9 +220,9 @@ export class Hub {
     if (socket.readyState !== WebSocket.OPEN) return;
     const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
     await pool.query(
-      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats) VALUES ($1, $2, $3, $4, $5, $6) " +
-        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, removed_at = NULL",
-      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true],
+      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs) VALUES ($1, $2, $3, $4, $5, $6, $7) " +
+        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, removed_at = NULL",
+      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true],
     );
     const older = this.links.get(machine.id);
     this.links.set(machine.id, link);

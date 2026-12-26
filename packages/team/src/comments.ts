@@ -242,7 +242,7 @@ export async function deleteComment(feed: Feed, store: Store | null, workspaceId
     await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
     await discard(unit, store, "comment_id = $1", [commentId]);
     if (await answered(unit.db, commentId)) {
-      const { rows } = await unit.db.query("UPDATE comments SET deleted = true, text = '', mentions = '[]', resolved_at = NULL, resolved_by = NULL WHERE id = $1 RETURNING *", [commentId]);
+      const { rows } = await unit.db.query("UPDATE comments SET deleted = true, text = '', mentions = '[]', resolved_at = NULL, resolved_by = NULL, pinned_at = NULL, pinned_by = NULL WHERE id = $1 RETURNING *", [commentId]);
       await announceComment(unit, rows[0], "comment.changed");
     } else {
       let gone: pg.QueryResultRow | undefined = held;
@@ -272,5 +272,21 @@ export async function resolveComment(feed: Feed, workspaceId: string, userId: st
     const { rows } = await unit.db.query("UPDATE comments SET resolved_at = $2, resolved_by = $3 WHERE id = $1 RETURNING *", [commentId, resolved ? Date.now() : null, resolved ? userId : null]);
     await announceComment(unit, rows[0], "comment.changed");
     return seenComment(sight, await fullComment(unit.db, rows[0]));
+  });
+}
+
+/** Keeps a comment at the top of its task; no history, notice or run comes of it. */
+export async function pinComment(feed: Feed, workspaceId: string, actor: Actor, commentId: string, pinned: boolean): Promise<Comment> {
+  return feed.write(async (unit) => {
+    const sight = await enterActor(unit, workspaceId, actor);
+    need(sight, "owner", "admin", "member");
+    let row = await heldComment(unit.db, sight, commentId);
+    if (row.deleted) throw notFound();
+    if ((row.pinned_at !== null) !== pinned) {
+      const by = pinned ? authorOf(actor).id : null;
+      row = (await unit.db.query("UPDATE comments SET pinned_at = $2, pinned_by = $3 WHERE id = $1 RETURNING *", [commentId, pinned ? Date.now() : null, by])).rows[0];
+      await announceComment(unit, row, "comment.changed");
+    }
+    return seenComment(sight, await fullComment(unit.db, row));
   });
 }

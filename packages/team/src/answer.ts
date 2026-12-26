@@ -20,7 +20,7 @@ const SECRETS = [
 
 export const masked = (text: string): string => SECRETS.reduce((read, secret) => read.replace(secret, "[secret removed]"), text);
 
-const bare = (text: string): boolean => BARE.has(text.trim().replace(/[\s\p{P}]+$/u, "").toLowerCase());
+export const bare = (text: string): boolean => BARE.has(text.trim().replace(/[\s\p{P}]+$/u, "").toLowerCase());
 
 export async function answer(unit: Unit, run: pg.QueryResultRow, text: string, tell: Tell): Promise<void> {
   if (text.trim() === "" || (run.trigger_id !== null && bare(text))) return;

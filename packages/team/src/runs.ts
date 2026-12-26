@@ -7,6 +7,8 @@ import { release } from "./dispatch.js";
 import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { cancelChatRun, chatClaimed, chatEnded, chatPrompt } from "./chats.js";
 import { record } from "./history.js";
+import { docAnswer, docPrompt } from "./discussions.js";
+import { personSees } from "./docsight.js";
 import { runEnded } from "./notify.js";
 import type { Tell } from "./members.js";
 import { promptFor } from "./prompt.js";
@@ -16,9 +18,10 @@ import { guest, need, requireSight, seenRun, seesProject, sightOf, taskCondition
 
 export interface Run {
   id: string;
-  /** Null for a run of a chat. */
+  /** A run is of a task, a chat or a document: one of the three ids. */
   taskId: string | null;
   chatId: string | null;
+  docId: string | null;
   agentId: string;
   machineId: string;
   status: string;
@@ -60,6 +63,7 @@ export function runOf(row: pg.QueryResultRow): Run {
     id: row.id,
     taskId: row.task_id,
     chatId: row.chat_id,
+    docId: row.doc_id,
     agentId: row.agent_id,
     machineId: row.machine_id,
     status: row.status,
@@ -99,6 +103,7 @@ export interface Queued {
   cause?: string;
   chatId?: string;
   messageId?: string;
+  docId?: string;
 }
 
 export async function queueRun(
@@ -111,8 +116,8 @@ export async function queueRun(
   more: Queued = {},
 ): Promise<Run> {
   const { rows } = await unit.db.query(
-    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id) " +
-      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING *",
+    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id) " +
+      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING *",
     [
       newId("r"),
       workspaceId,
@@ -135,30 +140,43 @@ export async function queueRun(
       more.cause ?? "assign",
       more.chatId ?? null,
       more.messageId ?? null,
+      more.docId ?? null,
     ],
   );
   unit.after(() => notify(agent.machineId));
   return runOf(rows[0]);
 }
 
-/** A run's row in the feed is read by who sees its task's project. */
+/** A run's row in the feed is read by who sees what it is of. */
 export async function announceRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
-  await unit.emit(workspaceId, "run.changed", run, await readers(unit.db, run.taskId, run.chatId));
-  if (FINAL.has(run.status)) unit.defer(`run ${run.id}`, () => (run.chatId === null ? runEnded(unit, run.id) : chatEnded(unit, run.id)));
+  // Of a document the row is a hint: an old row of the feed outlives who could see the document then.
+  const said = run.docId === null ? run : { ...run, text: null, sessionId: null, handover: null };
+  await unit.emit(workspaceId, "run.changed", said, await readers(unit.db, run.taskId, run.chatId, run.docId, run.startedBy));
+  if (FINAL.has(run.status) && run.docId === null) unit.defer(`run ${run.id}`, () => (run.chatId === null ? runEnded(unit, run.id) : chatEnded(unit, run.id)));
 }
 
-/** Who a run's rows are for: who sees its task, or the one person of its chat. */
-async function readers(db: pg.PoolClient, taskId: string | null, chatId: string | null): Promise<Scope> {
+/** Who a run's rows are for: who sees its task or its document, or the one person of its chat. */
+async function readers(db: pg.PoolClient, taskId: string | null, chatId: string | null, docId: string | null, startedBy: string): Promise<Scope> {
   if (chatId !== null) return { to: (await db.query("SELECT user_id FROM chats WHERE id = $1", [chatId])).rows[0]?.user_id ?? "" };
+  if (docId !== null) {
+    const doc = (await db.query("SELECT visibility, owner_id FROM docs WHERE id = $1", [docId])).rows[0];
+    // Of a document that is gone, its initiator's alone.
+    if (doc === undefined) return { to: startedBy };
+    return doc.visibility === "workspace" ? {} : { to: doc.owner_id };
+  }
   return { project: (await db.query("SELECT project_id FROM tasks WHERE id = $1", [taskId])).rows[0]?.project_id ?? null };
 }
 
-/** The run, if `sight` sees its task, or it is of their own chat. */
+/** The run, if `sight` sees its task or document, or it is of their own chat. */
 async function held(db: pg.PoolClient, sight: Sight, runId: string): Promise<pg.QueryResultRow> {
   const params: unknown[] = [runId, sight.workspaceId];
+  const task = `(r.task_id IS NOT NULL AND ${taskCondition(sight, params, "t.project_id")})`;
+  const person = `$${params.push(sight.userId)}`;
+  const inside = `$${params.push(!guest(sight))}::boolean`;
   const { rows } = await db.query(
-    "SELECT r.* FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats h ON h.id = r.chat_id WHERE r.id = $1 AND r.workspace_id = $2 " +
-      `AND ((r.task_id IS NOT NULL AND ${taskCondition(sight, params, "t.project_id")}) OR (h.user_id = $${params.push(sight.userId)} AND $${params.push(!guest(sight))}::boolean))`,
+    "SELECT r.*, d.visibility AS doc_visibility FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats h ON h.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id " +
+      `WHERE r.id = $1 AND r.workspace_id = $2 AND (${task} OR (h.user_id = ${person} AND ${inside}) OR ` +
+      `(r.doc_id IS NOT NULL AND ${inside} AND CASE WHEN d.id IS NULL THEN r.started_by = ${person} ELSE d.visibility = 'workspace' OR d.owner_id = ${person} END))`,
     params,
   );
   if (rows[0] === undefined) throw notFound();
@@ -174,6 +192,8 @@ export async function readRun(pool: pg.Pool, workspaceId: string, actor: Actor, 
       const sight = await actorSight(db, workspaceId, actor);
       const row = await held(db, sight, runId);
       if (row.chat_id !== null && actor.run !== null && actor.run.chatId !== row.chat_id) throw notFound();
+      // A private document's run is closed to an agent whose person's private documents are.
+      if (row.doc_id !== null && row.doc_visibility !== "workspace" && actor.run !== null && actor.run.ownerId !== actor.userId) throw notFound();
       return seenRun(sight, runOf(row));
     },
     reading,
@@ -217,6 +237,15 @@ export async function cancelRun(feed: Feed, workspaceId: string, userId: string,
 
 /** Why a run may no longer be handed out: asked in the claiming transaction, under the workspace's lock. */
 async function barred(unit: Unit, row: pg.QueryResultRow): Promise<{ code: string | null; message: string | null } | null> {
+  if (row.doc_id !== null) {
+    const doc = { visibility: row.doc_visibility, owner_id: row.doc_owner };
+    for (const person of [row.started_by, row.owner_id]) {
+      if (row.doc_visibility === null || !(await personSees(unit.db, row.workspace_id, person, doc))) {
+        return { code: "access_revoked", message: "somebody behind this run no longer sees its document" };
+      }
+    }
+    return null;
+  }
   const sights: Sight[] = [];
   for (const person of [row.started_by, row.owner_id]) {
     const sight = await sightOf(unit.db, row.workspace_id, person);
@@ -232,10 +261,10 @@ async function session(db: pg.PoolClient, run: pg.QueryResultRow): Promise<strin
   if (run.fresh) return null;
   const { rows } = await db.query(
     "SELECT session_id FROM (SELECT DISTINCT ON (session_id) session_id, id, ord, status, error_code FROM runs " +
-      "WHERE COALESCE(task_id, chat_id) = $1 AND agent_id = $2 AND machine_id = $3 AND session_id IS NOT NULL AND status IN ('succeeded', 'failed', 'cancelled') ORDER BY session_id, ord DESC) s " +
+      "WHERE COALESCE(task_id, chat_id, doc_id) = $1 AND agent_id = $2 AND machine_id = $3 AND session_id IS NOT NULL AND status IN ('succeeded', 'failed', 'cancelled') ORDER BY session_id, ord DESC) s " +
       "WHERE NOT (status = 'failed' AND COALESCE(error_code, '') IN ('context_overflow', 'iteration_limit', 'api_invalid_request')) " +
       "ORDER BY (id = $4) DESC NULLS LAST, ord DESC LIMIT 1",
-    [run.task_id ?? run.chat_id, run.agent_id, run.machine_id, run.resume_from],
+    [run.task_id ?? run.chat_id ?? run.doc_id, run.agent_id, run.machine_id, run.resume_from],
   );
   return rows[0]?.session_id ?? null;
 }
@@ -255,8 +284,9 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         "SELECT q.id FROM (SELECT r.id, r.ord, r.agent_id, row_number() OVER (PARTITION BY r.agent_id ORDER BY r.ord) AS place FROM runs r " +
         "WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) AND (r.not_before IS NULL OR r.not_before <= $4) " +
         "AND (r.chat_id IS NULL OR (SELECT chats FROM machines WHERE id = $1)) " +
-        // One turn of a task or a chat at a time; a chat's go in the order their messages were sent.
-        "AND NOT EXISTS (SELECT 1 FROM runs o WHERE COALESCE(o.task_id, o.chat_id) = COALESCE(r.task_id, r.chat_id) AND o.agent_id = r.agent_id " +
+        "AND (r.doc_id IS NULL OR (SELECT docs FROM machines WHERE id = $1)) " +
+        // One turn of a task, a chat or a document at a time; a chat's go in the order their messages were sent.
+        "AND NOT EXISTS (SELECT 1 FROM runs o WHERE COALESCE(o.task_id, o.chat_id, o.doc_id) = COALESCE(r.task_id, r.chat_id, r.doc_id) AND o.agent_id = r.agent_id " +
         "AND (o.status IN ('claimed', 'waiting_folder', 'running') OR (o.status = 'queued' AND " +
         "(COALESCE((SELECT ord FROM messages WHERE id = o.message_id), o.ord), o.ord) < (COALESCE((SELECT ord FROM messages WHERE id = r.message_id), r.ord), r.ord))))) q " +
         "JOIN agents a ON a.id = q.agent_id " +
@@ -265,8 +295,9 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       [machineId, workspaces, max, Date.now()],
     );
     const { rows } = await unit.db.query(
-      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, t.number, t.title, t.description, t.project_id, j.access, h.owner_id, c.number AS chat_number, c.title AS chat_title " +
-        "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id " +
+      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, t.number, t.title, t.description, t.project_id, j.access, h.owner_id, c.number AS chat_number, c.title AS chat_title, " +
+        "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner " +
+        "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id " +
         "LEFT JOIN projects j ON j.id = t.project_id WHERE r.id = ANY($1) ORDER BY r.ord",
       [taken.rows.map((row) => row.id)],
     );
@@ -290,7 +321,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       const run: TeamClaimedRun = {
         run: row.id,
         attempt: row.attempt,
-        prompt: row.chat_id === null ? await promptFor(unit.db, row) : await chatPrompt(unit.db, row),
+        prompt: row.chat_id !== null ? await chatPrompt(unit.db, row) : row.doc_id !== null ? await docPrompt(unit.db, row) : await promptFor(unit.db, row),
         cwd: row.cwd,
         mode: row.mode,
         harness: row.harness,
@@ -298,7 +329,8 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         resume: await session(unit.db, row),
         token: credential.token,
         workspace: row.workspace_id,
-        task: row.chat_id === null ? { id: row.task_id, number: row.number, title: row.title } : null,
+        task: row.task_id !== null ? { id: row.task_id, number: row.number, title: row.title } : null,
+        ...(row.doc_id === null ? {} : { doc: { id: row.doc_id, number: row.doc_number, title: row.doc_title } }),
         ...(row.chat_id === null ? {} : { chat: { id: row.chat_id, number: row.chat_number, title: row.chat_title } }),
         agent: { id: row.agent_id, name: row.agent_name },
       };
@@ -393,7 +425,7 @@ export async function appendEvents(feed: Feed, machineId: string, runId: string,
         [runId, JSON.stringify(fresh.map((event) => ({ ...event, kind: clean(event.kind), data: cleanJson(event.data) })))],
       );
       await unit.db.query("UPDATE runs SET last_event = $2 WHERE id = $1", [runId, last]);
-      await unit.emit(row.workspace_id, "run.events", { run: runId, last }, await readers(unit.db, row.task_id, row.chat_id));
+      await unit.emit(row.workspace_id, "run.events", { run: runId, last }, await readers(unit.db, row.task_id, row.chat_id, row.doc_id, row.started_by));
     }
     return gap ? { refused: "gap", last } : {};
   });
@@ -433,6 +465,7 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
     await announceRun(unit, row.workspace_id, runOf(rows[0]));
     if (!row.cancelling && finish.outcome === "failed") await failed(unit, rows[0], tell);
     if (!row.cancelling && row.task_id !== null && finish.outcome === "succeeded") await answer(unit, rows[0], text, tell);
+    if (!row.cancelling && row.doc_id !== null && finish.outcome === "succeeded") await docAnswer(unit, rows[0], text);
     await release(unit, row.workspace_id, runId, tell);
     // A run held back behind this one can be claimed now.
     unit.after(() => tell.notify(machineId));

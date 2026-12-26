@@ -7,9 +7,10 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from "nod
 export interface TeamGrant {
   token: string;
   workspace: string;
-  /** Null for a turn of a chat. */
+  /** Null for a turn of a chat or a run of a document. */
   task: string | null;
   chat?: string;
+  doc?: string;
   /** The agent's working folder: what it may attach lies under it. */
   folder: string;
 }
@@ -30,7 +31,10 @@ const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocke
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
 
 const text = (description: string): Record<string, unknown> => ({ type: "string", description });
-const TASK = text("A task's id; left out, the task you are working on. In a chat there is none, so give it.");
+const TASK = text("A task's id; left out, the task you are working on. In a chat or on a document there is none, so give it.");
+const DOC = text("A document's id; left out, the document you were called on. A run of a task or a chat has none, so give it.");
+const SCOPE = { type: "string", enum: ["all", "workspace", "private"], description: "Left out: the workspace's shared ones." };
+const FOLDER = { type: ["string", "null"], description: "A folder's id, from team_docs; null for the top." };
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[] = [], readOnly = false): Record<string, unknown> {
   return {
@@ -104,21 +108,66 @@ export const TEAM_TOOLS = [
   ),
 ];
 
+const DOC_TOOLS = [
+  tool("team_docs", "List the workspace's documents and their folders.", { scope: SCOPE }, [], true),
+  tool("team_doc_search", "Find documents by words in their title or text.", { q: { type: "string" }, scope: SCOPE }, ["q"], true),
+  tool("team_doc_read", "Read a document: its Markdown, 50,000 characters a call, with its `revision` and the `next` place to read from.", { docId: DOC, from: { type: "integer" } }, [], true),
+  tool(
+    "team_doc_create",
+    "Make a new document.",
+    { title: { type: "string" }, content: text("Markdown."), folderId: FOLDER, visibility: { type: "string", enum: ["workspace", "private"] }, message: text("A note on this version.") },
+    ["title"],
+  ),
+  tool(
+    "team_doc_edit",
+    "Change parts of a document's text; the preferred way to change it. Each `old` must occur exactly once unless `all`; the edits apply in turn, all or none.",
+    {
+      docId: DOC,
+      edits: {
+        type: "array",
+        minItems: 1,
+        maxItems: 100,
+        items: { type: "object", properties: { old: { type: "string" }, new: { type: "string" }, all: { type: "boolean" } }, required: ["old", "new"], additionalProperties: false },
+      },
+      message: text("A note on this version."),
+    },
+    ["edits"],
+  ),
+  tool(
+    "team_doc_write",
+    "Replace a document's title or whole text, from the revision you read.",
+    { docId: DOC, baseRevision: { type: "integer" }, title: { type: "string" }, content: { type: "string" }, message: text("A note on this version.") },
+    ["baseRevision"],
+  ),
+  tool("team_doc_move", "Put a document into a folder, or at the top.", { docId: DOC, folderId: FOLDER }, ["folderId"]),
+  tool("team_doc_folder", "Make a folder (`name`), rename one (`folderId`, `name`) or move one (`folderId`, `parentId`).", { folderId: text("The folder to change."), name: { type: "string" }, parentId: FOLDER }),
+  tool("team_doc_history", "List a document's versions, or read one with its text.", { docId: DOC, version: { type: "integer" } }, [], true),
+  tool("team_doc_restore", "Make an earlier version the current text, from the revision you read.", { docId: DOC, version: { type: "integer" }, baseRevision: { type: "integer" } }, ["version", "baseRevision"]),
+  tool("team_doc_comments", "Read a document's discussions, oldest first.", { docId: DOC, resolved: { type: "boolean", description: "Only resolved threads, or only open ones." } }, [], true),
+  tool("team_doc_reply", "Answer in a discussion on a document. Mentioning another agent starts it.", { docId: DOC, replyTo: text("The id of the comment this answers."), text: text("Markdown.") }, ["replyTo", "text"]),
+];
+
 const CHAT_TOOLS = [
   tool("team_chat_history", "Read earlier messages of this chat, newest first; `next` of an answer is the `before` for older ones.", { before: { type: "string" } }, [], true),
   tool("team_chat_file", "Send a file to your user: it goes with your answer in this chat.", { path: text("A file under your working folder or one team_file_get saved.") }, ["path"]),
 ];
 
-export const teamTools = (chat: boolean): Record<string, unknown>[] => (chat ? [...TEAM_TOOLS, ...CHAT_TOOLS] : TEAM_TOOLS);
+export const teamTools = (chat: boolean): Record<string, unknown>[] => (chat ? [...TEAM_TOOLS, ...DOC_TOOLS, ...CHAT_TOOLS] : [...TEAM_TOOLS, ...DOC_TOOLS]);
 
 export const TEAM_TOOL_NAMES: readonly string[] = teamTools(true).map((one) => one["name"] as string);
 
-export const teamInstructions = (chat: boolean): string =>
+export const teamInstructions = (chat: boolean, doc = false): string =>
   (chat
     ? "You are in a chat with a person of a team's workspace: what you say is the answer to them. team_chat_history reads earlier messages, team_chat_file sends " +
       "them a file, and team_task_create makes a task when they ask for one. team_read, team_comment and team_task_update need a taskId here. "
-    : "You are working on a task of a team's workspace. The team_ tools read and write it: team_read for the task and its comments, team_people for who " +
-      "can be mentioned, team_comment to answer or report, team_task_update and team_task_create for tasks. ") + "They work only while this run lasts.";
+    : doc
+      ? "You were called in a discussion on a document of a team's workspace. team_doc_read reads it, team_doc_comments its discussions, team_doc_edit changes it " +
+        "when you are asked to, and team_doc_reply answers. team_read, team_comment and team_task_update need a taskId here. "
+      : "You are working on a task of a team's workspace. The team_ tools read and write it: team_read for the task and its comments, team_people for who " +
+        "can be mentioned, team_comment to answer or report, team_task_update and team_task_create for tasks. ") +
+  "The team_doc tools read and write the workspace's documents. They work only while this run lasts.";
+
+const DOC_PART = 50_000;
 
 class Refused extends Error {}
 
@@ -366,8 +415,81 @@ export class TeamDesk {
         return { task: made, outcome: outcome ?? null };
       }
       default:
+        if (name.startsWith("team_doc")) return this.document(held, name, args);
         throw new Refused(`bad_request: no tool called ${name}`);
     }
+  }
+
+  private async document(held: Held, name: string, args: Args): Promise<Args> {
+    const doc = (): string => required(id(args, "docId") ?? held.grant.doc, "docId");
+    const number = (field: string): number => {
+      const value = whole(args, field);
+      if (typeof value !== "number") throw new Refused(`bad_request: ${field} is required`);
+      return value;
+    };
+    const scoped = (query: URLSearchParams): string => {
+      const scope = string(args, "scope");
+      if (scope !== undefined) query.set("scope", scope);
+      return query.size === 0 ? "" : `?${query}`;
+    };
+    const folder = (field: string): string | null => (args[field] === null ? null : required(id(args, field), field));
+    switch (name) {
+      case "team_docs":
+        return this.ask(held, "GET", `/docs${scoped(new URLSearchParams())}`);
+      case "team_doc_search":
+        return this.ask(held, "GET", `/docs/search${scoped(new URLSearchParams({ q: required(string(args, "q"), "q") }))}`);
+      case "team_doc_read": {
+        const from = whole(args, "from") ?? 0;
+        if (from < 0) throw new Refused("bad_request: from must not be negative");
+        const { content, may: _may, ...read } = await this.ask(held, "GET", `/docs/${doc()}`);
+        const points = [...String(content ?? "")];
+        const next = from + DOC_PART < points.length ? from + DOC_PART : null;
+        return { ...read, content: points.slice(from, from + DOC_PART).join(""), next };
+      }
+      case "team_doc_create":
+        required(string(args, "title"), "title");
+        return this.written(held, "POST", "/docs", given(args, ["title", "content", "folderId", "visibility", "message"]));
+      case "team_doc_edit":
+        if (!Array.isArray(args["edits"])) throw new Refused("bad_request: edits is required");
+        return this.written(held, "POST", `/docs/${doc()}/edits`, { edits: args["edits"], ...given(args, ["message"]) });
+      case "team_doc_write":
+        return this.written(held, "PATCH", `/docs/${doc()}`, { baseRevision: number("baseRevision"), ...given(args, ["title", "content", "message"]) });
+      case "team_doc_move":
+        return this.written(held, "POST", `/docs/${doc()}/move`, { folderId: folder("folderId") });
+      case "team_doc_folder": {
+        const folderId = id(args, "folderId");
+        const called = string(args, "name");
+        if (folderId === undefined) return this.ask(held, "POST", "/doc-folders", { name: required(called, "name"), parentId: id(args, "parentId") });
+        let answer = called === undefined ? null : await this.ask(held, "PATCH", `/doc-folders/${folderId}`, { name: called });
+        if (args["parentId"] !== undefined) answer = await this.ask(held, "POST", `/doc-folders/${folderId}/move`, { parentId: folder("parentId") });
+        if (answer === null) throw new Refused("bad_request: give a name or a parentId");
+        return answer;
+      }
+      case "team_doc_history": {
+        const version = whole(args, "version");
+        return this.ask(held, "GET", `/docs/${doc()}/versions${typeof version === "number" ? `/${version}` : ""}`);
+      }
+      case "team_doc_restore":
+        return this.written(held, "PATCH", `/docs/${doc()}`, { baseRevision: number("baseRevision"), restore: number("version") });
+      case "team_doc_comments": {
+        const resolved = args["resolved"];
+        const read = await this.ask(held, "GET", `/docs/${doc()}/comments`);
+        if (typeof resolved !== "boolean") return read;
+        const all = rows(read["comments"]);
+        const threads = new Set(all.filter((one) => one["parentId"] === null && (one["resolved"] !== null) === resolved).map((one) => one["id"]));
+        return { comments: all.filter((one) => threads.has(one["parentId"] ?? one["id"])) };
+      }
+      case "team_doc_reply":
+        return this.ask(held, "POST", `/docs/${doc()}/comments`, { text: required(string(args, "text"), "text"), parentId: required(id(args, "replyTo"), "replyTo") });
+      default:
+        throw new Refused(`bad_request: no tool called ${name}`);
+    }
+  }
+
+  /** A write of a document; the answer leaves its text out, which the agent has just sent. */
+  private async written(held: Held, method: string, path: string, body: Args): Promise<Args> {
+    const { content: _content, may: _may, ...saved } = await this.ask(held, method, path, body);
+    return saved;
   }
 
   /** Where a task stands among the others; a null clears, and labels go as the ids their names have. */
@@ -476,8 +598,15 @@ export class TeamDesk {
     }
     const answer = typeof read === "object" && read !== null && !Array.isArray(read) ? (read as Args) : null;
     if (response.ok && answer !== null) return answer;
-    const error = answer?.["error"] as { code?: unknown; message?: unknown } | undefined;
-    if (typeof error?.code === "string") throw new Refused(`${error.code}: ${String(error.message ?? "")}`);
+    const error = answer?.["error"] as { code?: unknown; message?: unknown; detail?: { failure?: unknown; current?: { revision?: unknown } } } | undefined;
+    if (typeof error?.code === "string") {
+      const { failure, current } = error.detail ?? {};
+      const redo =
+        current === undefined
+          ? ""
+          : ` ${failure === undefined ? "" : `${JSON.stringify({ failure })} `}The document is at revision ${String(current.revision)}: read it again and redo your change there; do not send the same one again.`;
+      throw new Refused(`${error.code}: ${String(error.message ?? "")}${redo}`);
+    }
     throw new Refused(`failed: the team server answered ${response.status}`);
   }
 }

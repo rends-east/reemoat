@@ -19,7 +19,9 @@ export type Kind =
   | "priority_changed"
   | "start_date_changed"
   | "due_date_changed"
-  | "task_failed";
+  | "task_failed"
+  | "doc_mentioned"
+  | "doc_comment";
 
 export type Delivery = "all" | "key_updates" | "delegated";
 
@@ -36,6 +38,8 @@ const GROUP: Record<Kind, string | null> = {
   start_date_changed: "updates",
   due_date_changed: "updates",
   task_failed: "agent_activity",
+  doc_mentioned: "mentions",
+  doc_comment: "comments",
 };
 const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required" };
 
@@ -70,12 +74,14 @@ const RETURNS = ["in_review", "blocked", "done", "cancelled"];
 const said = new WeakMap<Unit, Set<string>>();
 
 /** A hint to read again, to each person once in a write. */
-export async function hint(unit: Unit, workspaceId: string, kind: "inbox.changed" | "unread.changed", taskId: string | null, project: string | null | undefined, users: string[]): Promise<void> {
+export async function hint(unit: Unit, workspaceId: string, kind: "inbox.changed" | "unread.changed", taskId: string | null, project: string | null | undefined, users: string[], docId?: string): Promise<void> {
   let done = said.get(unit);
   if (done === undefined) said.set(unit, (done = new Set()));
-  const fresh = users.filter((user) => !done.has(`${kind} ${user} ${taskId}`));
-  for (const user of fresh) done.add(`${kind} ${user} ${taskId}`);
-  if (fresh.length > 0) await unit.emitTo(workspaceId, kind, { taskId }, fresh, project === undefined ? {} : { project });
+  const about = docId ?? taskId;
+  const fresh = users.filter((user) => !done.has(`${kind} ${user} ${about}`));
+  for (const user of fresh) done.add(`${kind} ${user} ${about}`);
+  const data = docId === undefined ? { taskId } : { taskId: null, docId };
+  if (fresh.length > 0) await unit.emitTo(workspaceId, kind, data, fresh, project === undefined ? {} : { project });
 }
 
 export const subscribersChanged = (unit: Unit, task: pg.QueryResultRow): Promise<void> =>
@@ -156,12 +162,7 @@ export async function tell(unit: Unit, task: pg.QueryResultRow, users: string[],
   if (wanted.length === 0) return [];
   const seers = await seenByWhom(unit.db, task.workspace_id, task.project_id, wanted);
   const group = notice.kind === "snoozed" || notice.always === true ? null : GROUP[notice.kind];
-  let told = seers;
-  if (group !== null) {
-    const { rows } = await unit.db.query("SELECT user_id, data FROM preferences WHERE workspace_id = $1 AND user_id = ANY($2)", [task.workspace_id, seers]);
-    const kept = new Map(rows.map((row) => [row.user_id as string, row.data[group] as string | undefined]));
-    told = seers.filter((user) => (kept.get(user) ?? GROUPS[group]) !== "muted");
-  }
+  const told = group === null ? seers : await unmuted(unit.db, task.workspace_id, group, seers);
   if (told.length === 0) return [];
   const now = Date.now();
   await unit.db.query(
@@ -187,14 +188,69 @@ export async function tell(unit: Unit, task: pg.QueryResultRow, users: string[],
       notice.details === undefined ? null : JSON.stringify(notice.details),
     ],
   );
-  await unit.db.query(
-    "DELETE FROM notices WHERE ord IN (SELECT ord FROM (SELECT ord, row_number() OVER (PARTITION BY user_id ORDER BY ord DESC) AS place " +
-      "FROM notices WHERE task_id = $1 AND user_id = ANY($2)) x WHERE place > $3)",
-    [task.id, told, NOTICES_MAX],
-  );
+  await trim(unit.db, task.id, told);
   await bound(unit, task.workspace_id, told);
   await hint(unit, task.workspace_id, "inbox.changed", task.id, task.project_id, told);
   return told;
+}
+
+async function unmuted(db: pg.PoolClient, workspaceId: string, group: string, users: string[]): Promise<string[]> {
+  const { rows } = await db.query("SELECT user_id, data FROM preferences WHERE workspace_id = $1 AND user_id = ANY($2)", [workspaceId, users]);
+  const kept = new Map(rows.map((row) => [row.user_id as string, row.data[group] as string | undefined]));
+  return users.filter((user) => (kept.get(user) ?? GROUPS[group]) !== "muted");
+}
+
+const DOC_EXCERPT = 500;
+const DOC_QUOTE = 200;
+
+const flat = (text: string, max: number): string => [...text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").replace(/\s+/g, " ").trim()].slice(0, max).join("");
+
+/** A comment on a document: whom it mentions, then who wrote in its thread; a private one tells its owner alone. */
+export async function docCommented(unit: Unit, doc: pg.QueryResultRow, comment: pg.QueryResultRow): Promise<void> {
+  const workspaceId = doc.workspace_id as string;
+  const thread = comment.parent_id ?? comment.id;
+  const { personal, everybody } = await named(unit.db, workspaceId, mentionsOf(comment.text));
+  const wrote = await unit.db.query("SELECT DISTINCT by_id FROM doc_comments WHERE (id = $1 OR parent_id = $1) AND id <> $2 AND by_type = 'person'", [thread, comment.id]);
+  const mentioned = [...personal, ...everybody];
+  const others = (wrote.rows.map((row) => row.by_id as string)).filter((user) => !mentioned.includes(user));
+  const top = (await unit.db.query("SELECT quote FROM doc_comments WHERE id = $1", [thread])).rows[0];
+  const details = { title: doc.title, excerpt: flat(comment.text, DOC_EXCERPT), quote: flat(top?.quote ?? "", DOC_QUOTE), commentId: comment.id };
+  for (const [kind, users] of [["doc_mentioned", mentioned], ["doc_comment", others]] as const) {
+    const wanted = [...new Set(users)].filter((user) => !(comment.by_type === "person" && comment.by_id === user) && (doc.visibility === "workspace" || doc.owner_id === user));
+    if (wanted.length === 0) continue;
+    const members = await unit.db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND user_id = ANY($2) AND role <> 'guest'", [workspaceId, wanted]);
+    const told = await unmuted(unit.db, workspaceId, GROUP[kind] as string, members.rows.map((row) => row.user_id as string));
+    if (told.length === 0) continue;
+    const now = Date.now();
+    await unit.db.query(
+      "INSERT INTO inbox AS i (workspace_id, task_id, doc_id, user_id, sort_at) SELECT $1, $2, $2, u, $4 FROM unnest($3::text[]) u " +
+        "ON CONFLICT (task_id, user_id) DO UPDATE SET unread = true, archived_at = NULL, sort_at = $4, snoozed_until = CASE WHEN $5 OR i.snoozed_until <= $4 THEN NULL ELSE i.snoozed_until END",
+      [workspaceId, doc.id, told, now, kind === "doc_mentioned"],
+    );
+    await unit.db.query(
+      "INSERT INTO notices (workspace_id, task_id, doc_id, user_id, kind, level, actor_type, actor_id, at, comment_id, details) " +
+        "SELECT $1, $2, $2, u, $4, 'info', $5, $6, $7, $8, $9 FROM unnest($3::text[]) u",
+      [workspaceId, doc.id, told, kind, comment.by_type, comment.by_id, now, comment.id, JSON.stringify(details)],
+    );
+    await trim(unit.db, doc.id, told);
+    await bound(unit, workspaceId, told);
+    await hint(unit, workspaceId, "inbox.changed", null, undefined, told, doc.id);
+  }
+}
+
+/** The notices and rows of documents that are gone. */
+export async function forgetDocs(unit: Unit, workspaceId: string, docIds: string[]): Promise<void> {
+  await unit.db.query("DELETE FROM notices WHERE task_id = ANY($1)", [docIds]);
+  const { rows } = await unit.db.query("DELETE FROM inbox WHERE task_id = ANY($1) RETURNING task_id, user_id", [docIds]);
+  for (const row of rows) await hint(unit, workspaceId, "inbox.changed", null, undefined, [row.user_id], row.task_id);
+}
+
+async function trim(db: pg.PoolClient, about: string, users: string[]): Promise<void> {
+  await db.query(
+    "DELETE FROM notices WHERE ord IN (SELECT ord FROM (SELECT ord, row_number() OVER (PARTITION BY user_id ORDER BY ord DESC) AS place " +
+      "FROM notices WHERE task_id = $1 AND user_id = ANY($2)) x WHERE place > $3)",
+    [about, users, NOTICES_MAX],
+  );
 }
 
 /** The oldest active rows past the limit are archived; sleeping and unseen ones are not counted. */
@@ -204,13 +260,14 @@ async function bound(unit: Unit, workspaceId: string, users: string[]): Promise<
     [workspaceId, users, ACTIVE_MAX],
   );
   for (const { user_id: user } of over.rows) {
-    const { rows } = await unit.db.query("SELECT i.task_id, t.project_id FROM inbox i JOIN tasks t ON t.id = i.task_id " +
+    const { rows } = await unit.db.query("SELECT i.task_id, i.doc_id, t.project_id FROM inbox i LEFT JOIN tasks t ON t.id = i.task_id " +
       "WHERE i.workspace_id = $1 AND i.user_id = $2 AND i.archived_at IS NULL AND (i.snoozed_until IS NULL OR i.snoozed_until <= $3) ORDER BY i.sort_at DESC, i.task_id",
       [workspaceId, user, Date.now()]);
     const projects = [...new Set(rows.map((row) => row.project_id as string | null))];
     const sees = new Set<string | null>();
     for (const project of projects) if ((await seenByWhom(unit.db, workspaceId, project, [user])).length > 0) sees.add(project);
-    const gone = rows.filter((row) => sees.has(row.project_id)).slice(ACTIVE_MAX).map((row) => row.task_id);
+    // A document's row counts for every member who may see documents.
+    const gone = rows.filter((row) => (row.doc_id === null ? sees.has(row.project_id) : true)).slice(ACTIVE_MAX).map((row) => row.task_id);
     if (gone.length === 0) continue;
     await unit.db.query("UPDATE inbox SET archived_at = $3, snoozed_until = NULL WHERE user_id = $1 AND task_id = ANY($2)", [user, gone, Date.now()]);
     await hint(unit, workspaceId, "inbox.changed", null, undefined, [user]);

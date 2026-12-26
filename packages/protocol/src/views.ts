@@ -1,0 +1,560 @@
+// What a view of tasks is, and the one pass that applies it: the pages and the team server both use this.
+// No Node globals, as everywhere in this package.
+
+export const VIEW_LAYOUTS = ["board", "list", "table", "gantt", "lanes"] as const;
+export const VIEW_GROUPS = ["status", "assignee", "project", "parent", "none"] as const;
+export const VIEW_SORTS = ["manual", "status", "priority", "startOn", "dueOn", "createdAt", "updatedAt", "title"] as const;
+export const VIEW_SCOPES = ["workspace", "my", "project"] as const;
+export const VIEW_VISIBILITIES = ["private", "workspace"] as const;
+export const VIEW_QUALIFIERS = { workspace: ["members", "agents"], project: ["members", "agents"], my: ["assigned", "created", "involved", "any"] } as const;
+/** Column order of status grouping and of sorting by status. */
+export const VIEW_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
+export const VIEW_PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
+export const FILTER_FIELDS = ["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due", "created", "updated", "working", "unread"] as const;
+export const FILTER_RELATIONS = ["assigned", "created", "my_agents", "subscribed", "blocked"] as const;
+export const FILTER_DUES = ["overdue", "today", "week", "next7", "none"] as const;
+export const FILTER_SPANS = ["today", "3d", "7d"] as const;
+export const FILTER_PROJECT_STATUSES = ["planned", "in_progress", "paused", "completed", "cancelled"] as const;
+export const BUILTIN_VIEWS = ["all", "mine", "working", "subscribed"] as const;
+export const VIEW_LIMITS = { name: 80, conditions: 50, values: 500, columns: 50, card: 50, bytes: 128 * 1024, perPerson: 100 } as const;
+
+export const LAYOUT_GROUPS: Record<ViewLayout, readonly ViewGroup[]> = {
+  board: ["status", "assignee", "project"],
+  list: ["status", "none"],
+  table: ["none", "status", "assignee", "project"],
+  lanes: ["parent", "project", "assignee"],
+  gantt: ["none"],
+};
+
+export type ViewLayout = (typeof VIEW_LAYOUTS)[number];
+export type ViewGroup = (typeof VIEW_GROUPS)[number];
+export type ViewSort = (typeof VIEW_SORTS)[number];
+export type ViewScope = (typeof VIEW_SCOPES)[number];
+export type ViewVisibility = (typeof VIEW_VISIBILITIES)[number];
+export type ViewQualifier = "members" | "agents" | "assigned" | "created" | "involved" | "any";
+export type FilterField = (typeof FILTER_FIELDS)[number];
+export type FilterValue = string | { from: string; to: string };
+
+export interface FilterCondition {
+  field: FilterField;
+  values: FilterValue[];
+  not?: boolean;
+}
+
+export interface FilterGroup {
+  match: "all" | "any";
+  rules: FilterCondition[];
+}
+
+export interface ViewFilter {
+  match: "all" | "any";
+  rules: (FilterCondition | FilterGroup)[];
+}
+
+export interface ViewDefinition {
+  layout: ViewLayout;
+  group: ViewGroup;
+  sort: { key: ViewSort; dir: "asc" | "desc" };
+  filter: ViewFilter;
+  hidden: string[];
+  columns: { id: string; width: number }[];
+  card: string[];
+  subtasks: boolean;
+}
+
+export interface ViewPlace {
+  scope: ViewScope;
+  projectId?: string | null;
+  qualifier?: ViewQualifier | null;
+}
+
+export interface TeamView {
+  id: string;
+  name: string;
+  scope: ViewScope;
+  projectId: string | null;
+  qualifier: ViewQualifier | null;
+  visibility: ViewVisibility;
+  ownerId: string;
+  revision: number;
+  definition: ViewDefinition;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TeamPin {
+  type: "task" | "project" | "view";
+  id: string;
+  position: number;
+}
+
+export interface ViewPreferences {
+  order: string[];
+  hidden: string[];
+}
+
+export const DEFAULT_DEFINITION: ViewDefinition = {
+  layout: "board",
+  group: "status",
+  sort: { key: "manual", dir: "asc" },
+  filter: { match: "all", rules: [] },
+  hidden: ["cancelled"],
+  columns: [],
+  card: [],
+  subtasks: false,
+};
+
+/** What the pass reads of a task; a page's task has it all. */
+export interface ViewTask {
+  id: string;
+  number: number;
+  title: string;
+  status: string;
+  priority: string;
+  agentId: string | null;
+  personId: string | null;
+  projectId: string | null;
+  parentId: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+  startOn: string | null;
+  dueOn: string | null;
+  position: number;
+  labelIds: readonly string[];
+  waiting: boolean;
+  run: { status: string } | null;
+}
+
+export interface ViewContext {
+  me: string;
+  /** Agents on my own machines. */
+  myAgents: Iterable<string>;
+  /** In the order their groups are to come. */
+  projects: readonly { id: string; status: string }[];
+  subscribed: Iterable<string>;
+  unread: Iterable<string>;
+  /** `YYYY-MM-DD` in `tz`. */
+  today: string;
+  tz: string;
+  /** A saved view's scope and qualifier; none means everything given. */
+  place?: ViewPlace | null;
+}
+
+export interface ViewSection<T> {
+  /** A status, an id, `none`, or empty where nothing is grouped. */
+  key: string;
+  tasks: T[];
+  /** A status the definition hides: not drawn, but not filtered out. */
+  hidden?: boolean;
+}
+
+export interface Applied<T> {
+  tasks: T[];
+  groups: ViewSection<T>[];
+}
+
+const DAY_MS = 86_400_000;
+
+export function isDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const at = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === value;
+}
+
+export const addDays = (day: string, days: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+function zone(tz: string): Intl.DateTimeFormat {
+  const options = { hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" } as const;
+  try {
+    return new Intl.DateTimeFormat("en-US", { ...options, timeZone: tz });
+  } catch {
+    // An unknown time zone is read as UTC.
+    return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
+  }
+}
+
+function wall(format: Intl.DateTimeFormat, at: number): number {
+  const part: Record<string, number> = {};
+  for (const one of format.formatToParts(at)) part[one.type] = Number(one.value);
+  return Date.UTC(part["year"] ?? 0, (part["month"] ?? 1) - 1, part["day"] ?? 1, part["hour"] ?? 0, part["minute"] ?? 0, part["second"] ?? 0);
+}
+
+/** The calendar day of a moment in `tz`. */
+export const dayIn = (tz: string, at: number): string => new Date(wall(zone(tz), at)).toISOString().slice(0, 10);
+
+/** The moment `day` begins in the zone. */
+function midnight(format: Intl.DateTimeFormat, day: string): number {
+  const utc = Date.parse(`${day}T00:00:00Z`);
+  const first = utc - (wall(format, utc) - utc);
+  return utc - (wall(format, first) - first);
+}
+
+type Test = (task: ViewTask) => boolean;
+
+interface Ready {
+  me: string;
+  mine: ReadonlySet<string>;
+  subscribed: ReadonlySet<string>;
+  unread: ReadonlySet<string>;
+  projects: ReadonlyMap<string, string>;
+  today: string;
+  tz: string;
+}
+
+const closed = (status: string): boolean => status === "done" || status === "cancelled";
+
+function dueTest(value: string, today: string): Test | null {
+  const between = (from: string, to: string): Test => (task) => task.dueOn !== null && task.dueOn >= from && task.dueOn <= to;
+  switch (value) {
+    case "overdue":
+      return (task) => task.dueOn !== null && task.dueOn < today && !closed(task.status);
+    case "today":
+      return between(today, today);
+    case "week": {
+      const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+      return between(monday, addDays(monday, 6));
+    }
+    case "next7":
+      return between(today, addDays(today, 6));
+    case "none":
+      return (task) => task.dueOn === null;
+    default:
+      return null;
+  }
+}
+
+function relationTest(value: string, ready: Ready): Test | null {
+  switch (value) {
+    case "assigned":
+      return (task) => task.personId === ready.me;
+    case "created":
+      return (task) => task.createdBy === ready.me;
+    case "my_agents":
+      return (task) => task.agentId !== null && ready.mine.has(task.agentId);
+    case "subscribed":
+      return (task) => ready.subscribed.has(task.id);
+    case "blocked":
+      return (task) => task.waiting;
+    default:
+      return null;
+  }
+}
+
+function spanTest(value: unknown, field: "created" | "updated", today: string, format: () => Intl.DateTimeFormat): Test | null {
+  let from: string;
+  let to = today;
+  if (value === "today") from = today;
+  else if (value === "3d") from = addDays(today, -2);
+  else if (value === "7d") from = addDays(today, -6);
+  else if (typeof value === "object" && value !== null && isDay((value as { from?: unknown }).from) && isDay((value as { to?: unknown }).to)) {
+    ({ from, to } = value as { from: string; to: string });
+  } else return null;
+  const zoned = format();
+  const low = midnight(zoned, from);
+  const high = midnight(zoned, addDays(to, 1));
+  const at = field === "created" ? "createdAt" : "updatedAt";
+  return (task) => task[at] >= low && task[at] < high;
+}
+
+function anyOf(tests: (Test | null)[]): Test | null {
+  const known = tests.filter((one): one is Test => one !== null);
+  if (known.length === 0) return null;
+  return known.length === 1 ? (known[0] as Test) : (task) => known.some((test) => test(task));
+}
+
+/** Null for a condition that asks nothing: it is left out, whichever way the others are matched. */
+function conditionTest(condition: FilterCondition, ready: Ready, format: () => Intl.DateTimeFormat): Test | null {
+  const values: readonly unknown[] = Array.isArray(condition.values) ? condition.values : [];
+  if (values.length === 0) return null;
+  const words = values.filter((one): one is string => typeof one === "string");
+  const among = (allowed: readonly string[] | null, read: (task: ViewTask) => string): Test | null => {
+    const wanted = new Set(allowed === null ? words : words.filter((one) => allowed.includes(one)));
+    return wanted.size === 0 ? null : (task) => wanted.has(read(task));
+  };
+  let test: Test | null = null;
+  let invertible = true;
+  switch (condition.field) {
+    case "status":
+      test = among(VIEW_STATUSES, (task) => task.status);
+      break;
+    case "priority":
+      test = among(VIEW_PRIORITIES, (task) => task.priority);
+      break;
+    case "creator":
+      test = among(null, (task) => task.createdBy);
+      break;
+    case "label": {
+      const wanted = new Set(words);
+      test = wanted.size === 0 ? null : (task) => task.labelIds.some((id) => wanted.has(id));
+      break;
+    }
+    case "assignee":
+      test = among(null, (task) => task.agentId ?? task.personId ?? "none");
+      break;
+    case "project":
+      test = among(null, (task) => task.projectId ?? "none");
+      break;
+    case "projectStatus":
+      test = among(FILTER_PROJECT_STATUSES, (task) => (task.projectId === null ? "" : (ready.projects.get(task.projectId) ?? "")));
+      break;
+    case "relation":
+      test = anyOf(words.map((one) => relationTest(one, ready)));
+      break;
+    case "due":
+      test = anyOf(words.map((one) => dueTest(one, ready.today)));
+      break;
+    case "created":
+    case "updated": {
+      const field = condition.field;
+      test = anyOf(values.map((one) => spanTest(one, field, ready.today, format)));
+      invertible = false;
+      break;
+    }
+    case "working":
+    case "unread": {
+      const is: Test = condition.field === "working" ? (task) => task.run?.status === "running" : (task) => ready.unread.has(task.id);
+      test = anyOf(words.map((one): Test | null => (one === "true" ? is : one === "false" ? (task) => !is(task) : null)));
+      invertible = false;
+      break;
+    }
+    default:
+      return null;
+  }
+  if (test === null || !invertible || condition.not !== true) return test;
+  const plain = test;
+  return (task) => !plain(task);
+}
+
+function joined(match: unknown, tests: (Test | null)[]): Test | null {
+  const known = tests.filter((one): one is Test => one !== null);
+  if (known.length === 0) return null;
+  if (match === "any") return (task) => known.some((test) => test(task));
+  return (task) => known.every((test) => test(task));
+}
+
+function filterTest(filter: ViewFilter, ready: Ready): Test | null {
+  let held: Intl.DateTimeFormat | null = null;
+  const format = (): Intl.DateTimeFormat => (held ??= zone(ready.tz));
+  const one = (condition: FilterCondition): Test | null => conditionTest(condition, ready, format);
+  return joined(
+    filter.match,
+    filter.rules.map((rule) => ("rules" in rule ? joined(rule.match, rule.rules.map(one)) : one(rule))),
+  );
+}
+
+function placeTest(place: ViewPlace, ready: Ready): Test | null {
+  if (place.scope === "my") {
+    const assigned: Test = (task) => task.personId === ready.me;
+    const created: Test = (task) => task.createdBy === ready.me;
+    const involved: Test = (task) => task.agentId !== null && ready.mine.has(task.agentId);
+    if (place.qualifier === "assigned") return assigned;
+    if (place.qualifier === "created") return created;
+    if (place.qualifier === "involved") return involved;
+    return (task) => assigned(task) || created(task) || involved(task);
+  }
+  const whose: Test | null = place.qualifier === "members" ? (task) => task.personId !== null : place.qualifier === "agents" ? (task) => task.agentId !== null : null;
+  if (place.scope !== "project") return whose;
+  return (task) => task.projectId === place.projectId && (whose === null || whose(task));
+}
+
+const rank = (list: readonly string[]): ReadonlyMap<string, number> => new Map(list.map((one, i) => [one, i]));
+const STATUS_RANK = rank(VIEW_STATUSES);
+const PRIORITY_RANK = rank(VIEW_PRIORITIES);
+let collator: Intl.Collator | null = null;
+
+function order(definition: ViewDefinition): (a: ViewTask, b: ViewTask) => number {
+  let { key, dir } = definition.sort;
+  // Manual order exists only where the columns are statuses.
+  if (key === "manual" && definition.group !== "status" && definition.layout !== "lanes") [key, dir] = ["updatedAt", "desc"];
+  const sign = dir === "desc" ? -1 : 1;
+  const last = (a: ViewTask, b: ViewTask): number => a.number - b.number;
+  switch (key) {
+    case "manual":
+      return (a, b) => sign * (a.position - b.position) || (a.id < b.id ? -1 : 1);
+    case "status":
+      return (a, b) => sign * ((STATUS_RANK.get(a.status) ?? 0) - (STATUS_RANK.get(b.status) ?? 0)) || b.updatedAt - a.updatedAt || last(a, b);
+    case "priority":
+      return (a, b) => sign * ((PRIORITY_RANK.get(a.priority) ?? 4) - (PRIORITY_RANK.get(b.priority) ?? 4)) || b.updatedAt - a.updatedAt || last(a, b);
+    case "startOn":
+    case "dueOn": {
+      const field = key;
+      // A task without the date is last either way.
+      return (a, b) => {
+        const x = a[field];
+        const y = b[field];
+        if (x === y) return last(a, b);
+        if (x === null || y === null) return x === null ? 1 : -1;
+        return x < y ? -sign : sign;
+      };
+    }
+    case "title": {
+      const words = (collator ??= new Intl.Collator("en", { numeric: true, sensitivity: "base" }));
+      return (a, b) => sign * words.compare(a.title, b.title) || last(a, b);
+    }
+    default: {
+      const field = key === "createdAt" ? "createdAt" : "updatedAt";
+      return (a, b) => sign * (a[field] - b[field]) || last(a, b);
+    }
+  }
+}
+
+function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, ready: Ready): ViewSection<T>[] {
+  const group = definition.group;
+  if (group === "none") return [{ key: "", tasks }];
+  const found = new Map<string, T[]>();
+  // Statuses always come, empty ones too; the other groups come only with tasks in them.
+  if (group === "status") for (const status of VIEW_STATUSES) found.set(status, []);
+  else if (group === "project") for (const id of ready.projects.keys()) found.set(id, []);
+  else if (group === "assignee") found.set(ready.me, []);
+  const read: (task: T) => string =
+    group === "status"
+      ? (task) => task.status
+      : group === "project"
+        ? (task) => task.projectId ?? "none"
+        : group === "parent"
+          ? (task) => task.parentId ?? "none"
+          : (task) => task.agentId ?? task.personId ?? "none";
+  for (const task of tasks) {
+    const key = read(task);
+    const held = found.get(key);
+    if (held === undefined) found.set(key, [task]);
+    else held.push(task);
+  }
+  const hidden = new Set(definition.hidden);
+  if (group === "status") return [...found].map(([key, held]) => ({ key, tasks: held, ...(hidden.has(key) ? { hidden: true } : {}) }));
+  const none = found.get("none");
+  found.delete("none");
+  if (none !== undefined) found.set("none", none);
+  return [...found].flatMap(([key, held]) => (held.length === 0 ? [] : [{ key, tasks: held }]));
+}
+
+/** Which of `tasks` a view shows, in its order, and how they are divided. */
+export function applyView<T extends ViewTask>(tasks: readonly T[], definition: ViewDefinition, ctx: ViewContext): Applied<T> {
+  const ready: Ready = {
+    me: ctx.me,
+    mine: new Set(ctx.myAgents),
+    subscribed: new Set(ctx.subscribed),
+    unread: new Set(ctx.unread),
+    projects: new Map(ctx.projects.map((one) => [one.id, one.status])),
+    today: ctx.today,
+    tz: ctx.tz,
+  };
+  if (!isDay(ready.today)) ready.today = dayIn(ctx.tz, Date.now());
+  const within = ctx.place == null ? null : placeTest(ctx.place, ready);
+  const matches = filterTest(definition.filter, ready);
+  const kept: T[] = [];
+  for (const task of tasks) if ((within === null || within(task)) && (matches === null || matches(task))) kept.push(task);
+  kept.sort(order(definition));
+  return { tasks: kept, groups: sections(kept, definition, ready) };
+}
+
+export type ReadDefinition = { ok: true; definition: ViewDefinition } | { ok: false; error: string };
+
+class Bad extends Error {}
+
+function bad(error: string): never {
+  throw new Bad(error);
+}
+
+const record = (value: unknown, what: string): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : bad(`${what} must be an object`);
+
+const list = (value: unknown, what: string, max: number): unknown[] => (Array.isArray(value) && value.length <= max ? value : bad(`${what} must be a list of at most ${max}`));
+
+const one = <T extends string>(value: unknown, allowed: readonly T[], what: string): T =>
+  typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : bad(`${what} must be one of ${allowed.join(", ")}`);
+
+const word = (value: unknown, what: string, max: number): string => (typeof value === "string" && value.length > 0 && value.length <= max ? value : bad(`bad ${what}`));
+
+function readValue(field: FilterField, value: unknown): FilterValue {
+  switch (field) {
+    case "status":
+      return one(value, VIEW_STATUSES, "status");
+    case "priority":
+      return one(value, VIEW_PRIORITIES, "priority");
+    case "projectStatus":
+      return one(value, FILTER_PROJECT_STATUSES, "project status");
+    case "relation":
+      return one(value, FILTER_RELATIONS, "relation");
+    case "due":
+      return one(value, FILTER_DUES, "due");
+    case "working":
+    case "unread":
+      return one(value, ["true", "false"], field);
+    case "created":
+    case "updated": {
+      if (typeof value === "string") return one(value, FILTER_SPANS, field);
+      const span = record(value, `a span of ${field}`);
+      const from = span["from"];
+      const to = span["to"];
+      return isDay(from) && isDay(to) ? { from, to } : bad(`a span of ${field} is from and to, YYYY-MM-DD`);
+    }
+    default:
+      return word(value, field, 100);
+  }
+}
+
+const INVERTIBLE: readonly FilterField[] = FILTER_FIELDS.slice(0, 9);
+
+function readFilter(value: unknown): ViewFilter {
+  let conditions = 0;
+  let values = 0;
+  const matching = (held: Record<string, unknown>): "all" | "any" => (held["match"] === undefined ? "all" : one(held["match"], ["all", "any"], "match"));
+  const condition = (raw: unknown): FilterCondition => {
+    const held = record(raw, "a condition");
+    if (held["rules"] !== undefined) bad("groups nest one level only");
+    const field = one(held["field"], FILTER_FIELDS, "field");
+    const read = list(held["values"], "values", VIEW_LIMITS.values);
+    conditions += 1;
+    values += read.length;
+    if (conditions > VIEW_LIMITS.conditions) bad(`at most ${VIEW_LIMITS.conditions} conditions`);
+    if (values > VIEW_LIMITS.values) bad(`at most ${VIEW_LIMITS.values} values`);
+    const not = held["not"];
+    if (not !== undefined && typeof not !== "boolean") bad("not must be true or false");
+    if (not === true && !INVERTIBLE.includes(field)) bad(`${field} cannot be inverted`);
+    return { field, values: read.map((each) => readValue(field, each)), ...(not === true ? { not: true } : {}) };
+  };
+  const top = record(value, "filter");
+  const rules = list(top["rules"] ?? [], "rules", VIEW_LIMITS.conditions).map((raw): FilterCondition | FilterGroup => {
+    const held = record(raw, "a rule");
+    if (held["rules"] === undefined) return condition(held);
+    return { match: matching(held), rules: list(held["rules"], "rules", VIEW_LIMITS.conditions).map(condition) };
+  });
+  return { match: matching(top), rules };
+}
+
+/** A definition as it may be saved; what is left out takes its default. */
+export function readDefinition(value: unknown): ReadDefinition {
+  try {
+    const held = record(value, "definition");
+    const layout = one(held["layout"], VIEW_LAYOUTS, "layout");
+    const groups = LAYOUT_GROUPS[layout];
+    const group = held["group"] === undefined ? (groups[0] as ViewGroup) : one(held["group"], groups, `group of ${layout}`);
+    const sort = record(held["sort"] ?? DEFAULT_DEFINITION.sort, "sort");
+    const columns = list(held["columns"] ?? [], "columns", VIEW_LIMITS.columns).map((raw) => {
+      const column = record(raw, "a column");
+      const width = column["width"];
+      if (typeof width !== "number" || !Number.isInteger(width) || width < 0 || width > 4_000) bad("a column's width is 0 to 4000");
+      return { id: word(column["id"], "column id", 100), width };
+    });
+    const subtasks = held["subtasks"] ?? false;
+    if (typeof subtasks !== "boolean") bad("subtasks must be true or false");
+    return {
+      ok: true,
+      definition: {
+        layout,
+        group,
+        sort: { key: one(sort["key"], VIEW_SORTS, "sort key"), dir: sort["dir"] === undefined ? "asc" : one(sort["dir"], ["asc", "desc"], "sort dir") },
+        filter: readFilter(held["filter"] ?? DEFAULT_DEFINITION.filter),
+        hidden: [...new Set(list(held["hidden"] ?? DEFAULT_DEFINITION.hidden, "hidden", VIEW_STATUSES.length).map((each) => one(each, VIEW_STATUSES, "hidden")))],
+        columns,
+        card: list(held["card"] ?? [], "card", VIEW_LIMITS.card).map((each) => word(each, "card field", 100)),
+        subtasks,
+      },
+    };
+  } catch (error) {
+    if (error instanceof Bad) return { ok: false, error: error.message };
+    throw error;
+  }
+}

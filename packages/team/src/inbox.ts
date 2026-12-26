@@ -14,8 +14,10 @@ const EXCERPT = 200;
 const SNOOZE_MAX_MS = 366 * 24 * 60 * 60_000;
 
 export interface Row {
-  taskId: string;
-  key: string;
+  /** Null for a row of a document, which `docId` then names. */
+  taskId: string | null;
+  docId?: string;
+  key: string | null;
   title: string;
   unread: boolean;
   kind: string | null;
@@ -44,18 +46,23 @@ export interface Filters {
   labelId: string[];
 }
 
-/** SQL with its values; every part of it names the person's rows `i` and their tasks `t`. */
+/** SQL with its values; every part of it names the person's rows `i` and their tasks `t`, none for a document's. */
 function query(sight: Sight) {
   const params: unknown[] = [sight.workspaceId, sight.userId, Date.now()];
   const seen = taskCondition(sight, params, "t.project_id");
+  const own = "i.workspace_id = $1 AND i.user_id = $2 AND $3::bigint > 0";
+  const task = `t.id IS NOT NULL AND ${seen}`;
+  const either = guest(sight) ? `i.doc_id IS NULL AND ${task}` : `(i.doc_id IS NOT NULL OR (${task}))`;
   return {
     params,
     bind: (value: unknown): string => `$${params.push(value)}`,
-    mine: `i.workspace_id = $1 AND i.user_id = $2 AND $3::bigint > 0 AND ${seen}`,
+    mine: `${own} AND ${either}`,
+    /** For tables with no documents' rows. */
+    tasked: `${own} AND ${seen}`,
   };
 }
 
-const FROM = "FROM inbox i JOIN tasks t ON t.id = i.task_id";
+const FROM = "FROM inbox i LEFT JOIN tasks t ON t.id = i.task_id";
 const ACTIVE = "i.archived_at IS NULL AND (i.snoozed_until IS NULL OR i.snoozed_until <= $3)";
 const ASLEEP = "i.archived_at IS NULL AND i.snoozed_until > $3";
 /** A row back from its sleep stands by the time it woke. */
@@ -68,7 +75,7 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
     "SELECT n.comment_id, n.run_id FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.read_to AND NOT n.retired " +
     "AND (n.comment_id IS NOT NULL OR n.kind = 'task_failed') ORDER BY n.ord LIMIT 1";
   const found = await db.query(
-    `SELECT i.task_id, i.unread, i.snoozed_until, i.archived_at, ${SORT} AS at, t.number, t.title, x.kind, x.level, x.actor_type, x.actor_id, x.comment_id, x.run_id, x.details, ` +
+    `SELECT i.task_id, i.doc_id, i.unread, i.snoozed_until, i.archived_at, ${SORT} AS at, t.number, t.title, x.kind, x.level, x.actor_type, x.actor_id, x.comment_id, x.run_id, x.details, ` +
       `c.text, o.comment_id AS old_comment, o.run_id AS old_run ${FROM} ${narrow === "" ? "LEFT JOIN" : "JOIN"} LATERAL (${shown}) x ON true ` +
       `LEFT JOIN LATERAL (${oldest}) o ON true LEFT JOIN comments c ON c.id = x.comment_id AND NOT c.deleted WHERE ${where} ORDER BY ${order} ${limit}`,
     built.params,
@@ -76,9 +83,7 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
   return found.rows.map((row) => {
     const [commentId, runId] = row.old_comment === null && row.old_run === null ? [row.comment_id, row.run_id] : [row.old_comment, row.old_run];
     return {
-      taskId: row.task_id,
-      key: `${sight.prefix}-${row.number}`,
-      title: row.title,
+      ...(row.doc_id === null ? { taskId: row.task_id, key: `${sight.prefix}-${row.number}`, title: row.title } : { docId: row.doc_id, taskId: null, key: null, title: row.details?.title ?? "" }),
       unread: row.unread,
       kind: row.kind,
       level: row.level,
@@ -86,7 +91,7 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
       at: Number(row.at),
       commentId: row.comment_id,
       runId: row.run_id,
-      excerpt: row.text === null ? null : excerpt(row.text),
+      excerpt: row.doc_id !== null ? excerpt(row.details?.excerpt ?? "") : row.text === null ? null : excerpt(row.text),
       details: row.details,
       snoozedUntil: row.snoozed_until === null || Number(row.snoozed_until) <= Number(built.params[2]) ? null : Number(row.snoozed_until),
       archivedAt: row.archived_at === null ? null : Number(row.archived_at),
@@ -146,8 +151,8 @@ export async function archivedRows(pool: pg.Pool, workspaceId: string, userId: s
     const page = found.slice(0, limit);
     const last = page.at(-1);
     if (found.length <= limit || last === undefined) return { rows: page, next: null };
-    const stood = (await db.query("SELECT sort_at FROM inbox WHERE task_id = $1 AND user_id = $2", [last.taskId, userId])).rows[0].sort_at;
-    return { rows: page, next: Buffer.from(`${mark} ${stood} ${last.taskId}`).toString("base64url") };
+    const stood = (await db.query("SELECT sort_at FROM inbox WHERE task_id = $1 AND user_id = $2", [last.docId ?? last.taskId, userId])).rows[0].sort_at;
+    return { rows: page, next: Buffer.from(`${mark} ${stood} ${last.docId ?? last.taskId}`).toString("base64url") };
   });
 }
 
@@ -177,6 +182,14 @@ async function own<T>(feed: Feed, workspaceId: string, userId: string, work: (un
   return feed.write(async (unit) => work(unit, await enter(unit, workspaceId, userId)));
 }
 
+/** What a row's address names: a task the person sees, or a document they have a row for. */
+async function heldRow(db: pg.PoolClient, sight: Sight, id: string): Promise<{ project: string | null | undefined; taskId: string | null; docId?: string; task: pg.QueryResultRow | null }> {
+  const doc = guest(sight) ? 0 : (await db.query("SELECT 1 FROM inbox WHERE task_id = $1 AND user_id = $2 AND workspace_id = $3 AND doc_id IS NOT NULL", [id, sight.userId, sight.workspaceId])).rowCount;
+  if (doc !== 0) return { project: undefined, taskId: null, docId: id, task: null };
+  const task = await heldTask(db, sight, id);
+  return { project: task.project_id, taskId: id, task };
+}
+
 export type RowAction = "read" | "unread" | "archive" | "unarchive";
 
 const ACTIONS: Record<RowAction, { set: string; when: string }> = {
@@ -191,10 +204,10 @@ const ACTIONS: Record<RowAction, { set: string; when: string }> = {
 
 export async function actOnRow(feed: Feed, workspaceId: string, userId: string, taskId: string, action: RowAction): Promise<{ changed: number }> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
-    const task = await heldTask(unit.db, sight, taskId);
+    const row = await heldRow(unit.db, sight, taskId);
     const { set, when } = ACTIONS[action];
     const done = await unit.db.query(`UPDATE inbox i SET ${set} WHERE i.task_id = $1 AND i.user_id = $2 AND $3::bigint > 0 AND ${when}`, [taskId, userId, Date.now()]);
-    if (done.rowCount !== 0) await hint(unit, workspaceId, "inbox.changed", taskId, task.project_id, [userId]);
+    if (done.rowCount !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId);
     return { changed: done.rowCount ?? 0 };
   });
 }
@@ -212,7 +225,7 @@ export async function actOnAll(feed: Feed, workspaceId: string, userId: string, 
     };
     const set = action === "read-all" ? ACTIONS.read.set : ACTIONS.archive.set;
     const done = await unit.db.query(
-      `UPDATE inbox i SET ${set} FROM tasks t WHERE t.id = i.task_id AND ${built.mine} AND ${which[action]}`,
+      `UPDATE inbox i SET ${set} WHERE i.user_id = $2 AND i.task_id IN (SELECT i.task_id ${FROM} WHERE ${built.mine} AND ${which[action]})`,
       built.params,
     );
     if (done.rowCount !== 0) await hint(unit, workspaceId, "inbox.changed", null, undefined, [userId]);
@@ -222,19 +235,19 @@ export async function actOnAll(feed: Feed, workspaceId: string, userId: string, 
 
 export async function snooze(feed: Feed, workspaceId: string, userId: string, taskId: string, until: unknown): Promise<Row> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
-    const task = await heldTask(unit.db, sight, taskId);
+    const row = await heldRow(unit.db, sight, taskId);
     const now = Date.now();
     if (typeof until !== "number" || !Number.isSafeInteger(until) || until <= now || until > now + SNOOZE_MAX_MS) throw badRequest("until must be a time within 366 days from now");
     const held = (await unit.db.query("SELECT archived_at FROM inbox WHERE task_id = $1 AND user_id = $2", [taskId, userId])).rows[0];
     if (held !== undefined && held.archived_at !== null) throw new Refusal(400, "archived", "an archived row cannot be put to sleep");
     // A task with no row gets one to come back with.
-    if (held === undefined) await tell(unit, task, [userId], { kind: "snoozed", actor: { type: "system", id: "system" } });
+    if (held === undefined && row.task !== null) await tell(unit, row.task, [userId], { kind: "snoozed", actor: { type: "system", id: "system" } });
     await unit.db.query(
       "UPDATE inbox i SET unread = true, snoozed_until = $3, snoozed_at = COALESCE((SELECT max(ord) FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id), 0) " +
         "WHERE i.task_id = $1 AND i.user_id = $2",
       [taskId, userId, until],
     );
-    await hint(unit, workspaceId, "inbox.changed", taskId, task.project_id, [userId]);
+    await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId);
     const built = query(sight);
     return (await rows(unit.db, sight, built, `${built.mine} AND i.task_id = ${built.bind(taskId)}`, "i.task_id"))[0] as Row;
   });
@@ -242,7 +255,7 @@ export async function snooze(feed: Feed, workspaceId: string, userId: string, ta
 
 export async function unsnooze(feed: Feed, workspaceId: string, userId: string, taskId: string, wanted: { read: boolean; discard: boolean }): Promise<{ changed: number }> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
-    const task = await heldTask(unit.db, sight, taskId);
+    const row = await heldRow(unit.db, sight, taskId);
     const asleep = "i.task_id = $1 AND i.user_id = $2 AND i.snoozed_until > $3";
     const params = [taskId, userId, Date.now()];
     let changed = 0;
@@ -255,7 +268,7 @@ export async function unsnooze(feed: Feed, workspaceId: string, userId: string, 
       const unread = wanted.read ? ", unread = EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.snoozed_at)" : "";
       changed = (await unit.db.query(`UPDATE inbox i SET snoozed_until = NULL${unread} WHERE ${asleep}`, params)).rowCount ?? 0;
     }
-    if (changed !== 0) await hint(unit, workspaceId, "inbox.changed", taskId, task.project_id, [userId]);
+    if (changed !== 0) await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId);
     return { changed };
   });
 }
@@ -267,11 +280,11 @@ async function erase(unit: Unit, taskId: string, userId: string): Promise<number
 
 export async function removeRow(feed: Feed, workspaceId: string, userId: string, taskId: string, archived: boolean): Promise<void> {
   await own(feed, workspaceId, userId, async (unit, sight) => {
-    const task = await heldTask(unit.db, sight, taskId);
+    const row = await heldRow(unit.db, sight, taskId);
     const there = await unit.db.query(`SELECT 1 FROM inbox WHERE task_id = $1 AND user_id = $2 AND archived_at IS ${archived ? "NOT NULL" : "NULL"}`, [taskId, userId]);
     if (there.rowCount === 0) throw notFound();
     await erase(unit, taskId, userId);
-    await hint(unit, workspaceId, "inbox.changed", taskId, task.project_id, [userId]);
+    await hint(unit, workspaceId, "inbox.changed", row.taskId, row.project, [userId], row.docId);
   });
 }
 
@@ -292,7 +305,7 @@ export async function markTask(feed: Feed, workspaceId: string, userId: string, 
 export const unreadTasks = (pool: pg.Pool, workspaceId: string, userId: string): Promise<{ taskIds: string[] }> =>
   read(pool, workspaceId, userId, async (db, sight) => {
     const built = query(sight);
-    const { rows } = await db.query(`SELECT i.task_id FROM task_marks i JOIN tasks t ON t.id = i.task_id WHERE ${built.mine} ORDER BY t.number`, built.params);
+    const { rows } = await db.query(`SELECT i.task_id FROM task_marks i JOIN tasks t ON t.id = i.task_id WHERE ${built.tasked} ORDER BY t.number`, built.params);
     return { taskIds: rows.map((row) => row.task_id as string) };
   });
 

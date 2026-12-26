@@ -31,7 +31,15 @@ export type FeedKind =
   | "unread.changed"
   | "preferences.changed"
   | "chat.changed"
-  | "chat.deleted";
+  | "chat.deleted"
+  | "doc.changed"
+  | "doc.deleted"
+  | "docs.tree"
+  | "doc.comments"
+  | "view.changed"
+  | "view.deleted"
+  | "pins.changed"
+  | "view_preferences.changed";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;
@@ -44,6 +52,8 @@ export interface Unit {
   emit(workspaceId: string, kind: FeedKind, data: unknown, scope?: Scope): Promise<void>;
   /** One personal row for each of `users`, in one query. */
   emitTo(workspaceId: string, kind: FeedKind, data: unknown, users: string[], scope: Scope): Promise<void>;
+  /** One row for each of `datas`, in one query. */
+  emitAll(workspaceId: string, kind: FeedKind, datas: unknown[], scope: Scope): Promise<void>;
   /** Runs at the end of the write, still inside it; a key is taken once. */
   defer(key: string, work: () => Promise<void>): void;
   /** Runs once the write is committed. */
@@ -99,6 +109,15 @@ export class Feed {
             "INSERT INTO feed (workspace_id, seq, kind, data, meta) SELECT $1, n.feed_seq - $2 + u.i, $3, $4::json, ($5::jsonb || jsonb_build_object('to', u.id))::json " +
             "FROM n, unnest($6::text[]) WITH ORDINALITY u(id, i)";
           await db.query(insert, [workspaceId, users.length, kind, JSON.stringify(data), JSON.stringify(scope), users]);
+          touched.add(workspaceId);
+        },
+        emitAll: async (workspaceId, kind, datas, scope) => {
+          if (datas.length === 0) return;
+          const insert =
+            "WITH n AS (UPDATE workspaces SET feed_seq = feed_seq + $2 WHERE id = $1 RETURNING feed_seq) " +
+            "INSERT INTO feed (workspace_id, seq, kind, data, meta) SELECT $1, n.feed_seq - $2 + u.i, $3, u.data, $4::json " +
+            "FROM n, json_array_elements($5::json) WITH ORDINALITY u(data, i)";
+          await db.query(insert, [workspaceId, datas.length, kind, JSON.stringify(scope), JSON.stringify(datas)]);
           touched.add(workspaceId);
         },
         defer: (key, then) => void deferred.set(key, then),

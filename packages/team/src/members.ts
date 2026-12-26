@@ -2,11 +2,13 @@ import type pg from "pg";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { release } from "./dispatch.js";
+import { erasePrivate } from "./docruns.js";
 import { unassign } from "./edits.js";
 import { forget } from "./inbox.js";
 import { enter, FEED_LEFT, FEED_ROLE, type Feed, type Unit } from "./feed.js";
 import { addPeople, announceProject, heldProject } from "./projects.js";
 import { notFound, Refusal } from "./refusal.js";
+import { dropPersonViews } from "./views.js";
 import { announceRun, runOf } from "./runs.js";
 import { guest, need, seenProjects, seesProject, visibleProjects, type Role, type Sight } from "./sight.js";
 
@@ -112,6 +114,7 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
     });
     await release(unit, workspaceId, one.id, tell);
   }
+  await erasePrivate(unit, workspaceId, userId, tell);
 }
 
 /** Every place of theirs, the private ones included. */
@@ -137,6 +140,7 @@ async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member
   await unassign(unit, workspaceId, member.userId);
   await forget(unit, workspaceId, member.userId);
   await unplace(unit, workspaceId, member.userId);
+  await dropPersonViews(unit, workspaceId, member.userId, true);
   await unit.db.query("DELETE FROM members WHERE workspace_id = $1 AND user_id = $2", [workspaceId, member.userId]);
   await unit.emit(workspaceId, "member.removed", { userId: member.userId, name: member.name, email: member.email, role: member.role });
   unit.after(() => feed.kick(workspaceId, member.userId, FEED_LEFT));
@@ -169,7 +173,10 @@ export async function changeRole(feed: Feed, workspaceId: string, userId: string
     const wanted = role === "guest" ? await requireProjects(unit.db, sight, projects) : null;
     const changed = role !== member.role;
     if (changed) await unit.db.query("UPDATE members SET role = $3, pinned_at = CASE WHEN $3 <> 'guest' THEN pinned_at END WHERE workspace_id = $1 AND user_id = $2", [workspaceId, whom, role]);
-    if (changed && role === "guest") await depart(unit, workspaceId, whom, tell);
+    if (changed && role === "guest") {
+      await depart(unit, workspaceId, whom, tell);
+      await dropPersonViews(unit, workspaceId, whom, false);
+    }
     if (wanted !== null) await place(unit, sight, whom, wanted);
     if (changed || wanted !== null) await announceMember(unit, workspaceId, whom, "member.changed");
     if (changed) unit.after(() => feed.kick(workspaceId, whom, FEED_ROLE));

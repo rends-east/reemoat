@@ -214,7 +214,7 @@ export async function sendMessage(feed: Feed, workspaceId: string, userId: strin
       [id, workspaceId, chatId, text, now, wanted.key, said],
     );
     const attached = await unit.db.query(
-      "UPDATE files SET chat_id = $2, message_id = $3 WHERE id = ANY($1) AND workspace_id = $4 AND by_type = 'person' AND by_id = $5 AND task_id IS NULL AND chat_id IS NULL",
+      "UPDATE files SET chat_id = $2, message_id = $3 WHERE id = ANY($1) AND workspace_id = $4 AND by_type = 'person' AND by_id = $5 AND task_id IS NULL AND chat_id IS NULL AND NOT kept",
       [files, chatId, id, workspaceId, userId],
     );
     if (attached.rowCount !== files.length) throw new Refusal(409, "file_taken", "only your own files that are not attached elsewhere can be attached");

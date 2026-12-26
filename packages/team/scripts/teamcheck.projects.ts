@@ -2,7 +2,7 @@ import { Tape, check, type Person, type World } from "./teamcheck.world.js";
 
 /** Projects through their life, duplicates, and many tasks at once. */
 export async function projects(w: World): Promise<void> {
-  const [ann, bob] = ["ann-p", "bob-p"].map((name) => w.person(name)) as [Person, Person];
+  const [ann, bob] = ["ann-pj", "bob-pj"].map((name) => w.person(name)) as [Person, Person];
   const mac = w.machine(ann, "mac");
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
   tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [] });

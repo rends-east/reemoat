@@ -419,14 +419,14 @@ export class TeamRunner {
     try {
       // Given up while it waited its turn.
       if (run.orphaned) return;
-      // The protocol lets through only a run of a task or of a chat.
-      const about = (claimed.task ?? claimed.chat)!;
+      // The protocol lets through only a run of a task, a chat or a document.
+      const about = (claimed.task ?? claimed.chat ?? claimed.doc)!;
       const request = {
         run: claimed.run,
         path: claimed.cwd,
         mode: claimed.mode,
         agent: claimed.agent.name,
-        conversation: String(about.number),
+        conversation: claimed.doc === undefined ? String(about.number) : `doc-${about.number}`,
         owner: `${claimed.agent.id}/${about.id}`,
       };
       stay = await this.folders.enter(request, { signal: run.abort.signal, onWait: (wait) => this.waits(run, wait) });
@@ -437,7 +437,7 @@ export class TeamRunner {
       run.managed = managed;
       run.handle = managed.agentHandle;
       run.wait = null;
-      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), folder: stay.cwd }) ?? null;
+      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), folder: stay.cwd }) ?? null;
       this.changed();
       const prompt = stay.notice === null ? claimed.prompt : `${stay.notice}\n\n${claimed.prompt}`;
       end = await this.follow(run, managed, prompt);
@@ -495,7 +495,7 @@ export class TeamRunner {
       }
     }
     // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
-    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined });
+    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined });
   }
 
   private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {

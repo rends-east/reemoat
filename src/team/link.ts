@@ -191,7 +191,7 @@ export class TeamLink {
   private async hello(socket: WebSocket): Promise<void> {
     const harnesses = await this.options.runner.harnesses();
     if (this.socket !== socket) return;
-    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true });
+    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true });
   }
 
   private send(socket: WebSocket, message: TeamMachineMessage): void {
