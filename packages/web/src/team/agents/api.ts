@@ -25,6 +25,15 @@ export interface ModelChoice {
   name: string;
 }
 
+export interface FolderEntry {
+  name: string;
+  path: string;
+  isGitRepo: boolean;
+}
+
+/** `null` asks for where to start: the machine's roots and the folders it ran in lately; a path for its folders. */
+export type Folders = { path: null; roots: string[]; recent: string[] } | { path: string; parent: string | null; entries: FolderEntry[] };
+
 export interface AgentApi {
   get(w: string, id: string): Promise<AgentDetail>;
   patch(w: string, id: string, patch: Record<string, unknown>): Promise<AgentDetail>;
@@ -39,6 +48,8 @@ export interface AgentApi {
   deleteAvatar(w: string, id: string): Promise<void>;
   /** By runtime, from the person's own machine while it is online. */
   models(machineId: string, sessions: SessionDeps): Promise<Record<string, ModelChoice[]>>;
+  /** From the person's own machine while it is online. */
+  folders(machineId: string, path: string | null, sessions: SessionDeps): Promise<Folders>;
 }
 
 const enc = encodeURIComponent;
@@ -51,8 +62,9 @@ async function refused(response: Response): Promise<ApiError> {
 async function live<T>(deps: SessionDeps, method: string, path: string, headers: Record<string, string>, body?: unknown): Promise<T> {
   const sent = { ...deps.auth(), ...headers, ...(body === undefined ? {} : { "content-type": "application/json" }) };
   const response = await deps.fetch(path, { method, headers: sent, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  if (!response.ok) throw new ApiError(response.status, `http_${response.status}`, `HTTP ${response.status}`);
-  return (await response.json()) as T;
+  const parsed = (await response.json().catch(() => null)) as ({ error?: { code?: string; message?: string } } & Record<string, unknown>) | null;
+  if (!response.ok) throw new ApiError(response.status, parsed?.error?.code ?? `http_${response.status}`, parsed?.error?.message ?? `HTTP ${response.status}`);
+  return parsed as T;
 }
 
 export function realAgents(auth: () => Record<string, string>): AgentApi {
@@ -78,6 +90,17 @@ export function realAgents(auth: () => Record<string, string>): AgentApi {
       const { token } = await live<{ token: string }>(deps, "POST", "/v1/tokens", {}, { machine: machineId });
       const answer = await live<{ agents: Record<string, { models: ModelChoice[] }> }>(deps, "GET", `/team/v1/machines/${enc(machineId)}/live/agents/capabilities`, { "x-reemoat-machine-token": token });
       return Object.fromEntries(Object.entries(answer.agents).map(([harness, held]) => [harness, held.models.map(({ id, name }) => ({ id, name }))]));
+    },
+    folders: async (machineId, path, deps) => {
+      const { token } = await live<{ token: string }>(deps, "POST", "/v1/tokens", {}, { machine: machineId });
+      const base = `/team/v1/machines/${enc(machineId)}/live/fs`;
+      const headers = { "x-reemoat-machine-token": token };
+      if (path === null) {
+        const answer = await live<{ roots: string[]; recent: string[] }>(deps, "GET", `${base}/roots`, headers);
+        return { path: null, roots: answer.roots, recent: answer.recent };
+      }
+      const answer = await live<{ path: string | null; parent: string | null; entries: FolderEntry[] }>(deps, "GET", `${base}/list?path=${enc(path)}`, headers);
+      return { path: answer.path ?? path, parent: answer.parent, entries: answer.entries.map(({ name, path: at, isGitRepo }) => ({ name, path: at, isGitRepo })) };
     },
   };
 }

@@ -19,11 +19,11 @@ import { SavedViews } from "./views/SavedViews";
 import { TasksPage } from "./views/TasksPage";
 import { noteRecent, openedBy } from "./views/recent";
 import { useStartAsk } from "./comments/StartAsk";
-import { NewAgent } from "./board/NewAgent";
 import { NewTask } from "./board/NewTask";
 import { InboxPage } from "./inbox/InboxPage";
 import { ChatPage } from "./chat/ChatPage";
 import { AgentPage } from "./agents/AgentPage";
+import { NewAgentPage } from "./agents/new/NewAgentPage";
 import { AutomationPage } from "./automation/AutomationPage";
 import { DocsPage } from "./docs/DocsPage";
 import { useSetupReturn } from "./git/setup";
@@ -69,14 +69,13 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const [creating, setCreating] = useState<Parameters<Ui["newTask"]>[0] | null>(null);
   const [founding, setFounding] = useState(false);
   const [searching, setSearching] = useState(false);
-  const [agent, setAgent] = useState(false);
   const [helping, setHelping] = useState(false);
   const starts = useStartAsk(store);
   const returned = useSetupReturn();
   const signedInto = useOauthReturn();
   const asked = useConsent();
   const ui = useMemo<Ui>(
-    () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), help: () => setHelping(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
+    () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), help: () => setHelping(true), newAgent: () => go(href.newAgent()), newWorkspace: () => setFounding(true) }),
     [starts.change],
   );
   const value = useMemo(() => ({ store, ui }), [store, ui]);
@@ -163,7 +162,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   }, [store]);
 
   // A guest has no chats, documents, automation, squads, skills, tools or usage, so the address of one leads to the board.
-  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && (route.page === "squads" || route.page === "skills" || route.page === "apps" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
+  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && ((route.page === "agents" && route.id === "new") || route.page === "squads" || route.page === "skills" || route.page === "apps" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
     window.history.replaceState(null, "", href.board);
@@ -238,7 +237,6 @@ export function App({ store }: { store: TeamStore }): ReactNode {
         {founding && <NewWorkspace onClose={() => setFounding(false)} />}
         {creating !== null && creating !== undefined && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
         {searching && state.phase === "ready" && <Palette onClose={() => setSearching(false)} />}
-        {agent && state.phase === "ready" && <NewAgent onClose={() => setAgent(false)} />}
         {helping && state.phase === "ready" && <Help onClose={() => setHelping(false)} />}
         <ToastHost />
       </StatusContext.Provider>
@@ -259,6 +257,7 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "work" && page === "session" && id !== null && route.sub !== undefined) return <SessionPage machineId={id} sessionId={route.sub} />;
   if (section === "work" && page === "projects") return id === null ? <ProjectsPage /> : <ProjectPage key={id} id={id} />;
   if (section === "team" && (page === "" || page === "people")) return <TeamPage person={page === "people" ? id : null} />;
+  if (section === "team" && page === "agents" && id === "new") return <NewAgentPage key={route.sub ?? ""} sub={route.sub} />;
   if (section === "team" && page === "agents" && id !== null) return <AgentPage key={`${id}/${route.sub ?? ""}`} id={id} />;
   if (section === "team" && page === "machines" && id !== null) return <MachinePage key={id} id={id} />;
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;

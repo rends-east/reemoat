@@ -1,21 +1,23 @@
 import { Plus, X } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, Dropdown, FIELD, Icon, IconButton } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX, Field } from "../../ui/kit/Field";
 import { useApp } from "../context";
+import { SettingRow } from "../settings/kit";
 import type { FolderMode, Machine } from "../types";
 import type { ModelChoice } from "./api";
+import { FolderField } from "./FolderField";
 import type { AccessChoice, Fields } from "./model";
 
 type Change = (patch: Partial<Fields>) => void;
 
-const FOLDER_MODES: { value: FolderMode; name: string; about: string }[] = [
+export const FOLDER_MODES: { value: FolderMode; name: string; about: string }[] = [
   { value: "in_place", name: "In the folder itself", about: "One run at a time, on your files as they are; nothing is committed or switched for you." },
   { value: "worktree", name: "In a copy of it", about: "Your folder is left as it is, and the work comes back as a branch." },
 ];
 
-const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 export const AREA = "w-full resize-y rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none read-only:bg-raised";
 
@@ -48,9 +50,6 @@ export function WhoFields({ fields, may, onChange, autoFocus = false }: { fields
       </Field>
       <Field label="Description">
         {({ id }) => <input id={id} readOnly={!may} maxLength={255} value={fields.description} onChange={(event) => onChange({ description: event.target.value })} className={`${FIELD} w-full`} />}
-      </Field>
-      <Field label="Emoji as avatar">
-        {({ id }) => <input id={id} {...VERBATIM_FIELD} readOnly={!may} maxLength={32} value={fields.emoji} placeholder="None" onChange={(event) => onChange({ emoji: event.target.value })} className={`${FIELD} w-24`} />}
       </Field>
     </>
   );
@@ -92,9 +91,7 @@ export function WhereFields({ fields, may, onChange }: { fields: Fields; may: bo
           )
         }
       </Field>
-      <Field label="Folder on that machine" hint="A project's folder, not the home folder itself.">
-        {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} {...VERBATIM_FIELD} readOnly={!may} value={fields.cwd} onChange={(event) => onChange({ cwd: event.target.value })} className={`${FIELD} w-full font-mono`} />}
-      </Field>
+      <FolderField machineId={fields.machineId} value={fields.cwd} onChange={(cwd) => onChange({ cwd })} may={may} label="Folder on that machine" />
       <fieldset className="flex flex-col gap-1" disabled={!may}>
         <legend className="mb-1 text-xs font-medium">Where it works</legend>
         {FOLDER_MODES.map((one) => (
@@ -111,35 +108,81 @@ export function WhereFields({ fields, may, onChange }: { fields: Fields; may: bo
   );
 }
 
-export function ModelFields({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
+export type Place = { kind: "row"; title: string } | { kind: "field"; id: string; labelledBy: string };
+
+const placed = (place: Place, trigger: ReactNode) =>
+  place.kind === "row" ? ({ variant: "row", title: place.title, trigger } as const) : ({ variant: "field", id: place.id, labelledBy: place.labelledBy, trigger } as const);
+
+const OTHER = "\u0000other";
+
+/** Default, what the machine lists, then a way to type another; with no list the text field stands at once. */
+export function ModelPick({ fields, may, onChange, place }: { fields: Fields; may: boolean; onChange: Change; place: Place }): ReactNode {
   const models = useModels(fields.machineId, fields.harness);
-  const list = useId();
+  const [custom, setCustom] = useState(false);
+  const own = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (custom) input.current?.focus();
+  }, [custom]);
+  const listed = models?.some((one) => one.id === fields.model) === true;
+  const typed = models === null || custom || (fields.model !== "" && !listed);
+  const shown = fields.model === "" ? "Default" : (models?.find((one) => one.id === fields.model)?.name ?? fields.model);
+  const id = place.kind === "field" ? place.id : own;
+  if (!may) return <p id={id} className="text-sm">{shown}</p>;
+  if (typed) {
+    const field = (
+      <div className="flex items-center gap-2">
+        <input ref={input} id={id} {...VERBATIM_FIELD} maxLength={200} value={fields.model} placeholder="Default" onChange={(event) => onChange({ model: event.target.value })} className={`${FIELD} min-w-0 flex-1`} />
+        {models !== null && (
+          <Button
+            size="sm"
+            tone="ghost"
+            onClick={() => {
+              setCustom(false);
+              if (!listed) onChange({ model: "" });
+            }}
+          >
+            List
+          </Button>
+        )}
+      </div>
+    );
+    return place.kind === "row" ? <SettingRow label={place.title} htmlFor={id} stacked>{field}</SettingRow> : field;
+  }
+  return (
+    <Dropdown
+      items={[{ value: "", label: "Default" }, ...(models ?? []).map((one) => ({ value: one.id, label: one.name })), { value: OTHER, label: "Another…" }]}
+      value={fields.model}
+      onChange={(next) => {
+        setCustom(next === OTHER);
+        if (next !== OTHER) onChange({ model: next });
+      }}
+      {...placed(place, <span className="truncate">{shown}</span>)}
+    />
+  );
+}
+
+export function EffortPick({ fields, may, onChange, place }: { fields: Fields; may: boolean; onChange: Change; place: Place }): ReactNode {
+  const shown = fields.effort === "" ? "Default" : fields.effort;
+  const offered = fields.effort === "" || EFFORTS.includes(fields.effort) ? EFFORTS : [...EFFORTS, fields.effort];
+  if (!may) return <p id={place.kind === "field" ? place.id : undefined} className="text-sm">{shown}</p>;
+  return (
+    <Dropdown
+      items={[{ value: "", label: "Default" }, ...offered.map((one) => ({ value: one, label: one }))]}
+      value={fields.effort}
+      onChange={(effort) => onChange({ effort })}
+      {...placed(place, <span className="truncate">{shown}</span>)}
+    />
+  );
+}
+
+export function ModelFields({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
   return (
     <>
-      <Field label="Model" hint="Empty is the runtime's own default.">
-        {({ id, describedBy }) => (
-          <>
-            <input id={id} aria-describedby={describedBy} {...VERBATIM_FIELD} list={`${list}-models`} readOnly={!may} maxLength={200} value={fields.model} placeholder="Default" onChange={(event) => onChange({ model: event.target.value })} className={`${FIELD} w-full`} />
-            <datalist id={`${list}-models`}>
-              {(models ?? []).map((one) => (
-                <option key={one.id} value={one.id}>{one.name}</option>
-              ))}
-            </datalist>
-          </>
-        )}
+      <Field label="Model" hint="Default is the runtime's own.">
+        {({ id, labelledBy }) => <ModelPick fields={fields} may={may} onChange={onChange} place={{ kind: "field", id, labelledBy }} />}
       </Field>
-      <Field label="Effort">
-        {({ id }) => (
-          <>
-            <input id={id} {...VERBATIM_FIELD} list={`${list}-efforts`} readOnly={!may} maxLength={200} value={fields.effort} placeholder="Default" onChange={(event) => onChange({ effort: event.target.value })} className={`${FIELD} w-full`} />
-            <datalist id={`${list}-efforts`}>
-              {EFFORTS.map((one) => (
-                <option key={one} value={one} />
-              ))}
-            </datalist>
-          </>
-        )}
-      </Field>
+      <Field label="Effort">{({ id, labelledBy }) => <EffortPick fields={fields} may={may} onChange={onChange} place={{ kind: "field", id, labelledBy }} />}</Field>
     </>
   );
 }
@@ -198,16 +241,14 @@ export function StarterFields({ fields, may, onChange }: { fields: Fields; may: 
   );
 }
 
-const CHOICES: { value: AccessChoice; name: string }[] = [
+export const CHOICES: { value: AccessChoice; name: string }[] = [
   { value: "me", name: "Only me" },
   { value: "everyone", name: "Everyone here" },
   { value: "people", name: "People I pick" },
 ];
 
 export function AccessPick({ choice, people, onChange }: { choice: AccessChoice; people: readonly string[]; onChange: (choice: AccessChoice, people: string[]) => void }): ReactNode {
-  const { state } = useApp();
   const name = useId();
-  const listed = state.members.filter((one) => one.role !== "guest" && one.userId !== state.me?.id);
   return (
     <fieldset className="flex flex-col">
       <legend className="mb-1 text-xs font-medium">Who may start it</legend>
@@ -218,22 +259,27 @@ export function AccessPick({ choice, people, onChange }: { choice: AccessChoice;
         </label>
       ))}
       {choice === "people" && (
-        <div className="ml-6 flex flex-col">
-          {listed.map((one) => (
-            <label key={one.userId} className="flex min-h-9 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className={CHECKBOX}
-                checked={people.includes(one.userId)}
-                onChange={(event) => onChange(choice, event.target.checked ? [...people, one.userId] : people.filter((id) => id !== one.userId))}
-              />
-              <span className="min-w-0 truncate">{one.name || one.email}</span>
-            </label>
-          ))}
-          {listed.length === 0 && <p className="text-xs text-muted">There is nobody else to pick.</p>}
-          {listed.length > 0 && people.length === 0 && <p className="text-xs text-danger">Pick at least one person.</p>}
+        <div className="ml-6">
+          <PeoplePick people={people} onChange={(next) => onChange(choice, next)} />
         </div>
       )}
     </fieldset>
+  );
+}
+
+export function PeoplePick({ people, onChange, invalid = false }: { people: readonly string[]; onChange: (people: string[]) => void; invalid?: boolean }): ReactNode {
+  const { state } = useApp();
+  const listed = state.members.filter((one) => one.role !== "guest" && one.userId !== state.me?.id);
+  return (
+    <div role="group" aria-label="People who may start it" aria-invalid={invalid} tabIndex={-1} className="flex flex-col">
+      {listed.map((one) => (
+        <label key={one.userId} className="flex min-h-9 items-center gap-2 text-sm">
+          <input type="checkbox" className={CHECKBOX} checked={people.includes(one.userId)} onChange={(event) => onChange(event.target.checked ? [...people, one.userId] : people.filter((id) => id !== one.userId))} />
+          <span className="min-w-0 truncate">{one.name || one.email}</span>
+        </label>
+      ))}
+      {listed.length === 0 && <p className="text-xs text-muted">There is nobody else to pick.</p>}
+      {listed.length > 0 && people.length === 0 && <p className="text-xs text-danger">Pick at least one person.</p>}
+    </div>
   );
 }

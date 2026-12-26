@@ -42,6 +42,14 @@ export function parseRoute(hash: string): Route {
   return { slug, section, page: outside === null ? second : "", id: third || null, outside, ...(fourth !== "" && { sub: fourth }) };
 }
 
+/** What the fourth part of the new-agent address says. */
+export function newAgentFrom(sub: string | undefined): { on?: string; copy?: string } {
+  if (sub === undefined) return {};
+  if (sub.startsWith("on-") && sub.length > 3) return { on: sub.slice(3) };
+  if (sub.startsWith("copy-") && sub.length > 5) return { copy: sub.slice(5) };
+  return {};
+}
+
 let current: string | null = null;
 
 /** The address of the open workspace, which every link inside it carries. */
@@ -58,6 +66,9 @@ export const href = {
   task: (id: string): string => at(`work/task/${id}`),
   project: (id: string): string => at(`work/projects/${id}`),
   agent: (id: string): string => at(`team/agents/${id}`),
+  /** The maker of an agent; `on` names a machine to start on and `copy` an agent to start from. */
+  newAgent: (from: { on?: string; copy?: string } = {}): string =>
+    at(from.copy !== undefined ? `team/agents/new/copy-${from.copy}` : from.on !== undefined ? `team/agents/new/on-${from.on}` : "team/agents/new"),
   machine: (id: string): string => at(`team/machines/${id}`),
   analytics: (machineId?: string): string => at(machineId === undefined ? "team/analytics" : `team/analytics/${machineId}`),
   squad: (id: string): string => at(`team/squads/${id}`),

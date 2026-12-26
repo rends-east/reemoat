@@ -6,7 +6,6 @@ import { Button, DangerButton, FIELD, Icon, LINK, Spinner } from "../../ui/bits"
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Field } from "../../ui/kit/Field";
 import { AgentName } from "../agents/AgentLink";
-import { NewAgent } from "../board/NewAgent";
 import { useApp } from "../context";
 import { lacksRuntime, NO_RUNTIME } from "../machine/model";
 import { useReady } from "../machine/ready";
@@ -180,12 +179,14 @@ function Living({ machineId }: { machineId: string }): ReactNode {
 }
 
 /** Names a new machine, shows its command, waits for it, and offers an agent on it; `minted` starts at the command. */
-export function MachineDialog({ minted, onClose }: { minted?: Minted; onClose: () => void }): ReactNode {
+export function MachineDialog({ minted, onClose, onAgent }: { minted?: Minted; onClose: () => void; onAgent?: (machineId: string) => void }): ReactNode {
   const [shown, setShown] = useState<Minted | null>(minted ?? null);
-  const [agentOn, setAgentOn] = useState<string | null>(null);
-  if (agentOn !== null) return <NewAgent on={agentOn} onClose={onClose} />;
   if (shown === null) return <NameIt onMade={setShown} onClose={onClose} />;
-  return <Waiting key={shown.ticket.code} minted={shown} onAgain={setShown} onAgent={setAgentOn} onClose={onClose} />;
+  return <Waiting key={shown.ticket.code} minted={shown} onAgain={setShown} onAgent={(machineId) => {
+        onClose();
+        if (onAgent !== undefined) onAgent(machineId);
+        else go(href.newAgent({ on: machineId }));
+      }} onClose={onClose} />;
 }
 
 function NameIt({ onMade, onClose }: { onMade: (made: Minted) => void; onClose: () => void }): ReactNode {

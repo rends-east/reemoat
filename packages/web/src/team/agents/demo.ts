@@ -4,6 +4,19 @@ import type { Agent, AgentDetail, Run, Task } from "../types";
 import type { AgentApi, AgentRun } from "./api";
 import { filledAgent, shownArgs } from "./model";
 
+const TREE: Record<string, string[]> = {
+  "/home/ada": ["work", "notes", "code", "Downloads"],
+  "/home/ada/work": ["site", "api", "docs", "scratch"],
+  "/home/ada/code": ["reemoat", "dotfiles"],
+  "/srv": ["reemoat", "nightly"],
+};
+const GIT = new Set(["/home/ada/work/site", "/home/ada/work/api", "/home/ada/code/reemoat", "/home/ada/code/dotfiles", "/srv/reemoat"]);
+
+const dirname = (path: string): string | null => {
+  const at = path.lastIndexOf("/");
+  return at <= 0 ? null : path.slice(0, at);
+};
+
 const ARGS: Record<string, string[]> = { g_builder: ["--add-dir", "/srv/shared", "--api-key", "demo-not-a-key"], g_courier: ["--token", "demo-not-a-token"] };
 
 /** The stand-in's agents: their pages, their runs, and what only an owner reads. */
@@ -111,6 +124,14 @@ export function demoAgents(deps: {
       images.delete(id);
       agent.avatar = null;
       said(agent);
+    },
+    folders: async (_machine, path) => {
+      if (path === null) return { path: null, roots: ["/home/ada", "/srv"], recent: ["/home/ada/work/site", "/srv/reemoat", "/home/ada", "/home/ada/notes"] };
+      const clean = path.replace(/(.)\/+$/, "$1");
+      const names = TREE[clean];
+      if (names === undefined && !/^\/(home\/ada|srv)(\/|$)/.test(clean)) throw new ApiError(404, "not_found", "No such folder on this machine");
+      const parent = clean === "/home/ada" || clean === "/srv" ? null : dirname(clean);
+      return { path: clean, parent, entries: (names ?? []).map((name) => ({ name, path: `${clean}/${name}`, isGitRepo: GIT.has(`${clean}/${name}`) })) };
     },
     models: async () => ({ claude: [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }], codex: [{ id: "default", name: "Default" }] }),
   };

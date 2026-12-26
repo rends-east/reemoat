@@ -136,7 +136,7 @@ export function patchOf(saved: Fields, edits: Partial<Fields>): Record<string, u
   return patch;
 }
 
-const homeLike = (cwd: string): boolean => /^(~\/*|\/+|\/root\/*|\/(home|Users)\/[^/]+\/*)$/.test(cwd.trim());
+export const homeLike = (cwd: string): boolean => /^(~\/*|\/+|\/root\/*|\/(home|Users)\/[^/]+\/*)$/.test(cwd.trim());
 
 export function fieldsProblem(fields: Fields): string | null {
   if (fields.name.trim() === "") return "Give it a name.";

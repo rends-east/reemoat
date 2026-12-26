@@ -6,12 +6,12 @@ import { Button, Icon } from "../../ui/bits";
 import { harnessName } from "../../ui/agentCard";
 import { AgentDetail, heldAgents, installingAgent, type AgentHost } from "../../ui/settings/AgentsPanel";
 import type { AgentAuthInfo, AgentCapabilities } from "../../wire";
-import { NewAgent } from "../board/NewAgent";
 import { CopyButton } from "../../ui/kit/CopyButton";
 import { useApp } from "../context";
 import { usePlans } from "../usage/hooks";
 import { PlanWindows, useMinute } from "../usage/PlansWindows";
 import { rightsOf } from "../roles";
+import { go, href } from "../route";
 import type { Machine } from "../types";
 import type { MachineDaemon } from "./daemon";
 import { isCommand, readyRuntimes, runtimeWords, unlisted, untried, type OtherAgent } from "./model";
@@ -28,7 +28,6 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
   const [installing, setInstalling] = useState<string | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
   const [others, setOthers] = useState<OtherAgent[]>([]);
   const epoch = useRef(0);
 
@@ -129,12 +128,11 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
           {unlisted(ready, machine.harnesses) ? (
             <p role="status" className="text-sm text-muted">Ready here. An agent can use it once the machine links again: restart Reemoat on it.</p>
           ) : (
-            <Button tone="primary" onClick={() => setAdding(true)}>Add an agent</Button>
+            <Button tone="primary" onClick={() => go(href.newAgent({ on: machine.id }))}>Add an agent</Button>
           )}
         </div>
       )}
       {others.length > 0 && <Others others={others} />}
-      {adding && <NewAgent on={machine.id} onClose={() => setAdding(false)} />}
     </>
   );
 }

@@ -1,15 +1,13 @@
-import { ImageUp, Trash2 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Icon } from "../../ui/bits";
+import { Button } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
-import { Field } from "../../ui/kit/Field";
+import { Field, FIELD_LABEL } from "../../ui/kit/Field";
 import { useApp } from "../context";
 import type { AgentDetail } from "../types";
 import { AREA, LimitFields, ModelFields, StarterFields, WhereFields, WhoFields } from "./AgentFields";
+import { AvatarFace, AvatarPicker } from "./AvatarPicker";
 import { AGENT_REFUSALS, changedOf, fieldsOf, fieldsProblem, mayOf, patchOf, WHY_OWNER, type Fields } from "./model";
-
-const IMAGE_BYTES = 256 * 1024;
 
 export interface Edits {
   edits: Partial<Fields>;
@@ -85,7 +83,7 @@ export function SettingsTab(props: Props): ReactNode {
     <Form save={save}>
       {!may.edit && <p className="text-xs text-muted">Only its owner, or an owner or admin of the workspace, changes this agent.</p>}
       <WhoFields fields={fields} may={may.edit} onChange={change} />
-      {may.edit && <Image agent={props.agent} />}
+      <Picture agent={props.agent} fields={fields} may={may.edit} onChange={change} />
       {!may.secrets && <p className="text-xs text-muted">Machine, runtime, folder and mode: {WHY_OWNER.toLowerCase()}</p>}
       <div data-where="" className="flex flex-col gap-3">
         <WhereFields fields={fields} may={may.secrets} onChange={change} />
@@ -113,38 +111,28 @@ export function InstructionsTab(props: Props): ReactNode {
   );
 }
 
-function Image({ agent }: { agent: AgentDetail }): ReactNode {
+/** The same picker as the maker's: an emoji waits for Save with the rest, a picture is sent at once. */
+function Picture({ agent, fields, may, onChange }: { agent: AgentDetail; fields: Fields; may: boolean; onChange: (patch: Partial<Fields>) => void }): ReactNode {
   const { store } = useApp();
-  const [error, setError] = useState<string | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
-  const has = agent.avatar != null && "image" in agent.avatar;
+  const image = agent.avatar != null && "image" in agent.avatar ? agent.avatar : null;
+  const shown = { ...agent, avatar: fields.emoji !== "" ? { emoji: fields.emoji } : image };
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button onClick={() => picker.current?.click()}>
-        <Icon as={ImageUp} size={14} />
-        {has ? "Change image" : "Upload an image"}
-      </Button>
-      <input
-        ref={picker}
-        type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp"
-        className="hidden"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file === undefined) return;
-          if (file.size > IMAGE_BYTES) return setError("An avatar is at most 256 KiB.");
-          setError(null);
-          void store.act((w) => store.client.agent.putAvatar(w, agent.id, file));
-        }}
-      />
-      {has && (
-        <Button tone="ghost" onClick={() => void store.act((w) => store.client.agent.deleteAvatar(w, agent.id))}>
-          <Icon as={Trash2} size={13} />
-          Remove image
-        </Button>
-      )}
-      {error !== null && <span role="alert" className="text-xs text-danger">{error}</span>}
+    <div className="flex flex-col gap-1.5">
+      <span className={FIELD_LABEL}>Picture</span>
+      <div className="flex items-center gap-3">
+        <AvatarPicker
+          align="left"
+          disabled={!may}
+          has={fields.emoji !== "" || image !== null}
+          face={<AvatarFace agent={shown} upload={null} size={40} />}
+          onEmoji={(emoji) => onChange({ emoji })}
+          onImage={(file) => void store.act((w) => store.client.agent.putAvatar(w, agent.id, file))}
+          onRemove={() => {
+            onChange({ emoji: "" });
+            if (image !== null) void store.act((w) => store.client.agent.deleteAvatar(w, agent.id));
+          }}
+        />
+      </div>
     </div>
   );
 }

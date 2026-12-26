@@ -22,6 +22,26 @@ process.stdout.write("\nthe team page: what was typed, who is sent, which words 
   check("every file of a line is a link, code left as written", fileLinks("!file[a](x) and !file[b](y) `!file[c]`\n```\n!file[d]\n```"), "[a](x) and [b](y) `!file[c]`\n```\n!file[d]\n```");
 }
 
+process.stdout.write("\nthe team page: making an agent in steps\n");
+{
+  const { href, newAgentFrom } = await import("../src/team/route.js");
+  const steps = await import("../src/team/agents/new/steps.js");
+  const { EMPTY_FIELDS } = await import("../src/team/agents/model.js");
+  const studio = { id: "m1", name: "studio", online: true, mine: true, harnesses: [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }] };
+  const attic = { id: "m2", name: "attic", online: false, mine: true, harnesses: [{ id: "kimi", name: "Kimi" }] };
+  check("the address says a machine or an agent to copy, and is read back", [href.newAgent().endsWith("team/agents/new"), newAgentFrom(href.newAgent({ on: "m1" }).split("/").at(-1)), newAgentFrom(href.newAgent({ copy: "g_x" }).split("/").at(-1)), newAgentFrom("what"), newAgentFrom(undefined)], [true, { on: "m1" }, { copy: "g_x" }, {}, {}]);
+  check("a page opens on the machine named, else the first online one", [steps.firstMachine([attic, studio], undefined)?.id, steps.firstMachine([attic, studio], "m2")?.id, steps.firstMachine([attic], undefined)?.id], ["m1", "m2", "m2"]);
+  const held = { ...EMPTY_FIELDS, machineId: "m1", harness: "codex", model: "gpt", effort: "high", cwd: "/srv/a" };
+  check("another machine clears the folder, and the runtime's model where the runtime goes", [steps.pickMachine(held, attic, true), steps.pickMachine(held, attic, false).cwd], [{ ...held, machineId: "m2", harness: "kimi", model: "", effort: "", cwd: "" }, "/srv/a"]);
+  check("another runtime clears model and effort, the same one nothing", [steps.pickRuntime(held, "claude").model, steps.pickRuntime(held, "codex")], ["", held]);
+  check("the first step names what lacks, and says it only where it lacks", [steps.whereProblems(held, studio), Object.keys(steps.whereProblems({ ...held, cwd: "" }, studio)), Object.keys(steps.whereProblems({ ...held, cwd: "~" }, studio)), Object.keys(steps.whereProblems(held, { ...studio, harnesses: [] }))], [{}, ["folder"], ["folder"], ["runtime"]]);
+  check("chips are the agents' folders, then the machine's, once each, never home", steps.folderChips(["/srv/a", "/srv/a/"], ["/home/ada", "/srv/b", "/srv/a", "/srv/c", "/srv/d", "/srv/e"]), ["/srv/a", "/srv/b", "/srv/c", "/srv/d"]);
+  check("a home folder is written as a tilde", [steps.shortPath("/Users/ada/work/site"), steps.shortPath("/home/ada"), steps.shortPath("/srv/x")], ["~/work/site", "~", "/srv/x"]);
+  check("the maker answers its own form's submit alone, so a dialog's is not its Next", /event\.target !== event\.currentTarget\) return;\s*event\.preventDefault\(\)/.test(source("agents/new/NewAgentPage.tsx")), true);
+  check("a home folder cannot be used from the browser", /disabled=\{ready === null \|\| homeLike\(ready\.path\)\}/.test(source("agents/FolderField.tsx")), true);
+  check("making another keeps where it runs and nothing of who it was", steps.anotherOf({ ...held, name: "n", instructions: "i" }), { ...EMPTY_FIELDS, machineId: "m1", harness: "codex", cwd: "/srv/a" });
+}
+
 process.stdout.write("\nthe team page: messengers\n");
 {
   check("the manifest reads group direct messages", ["mpim:history", "mpim:read", "message.mpim"].filter((one) => !SLACK_MANIFEST.includes(`- ${one}\n`)), []);
@@ -155,7 +175,7 @@ process.stdout.write("\nthe team page: wake-ups, copies and what goes with a thi
   const filtered = (by: string): unknown => (wakeBody({ ...draft, by }, null) as Record<string, unknown>)["filter"];
   check("events of a person or of one run", [filtered("actor:u1"), filtered("run:r1"), filtered("g2")], [{ actor: "u1" }, { runId: "r1" }, { agentId: "g2" }]);
   check("wake-ups across tasks have a page", source("automation/AutomationPage.tsx").includes('page === "wakeups"'), true);
-  check("a copy takes skills and servers, asking about unapproved ones", [source("agents/AgentPage.tsx").includes("source={agent.id}"), /!one\.asks \|\| approved\.includes\(one\.key\)/.test(source("board/NewAgent.tsx"))], [true, true]);
+  check("a copy takes skills and servers, asking about unapproved ones", [source("agents/AgentPage.tsx").includes("newAgent({ copy: agent.id })"), /!one\.asks \|\| approved\.includes\(one\.key\)/.test(source("agents/new/NewAgentPage.tsx"))], [true, true]);
   check("deleting a skill or disconnecting names the agents", [source("skills/SkillPage.tsx"), source("apps/AppAccount.tsx")].map((one) => one.includes("consequence={touchedWords(touched)}")), [true, true]);
   check("a delivery leads to its firing", source("automation/History.tsx").includes("delivery.fireId!"), true);
   check("a bot is opened where its messenger says where", [botLink("telegram", "@acme_bot"), botLink("lark", "cli_abc"), botLink("slack", "reviewer")], ["https://t.me/acme_bot", "https://applink.feishu.cn/client/bot/open?appId=cli_abc", null]);

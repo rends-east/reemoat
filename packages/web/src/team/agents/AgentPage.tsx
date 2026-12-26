@@ -2,7 +2,6 @@ import { Archive, ChevronLeft, Copy as CopyGlyph, MessageSquare, MoveRight } fro
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, DangerButton, Dropdown, Empty, Icon, IconButton, Skeleton, tabPill, TwoStep } from "../../ui/bits";
-import { NewAgent } from "../board/NewAgent";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
 import { PageBody } from "../parts";
@@ -14,7 +13,7 @@ import { AccessTab } from "./AccessTab";
 import { ArgsTab } from "./ArgsTab";
 import { AgentAvatar } from "./Avatar";
 import { EnvTab } from "./EnvTab";
-import { copyOf, filledAgent, mayOf, presence, readyWords, type Copy, type Fields } from "./model";
+import { filledAgent, mayOf, presence, readyWords, type Fields } from "./model";
 import { Restore } from "./Restore";
 import { RunsTab } from "./RunsTab";
 import { InstructionsTab, SettingsTab } from "./SettingsTab";
@@ -127,14 +126,12 @@ export function AgentPage({ id }: { id: string }): ReactNode {
 function Head({ agent, detail, onSettings, onSaved }: { agent: Agent; detail: AgentDetail | null; onSettings: () => void; onSaved: (agent: AgentDetail) => void }): ReactNode {
   const { store, state, ui } = useApp();
   const [armed, setArmed] = useState(false);
-  const [copy, setCopy] = useState<Copy | null>(null);
   const now = useNow(false);
   const may = mayOf(agent);
   const rights = rightsOf(state.workspace?.role);
   const here = presence(agent, now);
   const why = readyWords(agent.ready);
   const archived = agent.archived === true;
-  const mine = state.machines.filter((one) => one.mine);
   const open = state.tasks.filter((task) => !closed(task));
 
   const chat = async (): Promise<void> => {
@@ -185,7 +182,7 @@ function Head({ agent, detail, onSettings, onSaved }: { agent: Agent; detail: Ag
           />
         )}
         {detail !== null && rights.write && (
-          <Button size="sm" onClick={() => setCopy(copyOf(detail, state.agents.map((one) => one.name), mine))}>
+          <Button size="sm" onClick={() => go(href.newAgent({ copy: agent.id }))}>
             <Icon as={CopyGlyph} size={13} />
             Duplicate
           </Button>
@@ -212,15 +209,6 @@ function Head({ agent, detail, onSettings, onSaved }: { agent: Agent; detail: Ag
         )}
         {may.edit && archived && <Restore agent={agent} onDone={() => {}} />}
       </div>
-      {copy !== null && (
-        <NewAgent
-          from={copy}
-          source={agent.id}
-          {...(agent.avatar != null && "image" in agent.avatar && { image: () => store.client.agent.avatar(state.workspace?.id ?? "", agent.id) })}
-          onMade={(made) => go(href.agent(made.id))}
-          onClose={() => setCopy(null)}
-        />
-      )}
     </div>
   );
 }
