@@ -3,16 +3,18 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Button, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
-import { currentLayers, shortcutsEnabled } from "../../ui/overlay";
+import { currentLayers, keysFree } from "../../ui/overlay";
 import { useApp } from "../context";
 import { AttachButton, useFileTarget } from "../fileUi";
 import { fileRefusal } from "../files";
 import { useMedia } from "../hooks";
-import { ago, copy, PageBody } from "../parts";
+import { ago, copy, PageBody, SECTION, SMALL_HEADING } from "../parts";
+import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader, useShell } from "../shell/PageHeader";
 import type { Opened } from "./box";
 import { DocTree } from "./DocTree";
+import type { Doc } from "./types";
 import { History } from "./History";
 import { useDocs } from "./hooks";
 import { MakeTask, type TaskFrom } from "./MakeTask";
@@ -27,18 +29,54 @@ export function DocsPage({ id }: { id: string | null }): ReactNode {
   return id === null ? <Landing /> : <DocPage key={id} id={id} />;
 }
 
+function who(actor: Doc["updatedBy"], members: readonly { userId: string; name: string }[], agents: readonly { id: string; name: string }[]): string {
+  if (actor.type === "agent") return agents.find((one) => one.id === actor.id)?.name ?? "An agent";
+  return members.find((one) => one.userId === actor.id)?.name || "Somebody";
+}
+
 function Landing(): ReactNode {
+  const { store, state } = useApp();
   const shell = useShell();
   const docs = useDocs();
   const listed = shell.phone || shell.collapsed;
+  const writes = rightsOf(state.workspace?.role).write;
+  const recent = [...docs.docs].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
+  const make = (): void =>
+    void store.docs.act(async (workspace) => {
+      const made = await store.client.docs.create(workspace, { folderId: null, visibility: "workspace" });
+      store.docs.noted(made);
+      go(href.doc(made.id));
+    });
   return (
     <>
       <PageHeader title="Documents" />
       <PageBody>
-        {listed ? (
-          <DocTree openId={null} />
-        ) : (
-          <Empty>{docs.docs.length === 0 && docs.loaded ? "No documents yet. Make one from the side panel." : "Pick a document in the side panel, or make a new one there."}</Empty>
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-sm text-muted">Write things down once, for people and agents to read, comment on and turn into tasks.</p>
+          {writes && <Button size="sm" tone="primary" onClick={make}>New document</Button>}
+        </div>
+        {recent.length > 0 && (
+          <section aria-label="Recently changed" className={SECTION}>
+            <h2 className={`${SMALL_HEADING} mb-1`}>Recently changed</h2>
+            <ul className="-mx-3">
+              {recent.map((doc) => (
+                <li key={doc.id}>
+                  <a href={href.doc(doc.id)} className="tap flex min-h-11 items-center gap-3 rounded-md border-b border-edge px-3 text-sm hover:bg-raised focus-visible:bg-raised">
+                    <span className={`min-w-0 flex-1 truncate ${doc.title === "" ? "text-faint" : ""}`}>{titled(doc.title)}</span>
+                    <span className="hidden shrink-0 text-xs text-muted sm:block">{who(doc.updatedBy, state.members, state.agents)}</span>
+                    <span className="shrink-0 text-xs text-muted tabular-nums">{ago(doc.updatedAt)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {recent.length === 0 && docs.loaded && <p className="mt-6 text-sm text-muted">Nothing is written yet.</p>}
+        {listed && (
+          <section aria-label="All documents" className={SECTION}>
+            <h2 className={`${SMALL_HEADING} mb-1`}>All documents</h2>
+            <DocTree openId={null} />
+          </section>
         )}
       </PageBody>
     </>
@@ -71,9 +109,9 @@ function DocPage({ id }: { id: string }): ReactNode {
         {opened === null ? (
           <Skeleton rows={6} />
         ) : typeof opened === "object" && "failed" in opened ? (
-          <Empty failed action={<Button onClick={() => (setOpened(null), setAttempt(attempt + 1))}>Retry</Button>}>{opened.failed}</Empty>
+          <Empty failed action={<Button size="sm" onClick={() => (setOpened(null), setAttempt(attempt + 1))}>Retry</Button>}>{opened.failed}</Empty>
         ) : (
-          <Empty action={<Button onClick={() => go(href.section("docs"))}>All documents</Button>}>This document does not exist, or you may not see it.</Empty>
+          <Empty action={<Button size="sm" onClick={() => go(href.section("docs"))}>All documents</Button>}>This document does not exist, or you may not see it.</Empty>
         )}
       </PageBody>
     </>
@@ -118,7 +156,7 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.metaKey || event.ctrlKey) || (event.key !== "e" && event.key !== "s")) return;
       event.preventDefault();
-      if (!shortcutsEnabled(currentLayers())) return;
+      if (!keysFree(currentLayers())) return;
       if (event.key === "e") setWriting((now) => !now);
       else void store.docs.session(id)?.retry();
     };

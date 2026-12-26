@@ -87,8 +87,8 @@ export function Accept<T>({ name, read, show, accept, refusal, onClose }: {
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Not now</Button>
-          <Button tone="primary" disabled={view === null || !view.ok || busy} onClick={() => void send()}>Accept</Button>
+          <Button size="sm" onClick={onClose}>Not now</Button>
+          <Button size="sm" tone="primary" disabled={view === null || !view.ok || busy} onClick={() => void send()}>Accept</Button>
         </>
       }
     >

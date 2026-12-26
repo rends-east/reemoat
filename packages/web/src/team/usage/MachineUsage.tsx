@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { SETTINGS_HEADING, SETTINGS_SECTION, Skeleton } from "../../ui/bits";
+import { Skeleton } from "../../ui/bits";
+import { HEADING, SECTION } from "../parts";
 import { Retry } from "../automation/Fields";
 import { href } from "../route";
 import { useAnalytics } from "./hooks";
@@ -10,8 +11,8 @@ export function MachineUsage({ machineId }: { machineId: string }): ReactNode {
   const read = useAnalytics({ days: 30, machineId });
   const data = read.data;
   return (
-    <section aria-label="Usage" className={SETTINGS_SECTION}>
-      <h2 className={`${SETTINGS_HEADING} mb-2`}>Usage</h2>
+    <section aria-label="Usage" className={SECTION}>
+      <h2 className={`${HEADING} mb-2`}>Usage</h2>
       <p className="mb-2 text-xs text-muted">The last 30 days. Only runs given by reemoat are counted.</p>
       {read.failed !== null && <Retry onRetry={read.retry}>{read.failed}</Retry>}
       {data === null ? (

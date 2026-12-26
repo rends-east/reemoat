@@ -65,7 +65,7 @@ export function WorkspaceForm({ onDone }: { onDone: () => void }): ReactNode {
       {field("name", "Name", name, setName, "Workspace name", "", 80)}
       {field("slug", "Address", slug, (next) => setSlug(next.toLowerCase()), suggested(name) || "made from the name", "It appears in links and cannot be changed later.", 48)}
       {field("prefix", "Task prefix", prefix, (next) => setPrefix(next.toUpperCase()), (suggested(name).replaceAll("-", "").slice(0, 4) || "WS").toUpperCase(), "Tasks are numbered like PREFIX-1.", 10)}
-      <Button type="submit" tone="primary" disabled={name.trim() === "" || busy}>
+      <Button size="sm" type="submit" tone="primary" disabled={name.trim() === "" || busy}>
         Create workspace
       </Button>
     </form>

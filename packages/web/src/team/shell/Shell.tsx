@@ -1,21 +1,20 @@
-import { PanelLeftClose, RefreshCw } from "lucide-react";
+import { PanelLeftClose } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Icon, IconButton } from "../../ui/bits";
-import { currentLayers, LAYER, shortcutsEnabled, useDismissible } from "../../ui/overlay";
-import { useApp } from "../context";
+import { IconButton } from "../../ui/bits";
+import { currentLayers, keysFree, LAYER, useDismissible } from "../../ui/overlay";
 import { useMedia, usePhone, useStored } from "../hooks";
 import { REVEAL_EVENT } from "../settings/reveal";
-import { go, href, type Route } from "../route";
+import type { Route } from "../route";
 import { ShellContext } from "./PageHeader";
 import { Rail, SECTION_NAME } from "./Rail";
 import { SidePanel } from "./SidePanel";
+import { StatusLine } from "./StatusLine";
 import { Tooltips } from "./Tooltips";
 
 const PANEL_MIN = 200;
 const PANEL_MAX = 400;
 
 export function Shell({ route, children }: { route: Route; children: ReactNode }): ReactNode {
-  const { store, state } = useApp();
   const phone = usePhone();
   const coarse = useMedia("(pointer: coarse)");
   const [folded, setFolded] = useStored("reemoat.team.panelFolded", "0");
@@ -35,7 +34,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "b" && shortcutsEnabled(currentLayers())) {
+      if ((event.metaKey || event.ctrlKey) && event.key === "b" && keysFree(currentLayers())) {
         event.preventDefault();
         setFolded(collapsed ? "0" : "1");
       }
@@ -46,7 +45,6 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
 
   const drag = useRef<{ x: number; width: number } | null>(null);
   const panelWidth = Math.min(PANEL_MAX, Math.max(PANEL_MIN, Number(width) || 248));
-  const offline = state.tasks.filter((task) => task.run?.status === "queued" && state.agents.find((agent) => agent.id === task.run?.agentId)?.online === false).length;
 
   const panel = (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -95,40 +93,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
             )}
             <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
           </div>
-          {!phone && !coarse ? (
-            <footer className="flex h-7 shrink-0 items-center gap-3 px-2 text-2xs text-muted">
-              {state.live ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-fg" />
-                  Live updates
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full border border-edge-strong" />
-                  Live updates are down
-                  <button type="button" onClick={() => store.reconnect()} className="tap inline-flex items-center gap-1 underline underline-offset-2 hover:text-fg">
-                    <Icon as={RefreshCw} size={11} />
-                    Reconnect
-                  </button>
-                </span>
-              )}
-              {offline > 0 && (
-                <button type="button" onClick={() => go(href.section("team"))} className="tap underline underline-offset-2 hover:text-fg">
-                  {offline} {offline === 1 ? "run is" : "runs are"} waiting for an offline machine
-                </button>
-              )}
-            </footer>
-          ) : (
-            <>
-              {!state.live && (
-                <div className="flex shrink-0 items-center justify-center gap-2 border-t border-edge px-3 py-1 text-xs text-muted">
-                  Live updates are down
-                  <Button size="sm" tone="ghost" onClick={() => store.reconnect()}>Reconnect</Button>
-                </div>
-              )}
-              {!phone && <span className="h-2 shrink-0" />}
-            </>
-          )}
+          <StatusLine phone={phone} coarse={coarse} />
         </div>
       </div>
       {phone && drawer && (

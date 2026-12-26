@@ -72,9 +72,9 @@ export function useStartAsk(store: TeamStore): { change: (task: Task, patch: Tas
         onClose={() => setAsking(null)}
         footer={
           <>
-            <Button onClick={() => setAsking(null)}>Cancel</Button>
-            <Button onClick={() => make(false)}>Without starting</Button>
-            <Button tone="primary" onClick={() => make(true)}>
+            <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
+            <Button size="sm" onClick={() => make(false)}>Without starting</Button>
+            <Button size="sm" tone="primary" onClick={() => make(true)}>
               <Icon as={Play} size={14} />
               Start
             </Button>

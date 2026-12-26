@@ -40,7 +40,7 @@ export function PasswordWall({ store }: { store: TeamStore }): ReactNode {
       <GateCard
         title="Choose your own password"
         lead="This account was created for you with a temporary password. It has to be replaced before you can go any further."
-        footer={<Button tone="ghost" onClick={() => void store.signOut()}>Sign out</Button>}
+        footer={<Button size="sm" tone="ghost" onClick={() => void store.signOut()}>Sign out</Button>}
       >
         <form onSubmit={submit}>
           {/* A password manager updating a saved entry has to know which one. */}
@@ -60,7 +60,7 @@ export function PasswordWall({ store }: { store: TeamStore }): ReactNode {
           ))}
           {problem !== null && <p className="mt-2 text-sm text-muted">{passwordProblemText(problem)}</p>}
           {error !== null && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-          <Button type="submit" tone="primary" disabled={!ready} className="mt-4 w-full">
+          <Button size="sm" type="submit" tone="primary" disabled={!ready} className="mt-4 w-full">
             {busy ? "Setting…" : "Set my password"}
           </Button>
         </form>

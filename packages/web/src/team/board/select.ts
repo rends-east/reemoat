@@ -19,7 +19,8 @@ export function kept(selected: ReadonlySet<string>, present: ReadonlySet<string>
 }
 
 /** Whether a change may start runs or be refused for some, so that it is tried first. */
-export const triedFirst = (change: BatchChange): boolean => ["status", "agentId", "personId", "projectId"].some((key) => key in change);
+export const TRIED_FIRST = ["status", "agentId", "squadId", "personId", "projectId"] as const;
+export const triedFirst = (change: BatchChange): boolean => TRIED_FIRST.some((key) => key in change);
 
 export interface Tally {
   changed: number;

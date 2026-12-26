@@ -262,7 +262,7 @@ export function createDemoClient(bulk = 0): TeamClient {
       if (move.start !== false && handed.agentId !== null) queue(task, handed.agentId);
       return touch(task);
     },
-    ...demoBatch({ statuses: statuses.list, tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
+    ...demoBatch({ leader: squads.leader, statuses: statuses.list, tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
     ...files.calls,
     ...people,
     ...shelves.calls,

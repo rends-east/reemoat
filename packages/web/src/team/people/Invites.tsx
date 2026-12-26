@@ -56,11 +56,11 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
       footer={
         made === null ? (
           <>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button tone="primary" disabled={!ready} onClick={() => void submit()}>{role === "guest" ? "Invite guest" : "Invite"}</Button>
+            <Button size="sm" onClick={onClose}>Cancel</Button>
+            <Button size="sm" tone="primary" disabled={!ready} onClick={() => void submit()}>{role === "guest" ? "Invite guest" : "Invite"}</Button>
           </>
         ) : (
-          <Button tone="primary" onClick={onClose}>Done</Button>
+          <Button size="sm" tone="primary" onClick={onClose}>Done</Button>
         )
       }
     >
@@ -209,7 +209,7 @@ export function ShareLink(): ReactNode {
         <Dropdown<Role> className={TALL} label="Role" items={roleItems(["admin", "member"])} value={role} onChange={setRole} trigger={<span>{ROLE_NAME[role]}</span>} />
         {picker("Lifetime", LIVES, hours, setHours)}
         {picker("Uses", USES, uses, setUses)}
-        <Button
+        <Button size="sm"
           onClick={() =>
             void store.act(async (id) => setLink(await store.client.createLink(id, { role, ...(hours !== "" && { hours: Number(hours) }), ...(uses !== "" && { uses: Number(uses) }) })))
           }

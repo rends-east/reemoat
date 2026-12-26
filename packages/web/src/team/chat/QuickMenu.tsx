@@ -1,29 +1,31 @@
 import { SquareSlash } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { IconButton, LINK, Menu, menuRow, MENU_HEADING } from "../../ui/bits";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { IconButton, LINK, menuRow } from "../../ui/bits";
+import { Popover } from "../../ui/kit/Popover";
 import { useApp } from "../context";
 import { href } from "../route";
 import type { QuickAction } from "./model";
 import { chatErrorText } from "./words";
+import { SMALL_HEADING } from "../parts";
 
 /** The workspace's and one's own quick actions; pressing one sends its words. */
 export function QuickMenu({ onRun, disabled = false }: { onRun: (action: QuickAction) => void; disabled?: boolean }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
   return (
-    <Menu
-      placement="up"
-      panelClassName="w-64 max-h-[50dvh] overflow-y-auto"
-      className="shrink-0"
-      trigger={(open, toggle) => <IconButton icon={SquareSlash} label="Quick actions" size="chip" expanded={open} haspopup="menu" disabled={disabled} onClick={toggle} />}
-    >
-      {(close) => (
-        <Actions
-          onRun={(action) => {
-            close();
-            onRun(action);
-          }}
-        />
+    <>
+      <IconButton ref={button} icon={SquareSlash} label="Quick actions" size="chip" expanded={open} haspopup="dialog" disabled={disabled} onClick={() => setOpen(!open)} />
+      {open && (
+        <Popover anchor={button} label="Quick actions" width="16rem" onClose={() => setOpen(false)}>
+          <Actions
+            onRun={(action) => {
+              setOpen(false);
+              onRun(action);
+            }}
+          />
+        </Popover>
       )}
-    </Menu>
+    </>
   );
 }
 
@@ -39,9 +41,9 @@ function Actions({ onRun }: { onRun: (action: QuickAction) => void }): ReactNode
   const active = actions.filter((one) => one.status === "active");
   return (
     <>
-      <p className={MENU_HEADING}>Quick actions</p>
+      <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>Quick actions</p>
       {active.map((one) => (
-        <button key={one.id} type="button" role="menuitem" title={one.text} onClick={() => onRun(one)} className={`${menuRow("center")} hover:bg-raised`}>
+        <button key={one.id} type="button" title={one.text} onClick={() => onRun(one)} className={`${menuRow("center")} hover:bg-raised`}>
           <span className="min-w-0 flex-1 truncate">{one.title}</span>
           {one.visibility === "private" && <span className="text-2xs text-faint">yours</span>}
         </button>

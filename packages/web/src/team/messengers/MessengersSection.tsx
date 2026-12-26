@@ -37,7 +37,7 @@ export function MessagingPage(): ReactNode {
                         <span className="block text-sm font-medium">{kindName(kind)}</span>
                         <span className="block text-xs text-muted">{bots.length === 0 ? "Disconnected" : `${bots.length} ${bots.length === 1 ? "bot" : "bots"}`}</span>
                       </span>
-                      {may && <Button size="sm" onClick={() => setConnecting({ kind })}>Connect</Button>}
+                      {may && <Button size="sm" tone="ghost" onClick={() => setConnecting({ kind })}>Connect</Button>}
                     </div>
                     {bots.map((bot) => (
                       <div key={bot.id} className="mt-2">
@@ -87,7 +87,7 @@ export function MessengerList({ agent }: { agent?: Agent }): ReactNode {
         </div>
       ))}
       {data.configured && mayAdd && (
-        <Button onClick={() => setConnecting(agent === undefined ? {} : { agentId: agent.id })}>
+        <Button size="sm" tone="ghost" onClick={() => setConnecting(agent === undefined ? {} : { agentId: agent.id })}>
           <Icon as={Plus} size={14} />
           Connect a bot
         </Button>

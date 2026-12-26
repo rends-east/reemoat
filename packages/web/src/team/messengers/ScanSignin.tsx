@@ -15,8 +15,8 @@ export function ScanSignin({ agentId, kind, onDone }: { agentId: string; kind: s
   if (kind === "lark" && region === null) {
     return (
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setRegion("feishu")}>Feishu</Button>
-        <Button onClick={() => setRegion("lark")}>Lark</Button>
+        <Button size="sm" onClick={() => setRegion("feishu")}>Feishu</Button>
+        <Button size="sm" onClick={() => setRegion("lark")}>Lark</Button>
       </div>
     );
   }
@@ -83,7 +83,7 @@ function Scan({ agentId, kind, region, onAgain, onDone }: { agentId: string; kin
     return (
       <div className="flex flex-col items-start gap-3">
         <p role="alert" className="text-sm text-danger">{bad}</p>
-        <Button onClick={onAgain}>Get a new code</Button>
+        <Button size="sm" onClick={onAgain}>Get a new code</Button>
       </div>
     );
   }
@@ -91,7 +91,7 @@ function Scan({ agentId, kind, region, onAgain, onDone }: { agentId: string; kin
     return (
       <div className="flex flex-col items-start gap-3">
         <p role="status" className="text-sm">Connected. The bot listens within half a minute.</p>
-        <Button tone="primary" onClick={onDone}>Done</Button>
+        <Button size="sm" tone="primary" onClick={onDone}>Done</Button>
       </div>
     );
   }

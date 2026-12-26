@@ -81,7 +81,7 @@ function Way({ agentId, offer, replacing, onClose, onChanged }: { agentId: strin
       </ol>
       {!scan && offer.kind === "slack" && (
         <div className="flex flex-col items-start gap-2">
-          <Button size="sm" onClick={() => copy(SLACK_MANIFEST, "Manifest")}>Copy the app manifest</Button>
+          <Button size="sm" tone="ghost" onClick={() => copy(SLACK_MANIFEST, "Manifest")}>Copy the app manifest</Button>
           <pre tabIndex={0} aria-label="Slack app manifest" className="max-h-48 w-full overflow-auto rounded-md bg-raised p-3 text-xs">{SLACK_MANIFEST}</pre>
         </div>
       )}
@@ -145,7 +145,7 @@ function KeysForm({ agentId, offer, replacing, onClose, onChanged }: { agentId: 
       <p className="text-xs text-faint">{replacing ? "The new keys replace the old ones. Saved keys are never shown again." : "Keys are saved sealed on the server and never shown again."}</p>
       {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
       <div className="flex justify-end">
-        <Button type="submit" tone="primary" disabled={!full || busy}>{busy ? "Checking the keys…" : replacing ? "Replace keys" : "Connect"}</Button>
+        <Button size="sm" type="submit" tone="primary" disabled={!full || busy}>{busy ? "Checking the keys…" : replacing ? "Replace keys" : "Connect"}</Button>
       </div>
     </form>
   );

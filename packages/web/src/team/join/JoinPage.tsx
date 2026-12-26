@@ -105,7 +105,7 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
           <h1 className="text-lg font-semibold">Cannot join</h1>
           <p role="alert" className="mt-2 text-sm">{loaded.text}</p>
           {!signedOut && (
-            <Button className="mt-4 w-full" onClick={() => (loaded.slug === undefined ? leave() : void store.enter(loaded.slug))}>
+            <Button size="sm" className="mt-4 w-full" onClick={() => (loaded.slug === undefined ? leave() : void store.enter(loaded.slug))}>
               {loaded.slug === undefined ? "Back to your workspaces" : "Open the workspace"}
             </Button>
           )}
@@ -131,12 +131,12 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
         ) : (
           <div className="mt-4 flex flex-col gap-2">
             {closed === null && (
-              <Button tone="primary" disabled={busy} onClick={() => void accept()}>
+              <Button size="sm" tone="primary" disabled={busy} onClick={() => void accept()}>
                 Join {workspace.name}
               </Button>
             )}
             {closed === null && loaded.kind === "invite" && (
-              <Button disabled={busy} onClick={() => void decline()}>
+              <Button size="sm" disabled={busy} onClick={() => void decline()}>
                 Decline
               </Button>
             )}

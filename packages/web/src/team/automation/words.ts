@@ -225,3 +225,12 @@ export function timesWords(rule: Pick<Wakeup, "maxFires" | "fires" | "repeat">):
 
 export const untilWords = (deadline: number): string =>
   `until ${dayWords(localDay(deadline))} ${new Date(deadline).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() })}`;
+
+/** What starts it, short enough for a column: "Weekdays at 09:00", "Webhook", "By hand". */
+export function shortWhen(one: Pick<ListedAutopilot, "triggerKinds" | "schedules">): string {
+  const parts: string[] = [];
+  const schedules = one.schedules.filter((each) => each.enabled);
+  if (one.triggerKinds.includes("schedule")) parts.push(...(schedules.length === 0 ? ["On a schedule"] : schedules.map((each) => scheduleWords(each.cron, each.timezone))));
+  if (one.triggerKinds.includes("webhook")) parts.push("Webhook");
+  return parts.length === 0 ? "By hand" : parts.join(" · ");
+}

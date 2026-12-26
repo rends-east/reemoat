@@ -1,13 +1,18 @@
-import { Archive, ArchiveRestore, BellOff, CheckCheck, Clock, Mail, MailOpen, MoreHorizontal, Trash2, X } from "lucide-react";
+import { DayTime } from "../DayTime";
+import { MoreMenu } from "../MoreMenu";
+import { Archive, ArchiveRestore, BellOff, CheckCheck, Clock, Mail, MailOpen, Trash2, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { isTypingInto } from "../../keys";
-import { currentLayers, shortcutsEnabled } from "../../ui/overlay";
-import { Button, Dropdown, Empty, FIELD, Icon, IconButton, Menu, menuRow, MENU_HEADING, Skeleton, tabPill } from "../../ui/bits";
+import { currentLayers, keysFree } from "../../ui/overlay";
+import { Button, Dropdown, Empty, IconButton, Skeleton, tabPill } from "../../ui/bits";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { useStored } from "../hooks";
 import { filterRows, KIND_NAME, NO_FILTER, noticeWords, ownTime, readFilter, sleepUntil, SLEEP_NAME, wakeWords, type InboxFilter, type Sleep } from "../inbox";
 import { rightsOf } from "../roles";
+import { RowActions } from "../../ui/kit/RowActions";
+import type { MenuIcon, MenuItem } from "../../ui/kit/menuModel";
+import { FINGER_ROOM, MORE_AT, TIME_YIELDS, toneOf } from "./tone";
 import { requestOfRow } from "../apps/words";
 import { runErrorWords } from "../usage/model";
 import { inboxKeyOf } from "../shortcuts";
@@ -48,25 +53,26 @@ export function InboxList({ limit }: { limit?: number }): ReactNode {
 
   return (
     <section aria-label="Inbox" ref={section}>
-      <div className="mb-1 flex items-center gap-1 px-1">
-        <div role="tablist" aria-label="Inbox" className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain">
+      <div className="@container mb-1 flex items-center gap-0.5">
+        <div role="tablist" aria-label="Inbox" className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 @min-[216px]:gap-1 overflow-x-auto overscroll-x-contain">
           {TABS.map((one) => (
-            <button key={one} type="button" role="tab" aria-selected={tab === one} onClick={() => setTab(one)} className={`${tabPill(tab === one)} px-2!`}>
+            <button key={one} type="button" role="tab" aria-selected={tab === one} onClick={() => setTab(one)} className={`${tabPill(tab === one)} px-1! @min-[216px]:px-2!`}>
               {one}
             </button>
           ))}
         </div>
         {tab === "Inbox" && (
-          <Menu align="right" panelClassName="w-52" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label="Inbox actions" size="sm" expanded={open} onClick={toggle} />}>
-            {(close) => (
-              <>
-                <Act icon={CheckCheck} disabled={!anyUnread} onClick={() => (close(), void store.box.all("read-all"))}>Mark all read</Act>
-                <Act icon={Archive} disabled={!anyRead} onClick={() => (close(), void store.box.all("archive-read"))}>Archive read</Act>
-                <Act icon={Archive} disabled={(state.inbox?.length ?? 0) === 0} onClick={() => (close(), void store.box.all("archive-all"))}>Archive all</Act>
-                <Act icon={Archive} disabled={(state.inbox?.length ?? 0) === 0} onClick={() => (close(), void store.box.all("archive-completed"))}>Archive finished</Act>
-              </>
-            )}
-          </Menu>
+          <MoreMenu
+            label="Inbox actions"
+            size="sm"
+            items={[
+              { kind: "act", label: "Mark all read", icon: CheckCheck, disabled: !anyUnread, onPick: () => void store.box.all("read-all") },
+              { kind: "line" },
+              { kind: "act", label: "Archive read", icon: Archive, disabled: !anyRead, onPick: () => void store.box.all("archive-read") },
+              { kind: "act", label: "Archive finished", icon: Archive, disabled: (state.inbox?.length ?? 0) === 0, onPick: () => void store.box.all("archive-completed") },
+              { kind: "act", label: "Archive all", icon: Archive, disabled: (state.inbox?.length ?? 0) === 0, onPick: () => void store.box.all("archive-all") },
+            ]}
+          />
         )}
       </div>
       {limit === undefined && (
@@ -101,7 +107,7 @@ export function InboxList({ limit }: { limit?: number }): ReactNode {
       )}
       {rows === null ? (
         state.inboxFailed ? (
-          <Empty failed action={<Button onClick={() => void store.box.load()}>Retry</Button>}>The inbox did not load.</Empty>
+          <Empty failed action={<Button size="sm" onClick={() => void store.box.load()}>Retry</Button>}>The inbox did not load.</Empty>
         ) : (
           <Skeleton rows={3} />
         )
@@ -138,7 +144,7 @@ function useInboxKeys(rows: readonly InboxRow[] | null, tab: Tab): RefObject<HTM
   useEffect(() => {
     if (rows === null) return;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || isTypingInto(event.target) || !shortcutsEnabled(currentLayers())) return;
+      if (event.defaultPrevented || isTypingInto(event.target) || !keysFree(currentLayers())) return;
       const what = inboxKeyOf(event);
       if (what === null) return;
       const element = (id: string | undefined): HTMLElement | null => section.current?.querySelector<HTMLElement>(`[data-row="${id}"]`) ?? null;
@@ -176,19 +182,11 @@ function useInboxKeys(rows: readonly InboxRow[] | null, tab: Tab): RefObject<HTM
   return section;
 }
 
-function Act({ icon, onClick, disabled = false, children }: { icon: typeof Archive; onClick: () => void; disabled?: boolean; children: ReactNode }): ReactNode {
-  return (
-    <button type="button" role="menuitem" disabled={disabled} onClick={onClick} className={`${menuRow("center")} hover:bg-raised disabled:opacity-40`}>
-      <Icon as={icon} size={14} />
-      {children}
-    </button>
-  );
-}
-
 function Row({ row, tab, onOwnTime, onWish }: { row: InboxRow; tab: Tab; onOwnTime: () => void; onWish: () => void }): ReactNode {
   const { store, state, ui } = useApp();
   const names = useNames();
   const title = state.tasks.find((task) => task.id === row.taskId)?.title ?? row.title;
+  const tone = toneOf(row.kind);
   const fresh = row.unread && tab !== "Snoozed";
   const failed = row.kind === "task_failed" ? state.tasks.find((task) => task.id === row.taskId)?.run?.error : undefined;
   const unfiled = row.kind === "quick_task_failed" ? ((row.details ?? {}) as { words?: string; asked?: string }) : null;
@@ -200,57 +198,42 @@ function Row({ row, tab, onOwnTime, onWish }: { row: InboxRow; tab: Tab; onOwnTi
     else go(row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentWaiting(row.agentId) : href.task(row.taskId));
     void store.box.open(row);
   };
+  const more = row.snoozedUntil !== null ? `Until ${wakeWords(row.snoozedUntil)}` : failed != null ? runErrorWords(failed) : unfiled?.words !== undefined && unfiled.words !== "" ? unfiled.words : (row.excerpt ?? "");
+  const retryable = unfiled !== null && rightsOf(state.workspace?.role).write;
+  const items = (): MenuItem[] => {
+    const act = (label: string, icon: MenuIcon, work: () => void): MenuItem => ({ kind: "act", label, icon, onPick: work });
+    const call = (work: () => Promise<void>) => (): void => void work();
+    const out: MenuItem[] = [];
+    if (tab !== "Snoozed") out.push(act(row.unread ? "Mark read" : "Mark unread", row.unread ? MailOpen : Mail, call(() => store.box.row(row.taskId, row.unread ? "read" : "unread"))));
+    if (tab === "Archive") out.push(act("Move to inbox", ArchiveRestore, call(() => store.box.row(row.taskId, "unarchive"))));
+    else {
+      out.push(act("Archive", Archive, call(() => store.box.row(row.taskId, "archive"))));
+      if (tab === "Snoozed") out.push(act("Stop snoozing", BellOff, call(() => store.box.unsnooze(row))));
+      out.push({ kind: "line" }, { kind: "heading", label: "Snooze" });
+      for (const one of Object.keys(SLEEP_NAME) as Sleep[]) out.push(act(SLEEP_NAME[one], Clock, call(() => store.box.snooze(row, sleepUntil(one, Date.now())))));
+      out.push(act("Pick a time…", Clock, onOwnTime));
+    }
+    out.push({ kind: "line" }, { kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: call(() => store.box.remove(row, tab === "Archive")) });
+    return out;
+  };
   return (
-    <div data-row={row.taskId} className="relative flex items-start gap-2 rounded-md py-1.5 pr-1 pl-2 hover:bg-raised">
+    <div data-row={row.taskId} className="group/row relative flex items-start gap-2 rounded-md py-1.5 pr-2 pl-2 hover:bg-raised">
       <button type="button" data-open onClick={open} aria-label={`Open ${row.docId ? "document" : row.autopilotId ? "autopilot" : row.agentId ? "agent" : row.kind === "project_owner_joined" ? "project" : row.key} ${title}${row.unread ? ", unread" : ""}`} className="tap absolute inset-0 rounded-md" />
-      <span aria-hidden="true" className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${fresh ? "bg-brand" : ""}`} />
-      <span className="pointer-events-none min-w-0 flex-1">
-        <span className={`block truncate text-xs ${fresh ? "font-semibold" : ""}`}>{title}</span>
-        <span className={`block truncate text-2xs ${row.level === "action_required" ? "text-danger" : "text-muted"}`}>{noticeWords(row, names, state.me?.id)}</span>
-        {row.excerpt !== null && row.excerpt !== "" && <span className="block truncate text-2xs text-faint">{row.excerpt}</span>}
-        {unfiled?.words !== undefined && unfiled.words !== "" && <span className="line-clamp-3 text-2xs text-muted wrap-anywhere">{unfiled.words}</span>}
-        {unfiled !== null && rightsOf(state.workspace?.role).write && (
-          <span className="pointer-events-auto relative mt-1 block">
-            <Button size="sm" onClick={() => (retry(), void store.box.open(row))}>Try again</Button>
+      <span aria-hidden="true" className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${fresh || (tone === "request" && tab !== "Archive") ? "bg-brand" : ""}`} />
+      <span className={`pointer-events-none min-w-0 flex-1 ${FINGER_ROOM}`}>
+        <span className="flex items-baseline gap-2">
+          <span data-title className={`min-w-0 flex-1 truncate text-xs ${fresh ? "font-semibold" : ""}`}>{title}</span>
+          <span className={`shrink-0 text-2xs text-faint ${TIME_YIELDS}`}>{ago(row.at)}</span>
+        </span>
+        <span className={`block truncate text-2xs ${tone === "failed" ? "text-danger" : tone === "request" ? "font-medium text-fg" : "text-muted"}`}>{noticeWords(row, names, state.me?.id)}</span>
+        {more !== "" && <span title={more} className="block truncate text-2xs text-faint">{more}</span>}
+        {retryable && (
+          <span className="pointer-events-auto relative -mt-2 -mb-1 -ml-2.5 block [@media(pointer:coarse)]:-mt-3">
+            <Button size="sm" tone="ghost" onClick={() => (retry(), void store.box.open(row))}>Try again</Button>
           </span>
         )}
-        {failed != null && <span className="block truncate text-2xs text-faint">{runErrorWords(failed)}</span>}
-        {row.snoozedUntil !== null && <span className="block truncate text-2xs text-faint">Until {wakeWords(row.snoozedUntil)}</span>}
       </span>
-      <span className="flex shrink-0 flex-col items-end">
-        <span className="pointer-events-none text-2xs text-faint">{ago(row.at)}</span>
-        <span className="relative flex">
-          <Menu align="right" panelClassName="w-52" trigger={(shown, toggle) => <IconButton icon={MoreHorizontal} label={`Actions for ${row.key === "" ? title : row.key}`} size="sm" expanded={shown} onClick={toggle} />}>
-            {(close) => {
-              const act = (work: () => Promise<void>) => (): void => {
-                close();
-                void work();
-              };
-              return (
-                <>
-                  {tab !== "Snoozed" && (
-                    <Act icon={row.unread ? MailOpen : Mail} onClick={act(() => store.box.row(row.taskId, row.unread ? "read" : "unread"))}>{row.unread ? "Mark read" : "Mark unread"}</Act>
-                  )}
-                  {tab === "Archive" ? (
-                    <Act icon={ArchiveRestore} onClick={act(() => store.box.row(row.taskId, "unarchive"))}>Move to inbox</Act>
-                  ) : (
-                    <>
-                      <Act icon={Archive} onClick={act(() => store.box.row(row.taskId, "archive"))}>Archive</Act>
-                      {tab === "Snoozed" && <Act icon={BellOff} onClick={act(() => store.box.unsnooze(row))}>Stop snoozing</Act>}
-                      <p className={MENU_HEADING}>Snooze</p>
-                      {(Object.keys(SLEEP_NAME) as Sleep[]).map((one) => (
-                        <Act key={one} icon={Clock} onClick={act(() => store.box.snooze(row, sleepUntil(one, Date.now())))}>{SLEEP_NAME[one]}</Act>
-                      ))}
-                      <Act icon={Clock} onClick={() => (close(), onOwnTime())}>Pick a time…</Act>
-                    </>
-                  )}
-                  <Act icon={Trash2} onClick={act(() => store.box.remove(row, tab === "Archive"))}>Delete</Act>
-                </>
-              );
-            }}
-          </Menu>
-        </span>
-      </span>
+      <RowActions label={`Actions for ${row.key === "" ? title : row.key}`} items={items} className={MORE_AT} />
     </div>
   );
 }
@@ -265,12 +248,12 @@ function OwnTime({ row, onClose }: { row: InboxRow; onClose: () => void }): Reac
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={at === null} onClick={() => (onClose(), void store.box.snooze(row, at!))}>Snooze</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={at === null} onClick={() => (onClose(), void store.box.snooze(row, at!))}>Snooze</Button>
         </>
       }
     >
-      <input type="datetime-local" aria-label="Time" value={value} onChange={(event) => setValue(event.target.value)} className={`w-full ${FIELD}`} />
+      <DayTime label="Time" value={value} onChange={setValue} />
       <p className={`mt-1 text-xs ${value !== "" && at === null ? "text-danger" : "text-faint"}`}>A time within the next year.</p>
     </Modal>
   );

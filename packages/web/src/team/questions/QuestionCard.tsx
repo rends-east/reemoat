@@ -52,7 +52,7 @@ export function QuestionCard({ asked, onAnswer }: { asked: Question; onAnswer: (
           }}
         >
           <input value={text} maxLength={2000} onChange={(event) => setText(event.target.value)} aria-label="Add something" placeholder="Add something (optional)" className={`${FIELD} min-w-0 flex-1 basis-40`} />
-          <Button type="submit" tone="primary" disabled={chosen.length === 0}>
+          <Button size="sm" type="submit" tone="primary" disabled={chosen.length === 0}>
             Answer
           </Button>
         </form>

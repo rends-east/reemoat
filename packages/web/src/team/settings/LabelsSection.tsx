@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, DangerButton, FIELD, Icon, RowAction, RowMenu } from "../../ui/bits";
+import { Button, DangerButton, FIELD, Icon } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
 import { useApp } from "../context";
 import { LabelDot, Modal } from "../parts";
 import { rightsOf } from "../roles";
@@ -23,8 +24,8 @@ function Editor({ label, onClose }: { label: Label | null; onClose: () => void }
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={name.trim() === ""} onClick={() => void save()}>Save label</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={name.trim() === ""} onClick={() => void save()}>Save label</Button>
         </>
       }
     >
@@ -64,7 +65,7 @@ export function LabelsPage(): ReactNode {
       wide
       actions={
         writes && (
-          <Button tone="primary" onClick={() => setEditing("new")}>
+          <Button size="sm" tone="primary" onClick={() => setEditing("new")}>
             <Icon as={Plus} size={14} />
             New label
           </Button>
@@ -84,21 +85,21 @@ export function LabelsPage(): ReactNode {
             </div>
             <ul className="divide-y divide-edge">
               {shown.map((label) => (
-                <li key={label.id} className="flex min-h-12 items-center gap-3 px-4 py-1">
+                <li key={label.id} className="group/row relative flex min-h-12 items-center gap-3 px-4 py-1 hover:bg-raised/60 focus-within:bg-raised/60">
                   <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
                     <LabelDot color={label.color} />
                     <bdi className="truncate">{label.name}</bdi>
                   </span>
                   <span className="w-24 text-xs text-muted tabular-nums">{words(used(label.id))}</span>
                   {writes && (
-                    <RowMenu label={`Actions for ${label.name}`}>
-                      {(close) => (
-                        <>
-                          <RowAction label="Edit" onClick={() => (close(), setEditing(label))} />
-                          <RowAction label="Delete" danger onClick={() => (close(), setDeleting(label))} />
-                        </>
-                      )}
-                    </RowMenu>
+                    <RowActions
+                      label={`Actions for ${label.name}`}
+                      items={[
+                        { kind: "act", label: "Edit…", onPick: () => setEditing(label) },
+                        { kind: "line" },
+                        { kind: "act", label: "Delete…", danger: true, onPick: () => setDeleting(label) },
+                      ]}
+                    />
                   )}
                 </li>
               ))}
@@ -113,8 +114,8 @@ export function LabelsPage(): ReactNode {
           onClose={() => setDeleting(null)}
           footer={
             <>
-              <Button onClick={() => setDeleting(null)}>Cancel</Button>
-              <DangerButton icon={Trash2} onClick={() => void store.act((w) => store.client.deleteLabel(w, deleting.id)).then(() => setDeleting(null))}>Delete</DangerButton>
+              <Button size="sm" onClick={() => setDeleting(null)}>Cancel</Button>
+              <DangerButton size="sm" icon={Trash2} onClick={() => void store.act((w) => store.client.deleteLabel(w, deleting.id)).then(() => setDeleting(null))}>Delete</DangerButton>
             </>
           }
         >

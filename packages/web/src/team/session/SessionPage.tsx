@@ -41,7 +41,7 @@ function NotHere(): ReactNode {
   return (
     <>
       <PageHeader title="Session" />
-      <Empty action={<Button onClick={() => go(href.board)}>Go to the board</Button>}>This is not here.</Empty>
+      <Empty action={<Button size="sm" onClick={() => go(href.board)}>Go to the board</Button>}>This is not here.</Empty>
     </>
   );
 }

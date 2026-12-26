@@ -4,6 +4,7 @@ paths:
   - packages/web/src/ui/kit/*
   - packages/web/src/ui/settings/*
   - packages/web/scripts/webcheck.kit.ts
+  - packages/web/scripts/webcheck.kit-more.ts
 ---
 
 # One control per question
@@ -106,3 +107,7 @@ through `RowMenu`, and two censuses by file (boxes drawn by hand, muted paragrap
 count sites, not words (Q3.544 refused a word budget). Every checkbox in `src/` carries
 `CHECKBOX`. The Dropdown's refusal looks (a disabled trigger keeps its border, a refused
 option its reason at full strength) are `webcheck.refusing-controls.ts`'s.
+
+## Layers, menus, days and tables (`ui/kit/`)
+
+`Popover`, `ActionMenu` and `RowActions` stand on one `Floating`: portalled to the body at `z-[55]`, placed by the pure `place` (under its anchor or at a point, flipped up where there is more room, held 8px inside the window, its height cap the room it really has and a menu ending on a whole row). Escape goes through `useDismissible("menu")`, a press outside closes the top layer and with a mouse goes on to what was pressed (`swallowsPress`: kept from what lies below only on a dialog's grey ground, and under a finger when the menu is a sheet), the anchor leaving the page or its scroller closes, and a layer opened from a layer is inside it (`LayerContext`), so a dropdown or a flyout never closes its parent. Under 640px a popover is a sheet and a menu's submenu slides in place with Back; elsewhere it is a flyout opened by hover after 120 ms with a safe triangle toward it. `DayField` and `Calendar` work on `YYYY-MM-DD` strings and UTC arithmetic in `days.ts`; `Table` is a real `<table>` with its whole row pressable through the first cell's link. It measures itself and never the window: a column goes below its `hideBelow` (`HIDE_AT`), or earlier while the first one has less than `MIN_FIRST_PX`, and below `PHONE_AT` a row is two lines; the first cell is told which columns are gone, so a page never asks `useMedia` for it. `QuietPick` is a value that opens a searchable `role="listbox"` on `Floating` (look `value` or `chip`), so no column, table cell or popover cuts it; the sessions app's `Dropdown` is untouched. A flyout stays open while the pointer is inside the triangle from where it left the open row to the flyout's near edge, and a layer ignores its anchor leaving a scroller for its first 250 ms. A window key handler asks `keysFree` first, or a letter typed in an open menu also acts on the page. `webcheck.kit-more.ts` holds placement, days, menu model and table model by table.

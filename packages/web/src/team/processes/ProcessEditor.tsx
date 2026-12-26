@@ -1,10 +1,12 @@
 import type { TeamHandlerType, TeamProcess, TeamProcessPlan } from "@reemoat/protocol";
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Dropdown, FIELD, IconButton } from "../../ui/bits";
+import { Button, Dropdown, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
+import type { MenuItem } from "../../ui/kit/menuModel";
+import { RowActions } from "../../ui/kit/RowActions";
 import { useApp } from "../context";
 import { LabelDot, StatusMark, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
@@ -106,6 +108,13 @@ export function ProcessEditor({ process, onDone }: { process: TeamProcess | null
     }
   };
 
+  const menuOf = (step: DraftStep, at: number): MenuItem[] => [
+      ...(fixedPlace(step) ? [] : ([
+        { kind: "act", label: "Move up", disabled: at === 0 || fixedPlace(steps[at - 1]!), onPick: () => move(at, at - 1) },
+        { kind: "act", label: "Move down", disabled: at === steps.length - 1 || fixedPlace(steps[at + 1]!), onPick: () => move(at, at + 1) },
+      ] satisfies MenuItem[])),
+      ...(!isDefault && removable(step) ? ([{ kind: "line" }, { kind: "act", label: "Remove", danger: true, onPick: () => setSteps(removeStep(steps, refOf(step))) }] satisfies MenuItem[]) : []),
+  ];
   const unused = liveStatuses(statuses).filter((one) => !steps.some((step) => step.status === one.key));
   const keys = steps.map((one) => statusOfStep(statuses, one));
   return (
@@ -144,20 +153,14 @@ export function ProcessEditor({ process, onDone }: { process: TeamProcess | null
               draggable={!fixedPlace(step)}
               onDragStart={() => setDragged(at)}
               onDragEnd={() => setDragged(null)}
-              className="flex flex-wrap items-center gap-2"
+              className="group/row relative flex flex-wrap items-center gap-2 pr-10"
             >
               {step.newStatus === null ? <StatusMark status={step.status} /> : <LabelDot color={step.newStatus.color} />}
               <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">
                 {words(refOf(step))}
                 {step.newStatus !== null && <span className="font-normal text-muted"> (new status)</span>}
               </h3>
-              {!fixedPlace(step) && (
-                <>
-                  <IconButton icon={ArrowUp} label={`Move ${words(refOf(step))} up`} size="sm" disabled={at === 0 || fixedPlace(steps[at - 1]!)} onClick={() => move(at, at - 1)} />
-                  <IconButton icon={ArrowDown} label={`Move ${words(refOf(step))} down`} size="sm" disabled={at === steps.length - 1 || fixedPlace(steps[at + 1]!)} onClick={() => move(at, at + 1)} />
-                </>
-              )}
-              {!isDefault && removable(step) && <IconButton icon={X} label={`Remove ${words(refOf(step))}`} size="sm" onClick={() => setSteps(removeStep(steps, refOf(step)))} />}
+              {menuOf(step, at).length > 0 && <RowActions label={`Actions for ${words(refOf(step))}`} items={menuOf(step, at)} />}
             </div>
             <StepFields
               step={step}
@@ -193,8 +196,8 @@ export function ProcessEditor({ process, onDone }: { process: TeamProcess | null
         </div>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button onClick={() => onDone(null)}>Cancel</Button>
-        <Button type="submit" tone="primary" disabled={busy || name.trim() === ""}>{base === null ? "Create process" : "Save"}</Button>
+        <Button size="sm" onClick={() => onDone(null)}>Cancel</Button>
+        <Button size="sm" type="submit" tone="primary" disabled={busy || name.trim() === ""}>{base === null ? "Create process" : "Save"}</Button>
       </div>
       {plan !== null && <MappingDialog plan={plan} into={keys} onClose={() => setPlan(null)} onApply={write} />}
     </form>

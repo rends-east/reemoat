@@ -6,6 +6,7 @@ import { WorkingMark } from "../../ui/Mark";
 import { LAYER } from "../../ui/overlay";
 import { useCardDrag } from "../board/drag";
 import { SquadMark } from "../board/Assign";
+import { menuClick, menuKey, TaskDots, useTaskMenu, type Where } from "../board/TaskMenu";
 import type { LayoutProps } from "../board/Board";
 import { WakeMark } from "../squads/marks";
 import { pageOf } from "../board/view";
@@ -24,6 +25,7 @@ interface RowCalls {
   down(event: PointerEvent<HTMLElement>, task: Task): void;
   key(event: KeyboardEvent<HTMLButtonElement>, task: Task): void;
   status(task: Task, status: TaskStatus): void;
+  menu(task: Task, where: Where): void;
 }
 
 const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: Task; selected: boolean | undefined; fresh: boolean; writes: boolean; calls?: RowCalls }): ReactNode {
@@ -38,7 +40,8 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
     <div
       data-card={task.id}
       onPointerDown={calls === undefined ? undefined : (event) => calls.down(event, task)}
-      className={`relative flex min-h-11 items-center gap-2 border-b border-edge px-3 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
+      onContextMenu={calls === undefined ? undefined : (event) => menuClick(event, (at) => calls.menu(task, { at }))}
+      className={`group/row relative flex min-h-11 items-center gap-2 border-b border-edge px-3 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
         selected === true ? "bg-brand/8" : "bg-surface hover:bg-raised/60"
       }`}
     >
@@ -64,7 +67,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
           type="button"
           data-open
           onClick={(event) => calls?.open(event, task)}
-          onKeyDown={(event) => calls?.key(event, task)}
+          onKeyDown={(event) => { const anchor = { current: event.currentTarget }; if (calls === undefined || !menuKey(event, () => calls.menu(task, { anchor }))) calls?.key(event, task); }}
           aria-pressed={selected}
           aria-label={`${taskKey(task)} ${task.title}`}
           className="min-w-0 truncate text-left text-sm after:absolute after:inset-0"
@@ -89,6 +92,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
       </span>
       <DueDate task={task} now={Date.now()} />
       <span className="flex w-6 shrink-0 justify-center">{person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null}</span>
+      {calls !== undefined && selected === undefined && <TaskDots task={task} open={calls.menu} inline />}
     </div>
   );
 });
@@ -112,6 +116,7 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
     if (id !== undefined) document.querySelector<HTMLElement>(`[data-card="${id}"] [data-open]`)?.focus();
   };
 
+  const menu = useTaskMenu({ writes, selection });
   const calls = useStable<RowCalls>({
     open: (event, task) => {
       if (drag.swallowed()) return;
@@ -143,6 +148,7 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
     status: (task, status) => {
       if (status !== task.status) ui.change(task, { status });
     },
+    menu: (task, where) => menu.open(task, where),
   });
 
   return (
@@ -174,6 +180,7 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
           </section>
         );
       })}
+      {menu.node}
       {drag.carried !== null && carried !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 rounded-md border border-brand shadow-lg ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <Row task={carried} selected={undefined} fresh={false} writes={false} />

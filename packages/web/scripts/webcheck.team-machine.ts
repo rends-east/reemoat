@@ -17,7 +17,7 @@ process.stdout.write("\nthe team page: tasks brought from a machine's board\n");
   check("without a board, by the task's own", ["ready", "running", "needs_you", "review", "done"].map((status) => targetOf({ status: status as never }, null)), ["backlog", "in_progress", "in_review", "in_review", "done"]);
   check("the dialog counts by column", mapping([{ status: "ready" }, { status: "ready" }] as never, null), [{ column: "ready", status: "backlog", count: 2 }]);
   const text = commentOf({ summary: "Did it.", summaryAt: Date.UTC(2026, 0, 5, 12) }, [{ at: Date.UTC(2026, 0, 6, 12), author: "you", text: "Thanks" }])!;
-  check("summary and comments in one, dates in words", [text.startsWith(HEADING), text.includes("January 5, 2026"), text.includes("You, ")], [true, true, true]);
+  check("summary and comments in one, dates in words", [text.startsWith(HEADING), text.includes("Jan 5, 2026"), text.includes("You, ")], [true, true, true]);
   check("nothing said, no comment", commentOf({ summary: null, summaryAt: null }, []), null);
 
   const made: { description: string; id: string; agentId: null; key: string }[] = [];

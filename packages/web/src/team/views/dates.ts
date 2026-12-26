@@ -39,3 +39,12 @@ export function spanOf(dated: readonly Task[], today: string): Span {
   const first = addDays(daysBetween(low, today) > LONGEST / 2 ? addDays(today, -LONGEST / 2) : low, -MARGIN);
   return { first, days: Math.min(LONGEST, daysBetween(first, high) + 1 + MARGIN) };
 }
+
+/** At least `fit` days, the rest after the last one, so a short span still fills the width. */
+export const filled = (span: Span, fit: number): Span => (fit > span.days ? { first: span.first, days: Math.min(LONGEST, fit) } : span);
+
+/** "December 2026" for the first month shown and for each January, the others by name alone. */
+export function monthWords(day: string, firstDay: string): string {
+  const name = new Date(`${day}T12:00:00Z`).toLocaleDateString("en", { month: "long", timeZone: "UTC" });
+  return day === firstDay || day.slice(5, 7) === "01" ? `${name} ${day.slice(0, 4)}` : name;
+}

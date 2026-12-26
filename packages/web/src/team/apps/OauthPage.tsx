@@ -67,11 +67,11 @@ export function OauthPage({ arrival }: { arrival: OauthArrival }): ReactNode {
             <p role="status" className="mb-4 text-sm">{outcome.words}</p>
             <div className="flex flex-wrap gap-2">
               {outcome.ok || kept !== null ? (
-                <Button tone="primary" onClick={() => leave(back)}>{outcome.ok ? "Continue" : "Go back"}</Button>
+                <Button size="sm" tone="primary" onClick={() => leave(back)}>{outcome.ok ? "Continue" : "Go back"}</Button>
               ) : (
-                <Button tone="primary" onClick={() => leave(href.apps)}>Begin again</Button>
+                <Button size="sm" tone="primary" onClick={() => leave(href.apps)}>Begin again</Button>
               )}
-              {!outcome.ok && kept !== null && <Button onClick={() => leave(href.apps)}>Begin again</Button>}
+              {!outcome.ok && kept !== null && <Button size="sm" onClick={() => leave(href.apps)}>Begin again</Button>}
             </div>
           </>
         )}

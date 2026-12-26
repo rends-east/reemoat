@@ -6,7 +6,8 @@ import { toast } from "../../ui/Toast";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { wakeWords } from "../inbox";
-import { AgentAvatar } from "../parts";
+import { AgentAvatar, HEADING } from "../parts";
+import { ADD_LINE } from "../task/addLine";
 import { href } from "../route";
 import { OpenSession } from "../session/OpenSession";
 import { RUN_WORD } from "../task/RunBlock";
@@ -19,38 +20,47 @@ import type { Wakeup } from "./types";
 import { timesWords, undoable, untilWords, wakeState, wakeWhat } from "./words";
 import { WakeForm } from "./WakeForm";
 
-export function Wakeups({ task }: { task: Task }): ReactNode {
+/** Drawn only where there is a wake-up to show; `adding` counts the presses of the page's own "Add a wake-up". */
+export function Wakeups({ task, adding = 0 }: { task: Task; adding?: number }): ReactNode {
   const { store } = useApp();
   const auto = useAuto();
   const [form, setForm] = useState<{ old: Wakeup | null } | null>(null);
   useEffect(() => void store.automation.loadWakeups(task.id), [store, task.id, task.status]);
+  useEffect(() => {
+    if (adding > 0) setForm({ old: null });
+  }, [adding]);
   const rules = auto.wakeups.get(task.id);
   const open = !closed(task);
   const reload = (): Promise<void> => store.automation.loadWakeups(task.id);
+  const some = rules === "failed" || (rules !== undefined && rules.length > 0);
 
   return (
-    <section aria-label="Wake-ups" className="mt-4">
-      <div className="flex items-center gap-2">
-        <Icon as={AlarmClock} size={14} className="text-muted" />
-        <h2 className="min-w-0 flex-1 text-sm font-semibold">Wake-ups</h2>
-        {open && (
-          <Button size="sm" tone="ghost" onClick={() => setForm({ old: null })}>
-            <Icon as={Plus} size={13} />
-            Add
-          </Button>
-        )}
-      </div>
-      {rules === "failed" ? (
-        <Retry onRetry={() => void reload()}>The wake-ups did not load.</Retry>
-      ) : rules !== undefined && rules.length > 0 ? (
-        <ul className="mt-1 divide-y divide-edge rounded-lg border border-edge">
-          {rules.map((rule) => (
-            <Rule key={rule.id} task={task} rule={rule} onEdit={() => setForm({ old: rule })} />
-          ))}
-        </ul>
-      ) : null}
+    <>
+      {some && (
+        <section aria-label="Wake-ups" className="mt-6">
+          <div className="flex items-center gap-2">
+            <Icon as={AlarmClock} size={14} className="text-muted" />
+            <h2 className={`min-w-0 flex-1 ${HEADING}`}>Wake-ups</h2>
+          </div>
+          {rules === "failed" ? (
+            <Retry onRetry={() => void reload()}>The wake-ups did not load.</Retry>
+          ) : (
+            <ul className="mt-1 divide-y divide-edge rounded-lg border border-edge">
+              {rules.map((rule) => (
+                <Rule key={rule.id} task={task} rule={rule} onEdit={() => setForm({ old: rule })} />
+              ))}
+            </ul>
+          )}
+          {open && (
+            <button type="button" onClick={() => setForm({ old: null })} className={ADD_LINE}>
+              <Icon as={Plus} size={14} />
+              Add a wake-up
+            </button>
+          )}
+        </section>
+      )}
       {form !== null && <WakeForm task={task} old={form.old} onClose={() => setForm(null)} />}
-    </section>
+    </>
   );
 }
 

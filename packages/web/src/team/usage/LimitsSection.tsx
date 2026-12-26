@@ -74,7 +74,7 @@ function Form({ held }: { held: LimitsRead }): ReactNode {
       {field("storage", "File storage, GB", `Used: ${bytesWords(held.used.storageBytes)}`)}
       {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
       {owner && (
-        <Button type="submit" tone="primary" disabled={!changed}>
+        <Button size="sm" type="submit" tone="primary" disabled={!changed}>
           Save limits
         </Button>
       )}

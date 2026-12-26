@@ -128,7 +128,7 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
           {unlisted(ready, machine.harnesses) ? (
             <p role="status" className="text-sm text-muted">Ready here. An agent can use it once the machine links again: restart Reemoat on it.</p>
           ) : (
-            <Button tone="primary" onClick={() => go(href.newAgent({ on: machine.id }))}>Add an agent</Button>
+            <Button size="sm" tone="primary" onClick={() => go(href.newAgent({ on: machine.id }))}>Add an agent</Button>
           )}
         </div>
       )}

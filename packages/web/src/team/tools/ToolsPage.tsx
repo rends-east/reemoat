@@ -2,12 +2,14 @@ import { ChevronLeft, Plus, Terminal, Globe, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Button, DangerButton, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
+import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
-import { SettingsBody, SettingsCard, SettingsGroup, ViewOnly } from "../settings/kit";
+import { ConfirmAct, SettingsBody, SettingsCard, SettingsGroup, ViewOnly } from "../settings/kit";
 import { KIND_WORDS, refusalWords, usedWords } from "./model";
 import { ServerForm } from "./ServerForm";
 import { ServerShown } from "./ServerShown";
@@ -36,8 +38,9 @@ function useLibrary(): { servers: Server[] | null; failed: string | null; load: 
 }
 
 export function ToolsSection(): ReactNode {
-  const { state } = useApp();
+  const { store, state } = useApp();
   const { servers, failed, load } = useLibrary();
+  const [deleting, setDeleting] = useState<Server | null>(null);
   const may = writes(state.workspace?.role);
   return (
     <SettingsBody
@@ -45,7 +48,7 @@ export function ToolsSection(): ReactNode {
       note="After adding a server, assign it from an agent's Tools tab."
       actions={
         may && (
-          <Button tone="primary" onClick={add}>
+          <Button size="sm" tone="primary" onClick={add}>
             <Icon as={Plus} size={14} />
             Add server
           </Button>
@@ -54,25 +57,37 @@ export function ToolsSection(): ReactNode {
     >
       {!may && <ViewOnly />}
       {servers === null ? (
-        failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button onClick={() => void load()}>Retry</Button>}>The tools did not load.</Empty>
+        failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>The tools did not load.</Empty>
       ) : servers.length === 0 ? (
         <Empty>No shared MCP servers</Empty>
       ) : (
         <SettingsGroup title="Shared servers">
           <SettingsCard>
             {servers.map((server) => (
-              <a key={server.id} href={href.tool(server.id)} className="tap flex min-h-14 items-center gap-3 px-4 py-2 first:rounded-t-lg last:rounded-b-lg hover:bg-raised">
-                <Icon as={server.kind === "command" ? Terminal : Globe} size={16} className="shrink-0 text-muted" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium wrap-anywhere">{server.name}</span>
-                  <span className="block text-xs text-muted">
-                    {KIND_WORDS[server.kind]} · {usedWords(server.agents)}
+              <div key={server.id} className="group/row relative first:rounded-t-lg last:rounded-b-lg hover:bg-raised focus-within:bg-raised">
+                <a href={href.tool(server.id)} className={`tap flex min-h-14 items-center gap-3 px-4 py-2 ${may ? "pr-12" : ""}`}>
+                  <Icon as={server.kind === "command" ? Terminal : Globe} size={16} className="shrink-0 text-muted" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium wrap-anywhere">{server.name}</span>
+                    <span className="block text-xs text-muted">
+                      {KIND_WORDS[server.kind]} · {usedWords(server.agents)}
+                    </span>
                   </span>
-                </span>
-              </a>
+                </a>
+                {may && <RowActions label={`Actions for ${server.name}`} items={[{ kind: "act", label: "Delete…", danger: true, onPick: () => setDeleting(server) }]} />}
+              </div>
             ))}
           </SettingsCard>
         </SettingsGroup>
+      )}
+      {deleting !== null && (
+        <ConfirmAct
+          title={`Delete ${deleting.name}?`}
+          words="Every agent loses it. This cannot be undone."
+          act="Delete"
+          onAct={() => void store.client.tools.remove(state.workspace?.id ?? "", deleting.id).then(load, (cause: unknown) => toast("error", refusalWords(cause)))}
+          onClose={() => setDeleting(null)}
+        />
       )}
     </SettingsBody>
   );
@@ -111,7 +126,7 @@ export function ToolPage({ id }: { id: string }): ReactNode {
       <PageHeader title={<span className="truncate">{server?.name ?? "Tool server"}</span>} back={back} />
       <PageBody>
         {servers === null ? (
-          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
+          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
         ) : server === undefined ? (
           <Empty>There is no such server. It may have been deleted.</Empty>
         ) : (

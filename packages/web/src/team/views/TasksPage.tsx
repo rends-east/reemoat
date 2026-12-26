@@ -1,6 +1,6 @@
-import type { ViewDefinition, ViewPlace, ViewQualifier, ViewScope } from "@reemoat/protocol";
-import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
-import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import type { FilterField, ViewDefinition, ViewPlace, ViewQualifier, ViewScope } from "@reemoat/protocol";
+import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, Plus, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
+import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Dropdown, FIELD, Icon, IconButton, tabPill } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { CHECKBOX } from "../../ui/kit/Field";
@@ -17,9 +17,9 @@ import { isActive } from "../types";
 import { arranged } from "./arrange";
 import { useViews } from "./box";
 import { LooksContext, useApplied, useLooksValue } from "./context";
-import { DISPLAY_HEADING, DisplayMenu, LAYOUT_NAME } from "./DisplayMenu";
-import { conditionCount, ruleWords, toggleValue, trimmed, withRule } from "./filter";
-import { FilterMenu } from "./FilterMenu";
+import { DisplayMenu, LAYOUT_NAME, type ViewRow } from "./DisplayMenu";
+import { conditionCount, FIELD_NAME, ruleWords, toggleValue, trimmed, withRule } from "./filter";
+import { FilterMenu, type FilterAt } from "./FilterMenu";
 import { Gantt } from "./Gantt";
 import { Lanes } from "./Lanes";
 import { List } from "./List";
@@ -31,6 +31,7 @@ import { TaskPreview } from "./TaskPreview";
 
 export type Place = { kind: "view"; id: string } | { kind: "mine"; tab: string | null } | { kind: "project"; id: string };
 
+const EMPTY = { assigned: "Nothing is assigned to you.", created: "You have not made a task yet.", involved: "Your agents have no tasks.", any: "Nothing here is yours yet." } as const;
 const TABS = ["assigned", "created", "involved", "any"] as const;
 const TAB_NAME: Record<(typeof TABS)[number], string> = { assigned: "Assigned", created: "Created", involved: "My agents", any: "All mine" };
 
@@ -81,7 +82,7 @@ export function TasksPage({ place }: { place: Place }): ReactNode {
     return (
       <>
         <PageHeader title="View" />
-        {views.views === null ? <p className="p-4 text-sm text-muted">Loading…</p> : <Blank title="No such view" text="It was deleted, or it is not shared with you."><Button onClick={() => go(href.board)}>Open all tasks</Button></Blank>}
+        {views.views === null ? <p className="p-4 text-sm text-muted">Loading…</p> : <Blank title="No such view" text="It was deleted, or it is not shared with you."><Button size="sm" onClick={() => go(href.board)}>Open all tasks</Button></Blank>}
       </>
     );
   }
@@ -106,7 +107,11 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const views = useViews(store.views);
   const phone = usePhone();
   const writes = rightsOf(state.workspace?.role).write;
-  const [menu, setMenu] = useState<"filter" | "display" | "save" | "rename" | null>(null);
+  const [menu, setMenu] = useState<"display" | "save" | "rename" | null>(null);
+  const [filtering, setFiltering] = useState<FilterAt | null>(null);
+  const funnel = useRef<HTMLButtonElement | null>(null);
+  const chipAt = useRef(0);
+  const sliders = useRef<HTMLButtonElement | null>(null);
   const definition = held.definition;
   // The menus follow at once; the thousands of tasks a moment later.
   const drawn = useDeferredValue(definition);
@@ -138,12 +143,18 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   const builtins = arranged([...BUILTIN, ...(views.views ?? []).map((one) => one.id)], views.preferences);
   const viewName = (id: string): string => (isBuiltin(id) ? BUILTIN_NAME[id] : (views.views?.find((one) => one.id === id)?.name ?? id));
   const current = place.kind === "view" ? place.id : place.kind === "mine" ? "mine" : null;
-  const act = (words: string, icon: typeof Pin, work: () => void): ReactNode => (
-    <Button size="sm" onClick={() => { setMenu(null); work(); }}>
-      <Icon as={icon} size={14} />
-      {words}
-    </Button>
-  );
+  const fieldOf = (rule: (typeof definition.filter.rules)[number]): FilterField => ("rules" in rule ? "status" : rule.field);
+  const named = (rule: (typeof definition.filter.rules)[number], index: number): string => ("rules" in rule ? `group:${index}` : `field:${rule.field}`);
+  const ghost = filtering !== null && filtering.field !== null && filtering.field !== "advanced" && !definition.filter.rules.some((rule) => !("rules" in rule) && rule.field === filtering.field) ? filtering.field : null;
+  const chips: { key: string; index: number; field: FilterField; rule: (typeof definition.filter.rules)[number] | null }[] = definition.filter.rules.map((rule, index) => ({ key: named(rule, index), index, field: fieldOf(rule), rule }));
+  if (ghost !== null) chips.splice(Math.min(chipAt.current, chips.length), 0, { key: `field:${ghost}`, index: -1, field: ghost, rule: null });
+  const viewRows: ViewRow[] = [
+    ...(writes ? [{ label: "Save as a view…", icon: BookmarkPlus, onPick: () => setMenu("save") }] : []),
+    ...(mayChange ? [{ label: "Rename or share…", icon: Pencil, onPick: () => setMenu("rename") }] : []),
+    ...(pin === null ? [] : [{ label: store.views.isPinned(pin) ? "Unpin" : "Pin to the side panel", icon: store.views.isPinned(pin) ? PinOff : Pin, onPick: () => void store.views.togglePin(pin) }]),
+    ...(writes && selectable ? [{ label: "Select tasks", icon: ListChecks, onPick: selection.start }] : []),
+    ...(mayChange ? [{ label: "Delete view", icon: Trash2, danger: true, onPick: () => void store.views.remove(view.id).then((done) => done && go(href.board)) }] : []),
+  ];
   const props: LayoutProps = { groups, definition: drawn, selection, change: held.change, writes, preset };
 
   return (
@@ -163,7 +174,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
                 trigger={<span className="truncate text-sm font-semibold text-fg">{held.title}</span>}
               />
             )}
-            <IconButton icon={ListFilter} label="Filter" size={phone ? "bar" : "nav"} active={conditions > 0} onClick={() => setMenu("filter")} />
+            <IconButton ref={funnel} icon={ListFilter} label="Filter" size={phone ? "bar" : "nav"} active={conditions > 0} haspopup="menu" expanded={filtering !== null} onClick={() => setFiltering(filtering === null ? { anchor: funnel, field: null } : null)} />
           </>
         }
       >
@@ -176,18 +187,11 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
           >
             <WorkingMark />
             {busy}
-            <span className="hidden lg:inline">{busy === 1 ? "agent working" : "agents working"}</span>
+            <span className="hidden md:inline">{busy === 1 ? "agent working" : "agents working"}</span>
           </button>
         )}
-        <IconButton icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} onClick={() => setMenu("display")} />
-        {!writes ? null : phone ? (
-          <IconButton icon={SquarePen} label="New task" size="bar" onClick={() => ui.newTask(preset)} />
-        ) : (
-          <Button tone="primary" size="sm" onClick={() => ui.newTask(preset)}>
-            <Icon as={SquarePen} size={14} />
-            New task
-          </Button>
-        )}
+        <IconButton ref={sliders} icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} haspopup="dialog" expanded={menu === "display"} onClick={() => setMenu(menu === "display" ? null : "display")} />
+        {writes && <IconButton icon={phone ? SquarePen : Plus} label="New task" size={phone ? "bar" : "nav"} onClick={() => ui.newTask(preset)} />}
       </PageHeader>
 
       {place.kind === "mine" && (
@@ -199,16 +203,19 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
           ))}
         </div>
       )}
-      {(definition.filter.rules.length > 0 || changed) && (
+      {(definition.filter.rules.length > 0 || changed || ghost !== null) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3 py-1.5">
-          {definition.filter.rules.map((rule, index) => {
-            const words = ruleWords(rule, { members: state.members, agents: state.agents, projects: state.projects, labels: state.labels });
+          {chips.map((chip) => {
+            const rule = chip.rule;
+            const words = rule === null ? `${FIELD_NAME[chip.field]}: nothing chosen` : ruleWords(rule, { members: state.members, agents: state.agents, projects: state.projects, labels: state.labels });
             return (
-              <span key={index} className="inline-flex min-h-7 max-w-full items-center gap-1 rounded-full bg-raised pl-2.5 text-xs">
-                <button type="button" onClick={() => setMenu("filter")} className="tap min-w-0 truncate">{words}</button>
-                <button type="button" aria-label={`Remove filter ${words}`} onClick={() => held.change({ ...definition, filter: withRule(definition.filter, index, null) })} className="tap flex size-7 shrink-0 items-center justify-center text-muted">
-                  <Icon as={X} size={12} />
-                </button>
+              <span key={chip.key} className="inline-flex min-h-7 max-w-full items-center gap-1 rounded-full bg-raised pl-2.5 text-xs">
+                <button type="button" onClick={(event) => { chipAt.current = chip.index; setFiltering({ anchor: { current: event.currentTarget }, field: rule !== null && "rules" in rule ? "advanced" : chip.field }); }} className="tap min-w-0 truncate">{words}</button>
+                {rule === null ? <span className="size-3" aria-hidden="true" /> : (
+                  <button type="button" aria-label={`Remove filter ${words}`} onClick={() => held.change({ ...definition, filter: withRule(definition.filter, chip.index, null) })} className="tap flex size-7 shrink-0 items-center justify-center text-muted">
+                    <Icon as={X} size={12} />
+                  </button>
+                )}
               </span>
             );
           })}
@@ -227,13 +234,13 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       {state.tasks.length === 0 ? (
         <>
           <Blank title="No tasks yet" text={writes ? "A task is a piece of work you write down and give to an agent, or keep for yourself." : "Tasks of the projects shared with you appear here."}>
-            {writes && <Button tone="primary" onClick={() => ui.newTask(preset)}>New task</Button>}
+            {writes && <Button size="sm" tone="primary" onClick={() => ui.newTask(preset)}>New task</Button>}
           </Blank>
           {writes && <FirstSteps />}
         </>
       ) : applied.tasks.length === 0 ? (
-        <Blank title="Nothing matches" text={conditions > 0 ? "The filters leave no task here." : "There is no task of this kind."}>
-          {conditions > 0 && <Button onClick={held.reset}>Reset filters</Button>}
+        <Blank title={conditions === 0 && tab !== null ? EMPTY[tab as keyof typeof EMPTY] ?? "Nothing matches" : "Nothing matches"} text={conditions > 0 ? "The filters leave no task here." : tab !== null ? "" : "There is no task of this kind."}>
+          {conditions > 0 && <Button size="sm" onClick={held.reset}>Reset filters</Button>}
         </Blank>
       ) : drawn.layout === "board" ? (
         <Board key={drawn.group} {...props} />
@@ -250,24 +257,8 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       {selection.chosen !== null && (
         <SelectBar chosen={groups.flatMap((one) => one.tasks.filter((task) => selection.chosen!.has(task.id)))} shown={selection.order.current().length} onAll={() => selection.add(selection.order.current())} onDone={selection.done} />
       )}
-      {menu === "filter" && <FilterMenu filter={definition.filter} change={(filter) => held.change({ ...definition, filter })} reset={held.reset} onClose={() => setMenu(null)} />}
-      {menu === "display" && (
-        <DisplayMenu definition={definition} change={held.change} onClose={() => setMenu(null)}>
-          {(writes || pin !== null || mayChange) && (
-            <fieldset className="mt-4 border-t border-edge">
-              <legend className="sr-only">This view</legend>
-              <p aria-hidden="true" className={DISPLAY_HEADING}>This view</p>
-              <div className="flex flex-wrap gap-2">
-                {writes && act("Save as a view…", BookmarkPlus, () => setMenu("save"))}
-                {pin !== null && act(store.views.isPinned(pin) ? "Unpin" : "Pin to the side panel", store.views.isPinned(pin) ? PinOff : Pin, () => void store.views.togglePin(pin))}
-                {mayChange && act("Rename or share…", Pencil, () => setMenu("rename"))}
-                {mayChange && act("Delete view", Trash2, () => void store.views.remove(view.id).then((done) => done && go(href.board)))}
-                {writes && selectable && act("Select tasks", ListChecks, selection.start)}
-              </div>
-            </fieldset>
-          )}
-        </DisplayMenu>
-      )}
+      {filtering !== null && <FilterMenu at={filtering} filter={definition.filter} change={(filter) => held.change({ ...definition, filter })} onClose={() => setFiltering(null)} />}
+      {menu === "display" && <DisplayMenu anchor={sliders} definition={definition} change={held.change} onClose={() => setMenu(null)} rows={viewRows} />}
       {menu === "save" && <NameView title="Save as a view" held={held} tab={tab} place={place} onClose={() => setMenu(null)} />}
       {menu === "rename" && view !== undefined && <RenameView id={view.id} name={view.name} shared={view.visibility === "workspace"} mine={view.scope === "my"} onClose={() => setMenu(null)} />}
       <TaskPreview />
@@ -296,7 +287,7 @@ function NameForm({ title, action, initial, shared, mine, onSave, onClose }: {
     if (done) onClose();
   };
   return (
-    <Modal title={title} onClose={onClose} footer={<Button tone="primary" disabled={off} onClick={() => void save()}>{action}</Button>}>
+    <Modal title={title} onClose={onClose} footer={<Button size="sm" tone="primary" disabled={off} onClick={() => void save()}>{action}</Button>}>
       <label className="flex flex-col gap-1 text-xs font-medium">
         Name
         <input autoFocus value={name} maxLength={80} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => void (event.key === "Enter" && save())} className={FIELD} />
@@ -343,7 +334,7 @@ function Blank({ title, text, children }: { title: string; text: string; childre
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
       <h2 className="text-lg font-semibold">{title}</h2>
-      <p className="max-w-sm text-sm text-muted">{text}</p>
+      {text !== "" && <p className="max-w-sm text-sm text-muted">{text}</p>}
       {children}
     </div>
   );

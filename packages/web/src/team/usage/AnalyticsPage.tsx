@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
-import { Dropdown, Skeleton } from "../../ui/bits";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { Skeleton, tabPill } from "../../ui/bits";
+import { QuietPick } from "../../ui/kit/QuietPick";
 import { Choice, Retry } from "../automation/Fields";
 import { useApp } from "../context";
 import { runtimeName } from "../machine/model";
@@ -26,27 +27,54 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
   const read = useAnalytics({ days: Number(days), ...(projectId !== "" && { projectId }), ...(machineId !== null && { machineId }) });
   const projects = [{ value: "", label: "All projects" }, ...state.projects.map((one) => ({ value: one.id, label: one.name }))];
 
+  const arrow = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const next: keyof typeof TABS = tab === "usage" ? "errors" : "usage";
+    setTab(next);
+    document.getElementById(`analytics-${next}`)?.focus();
+  };
+
   return (
     <>
       <PageHeader title={machineId === null ? "Analytics" : `Analytics of ${machine?.name ?? "a machine"}`} />
       <PageBody>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <Choice label="Period" names={Object.fromEntries(PERIODS.map((one) => [String(one), periodName(one)])) as Record<string, string>} value={days} onChange={setDays} />
-          <Dropdown items={projects} value={projectId} onChange={setProjectId} title="Project" className="min-w-40" trigger={<span className="truncate">{project?.name ?? "All projects"}</span>} />
+        <div className="flex flex-wrap items-center gap-x-4">
+          <QuietPick
+            label="Period"
+            value={days}
+            items={PERIODS.map((one) => ({ value: String(one), label: periodName(one) }))}
+            onChange={setDays}
+            trigger={<span className="truncate">{periodName(Number(days))}</span>}
+          />
+          <QuietPick
+            label="Project"
+            value={projectId}
+            items={projects}
+            onChange={setProjectId}
+            search={projects.length > 8}
+            trigger={<span className="truncate">{project?.name ?? "All projects"}</span>}
+          />
         </div>
-        <div className="mb-4">
-          <Choice label="What to show" names={TABS} value={tab} onChange={setTab} />
+        <div role="tablist" aria-label="What to show" onKeyDown={arrow} className="mt-1 mb-4 flex gap-1">
+          {(Object.keys(TABS) as (keyof typeof TABS)[]).map((one) => (
+            <button key={one} id={`analytics-${one}`} type="button" role="tab" aria-selected={tab === one} aria-controls="analytics-panel" tabIndex={tab === one ? 0 : -1} onClick={() => setTab(one)} className={tabPill(tab === one)}>
+              {TABS[one]}
+            </button>
+          ))}
         </div>
-        {read.failed !== null && <Retry onRetry={read.retry}>{read.failed}</Retry>}
-        {read.data === null ? (
-          read.failed === null && <Skeleton rows={4} />
-        ) : read.data.totals.runs === 0 && read.data.totals.failed === 0 && read.data.totals.cancelled === 0 ? (
-          <p className="text-sm text-muted">No runs in this period.</p>
-        ) : tab === "usage" ? (
-          <Usage data={read.data} />
-        ) : (
-          <Errors data={read.data} />
-        )}
+        <div id="analytics-panel" role="tabpanel" aria-labelledby={`analytics-${tab}`}>
+          {read.failed !== null && <Retry onRetry={read.retry}>{read.failed}</Retry>}
+          {read.data === null ? (
+            read.failed === null && <Skeleton rows={4} />
+          ) : read.data.totals.runs === 0 && read.data.totals.failed === 0 && read.data.totals.cancelled === 0 ? (
+            <p className="text-sm text-muted">No runs in this period.</p>
+          ) : tab === "usage" ? (
+            <Usage data={read.data} />
+          ) : (
+            <Errors data={read.data} />
+          )}
+        </div>
       </PageBody>
     </>
   );

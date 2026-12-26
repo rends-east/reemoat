@@ -6,8 +6,9 @@ import { useApp } from "../context";
 import { PageBody } from "../parts";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { Trail } from "../shell/Trail";
 import type { SquadBody } from "./api";
-import { SquadFields, toTeam } from "./SquadPage";
+import { SquadFields, toSquads } from "./SquadPage";
 
 export function NewSquad(): ReactNode {
   const { store, state } = useApp();
@@ -34,7 +35,14 @@ export function NewSquad(): ReactNode {
 
   return (
     <>
-      <PageHeader title="New squad" back={<IconButton icon={ArrowLeft} label="Team" size="bar" onClick={toTeam} />} />
+      <PageHeader
+        title={
+          <Trail parent="Squads" to={href.page("team", "squads")}>
+            <span className="truncate">New squad</span>
+          </Trail>
+        }
+        back={<IconButton icon={ArrowLeft} label="All squads" size="bar" onClick={toSquads} />}
+      />
       <PageBody>
         <form
           className="flex flex-col gap-3"
@@ -47,7 +55,7 @@ export function NewSquad(): ReactNode {
           <p className="text-xs text-faint">Members are added once it is made.</p>
           {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" tone="primary" disabled={problem !== null || busy}>
+            <Button size="sm" type="submit" tone="primary" disabled={problem !== null || busy}>
               <Icon as={Plus} size={14} />
               Create
             </Button>

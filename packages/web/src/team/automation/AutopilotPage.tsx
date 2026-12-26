@@ -1,14 +1,18 @@
-import { Archive, ArrowLeft, Copy, Pause, Play, X, Zap } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Archive, ArrowLeft, Copy, MoreHorizontal, Pause, Play, X, Zap } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, DangerButton, Dropdown, Empty, Icon, IconButton, Skeleton } from "../../ui/bits";
+import { Button, DangerButton, Empty, Icon, IconButton, Skeleton } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
+import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
+import { QuietPick } from "../../ui/kit/QuietPick";
+import { RowActions } from "../../ui/kit/RowActions";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { copy, Modal, PageBody, PersonAvatar } from "../parts";
 import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { Trail } from "../shell/Trail";
 import type { Detail } from "./api";
 import { changedFields, draftOf, draftProblem, mergeDraft, patchBody, type Draft, type Lost } from "./form";
 import { AREA } from "./Fields";
@@ -29,14 +33,14 @@ export function AutopilotPage({ id }: { id: string }): ReactNode {
   if (typeof detail === "object") return <Opened detail={detail} />;
   return (
     <>
-      <PageHeader title="Autopilot" back={<IconButton icon={ArrowLeft} label="All autopilots" size="bar" onClick={list} />} />
+      <PageHeader title={<Trail parent="Automation" to={href.section("automations")} />} back={<IconButton icon={ArrowLeft} label="All autopilots" size="bar" onClick={list} />} />
       <PageBody>
         {detail === undefined ? (
           <Skeleton rows={6} />
         ) : detail === "failed" ? (
-          <Empty failed action={<Button onClick={() => void store.automation.open(id)}>Retry</Button>}>The autopilot did not load.</Empty>
+          <Empty failed action={<Button size="sm" onClick={() => void store.automation.open(id)}>Retry</Button>}>The autopilot did not load.</Empty>
         ) : (
-          <Empty action={<Button onClick={list}>All autopilots</Button>}>This autopilot does not exist, or you may not see it.</Empty>
+          <Empty action={<Button size="sm" onClick={list}>All autopilots</Button>}>This autopilot does not exist, or you may not see it.</Empty>
         )}
       </PageBody>
     </>
@@ -50,6 +54,8 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
   const [archiving, setArchiving] = useState(false);
   const [fired, setFired] = useState<Firing | null>(null);
   const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const more = useRef<HTMLButtonElement | null>(null);
   const writes = autopilot.may.change && autopilot.status !== "archived";
 
   const then = async (done: boolean): Promise<void> => {
@@ -70,18 +76,36 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
     store.automation.heard({ seq: 0, kind: "autopilot.firing", data: { autopilotId: id, fireId: firing.id, status: firing.status } });
   };
 
+  const actions: MenuItem[] = [
+    ...(autopilot.status === "active" ? [{ kind: "act", label: "Pause", icon: Pause, onPick: () => status("paused") } satisfies MenuItem] : []),
+    ...(autopilot.status === "paused" ? [{ kind: "act", label: "Resume", icon: Play, onPick: () => status("active") } satisfies MenuItem] : []),
+    { kind: "line" },
+    { kind: "act", label: "Archive…", icon: Archive, danger: true, onPick: () => setArchiving(true) },
+  ];
+
   return (
     <>
-      <PageHeader back={<IconButton icon={ArrowLeft} label="All autopilots" size="bar" onClick={list} />} title={<span className="truncate">{autopilot.title}</span>}>
-        <span className="text-2xs whitespace-nowrap text-muted">{STATUS_WORD[autopilot.status]}</span>
+      <PageHeader
+        back={<IconButton icon={ArrowLeft} label="All autopilots" size="bar" onClick={list} />}
+        title={
+          <Trail parent="Automation" to={href.section("automations")}>
+            <span className="truncate">{autopilot.title}</span>
+          </Trail>
+        }
+      >
+        <span className="hidden text-2xs whitespace-nowrap text-muted sm:inline">{STATUS_WORD[autopilot.status]}</span>
         {writes && autopilot.status === "active" && (
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void run()}>
+            <Icon as={Zap} size={13} />
+            Run now
+          </Button>
+        )}
+        {writes && (
           <>
-            <IconButton icon={Zap} label="Run now" size="nav" disabled={busy} onClick={() => void run()} />
-            <IconButton icon={Pause} label="Pause" size="nav" onClick={() => status("paused")} />
+            <IconButton ref={more} icon={MoreHorizontal} label="Autopilot actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
+            {menu && <ActionMenu anchor={more} label="Autopilot actions" items={actions} onClose={() => setMenu(false)} />}
           </>
         )}
-        {writes && autopilot.status === "paused" && <IconButton icon={Play} label="Resume" size="nav" onClick={() => status("active")} />}
-        {writes && <IconButton icon={Archive} label="Archive" size="nav" onClick={() => setArchiving(true)} />}
       </PageHeader>
       <PageBody>
         {autopilot.status === "paused" && (
@@ -111,8 +135,8 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
           onClose={() => setArchiving(false)}
           footer={
             <>
-              <Button onClick={() => setArchiving(false)}>Cancel</Button>
-              <DangerButton
+              <Button size="sm" onClick={() => setArchiving(false)}>Cancel</Button>
+              <DangerButton size="sm"
                 icon={Archive}
                 onClick={() => {
                   setArchiving(false);
@@ -225,8 +249,8 @@ function Settings({ autopilot, writes }: { autopilot: Autopilot; writes: boolean
       {error !== null && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
       {writes && dirty && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button type="submit" tone="primary" disabled={problem !== null || busy}>Save</Button>
-          <Button tone="ghost" onClick={discard}>Discard changes</Button>
+          <Button size="sm" type="submit" tone="primary" disabled={problem !== null || busy}>Save</Button>
+          <Button size="sm" tone="ghost" onClick={discard}>Discard changes</Button>
           {problem !== null && <span className="text-xs text-danger">{problem}</span>}
         </div>
       )}
@@ -251,20 +275,27 @@ function Helpers({ autopilot }: { autopilot: Autopilot }): ReactNode {
       <p className="text-xs text-muted">Made by {name(autopilot.createdBy)}. Helpers may change it too.</p>
       <ul aria-label="Helpers">
         {autopilot.collaborators.map((one) => (
-          <li key={one.userId} className="flex min-h-9 items-center gap-2">
+          <li key={one.userId} className="group/row relative -mx-2 flex min-h-9 items-center gap-2 rounded-md px-2 pr-10 hover:bg-raised focus-within:bg-raised">
             <PersonAvatar name={name(one.userId)} size={20} />
             <span className="min-w-0 flex-1 truncate text-sm">{name(one.userId)}</span>
-            {may && <IconButton icon={X} label={`Remove ${name(one.userId)}`} size="sm" onClick={() => act((w) => store.client.automation.removeHelper(w, autopilot.id, one.userId))} />}
+            {may && (
+              <RowActions
+                label={`Actions for ${name(one.userId)}`}
+                items={[{ kind: "act", label: "Remove as helper", icon: X, danger: true, onPick: () => act((w) => store.client.automation.removeHelper(w, autopilot.id, one.userId)) }]}
+              />
+            )}
           </li>
         ))}
       </ul>
       {autopilot.collaborators.length === 0 && <p className="py-1 text-xs text-faint">No helpers.</p>}
       {may && outside.length > 0 && (
-        <Dropdown
-          variant="chip"
+        <QuietPick
+          look="chip"
           label="Add a helper"
+          search
+          className="mt-1"
           items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))}
-          value=""
+          value={null}
           onChange={(userId) => act((w) => store.client.automation.addHelper(w, autopilot.id, userId))}
           trigger={<span className="text-xs">Add a helper</span>}
         />

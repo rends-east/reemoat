@@ -1,10 +1,11 @@
-import { LogOut, Trash2 } from "lucide-react";
+import { LogOut, Trash2, KeyRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ageText, deleteAccountError, orderKeys, passwordProblem, passwordProblemText, PASSWORD_MIN, thisBrowsersKey } from "../../account.js";
 import { clearSession, currentCredential } from "../../cp.js";
 import type { ApiKeyRecord } from "../../cp.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
 import { shortDuration, Badge, Button, DangerButton } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
 import { toast } from "../../ui/Toast";
 import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
 import type { Me, SessionRecord } from "../../wire.js";
@@ -15,7 +16,7 @@ import { ConnectionsSection } from "../connections/ConnectionsSection.js";
 import { Calls } from "../connections/Lists.js";
 import { WorkspaceConnections } from "../connections/WorkspaceConnections.js";
 import { rightsOf } from "../roles.js";
-import { Panel, SaveMark, Segments, SettingRow, SettingsBody, SettingsCard, SettingsGroup, useAutosave } from "../settings/kit.js";
+import { ConfirmAct, Panel, SaveMark, Segments, SettingRow, SettingsBody, SettingsCard, SettingsGroup, useAutosave } from "../settings/kit.js";
 import { AboutYou } from "./AboutYou.js";
 import { Ask, Pending, Secret, TextField, useAccountApi, useLoad, useRefusal } from "./bits.js";
 import { Profile } from "./Profile.js";
@@ -60,7 +61,7 @@ function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode 
   useGoogleReturn();
   const held = security.data;
   return (
-    <SettingsBody title="Profile" actions={<SaveMark state={name.state} />}>
+    <SettingsBody title="Profile" actions={<SaveMark state={name.state} retry={name.retry} />}>
       <Profile me={me} picture={held?.picture ?? null} name={name} reload={security.reload} email={<Email me={me} config={config.data} reload={reload} />} />
       <AboutYou />
       <SettingsGroup title="Sign-in">
@@ -264,7 +265,7 @@ function Sessions({ me }: { me: Me }): ReactNode {
 function SessionRow({ row, onEnd }: { row: SessionRecord; onEnd: () => void }): ReactNode {
   const place = sessionPlace(row);
   return (
-    <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+    <div className="group/row relative flex min-h-14 items-center gap-3 px-4 py-2.5 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2 text-sm">
           <span className="min-w-0 truncate font-medium" title={row.userAgent ?? undefined}>{sessionName(row)}</span>
@@ -275,7 +276,7 @@ function SessionRow({ row, onEnd }: { row: SessionRecord; onEnd: () => void }): 
           {row.current ? "in use" : `last used ${shortDuration(Math.max(0, Date.now() - row.lastSeenAt))} ago`}
         </span>
       </span>
-      {!row.current && <Button size="sm" onClick={onEnd}>Sign out</Button>}
+      {!row.current && <RowActions label={`Actions for ${sessionName(row)}`} items={[{ kind: "act", label: "Sign out…", danger: true, onPick: onEnd }]} />}
     </div>
   );
 }
@@ -305,6 +306,7 @@ function Keys({ me }: { me: Me }): ReactNode {
     setAsking(true);
   };
   const [minted, setMinted] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<ApiKeyRecord | null>(null);
   const live = keys.data?.filter((key) => key.revokedAt === null && !key.expired).length ?? 0;
   const mine = (key: ApiKeyRecord): boolean => thisBrowsersKey(currentCredential(), key.prefix);
   const revoke = (key: ApiKeyRecord): void => {
@@ -334,7 +336,7 @@ function Keys({ me }: { me: Me }): ReactNode {
         <SettingsCard>
           {keys.data.length === 0 && <p className="px-4 py-3 text-sm text-muted">No keys yet.</p>}
           {keys.data.map((key) => (
-            <div key={key.id} className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+            <div key={key.id} className="group/row relative flex min-h-14 items-center gap-3 px-4 py-2.5 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-sm ${key.revokedAt === null ? "" : "text-faint line-through"}`}>{key.name}</span>
                 <span className="block text-2xs text-faint">
@@ -348,7 +350,7 @@ function Keys({ me }: { me: Me }): ReactNode {
                 </span>
               </span>
               {key.expired && <span className="text-xs font-medium text-danger">Ended</span>}
-              {key.revokedAt === null ? <Button size="sm" onClick={() => revoke(key)}>Revoke</Button> : <Badge>revoked</Badge>}
+              {key.revokedAt === null ? <RowActions label={`Actions for ${key.name}`} items={[{ kind: "act", label: "Revoke…", danger: true, onPick: () => setRevoking(key) }]} /> : <Badge>revoked</Badge>}
             </div>
           ))}
         </SettingsCard>
@@ -374,6 +376,9 @@ function Keys({ me }: { me: Me }): ReactNode {
           <Pick label="Workspace" items={choices(workspaces)} value={workspace} onChange={setWorkspace} />
         </Ask>
       )}
+      {revoking !== null && (
+        <ConfirmAct title={`Revoke ${revoking.name}?`} words={mine(revoking) ? "It opens this browser, so you are signed out." : "A program using it stops working."} act="Revoke" icon={KeyRound} onAct={() => revoke(revoking)} onClose={() => setRevoking(null)} />
+      )}
       {minted !== null && <Secret title="Your new API key" value={minted} note="Shown once. cpctl reads it from REEMOAT_CP_KEY." onClose={() => setMinted(null)} />}
     </SettingsGroup>
   );
@@ -388,7 +393,7 @@ function Delete({ me }: { me: Me }): ReactNode {
     <SettingsGroup title="Danger zone">
       <SettingsCard>
         <SettingRow label="Delete account" note="Your sign-ins and API keys go, and your machines leave this server. This cannot be undone.">
-          <DangerButton icon={Trash2} onClick={() => setAsking(true)}>Delete account</DangerButton>
+          <DangerButton size="sm" icon={Trash2} onClick={() => setAsking(true)}>Delete account</DangerButton>
         </SettingRow>
       </SettingsCard>
       {asking && (

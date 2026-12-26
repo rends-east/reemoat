@@ -1,7 +1,10 @@
-import { Archive, ArrowLeft, Plus, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Archive, ArrowLeft, MoreHorizontal, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, DangerButton, Disclosure, Dropdown, Empty, FIELD, Icon, IconButton, Skeleton } from "../../ui/bits";
+import { Button, DangerButton, Disclosure, Empty, FIELD, Icon, IconButton, Skeleton } from "../../ui/bits";
+import { ActionMenu } from "../../ui/kit/ActionMenu";
+import { QuietPick } from "../../ui/kit/QuietPick";
+import { RowActions } from "../../ui/kit/RowActions";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { FIELD_LABEL } from "../../ui/kit/Field";
 import { mayStart } from "../agents/model";
@@ -12,13 +15,15 @@ import { ago, AgentAvatar, Modal, PageBody, PersonAvatar, StatusMark } from "../
 import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { Trail } from "../shell/Trail";
 import type { SquadBody } from "./api";
 import type { Squad, SquadAgentStatus, SquadMember } from "./types";
 import { addable, AGENT_STATE_WORD, archiveWords, memberKey, ROUTING_NAME, ROUTING_WORDS } from "./words";
 
 export const toTeam = (): void => go(href.section("team"));
+export const toSquads = (): void => go(href.page("team", "squads"));
 
-const back = <IconButton icon={ArrowLeft} label="Team" size="bar" onClick={toTeam} />;
+const back = <IconButton icon={ArrowLeft} label="All squads" size="bar" onClick={toSquads} />;
 
 /** Read again on every word of a squad; a failed second read keeps what is shown. */
 function useRead<T>(read: (w: string) => Promise<T>, deps: readonly unknown[]): { value: T | undefined; failed: ApiError | true | null; again(): void } {
@@ -54,14 +59,14 @@ export function SquadPage({ id }: { id: string }): ReactNode {
   const gone = squad.failed !== null && squad.failed !== true && squad.failed.status === 404;
   return (
     <>
-      <PageHeader title="Squad" back={back} />
+      <PageHeader title={<Trail parent="Squads" to={href.page("team", "squads")} />} back={back} />
       <PageBody>
         {squad.failed === null ? (
           <Skeleton rows={5} />
         ) : gone ? (
-          <Empty action={<Button onClick={toTeam}>Team</Button>}>This squad does not exist, or you may not see it.</Empty>
+          <Empty action={<Button size="sm" onClick={toSquads}>All squads</Button>}>This squad does not exist, or you may not see it.</Empty>
         ) : (
-          <Empty failed action={<Button onClick={squad.again}>Retry</Button>}>The squad did not load.</Empty>
+          <Empty failed action={<Button size="sm" onClick={squad.again}>Retry</Button>}>The squad did not load.</Empty>
         )}
       </PageBody>
     </>
@@ -71,6 +76,8 @@ export function SquadPage({ id }: { id: string }): ReactNode {
 function Opened({ squad, reload }: { squad: Squad; reload: () => void }): ReactNode {
   const { store, state } = useApp();
   const [archiving, setArchiving] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const more = useRef<HTMLButtonElement | null>(null);
   const archived = squad.archivedAt !== null;
   const writes = squad.may.change && !archived;
   const leader = state.agents.find((one) => one.id === squad.leaderId)?.name ?? "the leader";
@@ -84,8 +91,20 @@ function Opened({ squad, reload }: { squad: Squad; reload: () => void }): ReactN
 
   return (
     <>
-      <PageHeader back={back} title={<span className="truncate">{squad.name}</span>}>
-        {writes && <IconButton icon={Archive} label="Archive" size="nav" onClick={() => setArchiving(true)} />}
+      <PageHeader
+        back={back}
+        title={
+          <Trail parent="Squads" to={href.page("team", "squads")}>
+            <span className="truncate">{squad.name}</span>
+          </Trail>
+        }
+      >
+        {writes && (
+          <>
+            <IconButton ref={more} icon={MoreHorizontal} label="Squad actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
+            {menu && <ActionMenu anchor={more} label="Squad actions" items={[{ kind: "act", label: "Archive…", icon: Archive, danger: true, onPick: () => setArchiving(true) }]} onClose={() => setMenu(false)} />}
+          </>
+        )}
       </PageHeader>
       <PageBody>
         {archived && <p role="status" className="mb-4 rounded-md bg-raised px-3 py-2 text-xs">Archived. It takes no more work.</p>}
@@ -102,15 +121,15 @@ function Opened({ squad, reload }: { squad: Squad; reload: () => void }): ReactN
           onClose={() => setArchiving(false)}
           footer={
             <>
-              <Button onClick={() => setArchiving(false)}>Cancel</Button>
-              <DangerButton
+              <Button size="sm" onClick={() => setArchiving(false)}>Cancel</Button>
+              <DangerButton size="sm"
                 icon={Archive}
                 onClick={() => {
                   setArchiving(false);
                   void store.act((w) => store.client.squads.archive(w, squad.id)).then(async (done) => {
                     if (!done) return;
                     await store.loadSquads();
-                    toTeam();
+                    toSquads();
                   });
                 }}
               >
@@ -188,8 +207,8 @@ function Settings({ squad, writes, reload }: { squad: Squad; writes: boolean; re
       <SquadFields value={shown} set={set} />
       {dirty && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" tone="primary" disabled={unnamed || busy}>Save</Button>
-          <Button tone="ghost" onClick={() => setChanges({})}>Discard changes</Button>
+          <Button size="sm" type="submit" tone="primary" disabled={unnamed || busy}>Save</Button>
+          <Button size="sm" tone="ghost" onClick={() => setChanges({})}>Discard changes</Button>
           {unnamed && <span className="text-xs text-danger">Give it a name.</span>}
         </div>
       )}
@@ -210,14 +229,14 @@ export function SquadFields({ value, set }: { value: Required<SquadBody>; set: <
       </Labelled>
       <div className="flex min-w-0 flex-col gap-1">
         <span className={FIELD_LABEL}>Leader</span>
-        <Dropdown
-          title="Leader"
+        <QuietPick
+          label="Leader"
+          search
           items={agentItems(state.agents, false).slice(1)}
-          value={value.leaderId}
+          value={value.leaderId === "" ? null : value.leaderId}
           onChange={(next) => set("leaderId", next)}
-          trigger={value.leaderId === "" ? <span>Choose an agent</span> : <AssigneeLabel agent={leader} />}
+          trigger={value.leaderId === "" ? <span className="text-faint">Choose an agent</span> : <AssigneeLabel agent={leader} />}
         />
-        <p className="text-xs text-faint">A task given to the squad starts its leader, who hands the work out.</p>
       </div>
       <div className="flex flex-col gap-1">
         <span className={FIELD_LABEL}>How work goes round</span>
@@ -246,7 +265,7 @@ function Members({ squad, writes, act }: { squad: Squad; writes: boolean; act: (
   };
   return (
     <>
-      <ul aria-label="Members" className="divide-y divide-edge rounded-lg border border-edge">
+      <ul aria-label="Members" className="divide-y divide-edge">
         {squad.members.map((one) => (
           <Member key={memberKey(one)} squad={squad} member={one} status={status.value?.find((each) => one.type === "agent" && each.agentId === one.id)} writes={writes} act={act} />
         ))}
@@ -257,12 +276,13 @@ function Members({ squad, writes, act }: { squad: Squad; writes: boolean; act: (
         </p>
       )}
       {writes && items.length > 0 && (
-        <Dropdown
-          variant="chip"
+        <QuietPick
+          look="chip"
           label="Add a member"
+          search
           className="mt-2"
           items={items}
-          value=""
+          value={null}
           onChange={add}
           trigger={
             <span className="flex items-center gap-1 text-xs">
@@ -301,7 +321,7 @@ function Member({
     if (next !== role) void act((w) => api.changeMember(w, squad.id, { type: member.type, id: member.id, role: next }));
   };
   return (
-    <li className="flex items-start gap-3 px-3 py-2">
+    <li className="group/row relative flex items-start gap-3 py-2 pr-10">
       {member.type === "agent" ? <AgentAvatar agent={agent} size={28} /> : <PersonAvatar name={name} size={28} />}
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 flex-wrap items-center gap-x-2">
@@ -317,22 +337,7 @@ function Member({
           )}
           {status?.lastWorkAt != null && status.status !== "working" && <span className="text-2xs text-faint">last worked {ago(status.lastWorkAt)}</span>}
         </p>
-        {writes ? (
-          <input
-            key={role}
-            defaultValue={role}
-            maxLength={200}
-            aria-label={`Role of ${name}`}
-            placeholder="Role, in a few words"
-            onBlur={(event) => saveRole(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-            }}
-            className={`mt-1 w-full min-w-0 ${FIELD}`}
-          />
-        ) : (
-          role !== "" && <p className="text-xs text-muted wrap-anywhere">{role}</p>
-        )}
+        <RoleText name={name} role={role} writes={writes} onSave={saveRole} />
         {status !== undefined && status.tasks.length > 0 && (
           <ul aria-label={`Tasks of ${name}`} className="mt-1">
             {status.tasks.map((task) => (
@@ -347,8 +352,53 @@ function Member({
           </ul>
         )}
       </div>
-      {writes && !leads && <IconButton icon={X} label={`Remove ${name}`} size="sm" onClick={() => void act((w) => api.removeMember(w, squad.id, member.type, member.id))} />}
+      {writes && !leads && (
+        <RowActions
+          label={`Actions for ${name}`}
+          items={[{ kind: "act", label: "Remove from the squad", icon: X, danger: true, onPick: () => void act((w) => api.removeMember(w, squad.id, member.type, member.id)) }]}
+        />
+      )}
     </li>
+  );
+}
+
+/** A role is text until touched; a press makes it a field, which saves on leaving it. */
+function RoleText({ name, role, writes, onSave }: { name: string; role: string; writes: boolean; onSave: (next: string) => void }): ReactNode {
+  const [editing, setEditing] = useState(false);
+  if (!writes) return role === "" ? null : <p className="text-xs text-muted wrap-anywhere">{role}</p>;
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        defaultValue={role}
+        maxLength={200}
+        aria-label={`Role of ${name}`}
+        placeholder="Role, in a few words"
+        onBlur={(event) => {
+          setEditing(false);
+          onSave(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          else if (event.key === "Escape") {
+            event.stopPropagation();
+            event.currentTarget.value = role;
+            event.currentTarget.blur();
+          }
+        }}
+        className={`mt-1 w-full min-w-0 ${FIELD}`}
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label={`Role of ${name}: ${role === "" ? "none" : role}`}
+      onClick={() => setEditing(true)}
+      className={`tap press -mx-2 mt-0.5 block max-w-[calc(100%+1rem)] rounded-md px-2 py-0.5 text-left text-xs wrap-anywhere hover:bg-raised focus-visible:bg-raised ${role === "" ? "text-faint" : "text-muted"}`}
+    >
+      {role === "" ? "Add a role" : role}
+    </button>
   );
 }
 
@@ -367,7 +417,7 @@ function BriefList({ squad }: { squad: Squad }): ReactNode {
   const { store, state } = useApp();
   const briefs = useRead((w) => store.client.squads.briefs(w, squad.id), [squad.id, state.squadTick]);
   if (briefs.value === undefined) {
-    return briefs.failed === null ? <Skeleton rows={2} /> : <Empty failed action={<Button onClick={briefs.again}>Retry</Button>}>They did not load.</Empty>;
+    return briefs.failed === null ? <Skeleton rows={2} /> : <Empty failed action={<Button size="sm" onClick={briefs.again}>Retry</Button>}>They did not load.</Empty>;
   }
   if (briefs.value.length === 0) return <p className="text-xs text-faint">No agent of this squad is in use.</p>;
   return (

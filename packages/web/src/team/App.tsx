@@ -4,7 +4,7 @@ import { SignIn } from "../ui/SignIn";
 import { AppLinkContext } from "../ui/runContext";
 import { isTypingInto, isBareKey } from "../keys";
 import { Button, Empty, Skeleton } from "../ui/bits";
-import { currentLayers, shortcutsEnabled } from "../ui/overlay";
+import { currentLayers, keysFree } from "../ui/overlay";
 import { ToastHost } from "../ui/Toast";
 import { TeamContext, type Ui } from "./context";
 import { APP_LINKS } from "./LinkedChip";
@@ -173,11 +173,12 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     let prefix = 0;
     const onKey = (event: KeyboardEvent): void => {
       if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+        if (!keysFree(currentLayers())) return;
         event.preventDefault();
         setSearching(true);
         return;
       }
-      if (!isBareKey(event) || isTypingInto(event.target) || !shortcutsEnabled(currentLayers())) return;
+      if (!isBareKey(event) || isTypingInto(event.target) || !keysFree(currentLayers())) return;
       const key = event.key.toLowerCase();
       if (Date.now() - prefix < 1500 && JUMPS[key] !== undefined) {
         prefix = 0;
@@ -256,9 +257,11 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "work" && page === "inbox") return <InboxPage />;
   if (section === "work" && page === "session" && id !== null && route.sub !== undefined) return <SessionPage machineId={id} sessionId={route.sub} />;
   if (section === "work" && page === "projects") return id === null ? <ProjectsPage /> : <ProjectPage key={id} id={id} />;
-  if (section === "team" && (page === "" || page === "people")) return <TeamPage person={page === "people" ? id : null} />;
+  if (section === "team" && (page === "" || (page === "agents" && id === null))) return <TeamPage page="agents" />;
+  if (section === "team" && page === "people") return <TeamPage page="people" person={id} />;
+  if (section === "team" && page === "squads" && id === null) return <TeamPage page="squads" />;
   if (section === "team" && page === "agents" && id === "new") return <NewAgentPage key={route.sub ?? ""} sub={route.sub} />;
-  if (section === "team" && page === "agents" && id !== null) return <AgentPage key={`${id}/${route.sub ?? ""}`} id={id} />;
+  if (section === "team" && page === "agents" && id !== null) return <AgentPage key={id} id={id} />;
   if (section === "team" && page === "machines" && id !== null) return <MachinePage key={id} id={id} />;
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;
   if (section === "team" && page === "skills") return id === null ? <SkillsPage /> : id === "new" ? <NewSkill /> : <SkillPage key={id} id={id} />;
@@ -276,7 +279,7 @@ function Page({ route }: { route: Route }): ReactNode {
   return (
     <>
       <PageHeader title="Not found" />
-      <Empty action={<Button onClick={() => go(href.board)}>Back to the board</Button>}>There is no such page.</Empty>
+      <Empty action={<Button size="sm" onClick={() => go(href.board)}>Back to the board</Button>}>There is no such page.</Empty>
     </>
   );
 }
@@ -286,7 +289,7 @@ function Unknown({ own }: { own: string }): ReactNode {
     <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-ink p-6 text-center">
       <h1 className="text-lg font-semibold">No such workspace</h1>
       <p className="max-w-sm text-sm text-muted">It does not exist, or you are not a member of it. Ask its owner for an invitation.</p>
-      <Button onClick={() => go(href.workspace(own))}>Open your workspace</Button>
+      <Button size="sm" onClick={() => go(href.workspace(own))}>Open your workspace</Button>
     </div>
   );
 }
@@ -317,14 +320,14 @@ function Gate({ store, notice }: { store: TeamStore; notice: string | null }): R
     <div className="flex h-dvh flex-col items-center justify-center bg-ink p-4">
       <div className="w-full max-w-sm rounded-xl border border-edge bg-surface p-6 shadow-lg">
         {state.phase === "error" && (
-          <Empty failed action={<Button onClick={() => void store.start()}>Retry</Button>}>{state.error}</Empty>
+          <Empty failed action={<Button size="sm" onClick={() => void store.start()}>Retry</Button>}>{state.error}</Empty>
         )}
         {state.phase === "noworkspace" && (
           <>
             <h1 className="text-lg font-semibold">{state.mayCreate ? "Create a workspace" : "No workspace yet"}</h1>
             <p className="mt-1 mb-3 text-sm text-muted">{state.mayCreate ? "A workspace holds your tasks and the agents that do them." : "Ask somebody who has a workspace to invite you."}</p>
             {state.invitations.map((one) => (
-              <Button key={one.id} className="mb-2 w-full" onClick={() => go(href.invite(one.id))}>
+              <Button size="sm" key={one.id} className="mb-2 w-full" onClick={() => go(href.invite(one.id))}>
                 See the invitation to {one.workspace.name}
               </Button>
             ))}

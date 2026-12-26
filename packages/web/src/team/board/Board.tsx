@@ -5,7 +5,6 @@ import { Button, Icon, IconButton, Menu, menuRow } from "../../ui/bits";
 import { LAYER } from "../../ui/overlay";
 import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
-import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { HandlerMark } from "../processes/HandlerMark";
 import { statusName } from "../statuses";
 import type { Task, TaskStatus } from "../types";
@@ -14,7 +13,9 @@ import { FIRST_DRAW, GroupMark, groupName, useSettled } from "../views/groups";
 import { isManual, sortedBy, useMove } from "../views/move";
 import type { Selection } from "../views/selection";
 import { assigneeOf, useAssign } from "./Assign";
-import { Card, type CardCalls, type Step } from "./Card";
+import { Card, type CardCalls } from "./Card";
+import { useTaskMenu } from "./TaskMenu";
+import type { Way } from "./menuOfTask";
 import { useCardDrag } from "./drag";
 import { dropIndex, pageOf } from "./view";
 import { openTask } from "../views/open";
@@ -30,13 +31,12 @@ export interface LayoutProps {
 }
 
 export function Board({ groups, definition, selection, change, writes, preset }: LayoutProps): ReactNode {
-  const { store, ui, state } = useApp();
+  const { ui, state } = useApp();
   const looks = useLooks();
   const scroller = useRef<HTMLDivElement | null>(null);
   const [picked, setPicked] = useState<{ id: string; from: string; to: string } | null>(null);
   const [said, setSaid] = useState("");
   const [more, setMore] = useState<Readonly<Record<string, number>>>({});
-  const [removing, setRemoving] = useState<Task | null>(null);
   const settled = useSettled();
   const group = definition.group;
   const pulls = useCardPulls(definition.card.includes("pulls"));
@@ -66,7 +66,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   };
   const refocus = (id: string): void => void window.requestAnimationFrame(() => focusCard(id));
 
-  const step = (task: Task, way: Step): void => {
+  const step = (task: Task, way: Way): void => {
     const key = columnOf(task);
     if (key === undefined) return;
     const column = own(key);
@@ -136,6 +136,21 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     event.preventDefault();
   };
 
+  const menu = useTaskMenu({
+    writes,
+    selection,
+    place: (task) => {
+      const key = columnOf(task);
+      return !manual || key === undefined ? null : { at: own(key).findIndex((one) => one.id === task.id), of: own(key).length };
+    },
+    step,
+    status: (task, status) => {
+      if (group === "status") move(task.id, status, null);
+      else ui.change(task, { status });
+      setSaid(`Moved to ${statusName(looks.statuses, status)}`);
+      refocus(task.id);
+    },
+  });
   const calls = useStable<CardCalls>({
     open: (event, task) => {
       if (drag.swallowed()) return;
@@ -152,15 +167,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     assign: (task, value) => {
       if (value !== assigneeOf(task)) assign(task, value);
     },
-    to: (task, status) => {
-      if (group === "status") move(task.id, status, null);
-      else ui.change(task, { status });
-      setSaid(`Moved to ${statusName(looks.statuses, status)}`);
-      refocus(task.id);
-    },
-    step,
-    set: (task, patch) => void store.patchTask(task.id, patch),
-    remove: setRemoving,
+    menu: (task, where) => menu.open(task, where),
   });
   const description = definition.card.includes("description");
 
@@ -261,8 +268,6 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                       original={task.duplicateOf === null ? null : (keys.get(task.duplicateOf) ?? null)}
                       calls={calls}
                       writes={writes && !selecting}
-                      ordered={manual}
-                      removable={mayDeleteTask(task, state.workspace?.role, state.me?.id)}
                     />
                   </Fragment>
                 ))}
@@ -272,14 +277,13 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                     Show more ({all.length - drawn.length})
                   </Button>
                 )}
-                {all.length === 0 && slot < 0 && <p className="rounded-lg border border-dashed border-edge-strong/40 px-3 py-4 text-center text-xs text-faint">No tasks</p>}
               </div>
             </section>
           );
         })}
         {lanes.length === 0 && <p className="m-auto text-sm text-muted">Every column is hidden. Show one under Display.</p>}
       </div>
-      {removing !== null && <DeleteTask task={removing} onClose={() => setRemoving(null)} />}
+      {menu.node}
       {drag.carried !== null && carriedTask !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <div className="animate-lift rounded-lg">

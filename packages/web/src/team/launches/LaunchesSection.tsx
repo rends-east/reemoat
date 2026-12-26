@@ -124,8 +124,8 @@ export function LaunchesSection({ taskId, api = real }: { taskId: string; api?: 
           onClose={() => setStarting(null)}
           footer={
             <>
-              <Button onClick={() => setStarting(null)}>Cancel</Button>
-              <Button
+              <Button size="sm" onClick={() => setStarting(null)}>Cancel</Button>
+              <Button size="sm"
                 tone="primary"
                 onClick={() => {
                   setStarting(null);
@@ -169,11 +169,11 @@ function LogDialog({ api, w, launch, asked, onClose }: { api: LaunchApi; w: stri
       onClose={onClose}
       footer={
         <>
-          <Button disabled={output === ""} onClick={() => void copyText(output).then((done) => toast(done ? "ok" : "error", done ? "Log copied" : "Copying failed"))}>
+          <Button size="sm" disabled={output === ""} onClick={() => void copyText(output).then((done) => toast(done ? "ok" : "error", done ? "Log copied" : "Copying failed"))}>
             <Icon as={Copy} size={14} />
             Copy
           </Button>
-          <Button onClick={onClose}>Close</Button>
+          <Button size="sm" onClick={onClose}>Close</Button>
         </>
       }
     >

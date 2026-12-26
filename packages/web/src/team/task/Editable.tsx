@@ -1,11 +1,38 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pencil } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, IconButton } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Markdown } from "../../ui/Markdown";
 import type { TextNow, TextSaved } from "../texts";
 
 const SAVE_AFTER_MS = 1500;
+/** The one box the description is read and edited in, so that the first line stays where it was. */
+const PROSE = "-mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1 text-base wrap-anywhere";
+
+function scroller(node: HTMLElement): HTMLElement | null {
+  for (let up = node.parentElement; up !== null; up = up.parentElement) if (/(auto|scroll)/.test(getComputedStyle(up).overflowY)) return up;
+  return null;
+}
+
+function fit(node: HTMLTextAreaElement): void {
+  const holder = scroller(node);
+  const kept = holder?.scrollTop ?? 0;
+  node.style.height = "auto";
+  node.style.height = `${node.scrollHeight}px`;
+  if (holder !== null) holder.scrollTop = kept;
+}
+
+/** Where in the raw words a press on the drawn ones fell, when the text around it says so; else null. */
+function caretFor(value: string, x: number, y: number): number | null {
+  const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
+  const hit = doc.caretPositionFromPoint?.(x, y) ?? ((range) => (range === null || range === undefined ? null : { offsetNode: range.startContainer, offset: range.startOffset }))(doc.caretRangeFromPoint?.(x, y));
+  if (hit === null || hit === undefined || hit.offsetNode.nodeType !== Node.TEXT_NODE) return null;
+  const text = hit.offsetNode.textContent ?? "";
+  const from = Math.max(0, hit.offset - 10);
+  const around = text.slice(from, hit.offset + 10);
+  const at = value.indexOf(around);
+  return around.length < 6 || at < 0 || at !== value.lastIndexOf(around) ? null : at + (hit.offset - from);
+}
 
 /** Edited in place: the title on leaving the field, the description once typing pauses. */
 export function Editable({
@@ -35,6 +62,28 @@ export function Editable({
   latest.current = draft;
   const base = useRef(revision);
   const refused = useRef(false);
+  const field = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const node = field.current;
+    if (node !== null && !title) fit(node);
+  }, [draft, value, editing, title]);
+  useEffect(() => {
+    if (title) return;
+    const refit = (): void => {
+      if (field.current !== null) fit(field.current);
+    };
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
+  }, [title]);
+  const caret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const node = field.current;
+    if (!editing || node === null || title) return;
+    node.focus({ preventScroll: true });
+    const at = Math.min(caret.current ?? 0, node.value.length);
+    node.setSelectionRange(at, at);
+    caret.current = null;
+  }, [editing, title]);
 
   const send = async (next: string): Promise<void> => {
     const saved = await save.current(title ? next.trim() : next, base.current);
@@ -78,25 +127,27 @@ export function Editable({
   if (readOnly) {
     if (title) return <h1 className="py-1 text-xl font-semibold wrap-anywhere">{value}</h1>;
     return value === "" ? null : (
-      <div className="py-1 text-base wrap-anywhere">
+      <div className={PROSE}>
         <Markdown text={value} finished />
       </div>
     );
   }
 
-  if (!title && !editing && draft === null && value !== "") {
+  if (!title && !editing && draft === null) {
     return (
-      <div className="-mx-2 flex items-start gap-1 rounded-md border border-transparent px-2 py-1 hover:border-edge">
-        <div
-          // A press on the words edits them; one on a link, or the end of a selection, does not.
-          onClick={(event) => {
-            if (!(event.target as HTMLElement).closest("a, button") && (window.getSelection()?.isCollapsed ?? true)) setEditing(true);
-          }}
-          className="min-w-0 flex-1 text-base wrap-anywhere"
-        >
-          <Markdown text={value} finished />
-        </div>
-        <IconButton icon={Pencil} label={`Edit ${label.toLowerCase()}`} size="nav" onClick={() => setEditing(true)} />
+      <div
+        // A press on the words edits them; one on a link, or the end of a selection, does not.
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest("a, button") || !(window.getSelection()?.isCollapsed ?? true)) return;
+          caret.current = caretFor(value, event.clientX, event.clientY);
+          setEditing(true);
+        }}
+        className={`${PROSE} group/prose relative hover:bg-raised`}
+      >
+        {value === "" ? <p className="text-faint">{placeholder}</p> : <Markdown text={value} finished />}
+        <span className="absolute top-1 right-1 opacity-0 group-hover/prose:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:hidden">
+          <IconButton icon={Pencil} label={`Edit ${label.toLowerCase()}`} size="sm" onClick={() => setEditing(true)} />
+        </span>
       </div>
     );
   }
@@ -114,7 +165,6 @@ export function Editable({
           if (latest.current === null) base.current = revision;
           setDraft(event.target.value);
         }}
-        autoFocus={editing}
         onBlur={() => {
           setEditing(false);
           commit();
@@ -125,9 +175,12 @@ export function Editable({
             event.currentTarget.blur();
           }
         }}
-        className={`-mx-2 block w-[calc(100%+1rem)] resize-none rounded-md border border-transparent bg-transparent px-2 py-1 outline-none [field-sizing:content] hover:border-edge focus:border-edge-strong ${
-          title ? "text-xl font-semibold" : "min-h-16 text-base"
-        }`}
+        ref={field}
+        className={
+          title
+            ? "-mx-2 block w-[calc(100%+1rem)] resize-none rounded-md border border-transparent bg-transparent px-2 py-1 text-xl font-semibold outline-none [field-sizing:content] hover:border-edge focus:border-edge-strong"
+            : `${PROSE} resize-none overflow-hidden bg-raised leading-[inherit] outline-none`
+        }
       />
       {theirs !== null ? (
         <div role="alert" className="mt-1 rounded-md border border-edge-strong px-3 py-2">

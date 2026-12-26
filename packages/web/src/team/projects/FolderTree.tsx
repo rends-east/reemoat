@@ -19,7 +19,7 @@ const subscribe = (listener: () => void): (() => void) => {
   return () => listeners.delete(listener);
 };
 
-function useShut(workspace: string): { shut: string[]; toggle: (id: string) => void } {
+export function useShut(workspace: string): { shut: string[]; toggle: (id: string) => void } {
   useSyncExternalStore(subscribe, () => turns, () => turns);
   const shut = readShut(storage(), workspace);
   return {
@@ -32,7 +32,7 @@ function useShut(workspace: string): { shut: string[]; toggle: (id: string) => v
   };
 }
 
-type Asking =
+export type Asking =
   | { what: "new"; parentId: string | null }
   | { what: "rename"; folder: ProjectFolder }
   | { what: "move"; folder: ProjectFolder }
@@ -172,7 +172,7 @@ export function NewFolderMenu(): ReactNode {
   );
 }
 
-function FolderDialog({ asking, onClose }: { asking: Asking; onClose: () => void }): ReactNode {
+export function FolderDialog({ asking, onClose }: { asking: Asking; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [name, setName] = useState(asking.what === "rename" ? asking.folder.name : "");
   const done = async (work: (w: string) => Promise<unknown>): Promise<void> => {
@@ -184,7 +184,7 @@ function FolderDialog({ asking, onClose }: { asking: Asking; onClose: () => void
       void done((w) => (asking.what === "new" ? store.client.createProjectFolder(w, name.trim(), asking.parentId) : store.client.renameProjectFolder(w, asking.folder.id, name.trim())));
     };
     return (
-      <Modal title={asking.what === "new" ? "New folder" : "Rename folder"} onClose={onClose} footer={<Button tone="primary" disabled={name.trim() === ""} onClick={save}>Save</Button>}>
+      <Modal title={asking.what === "new" ? "New folder" : "Rename folder"} onClose={onClose} footer={<Button size="sm" tone="primary" disabled={name.trim() === ""} onClick={save}>Save</Button>}>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -198,7 +198,7 @@ function FolderDialog({ asking, onClose }: { asking: Asking; onClose: () => void
   }
   if (asking.what === "delete") {
     return (
-      <Modal title={`Delete “${asking.folder.name}”?`} onClose={onClose} footer={<Button tone="primary" onClick={() => void done((w) => store.client.deleteProjectFolder(w, asking.folder.id))}>Delete</Button>}>
+      <Modal title={`Delete “${asking.folder.name}”?`} onClose={onClose} footer={<Button size="sm" tone="primary" onClick={() => void done((w) => store.client.deleteProjectFolder(w, asking.folder.id))}>Delete</Button>}>
         <p className="text-sm">{deleteWords(state.folders, state.projects, asking.folder)}</p>
       </Modal>
     );

@@ -1,8 +1,10 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Empty, SETTINGS_HEADING, SETTINGS_SECTION } from "../../ui/bits";
+import { ChevronRight } from "lucide-react";
+import { Button, Empty, Icon } from "../../ui/bits";
 import { AgentName } from "../agents/AgentLink";
 import { useApp } from "../context";
-import { day, PageBody } from "../parts";
+import { MachineMenu } from "../people/Machines";
+import { day, HEADING, PageBody, SECTION } from "../parts";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { MachineUsage } from "../usage/MachineUsage";
@@ -52,7 +54,7 @@ export function MachinePage({ id }: { id: string }): ReactNode {
     return (
       <>
         <PageHeader title="Machine" />
-        <Empty action={<Button onClick={() => go(href.section("team"))}>Go to Team</Button>}>This is not here.</Empty>
+        <Empty action={<Button size="sm" onClick={() => go(href.page("team", "runtimes"))}>Go to Machines</Button>}>This is not here.</Empty>
       </>
     );
   }
@@ -89,7 +91,17 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
 
   return (
     <>
-      <PageHeader title={name} />
+      <PageHeader
+        title={
+          <span className="flex min-w-0 items-center gap-1">
+            <a href={href.page("team", "runtimes")} className="shrink-0 rounded-sm font-normal text-muted hover:text-fg">Machines</a>
+            <Icon as={ChevronRight} size={14} className="shrink-0 text-faint" />
+            <span className="min-w-0 truncate">{name}</span>
+          </span>
+        }
+      >
+        <MachineMenu id={id} name={name} enrolled={enrolled} onRenamed={onRenamed} />
+      </PageHeader>
       <PageBody>
         <p className="text-sm wrap-anywhere text-muted">{[standing, since, online && health?.version !== undefined && `Reemoat ${health.version}`].filter(Boolean).join(" · ")}</p>
         <p className="mt-1 text-sm wrap-anywhere text-muted">
@@ -101,13 +113,13 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
             </Fragment>
           ))}
         </p>
-        <section aria-label="Runtimes" className={SETTINGS_SECTION}>
-          <h2 className={`${SETTINGS_HEADING} mb-2`}>Runtimes</h2>
+        <section aria-label="Runtimes" className={SECTION}>
+          <h2 className={`${HEADING} mb-2`}>Runtimes</h2>
           {online && machine !== undefined ? (
             <Runtimes key={round} machine={machine} daemon={daemon} />
           ) : (
             <p role="status" className="text-sm text-muted">
-              {enrolled ? "This machine is offline. Start it to install agents or sign them in." : "Set this machine up from the Team page first."}
+              {enrolled ? "This machine is offline. Start it to install agents or sign them in." : "Set this machine up from the Machines page first."}
             </p>
           )}
         </section>
@@ -126,8 +138,8 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
             </>
           ) : (
             enrolled && (
-              <section aria-label="Behaviour" className={SETTINGS_SECTION}>
-                <h2 className={`${SETTINGS_HEADING} mb-2`}>Behaviour</h2>
+              <section aria-label="Behaviour" className={SECTION}>
+                <h2 className={`${HEADING} mb-2`}>Behaviour</h2>
                 <p className="mb-2 text-sm text-muted">Model providers, plugins and the rest of its settings need the machine online.</p>
                 <Messaging daemon={null} machineId={id} name={name} />
               </section>

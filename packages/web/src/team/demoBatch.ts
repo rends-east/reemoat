@@ -9,10 +9,11 @@ interface World {
   patch(taskId: string, patch: TaskPatch): Promise<Task>;
   remove(taskId: string): Promise<void>;
   statuses(): readonly Status[];
+  leader?(squadId: string): string | undefined;
 }
 
 /** Many at once, task by task; one refusal is made up so that a skipped task can be looked at. */
-export function demoBatch({ tasks, agents, patch, remove, statuses }: World): Pick<TeamClient, "batchTasks" | "batchDelete"> {
+export function demoBatch({ tasks, agents, patch, remove, statuses, leader }: World): Pick<TeamClient, "batchTasks" | "batchDelete"> {
   const one = async (id: string, input: BatchInput): Promise<{ result: BatchResult; started: boolean }> => {
     const task = tasks.find((other) => other.id === id);
     const skipped = (reason: string): { result: BatchResult; started: boolean } => ({ result: { id, result: "skipped", reason }, started: false });
@@ -26,7 +27,8 @@ export function demoBatch({ tasks, agents, patch, remove, statuses }: World): Pi
     if (!differs) return { result: { id, result: "same" }, started: false };
     const status = statusOf(statuses(), change.status ?? task.status);
     const idle = status.parking || finished(status.category);
-    const started = !idle && input.start !== false && change.agentId != null && change.agentId !== task.agentId && agents.some((agent) => agent.id === change.agentId);
+    const runner = change.squadId != null ? leader?.(change.squadId) : change.agentId;
+    const started = !idle && input.start !== false && runner != null && (runner !== task.agentId || (change.squadId != null && change.squadId !== task.squadId)) && agents.some((agent) => agent.id === runner);
     if (input.dryRun !== true) await patch(id, { ...change, labelIds, ...(input.start === false && { start: false }) });
     return { result: { id, result: "changed" }, started };
   };

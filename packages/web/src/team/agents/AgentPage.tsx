@@ -1,36 +1,34 @@
-import { Archive, ChevronLeft, Copy as CopyGlyph, MessageSquare, MoveRight } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ChevronLeft } from "lucide-react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, DangerButton, Dropdown, Empty, Icon, IconButton, Skeleton, tabPill, TwoStep } from "../../ui/bits";
+import { Button, Empty, IconButton, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
-import { useNow } from "../hooks";
+import { useMedia, useStored } from "../hooks";
 import { PageBody } from "../parts";
-import { rightsOf } from "../roles";
 import { go, href, useRoute } from "../route";
-import { PageHeader } from "../shell/PageHeader";
+import { PageHeader, useShell } from "../shell/PageHeader";
 import type { Agent, AgentDetail } from "../types";
 import { AccessTab } from "./AccessTab";
 import { ArgsTab } from "./ArgsTab";
-import { AgentAvatar } from "./Avatar";
 import { EnvTab } from "./EnvTab";
-import { filledAgent, mayOf, presence, readyWords, type Fields } from "./model";
-import { Restore } from "./Restore";
+import { filledAgent, type Fields } from "./model";
+import { MessengerList } from "../messengers/MessengersSection";
+import { doneMoving, hearMoving, movingNow } from "./overview/acts";
+import { Crumbs, HeaderActions } from "./overview/Header";
+import { faceOf, SECTIONS, type Section } from "./overview/model";
+import { Overview } from "./overview/Overview";
+import { Sections } from "./overview/Sections";
 import { RunsTab } from "./RunsTab";
 import { InstructionsTab, SettingsTab } from "./SettingsTab";
 import { SkillsTab } from "./SkillsTab";
 import { ToolsTab } from "./ToolsTab";
 import { waitingTab } from "./waiting";
-import { MessengerList } from "../messengers/MessengersSection";
-import { closed } from "../ties";
-
-const TABS = ["settings", "instructions", "skills", "tools", "environment", "arguments", "access", "messengers", "runs"] as const;
-type Tab = (typeof TABS)[number];
-const TAB_NAME: Record<Tab, string> = { settings: "Settings", instructions: "Instructions", skills: "Skills", tools: "Tools", environment: "Environment", arguments: "Arguments", access: "Access", messengers: "Messengers", runs: "Runs" };
 
 type Read = AgentDetail | "brief" | "gone" | { failed: string } | null;
 
 export function AgentPage({ id }: { id: string }): ReactNode {
   const { store, state } = useApp();
+  const phone = useShell().phone;
   const w = state.workspace?.id ?? "";
   const guest = state.workspace?.role === "guest";
   const tick = state.agentTicks.get(id) ?? 0;
@@ -38,16 +36,27 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   const [read, setRead] = useState<Read>(null);
   const [attempt, setAttempt] = useState(0);
   const sub = useRoute().sub;
-  const [tab, setTab] = useState<Tab>(TABS.find((one) => one === sub) ?? (sub === "waiting" ? "skills" : "settings"));
+  const face = faceOf(sub);
+  const section: Section | null = face === "waiting" ? "skills" : face;
+  const [edits, setEdits] = useState<Partial<Fields>>({});
+  const [visited, setVisited] = useState<ReadonlySet<Section>>(new Set());
+  const [hidden, setHidden] = useStored("reemoat.team.propsHidden", "0");
+  const wide = useMedia("(min-width: 1024px)");
+
   useEffect(() => {
-    if (guest || sub !== "waiting") return;
+    if (section !== null && !visited.has(section)) setVisited(new Set([...visited, section]));
+  }, [section, visited]);
+  useEffect(() => {
+    if (guest || face !== "waiting") return;
     Promise.all([store.client.skills.links(w, id), store.client.tools.links(w, id)]).then(
-      ([skills, tools]) => setTab(waitingTab(skills, tools)),
-      // The tab of skills says what went wrong.
+      ([skills, tools]) => {
+        history.replaceState(null, "", href.agentSection(id, waitingTab(skills, tools)));
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      },
+      // The section of skills says what went wrong.
       () => {},
     );
-  }, [store, w, id, guest, sub]);
-  const [edits, setEdits] = useState<Partial<Fields>>({});
+  }, [store, w, id, guest, face]);
 
   useEffect(() => {
     if (guest) return;
@@ -77,138 +86,53 @@ export function AgentPage({ id }: { id: string }): ReactNode {
 
   const detail = read !== null && typeof read === "object" && "id" in read ? read : null;
   const agent: Agent | null = detail !== null ? filledAgent(detail) : read === "brief" && listed !== undefined ? listed : null;
-  const back = <IconButton icon={ChevronLeft} label="Back to the team" size="nav" onClick={() => go(href.section("team"))} />;
+  const inside = detail !== null && section !== null;
+  const wantsMove = useSyncExternalStore(hearMoving, movingNow) === id;
+  useEffect(() => {
+    if (!wantsMove || !inside || section !== "settings") return;
+    const where = document.querySelector<HTMLElement>("[data-where]");
+    const field = where?.querySelector("button");
+    if (where === null || where === undefined || field === null || field === undefined) return;
+    where.scrollIntoView({ block: "center" });
+    field.focus();
+    doneMoving();
+  });
+  const docked = wide && hidden !== "1";
+  const back = <IconButton icon={ChevronLeft} label={inside ? "Back to the overview" : "Back to the team"} size={phone ? "bar" : "nav"} onClick={() => go(inside ? href.agent(id) : href.section("team"))} />;
 
   return (
     <>
-      <PageHeader title={<span className="truncate">{agent?.name ?? "Agent"}</span>} back={back} />
-      <PageBody>
-        {guest || read === "gone" || (read === "brief" && listed === undefined) ? (
-          <Empty>There is no such agent here, or you may not see it.</Empty>
-        ) : read !== null && typeof read === "object" && "failed" in read ? (
-          <Empty failed action={<Button onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty>
-        ) : agent === null ? (
-          <Skeleton rows={4} />
-        ) : (
-          <>
-            <Head agent={agent} detail={detail} onSettings={() => setTab("settings")} onSaved={saved} />
-            {detail === null ? (
-              <p className="mt-4 text-sm text-muted">Its owner has not let you start it, so how it is set up is not shown.</p>
-            ) : (
-              <>
-                <div role="tablist" aria-label="About the agent" className="mt-4 mb-4 flex flex-wrap gap-1">
-                  {TABS.map((one) => (
-                    <button key={one} type="button" role="tab" aria-selected={tab === one} onClick={() => setTab(one)} className={tabPill(tab === one)}>
-                      {TAB_NAME[one]}
-                    </button>
-                  ))}
-                </div>
-                <div role="tabpanel" aria-label={TAB_NAME[tab]}>
-                  {tab === "settings" && <SettingsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
-                  {tab === "instructions" && <InstructionsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
-                  {tab === "skills" && <SkillsTab agent={detail} />}
-                  {tab === "tools" && <ToolsTab agent={detail} />}
-                  {tab === "environment" && <EnvTab agent={detail} />}
-                  {tab === "arguments" && <ArgsTab agent={detail} onSaved={saved} />}
-                  {tab === "access" && <AccessTab agent={detail} onSaved={saved} />}
-                  {tab === "messengers" && <MessengerList agent={detail} />}
-                  {tab === "runs" && <RunsTab agent={detail} />}
-                </div>
-              </>
-            )}
-          </>
-        )}
-      </PageBody>
+      <PageHeader
+        back={back}
+        title={<Crumbs name={agent === null || !inside ? null : agent.name} {...(inside ? { to: href.agent(id) } : {})} />}
+      >
+        {agent !== null && !inside && <HeaderActions agent={agent} detail={detail} docked={docked} wide={wide} onPanel={() => setHidden(hidden === "1" ? "0" : "1")} onSaved={saved} />}
+      </PageHeader>
+      {guest || read === "gone" || (read === "brief" && listed === undefined) ? (
+        <PageBody><Empty>There is no such agent here, or you may not see it.</Empty></PageBody>
+      ) : read !== null && typeof read === "object" && "failed" in read ? (
+        <PageBody><Empty failed action={<Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty></PageBody>
+      ) : agent === null ? (
+        <PageBody><Skeleton rows={4} /></PageBody>
+      ) : inside ? (
+        <Sections id={id} face={section}>
+          {SECTIONS.filter((one) => one === section || visited.has(one)).map((one) => (
+            <div key={one} hidden={one !== section}>
+              {one === "settings" && <SettingsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
+              {one === "instructions" && <InstructionsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
+              {one === "skills" && <SkillsTab agent={detail} />}
+              {one === "tools" && <ToolsTab agent={detail} />}
+              {one === "environment" && <EnvTab agent={detail} active={one === section} />}
+              {one === "arguments" && <ArgsTab agent={detail} onSaved={saved} />}
+              {one === "access" && <AccessTab agent={detail} onSaved={saved} />}
+              {one === "messengers" && <MessengerList agent={detail} />}
+              {one === "runs" && <RunsTab agent={detail} />}
+            </div>
+          ))}
+        </Sections>
+      ) : (
+        <Overview agent={agent} detail={detail} docked={docked} />
+      )}
     </>
-  );
-}
-
-function Head({ agent, detail, onSettings, onSaved }: { agent: Agent; detail: AgentDetail | null; onSettings: () => void; onSaved: (agent: AgentDetail) => void }): ReactNode {
-  const { store, state, ui } = useApp();
-  const [armed, setArmed] = useState(false);
-  const now = useNow(false);
-  const may = mayOf(agent);
-  const rights = rightsOf(state.workspace?.role);
-  const here = presence(agent, now);
-  const why = readyWords(agent.ready);
-  const archived = agent.archived === true;
-  const open = state.tasks.filter((task) => !closed(task));
-
-  const chat = async (): Promise<void> => {
-    const made = await store.chat.create(agent.id);
-    if (made !== null) go(href.chat(made));
-  };
-  // Moving is the machine picker of the settings, which the button brings into view.
-  const move = (): void => {
-    onSettings();
-    window.setTimeout(() => {
-      const where = document.querySelector<HTMLElement>("[data-where]");
-      where?.scrollIntoView({ block: "center" });
-      where?.querySelector("button")?.focus();
-    });
-  };
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex min-w-0 items-start gap-3">
-        <AgentAvatar agent={agent} size={48} dim={archived || !agent.online} />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold wrap-anywhere">{agent.name}</h1>
-          <p className="text-xs text-muted">{[here.word, here.load, agent.owner !== undefined && `owned by ${agent.owner.name || "somebody"}`].filter(Boolean).join(" · ")}</p>
-          {agent.description !== undefined && agent.description !== "" && <p className="mt-1 text-sm wrap-anywhere">{agent.description}</p>}
-          {why !== null && <p role="status" className={`mt-1 text-xs ${agent.ready?.state === "no" ? "text-danger" : "text-muted"}`}>{why}</p>}
-          {!may.start && !archived && <p className="mt-1 text-xs text-muted">You may not start it: its owner decides who may.</p>}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {may.start && !archived && rights.chat && (
-          <Button size="sm" onClick={() => void chat()}>
-            <Icon as={MessageSquare} size={13} />
-            Chat
-          </Button>
-        )}
-        {may.start && !archived && rights.write && (
-          <Dropdown
-            variant="chip"
-            label={`Assign a task to ${agent.name}`}
-            items={[{ value: "", label: "New task…" }, ...open.map((task) => ({ value: task.id, label: `${task.key} ${task.title}` }))]}
-            value={null}
-            onChange={(value) => {
-              const task = open.find((one) => one.id === value);
-              if (task === undefined) ui.newTask({ agentId: agent.id });
-              else ui.change(task, { agentId: agent.id });
-            }}
-            trigger={<span className="text-xs font-medium">Assign</span>}
-          />
-        )}
-        {detail !== null && rights.write && (
-          <Button size="sm" onClick={() => go(href.newAgent({ copy: agent.id }))}>
-            <Icon as={CopyGlyph} size={13} />
-            Duplicate
-          </Button>
-        )}
-        {may.secrets && !archived && detail !== null && (
-          <Button size="sm" onClick={move}>
-            <Icon as={MoveRight} size={13} />
-            Move
-          </Button>
-        )}
-        {may.edit && !archived && (
-          <TwoStep
-            armed={armed}
-            onArm={setArmed}
-            question="Archive it? Its unfinished runs are cancelled."
-            act={{ label: "Archive", danger: true, icon: Archive }}
-            onAct={() => store.act(async (w) => onSaved(await store.client.agent.archive(w, agent.id)))}
-            rest={
-              <DangerButton icon={Archive} size="sm" onClick={() => setArmed(true)}>
-                Archive
-              </DangerButton>
-            }
-          />
-        )}
-        {may.edit && archived && <Restore agent={agent} onDone={() => {}} />}
-      </div>
-    </div>
   );
 }

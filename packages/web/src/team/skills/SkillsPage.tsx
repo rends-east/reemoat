@@ -1,7 +1,9 @@
-import { BookOpen, Plus, Search, Upload } from "lucide-react";
+import { BookOpen, MoreHorizontal, Plus, Search, Upload } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, FIELD, Icon, SEARCH_FIELD, Skeleton } from "../../ui/bits";
+import { Button, Empty, FIELD, Icon, IconButton, SEARCH_FIELD, Skeleton } from "../../ui/bits";
+import { ActionMenu } from "../../ui/kit/ActionMenu";
+import { Table, type Column } from "../../ui/kit/Table";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Field } from "../../ui/kit/Field";
 import { Choice } from "../automation/Fields";
@@ -12,37 +14,49 @@ import { PageHeader } from "../shell/PageHeader";
 import { Audience, seenBody, type Seen } from "./Audience";
 import { audienceWords, refusalWords, searched, skippedWords, sourceWords } from "./model";
 import { TextField } from "./TextField";
-import type { Conflict, Imported } from "./types";
+import type { Conflict, Imported, Skill } from "./types";
 
 const newSkill = (): void => go(href.page("team", "skills/new"));
+
+const COLUMNS: Column<Skill>[] = [
+  {
+    id: "skill",
+    name: "Skill",
+    cell: (skill) => (
+      <span className="block min-w-0">
+        <span className="block truncate text-sm font-medium">{skill.name}</span>
+        {skill.description !== "" && <span className="block truncate text-xs text-muted">{skill.description}</span>}
+      </span>
+    ),
+  },
+  { id: "who", name: "Who sees it", width: "16rem", hideBelow: "md", cell: (skill) => audienceWords(skill) },
+  { id: "from", name: "From", width: "11rem", hideBelow: "md", cell: (skill) => sourceWords(skill.source) },
+];
 
 export function SkillsPage(): ReactNode {
   const { store, state } = useApp();
   const [query, setQuery] = useState("");
   const [importing, setImporting] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const more = useRef<HTMLButtonElement | null>(null);
   const skills = state.skills;
   const found = searched(skills ?? [], query);
   return (
     <>
       <PageHeader title="Skills">
-        <Button size="sm" onClick={() => setImporting(true)}>
-          <Icon as={Upload} size={13} />
-          Import
-        </Button>
-        <Button size="sm" onClick={newSkill}>
-          <Icon as={Plus} size={13} />
-          New
-        </Button>
+        <IconButton icon={Plus} label="New skill" size="nav" onClick={newSkill} />
+        <IconButton ref={more} icon={MoreHorizontal} label="Skill actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
+        {menu && <ActionMenu anchor={more} label="Skill actions" items={[{ kind: "act", label: "Import…", icon: Upload, onPick: () => setImporting(true) }]} onClose={() => setMenu(false)} />}
       </PageHeader>
-      <PageBody>
+      <PageBody wide>
         {skills === null ? (
           state.skillsFailed ? (
-            <Empty failed action={<Button onClick={() => void store.loadSkills()}>Retry</Button>}>The skills did not load.</Empty>
+            <Empty failed action={<Button size="sm" onClick={() => void store.loadSkills()}>Retry</Button>}>The skills did not load.</Empty>
           ) : (
             <Skeleton rows={4} />
           )
         ) : skills.length === 0 ? (
-          <Empty action={<Button onClick={newSkill}>New skill</Button>}>A skill is a text, with files beside it, that an agent reads when its work calls for it.</Empty>
+          <Empty action={<Button size="sm" onClick={newSkill}>New skill</Button>}>A skill is a text, with files beside it, that an agent reads when its work calls for it.</Empty>
         ) : (
           <>
             <div className="relative mb-3">
@@ -52,22 +66,7 @@ export function SkillsPage(): ReactNode {
             {found.length === 0 ? (
               <Empty>No skill matches.</Empty>
             ) : (
-              <ul className="divide-y divide-edge rounded-lg border border-edge">
-                {found.map((skill) => (
-                  <li key={skill.id}>
-                    <a href={href.skill(skill.id)} className="tap flex items-start gap-3 px-3 py-2 hover:bg-raised">
-                      <Icon as={BookOpen} size={16} className="mt-0.5 shrink-0 text-muted" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{skill.name}</span>
-                        {skill.description !== "" && <span className="line-clamp-2 text-xs text-muted wrap-anywhere">{skill.description}</span>}
-                        <span className="block text-2xs text-faint">
-                          {audienceWords(skill)} · {sourceWords(skill.source)}
-                        </span>
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              <Table label="Skills" columns={COLUMNS} rows={found} rowKey={(skill) => skill.id} lead={() => <Icon as={BookOpen} size={16} className="text-muted" />} href={(skill) => href.skill(skill.id)} rowName={(skill) => skill.name} />
             )}
           </>
         )}
@@ -137,9 +136,9 @@ function Import({ onClose }: { onClose: () => void }): ReactNode {
             </div>
           )}
           <div className="flex justify-end gap-2">
-            <Button onClick={onClose}>Close</Button>
+            <Button size="sm" onClick={onClose}>Close</Button>
             {done.skill !== null && (
-              <Button tone="primary" onClick={() => (onClose(), go(href.skill(done.skill!.id)))}>Open the skill</Button>
+              <Button size="sm" tone="primary" onClick={() => (onClose(), go(href.skill(done.skill!.id)))}>Open the skill</Button>
             )}
           </div>
         </div>
@@ -185,7 +184,7 @@ function Import({ onClose }: { onClose: () => void }): ReactNode {
             </div>
           ) : (
             <div className="flex justify-end">
-              <Button tone="primary" disabled={busy || (from === "archive" ? file === null : url.trim() === "")} onClick={() => void send("fail")}>{busy && from === "address" ? "Reading…" : "Import"}</Button>
+              <Button size="sm" tone="primary" disabled={busy || (from === "archive" ? file === null : url.trim() === "")} onClick={() => void send("fail")}>{busy && from === "address" ? "Reading…" : "Import"}</Button>
             </div>
           )}
         </div>
@@ -238,8 +237,8 @@ export function NewSkill(): ReactNode {
           <Audience value={seen} creator={state.me?.id} onChange={setSeen} />
           {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
           <div className="flex gap-2">
-            <Button type="submit" tone="primary" disabled={busy || name.trim() === ""}>Create</Button>
-            <Button onClick={() => go(href.page("team", "skills"))}>Cancel</Button>
+            <Button size="sm" type="submit" tone="primary" disabled={busy || name.trim() === ""}>Create</Button>
+            <Button size="sm" onClick={() => go(href.page("team", "skills"))}>Cancel</Button>
           </div>
         </form>
       </PageBody>

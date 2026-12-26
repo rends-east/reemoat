@@ -24,6 +24,21 @@ export function shelve(folders: readonly ProjectFolder[], projects: readonly Pro
   return level(null);
 }
 
+export interface Part {
+  folder: ProjectFolder | null;
+  depth: number;
+  projects: Project[];
+}
+
+/** Folders in the order drawn, each with its own projects, then the ones in no folder, which stand last whenever a folder exists. */
+export function parts(folders: readonly ProjectFolder[], projects: readonly Project[]): Part[] {
+  const shelf = shelve(folders, projects);
+  const walk = (branches: Branch[], depth: number): Part[] => branches.flatMap((one) => [{ folder: one.folder, depth, projects: one.projects }, ...walk(one.folders, depth + 1)]);
+  const out = walk(shelf.folders, 0);
+  if (out.length > 0 || shelf.projects.length > 0) out.push({ folder: null, depth: 0, projects: shelf.projects });
+  return out;
+}
+
 /** Every folder in the order drawn with its depth; `without` leaves out a folder and what is inside it. */
 export function flat(folders: readonly ProjectFolder[], without: string | null = null): { folder: ProjectFolder; depth: number }[] {
   const walk = (branches: Branch[], depth: number): { folder: ProjectFolder; depth: number }[] =>

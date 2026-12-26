@@ -15,7 +15,7 @@ process.stdout.write("\nthe team page: plan limits\n");
   const said = (one: ReturnType<typeof view>) => [one.left, one.tone, one.pace];
 
   check("a window is named by its kind, length and model", [windowName(window(1, 1)), windowName({ kind: "weekly", model: null, minutes: 10080 }), windowName({ kind: "weekly", model: "Fable", minutes: 10080 }), windowName({ kind: "monthly", model: null, minutes: 43200 })], ["5-hour session", "Week", "Week · Fable", "Month"]);
-  check("within a day it counts down, then names the day, then the date", [resetWords(now + 3 * HOUR + 25 * MIN, now, "UTC"), resetWords(now + 25 * MIN, now, "UTC"), resetWords(Date.parse("2026-12-28T07:00:00Z"), now, "UTC"), resetWords(Date.parse("2027-01-12T07:00:00Z"), now, "UTC")], ["Resets in 3h 25m", "Resets in 25m", "Resets Mon 07:00", "Resets 12 Jan"]);
+  check("within a day it counts down, then names the day, then the date", [resetWords(now + 3 * HOUR + 25 * MIN, now, "UTC"), resetWords(now + 25 * MIN, now, "UTC"), resetWords(Date.parse("2026-12-28T07:00:00Z"), now, "UTC"), resetWords(Date.parse("2027-01-12T07:00:00Z"), now, "UTC")], ["Resets in 3h 25m", "Resets in 25m", "Resets Mon 07:00", "Resets Jan 12"]);
   check("what is left is said", [view(79.2, 2.5).left, view(null, 2.5).left, view(140, 2.5).left, view(140, 2.5).reached], [21, null, 0, true]);
   check("ahead of pace warns, and says when it runs out", said(view(75, 2.5)), [25, "warning", "Ahead of pace · runs out in ~50m"]);
   check("from 90% it is danger", [view(92, 2.5).tone, view(92, 2.5).pace?.startsWith("Ahead of pace")], ["danger", true]);

@@ -74,7 +74,7 @@ export function SetupPage({ returned }: { returned: SetupReturn }): ReactNode {
         <p role="status" className="text-sm wrap-anywhere">{text}</p>
         <div className="mt-4 flex flex-wrap gap-2">
           {more}
-          {!signedOut && <Button onClick={leave}>Open settings</Button>}
+          {!signedOut && <Button size="sm" onClick={leave}>Open settings</Button>}
         </div>
       </>
     );
@@ -94,7 +94,7 @@ export function SetupPage({ returned }: { returned: SetupReturn }): ReactNode {
         <ul className="mt-3 flex flex-col gap-2">
           {answer.choices.map((one) => (
             <li key={one.installationId}>
-              <Button className="w-full justify-start" disabled={busy} onClick={() => void bind(answer.proof, one)}>
+              <Button size="sm" className="w-full justify-start" disabled={busy} onClick={() => void bind(answer.proof, one)}>
                 <Icon as={one.accountType === "Organization" ? Building2 : User} size={14} />
                 <span className="min-w-0 truncate">{one.account}</span>
                 <span className="text-xs text-muted">{one.accountType === "Organization" ? "Organisation" : "Personal"}</span>

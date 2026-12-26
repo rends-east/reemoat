@@ -32,7 +32,7 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
       wide
       actions={
         rights.people && (
-          <Button tone="primary" onClick={() => setInviting(true)}>
+          <Button size="sm" tone="primary" onClick={() => setInviting(true)}>
             <Icon as={Plus} size={14} />
             Invite member
           </Button>

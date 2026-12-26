@@ -75,9 +75,9 @@ export function RunsTab({ agent }: { agent: AgentDetail }): ReactNode {
       {held.runs.length === 0 ? (
         <p className="text-sm text-muted">It has not run yet.</p>
       ) : (
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
+        <ul className="divide-y divide-edge">
           {held.runs.map((run) => (
-            <li key={run.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+            <li key={run.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
               <span className="min-w-0 flex-1 basis-40">
                 {run.about === null ? (
                   <span className="block truncate text-sm text-faint">something you do not see</span>

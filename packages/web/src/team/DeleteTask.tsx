@@ -23,8 +23,8 @@ export function DeleteTask({ task, onClose, onDone }: { task: Task; onClose: () 
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <DangerButton icon={Trash2} onClick={remove}>Delete</DangerButton>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <DangerButton size="sm" icon={Trash2} onClick={remove}>Delete</DangerButton>
         </>
       }
     >

@@ -1,6 +1,8 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, FIELD, IconButton, TwoStep } from "../../ui/bits";
+import { Button, FIELD } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
+import { ConfirmAct } from "../settings/kit";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
 import { AREA, Labelled } from "../automation/Fields";
@@ -32,7 +34,7 @@ export function RepoList({ workspace, writes }: { workspace: Workspace; writes: 
         </ul>
       )}
       {writes && (
-        <Button size="sm" onClick={() => setEditing("new")}>
+        <Button size="sm" tone="ghost" onClick={() => setEditing("new")}>
           <Plus size={13} aria-hidden />
           Add repository
         </Button>
@@ -43,28 +45,27 @@ export function RepoList({ workspace, writes }: { workspace: Workspace; writes: 
 }
 
 function Row({ repo, writes, onEdit, onRemove }: { repo: Repo; writes: boolean; onEdit: () => void; onRemove: () => Promise<void> }): ReactNode {
-  const [armed, setArmed] = useState(false);
+  const [asking, setAsking] = useState(false);
   const more = [repo.description ?? "", repo.sparsePaths === undefined ? "" : `only ${repo.sparsePaths.join(", ")}`].filter((one) => one !== "");
   return (
-    <li className="flex flex-wrap items-center gap-x-1 px-3 py-2">
+    <li className="group/row relative flex flex-wrap items-center gap-x-1 px-3 py-2 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
       <div className="min-w-0 flex-1">
         <p className="text-sm wrap-anywhere">
           <Outside url={repo.url}>{repo.url}</Outside>
         </p>
         {more.length > 0 && <p className="text-xs text-muted wrap-anywhere">{more.join(" · ")}</p>}
       </div>
-      {writes && !armed && <IconButton icon={Pencil} label={`Edit ${repo.url}`} size="sm" onClick={onEdit} />}
       {writes && (
-        <TwoStep
-          armed={armed}
-          onArm={setArmed}
-          question="Remove it from the list?"
-          act={{ label: "Remove", danger: true, icon: Trash2 }}
-          onAct={onRemove}
-          rest={<IconButton icon={Trash2} label={`Remove ${repo.url}`} size="sm" onClick={() => setArmed(true)} />}
-          className={armed ? "basis-full" : ""}
+        <RowActions
+          label={`Actions for ${repo.url}`}
+          items={[
+            { kind: "act", label: "Edit…", onPick: onEdit },
+            { kind: "line" },
+            { kind: "act", label: "Remove…", danger: true, onPick: () => setAsking(true) },
+          ]}
         />
       )}
+      {asking && <ConfirmAct title="Remove it from the list?" words={repo.url} act="Remove" icon={X} onAct={() => void onRemove()} onClose={() => setAsking(false)} />}
     </li>
   );
 }
@@ -92,8 +93,8 @@ function RepoForm({ workspace, at, onClose }: { workspace: Workspace; at: number
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
         </>
       }
     >

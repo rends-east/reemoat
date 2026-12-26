@@ -70,12 +70,12 @@ export function Firings({ autopilotId, onOpen }: { autopilotId: string; onOpen: 
   if (list.rows.length === 0) return <p className="text-sm text-muted">It has not fired yet.</p>;
   return (
     <>
-      <ul className="divide-y divide-edge rounded-lg border border-edge">
+      <ul className="divide-y divide-edge">
         {list.rows.map((firing) => {
           const task = state.tasks.find((one) => one.id === firing.taskId);
           return (
             <li key={firing.id}>
-              <button type="button" onClick={() => onOpen(firing)} className="tap flex w-full flex-col gap-0.5 px-3 py-2 text-left hover:bg-raised">
+              <button type="button" onClick={() => onOpen(firing)} className="tap -mx-2 flex w-[calc(100%+1rem)] flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-raised focus-visible:bg-raised">
                 <span className="flex w-full min-w-0 items-center gap-2 text-sm">
                   <span className={`shrink-0 font-medium ${firing.status === "failed" ? "text-danger" : ""}`}>{FIRING_WORD[firing.status]}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{task?.title ?? firingReason(firing)}</span>
@@ -188,10 +188,10 @@ export function Deliveries({ autopilot, triggers }: { autopilot: Autopilot; trig
       ) : list.rows.length === 0 ? (
         <p className="text-sm text-muted">Nothing has come to the webhook yet.</p>
       ) : (
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
+        <ul className="divide-y divide-edge">
           {list.rows.map((one) => (
             <li key={one.id}>
-              <button type="button" onClick={() => setOpened(one)} className="tap flex w-full flex-col gap-0.5 px-3 py-2 text-left hover:bg-raised">
+              <button type="button" onClick={() => setOpened(one)} className="tap -mx-2 flex w-[calc(100%+1rem)] flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-raised focus-visible:bg-raised">
                 <span className="flex w-full min-w-0 items-center gap-2 text-sm">
                   <span className={`shrink-0 font-medium ${one.status === "rejected" ? "text-danger" : ""}`}>{DELIVERY_WORD[one.status]}</span>
                   <span className="min-w-0 flex-1 truncate text-muted">{one.event}</span>
@@ -247,7 +247,7 @@ function DeliverySheet({ autopilot, triggers, delivery, onClose }: { autopilot: 
       onClose={onClose}
       {...(again && {
         footer: (
-          <Button tone="primary" disabled={busy} onClick={() => void send()}>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void send()}>
             <Icon as={RotateCcw} size={13} />
             Send again
           </Button>

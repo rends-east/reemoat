@@ -152,11 +152,11 @@ export function Ask({
         )}
         {error !== null && <p role="alert" className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
           {danger === undefined ? (
-            <Button type="submit" tone="primary" disabled={!can}>{busy ? <Spinner /> : label}</Button>
+            <Button size="sm" type="submit" tone="primary" disabled={!can}>{busy ? <Spinner /> : label}</Button>
           ) : (
-            <DangerButton icon={danger} disabled={!can} onClick={act}>{busy ? <Spinner /> : label}</DangerButton>
+            <DangerButton size="sm" icon={danger} disabled={!can} onClick={act}>{busy ? <Spinner /> : label}</DangerButton>
           )}
         </div>
       </form>

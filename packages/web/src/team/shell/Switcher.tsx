@@ -1,8 +1,8 @@
 import { Check, Link2, Mail, Pin, PinOff, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { Icon, IconButton, Menu, menuRow, MENU_HEADING } from "../../ui/bits";
+import { Icon, IconButton, Menu, menuRow } from "../../ui/bits";
 import { useApp } from "../context";
-import { copy } from "../parts";
+import { copy, SMALL_HEADING } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, shareable } from "../route";
 import { WorkspaceMark } from "./WorkspaceMark";
@@ -35,7 +35,7 @@ export function Switcher(): ReactNode {
     >
       {(close) => (
         <>
-          <p className={MENU_HEADING}>Workspaces</p>
+          <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>Workspaces</p>
           {state.workspaces.map((workspace) => (
             <div key={workspace.id} className="flex items-center">
               <button
@@ -61,7 +61,7 @@ export function Switcher(): ReactNode {
               )}
             </div>
           ))}
-          {waiting > 0 && <p className={MENU_HEADING}>Invitations</p>}
+          {waiting > 0 && <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>Invitations</p>}
           {state.invitations.map((invitation) => (
             <button
               key={invitation.id}

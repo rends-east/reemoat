@@ -1,13 +1,16 @@
-import { ChevronRight, KeyRound, Link2, Trash2, Unplug } from "lucide-react";
+import { ChevronRight, Link2, Trash2, Unplug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, DangerButton, Dot, Icon, Skeleton, TwoStep } from "../../ui/bits";
+import { Button, Dot, Icon, Skeleton, TwoStep } from "../../ui/bits";
+import type { MenuItem } from "../../ui/kit/menuModel";
+import { RowActions } from "../../ui/kit/RowActions";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { AgentName } from "../agents/AgentLink";
 import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
 import { ago, day } from "../parts";
+import { ConfirmAct } from "../settings/kit";
 import { rightsOf } from "../roles";
 import { LinkDialog } from "./LinkDialog";
 import { botAddress, botLink, kindName, refusalWords, stateWords } from "./model";
@@ -25,6 +28,11 @@ export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot
   const ownsMachine = agent?.owner?.id === state.me?.id;
   const name = `${kindName(bot.kind)} bot ${botAddress(bot)}`;
 
+  const menu: MenuItem[] = [
+    ...(bot.may.remove && onKeys !== null && agent?.archived !== true ? ([{ kind: "act", label: active ? "Replace keys…" : "Connect again…", onPick: onKeys }] satisfies MenuItem[]) : []),
+    ...(bot.may.remove && bot.status !== "revoked" ? ([{ kind: "line" }, { kind: "act", label: "Disconnect…", danger: true, onPick: () => setLeaving(true) }] satisfies MenuItem[]) : []),
+  ];
+
   const act = async (work: (w: string) => Promise<unknown>, said: string): Promise<void> => {
     try {
       await work(state.workspace!.id);
@@ -37,8 +45,8 @@ export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot
   };
 
   return (
-    <article aria-label={name} className="mb-3 rounded-lg border border-edge bg-surface p-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <article aria-label={name} className="group/row relative mb-3 rounded-lg border border-edge bg-surface p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-9">
         <h4 className="min-w-0 text-sm font-semibold wrap-anywhere">{botAddress(bot)}</h4>
         {showAgent && (
           <span className="flex min-w-0 items-center gap-1 text-xs text-muted">
@@ -91,39 +99,32 @@ export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot
 
       {bot.may.remove && active && <Conversations bot={bot} />}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="-mx-1 mt-3 flex flex-wrap items-center gap-0.5">
         {active && open !== null && (
-          <a href={open} target="_blank" rel="noreferrer" className="tap inline-flex min-h-8 items-center rounded-md border border-edge-strong px-2.5 text-xs font-medium hover:bg-raised">
+          <a href={open} target="_blank" rel="noreferrer" className="tap press inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-muted hover:bg-raised hover:text-fg [@media(pointer:coarse)]:min-h-11">
             Open the bot
           </a>
         )}
         {active && (
-          <Button size="sm" tone={mine.length === 0 ? "primary" : "plain"} onClick={() => setLinking(true)}>
-            <Icon as={Link2} size={13} />
+          <Button size="sm" tone="ghost" className="px-2!" onClick={() => setLinking(true)}>
             {mine.length === 0 ? "Link my account" : "Link another account"}
           </Button>
         )}
-        {bot.may.remove && onKeys !== null && agent?.archived !== true && (
-          <Button size="sm" onClick={onKeys}>
-            <Icon as={KeyRound} size={13} />
-            {active ? "Replace keys" : "Connect again"}
-          </Button>
-        )}
-        {bot.may.remove && bot.status !== "revoked" && (
-          <TwoStep
-            armed={leaving}
-            onArm={setLeaving}
-            question="Disconnect it? The keys are erased and the bot stops answering. Chats stay."
-            act={{ label: "Disconnect", danger: true, icon: Unplug }}
-            onAct={() => act((w) => store.client.messengers.disconnect(w, bot.id), "Disconnected")}
-            rest={
-              <DangerButton icon={Unplug} size="sm" onClick={() => setLeaving(true)}>
-                Disconnect
-              </DangerButton>
-            }
-          />
-        )}
       </div>
+      {menu.length > 0 && (
+        <div className="absolute top-1 right-2 h-9 w-9 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
+          <RowActions label={`Actions for ${botAddress(bot)}`} items={menu} />
+        </div>
+      )}
+      {leaving && (
+        <ConfirmAct
+          title="Disconnect it?"
+          words="The keys are erased and the bot stops answering. Chats stay."
+          act="Disconnect" icon={Unplug}
+          onAct={() => void act((w) => store.client.messengers.disconnect(w, bot.id), "Disconnected")}
+          onClose={() => setLeaving(false)}
+        />
+      )}
       {linking && <LinkDialog bot={bot} links={links} onClose={() => setLinking(false)} onLinked={onChanged} />}
     </article>
   );

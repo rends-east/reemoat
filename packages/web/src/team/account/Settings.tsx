@@ -101,14 +101,14 @@ function Signup({ answer, save, busy }: Part): ReactNode {
         />
         <span>
           Open registration
-          <span className="block text-xs text-muted">{answer.registration.enabled ? "Anyone who reaches this server may make an account." : "Only an admin adds people."}</span>
+
         </span>
       </label>
       <form onSubmit={submit} className="mt-3 flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <TextField label="Allowed email domains" value={domains} onChange={setDraft} placeholder="example.com" hint="Comma-separated; empty allows any." />
         </div>
-        <Button type="submit" disabled={busy || draft === null || draft === valueOf(answer, DOMAINS)} className="mb-5">Save</Button>
+        <Button size="sm" type="submit" disabled={busy || draft === null || draft === valueOf(answer, DOMAINS)} className="mb-5">Save</Button>
       </form>
       <Origin field={fieldOf(answer, DOMAINS)} save={save} />
       {opening && (
@@ -150,7 +150,7 @@ function Machines({ answer, save, busy }: Part): ReactNode {
         <div className="min-w-0 flex-1">
           <TextField label="Machines per person" value={value} onChange={setDraft} error={problem} hint={`Empty allows ${HARD_MACHINE_CEILING}.`} />
         </div>
-        <Button type="submit" disabled={busy || draft === null || draft === stored || problem !== null} className="mb-5">Save</Button>
+        <Button size="sm" type="submit" disabled={busy || draft === null || draft === stored || problem !== null} className="mb-5">Save</Button>
       </form>
       <Origin field={fieldOf(answer, MACHINE_LIMIT_KEY)} save={save} />
       {confirming && cost !== null && (
@@ -258,7 +258,7 @@ function Mail({ answer, save, busy }: Part): ReactNode {
         {problem !== null && <p className="text-sm text-danger">{problem}</p>}
         {!answer.mail.configured && edited === null && answer.mail.problems.map((sentence) => <p key={sentence} className="text-xs text-muted">{sentence}</p>)}
         <div className="flex justify-end">
-          <Button type="submit" tone="primary" disabled={busy || problem !== null || !dirty}>{busy ? <Spinner /> : "Save mail settings"}</Button>
+          <Button size="sm" type="submit" tone="primary" disabled={busy || problem !== null || !dirty}>{busy ? <Spinner /> : "Save mail settings"}</Button>
         </div>
       </form>
       <TestMail configured={answer.mail.configured} />
@@ -312,7 +312,7 @@ function TestMail({ configured }: { configured: boolean }): ReactNode {
           hint={!configured ? "Set the server and save first." : said === null ? undefined : <span className={said.ok ? "" : "text-danger"}>{said.text}</span>}
         />
       </div>
-      <Button type="submit" disabled={busy || !configured}>{busy ? <Spinner /> : "Send"}</Button>
+      <Button size="sm" type="submit" disabled={busy || !configured}>{busy ? <Spinner /> : "Send"}</Button>
     </form>
   );
 }

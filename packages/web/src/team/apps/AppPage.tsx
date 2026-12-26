@@ -6,6 +6,7 @@ import { day, PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { Trail } from "../shell/Trail";
 import { AppForm } from "./AppForm";
 import { connect } from "./connect";
 import { isStaff, useAct, useAppsHeld } from "./hooks";
@@ -62,15 +63,21 @@ export function AppPage({ id }: { id: string }): ReactNode {
 
   return (
     <>
-      <PageHeader title={<span className="truncate">{app?.name ?? "App"}</span>} back={back} />
+      <PageHeader
+        title={
+          <Trail parent="Apps" to={href.apps}>
+            <span className="truncate">{app?.name ?? "App"}</span>
+          </Trail>
+        }
+        back={back}
+      />
       <PageBody>
         {held === null ? (
-          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
+          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
         ) : app === undefined ? (
           <Empty>There is no such app. It may have been deleted.</Empty>
         ) : (
           <>
-            <h1 className="text-xl font-semibold wrap-anywhere">{app.name}</h1>
             {app.url != null && <p className="mb-3 font-mono text-xs wrap-anywhere text-muted">{app.url}</p>}
             {saved && <p role="status" className="mb-2 text-sm">Saved.</p>}
             {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}

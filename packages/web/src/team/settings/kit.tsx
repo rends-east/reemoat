@@ -1,22 +1,27 @@
-import { Check, Eye, Lock } from "lucide-react";
+import { Check, Eye, Lock, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Icon, SwitchKnob } from "../../ui/bits";
+import { Button, DangerButton, Icon, SwitchKnob } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
+import type { MenuIcon } from "../../ui/kit/menuModel";
+import { Modal } from "../parts";
+import { useShell } from "../shell/PageHeader";
 
 /** One section of the settings: its name, a word on it, its own acts, then what it holds. */
 export function SettingsBody({ title, note, scope, actions, wide = false, children }: { title: string; note?: ReactNode; scope?: string; actions?: ReactNode; wide?: boolean; children: ReactNode }): ReactNode {
+  const { phone } = useShell();
+  const bare = phone && note === undefined && scope === undefined;
   return (
-    <div className={`mx-auto w-full px-4 py-6 sm:px-8 ${wide ? "max-w-5xl" : "max-w-3xl"}`}>
-      <header className="mb-6 flex flex-wrap items-start gap-x-3 gap-y-2">
+    <div className={`relative mx-auto w-full px-4 py-6 sm:px-8 ${wide ? "max-w-5xl" : "max-w-3xl"}`}>
+      <header className={`flex flex-wrap items-start gap-x-3 gap-y-2 ${bare ? "has-[button,a]:mb-4" : "mb-6"}`}>
         <div className="min-w-0 flex-1">
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
-            {title}
+            <span className={phone ? "sr-only" : ""}>{title}</span>
             {scope !== undefined && <span className="rounded-full bg-raised px-2 py-0.5 text-2xs font-medium text-muted">{scope}</span>}
           </h1>
           {note !== undefined && <p className="mt-1 text-sm text-muted">{note}</p>}
         </div>
-        {actions !== undefined && <div className="flex min-h-9 shrink-0 items-center gap-2 text-xs text-muted">{actions}</div>}
+        {actions !== undefined && <div className={`flex shrink-0 items-center gap-2 text-xs text-muted ${bare ? "min-h-0 [&:not(:has(button,a))]:absolute [&:not(:has(button,a))]:top-1 [&:not(:has(button,a))]:right-4" : "min-h-9 max-sm:min-h-0"}`}>{actions}</div>}
       </header>
       {children}
     </div>
@@ -134,60 +139,81 @@ export interface Autosave {
   value: string;
   state: SaveState;
   change(next: string): void;
-  /** Sends what waits at once, as on leaving the field. */
+  /** Sends what waits at once, as on leaving the field; after a failure, it sends the same value again. */
   flush(): void;
+  retry(): void;
+  /** Drops what waits and its timer, for a draft that cannot be saved as it stands. */
+  cancel(): void;
+}
+
+export type Report = (state: SaveState, retry?: () => void) => void;
+
+export function useSaveMark(): [{ state: SaveState; retry?: () => void }, Report] {
+  const [mark, setMark] = useState<{ state: SaveState; retry?: () => void }>({ state: "idle" });
+  return [mark, (state, retry) => setMark({ state, ...(retry !== undefined && { retry }) })];
 }
 
 /** A text field that saves itself; what was typed stays until the server has taken it. With `after` null, only on leaving it. */
-export function useAutosave(held: string, save: (value: string) => Promise<string | null>, report: (state: SaveState) => void = () => {}, after: number | null = AUTOSAVE_MS): Autosave {
+export function useAutosave(held: string, save: (value: string) => Promise<string | null>, report: Report = () => {}, after: number | null = AUTOSAVE_MS): Autosave {
   const [draft, setDraft] = useState<string | null>(null);
   const [state, setState] = useState<SaveState>("idle");
   const waiting = useRef<string | null>(null);
+  const sent = useRef<string | null>(null);
   const timer = useRef(0);
   const queue = useRef(Promise.resolve());
   const latest = useRef(save);
   latest.current = save;
-  const say = (next: SaveState): void => {
-    setState(next);
-    report(next);
-  };
+  useEffect(() => {
+    sent.current = null;
+  }, [held]);
   const flush = (): void => {
     window.clearTimeout(timer.current);
     const next = waiting.current;
     if (next === null) return;
     waiting.current = null;
-    say("saving");
+    sent.current = next;
+    setState("saving");
+    report("saving");
     queue.current = queue.current.then(async () => {
       const refused = await latest.current(next);
       if (refused === null) {
         setDraft((now) => (now === next ? null : now));
-        say("saved");
+        setState("saved");
+        report("saved");
       } else {
+        if (sent.current === next) sent.current = null;
+        waiting.current ??= next;
         toast("error", refused);
-        say("failed");
+        setState("failed");
+        report("failed", () => flushed.current());
       }
     });
   };
   const flushed = useRef(flush);
   flushed.current = flush;
-  // Leaving the section is leaving the field.
+  // Leaving the section is leaving the field; a value that failed is sent once more rather than dropped.
   useEffect(() => () => flushed.current(), []);
   return {
     value: draft ?? held,
     state,
     flush,
+    retry: flush,
+    cancel: () => {
+      window.clearTimeout(timer.current);
+      waiting.current = null;
+    },
     change: (next) => {
       setDraft(next);
-      waiting.current = next === held ? null : next;
+      waiting.current = next === (sent.current ?? held) ? null : next;
       window.clearTimeout(timer.current);
-      if (after !== null) timer.current = window.setTimeout(() => flushed.current(), after);
+      if (after !== null && waiting.current !== null) timer.current = window.setTimeout(() => flushed.current(), after);
     },
   };
 }
 
-export function SaveMark({ state }: { state: SaveState }): ReactNode {
+export function SaveMark({ state, retry }: { state: SaveState; retry?: () => void }): ReactNode {
   return (
-    <span role="status" className={state === "failed" ? "text-danger" : "text-muted"}>
+    <span role="status" className={state === "failed" ? "inline-flex items-center gap-2 text-danger" : "text-muted"}>
       {state === "saving" && "Saving…"}
       {state === "saved" && (
         <span className="inline-flex items-center gap-1">
@@ -196,6 +222,29 @@ export function SaveMark({ state }: { state: SaveState }): ReactNode {
         </span>
       )}
       {state === "failed" && "Couldn't save"}
+      {state === "failed" && retry !== undefined && <Button size="sm" tone="ghost" onClick={retry}>Retry</Button>}
     </span>
+  );
+}
+
+/** A question before something is taken away: the words, Cancel and one red button. */
+export function ConfirmAct({ title, words, act, danger = true, icon = Trash2, onAct, onClose }: { title: string; words: ReactNode; act: string; danger?: boolean; icon?: MenuIcon; onAct: () => void; onClose: () => void }): ReactNode {
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          {danger ? (
+            <DangerButton size="sm" icon={icon} onClick={() => (onClose(), onAct())}>{act}</DangerButton>
+          ) : (
+            <Button size="sm" tone="primary" onClick={() => (onClose(), onAct())}>{act}</Button>
+          )}
+        </>
+      }
+    >
+      <p className="text-sm wrap-anywhere">{words}</p>
+    </Modal>
   );
 }

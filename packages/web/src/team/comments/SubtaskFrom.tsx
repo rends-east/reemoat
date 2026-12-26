@@ -47,8 +47,8 @@ export function SubtaskFrom({ comment, onClose }: { comment: Comment; onClose: (
         <p className="text-xs text-muted">The thread is quoted in it, and each links to the other.</p>
         {twin !== null && <TwinNotice twin={twin.twin} onOpen={onClose} onAnyway={() => void make(true)} />}
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" tone="primary" disabled={busy}>Create subtask</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" type="submit" tone="primary" disabled={busy}>Create subtask</Button>
         </div>
       </form>
     </Modal>

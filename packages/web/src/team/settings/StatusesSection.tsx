@@ -1,7 +1,9 @@
-import { Archive, ArrowDown, ArrowUp, Pencil, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Dropdown, FIELD, IconButton } from "../../ui/bits";
+import { Button, Dropdown, FIELD } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
+import type { MenuItem } from "../../ui/kit/menuModel";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
 import { useApp } from "../context";
@@ -57,8 +59,8 @@ function Editor({ status, category, onClose }: { status: Status | null; category
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy || name.trim() === ""} onClick={() => void save()}>{status === null ? "Add" : "Save"}</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy || name.trim() === ""} onClick={() => void save()}>{status === null ? "Add" : "Save"}</Button>
         </>
       }
     >
@@ -136,7 +138,7 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
             <h3 className="mb-1 text-sm font-semibold">{CATEGORY_NAME[category]}</h3>
             <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface">
               {list.map((status, at) => (
-                <li key={status.key} className="flex min-h-11 flex-wrap items-center gap-x-2 px-3 py-1">
+                <li key={status.key} className="group/row relative flex min-h-11 flex-wrap items-center gap-x-2 px-3 py-1 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
                   <StatusMark status={status.key} />
                   <span className="min-w-0 flex-1 py-1">
                     <span className="block text-sm wrap-anywhere">{status.name}</span>
@@ -150,12 +152,16 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
                     <span className="text-2xs text-faint">Built in</span>
                   ) : (
                     writes && (
-                      <span className="ml-auto flex items-center">
-                        <IconButton icon={ArrowUp} label={`Move ${status.name} up`} size="sm" disabled={at === 0} onClick={() => void move(status, at - 1)} />
-                        <IconButton icon={ArrowDown} label={`Move ${status.name} down`} size="sm" disabled={at === list.length - 1} onClick={() => void move(status, at + 1)} />
-                        <IconButton icon={Pencil} label={`Change ${status.name}`} size="sm" onClick={() => setEditing({ status, category })} />
-                        <IconButton icon={Archive} label={`Archive ${status.name}`} size="sm" onClick={() => (setError(null), setArchiving(status))} />
-                      </span>
+                      <RowActions
+                        label={`Actions for ${status.name}`}
+                        items={[
+                          { kind: "act", label: "Change…", onPick: () => setEditing({ status, category }) },
+                          ...(at > 0 ? ([{ kind: "act", label: "Move up", onPick: () => void move(status, at - 1) }] satisfies MenuItem[]) : []),
+                          ...(at < list.length - 1 ? ([{ kind: "act", label: "Move down", onPick: () => void move(status, at + 1) }] satisfies MenuItem[]) : []),
+                          { kind: "line" },
+                          { kind: "act", label: "Archive…", danger: true, onPick: () => (setError(null), setArchiving(status)) },
+                        ]}
+                      />
                     )
                   )}
                 </li>
@@ -166,7 +172,7 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
       })}
       {error !== null && archiving === null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
       {writes && (
-        <Button size="sm" onClick={() => setEditing({ status: null, category: "started" })}>
+        <Button size="sm" tone="ghost" onClick={() => setEditing({ status: null, category: "started" })}>
           <Plus size={14} aria-hidden="true" /> Add status
         </Button>
       )}
@@ -177,8 +183,8 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
           onClose={() => (setError(null), setArchiving(null))}
           footer={
             <>
-              <Button onClick={() => (setError(null), setArchiving(null))}>Cancel</Button>
-              <Button tone="primary" onClick={() => void archive(archiving)}>Archive</Button>
+              <Button size="sm" onClick={() => (setError(null), setArchiving(null))}>Cancel</Button>
+              <Button size="sm" tone="primary" onClick={() => void archive(archiving)}>Archive</Button>
             </>
           }
         >

@@ -40,7 +40,7 @@ export function TaskAppRequests({ taskId, seen }: { taskId: string; seen: string
               <span className="text-muted">{one.state === "pending" ? (answers ? "" : ", not answered yet") : `, ${ENDED[one.state] ?? one.state}`}</span>
               {one.reason ? <span className="text-muted">: {one.reason}</span> : null}
             </span>
-            {answers && <Button onClick={() => setOpen(one)}>Answer</Button>}
+            {answers && <Button size="sm" onClick={() => setOpen(one)}>Answer</Button>}
           </div>
         );
       })}

@@ -70,6 +70,10 @@ export const href = {
   newAgent: (from: { on?: string; copy?: string } = {}): string =>
     at(from.copy !== undefined ? `team/agents/new/copy-${from.copy}` : from.on !== undefined ? `team/agents/new/on-${from.on}` : "team/agents/new"),
   machine: (id: string): string => at(`team/machines/${id}`),
+  /** The machines page with the dialog that adds one already open. */
+  get addMachine(): string {
+    return at("team/runtimes/new");
+  },
   analytics: (machineId?: string): string => at(machineId === undefined ? "team/analytics" : `team/analytics/${machineId}`),
   squad: (id: string): string => at(`team/squads/${id}`),
   person: (id: string): string => at(`team/people/${id}`),
@@ -94,6 +98,8 @@ export const href = {
   appAccount: (serverId: string, accountId: string): string => at(`team/apps/${serverId}/${accountId}`),
   /** The tab of an agent where something waits to be accepted. */
   agentWaiting: (id: string): string => at(`team/agents/${id}/waiting`),
+  /** A section of an agent's settings; none is its overview's own address. */
+  agentSection: (id: string, section: string): string => at(`team/agents/${id}/${section}`),
   projectTasks: (id: string): string => at(`work/of/${id}`),
   view: (id: string): string => at(`work/views/${id}`),
   mine: (tab?: string): string => at(tab === undefined ? "work/mine" : `work/mine/${tab}`),

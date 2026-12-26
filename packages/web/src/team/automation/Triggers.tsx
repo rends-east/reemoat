@@ -1,8 +1,9 @@
-import { Copy, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Copy, Pencil, Plus, Power, RefreshCw, Trash2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, FIELD, Icon, IconButton, TwoStep } from "../../ui/bits";
+import { Button, DangerButton, FIELD, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
+import { RowActions } from "../../ui/kit/RowActions";
 import { useApp } from "../context";
 import { wakeWords } from "../inbox";
 import { copy, Modal } from "../parts";
@@ -16,18 +17,18 @@ const SOURCE_NAME = { generic: "Any service", github: "GitHub" } as const;
 export function Triggers({ autopilot, triggers, writes }: { autopilot: Autopilot; triggers: Trigger[]; writes: boolean }): ReactNode {
   const [form, setForm] = useState<{ kind: "schedule" | "webhook"; old: Trigger | null } | null>(null);
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col">
       {triggers.length === 0 && <p className="text-sm text-muted">No triggers: it runs only when somebody presses “Run now”.</p>}
       {triggers.map((trigger) => (
         <One key={trigger.id} autopilot={autopilot} trigger={trigger} writes={writes} onEdit={() => setForm({ kind: trigger.kind, old: trigger })} />
       ))}
       {writes && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => setForm({ kind: "schedule", old: null })}>
+        <div className="mt-1 flex flex-wrap gap-1">
+          <Button size="sm" tone="ghost" onClick={() => setForm({ kind: "schedule", old: null })}>
             <Icon as={Plus} size={13} />
             Schedule
           </Button>
-          <Button size="sm" onClick={() => setForm({ kind: "webhook", old: null })}>
+          <Button size="sm" tone="ghost" onClick={() => setForm({ kind: "webhook", old: null })}>
             <Icon as={Plus} size={13} />
             Webhook
           </Button>
@@ -47,39 +48,58 @@ function One({ autopilot, trigger, writes, onEdit }: { autopilot: Autopilot; tri
       if (done) void store.automation.open(autopilot.id);
     });
   return (
-    <div className="rounded-lg border border-edge p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1 basis-40">
-          <p className="truncate text-sm font-medium">
-            {name}
-            {!trigger.enabled && <span className="ml-2 text-xs font-normal text-muted">Off</span>}
-          </p>
-          <p className="text-xs text-muted wrap-anywhere">
-            {trigger.kind === "schedule"
-              ? scheduleWords(trigger.cron ?? "", trigger.timezone)
-              : `${SOURCE_NAME[trigger.source ?? "generic"]} · ${trigger.filters === null ? "every event" : `${trigger.filters.length} ${trigger.filters.length === 1 ? "filter" : "filters"}`}`}
-          </p>
-          {trigger.kind === "schedule" && trigger.enabled && autopilot.status === "active" && (
-            <p className="text-2xs text-faint">{trigger.nextRunAt === null ? "No time within five years" : `Next ${wakeWords(trigger.nextRunAt)}`}</p>
-          )}
-        </div>
-        {writes && (
-          <>
-            <Button size="sm" tone="ghost" onClick={() => void act((w) => store.client.automation.patchTrigger(w, autopilot.id, trigger.id, { enabled: !trigger.enabled }))}>
-              {trigger.enabled ? "Turn off" : "Turn on"}
-            </Button>
-            <IconButton icon={Pencil} label={`Edit ${name}`} size="sm" onClick={onEdit} />
-            <TwoStep
-              armed={deleting}
-              onArm={setDeleting}
-              question={trigger.kind === "webhook" ? "Delete it? Its address stops working and its deliveries go." : "Delete this schedule?"}
-              act={{ label: "Delete", danger: true, icon: Trash2 }}
-              onAct={() => act((w) => store.client.automation.deleteTrigger(w, autopilot.id, trigger.id))}
-              rest={<IconButton icon={Trash2} label={`Delete ${name}`} size="sm" onClick={() => setDeleting(true)} />}
-            />
-          </>
+    <div className="group/row relative border-b border-edge py-3 pr-10 last:border-b-0">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium">
+          {name}
+          {!trigger.enabled && <span className="ml-2 text-xs font-normal text-muted">Off</span>}
+        </p>
+        <p className="text-xs text-muted wrap-anywhere">
+          {trigger.kind === "schedule"
+            ? scheduleWords(trigger.cron ?? "", trigger.timezone)
+            : `${SOURCE_NAME[trigger.source ?? "generic"]} · ${trigger.filters === null ? "every event" : `${trigger.filters.length} ${trigger.filters.length === 1 ? "filter" : "filters"}`}`}
+        </p>
+        {trigger.kind === "schedule" && trigger.enabled && autopilot.status === "active" && (
+          <p className="text-2xs text-faint">{trigger.nextRunAt === null ? "No time within five years" : `Next ${wakeWords(trigger.nextRunAt)}`}</p>
         )}
       </div>
+      {writes && (
+        <>
+          <RowActions
+            label={`Actions for ${name}`}
+            className="top-5"
+            items={[
+              { kind: "act", label: "Edit", icon: Pencil, onPick: onEdit },
+              { kind: "act", label: trigger.enabled ? "Turn off" : "Turn on", icon: Power, onPick: () => void act((w) => store.client.automation.patchTrigger(w, autopilot.id, trigger.id, { enabled: !trigger.enabled })) },
+              { kind: "line" },
+              { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => setDeleting(true) },
+            ]}
+          />
+          {deleting && (
+            <Modal
+              title={`Delete ${name}?`}
+              onClose={() => setDeleting(false)}
+              footer={
+                <>
+                  <Button size="sm" onClick={() => setDeleting(false)}>Cancel</Button>
+                  <DangerButton
+                    size="sm"
+                    icon={Trash2}
+                    onClick={() => {
+                      setDeleting(false);
+                      void act((w) => store.client.automation.deleteTrigger(w, autopilot.id, trigger.id));
+                    }}
+                  >
+                    Delete
+                  </DangerButton>
+                </>
+              }
+            >
+              <p className="text-sm">{trigger.kind === "webhook" ? "Its address stops working and its deliveries go." : "This schedule fires no more."}</p>
+            </Modal>
+          )}
+        </>
+      )}
       {trigger.kind === "webhook" && <Address autopilot={autopilot} trigger={trigger} writes={writes} />}
     </div>
   );
@@ -184,8 +204,8 @@ function TriggerForm({ autopilotId, kind, old, onClose }: { autopilotId: string;
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
         </>
       }
     >

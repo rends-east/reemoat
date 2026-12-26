@@ -60,7 +60,7 @@ export function NewAgentPage({ sub }: { sub: string | undefined }): ReactNode {
       ) : read === "gone" ? (
         <Empty>There is no such agent here, or you may not copy it.</Empty>
       ) : (
-        <Empty failed action={<Button onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty>
+        <Empty failed action={<Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty>
       )}
     </Frame>
   );
@@ -317,7 +317,7 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
   if (mine.length === 0) {
     return (
       <Frame title={title}>
-        <Empty action={<Button onClick={() => setAdding(true)}>Add a machine</Button>}>An agent runs on one of your machines, and none is connected yet.</Empty>
+        <Empty action={<Button size="sm" onClick={() => setAdding(true)}>Add a machine</Button>}>An agent runs on one of your machines, and none is connected yet.</Empty>
         {adding && <MachineDialog onClose={() => setAdding(false)} />}
       </Frame>
     );
@@ -340,21 +340,21 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
       actions={
         <Fragment key={step}>
           {step === 1 ? (
-            <Button type="submit" tone="primary">
+            <Button size="sm" type="submit" tone="primary">
               Next
             </Button>
           ) : step === 2 ? (
             <>
-              <Button onClick={() => setStep(1)}>Back</Button>
-              <Button type="submit" tone="primary" disabled={busy}>
+              <Button size="sm" onClick={() => setStep(1)}>Back</Button>
+              <Button size="sm" type="submit" tone="primary" disabled={busy}>
                 {busy && <Spinner />}
                 Create agent
               </Button>
             </>
           ) : (
             <>
-              <Button onClick={another}>Make another</Button>
-              <Button type="submit" tone="primary" className="max-w-56">
+              <Button size="sm" onClick={another}>Make another</Button>
+              <Button size="sm" type="submit" tone="primary" className="max-w-56">
                 <span className="truncate">Open {made?.name}</span>
               </Button>
             </>

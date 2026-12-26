@@ -53,8 +53,8 @@ export function ArgsTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (agen
       )}
       {edited !== null && JSON.stringify(edited) !== JSON.stringify(saved) && (
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" tone="primary">Save</Button>
-          <Button tone="ghost" onClick={() => setEdited(null)}>Discard changes</Button>
+          <Button size="sm" type="submit" tone="primary">Save</Button>
+          <Button size="sm" tone="ghost" onClick={() => setEdited(null)}>Discard changes</Button>
         </div>
       )}
     </form>

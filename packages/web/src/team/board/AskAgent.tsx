@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { Button, Dropdown, FIELD } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Folder } from "lucide-react";
+import { Button, Icon } from "../../ui/bits";
+import { QuietPick } from "../../ui/kit/QuietPick";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { Modal } from "../parts";
 import { agentItems, AssigneeLabel } from "./Assign";
+import { Line, SHORTCUT } from "./Chips";
+import { Sheet } from "./Sheet";
 
 /** A few words handed to an agent, which files the task itself. */
 export function AskAgent({ tabs, preset, onClose }: { tabs: ReactNode; preset: { agentId?: string; projectId?: string; ask?: string; title?: string }; onClose: () => void }): ReactNode {
@@ -30,38 +32,45 @@ export function AskAgent({ tabs, preset, onClose }: { tabs: ReactNode; preset: {
   };
 
   return (
-    <Modal title="New task" onClose={onClose} footer={<Button tone="primary" disabled={held} onClick={() => void ask()}>Ask</Button>}>
-      {tabs}
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void ask();
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void ask();
-        }}
-      >
-        <textarea
-          {...VERBATIM_FIELD}
-          autoFocus
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          aria-label="What the task is about"
-          placeholder="Say it in your own words. The agent writes the task."
-          className={`${FIELD} h-32 w-full resize-none py-2`}
-        />
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Dropdown items={agentItems(agents, false).slice(1)} value={agentId} onChange={setAgentId} title="Agent" trigger={agent === undefined ? <span className="truncate">Choose an agent</span> : <AssigneeLabel agent={agent} />} />
-          <Dropdown
-            items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
-            value={project?.id ?? ""}
-            onChange={setProjectId}
-            title="Project"
-            trigger={<span className="truncate">{project?.name ?? "No project"}</span>}
+    <Sheet
+      title="New task"
+      tabs={tabs}
+      onClose={onClose}
+      who={
+        <Line name="Ask">
+          <QuietPick
+            label="Agent"
+            value={agentId}
+            search
+            items={agentItems(agents, false).slice(1)}
+            onChange={setAgentId}
+            trigger={agent === undefined ? <span className="text-muted">Choose an agent</span> : <AssigneeLabel agent={agent} />}
           />
-        </div>
-      </form>
-    </Modal>
+        </Line>
+      }
+      text={{ value: text, onChange: setText, label: "What the task is about", placeholder: "Say it in your own words. The agent writes the task.", autoFocus: true }}
+      chips={
+        <QuietPick
+          look="chip"
+          label="Project"
+          value={project?.id ?? ""}
+          items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
+          onChange={setProjectId}
+          trigger={
+            <>
+              <Icon as={Folder} size={14} className="shrink-0 text-faint" />
+              <span className="truncate">{project?.name ?? "Project"}</span>
+            </>
+          }
+        />
+      }
+      foot={
+        <Button size="sm" tone="primary" type="submit" disabled={held}>
+          Ask
+          <span aria-hidden className="text-2xs opacity-70 [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
+        </Button>
+      }
+      onSubmit={() => void ask()}
+    />
   );
 }

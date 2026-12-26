@@ -14,8 +14,8 @@ export function FirstSteps(): ReactNode {
   const signed = mine.some((one) => one.harnesses.length > 0);
   const steps: { words: string; done: boolean; go?: () => void }[] = [
     { words: "Make a workspace", done: true },
-    { words: "Add a machine", done: mine.length > 0, go: () => go(href.section("team")) },
-    { words: "Sign a coding agent in on it", done: signed, go: () => go(mine[0] === undefined ? href.section("team") : href.machine(mine[0].id)) },
+    { words: "Add a machine", done: mine.length > 0, go: () => go(href.addMachine) },
+    { words: "Sign a coding agent in on it", done: signed, go: () => go(mine[0] === undefined ? href.page("team", "runtimes") : href.machine(mine[0].id)) },
     { words: "Make an agent", done: state.agents.some((one) => !one.archived), go: ui.newAgent },
     { words: "Give it a first task", done: state.tasks.length > 0, go: () => ui.newTask() },
   ];

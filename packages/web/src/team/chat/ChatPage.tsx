@@ -1,16 +1,20 @@
-import { Archive, ChevronLeft, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRight, Pin, PinOff, Plus, SquarePen, Trash2 } from "lucide-react";
+import { Archive, ChevronLeft, PanelLeftClose, PanelLeftOpen, PanelRight, Pin, PinOff, Plus, SquarePen, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, DangerButton, Empty, FIELD, Icon, IconButton, Menu, menuRow, MENU_HEADING, RowMenu, Spinner } from "../../ui/bits";
+import { Button, DangerButton, Empty, FIELD, Icon, IconButton, menuRow, Spinner } from "../../ui/bits";
+import { MoreMenu } from "../MoreMenu";
 import { LAYER } from "../../ui/overlay";
 import { toast } from "../../ui/Toast";
 import { AgentName } from "../agents/AgentLink";
 import { mayStart } from "../agents/model";
 import { useApp } from "../context";
 import { useStored } from "../hooks";
+import { RowActions } from "../../ui/kit/RowActions";
+import type { MenuItem } from "../../ui/kit/menuModel";
+import { FINGER_ROOM, MORE_AT, TIME_YIELDS } from "../inbox/tone";
 import { ChatPanel } from "./ChatPanel";
 import { SearchField, SearchHits } from "./ChatSearch";
 import { ChannelMark } from "../messengers/marks";
-import { ago, AgentAvatar, Modal } from "../parts";
+import { AgentAvatar, ago, Modal, SMALL_HEADING } from "../parts";
 import { go, href, useRoute } from "../route";
 import { OpenChatSession } from "../session/OpenSession";
 import { PageHeader, useShell } from "../shell/PageHeader";
@@ -66,46 +70,36 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
   const lastRun = chat === undefined ? undefined : (chat.run?.id ?? [...(feeds.get(chat.id)?.messages ?? [])].reverse().find((one) => one.runId !== null)?.runId);
   const asked = chats?.find((one) => one.id === asking?.id);
   const patch = (of: Chat, patched: { title?: string; status?: Chat["status"]; pinned?: boolean }): void => void store.chat.change(of.id, (w, api) => api.patch(w, of.id, patched));
-  /** One menu for the open chat's header and every row of the list. */
-  const actions = (of: Chat, close: () => void): ReactNode => {
-    const item = (label: string, act: () => void): ReactNode => (
-      <button
-        key={label}
-        type="button"
-        role="menuitem"
-        className={`${menuRow("center")} hover:bg-raised`}
-        onClick={() => {
-          close();
-          act();
-        }}
-      >
-        {label}
-      </button>
-    );
+  const entries = (of: Chat): { label: string; act: () => void; danger?: true }[] => {
     const settings = state.agents.find((one) => one.id === of.agentId);
     const run = of.run;
     return [
-      settings === undefined ? null : item("Agent settings", () => go(href.agent(settings.id))),
-      item(of.pinnedAt != null ? "Unpin" : "Pin", () => patch(of, { pinned: of.pinnedAt == null })),
-      of.lead == null || of.status === "archived" ? null : item("Start afresh", () => void store.chat.change(of.id, async (workspace, api) => {
-        const done = await api.compact(workspace, of.lead!);
-        toast("ok", done.compacted ? "The agent starts afresh with the next message." : "There is nothing to leave behind yet.");
-      })),
-      run === null ? null : item("Stop", () => void store.cancelRun(run.id).then(() => store.chat.refresh(of.id))),
-      item("Rename", () => {
+      ...(settings === undefined ? [] : [{ label: "Agent settings", act: () => go(href.agent(settings.id)) }]),
+      { label: of.pinnedAt != null ? "Unpin" : "Pin", act: () => patch(of, { pinned: of.pinnedAt == null }) },
+      ...(of.lead == null || of.status === "archived"
+        ? []
+        : [{ label: "Start afresh", act: () => void store.chat.change(of.id, async (workspace, api) => {
+            const done = await api.compact(workspace, of.lead!);
+            toast("ok", done.compacted ? "The agent starts afresh with the next message." : "There is nothing to leave behind yet.");
+          }) }]),
+      ...(run === null ? [] : [{ label: "Stop", act: () => void store.cancelRun(run.id).then(() => store.chat.refresh(of.id)) }]),
+      { label: "Rename", act: () => {
         setName(of.title);
         setAsking({ what: "rename", id: of.id });
-      }),
-      of.status === "archived" ? item("Restore", () => patch(of, { status: "active" })) : item("Archive", () => patch(of, { status: "archived" })),
-      item("Delete", () => setAsking({ what: "delete", id: of.id })),
+      } },
+      of.status === "archived" ? { label: "Restore", act: () => patch(of, { status: "active" }) } : { label: "Archive", act: () => patch(of, { status: "archived" }) },
+      { label: "Delete", act: () => setAsking({ what: "delete", id: of.id }), danger: true },
     ];
   };
+  /** The open chat's header menu. */
+  /** The same acts for a row of the list, with the destroying one last, after a line. */
+  const menuOf = (of: Chat): MenuItem[] => entries(of).flatMap((one): MenuItem[] => [...(one.danger === true ? [{ kind: "line" as const }] : []), { kind: "act", label: one.label, onPick: one.act, ...(one.danger === true && { danger: true }) }]);
   const pickable = state.agents.filter((one) => !one.archived && one.name.toLowerCase().includes(needle.trim().toLowerCase()));
   const pinned = pins.flatMap((id) => pickable.filter((one) => one.id === id));
   const rest = pickable.filter((one) => !pins.includes(one.id));
   const picks = [["Pinned", pinned], ["Mine", rest.filter((one) => one.owner?.id === state.me?.id)], ["Others", rest.filter((one) => one.owner?.id !== state.me?.id)]] as const;
   const list = (
-    <ChatList actions={actions} chats={chats} feeds={feeds} open={chat?.id ?? null} onNew={() => setChoosing(true)} onFold={phone ? undefined : () => setFolded("1")} />
+    <ChatList menuOf={menuOf} chats={chats} feeds={feeds} open={chat?.id ?? null} onNew={() => setChoosing(true)} onFold={phone ? undefined : () => setFolded("1")} />
   );
 
   return (
@@ -135,15 +129,13 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
               {lastRun != null && <OpenChatSession key={lastRun} runId={lastRun} />}
               {chat !== undefined && <IconButton icon={PanelRight} label="Chat details" size="nav" expanded={panel === "1"} onClick={() => setPanel(panel === "1" ? "0" : "1")} />}
               {chat !== undefined && (
-                <Menu align="right" panelClassName="w-52" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label="Chat actions" size="nav" expanded={open} onClick={toggle} />}>
-                  {(close) => actions(chat, close)}
-                </Menu>
+<MoreMenu label="Chat actions" items={() => menuOf(chat)} />
               )}
             </PageHeader>
             {chats === null ? (
               <Spinner />
             ) : chat === undefined ? (
-              <Empty action={<Button onClick={() => setChoosing(true)}>New chat</Button>}>{id === null ? "Pick a chat or start a new one." : "There is no such chat."}</Empty>
+              <Empty action={<Button size="sm" onClick={() => setChoosing(true)}>New chat</Button>}>{id === null ? "Pick a chat or start a new one." : "There is no such chat."}</Empty>
             ) : (
               <Conversation key={chat.id} chat={chat} agent={agent} target={target?.chat === chat.id ? target : null} onJump={(messageId) => jump(messageId, chat.id)} />
             )}
@@ -207,14 +199,14 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
       {choosing && (
         <Modal title="Chat with" onClose={() => setChoosing(false)}>
           {state.agents.every((one) => one.archived) ? (
-            <Empty action={<Button onClick={ui.newAgent}>Create an agent</Button>}>There is no agent to talk to yet.</Empty>
+            <Empty action={<Button size="sm" onClick={ui.newAgent}>Create an agent</Button>}>There is no agent to talk to yet.</Empty>
           ) : (
             <>
               <input autoFocus aria-label="Find an agent" placeholder="Find an agent" value={needle} onChange={(event) => setNeedle(event.target.value)} className={`mb-2 w-full ${FIELD}`} />
               {picks.map(([heading, list]) =>
                 list.length === 0 ? null : (
                   <div key={heading} role="group" aria-label={heading}>
-                    <p className={MENU_HEADING}>{heading}</p>
+                    <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>{heading}</p>
                     {list.map((one) => (
                       <div key={one.id} className="flex items-center gap-1">
                       <button type="button" disabled={!mayStart(one)} onClick={() => void start(one.id)} className={`${menuRow("center")} min-w-0 flex-1 hover:bg-raised disabled:text-muted`}>
@@ -250,7 +242,7 @@ function preview(chat: Chat): string {
   return `${last.by === "person" ? "You: " : ""}${decomposed(last.excerpt).text.replace(/[#*`]/g, "").replace(/\s+/g, " ")}`;
 }
 
-function ChatList({ actions, chats, feeds, open, onNew, onFold }: { actions: (of: Chat, close: () => void) => ReactNode; chats: Chat[] | null; feeds: ReadonlyMap<string, Feed>; open: string | null; onNew: () => void; onFold?: () => void }): ReactNode {
+function ChatList({ menuOf, chats, feeds, open, onNew, onFold }: { menuOf: (of: Chat) => MenuItem[]; chats: Chat[] | null; feeds: ReadonlyMap<string, Feed>; open: string | null; onNew: () => void; onFold?: () => void }): ReactNode {
   const { state } = useApp();
   const shell = useShell();
   const [archived, setArchived] = useState(false);
@@ -268,34 +260,32 @@ function ChatList({ actions, chats, feeds, open, onNew, onFold }: { actions: (of
       <SearchField value={query} onChange={setQuery} />
       <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
         {query.trim() !== "" ? <SearchHits query={query.trim()} /> : <>
-        {shown.map((chat) => (
-          <div key={chat.id} className="flex items-center">
-          <button
-            type="button"
-            onClick={() => go(href.chat(chat.id))}
-            aria-current={chat.id === open ? "page" : undefined}
-            className={`tap flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left ${chat.id === open ? "bg-raised" : "hover:bg-raised/50"}`}
-          >
-            <AgentAvatar agent={state.agents.find((one) => one.id === chat.agentId)} size={32} />
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5">
-                <span className={`min-w-0 flex-1 truncate text-sm ${chat.unread > 0 ? "font-semibold" : "font-medium"}`}>{titleOf(chat, feeds.get(chat.id))}</span>
-                {chat.channel != null && <ChannelMark channel={chat.channel} short />}
-                {chat.lead != null && <span className="rounded bg-raised px-1 text-2xs text-muted">lead</span>}
-                {chat.pinnedAt != null && <Icon as={Pin} size={11} className="shrink-0 text-faint" />}
-                <span className="text-2xs text-faint">{ago(chat.lastAt)}</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="min-w-0 flex-1 truncate text-xs text-muted">{preview(chat)}</span>
-                {chat.unread > 0 && <span className="min-w-4 rounded-full bg-brand px-1 text-center text-2xs font-semibold text-on-brand">{chat.unread}</span>}
-              </span>
-            </span>
-          </button>
-          <RowMenu label={`Actions for ${titleOf(chat, feeds.get(chat.id))}`}>{(close) => actions(chat, close)}</RowMenu>
-          </div>
-        ))}
+        {shown.map((chat) => {
+          const title = titleOf(chat, feeds.get(chat.id));
+          return (
+            <div key={chat.id} className={`group/row relative rounded-lg ${chat.id === open ? "bg-raised" : "hover:bg-raised/50"}`}>
+              <button type="button" onClick={() => go(href.chat(chat.id))} aria-current={chat.id === open ? "page" : undefined} className={`tap flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left ${FINGER_ROOM}`}>
+                <AgentAvatar agent={state.agents.find((one) => one.id === chat.agentId)} size={32} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span data-title className={`min-w-0 truncate text-sm ${chat.unread > 0 ? "font-semibold" : "font-medium"}`}>{title}</span>
+                    {chat.pinnedAt != null && <span title="Pinned" className="shrink-0 text-faint"><span className="sr-only">Pinned</span><Icon as={Pin} size={11} /></span>}
+                    {chat.channel != null && <ChannelMark channel={chat.channel} short />}
+                    {chat.lead != null && <span className="shrink-0 text-2xs text-faint">lead</span>}
+                    <span className={`ml-auto shrink-0 pl-1 text-2xs text-faint ${TIME_YIELDS}`}>{ago(chat.lastAt)}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="min-w-0 flex-1 truncate text-xs text-muted">{preview(chat)}</span>
+                    {chat.unread > 0 && <span className="min-w-4 shrink-0 rounded-full bg-brand px-1 text-center text-2xs font-semibold text-on-brand">{chat.unread}</span>}
+                  </span>
+                </span>
+              </button>
+              <RowActions label={`Actions for ${title}`} items={() => menuOf(chat)} className={MORE_AT} />
+            </div>
+          );
+        })}
         {chats !== null && shown.length === 0 && (
-          <Empty action={archived ? undefined : <Button onClick={onNew}><Icon as={Plus} size={14} />New chat</Button>}>{archived ? "No archived chats." : "No chats yet."}</Empty>
+          <Empty action={archived ? undefined : <Button size="sm" onClick={onNew}><Icon as={Plus} size={14} />New chat</Button>}>{archived ? "No archived chats." : "No chats yet."}</Empty>
         )}
         <button type="button" aria-pressed={archived} onClick={() => setArchived(!archived)} className="tap mt-1 flex min-h-8 items-center gap-2 px-2.5 text-xs text-muted hover:text-fg">
           <Icon as={Archive} size={13} />

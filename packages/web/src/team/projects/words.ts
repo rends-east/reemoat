@@ -1,9 +1,12 @@
 import { ApiError } from "../../http";
 import { projectRights, rightsOf } from "../roles";
 import { localDay } from "../ties";
-import type { Project, ProjectStatus, Role, Task } from "../types";
+import type { Access, Project, ProjectStatus, Role, Task } from "../types";
 
 export const PROJECT_STATUS_NAME: Record<ProjectStatus, string> = { planned: "Planned", in_progress: "In progress", paused: "Paused", completed: "Completed", cancelled: "Cancelled" };
+
+export const ACCESS_NAME: Record<Access, string> = { workspace: "Open to the workspace", private: "Private" };
+export const accessItems = (Object.keys(ACCESS_NAME) as Access[]).map((value) => ({ value, label: ACCESS_NAME[value] }));
 
 const REFUSALS: Record<string, string> = {
   project_archived: "That project is archived, so no task can be made in it or moved into it. Restore it first, or choose another.",

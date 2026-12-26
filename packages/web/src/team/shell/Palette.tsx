@@ -5,13 +5,13 @@ import { titleOf } from "../chat/model";
 import { AlarmClock, BarChart3, CircleDot, Cpu, FileText, FolderClosed, Keyboard, LayoutGrid, Link2, MessageSquare, Pin, Plug, Plus, Repeat, Search, Settings, Signal, Sparkles, SquarePen, UserRound, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, FIELD, Icon, IconButton, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
+import { Button, FIELD, Icon, IconButton, menuRow, Spinner } from "../../ui/bits";
 import type { Found } from "../api";
 import { assigneeItems, assigneeOf, SquadMark, useAssign } from "../board/Assign";
 import { useApp } from "../context";
 import { titled } from "../docs/model";
 import type { FoundDoc } from "../docs/types";
-import { AgentAvatar, copy, Modal, PersonAvatar, PRIORITY_NAME, PriorityMark, StatusMark, taskKey } from "../parts";
+import { AgentAvatar, copy, Modal, PersonAvatar, PRIORITY_NAME, PriorityMark, SMALL_HEADING, StatusMark, taskKey } from "../parts";
 import { statusName } from "../statuses";
 import { rightsOf } from "../roles";
 import { go, href, shareable, useRoute } from "../route";
@@ -252,7 +252,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       one.what === "status"
         ? allowed.map((status) => made(status.key, status.name, <StatusMark status={status.key} />, status.key === of.status, () => ui.change(of, { status: status.key })))
         : one.what === "priority"
-          ? (Object.keys(PRIORITY_NAME) as Priority[]).map((value) => made(value, PRIORITY_NAME[value], <PriorityMark priority={value} />, value === of.priority, () => void store.patchTask(of.id, { priority: value })))
+          ? (Object.keys(PRIORITY_NAME) as Priority[]).map((value) => made(value, PRIORITY_NAME[value], <PriorityMark priority={value} choice />, value === of.priority, () => void store.patchTask(of.id, { priority: value })))
           : assigneeItems(state.agents.filter((agent) => !agent.archived), state.members, false, true, state.squads).map((item) =>
               made(item.value || "none", item.label, item.adornment ?? <Icon as={UserRound} size={14} />, item.value === assigneeOf(of), () => assign(of, item.value)),
             );
@@ -292,7 +292,8 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
         pilots[0]?.rank ?? 9,
       );
       const found = byRank(people, (one) => one.name, needle).slice(0, 6);
-      add(found.map((one) => one.one), found[0]?.rank ?? 9);
+      const kinds = ["People", "Squads", "Agents"];
+      add(found.map((one) => one.one).sort((a, b) => kinds.indexOf(a.group ?? "") - kinds.indexOf(b.group ?? "")), found[0]?.rank ?? 9);
       const docs = papers?.query === needle ? papers.docs : [];
       add(
         docs.map((doc) => ({
@@ -351,7 +352,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       <ul id="palette-list" className="mt-2">
         {found.map((entry, index) => (
           <li key={entry.id}>
-            {entry.group !== null && entry.group !== found[index - 1]?.group && <p className={MENU_HEADING}>{entry.group}</p>}
+            {entry.group !== null && entry.group !== found[index - 1]?.group && <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>{entry.group}</p>}
             <div className="flex items-center gap-1">
             <button id={`palette-${entry.id}`} data-cursor={index === at ? "" : undefined} type="button" onClick={() => choose(entry)} className={`${menuRow("center")} ${index === at ? "bg-raised" : "hover:bg-raised"}`}>
               {entry.lead}

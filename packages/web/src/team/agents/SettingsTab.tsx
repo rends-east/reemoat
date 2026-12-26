@@ -52,8 +52,8 @@ function useForm({ agent, edits, setEdits, onSaved }: Props) {
       {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
       {dirty && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" tone="primary" disabled={problem !== null || busy}>Save</Button>
-          <Button tone="ghost" onClick={() => setEdits({})}>Discard changes</Button>
+          <Button size="sm" type="submit" tone="primary" disabled={problem !== null || busy}>Save</Button>
+          <Button size="sm" tone="ghost" onClick={() => setEdits({})}>Discard changes</Button>
           {problem !== null && <span className="text-xs text-danger">{problem}</span>}
         </div>
       )}

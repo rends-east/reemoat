@@ -23,9 +23,9 @@ export function spanWords(ms: number): string {
 export function resetWords(resetsAt: number, now: number, zone?: string): string {
   const away = resetsAt - now;
   if (away < DAY) return `Resets in ${spanWords(away)}`;
-  const format = (options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat("en-GB", { ...options, timeZone: zone ?? zoneOf() }).format(resetsAt);
+  const format = (options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat("en", { ...options, timeZone: zone ?? zoneOf() }).format(resetsAt);
   // A week away or more, the day's name would be this week's.
-  return away < 7 * DAY ? `Resets ${format({ weekday: "short" })} ${format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}` : `Resets ${format({ day: "numeric", month: "short" })}`;
+  return away < 7 * DAY ? `Resets ${format({ weekday: "short" })} ${format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}` : `Resets ${format({ month: "short", day: "numeric" })}`;
 }
 
 export function checkedWords(at: number, now: number): string {

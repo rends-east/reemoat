@@ -116,7 +116,7 @@ function Body({ plans, onClose }: { plans: readonly PlanSnapshot[]; onClose(): v
       </div>
       <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted">
         <span>{shown.length > 0 && checkedWords(Math.max(...shown.map((card) => card.snapshot.observedAt)), now)}</span>
-        <a href={href.section("team")} onClick={onClose} className="underline underline-offset-2 hover:text-fg">
+        <a href={href.page("team", "runtimes")} onClick={onClose} className="underline underline-offset-2 hover:text-fg">
           Manage machines
         </a>
       </div>

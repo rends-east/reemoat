@@ -1,39 +1,214 @@
-import { Copy, Trash2 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { BarChart3, Bot, Copy, MoreHorizontal, PencilLine, RefreshCw, Trash2, ArrowUpRight } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { ApiError, errorText } from "../../http";
-import { Button, DangerButton, FIELD, Icon, LINK, Spinner } from "../../ui/bits";
+import { Button, DangerButton, Dot, FIELD, Icon, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
+import { toast } from "../../ui/Toast";
+import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
+import { visibleColumns, type ColumnShape } from "../../ui/kit/tableModel";
 import { Field } from "../../ui/kit/Field";
-import { AgentName } from "../agents/AgentLink";
+import { Table, type Column } from "../../ui/kit/Table";
+import { RuntimeMark } from "../agents/new/StepWhere";
 import { useApp } from "../context";
 import { lacksRuntime, NO_RUNTIME } from "../machine/model";
 import { useReady } from "../machine/ready";
-import { copy, day, Modal } from "../parts";
+import { AgentAvatar, copy, day, Modal } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import type { Enrollment, Machine, OwnMachine } from "../types";
+import { readerZone } from "../usage/hooks";
+import { tokenWords, type Numbers } from "../usage/model";
 import { linkStep, removalWords } from "./machineWords";
-import { Section } from "./TeamPage";
 
 const WAIT_MS = 3000;
 const LOOK_MS = 15_000;
+const SHOWN_RUNTIMES = 4;
+const SHOWN_FACES = 3;
+const SHAPE = {
+  machine: { id: "machine" },
+  runtimes: { id: "runtimes", width: "8rem", hideBelow: "sm" },
+  agents: { id: "agents", width: "6rem", hideBelow: "lg" },
+  runs: { id: "runs", width: "8rem", hideBelow: "lg" },
+  tokens: { id: "tokens", width: "5rem", hideBelow: "lg" },
+  state: { id: "state", width: "10.5rem" },
+} as const satisfies Record<string, ColumnShape & { width?: string }>;
+const SHAPES = Object.values(SHAPE);
 
 interface Minted {
   name: string;
   ticket: Enrollment;
 }
 
-export function Machines(): ReactNode {
+/** One line of the list: the person's own machine as the account names it, or somebody else's as the workspace does. */
+export interface MachineRow {
+  id: string;
+  name: string;
+  mine: boolean;
+  own: OwnMachine | null;
+  seen: Machine | null;
+}
+
+export interface Standing {
+  text: string;
+  danger: boolean;
+}
+
+export function standing(row: { own: Pick<OwnMachine, "enrolled" | "overLimit"> | null; seen: Pick<Machine, "online" | "offlineSince"> | null }): Standing {
+  if (row.own?.overLimit === true) return { text: "Over your machine limit", danger: true };
+  if (row.seen?.online === true) return { text: "Online", danger: false };
+  if (row.own !== null && !row.own.enrolled) return { text: "Not set up yet", danger: false };
+  return { text: row.seen?.offlineSince != null ? `Offline since ${day(row.seen.offlineSince)}` : "Offline", danger: false };
+}
+
+/** What stands for the ones past `shown`, or nothing. */
+export const moreWords = (total: number, shown: number): string | null => (total > shown ? `+${total - shown}` : null);
+
+/** The account's own list when it answered; else the linked machines the workspace says are the person's. */
+export function rowsOf(own: readonly OwnMachine[] | null, team: readonly Machine[]): { yours: MachineRow[]; others: MachineRow[] } {
+  return {
+    yours:
+      own === null
+        ? team.filter((one) => one.mine).map((one) => ({ id: one.id, name: one.name, mine: true, own: null, seen: one }))
+        : own.map((one) => ({ id: one.id, name: one.name, mine: true, own: one, seen: team.find((each) => each.id === one.id) ?? null })),
+    others: team.filter((one) => !one.mine).map((one) => ({ id: one.id, name: one.name, mine: false, own: null, seen: one })),
+  };
+}
+
+type Month = Numbers | "failed";
+
+/** The last 30 days of each machine, asked when the columns are drawn and the page is seen, and again at a run's end. */
+function useMonths(ids: readonly string[], drawn: boolean): Record<string, Month> {
+  const { store, state } = useApp();
+  const w = state.workspace?.id;
+  const [held, setHeld] = useState<Record<string, Month>>({});
+  const wanted = ids.join();
+  const [seen, setSeen] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const look = (): void => setSeen(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+  const tick = state.runTick;
+  useEffect(() => {
+    if (w === undefined || wanted === "" || !drawn || !seen) return;
+    let live = true;
+    const tz = readerZone();
+    for (const id of wanted.split(",")) {
+      store.client.usage.analytics(w, { days: 30, tz, machineId: id }).then(
+        (data) => live && setHeld((was) => ({ ...was, [id]: data.totals })),
+        () => live && setHeld((was) => ({ ...was, [id]: "failed" })),
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [store, w, wanted, drawn, seen, tick]);
+  return held;
+}
+
+/** The acts on a machine of the person's own, the same in the list and on its page; the dialogs they open are `nodes`. */
+export function useMachineActs({ reload, rename, removed, renamed }: { reload: () => void; rename?: (id: string) => void; removed?: () => void; renamed?: (name: string) => void }): {
+  items: (machine: { id: string; name: string; enrolled: boolean }, open: boolean) => MenuItem[];
+  nodes: ReactNode;
+} {
+  const { store } = useApp();
+  const [minted, setMinted] = useState<Minted | null>(null);
+  const [removing, setRemoving] = useState<OwnMachine | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const items = (machine: { id: string; name: string; enrolled: boolean }, open: boolean): MenuItem[] => [
+    ...(open ? [{ kind: "act" as const, label: "Open", icon: ArrowUpRight, onPick: () => go(href.machine(machine.id)) }] : []),
+    { kind: "act", label: "Analytics", icon: BarChart3, onPick: () => go(href.analytics(machine.id)) },
+    { kind: "act", label: "Add an agent", icon: Bot, onPick: () => go(href.newAgent({ on: machine.id })) },
+    { kind: "act", label: "Rename", icon: PencilLine, onPick: () => (rename !== undefined ? rename(machine.id) : setRenaming({ id: machine.id, name: machine.name })) },
+    {
+      kind: "act",
+      label: "Set up again…",
+      icon: RefreshCw,
+      onPick: () => void store.act(async () => setMinted({ name: machine.name, ticket: await store.client.enrollMachine(machine.id) })),
+    },
+    { kind: "line" },
+    { kind: "act", label: "Remove…", icon: Trash2, danger: true, onPick: () => setRemoving({ id: machine.id, name: machine.name, enrolled: machine.enrolled, overLimit: false }) },
+  ];
+  const nodes = (
+    <>
+      {minted !== null && (
+        <MachineDialog
+          minted={minted}
+          onClose={() => {
+            setMinted(null);
+            reload();
+          }}
+        />
+      )}
+      {removing !== null && (
+        <Remove
+          machine={removing}
+          onClose={() => setRemoving(null)}
+          onDone={() => {
+            setRemoving(null);
+            reload();
+            removed?.();
+          }}
+        />
+      )}
+      {renaming !== null && (
+        <RenameDialog
+          machine={renaming}
+          onClose={() => setRenaming(null)}
+          onDone={(name) => {
+            setRenaming(null);
+            reload();
+            renamed?.(name);
+          }}
+        />
+      )}
+    </>
+  );
+  return { items, nodes };
+}
+
+/** The "…" in a machine page's header. */
+export function MachineMenu({ id, name, enrolled, onRenamed }: { id: string; name: string; enrolled: boolean; onRenamed: (name: string) => void }): ReactNode {
+  const { store } = useApp();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const acts = useMachineActs({
+    reload: () => void store.refreshMachines(),
+    removed: () => go(href.page("team", "runtimes")),
+    renamed: onRenamed,
+  });
+  const label = `Actions for ${name}`;
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={label}
+        onClick={() => setOpen((was) => !was)}
+        className="tap press inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg aria-expanded:bg-raised aria-expanded:text-fg [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+      >
+        <Icon as={MoreHorizontal} size={16} />
+      </button>
+      {open && <ActionMenu anchor={button} label={label} items={acts.items({ id, name, enrolled }, false)} onClose={() => setOpen(false)} />}
+      {acts.nodes}
+    </>
+  );
+}
+
+/** The list of machines, and what it needs on the page that holds it: `add` opens the dialog that makes one. */
+export function useMachineBoard(): { view: ReactNode; add: () => void } {
   const { store, state } = useApp();
   const [own, setOwn] = useState<OwnMachine[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ minted?: Minted } | null>(null);
+  const [unheard, setUnheard] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<OwnMachine | null>(null);
   const linked = state.machines.filter((one) => one.mine).map((one) => `${one.id}:${String(one.online)}`).join();
 
-  const [unheard, setUnheard] = useState(false);
   const load = useCallback(async (): Promise<void> => {
     try {
       const team = store.get().machines;
@@ -50,130 +225,169 @@ export function Machines(): ReactNode {
   useEffect(() => {
     void store.refreshMachines();
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void store.refreshMachines().then(load);
+      if (document.visibilityState !== "visible") return;
+      void store.refreshMachines().then(load);
     }, LOOK_MS);
     return () => window.clearInterval(timer);
   }, [store, load, state.workspace?.id]);
 
-  const again = async (machine: OwnMachine): Promise<void> => {
-    await store.act(async () => setDialog({ minted: { name: machine.name, ticket: await store.client.enrollMachine(machine.id) } }));
+  const add = useCallback(() => setAdding(true), []);
+  const acts = useMachineActs({ reload: () => void load(), rename: setRenaming });
+  const rights = rightsOf(state.workspace?.role);
+  const { yours, others } = rowsOf(own, state.machines);
+  const rows = [...yours, ...others];
+  const measured = (row: MachineRow): boolean => row.mine ? row.seen !== null : row.seen !== null && rights.people;
+  const holder = useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const box = holder.current;
+    if (box === null) return;
+    const read = (): void => setWidth(box.getBoundingClientRect().width);
+    read();
+    const watcher = new ResizeObserver(read);
+    watcher.observe(box);
+    return () => watcher.disconnect();
+  }, []);
+  // The table is wider than its holder by its own negative margins, and drops columns by that width.
+  const drawn = width > 0 && visibleColumns(SHAPES, width + 24, true).some((one) => one.id === "runs" || one.id === "tokens");
+  const months = useMonths(rows.filter(measured).map((row) => row.id), drawn);
+  const mine = (row: MachineRow): boolean => row.mine;
+  const where = (row: MachineRow): string | null => (mine(row) ? href.machine(row.id) : measured(row) ? href.analytics(row.id) : null);
+
+  const month = (row: MachineRow, pick: (of: Numbers) => ReactNode): ReactNode => {
+    if (!measured(row)) return null;
+    const read = months[row.id];
+    if (read === undefined) return <span aria-busy="true" className="text-faint">…</span>;
+    return read === "failed" ? <span title="Usage did not load.">—</span> : pick(read);
   };
 
-  return (
-    <Section title="Your machines">
-      {own === null ? (
-        failed === null && <p aria-busy="true" className="text-sm text-muted">Loading…</p>
-      ) : own.length === 0 ? (
-        <p className="text-sm text-muted">No machine yet. Add the computer your agents are to work on.</p>
-      ) : (
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
-          {own.map((machine) => {
-            const seen = state.machines.find((one) => one.id === machine.id);
-            const standing = machine.overLimit ? "Over your machine limit" : seen?.online === true ? "Online" : !machine.enrolled ? "Not set up yet" : "Offline";
-            return (
-              <li key={machine.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                {renaming === machine.id ? (
-                  <Rename
-                    machine={machine}
-                    onDone={() => {
-                      setRenaming(null);
-                      void load();
-                    }}
-                  />
-                ) : (
-                  <>
-                    <span className="min-w-0 flex-1 basis-40">
-                      <a href={href.machine(machine.id)} className={`tap block truncate text-sm font-medium ${LINK}`}>{machine.name}</a>
-                      <span className="block truncate text-xs text-muted">{[standing, seen?.harnesses.map((one) => one.name).join(", "), since(seen)].filter(Boolean).join(" · ")}</span>
-                      <Living machineId={machine.id} />
-                      <Unready machineId={machine.id} online={seen?.online === true} listed={seen?.harnesses.length ?? 0} />
-                    </span>
-                    <span className="ml-auto flex flex-wrap items-center gap-1">
-                      <Button size="sm" ariaLabel={`Set up ${machine.name} again`} onClick={() => void again(machine)}>Set up again</Button>
-                      <Button size="sm" ariaLabel={`Rename ${machine.name}`} onClick={() => setRenaming(machine.id)}>Rename</Button>
-                      <Button size="sm" ariaLabel={`Remove ${machine.name}`} onClick={() => setRemoving(machine)}>Remove</Button>
-                    </span>
-                  </>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {state.machines.some((one) => !one.mine) && (
-        <ul aria-label="Machines of others" className="mt-2 divide-y divide-edge rounded-lg border border-edge">
-          {state.machines
-            .filter((one) => !one.mine)
-            .map((one) => (
-              <li key={one.id} className="px-3 py-2">
-                <span className="block truncate text-sm font-medium">{one.name}</span>
-                <span className="block truncate text-xs text-muted">
-                  {[one.ownerName && `${one.ownerName}’s`, one.online ? "Online" : "Offline", one.harnesses.map((each) => each.name).join(", "), since(one)].filter(Boolean).join(" · ")}
-                </span>
-                <Living machineId={one.id} />
-              </li>
-            ))}
-        </ul>
-      )}
+  const columns: Column<MachineRow>[] = [
+    {
+      ...SHAPE.machine,
+      name: "Machine",
+      cell: (row) =>
+        renaming === row.id && row.mine ? (
+          <RenameIn machine={row.own ?? { id: row.id, name: row.name, enrolled: true, overLimit: false }} onDone={() => { setRenaming(null); void load(); }} />
+        ) : (
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 truncate">{row.name}</span>
+            {!row.mine && row.seen?.ownerName != null && <span className="min-w-0 truncate text-xs font-normal text-muted">{row.seen.ownerName}’s</span>}
+          </span>
+        ),
+    },
+    { ...SHAPE.runtimes, name: "Runtimes", cell: (row) => ((row.seen?.harnesses.length ?? 0) === 0 && !(row.mine && row.seen?.online === true) ? null : <Runtimes row={row} />) },
+    { ...SHAPE.agents, name: "Agents", cell: (row) => <Faces machineId={row.id} /> },
+    { ...SHAPE.runs, name: "Runs in 30 days", align: "right", cell: (row) => month(row, (of) => String(of.runs)) },
+    { ...SHAPE.tokens, name: "Tokens", align: "right", cell: (row) => month(row, (of) => (of.tokens === null ? <span title="Tokens not reported">—</span> : tokenWords(of.tokens))) },
+    {
+      ...SHAPE.state,
+      name: "State",
+      cell: (row) => {
+        const one = standing(row);
+        return <span className={one.danger ? "text-danger" : ""}>{one.text}</span>;
+      },
+    },
+  ];
+
+  const actions = (row: MachineRow): MenuItem[] =>
+    row.mine
+      ? acts.items({ id: row.id, name: row.name, enrolled: row.own?.enrolled ?? true }, true)
+      : measured(row) ? [{ kind: "act", label: "Analytics", icon: BarChart3, onPick: () => go(href.analytics(row.id)) }] : [];
+
+  const none = own !== null && yours.length === 0;
+  const view = (
+    <div ref={holder}>
       {unheard && (
-        <p role="status" className="mt-2 text-sm text-danger">
+        <p role="status" className="mb-2 text-sm text-danger">
           The team server has not heard of a removal or a new name yet. It will be told again.
         </p>
       )}
       {failed !== null && (
-        <p role="status" className="mt-2 text-sm text-danger">
+        <p role="status" className="mb-2 text-sm text-danger">
           {failed} <Button size="sm" onClick={() => void load()}>Retry</Button>
         </p>
       )}
-      <Button size="sm" className="mt-2" onClick={() => setDialog({})}>Add a machine</Button>
-      {dialog !== null && (
+      {own === null && failed === null ? (
+        <p aria-busy="true" className="text-sm text-muted">Loading…</p>
+      ) : rows.length === 0 ? (
+        own !== null && <p className="text-sm text-muted">
+          No machine yet. <Button size="sm" tone="ghost" onClick={() => setAdding(true)}>Add a machine</Button>
+        </p>
+      ) : (
+        <>
+          {none && (
+            <p className="mb-2 text-sm text-muted">
+              None of yours yet. <Button size="sm" tone="ghost" onClick={() => setAdding(true)}>Add a machine</Button>
+            </p>
+          )}
+          <Table
+            label="Machines"
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            href={where}
+            onOpen={(row) => {
+              const to = where(row);
+              if (renaming !== row.id && to !== null) go(to);
+            }}
+            lead={(row) => <Dot tone={row.seen?.online === true ? "on" : "off"} />}
+            groups={others.length > 0 ? [{ key: "yours", name: "Yours", count: yours.length }, { key: "others", name: "Others in this workspace", count: others.length }] : undefined}
+            groupOf={(row) => (mine(row) ? "yours" : "others")}
+            actions={actions}
+            rowName={(row) => row.name}
+          />
+        </>
+      )}
+      {adding && (
         <MachineDialog
-          minted={dialog.minted}
           onClose={() => {
-            setDialog(null);
+            setAdding(false);
             void load();
           }}
         />
       )}
-      {removing !== null && (
-        <Remove
-          machine={removing}
-          onClose={() => setRemoving(null)}
-          onDone={() => {
-            setRemoving(null);
-            void load();
-          }}
-        />
-      )}
-    </Section>
+      {acts.nodes}
+    </div>
   );
+  return { view, add };
 }
 
-const since = (machine: Machine | undefined): string | null => (machine?.online === false && machine.offlineSince != null ? `offline since ${day(machine.offlineSince)}` : null);
-
-function Unready({ machineId, online, listed }: { machineId: string; online: boolean; listed: number }): ReactNode {
-  const ready = useReady(machineId, online);
-  if (!lacksRuntime(ready, online, listed)) return null;
+function Runtimes({ row }: { row: MachineRow }): ReactNode {
+  const listed = row.seen?.harnesses ?? [];
+  const lacking = useReadyLack(row);
+  if (lacking) return <span className="text-xs">{NO_RUNTIME}</span>;
+  if (listed.length === 0) return null;
+  const more = moreWords(listed.length, SHOWN_RUNTIMES);
   return (
-    <a href={href.machine(machineId)} className={`tap block text-xs ${LINK}`}>
-      {NO_RUNTIME}
-    </a>
+    <span className="flex items-center gap-1" title={listed.map((one) => one.name).join(", ")}>
+      {listed.slice(0, SHOWN_RUNTIMES).map((one) => <RuntimeMark key={one.id} id={one.id} name={one.name} size={18} />)}
+      {more !== null && <span className="text-xs tabular-nums">{more}</span>}
+    </span>
   );
 }
 
-function Living({ machineId }: { machineId: string }): ReactNode {
+/** Whether one of the person's own online machines has no runtime ready; somebody else's is not asked. */
+function useReadyLack(row: MachineRow): boolean {
+  const online = row.mine && row.seen?.online === true;
+  const ready = useReady(row.id, online);
+  return row.mine && lacksRuntime(ready, online, row.seen?.harnesses.length ?? 0);
+}
+
+function Faces({ machineId }: { machineId: string }): ReactNode {
   const { state } = useApp();
   const here = state.agents.filter((one) => one.machineId === machineId && one.archived !== true);
   if (here.length === 0) return null;
+  const more = moreWords(here.length, SHOWN_FACES);
   return (
-    <span className="block text-xs text-muted">
-      Agents:{" "}
-      {here.map((one, at) => (
-        <Fragment key={one.id}>
-          {at > 0 && ", "}
-          <AgentName agent={one} />
-        </Fragment>
-      ))}
+    <span className="flex items-center" title={here.map((one) => one.name).join(", ")}>
+      <span className="flex -space-x-1.5">
+        {here.slice(0, SHOWN_FACES).map((one) => (
+          <span key={one.id} className="rounded-full ring-2 ring-surface">
+            <AgentAvatar agent={one} size={20} />
+          </span>
+        ))}
+      </span>
+      {more !== null && <span className="ml-1.5 text-xs tabular-nums">{more}</span>}
     </span>
   );
 }
@@ -216,7 +430,7 @@ function NameIt({ onMade, onClose }: { onMade: (made: Minted) => void; onClose: 
           )}
         </Field>
         <div className="flex justify-end">
-          <Button type="submit" tone="primary" disabled={name.trim() === "" || busy}>Get the command</Button>
+          <Button size="sm" type="submit" tone="primary" disabled={name.trim() === "" || busy}>Get the command</Button>
         </div>
       </form>
     </Modal>
@@ -265,9 +479,9 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
         onClose={onClose}
         footer={
           bare ? (
-            <Button tone="primary" autoFocus onClick={setUp}>Set up an agent</Button>
+            <Button size="sm" tone="primary" autoFocus onClick={setUp}>Set up an agent</Button>
           ) : rightsOf(state.workspace?.role).write ? (
-            <Button tone="primary" autoFocus onClick={() => onAgent(ticket.machineId)}>Add an agent</Button>
+            <Button size="sm" tone="primary" autoFocus onClick={() => onAgent(ticket.machineId)}>Add an agent</Button>
           ) : undefined
         }
       >
@@ -282,14 +496,14 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
       {expired ? (
         <div className="flex flex-col items-start gap-3">
           <p role="status" className="text-sm">This code has expired.</p>
-          <Button onClick={() => void store.act(async () => onAgain({ name, ticket: await store.client.enrollMachine(ticket.machineId) }))}>Make a new code</Button>
+          <Button size="sm" onClick={() => void store.act(async () => onAgain({ name, ticket: await store.client.enrollMachine(ticket.machineId) }))}>Make a new code</Button>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
           <p className="text-sm">Run this on the {AGENT_HOST_OS} computer.</p>
           <pre tabIndex={0} aria-label="Install command" className="rounded-md bg-raised p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere select-all">{command}</pre>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Button autoFocus onClick={() => copy(command, "Command")}>
+            <Button size="sm" autoFocus onClick={() => copy(command, "Command")}>
               <Icon as={Copy} size={13} />
               Copy
             </Button>
@@ -307,8 +521,67 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
   );
 }
 
-function Rename({ machine, onDone }: { machine: OwnMachine; onDone: () => void }): ReactNode {
+/** The name in the row itself: Enter or leaving the field keeps it, Escape does not. */
+function RenameIn({ machine, onDone }: { machine: OwnMachine; onDone: () => void }): ReactNode {
   const { store } = useApp();
+  const [value, setValue] = useState(machine.name);
+  const field = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.select();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  const busy = useRef(false);
+  const settled = useRef(false);
+  const finish = (): void => {
+    if (settled.current) return;
+    settled.current = true;
+    onDone();
+  };
+  const save = async (): Promise<void> => {
+    const next = value.trim();
+    if (settled.current || busy.current) return;
+    if (next === "" || next === machine.name) return finish();
+    busy.current = true;
+    try {
+      await store.client.renameMachine(machine.id, next);
+      finish();
+    } catch (cause) {
+      busy.current = false;
+      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+      else toast("error", errorText(cause));
+    }
+  };
+  const keys = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void save();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      finish();
+    }
+  };
+  return (
+    <input
+      ref={field}
+      {...VERBATIM_FIELD}
+      aria-label={`Name of ${machine.name}`}
+      autoFocus
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+      onKeyDown={keys}
+      onBlur={() => void save()}
+      className={`${FIELD} h-8 w-full`}
+    />
+  );
+}
+
+/** For a machine's own page, where there is no row to rename in. */
+function RenameDialog({ machine, onClose, onDone }: { machine: { id: string; name: string }; onClose: () => void; onDone: (name: string) => void }): ReactNode {
+  const { store, state } = useApp();
   const [value, setValue] = useState(machine.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -316,12 +589,14 @@ function Rename({ machine, onDone }: { machine: OwnMachine; onDone: () => void }
     event.preventDefault();
     const next = value.trim();
     if (next === "" || busy) return;
-    if (next === machine.name) return onDone();
+    if (next === machine.name) return onClose();
     setBusy(true);
     setError(null);
     try {
       await store.client.renameMachine(machine.id, next);
-      onDone();
+      if (state.machines.some((one) => one.id === machine.id)) await store.client.renameHere(machine.id, next);
+      await store.refreshMachines();
+      onDone(next);
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
       else setError(errorText(cause));
@@ -329,30 +604,18 @@ function Rename({ machine, onDone }: { machine: OwnMachine; onDone: () => void }
     }
   };
   return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onDone();
-      }}
-      className="flex w-full flex-wrap items-end gap-2"
-    >
-      <Field label="Machine name" error={error} className="min-w-0 flex-1 basis-40">
-        {({ id, describedBy }) => (
-          <input
-            id={id}
-            aria-describedby={describedBy}
-            {...VERBATIM_FIELD}
-            autoFocus
-            value={value}
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setValue(event.target.value)}
-            className={`${FIELD} w-full`}
-          />
-        )}
-      </Field>
-      <Button type="submit" size="sm" disabled={value.trim() === "" || busy}>Save</Button>
-      <Button size="sm" tone="ghost" onClick={onDone}>Cancel</Button>
-    </form>
+    <Modal title={`Rename ${machine.name}`} onClose={onClose}>
+      <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
+        <Field label="Machine name" error={error}>
+          {({ id, describedBy }) => (
+            <input id={id} aria-describedby={describedBy} {...VERBATIM_FIELD} autoFocus value={value} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setValue(event.target.value)} className={`${FIELD} w-full`} />
+          )}
+        </Field>
+        <div className="flex justify-end">
+          <Button size="sm" type="submit" tone="primary" disabled={value.trim() === "" || busy}>Save</Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -370,8 +633,8 @@ function Remove({ machine, onClose, onDone }: { machine: OwnMachine; onClose: ()
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <DangerButton icon={Trash2} disabled={busy} onClick={() => void remove()}>Remove</DangerButton>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <DangerButton size="sm" icon={Trash2} disabled={busy} onClick={() => void remove()}>Remove</DangerButton>
         </>
       }
     >

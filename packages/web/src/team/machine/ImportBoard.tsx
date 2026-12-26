@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { errorText } from "../../http";
-import { Button, Dropdown, SETTINGS_HEADING, SETTINGS_SECTION } from "../../ui/bits";
+import { Button, Dropdown } from "../../ui/bits";
 import type { TaskSnapshot } from "../../wire";
 import { useApp } from "../context";
-import { Modal } from "../parts";
+import { HEADING, Modal, SECTION } from "../parts";
 import { rightsOf } from "../roles";
 import { statusName } from "../statuses";
 import type { MachineDaemon } from "./daemon";
@@ -28,10 +28,10 @@ export function ImportBoard({ machineId, daemon }: { machineId: string; daemon: 
   }, [daemon]);
   if (tasks.length === 0 || !rightsOf(state.workspace?.role).write) return null;
   return (
-    <section aria-label="This machine's board" className={SETTINGS_SECTION}>
-      <h2 className={`${SETTINGS_HEADING} mb-2`}>This machine's board</h2>
+    <section aria-label="This machine's board" className={SECTION}>
+      <h2 className={`${HEADING} mb-2`}>This machine's board</h2>
       <p className="mb-2 text-sm text-muted">{tasks.length === 1 ? "It holds 1 task" : `It holds ${tasks.length} tasks`} of its own.</p>
-      <Button onClick={() => setOpen(true)}>Bring this board's tasks here</Button>
+      <Button size="sm" onClick={() => setOpen(true)}>Bring this board's tasks here</Button>
       {open && <Dialog machineId={machineId} daemon={daemon} tasks={tasks} onClose={() => setOpen(false)} />}
     </section>
   );
@@ -98,7 +98,7 @@ function Dialog({ machineId, daemon, tasks, onClose }: { machineId: string; daem
               </li>
             ))}
           </ul>
-          <Button tone="primary" className="mt-3" onClick={onClose}>Done</Button>
+          <Button size="sm" tone="primary" className="mt-3" onClick={onClose}>Done</Button>
         </div>
       ) : (
         <>
@@ -125,7 +125,7 @@ function Dialog({ machineId, daemon, tasks, onClose }: { machineId: string; daem
               Bringing {done} of {tasks.length}…
             </p>
           ) : (
-            <Button tone="primary" disabled={board === undefined} onClick={() => void start()}>Start</Button>
+            <Button size="sm" tone="primary" disabled={board === undefined} onClick={() => void start()}>Start</Button>
           )}
         </>
       )}

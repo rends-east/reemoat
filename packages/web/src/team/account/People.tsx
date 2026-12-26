@@ -58,7 +58,7 @@ export function People({ me }: { me: Me }): ReactNode {
             <div className="min-w-0 flex-1">
               <TextField label="Find a person" type="search" value={query} onChange={setQuery} placeholder="Name or email" />
             </div>
-            <Button tone="primary" onClick={() => setAdding(true)}>Add person</Button>
+            <Button size="sm" tone="primary" onClick={() => setAdding(true)}>Add person</Button>
           </div>
           {shown.length === 0 && <p className="py-3 text-sm text-muted">Nobody by that.</p>}
           <ul>

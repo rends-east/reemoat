@@ -25,6 +25,11 @@ export function shortcutsEnabled(layers: readonly Layer[]): boolean {
   return !layers.some((layer) => layer.kind === "sheet");
 }
 
+/** Bare keys and chords of a page are heard only with no menu, popover or sheet over it. */
+export function keysFree(layers: readonly Layer[]): boolean {
+  return !layers.some((layer) => layer.kind === "menu" || layer.kind === "sheet");
+}
+
 /** Blocks on anything but the card's own `ask`; not an empty stack, since an open card is itself a layer. */
 export function decisionShortcutsEnabled(layers: readonly Layer[]): boolean {
   return !layers.some((layer) => layer.kind !== "ask");
@@ -131,12 +136,18 @@ function pop(id: number): void {
 }
 
 /** The callback is held in a ref, so a handler rebuilt every render does not re-push to the top of the stack. */
-export function useDismissible(kind: LayerKind, onDismiss: () => void, active: boolean): void {
+export function useDismissible(kind: LayerKind, onDismiss: () => void, active: boolean): { readonly current: number | null } {
   const latest = useRef(onDismiss);
   latest.current = onDismiss;
+  const held = useRef<number | null>(null);
   useEffect(() => {
     if (!active) return;
     const id = push(kind, () => latest.current());
-    return () => pop(id);
+    held.current = id;
+    return () => {
+      held.current = null;
+      pop(id);
+    };
   }, [kind, active]);
+  return held;
 }

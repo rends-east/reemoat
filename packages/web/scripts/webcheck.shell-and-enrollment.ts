@@ -65,6 +65,7 @@ process.stdout.write("\nwho owns Escape, and what paints above what\n");
         if (text.includes('window.addEventListener("keydown"')) {
           const guarded =
             text.includes("shortcutsEnabled(currentLayers())") ||
+            text.includes("keysFree(currentLayers())") ||
             text.includes("decisionShortcutsEnabled(currentLayers())");
           keyListeners.push(`${entry.name}${guarded ? "" : " (UNGUARDED)"}`);
         }

@@ -1,6 +1,8 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Button, DangerButton, FIELD, Icon, RowAction, RowMenu } from "../../ui/bits";
+import { Button, DangerButton, FIELD, Icon } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
+import type { MenuItem } from "../../ui/kit/menuModel";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { AREA, Choice, Labelled, Pick } from "../automation/Fields";
 import type { QuickAction, QuickBody } from "../chat/model";
@@ -58,7 +60,7 @@ export function QuickActions(): ReactNode {
       note="Short requests offered beside a chat's input and on a task. Pressing one sends its words."
       wide
       actions={
-        <Button tone="primary" onClick={() => setEditing("new")}>
+        <Button size="sm" tone="primary" onClick={() => setEditing("new")}>
           <Icon as={Plus} size={14} />
           New quick action
         </Button>
@@ -83,27 +85,26 @@ export function QuickActions(): ReactNode {
                 const list = actions.filter((other) => other.visibility === one.visibility);
                 const at = list.indexOf(one);
                 return (
-                  <li key={one.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
+                  <li key={one.id} className="group/row relative flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-raised/60 focus-within:bg-raised/60">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{one.title}</p>
                       <p className="truncate text-xs text-muted">{one.text}</p>
                     </div>
                     <span className="hidden w-40 truncate text-xs text-muted sm:block">{runsAs(one)}</span>
                     <span className="w-14 text-xs text-muted">{SCOPE[one.visibility]}</span>
-                    <span className="flex w-11 justify-end">
-                      {may && (
-                        <RowMenu label={`Actions for ${one.title}`}>
-                          {(close) => (
-                            <>
-                              <RowAction label="Edit" onClick={() => (close(), setEditing(one))} />
-                              {at > 0 && <RowAction label="Move up" onClick={() => (close(), swap(list, at, at - 1))} />}
-                              {at < list.length - 1 && <RowAction label="Move down" onClick={() => (close(), swap(list, at, at + 1))} />}
-                              <RowAction label="Delete" danger onClick={() => (close(), setDeleting(one))} />
-                            </>
-                          )}
-                        </RowMenu>
-                      )}
-                    </span>
+                    <span className="w-11" />
+                    {may && (
+                      <RowActions
+                        label={`Actions for ${one.title}`}
+                        items={[
+                          { kind: "act", label: "Edit…", onPick: () => setEditing(one) },
+                          ...(at > 0 ? ([{ kind: "act", label: "Move up", onPick: () => swap(list, at, at - 1) }] satisfies MenuItem[]) : []),
+                          ...(at < list.length - 1 ? ([{ kind: "act", label: "Move down", onPick: () => swap(list, at, at + 1) }] satisfies MenuItem[]) : []),
+                          { kind: "line" },
+                          { kind: "act", label: "Delete…", danger: true, onPick: () => setDeleting(one) },
+                        ]}
+                      />
+                    )}
                   </li>
                 );
               })}
@@ -129,8 +130,8 @@ export function QuickActions(): ReactNode {
           onClose={() => setDeleting(null)}
           footer={
             <>
-              <Button onClick={() => setDeleting(null)}>Cancel</Button>
-              <DangerButton icon={Trash2} onClick={() => void act(() => store.client.chat.removeQuick(w, deleting.id)).then(() => setDeleting(null))}>Delete</DangerButton>
+              <Button size="sm" onClick={() => setDeleting(null)}>Cancel</Button>
+              <DangerButton size="sm" icon={Trash2} onClick={() => void act(() => store.client.chat.removeQuick(w, deleting.id)).then(() => setDeleting(null))}>Delete</DangerButton>
             </>
           }
         >
@@ -162,8 +163,8 @@ function Form({ old, staff, onSave, onCancel }: { old: QuickAction | null; staff
       onClose={onCancel}
       footer={
         <>
-          <Button onClick={onCancel}>Cancel</Button>
-          <Button tone="primary" disabled={title.trim() === "" || text.trim() === ""} onClick={save}>Save</Button>
+          <Button size="sm" onClick={onCancel}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={title.trim() === "" || text.trim() === ""} onClick={save}>Save</Button>
         </>
       }
     >

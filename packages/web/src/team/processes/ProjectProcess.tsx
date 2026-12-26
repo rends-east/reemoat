@@ -1,7 +1,7 @@
 import type { TeamProcessPlan } from "@reemoat/protocol";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Dropdown } from "../../ui/bits";
+import { QuietPick } from "../../ui/kit/QuietPick";
 import { useApp } from "../context";
 import { href } from "../route";
 import { liveStatuses } from "../statuses";
@@ -20,7 +20,7 @@ export function ProjectProcess({ project }: { project: Project }): ReactNode {
   const held = processOf(state.processes, project.processId);
   const role = state.workspace?.role;
   const may = role === "owner" || role === "admin" || (role === "member" && project.leadType === "person" && project.leadId === state.me?.id);
-  if (held === undefined) return <span className="text-muted">{state.processesFailed ? "Did not load" : "Loading…"}</span>;
+  if (held === undefined) return <span className="flex min-h-9 items-center text-muted [@media(pointer:coarse)]:min-h-11">{state.processesFailed ? "Did not load" : "Loading…"}</span>;
   const processes = state.processes!;
 
   const sources = may ? copySources(processes, state.projects, project.id) : [];
@@ -59,9 +59,9 @@ export function ProjectProcess({ project }: { project: Project }): ReactNode {
   const target = processes.find((one) => one.id === asking?.processId);
 
   return (
-    <span className="flex flex-col items-start gap-0.5">
+    <span className="flex flex-col items-start">
       {may ? (
-        <Dropdown
+        <QuietPick
           label={`Process of ${project.name}`}
           items={processes.map((one) => ({ value: one.id, label: one.name }))}
           value={held.id}
@@ -70,17 +70,16 @@ export function ProjectProcess({ project }: { project: Project }): ReactNode {
           trigger={<span className="truncate">{held.name}</span>}
         />
       ) : (
-        <span className="truncate">{held.name}</span>
+        <span className="flex min-h-9 items-center truncate [@media(pointer:coarse)]:min-h-11">{held.name}</span>
       )}
       {sources.length > 0 && (
-        <Dropdown
-          variant="chip"
+        <QuietPick
           label="Copy from another project"
           items={sources.map((one) => ({ value: one.project.id, label: one.project.name, description: one.process.name }))}
-          value=""
+          value={null}
           disabled={busy}
           onChange={(from) => void choose(sources.find((one) => one.project.id === from)!.process.id, true)}
-          trigger={<span className="text-xs">Copy from another project</span>}
+          trigger={<span className="text-xs text-muted">Copy from another project</span>}
         />
       )}
       <a href={href.process(held.id)} className="text-2xs text-muted underline underline-offset-2 hover:text-fg">See its steps</a>

@@ -41,8 +41,8 @@ export function DeleteProject({ project, onClose, onDone }: { project: Project; 
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <DangerButton icon={Trash2} disabled={busy || (count > 0 && choice === null)} onClick={() => void remove()}>Delete project</DangerButton>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <DangerButton size="sm" icon={Trash2} disabled={busy || (count > 0 && choice === null)} onClick={() => void remove()}>Delete project</DangerButton>
         </>
       }
     >

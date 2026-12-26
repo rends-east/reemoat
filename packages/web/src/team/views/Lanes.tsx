@@ -4,11 +4,12 @@ import { Button, Icon } from "../../ui/bits";
 import { LAYER } from "../../ui/overlay";
 import type { LayoutProps } from "../board/Board";
 import { assigneeOf, useAssign } from "../board/Assign";
-import { Card, type CardCalls, type Step } from "../board/Card";
+import { Card, type CardCalls } from "../board/Card";
+import { useTaskMenu } from "../board/TaskMenu";
+import type { Way } from "../board/menuOfTask";
 import { useCardDrag } from "../board/drag";
 import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
-import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { StatusMark } from "../parts";
 import { useAllowed } from "../processes/hooks";
 import { liveKeys, statusName } from "../statuses";
@@ -34,7 +35,6 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
   const [shut, setShut] = useState<readonly string[]>([]);
   const [lanes, setLanes] = useState(LANES);
   const [more, setMore] = useState<Readonly<Record<string, number>>>({});
-  const [removing, setRemoving] = useState<Task | null>(null);
   const group = definition.group;
   const pulls = useCardPulls(definition.card.includes("pulls"));
   const allowed = useAllowed(preset.projectId);
@@ -95,7 +95,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
   };
   const refocus = (id: string): void => void window.requestAnimationFrame(() => focus(id));
 
-  const step = (task: Task, way: Step): void => {
+  const step = (task: Task, way: Way): void => {
     const cell = cellOf(task);
     if (cell === undefined) return;
     const column = own(cell);
@@ -151,6 +151,21 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
     event.preventDefault();
   };
 
+  const manual = isManual({ ...definition, group: "status" });
+  const menu = useTaskMenu({
+    writes,
+    selection,
+    place: (task) => {
+      const cell = cellOf(task);
+      return !manual || cell === undefined ? null : { at: own(cell).findIndex((one) => one.id === task.id), of: own(cell).length };
+    },
+    step,
+    status: (task, status) => {
+      ui.change(task, { status });
+      setSaid(`Moved to ${statusName(looks.statuses, status)}`);
+      refocus(task.id);
+    },
+  });
   const calls = useStable<CardCalls>({
     open: (event, task) => {
       if (drag.swallowed()) return;
@@ -167,17 +182,9 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
     assign: (task, value) => {
       if (value !== assigneeOf(task)) assign(task, value);
     },
-    to: (task, status) => {
-      ui.change(task, { status });
-      setSaid(`Moved to ${statusName(looks.statuses, status)}`);
-      refocus(task.id);
-    },
-    step,
-    set: (task, patch) => void store.patchTask(task.id, patch),
-    remove: setRemoving,
+    menu: (task, where) => menu.open(task, where),
   });
   const description = definition.card.includes("description");
-  const manual = isManual({ ...definition, group: "status" });
   const template = { gridTemplateColumns: `repeat(${columns.length}, min(16rem, 80vw))` };
 
   return (
@@ -228,8 +235,6 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
                               original={task.duplicateOf === null ? null : (byId.get(task.duplicateOf)?.key ?? null)}
                               calls={calls}
                               writes={writes && selected === null}
-                              ordered={manual}
-                              removable={mayDeleteTask(task, state.workspace?.role, state.me?.id)}
                             />
                           ))}
                           {all.length > limit && (
@@ -252,7 +257,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
           )}
         </div>
       </div>
-      {removing !== null && <DeleteTask task={removing} onClose={() => setRemoving(null)} />}
+      {menu.node}
       {drag.carried !== null && carried !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <div className="animate-lift rounded-lg">

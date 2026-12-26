@@ -3,13 +3,14 @@ import { ArrowDown, ArrowUp, ChevronRight, EyeOff, MoveLeft, MoveRight } from "l
 import { memo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button, Icon, Menu, menuRow } from "../../ui/bits";
 import type { LayoutProps } from "../board/Board";
+import { menuClick, menuKey, TaskDots, useTaskMenu, type Where } from "../board/TaskMenu";
 import { LabelChip, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, day } from "../parts";
 import { statusName } from "../statuses";
 import { href } from "../route";
 import { dayWords, labelsOf, overdue } from "../ties";
 import type { Task } from "../types";
 import { COLUMN_NAME, columnsOf, DEFAULT_WIDTH, movedColumn, resized, tableRows, type ColumnId, type TableRow } from "./columns";
-import { nameOf, useLooks, type Looks } from "./context";
+import { nameOf, useLooks, useStable, type Looks } from "./context";
 import { WakeMark } from "../squads/marks";
 import { GroupMark, groupName, useSettled } from "./groups";
 import { openFromLink } from "./open";
@@ -35,14 +36,21 @@ function cell(id: ColumnId, task: Task, looks: Looks): ReactNode {
   }
 }
 
-const Line = memo(function Line({ row, order, fresh, onFold }: { row: Extract<TableRow, { kind: "task" }>; order: readonly ColumnId[]; fresh: boolean; onFold: (id: string) => void }): ReactNode {
+const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Extract<TableRow, { kind: "task" }>; order: readonly ColumnId[]; fresh: boolean; onFold: (id: string) => void; onMenu: (task: Task, where: Where) => void }): ReactNode {
   const looks = useLooks();
   const { task, depth, children, open } = row;
   return (
-    <tr className="border-b border-edge hover:bg-raised/60">
+    <tr
+      className="group/row border-b border-edge hover:bg-raised/60"
+      onContextMenu={(event) => menuClick(event, (at) => onMenu(task, { at }))}
+      onKeyDown={(event) => {
+        const anchor = { current: event.currentTarget.querySelector<HTMLElement>("a[data-row]") };
+        if (anchor.current !== null && event.target === anchor.current) menuKey(event, () => onMenu(task, { anchor }));
+      }}
+    >
       {order.map((id) =>
         id === "title" ? (
-          <td key={id} className="truncate px-2" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
+          <td key={id} className="relative truncate px-2 [@media(pointer:coarse)]:pr-12" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
             <span className="flex min-h-11 min-w-0 items-center gap-1 sm:min-h-8">
               {children > 0 && (
                 <button type="button" aria-expanded={open} aria-label={`Subtasks of ${taskKey(task)}`} onClick={() => onFold(task.id)} className="tap flex size-5 shrink-0 items-center justify-center">
@@ -53,6 +61,7 @@ const Line = memo(function Line({ row, order, fresh, onFold }: { row: Extract<Ta
               {fresh && <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
               <WakeMark wakeup={task.wakeup} />
             </span>
+            <TaskDots task={task} open={onMenu} row />
           </td>
         ) : (
           <td key={id} className="overflow-hidden px-2 text-xs text-ellipsis whitespace-nowrap">{cell(id, task, looks)}</td>
@@ -62,8 +71,10 @@ const Line = memo(function Line({ row, order, fresh, onFold }: { row: Extract<Ta
   );
 });
 
-export function Table({ groups, definition, change, marks }: LayoutProps & { marks: ReadonlySet<string> }): ReactNode {
+export function Table({ groups, definition, change, marks, writes }: LayoutProps & { marks: ReadonlySet<string> }): ReactNode {
   const looks = useLooks();
+  const menu = useTaskMenu({ writes });
+  const calls = useStable({ menu: (task: Task, where: Where) => menu.open(task, where) });
   const settled = useSettled();
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = useState(150);
@@ -182,7 +193,7 @@ export function Table({ groups, definition, change, marks }: LayoutProps & { mar
                 </th>
               </tr>
             ) : (
-              <Line key={row.task.id} row={row} order={held} fresh={marks.has(row.task.id)} onFold={fold} />
+              <Line key={row.task.id} row={row} order={held} fresh={marks.has(row.task.id)} onFold={fold} onMenu={calls.menu} />
             ),
           )}
         </tbody>
@@ -198,6 +209,7 @@ export function Table({ groups, definition, change, marks }: LayoutProps & { mar
           </tfoot>
         )}
       </table>
+      {menu.node}
       {settled && rows.length > shown.length && (
         <Button size="sm" tone="ghost" className="sticky left-0" onClick={() => setLimit(limit + 200)}>
           Show more ({rows.length - shown.length})

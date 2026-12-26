@@ -3,7 +3,7 @@ import { Button, Empty, Skeleton, tabPill } from "../../ui/bits";
 import { useNames } from "../comments/names";
 import { PinnedComments, Thread } from "../comments/Thread";
 import { useApp } from "../context";
-import { ago } from "../parts";
+import { ago, HEADING } from "../parts";
 import { actorName, answeredByComment, eventWords, feedItems, isHandoff } from "../talk";
 import { duplicateWords } from "../ties";
 import { handoffGroups, usePrefs } from "../prefs";
@@ -12,11 +12,10 @@ import { RunBlock } from "./RunBlock";
 
 type Filter = "all" | "comments" | "events";
 
-export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode {
+export function Activity({ task, runs, folded }: { task: Task; runs: Run[]; folded: boolean }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const [filter, setFilter] = useState<Filter>("all");
-  const [folded, setFolded] = useState(false);
   const entries = state.talk.get(task.id);
   const [failed, setFailed] = useState(false);
   const prefs = usePrefs();
@@ -66,18 +65,16 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
   return (
     <section aria-label="Activity" className="mt-6 border-t border-edge pt-4">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="mr-1 text-base font-semibold">Activity</h2>
+        <h2 className={`mr-1 ${HEADING}`}>Activity</h2>
         {(["all", "comments", "events"] as const).map((one) => (
           <button key={one} type="button" aria-pressed={filter === one} onClick={() => setFilter(one)} className={tabPill(filter === one)}>
             {one === "all" ? "All" : one === "comments" ? "Comments" : "Events"}
           </button>
         ))}
-        <span className="flex-1" />
-        <Button size="sm" tone="ghost" onClick={() => setFolded(!folded)}>{folded ? "Expand threads" : "Collapse threads"}</Button>
       </div>
       <PinnedComments task={task} comments={(entries ?? []).flatMap((one) => (one.type === "comment" ? [one.comment] : []))} />
       {entries === undefined && failed ? (
-        <Empty failed action={<Button onClick={load}>Retry</Button>}>The comments and history did not load.</Empty>
+        <Empty failed action={<Button size="sm" onClick={load}>Retry</Button>}>The comments and history did not load.</Empty>
       ) : entries === undefined ? (
         <Skeleton rows={3} />
       ) : (

@@ -158,13 +158,14 @@ process.stdout.write("\nthe team page: the search, a new task and comments\n");
   const form = source("board/NewTask.tsx");
   check("a new task takes priority, labels and dates", ["priority }", "labelIds: chosen", "startOn }", "dueOn }", 'label: "Open", href: href.task(made.id)'].filter((one) => !form.includes(one)), []);
   const card = source("board/Card.tsx");
-  check("a card's menu sets priority and dates, and the right button opens it", [/calls\.set\(task, \{ priority \}\)/.test(card), /onContextMenu/.test(card), /\["startOn", "dueOn"\]/.test(card)], [true, true, true]);
+  const menu = source("board/menuOfTask.ts");
+  check("a card's menu sets priority and dates, and the right button opens it", [/label: "Priority"/.test(menu), /onContextMenu/.test(card), /daySub\("startOn"/.test(menu)], [true, true, true]);
   const thread = source("comments/Thread.tsx");
   check("a comment is linked, folded, quoted and names its program", ['label="Copy link"', "Show all", "onReply(selectedIn(body.current))", "via {comment.via.client}"].filter((one) => !thread.includes(one)), []);
   check("a link to a comment scrolls to it", source("App.tsx").includes("store.box.look(route.id, route.sub)"), true);
   check("a task is pinned from its own page", source("task/TaskPage.tsx").includes('togglePin({ type: "task", id: task.id })'), true);
   const chats = source("chat/ChatPage.tsx");
-  check("a chat is acted on from its row, and an agent is looked for", ["<RowMenu", 'item("Stop"', 'aria-label="Find an agent"', '["Mine",', '["Others",'].filter((one) => !chats.includes(one)), []);
+  check("a chat is acted on from its row, and an agent is looked for", ["<RowActions", '{ label: "Stop"', 'aria-label="Find an agent"', '["Mine",', '["Others",'].filter((one) => !chats.includes(one)), []);
 }
 
 process.stdout.write("\nthe team page: wake-ups, copies and what goes with a thing\n");
@@ -175,7 +176,7 @@ process.stdout.write("\nthe team page: wake-ups, copies and what goes with a thi
   const filtered = (by: string): unknown => (wakeBody({ ...draft, by }, null) as Record<string, unknown>)["filter"];
   check("events of a person or of one run", [filtered("actor:u1"), filtered("run:r1"), filtered("g2")], [{ actor: "u1" }, { runId: "r1" }, { agentId: "g2" }]);
   check("wake-ups across tasks have a page", source("automation/AutomationPage.tsx").includes('page === "wakeups"'), true);
-  check("a copy takes skills and servers, asking about unapproved ones", [source("agents/AgentPage.tsx").includes("newAgent({ copy: agent.id })"), /!one\.asks \|\| approved\.includes\(one\.key\)/.test(source("agents/new/NewAgentPage.tsx"))], [true, true]);
+  check("a copy takes skills and servers, asking about unapproved ones", [source("agents/overview/Header.tsx").includes("newAgent({ copy: agent.id })"), /!one\.asks \|\| approved\.includes\(one\.key\)/.test(source("agents/new/NewAgentPage.tsx"))], [true, true]);
   check("deleting a skill or disconnecting names the agents", [source("skills/SkillPage.tsx"), source("apps/AppAccount.tsx")].map((one) => one.includes("consequence={touchedWords(touched)}")), [true, true]);
   check("a delivery leads to its firing", source("automation/History.tsx").includes("delivery.fireId!"), true);
   check("a bot is opened where its messenger says where", [botLink("telegram", "@acme_bot"), botLink("lark", "cli_abc"), botLink("slack", "reviewer")], ["https://t.me/acme_bot", "https://applink.feishu.cn/client/bot/open?appId=cli_abc", null]);

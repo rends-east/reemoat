@@ -61,7 +61,7 @@ function Ask({ asked, screen }: { asked: Asked; screen: ConsentScreen }): ReactN
         <p role="status" className="text-sm">
           {left === "allowed" ? "Allowed. Return to the program; this tab can be closed." : "Not connected. This tab can be closed."}
         </p>
-        <Button className="mt-3" onClick={() => window.location.assign("/")}>Open Reemoat</Button>
+        <Button size="sm" className="mt-3" onClick={() => window.location.assign("/")}>Open Reemoat</Button>
       </>
     );
   }
@@ -107,8 +107,8 @@ function Ask({ asked, screen }: { asked: Asked; screen: ConsentScreen }): ReactN
       )}
       {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button disabled={busy} onClick={() => leave(screen.denyTo, "denied")}>Cancel</Button>
-        <Button tone="primary" disabled={busy || chosen === undefined} onClick={() => void allow()}>
+        <Button size="sm" disabled={busy} onClick={() => leave(screen.denyTo, "denied")}>Cancel</Button>
+        <Button size="sm" tone="primary" disabled={busy || chosen === undefined} onClick={() => void allow()}>
           {busy ? <Spinner /> : "Allow"}
         </Button>
       </div>

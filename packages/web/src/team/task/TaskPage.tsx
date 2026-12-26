@@ -1,11 +1,12 @@
-import { ChevronLeft, Clock, GitPullRequest, Link2, Maximize2, MoreHorizontal, PanelRight, Search, Trash2, X, Pin, PinOff } from "lucide-react";
+import { AlarmClock, ChevronLeft, ChevronsUpDown, Clock, GitPullRequest, Link2, Maximize2, MoreHorizontal, PanelRight, Search, Trash2, X, Pin, PinOff } from "lucide-react";
 import { Suspense, lazy, type ReactNode, useEffect, useRef, useState } from "react";
-import { Empty, Icon, IconButton, Menu, menuRow, MENU_HEADING, Skeleton } from "../../ui/bits";
+import { Empty, IconButton, Skeleton } from "../../ui/bits";
+import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { copyText } from "../../ui/clipboard";
 import { WorkingMark } from "../../ui/Mark";
-import { currentLayers, LAYER, shortcutsEnabled, useDismissible } from "../../ui/overlay";
+import { currentLayers, keysFree, LAYER, useDismissible } from "../../ui/overlay";
 import { toast } from "../../ui/Toast";
-import { useAssign, AssigneeField } from "../board/Assign";
+import { useAssign } from "../board/Assign";
 import { LinkPull } from "../git/LinkPull";
 import { PullsBlock } from "../git/PullsBlock";
 import { useApp } from "../context";
@@ -27,12 +28,13 @@ import { Activity } from "./Activity";
 import { Editable } from "./Editable";
 import { TaskStep } from "../processes/TaskStep";
 import { LaunchesSection } from "../launches/LaunchesSection";
-import { Props, StatusField } from "./Props";
+import { AssigneeQuiet, Props, StatusField } from "./Props";
 import { Subtasks } from "./Subtasks";
 import { TaskUsageBlock } from "../usage/TaskUsage";
 import { SLEEP_NAME, sleepUntil, type Sleep } from "../inbox";
 import { FindDialog } from "./FindDialog";
 import { taskKeyPressed } from "./keys";
+import { feedItems } from "../talk";
 
 const TaskAppRequests = lazy(() => import("../apps/TaskAppRequests").then((module) => ({ default: module.TaskAppRequests })));
 /** `preview` is given where the page stands in a panel over the board. */
@@ -47,6 +49,10 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   const [scrolled, setScrolled] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [folded, setFolded] = useState(false);
+  const [wakeup, setWakeup] = useState(0);
+  const more = useRef<HTMLButtonElement | null>(null);
   const assign = useAssign();
   const task = state.tasks.find((one) => one.id === id);
   const runs = state.runs.get(id);
@@ -73,7 +79,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   useDismissible("menu", () => setDrawer(false), drawer);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "/" && shortcutsEnabled(currentLayers())) {
+      if ((event.metaKey || event.ctrlKey) && event.key === "/" && keysFree(currentLayers())) {
         event.preventDefault();
         togglePanel();
       }
@@ -86,10 +92,10 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   const top = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "f" && shortcutsEnabled(currentLayers())) {
+      if ((event.metaKey || event.ctrlKey) && event.key === "f" && keysFree(currentLayers())) {
         event.preventDefault();
         setFinding(true);
-      } else taskKeyPressed(event, writes, () => (wide ? setHidden("0") : setDrawer(true)));
+      } else if (keysFree(currentLayers())) taskKeyPressed(event, writes, () => (wide ? setHidden("0") : setDrawer(true)));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -120,6 +126,31 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   const original = state.tasks.find((one) => one.id === task.duplicateOf);
   const waits = task.blockedBy.flatMap((one) => state.tasks.find((other) => other.id === one) ?? []).filter((one) => !closed(one));
   const agentName = state.agents.find((one) => one.id === task.agentId)?.name;
+
+  const entries = state.talk.get(task.id);
+  const threads = entries !== undefined && feedItems(entries, own).some((item) => item.kind === "thread");
+  const open = !closed(task);
+  const actions: MenuItem[] = [
+    { kind: "act", label: "Copy link", icon: Link2, onPick: () => void copyText(window.location.href).then((done) => toast(done ? "ok" : "error", done ? "Link copied" : "Copying failed")) },
+    { kind: "act", label: "Find in this task", icon: Search, onPick: () => setFinding(true) },
+    {
+      kind: "act",
+      label: store.views.isPinned({ type: "task", id: task.id }) ? "Unpin" : "Pin to the side panel",
+      icon: store.views.isPinned({ type: "task", id: task.id }) ? PinOff : Pin,
+      onPick: () => void store.views.togglePin({ type: "task", id: task.id }),
+    },
+    {
+      kind: "sub",
+      label: "Snooze",
+      icon: Clock,
+      items: (Object.keys(SLEEP_NAME) as Sleep[]).map((one) => ({ kind: "act", label: SLEEP_NAME[one], onPick: () => void store.box.putOff(task.id, sleepUntil(one, Date.now())) })),
+    },
+    ...(threads ? [{ kind: "act", label: folded ? "Expand threads" : "Collapse threads", icon: ChevronsUpDown, onPick: () => setFolded(!folded) } satisfies MenuItem] : []),
+    ...(writes && open ? [{ kind: "act", label: "Add a wake-up", icon: AlarmClock, onPick: () => setWakeup(wakeup + 1) } satisfies MenuItem] : []),
+    ...(writes ? [{ kind: "act", label: "Link pull request…", icon: GitPullRequest, onPick: () => setLinking(true) } satisfies MenuItem] : []),
+    ...(writes ? [{ kind: "act", label: "Cancel task", icon: X, onPick: () => ui.change(task, { status: "cancelled" }) } satisfies MenuItem] : []),
+    ...(mayDeleteTask(task, state.workspace?.role, state.me?.id) ? [{ kind: "line" } satisfies MenuItem, { kind: "act", label: "Delete task…", icon: Trash2, danger: true, onPick: () => setRemoving(true) } satisfies MenuItem] : []),
+  ];
 
   const comment = (
     <div className="mx-auto w-full max-w-3xl px-4 pb-2 sm:px-8">
@@ -154,101 +185,10 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
             {task.run?.status === "running" ? "Working" : task.run?.status === "waiting_folder" ? "Waiting for folder" : "Queued"}
           </button>
         )}
-        <Menu align="right" panelClassName="w-52" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label="Task actions" size="nav" expanded={open} onClick={toggle} />}>
-          {(close) => (
-            <>
-              <button
-                type="button"
-                className={`${menuRow("center")} hover:bg-raised`}
-                onClick={() => {
-                  close();
-                  void copyText(window.location.href).then((done) => toast(done ? "ok" : "error", done ? "Link copied" : "Copying failed"));
-                }}
-              >
-                <Icon as={Link2} size={14} />
-                Copy link
-              </button>
-              <button
-                type="button"
-                className={`${menuRow("center")} hover:bg-raised`}
-                onClick={() => {
-                  close();
-                  setFinding(true);
-                }}
-              >
-                <Icon as={Search} size={14} />
-                Find in this task
-              </button>
-              <button
-                type="button"
-                className={`${menuRow("center")} hover:bg-raised`}
-                onClick={() => {
-                  close();
-                  void store.views.togglePin({ type: "task", id: task.id });
-                }}
-              >
-                <Icon as={store.views.isPinned({ type: "task", id: task.id }) ? PinOff : Pin} size={14} />
-                {store.views.isPinned({ type: "task", id: task.id }) ? "Unpin" : "Pin to the side panel"}
-              </button>
-              <p className={MENU_HEADING}>Snooze</p>
-              {(Object.keys(SLEEP_NAME) as Sleep[]).map((one) => (
-                <button
-                  key={one}
-                  type="button"
-                  className={`${menuRow("center")} hover:bg-raised`}
-                  onClick={() => {
-                    close();
-                    void store.box.putOff(task.id, sleepUntil(one, Date.now()));
-                  }}
-                >
-                  <Icon as={Clock} size={14} />
-                  {SLEEP_NAME[one]}
-                </button>
-              ))}
-              {writes && (
-                <button
-                  type="button"
-                  className={`${menuRow("center")} hover:bg-raised`}
-                  onClick={() => {
-                    close();
-                    setLinking(true);
-                  }}
-                >
-                  <Icon as={GitPullRequest} size={14} />
-                  Link pull request…
-                </button>
-              )}
-              {writes && (
-                <button
-                  type="button"
-                  className={`${menuRow("center")} hover:bg-raised`}
-                  onClick={() => {
-                    close();
-                    ui.change(task, { status: "cancelled" });
-                  }}
-                >
-                  <Icon as={X} size={14} />
-                  Cancel task
-                </button>
-              )}
-              {mayDeleteTask(task, state.workspace?.role, state.me?.id) && (
-                <button
-                  type="button"
-                  className={`${menuRow("center")} text-danger hover:bg-raised`}
-                  onClick={() => {
-                    close();
-                    setRemoving(true);
-                  }}
-                >
-                  <Icon as={Trash2} size={14} />
-                  Delete task…
-                </button>
-              )}
-            </>
-          )}
-        </Menu>
+        <IconButton ref={more} icon={MoreHorizontal} label="Task actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
         <IconButton icon={PanelRight} label="Properties" size="nav" active={docked || drawer} onClick={togglePanel} />
       </PageHeader>
+      {menu && <ActionMenu anchor={more} label="Task actions" items={actions} onClose={() => setMenu(false)} />}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div ref={top} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 56)} className="relative min-h-0 flex-1 overflow-y-auto">
@@ -257,7 +197,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
                 <p role="status" className="mb-3 rounded-md border border-edge-strong px-3 py-2 text-sm">This task is waiting: it is marked blocked.</p>
               )}
               <Editable key={`title:${task.id}`} title readOnly={!writes} value={task.title} label="Title" placeholder="Task title" revision={task.textRevision} onSave={(title, base) => store.saveText(task.id, { title }, base)} />
-              {parent !== undefined && (
+              {!docked && parent !== undefined && (
                 <a href={href.task(parent.id)} className="mt-1 flex min-h-8 min-w-0 items-center gap-2 text-xs text-muted hover:text-fg">
                   <span className="shrink-0">Subtask of</span>
                   <StatusMark status={parent.status} size={13} />
@@ -265,7 +205,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
                   {parent.children.total > 0 && <ProgressRing done={parent.children.closed} total={parent.children.total} />}
                 </a>
               )}
-              {original !== undefined && (
+              {!docked && original !== undefined && (
                 <a href={href.task(original.id)} className="mt-1 flex min-h-8 min-w-0 items-center gap-2 text-xs text-muted hover:text-fg">
                   <span className="shrink-0">Duplicate of</span>
                   <StatusMark status={original.status} size={13} />
@@ -281,15 +221,13 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
                 </p>
               )}
               {!docked && (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <div data-key="status">
+                <div className="mt-1 grid grid-cols-2 gap-x-2">
+                  <span data-key="status" className="min-w-0">
                     <StatusField task={task} />
-                  </div>
-                  {writes && (
-                    <div data-key="assignee">
-                      <AssigneeField task={task} onPick={(agentId) => assign(task, agentId)} />
-                    </div>
-                  )}
+                  </span>
+                  <span data-key="assignee" className="min-w-0">
+                    <AssigneeQuiet task={task} onPick={(agentId) => assign(task, agentId)} />
+                  </span>
                 </div>
               )}
               {task.fromCommentId != null && task.parentId !== null && (
@@ -298,26 +236,23 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
                 </a>
               )}
               <Description key={task.id} task={task} writes={writes} />
-              <div className="mt-2">
-                <Reactions reactions={task.reactions ?? []} onReact={(emoji, given) => void store.react(task.id, null, emoji, given)} />
-              </div>
               <TaskStep task={task} runs={own} />
               <Suspense fallback={null}>
                 <TaskAppRequests key={`asks:${task.id}`} taskId={task.id} seen={own.map((run) => `${run.id}:${run.status}`).join()} />
               </Suspense>
               <Subtasks task={task} writes={writes} />
               <PullsBlock key={`pulls:${task.id}`} task={task} />
-              {writes && <Wakeups task={task} />}
+              {writes && <Wakeups task={task} adding={wakeup} />}
               <LaunchesSection key={`launches:${task.id}`} taskId={task.id} />
               <TaskUsageBlock key={`usage:${task.id}`} taskId={task.id} runs={own} />
-              <Activity task={task} runs={own} />
+              <Activity task={task} runs={own} folded={folded} />
             </div>
             {!prefs.pinComposer && <div className="pb-safe">{comment}</div>}
           </div>
           {prefs.pinComposer && <div className="pb-safe shrink-0 border-t border-edge bg-surface pt-2">{comment}</div>}
         </div>
         {docked && (
-          <aside aria-label="Properties" className="relative w-72 shrink-0 overflow-y-auto border-l border-edge p-4">
+          <aside aria-label="Properties" className="relative w-80 shrink-0 overflow-y-auto border-l border-edge p-4">
             <Props task={task} runs={own} onAssign={(agentId) => assign(task, agentId)} />
           </aside>
         )}
@@ -333,7 +268,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
               <h2 className="flex-1 text-base font-semibold">Properties</h2>
               <IconButton icon={X} label="Close" size="nav" onClick={() => setDrawer(false)} />
             </div>
-            <Props task={task} runs={own} onAssign={(agentId) => assign(task, agentId)} />
+            <Props task={task} runs={own} onAssign={(agentId) => assign(task, agentId)} titled={false} />
           </aside>
         </div>
       )}
@@ -355,16 +290,13 @@ function Description({ task, writes }: { task: Task; writes: boolean }): ReactNo
     });
   const target = useFileTarget(writes ? attach : null);
   return (
-    <div {...target.handlers} className={`mt-3 rounded-md ${target.over ? "bg-raised" : ""}`}>
+    <div {...target.handlers} className={`mt-2 rounded-md ${target.over ? "bg-raised" : ""}`}>
       <Editable key={`description:${task.id}`} readOnly={!writes} value={task.description} label="Description" placeholder="Add a description…" revision={task.textRevision} onSave={(description, base) => store.saveText(task.id, { description }, base)} />
-      <div className="mt-1 flex flex-col gap-1.5">
-        <FileList files={own} />
-        <UploadChips slot={slot} items={uploads} />
-        {writes && (
-          <div className="-ml-1.5">
-            <AttachButton onPick={attach} />
-          </div>
-        )}
+      <FileList files={own} />
+      <UploadChips slot={slot} items={uploads} />
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {writes && <AttachButton onPick={attach} />}
+        <Reactions reactions={task.reactions ?? []} onReact={(emoji, given) => void store.react(task.id, null, emoji, given)} />
       </div>
     </div>
   );

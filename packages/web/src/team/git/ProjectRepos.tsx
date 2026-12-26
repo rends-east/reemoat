@@ -36,7 +36,7 @@ export function ProjectRepos({ projectId }: { projectId: string }): ReactNode {
       {list === undefined ? (
         <Skeleton rows={1} />
       ) : list === "failed" ? (
-        <Empty failed action={<Button onClick={() => void store.git.loadResources(projectId)}>Retry</Button>}>The repositories did not load.</Empty>
+        <Empty failed action={<Button size="sm" onClick={() => void store.git.loadResources(projectId)}>Retry</Button>}>The repositories did not load.</Empty>
       ) : (
         <>
           {list.length === 0 ? (
@@ -123,8 +123,8 @@ function ResourceForm({ projectId, old, onClose }: { projectId: string; old: Res
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
         </>
       }
     >

@@ -11,6 +11,7 @@ import { PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { Trail } from "../shell/Trail";
 import { Audience, seenBody, type Seen } from "./Audience";
 import { Changes } from "./Changes";
 import { Files } from "./Files";
@@ -83,9 +84,16 @@ export function SkillPage({ id }: { id: string }): ReactNode {
 
   return (
     <>
-      <PageHeader title={<span className="truncate">{skill?.name ?? "Skill"}</span>} back={<IconButton icon={ChevronLeft} label="All skills" size="nav" onClick={() => go(href.page("team", "skills"))} />}>
+      <PageHeader
+        title={
+          <Trail parent="Skills" to={href.page("team", "skills")}>
+            <span className="truncate">{skill?.name ?? "Skill"}</span>
+          </Trail>
+        }
+        back={<IconButton icon={ChevronLeft} label="All skills" size="nav" onClick={() => go(href.page("team", "skills"))} />}
+      >
         {skill !== null && (
-          <Button size="sm" onClick={() => setHistory(true)}>
+          <Button size="sm" tone="ghost" onClick={() => setHistory(true)}>
             <Icon as={History} size={13} />
             History
           </Button>
@@ -97,12 +105,11 @@ export function SkillPage({ id }: { id: string }): ReactNode {
         ) : read === "denied" ? (
           <Empty>This skill is shared with particular people, and you are not one of them.</Empty>
         ) : read !== null && typeof read === "object" && "failed" in read ? (
-          <Empty failed action={<Button onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty>
+          <Empty failed action={<Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty>
         ) : skill === null || editing === null ? (
           <Skeleton rows={5} />
         ) : (
           <>
-            <h1 className="text-xl font-semibold wrap-anywhere">{skill.name}</h1>
             <p className="text-xs text-muted">
               {sourceWords(skill.source)}
               {skill.source.url !== undefined && <span className="wrap-anywhere"> ({skill.source.url})</span>} · by {names.person(skill.createdBy)}
@@ -136,8 +143,8 @@ export function SkillPage({ id }: { id: string }): ReactNode {
                 <TextField value={editing.mine.text} onChange={(text) => type({ text })} />
                 {theirs === null && (
                   <div className="flex gap-2">
-                    <Button type="submit" tone="primary" disabled={!dirty(editing) || busy || editing.mine.name.trim() === ""}>Save</Button>
-                    {dirty(editing) && <Button onClick={() => (setError(null), setEditing(editingOf(skill)))}>Discard</Button>}
+                    <Button size="sm" type="submit" tone="primary" disabled={!dirty(editing) || busy || editing.mine.name.trim() === ""}>Save</Button>
+                    {dirty(editing) && <Button size="sm" onClick={() => (setError(null), setEditing(editingOf(skill)))}>Discard</Button>}
                   </div>
                 )}
               </form>

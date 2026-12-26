@@ -54,13 +54,14 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
     onClick: () => void,
     active = false,
     mark: ReactNode = null,
+    hint: string = label,
   ): ReactNode => (
     <button
       type="button"
       key={label}
       onClick={onClick}
       aria-label={label}
-      title={label}
+      title={hint}
       aria-current={active ? "page" : undefined}
       className={`tap press relative flex flex-col items-center justify-center gap-0.5 rounded-md ${labelled ? "w-full py-1.5" : `h-9 w-9 ${TAP_GROW_Y}`} ${
         active ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"
@@ -81,7 +82,7 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
       <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
         {rightsOf(state.workspace?.role).write &&
           item("New task", SquarePen, () => ui.newTask(), false, hasDraft() ? <span className="absolute -top-0.5 -right-1 h-1.5 w-1.5 rounded-full bg-brand" /> : null)}
-        {item("Search", Search, ui.search)}
+        {item("Search", Search, ui.search, false, null, "Search ⌘K")}
         <span className="my-1 h-px w-6 shrink-0 bg-edge" />
         {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one)))}
         <span className="flex-1" />

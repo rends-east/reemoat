@@ -68,9 +68,9 @@ export function AppForm({ app, onSaved, onCancel }: { app: App | null; onSaved: 
       {app !== null && <p className="text-xs text-muted">A new address ends every connected account; people sign in again.</p>}
       {(wrong ?? error) !== null && <p role="alert" className="text-xs text-danger">{wrong ?? error}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" tone="primary" disabled={busy || (app !== null && same)}>{app === null ? "Add" : "Save"}</Button>
-        {app !== null && !same && <Button onClick={() => (setFields(appFields(app)), setWrong(null))}>Discard</Button>}
-        {onCancel !== undefined && <Button tone="ghost" onClick={onCancel}>Cancel</Button>}
+        <Button size="sm" type="submit" tone="primary" disabled={busy || (app !== null && same)}>{app === null ? "Add" : "Save"}</Button>
+        {app !== null && !same && <Button size="sm" onClick={() => (setFields(appFields(app)), setWrong(null))}>Discard</Button>}
+        {onCancel !== undefined && <Button size="sm" tone="ghost" onClick={onCancel}>Cancel</Button>}
       </div>
     </form>
   );

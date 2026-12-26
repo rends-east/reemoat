@@ -69,7 +69,7 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
       </p>
       {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
       {links === null ? (
-        error === null ? <Skeleton rows={3} /> : <Empty failed action={<Button onClick={() => (setError(null), void load())}>Retry</Button>}>The tools did not load.</Empty>
+        error === null ? <Skeleton rows={3} /> : <Empty failed action={<Button size="sm" onClick={() => (setError(null), void load())}>Retry</Button>}>The tools did not load.</Empty>
       ) : links.length === 0 ? (
         <Empty>This agent is given no tool servers.</Empty>
       ) : (

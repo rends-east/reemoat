@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../index.css";
+import "./team.css";
 import { installTheme } from "../theme";
 import { RootErrorBoundary } from "../ui/ErrorBoundary";
 import { toast } from "../ui/Toast";

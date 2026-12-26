@@ -10,7 +10,7 @@ import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { WorkspaceMark } from "../shell/WorkspaceMark";
 import type { Workspace } from "../types";
-import { Read, SaveMark, SettingRow, SettingsBody, SettingsCard, SettingsGroup, useAutosave, ViewOnly, type SaveState } from "./kit";
+import { Read, SaveMark, SettingRow, SettingsBody, SettingsCard, SettingsGroup, useAutosave, useSaveMark, ViewOnly } from "./kit";
 
 const PICTURE_BYTES = 256 * 1024;
 const AREA = "w-full resize-y rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none";
@@ -18,7 +18,7 @@ const AREA = "w-full resize-y rounded-md border border-edge-strong bg-surface p-
 export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode {
   const { store, state } = useApp();
   const rights = rightsOf(workspace.role);
-  const [status, setStatus] = useState<SaveState>("idle");
+  const [mark, setStatus] = useSaveMark();
   const [tall, setTall] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -47,7 +47,7 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
   };
 
   return (
-    <SettingsBody title="General" actions={<SaveMark state={status} />}>
+    <SettingsBody title="General" actions={<SaveMark {...mark} />}>
       {!rights.settings && <ViewOnly />}
       <SettingsGroup>
         <SettingsCard>
@@ -96,13 +96,13 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
       <SettingsGroup title="Danger zone">
         <SettingsCard>
           <SettingRow label="Leave workspace" note={soleOwner ? "You are the only owner. Make somebody else an owner before leaving." : "Your agents here are archived and your runs stopped."}>
-            <DangerButton icon={LogOut} disabled={soleOwner} onClick={() => setLeaving(true)}>Leave</DangerButton>
+            <DangerButton size="sm" icon={LogOut} disabled={soleOwner} onClick={() => setLeaving(true)}>Leave</DangerButton>
           </SettingRow>
           {rights.delete && (
             <div>
               <SettingRow label="Delete workspace" note="Every task, project and run of it goes. This cannot be undone.">
                 {!deleting && (
-                  <DangerButton
+                  <DangerButton size="sm"
                     icon={Trash2}
                     onClick={() => {
                       setTyped("");
@@ -126,8 +126,8 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
                   </label>
                   <input {...VERBATIM_FIELD} autoFocus id="delete-name" value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={workspace.name} className={`w-full ${FIELD}`} />
                   <div className="flex justify-end gap-2">
-                    <Button onClick={() => setDeleting(false)}>Cancel</Button>
-                    <DangerButton icon={Trash2} disabled={typed !== workspace.name} onClick={() => void gone((w) => store.client.deleteWorkspace(w, typed))}>
+                    <Button size="sm" onClick={() => setDeleting(false)}>Cancel</Button>
+                    <DangerButton size="sm" icon={Trash2} disabled={typed !== workspace.name} onClick={() => void gone((w) => store.client.deleteWorkspace(w, typed))}>
                       Delete workspace
                     </DangerButton>
                   </div>
@@ -158,8 +158,8 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
           onClose={() => setLeaving(false)}
           footer={
             <>
-              <Button onClick={() => setLeaving(false)}>Cancel</Button>
-              <DangerButton
+              <Button size="sm" onClick={() => setLeaving(false)}>Cancel</Button>
+              <DangerButton size="sm"
                 icon={LogOut}
                 onClick={() => {
                   setLeaving(false);
@@ -197,8 +197,8 @@ function Prefix({ workspace, onClose, onSave }: { workspace: Workspace; onClose:
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={!ready} onClick={() => void save()}>Change to {next === "" ? "…" : next}</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={!ready} onClick={() => void save()}>Change to {next === "" ? "…" : next}</Button>
         </>
       }
     >

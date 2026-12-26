@@ -48,8 +48,8 @@ export function ConnectionList({ w, rows, onEnded }: { w: string | null; rows: r
           onClose={() => setAsking(null)}
           footer={
             <>
-              <Button onClick={() => setAsking(null)}>Cancel</Button>
-              <Button tone="primary" onClick={() => end(asking)}>End connection</Button>
+              <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
+              <Button size="sm" tone="primary" onClick={() => end(asking)}>End connection</Button>
             </>
           }
         >

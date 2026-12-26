@@ -1,10 +1,12 @@
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, FilePlus, FileText, Folder, FolderPlus, Link2, Lock, MoreHorizontal, Move, Pencil, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, FilePlus, FileText, Folder, FolderPlus, Link2, Lock, Move, Pencil, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Button, Empty, FIELD, Icon, IconButton, Menu, menuRow, MENU_HEADING, Skeleton } from "../../ui/bits";
+import { Button, Empty, FIELD, Icon, menuRow, Skeleton } from "../../ui/bits";
+import type { MenuItem } from "../../ui/kit/ActionMenu";
+import { RowActions } from "../../ui/kit/RowActions";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { useStored } from "../hooks";
-import { copy, Modal } from "../parts";
+import { copy, Modal, SMALL_HEADING } from "../parts";
 import { go, href, shareable } from "../route";
 import { useDocs } from "./hooks";
 import { parents, reordered, SORT_NAME, SORTS, titled, tree, type Branch, type Sort } from "./model";
@@ -141,6 +143,39 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     },
   });
 
+  const actionsOf = (one: Item, into: Place, step: (by: -1 | 1) => void, at: number, count: number): MenuItem[] => {
+    const { item } = one;
+    const remove = (): void =>
+      setAsked({
+        words: one.kind === "doc" ? `Delete “${nameOf(one)}” with its history and discussions? There is no way back.` : `Delete the folder “${nameOf(one)}”? It has to be empty.`,
+        act: "Delete",
+        danger: true,
+        run: () =>
+          void store.docs.act(async (workspace) => {
+            if (one.kind === "folder") return store.client.docs.removeFolder(workspace, item.id);
+            await store.client.docs.remove(workspace, item.id);
+            store.docs.discard(item.id);
+            if (item.id === openId) go(href.section("docs"));
+          }),
+      });
+    return [
+      ...(one.kind === "folder"
+        ? ([
+            { kind: "act", label: "New document inside", icon: FilePlus, onPick: () => create(into) },
+            { kind: "act", label: "New folder inside", icon: FolderPlus, onPick: () => setNaming(into) },
+          ] satisfies MenuItem[])
+        : []),
+      { kind: "act", label: "Rename", icon: Pencil, onPick: () => setRenaming(item.id) },
+      ...(one.kind === "doc" ? ([{ kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(shareable(href.doc(item.id)), "Link") }] satisfies MenuItem[]) : []),
+      { kind: "act", label: "Move to…", icon: Move, onPick: () => setMoving(one) },
+      ...(at > 0 ? ([{ kind: "act", label: "Move up", icon: ArrowUp, onPick: () => step(-1) }] satisfies MenuItem[]) : []),
+      ...(at >= 0 && at < count - 1 ? ([{ kind: "act", label: "Move down", icon: ArrowDown, onPick: () => step(1) }] satisfies MenuItem[]) : []),
+      ...(item.visibility === "private" && item.may.publish ? ([{ kind: "act", label: "Share with workspace", icon: Users, onPick: () => move(one, { parentId: null, visibility: "workspace" }, true) }] satisfies MenuItem[]) : []),
+      ...(item.visibility === "workspace" && item.may.take ? ([{ kind: "act", label: "Make private", icon: Lock, onPick: () => move(one, { parentId: null, visibility: "private" }, true) }] satisfies MenuItem[]) : []),
+      ...(item.may.delete ? ([{ kind: "line" }, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: remove }] satisfies MenuItem[]) : []),
+    ];
+  };
+
   const row = (one: Item, depth: number, extra: { open?: boolean; count?: number; siblings: string[] }): ReactNode => {
     const { item } = one;
     const here: Place = { parentId: parentOf(one), visibility: item.visibility };
@@ -162,7 +197,7 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
         }}
         {...drop(one.kind === "folder" ? into : here, one)}
         style={{ paddingLeft: depth * 12 }}
-        className={`group mb-0.5 flex items-center rounded-md ${current ? "bg-raised font-medium" : "hover:bg-raised/60"} ${over === item.id ? "outline-2 outline-edge-strong" : ""}`}
+        className={`group/row relative mb-0.5 flex items-center rounded-md ${current ? "bg-raised font-medium" : "hover:bg-raised/60"} ${over === item.id ? "outline-2 outline-edge-strong" : ""}`}
       >
         {renaming === item.id ? (
           <input
@@ -198,55 +233,19 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
             {counts === "1" && extra.count !== undefined && <span className="text-2xs text-faint tabular-nums">{extra.count}</span>}
           </button>
         )}
-        <Menu align="right" panelClassName="w-52" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label={`Actions for ${nameOf(one)}`} size="sm" expanded={open} onClick={toggle} />}>
-          {(close) => {
-            const act = (work: () => void) => (): void => {
-              close();
-              work();
-            };
-            return (
-              <>
-                {one.kind === "folder" && (
-                  <>
-                    <Act icon={FilePlus} onClick={act(() => create(into))}>New document inside</Act>
-                    <Act icon={FolderPlus} onClick={act(() => setNaming(into))}>New folder inside</Act>
-                  </>
-                )}
-                <Act icon={Pencil} onClick={act(() => setRenaming(item.id))}>Rename</Act>
-                {one.kind === "doc" && <Act icon={Link2} onClick={act(() => copy(shareable(href.doc(item.id)), "Link"))}>Copy link</Act>}
-                <Act icon={Move} onClick={act(() => setMoving(one))}>Move to…</Act>
-                {at > 0 && <Act icon={ArrowUp} onClick={act(() => step(-1))}>Move up</Act>}
-                {at >= 0 && at < extra.siblings.length - 1 && <Act icon={ArrowDown} onClick={act(() => step(1))}>Move down</Act>}
-                {item.visibility === "private" && item.may.publish && <Act icon={Users} onClick={act(() => move(one, { parentId: null, visibility: "workspace" }, true))}>Share with workspace</Act>}
-                {item.visibility === "workspace" && item.may.take && <Act icon={Lock} onClick={act(() => move(one, { parentId: null, visibility: "private" }, true))}>Make private</Act>}
-                {item.may.delete && (
-                  <Act
-                    icon={Trash2}
-                    onClick={act(() =>
-                      setAsked({
-                        words: one.kind === "doc" ? `Delete “${nameOf(one)}” with its history and discussions? There is no way back.` : `Delete the folder “${nameOf(one)}”? It has to be empty.`,
-                        act: "Delete",
-                        danger: true,
-                        run: () =>
-                          void store.docs.act(async (workspace) => {
-                            if (one.kind === "folder") return store.client.docs.removeFolder(workspace, item.id);
-                            await store.client.docs.remove(workspace, item.id);
-                            store.docs.discard(item.id);
-                            if (item.id === openId) go(href.section("docs"));
-                          }),
-                      }),
-                    )}
-                  >
-                    Delete
-                  </Act>
-                )}
-              </>
-            );
-          }}
-        </Menu>
+        <RowActions label={`Actions for ${nameOf(one)}`} items={() => actionsOf(one, into, step, at, extra.siblings.length)} />
       </div>
     );
   };
+
+  const listMenu = (place: Place): MenuItem[] => [
+    { kind: "act", label: "New folder", icon: FolderPlus, onPick: () => setNaming(place) },
+    { kind: "line" },
+    { kind: "act", label: "Collapse all folders", icon: ChevronsDownUp, onPick: () => setShut(docs.folders.map((one) => one.id)) },
+    { kind: "act", label: "Expand all folders", icon: ChevronsUpDown, onPick: () => setShut([]) },
+    { kind: "sub", label: "Order", icon: SlidersHorizontal, items: SORTS.map((one) => ({ kind: "pick", label: SORT_NAME[one], checked: one === chosenSort, onPick: () => setSort(one) })) },
+    { kind: "pick", label: "Show counts", checked: counts === "1", keep: true, onPick: () => setCounts(counts === "1" ? "0" : "1") },
+  ];
 
   const branch = (one: Branch, depth: number, siblings: string[]): ReactNode => {
     const open = !shut.includes(one.folder.id);
@@ -268,38 +267,27 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
   );
 
   if (!docs.loaded) return <Skeleton rows={4} />;
-  if (docs.failed && docs.docs.length === 0) return <Empty failed action={<Button onClick={() => void store.docs.load()}>Retry</Button>}>The documents did not load.</Empty>;
+  if (docs.failed && docs.docs.length === 0) return <Empty failed action={<Button size="sm" onClick={() => void store.docs.load()}>Retry</Button>}>The documents did not load.</Empty>;
 
   return (
     <nav aria-label="Documents">
-      <div className="mb-1 flex items-center justify-end gap-1">
-        <IconButton icon={ChevronsDownUp} label="Collapse all folders" size="sm" onClick={() => setShut(docs.folders.map((one) => one.id))} />
-        <IconButton icon={ChevronsUpDown} label="Expand all folders" size="sm" onClick={() => setShut([])} />
-        <Menu align="right" panelClassName="w-48" trigger={(open, toggle) => <IconButton icon={SlidersHorizontal} label="Order and counts" size="sm" expanded={open} onClick={toggle} />}>
-          {(close) => (
-            <>
-              <p className={MENU_HEADING}>Order</p>
-              {SORTS.map((one) => (
-                <button key={one} type="button" role="menuitemradio" aria-checked={one === chosenSort} onClick={() => (close(), setSort(one))} className={`${menuRow("center")} hover:bg-raised ${one === chosenSort ? "font-semibold" : ""}`}>
-                  {SORT_NAME[one]}
-                </button>
-              ))}
-              <button type="button" role="menuitemcheckbox" aria-checked={counts === "1"} onClick={() => (close(), setCounts(counts === "1" ? "0" : "1"))} className={`${menuRow("center")} hover:bg-raised`}>
-                {counts === "1" ? "Hide counts" : "Show counts"}
-              </button>
-            </>
-          )}
-        </Menu>
-      </div>
       {(["workspace", "private"] as const).map((visibility) => {
         const side = tree(docs.folders.filter((one) => one.visibility === visibility), docs.docs.filter((one) => one.visibility === visibility), chosenSort);
         const root: Place = { parentId: null, visibility };
         return (
           <section key={visibility} aria-label={SIDE_NAME[visibility]} className="mb-3">
-            <div {...drop(root, null)} className={`flex items-center gap-1 rounded-md pl-2 ${over === visibility ? "outline-2 outline-edge-strong" : ""}`}>
+            <div {...drop(root, null)} className={`group/row relative flex min-h-8 items-center rounded-md pl-2 ${over === visibility ? "outline-2 outline-edge-strong" : ""}`}>
               <h3 className="min-w-0 flex-1 text-2xs font-semibold text-faint">{SIDE_NAME[visibility]}</h3>
-              <IconButton icon={FilePlus} label={`New ${SIDE_NAME[visibility].toLowerCase()} document`} size="sm" onClick={() => create(root)} />
-              <IconButton icon={FolderPlus} label={`New ${SIDE_NAME[visibility].toLowerCase()} folder`} size="sm" onClick={() => setNaming(root)} />
+              <button
+                type="button"
+                aria-label={`New ${SIDE_NAME[visibility].toLowerCase()} document`}
+                title={`New ${SIDE_NAME[visibility].toLowerCase()} document`}
+                onClick={() => create(root)}
+                className="tap press absolute top-1/2 right-10 inline-flex min-h-8 min-w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(pointer:coarse)]:opacity-100 hover:bg-edge hover:text-fg focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:right-12"
+              >
+                <Icon as={Plus} size={16} />
+              </button>
+              <RowActions label={`${SIDE_NAME[visibility]} documents`} items={() => listMenu(root)} />
             </div>
             {level(side, 0)}
             {side.folders.length + side.docs.length === 0 && <p className="px-2 py-1 text-xs text-faint">Nothing here yet.</p>}
@@ -322,7 +310,7 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
             .filter((visibility) => allowed(moving, visibility))
             .map((visibility) => (
               <div key={visibility}>
-                <p className={MENU_HEADING}>{SIDE_NAME[visibility]}</p>
+                <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>{SIDE_NAME[visibility]}</p>
                 {[null, ...docs.folders.filter((one) => one.visibility === visibility && one.id !== moving.item.id && !parents(docs.folders, one.parentId).includes(moving.item.id))].map((folder) => (
                   <button
                     key={folder?.id ?? "root"}
@@ -347,8 +335,8 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
           onClose={() => setAsked(null)}
           footer={
             <>
-              <Button onClick={() => setAsked(null)}>Cancel</Button>
-              <Button tone={asked.danger === true ? "destructive" : "primary"} onClick={() => (setAsked(null), asked.run())}>{asked.act}</Button>
+              <Button size="sm" onClick={() => setAsked(null)}>Cancel</Button>
+              <Button size="sm" tone={asked.danger === true ? "destructive" : "primary"} onClick={() => (setAsked(null), asked.run())}>{asked.act}</Button>
             </>
           }
         >
@@ -367,15 +355,6 @@ function find(branches: readonly Branch[], id: string): Branch | undefined {
   return undefined;
 }
 
-function Act({ icon, onClick, children }: { icon: typeof Pencil; onClick: () => void; children: ReactNode }): ReactNode {
-  return (
-    <button type="button" role="menuitem" onClick={onClick} className={`${menuRow("center")} hover:bg-raised`}>
-      <Icon as={icon} size={14} />
-      {children}
-    </button>
-  );
-}
-
 function NameFolder({ onName, onClose }: { onName: (name: string) => void; onClose: () => void }): ReactNode {
   const [name, setName] = useState("");
   return (
@@ -388,7 +367,7 @@ function NameFolder({ onName, onClose }: { onName: (name: string) => void; onClo
         className="flex gap-2"
       >
         <input autoFocus value={name} maxLength={200} onChange={(event) => setName(event.target.value)} aria-label="Folder name" placeholder="Folder name" className={`min-w-0 flex-1 ${FIELD}`} />
-        <Button type="submit" tone="primary" disabled={name.trim() === ""}>Create</Button>
+        <Button size="sm" type="submit" tone="primary" disabled={name.trim() === ""}>Create</Button>
       </form>
     </Modal>
   );

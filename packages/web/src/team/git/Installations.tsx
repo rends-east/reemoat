@@ -1,7 +1,9 @@
-import { Building2, Plus, Trash2, User } from "lucide-react";
+import { Building2, Plus, User, Unplug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, FIELD, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
+import { Button, Empty, FIELD, Icon, Skeleton } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
+import { ConfirmAct } from "../settings/kit";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
@@ -27,7 +29,7 @@ export function Installations(): ReactNode {
   const [next, setNext] = useState<string | null>(null);
   useEffect(() => void store.git.loadInstallations(), [store, epoch]);
   if (held === null) return <Skeleton rows={1} />;
-  if (held === "failed") return <Empty failed action={<Button onClick={() => void store.git.loadInstallations()}>Retry</Button>}>The installations did not load.</Empty>;
+  if (held === "failed") return <Empty failed action={<Button size="sm" onClick={() => void store.git.loadInstallations()}>Retry</Button>}>The installations did not load.</Empty>;
   if (!held.configured && held.installations.length === 0) return null;
 
   const connect = async (mode: "install" | "existing"): Promise<void> => {
@@ -57,7 +59,7 @@ export function Installations(): ReactNode {
       )}
       {held.canManage && held.configured && (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" tone={held.installations.length === 0 ? "primary" : undefined} disabled={busy} onClick={() => void connect("install")}>
+          <Button size="sm" tone={held.installations.length === 0 ? "primary" : "ghost"} disabled={busy} onClick={() => void connect("install")}>
             {held.installations.length === 0 ? "Connect with GitHub" : "Connect another account"}
           </Button>
           <Button size="sm" tone="ghost" disabled={busy} onClick={() => void connect("existing")}>App already installed</Button>
@@ -86,7 +88,7 @@ function Row({ installation, manages, browse, onAdd }: { installation: Installat
     }
   };
   return (
-    <li className="flex flex-wrap items-center gap-2 px-3 py-2">
+    <li className="group/row relative flex flex-wrap items-center gap-2 px-3 py-2 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
       <span className="flex text-muted">
         <Icon as={installation.accountType === "Organization" ? Building2 : User} size={14} />
       </span>
@@ -101,20 +103,21 @@ function Row({ installation, manages, browse, onAdd }: { installation: Installat
         )}
       </div>
       {manages && browse && !armed && (
-        <Button size="sm" onClick={onAdd}>
+        <Button size="sm" tone="ghost" onClick={onAdd}>
           <Plus size={13} aria-hidden />
           Add repositories
         </Button>
       )}
       {manages && (
-        <TwoStep
-          armed={armed}
-          onArm={setArmed}
-          question="Remove it from this workspace? Its pull requests stay and stop updating. The App stays installed on GitHub."
-          act={{ label: "Remove", danger: true, icon: Trash2 }}
-          onAct={remove}
-          rest={<IconButton icon={Trash2} label={`Remove the installation of ${installation.account}`} size="sm" onClick={() => setArmed(true)} />}
-          className={armed ? "basis-full" : ""}
+        <RowActions label={`Actions for ${installation.account}`} items={[{ kind: "act", label: "Remove…", danger: true, onPick: () => setArmed(true) }]} />
+      )}
+      {armed && (
+        <ConfirmAct
+          title="Remove it from this workspace?"
+          words="Its pull requests stay and stop updating. The App stays installed on GitHub."
+          act="Remove" icon={Unplug}
+          onAct={() => void remove()}
+          onClose={() => setArmed(false)}
         />
       )}
     </li>
@@ -181,8 +184,8 @@ function Picker({ installation, onClose }: { installation: Installation; onClose
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy || picked.size === 0} onClick={() => void add()}>{picked.size === 0 ? "Add" : `Add ${picked.size}`}</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy || picked.size === 0} onClick={() => void add()}>{picked.size === 0 ? "Add" : `Add ${picked.size}`}</Button>
         </>
       }
     >

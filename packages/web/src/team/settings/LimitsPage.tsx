@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { FIELD } from "../../ui/bits";
 import { QuietSection } from "../automation/QuietSection";
@@ -6,12 +6,12 @@ import { useApp } from "../context";
 import { rightsOf } from "../roles";
 import type { Workspace } from "../types";
 import { LimitsSection } from "../usage/LimitsSection";
-import { Read, SaveMark, SettingRow, SettingsBody, SettingsCard, SettingsGroup, SettingSwitch, useAutosave, ViewOnly, type SaveState } from "./kit";
+import { Read, SaveMark, SettingRow, SettingsBody, SettingsCard, SettingsGroup, SettingSwitch, useAutosave, useSaveMark, ViewOnly } from "./kit";
 
 export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
   const { store } = useApp();
   const rights = rightsOf(workspace.role);
-  const [status, setStatus] = useState<SaveState>("idle");
+  const [mark, setStatus] = useSaveMark();
   const chain = useAutosave(
     String(workspace.chainLimit ?? 10),
     async (typed) => {
@@ -29,7 +29,7 @@ export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
     setStatus,
   );
   return (
-    <SettingsBody title="Agents & limits" note="How far agents go by themselves, and what they may cost." actions={<SaveMark state={status} />}>
+    <SettingsBody title="Agents & limits" note="How far agents go by themselves, and what they may cost." actions={<SaveMark {...mark} />}>
       {!rights.settings && <ViewOnly />}
       {(workspace.chainLimit !== undefined || workspace.childDone !== undefined) && (
         <SettingsGroup title="Agents">

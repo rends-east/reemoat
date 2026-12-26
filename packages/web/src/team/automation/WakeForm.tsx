@@ -1,3 +1,4 @@
+import { DayTime } from "../DayTime";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, Dropdown, FIELD } from "../../ui/bits";
@@ -63,8 +64,8 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
         </>
       }
     >
@@ -80,7 +81,7 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
         <Choice label="When" names={HOW_NAME} value={draft.how} onChange={(how) => set({ how })} />
         {(draft.how === "in" || draft.how === "every") && span(draft.how === "in" ? "In" : "Every", draft.amount, draft.unit, (amount) => set({ amount }), (unit) => set({ unit }))}
         {draft.how === "at" && (
-          <Labelled label="Time">{(id) => <input id={id} type="datetime-local" value={draft.at} onChange={(event) => set({ at: event.target.value })} className={`w-full min-w-0 ${FIELD}`} />}</Labelled>
+          <DayTime label="Time" value={draft.at} onChange={(at) => set({ at })} />
         )}
         {draft.how === "cron" && <ScheduleFields value={draft.schedule} timezone={draft.timezone} onChange={(schedule) => set({ schedule })} onZone={(timezone) => set({ timezone })} />}
         {draft.how === "event" && (

@@ -34,8 +34,8 @@ export function LinkPull({ taskId, merge = false, onClose }: { taskId: string; m
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy || url.trim() === ""} onClick={() => void save()}>Link</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy || url.trim() === ""} onClick={() => void save()}>Link</Button>
         </>
       }
     >

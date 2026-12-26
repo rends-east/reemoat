@@ -1,15 +1,15 @@
-import { Maximize2, Minimize2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Button, Dropdown, FIELD, IconButton, tabPill } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { CHECKBOX } from "../../ui/kit/Field";
+import { Folder } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Button, Icon, tabPill } from "../../ui/bits";
+import { QuietPick } from "../../ui/kit/QuietPick";
+import type { MenuItem } from "../../ui/kit/ActionMenu";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { useAllowed, useStepWords } from "../processes/hooks";
 import { processFor } from "../processes/model";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
-import { LabelDot, Modal, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
+import { PRIORITY_NAME, PriorityMark, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
 import { DRAFT_KEY } from "../shell/Rail";
 import { CREATE_FIELDS, usePrefs, type CreateField } from "../prefs";
 import { statusName } from "../statuses";
@@ -19,6 +19,8 @@ import { squadOfValue } from "../squads/words";
 import type { Twin } from "../texts";
 import { AskAgent } from "./AskAgent";
 import { AssigneeLabel, runnerItems } from "./Assign";
+import { SHORTCUT, DayChip, LabelsChip, Line, MoreChip } from "./Chips";
+import { Sheet } from "./Sheet";
 import { TwinNotice } from "./TwinNotice";
 
 interface Draft {
@@ -44,6 +46,8 @@ function writeDraft(draft: Draft): void {
   }
 }
 
+const FIELD_NAME: Record<CreateField, string> = { status: "Status", project: "Project", priority: "Priority", labels: "Labels", start: "Start date", due: "Due date" };
+
 export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; title?: string; ask?: string }; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [asking, setAsking] = useState(preset.ask !== undefined);
@@ -60,6 +64,8 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const [again, setAgain] = useState(false);
   const [wide, setWide] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [bare, setBare] = useState(false);
+  const nameRef = useRef<HTMLInputElement | null>(null);
   const squad = state.squads.find((one) => one.id === squadOfValue(agentId));
   const agent = state.agents.find((one) => one.id === (squad?.leaderId ?? agentId));
   // An archived project takes no new task, so one named by the preset or archived meanwhile is let go.
@@ -77,8 +83,9 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const files = sendable(uploads);
   const attach = (chosen: File[]): void => store.uploads.add(slot, w, chosen, { limit: MAX_COMMENT_FILES });
   const target = useFileTarget(attach);
-  const held = draft.title.trim() === "" || busy || files.waiting || files.failed;
+  const held = busy || files.waiting || files.failed;
   const edit = (next: Draft): void => {
+    if (next.title.trim() !== "") setBare(false);
     setDraft(next);
     writeDraft(next);
   };
@@ -87,20 +94,24 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
 
   // A field already holding something is never out of sight.
   const fields = usePrefs().createFields;
-  const [more, setMore] = useState(false);
+  const [extra, setExtra] = useState<readonly CreateField[]>([]);
   const show: Record<CreateField, boolean> = {
-    status: more || fields.status || preset.status !== undefined,
-    project: more || fields.project || projectId !== "",
-    priority: more || fields.priority || priority !== "none",
-    labels: more || fields.labels || chosen.length > 0,
-    start: more || fields.start || startOn !== "",
-    due: more || fields.due || dueOn !== "",
+    status: extra.includes("status") || fields.status || preset.status !== undefined,
+    project: extra.includes("project") || fields.project || projectId !== "",
+    priority: extra.includes("priority") || fields.priority || priority !== "none",
+    labels: extra.includes("labels") || fields.labels || chosen.length > 0,
+    start: extra.includes("start") || fields.start || startOn !== "",
+    due: extra.includes("due") || fields.due || dueOn !== "",
   };
-  const unshown = CREATE_FIELDS.some((one) => !show[one] && (one !== "labels" || state.labels.length > 0));
 
   const create = async (allowDuplicate = false): Promise<void> => {
     const title = draft.title.trim();
     if (held) return;
+    if (title === "") {
+      setBare(true);
+      nameRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setTwin(null);
     const made = await store.createOrTwin({
@@ -126,8 +137,9 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     if (!again) onClose();
   };
 
+  const parent = preset.parentId === undefined ? undefined : state.tasks.find((one) => one.id === preset.parentId);
   const ways = preset.parentId === undefined && (
-    <div role="tablist" aria-label="How to make it" className="mb-3 flex gap-1">
+    <div role="tablist" aria-label="How to make it" className="flex gap-1">
       {[false, true].map((one) => (
         <button key={String(one)} type="button" role="tab" aria-selected={asking === one} onClick={() => setAsking(one)} className={tabPill(asking === one)}>
           {one ? "Ask an agent" : "Write it"}
@@ -137,137 +149,131 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   );
   if (asking) return <AskAgent tabs={ways} preset={preset} onClose={onClose} />;
 
+  const hidden: MenuItem[] = CREATE_FIELDS.filter((one) => !show[one] && (one !== "labels" || state.labels.length > 0)).map((one) => ({
+    kind: "act",
+    label: FIELD_NAME[one],
+    onPick: () => setExtra([...extra, one]),
+  }));
+  const chips = (
+    <>
+      {show.status && (
+        <QuietPick
+          look="chip"
+          label="Status"
+          value={status}
+          items={statusItems}
+          onChange={setStatus}
+          trigger={
+            <>
+              <StatusMark status={status} />
+              <span className="truncate">{statusName(statuses, status)}</span>
+            </>
+          }
+        />
+      )}
+      {show.project && (
+        <QuietPick
+          look="chip"
+          label="Project"
+          value={project?.id ?? ""}
+          items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
+          onChange={setProjectId}
+          search={projects.length > 7}
+          trigger={
+            <>
+              <Icon as={Folder} size={14} className="shrink-0 text-faint" />
+              <span className="truncate">{project?.name ?? "Project"}</span>
+            </>
+          }
+        />
+      )}
+      {show.priority && (
+        <QuietPick
+          look="chip"
+          label="Priority"
+          value={priority}
+          items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
+          onChange={setPriority}
+          trigger={
+            <>
+              <PriorityMark priority={priority} />
+              <span className="truncate">{priority === "none" ? "Priority" : PRIORITY_NAME[priority]}</span>
+            </>
+          }
+        />
+      )}
+      {show.labels && state.labels.length > 0 && <LabelsChip labels={state.labels} chosen={chosen} onChange={setLabelIds} />}
+      {show.start && <DayChip name="Start" value={startOn} onChange={setStartOn} />}
+      {show.due && <DayChip name="Due" value={dueOn} onChange={setDueOn} />}
+      {hidden.length > 0 && <MoreChip items={hidden} />}
+    </>
+  );
+
   return (
-    <Modal
-      title={preset.parentId === undefined ? "New task" : "New subtask"}
+    <Sheet
+      title={preset.parentId === undefined ? "New task" : `New subtask of ${parent === undefined ? "a task" : taskKey(parent)}`}
+      tabs={ways === false ? undefined : ways}
       wide={wide}
+      onWide={() => setWide(!wide)}
       onClose={onClose}
-      actions={<IconButton icon={wide ? Minimize2 : Maximize2} label={wide ? "Smaller" : "Larger"} size="nav" onClick={() => setWide(!wide)} />}
-      footer={
+      who={
         <>
-          <label className="mr-auto flex min-h-9 items-center gap-2 text-xs text-muted">
-            <input type="checkbox" className={CHECKBOX} checked={again} onChange={(event) => setAgain(event.target.checked)} />
+          <Line name="Assign to">
+            <QuietPick
+              label="Assign to"
+              value={agentId}
+              search
+              items={runnerItems(state.agents, state.squads).map((one) => (one.value === "" ? { ...one, label: "Nobody yet" } : one))}
+              onChange={setAgentId}
+              trigger={agent === undefined ? <span className="text-muted">Nobody yet</span> : <AssigneeLabel agent={agent} {...(squad !== undefined && { squad })} />}
+            />
+          </Line>
+        </>
+      }
+      name={{ value: draft.title, onChange: (title) => edit({ ...draft, title }), label: "Title", placeholder: "Task title", maxLength: 500 }}
+      nameRef={nameRef}
+      invalid={bare}
+      text={{ value: draft.description, onChange: (description) => edit({ ...draft, description }), label: "Description", placeholder: "Add a description…" }}
+      under={
+        <>
+          <UploadChips slot={slot} items={uploads} />
+          {(files.waiting || files.failed) && (
+            <p role="status" className="text-xs text-muted">
+              {files.waiting ? "Creating waits for the files to upload." : "Retry or remove the file that failed first."}
+            </p>
+          )}
+        </>
+      }
+      chips={chips}
+      notes={
+        <>
+          {shelved !== undefined && <p role="status">{shelved.name} is archived, so the task will be in no project.</p>}
+          {handedTo !== null && <p role="status">The process hands a task in {statusName(statuses, status)} to {handedTo} as soon as it is created.</p>}
+          {twin !== null && <TwinNotice twin={twin.twin} onOpen={onClose} onAnyway={() => void create(true)} />}
+        </>
+      }
+      foot={
+        <>
+          <span className="mr-auto">
+            <AttachButton onPick={attach} disabled={busy} />
+          </span>
+          <button
+            type="button"
+            aria-pressed={again}
+            onClick={() => setAgain(!again)}
+            className={`tap press inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-medium hover:bg-raised [@media(pointer:coarse)]:min-h-11 ${again ? "bg-raised text-fg" : "text-muted"}`}
+          >
             Create another
-          </label>
-          <Button tone="primary" disabled={held} onClick={() => void create()}>
-            Create task
+          </button>
+          <Button size="sm" tone="primary" type="submit" disabled={held}>
+            {agent === undefined ? "Create task" : "Create and start"}
+            <span aria-hidden className="text-2xs opacity-70 [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
           </Button>
         </>
       }
-    >
-        {ways}
-        <form
-          {...target.handlers}
-          className={`flex flex-col gap-3 rounded-md ${target.over ? "bg-raised" : ""}`}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void create();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void create();
-          }}
-        >
-          <input autoFocus value={draft.title} maxLength={500} onChange={(event) => edit({ ...draft, title: event.target.value })} aria-label="Title" placeholder="Task title" className={`${FIELD} w-full`} />
-          <textarea
-            {...VERBATIM_FIELD}
-            value={draft.description}
-            onChange={(event) => edit({ ...draft, description: event.target.value })}
-            aria-label="Description"
-            placeholder="Add a description…"
-            className={`w-full resize-none rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none ${wide ? "h-[45dvh]" : "h-32"}`}
-          />
-          <div className="flex flex-col items-start gap-1.5">
-            <UploadChips slot={slot} items={uploads} />
-            <AttachButton onPick={attach} disabled={busy} />
-            {(files.waiting || files.failed) && (
-              <p role="status" className="text-xs text-muted">
-                {files.waiting ? "Creating waits for the files to upload." : "Retry or remove the file that failed first."}
-              </p>
-            )}
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {show.status && (
-              <Dropdown
-                items={statusItems}
-                value={status}
-                onChange={setStatus}
-                title="Status"
-                trigger={
-                  <>
-                    <StatusMark status={status} />
-                    {statusName(statuses, status)}
-                  </>
-                }
-              />
-            )}
-            {show.project && (
-              <Dropdown
-                items={[{ value: "", label: "No project" }, ...projects.map((one) => ({ value: one.id, label: one.name }))]}
-                value={project?.id ?? ""}
-                onChange={setProjectId}
-                title="Project"
-                trigger={<span className="truncate">{project?.name ?? "No project"}</span>}
-              />
-            )}
-            <Dropdown items={runnerItems(state.agents, state.squads)} value={agentId} onChange={setAgentId} title="Assignee" trigger={<AssigneeLabel agent={agent} squad={squad} />} />
-            {show.priority && (
-              <Dropdown
-                items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
-                value={priority}
-                onChange={setPriority}
-                title="Priority"
-                trigger={
-                  <>
-                    <PriorityMark priority={priority} />
-                    <span className="truncate">{PRIORITY_NAME[priority]}</span>
-                  </>
-                }
-              />
-            )}
-            {show.start && (
-              <label className="flex items-center gap-2 text-xs text-muted">
-                <span className="w-8 shrink-0">Start</span>
-                <input type="date" aria-label="Start date" value={startOn} onChange={(event) => setStartOn(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
-              </label>
-            )}
-            {show.due && (
-              <label className="flex items-center gap-2 text-xs text-muted">
-                <span className="w-8 shrink-0">Due</span>
-                <input type="date" aria-label="Due date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
-              </label>
-            )}
-          </div>
-          {show.labels && state.labels.length > 0 && (
-            <div role="group" aria-label="Labels" className="flex flex-wrap gap-1.5">
-              {state.labels.map((label) => {
-                const on = chosen.includes(label.id);
-                return (
-                  <button key={label.id} type="button" aria-pressed={on} onClick={() => setLabelIds(on ? chosen.filter((id) => id !== label.id) : [...chosen, label.id])} className={tabPill(on)}>
-                    <LabelDot color={label.color} />
-                    {label.name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {unshown && (
-            <Button size="sm" tone="ghost" onClick={() => setMore(true)}>More</Button>
-          )}
-          {shelved !== undefined && (
-            <p role="status" className="text-xs text-muted">{shelved.name} is archived, so the task will be in no project.</p>
-          )}
-          {handedTo !== null && (
-            <p role="status" className="rounded-md bg-raised px-3 py-2 text-xs">
-              The process hands a task in {statusName(statuses, status)} to {handedTo} as soon as it is created.
-            </p>
-          )}
-          {twin !== null && <TwinNotice twin={twin.twin} onOpen={onClose} onAnyway={() => void create(true)} />}
-          {agent !== undefined && (
-            <p role="status" className="rounded-md bg-raised px-3 py-2 text-xs">
-              {agent.name} starts as soon as the task is created{squad === undefined ? "." : `, as the leader of ${squad.name}.`}
-            </p>
-          )}
-        </form>
-    </Modal>
+      over={target.over}
+      handlers={target.handlers}
+      onSubmit={() => void create()}
+    />
   );
 }

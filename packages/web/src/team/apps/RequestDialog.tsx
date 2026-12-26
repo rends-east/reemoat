@@ -55,21 +55,21 @@ export function RequestDialog({ asked, agentId, onClose }: { asked: RequestDetai
             <>
               <textarea {...VERBATIM_FIELD} aria-label="Reason" placeholder="Why not (optional)" rows={3} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} className={`mb-2 w-full ${FIELD}`} />
               <div className="flex flex-wrap gap-2">
-                <Button tone="primary" disabled={busy} onClick={() => done(() => store.client.apps.reject(w, asked.requestId, reason.trim()))}>Say no</Button>
-                <Button tone="ghost" onClick={() => setNo(false)}>Back</Button>
+                <Button size="sm" tone="primary" disabled={busy} onClick={() => done(() => store.client.apps.reject(w, asked.requestId, reason.trim()))}>Say no</Button>
+                <Button size="sm" tone="ghost" onClick={() => setNo(false)}>Back</Button>
               </div>
             </>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               {way === "allow" && (
-                <Button tone="primary" disabled={busy} onClick={() => done(() => store.client.apps.allow(w, mine!.id, agentId, true))}>Let it use my account</Button>
+                <Button size="sm" tone="primary" disabled={busy} onClick={() => done(() => store.client.apps.allow(w, mine!.id, agentId, true))}>Let it use my account</Button>
               )}
               {way === "connect" && (
-                <Button tone="primary" disabled={busy} onClick={() => void act(() => connect(store.client.apps, w, asked.serverId, asked.scope, asked.scope === "personal" ? asked.requestId : undefined))}>
+                <Button size="sm" tone="primary" disabled={busy} onClick={() => void act(() => connect(store.client.apps, w, asked.serverId, asked.scope, asked.scope === "personal" ? asked.requestId : undefined))}>
                   {asked.scope === "team" ? "Connect for the team" : "Connect my account"}
                 </Button>
               )}
-              {way !== "staff_only" && <Button disabled={busy} onClick={() => setNo(true)}>Say no</Button>}
+              {way !== "staff_only" && <Button size="sm" disabled={busy} onClick={() => setNo(true)}>Say no</Button>}
               <a href={href.app(asked.serverId)} onClick={onClose} className="tap text-xs text-muted underline underline-offset-2">The app</a>
             </div>
           )}

@@ -34,3 +34,25 @@ process.stdout.write("\nthe team page: a sideways swipe over a column moves the 
   const strips = srcFiles().filter((file) => file.startsWith("team/")).flatMap((file) => source(file.slice(5)).split("\n").filter((line) => line.includes("no-scrollbar") && line.includes("overflow-x-auto") && !line.includes("overscroll-x-contain")));
   check("a strip of tabs keeps its own", strips, []);
 }
+
+process.stdout.write("\nthe team page: the line at the bottom says only what is news\n");
+{
+  const { downLong, DOWN_AFTER, lineFor, spoken, waitingText } = await import("../src/team/shell/StatusLine.js");
+  check("a break of three seconds or less says nothing, a longer one does", [downLong(null, 9e6), downLong(1000, 1000 + DOWN_AFTER), downLong(1000, 1001 + DOWN_AFTER)], [false, false, true]);
+  const machine = (id: string, name: string, online: boolean) => ({ id, name, online, harnesses: [], mine: true });
+  const agent = (id: string, machineId: string, online: boolean) => ({ id, machineId, online }) as never;
+  const task = (agentId: string, status: string) => ({ run: { status, agentId } }) as never;
+  const machines = [machine("m1", "studio", false), machine("m2", "laptop", false)];
+  check("two runs wait for the one machine, by its name", waitingText([task("a", "queued"), task("b", "queued"), task("c", "running")], [agent("a", "m1", false), agent("b", "m1", false), agent("c", "m1", false)], machines), "2 runs wait for studio");
+  check("one run, singular", waitingText([task("a", "queued")], [agent("a", "m1", false)], machines), "1 run waits for studio");
+  check("two machines, none named", waitingText([task("a", "queued"), task("b", "queued")], [agent("a", "m1", false), agent("b", "m2", false)], machines), "2 runs wait for machines that are offline");
+  check("an online machine, or nothing queued, is not waited for", [waitingText([task("a", "queued")], [agent("a", "m1", true)], machines), waitingText([task("a", "running")], [agent("a", "m1", false)], machines)], [null, null]);
+  check("all well is no line, the connection comes first when both", [lineFor(false, null), lineFor(true, "x"), lineFor(false, "x")], [null, { down: true, runs: "x" }, { down: false, runs: "x" }]);
+  check("a screen reader hears one sentence, connection first", [spoken(null), spoken({ down: true, runs: "2 runs wait for studio" })], ["", "Not connected. What you see may be old. 2 runs wait for studio"]);
+  const line = source("shell/StatusLine.tsx");
+  const barred = /page === "runtimes"/.test(source("App.tsx").split("\n").find((one) => one.includes("const barred")) ?? "");
+  check("the runs link is drawn only for a role that App.tsx lets onto that page; Reconnect is for every role", [barred, line.includes("rightsOf(state.workspace?.role).write"), (line.match(/onClick=/g) ?? []).length], [true, true, 2]);
+  const shell = source("shell/Shell.tsx");
+  check("the shell holds the line and no longer says live updates", [shell.includes("<StatusLine"), /Live updates/.test(shell + source("shell/StatusLine.tsx"))], [true, false]);
+  check("the line is a status region and slides without motion for those who ask", [/role="status"/.test(source("shell/StatusLine.tsx")), source("shell/StatusLine.tsx").includes("motion-reduce:transition-none")], [true, true]);
+}

@@ -1,3 +1,4 @@
+import { DayTime } from "../DayTime";
 import { AlarmClock, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, FIELD, Icon, IconButton } from "../../ui/bits";
@@ -135,8 +136,8 @@ function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | nu
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
         </>
       }
     >
@@ -151,7 +152,7 @@ function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | nu
             <Pick label="Unit" items={UNIT_ITEMS} value={unit} onChange={(next) => setUnit(next as keyof typeof UNITS)} />
           </div>
         )}
-        {how === "at" && <Labelled label="Time">{(id) => <input id={id} type="datetime-local" value={at} onChange={(event) => setAt(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}</Labelled>}
+        {how === "at" && <DayTime label="Time" value={at} onChange={setAt} />}
         {how === "cron" && <ScheduleFields value={schedule} timezone={zone} onChange={setSchedule} onZone={setZone} />}
         {how === "condition" && (
           <>

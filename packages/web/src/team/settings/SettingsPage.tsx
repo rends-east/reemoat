@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Reac
 import { Button, Icon, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { at, go, type Route } from "../route";
-import { PageHeader } from "../shell/PageHeader";
+import { PageHeader, useShell } from "../shell/PageHeader";
 import { ProcessesPage } from "../processes/ProcessesPage";
 import { NewTool, ToolPage, ToolsSection } from "../tools/ToolsPage";
 import { AppearancePage } from "./AppearancePage";
@@ -61,6 +61,7 @@ export function SettingsPage({ route }: { route: Route }): ReactNode {
 
 function Frame({ id, label, tab }: { id: SectionId; label: string; tab: string | null }): ReactNode {
   const { state } = useApp();
+  const { phone } = useShell();
   const scroller = useRef<HTMLDivElement | null>(null);
   const [down, setDown] = useState(() => (scrolled.get(id) ?? 0) > 8);
   useLayoutEffect(() => {
@@ -82,9 +83,9 @@ function Frame({ id, label, tab }: { id: SectionId; label: string; tab: string |
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-ink">
       <PageHeader
-        plain={!down}
+        plain={!down && !phone}
         title={
-          down && (
+          (down || phone) && (
             <>
               <Icon as={SECTION_ICON[id]} size={15} className="text-muted" />
               <span className="truncate">{label}</span>

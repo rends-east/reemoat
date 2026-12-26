@@ -1,7 +1,9 @@
-import { Copy, KeyRound, Plus, Trash2, Unplug } from "lucide-react";
+import { Copy, Plus, Unplug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, FIELD, IconButton, Skeleton, TwoStep } from "../../ui/bits";
+import { Button, Empty, FIELD, IconButton, Skeleton } from "../../ui/bits";
+import { RowActions } from "../../ui/kit/RowActions";
+import { ConfirmAct } from "../settings/kit";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
 import { Choice, Labelled } from "../automation/Fields";
@@ -28,7 +30,7 @@ export function Connections(): ReactNode {
       {held === null ? (
         <Skeleton rows={2} />
       ) : held === "failed" ? (
-        <Empty failed action={<Button onClick={() => void store.git.loadConnections()}>Retry</Button>}>The connections did not load.</Empty>
+        <Empty failed action={<Button size="sm" onClick={() => void store.git.loadConnections()}>Retry</Button>}>The connections did not load.</Empty>
       ) : (
         <>
           {!held.configured && <p role="status" className="mb-2 rounded-md border border-edge-strong px-3 py-2 text-sm">{NOT_CONFIGURED}</p>}
@@ -38,7 +40,7 @@ export function Connections(): ReactNode {
           ))}
           {told !== null && <Secret told={told} onDone={() => setTold(null)} />}
           {held.canManage && held.configured && held.connections.length > 0 && form === null && (
-            <Button size="sm" onClick={() => setForm("new")}>
+            <Button size="sm" tone="ghost" onClick={() => setForm("new")}>
               <Plus size={13} aria-hidden />
               Add a connection
             </Button>
@@ -76,8 +78,8 @@ function Row({ connection, manages, onReplace, onSecret }: { connection: Connect
     }
   };
   return (
-    <div className="mb-2 rounded-lg border border-edge bg-surface px-4 py-3">
-      <p className="text-sm wrap-anywhere">
+    <div className="group/row relative mb-2 rounded-lg border border-edge bg-surface px-4 py-3">
+      <p className="pr-8 text-sm wrap-anywhere">
         <span className="font-medium">{connection.account}</span> on {providerName(provider)} at <Outside url={connection.instanceUrl}>{connection.instanceUrl}</Outside>
       </p>
       <p className="text-xs text-muted">{deliveryWords(connection, Date.now(), ago)}</p>
@@ -87,48 +89,43 @@ function Row({ connection, manages, onReplace, onSecret }: { connection: Connect
         <Hook provider={provider} path={connection.webhookPath} />
       </details>
       {manages && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {armed === null && <Button size="sm" onClick={onReplace}>Replace token</Button>}
-          {armed !== "disconnect" && (
-            <TwoStep
-              armed={armed === "rotate"}
-              onArm={(next) => setArmed(next ? "rotate" : null)}
-              question="Make a new webhook secret? The old one stops working at once."
-              act={{ label: "Make new" }}
-              onAct={() => act(async (w) => onSecret(await store.client.git.rotateWebhook(w, connection.id)))}
-              rest={
-                <Button size="sm" onClick={() => setArmed("rotate")}>
-                  <KeyRound size={13} aria-hidden />
-                  New secret
-                </Button>
-              }
-            />
-          )}
-          {armed !== "rotate" && (
-            <TwoStep
-              armed={armed === "disconnect"}
-              onArm={(next) => setArmed(next ? "disconnect" : null)}
-              question={
-                provider === "github"
-                  ? "Disconnect? The token and secret are erased; pull requests and their links stay."
-                  : `Disconnect? The token and secret are erased, and its ${provider === "gitlab" ? "merge requests" : "pull requests"} leave every task.`
-              }
-              act={{ label: "Disconnect", danger: true, icon: Trash2 }}
-              onAct={() =>
-                act(async (w) => {
-                  await store.client.git.disconnect(w, connection.id);
-                  onSecret(null);
-                })
-              }
-              rest={
-                <Button size="sm" onClick={() => setArmed("disconnect")}>
-                  <Unplug size={13} aria-hidden />
-                  Disconnect
-                </Button>
-              }
-            />
-          )}
-        </div>
+        <RowActions
+          label={`Actions for ${connection.account}`}
+          items={[
+            { kind: "act", label: "Replace token…", onPick: onReplace },
+            { kind: "act", label: "New secret…", onPick: () => setArmed("rotate") },
+            { kind: "line" },
+            { kind: "act", label: "Disconnect…", danger: true, onPick: () => setArmed("disconnect") },
+          ]}
+        />
+      )}
+      {armed === "rotate" && (
+        <ConfirmAct
+          title="Make a new webhook secret?"
+          words="The old one stops working at once."
+          act="Make new"
+          danger={false}
+          onAct={() => void act(async (w) => onSecret(await store.client.git.rotateWebhook(w, connection.id)))}
+          onClose={() => setArmed(null)}
+        />
+      )}
+      {armed === "disconnect" && (
+        <ConfirmAct
+          title="Disconnect?"
+          words={
+            provider === "github"
+              ? "The token and secret are erased; pull requests and their links stay."
+              : `The token and secret are erased, and its ${provider === "gitlab" ? "merge requests" : "pull requests"} leave every task.`
+          }
+          act="Disconnect" icon={Unplug}
+          onAct={() =>
+            void act(async (w) => {
+              await store.client.git.disconnect(w, connection.id);
+              onSecret(null);
+            })
+          }
+          onClose={() => setArmed(null)}
+        />
       )}
     </div>
   );
@@ -235,8 +232,8 @@ function TokenForm({ old, onConnected, onCancel }: { old: Connection | null; onC
       </Labelled>
       {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
       <div className="flex gap-2">
-        <Button type="submit" tone="primary" disabled={busy || typed.trim() === "" || (server && address.trim() === "")}>Connect</Button>
-        {onCancel !== null && <Button onClick={onCancel}>Cancel</Button>}
+        <Button size="sm" type="submit" tone="primary" disabled={busy || typed.trim() === "" || (server && address.trim() === "")}>Connect</Button>
+        {onCancel !== null && <Button size="sm" onClick={onCancel}>Cancel</Button>}
       </div>
     </form>
   );

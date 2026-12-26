@@ -14,7 +14,7 @@ interface Shown {
   revision: number;
 }
 
-export function EnvTab({ agent }: { agent: AgentDetail }): ReactNode {
+export function EnvTab({ agent, active = true }: { agent: AgentDetail; active?: boolean }): ReactNode {
   const { store, state } = useApp();
   const [shown, setShown] = useState<Shown | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -38,6 +38,10 @@ export function EnvTab({ agent }: { agent: AgentDetail }): ReactNode {
       window.removeEventListener("pagehide", gone);
     };
   }, []);
+
+  useEffect(() => {
+    if (!active) setShown((held) => (held === null ? null : { ...held, rows: leftEnv(held.rows) }));
+  }, [active]);
 
   const failed = (cause: unknown): void => {
     if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
@@ -85,7 +89,7 @@ export function EnvTab({ agent }: { agent: AgentDetail }): ReactNode {
     return (
       <div className="flex flex-col items-start gap-2">
         <p className="text-sm text-muted">{count === 0 ? "No variables are set." : `${count} ${count === 1 ? "variable is" : "variables are"} set. The values are hidden.`}</p>
-        <Button disabled={busy} onClick={() => void show()}>
+        <Button size="sm" disabled={busy} onClick={() => void show()}>
           <Icon as={Eye} size={13} />
           Show
         </Button>
@@ -125,8 +129,8 @@ export function EnvTab({ agent }: { agent: AgentDetail }): ReactNode {
         </Button>
       </span>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" tone="primary" disabled={problem !== null || busy}>Save</Button>
-        <Button tone="ghost" onClick={() => setShown(null)}>
+        <Button size="sm" type="submit" tone="primary" disabled={problem !== null || busy}>Save</Button>
+        <Button size="sm" tone="ghost" onClick={() => setShown(null)}>
           <Icon as={EyeOff} size={13} />
           Hide and discard
         </Button>

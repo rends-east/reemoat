@@ -1,15 +1,16 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText, meansRouteAbsent } from "../../http";
-import { Button, Icon, SETTINGS_HEADING, SETTINGS_SECTION } from "../../ui/bits";
+import { Button, Icon } from "../../ui/bits";
+import { HEADING, SECTION } from "../parts";
 
 /** A part of the machine page: nothing in it is asked for until it is opened. */
 export function Part({ title, children }: { title: string; children: ReactNode }): ReactNode {
   const [open, setOpen] = useState(false);
   return (
-    <section aria-label={title} className={SETTINGS_SECTION}>
+    <section aria-label={title} className={SECTION}>
       <h2>
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`tap flex min-h-9 w-full items-center gap-2 text-left ${SETTINGS_HEADING}`}>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`tap flex min-h-9 w-full items-center gap-2 text-left ${HEADING}`}>
           <span className="min-w-0 flex-1">{title}</span>
           <Icon as={open ? ChevronDown : ChevronRight} size={14} className="shrink-0 text-muted" />
         </button>

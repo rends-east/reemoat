@@ -34,8 +34,8 @@ export function AccessTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (ag
       <AccessPick choice={held.choice} people={held.people} onChange={(choice, people) => setEdited({ choice, people })} />
       {edited !== null && JSON.stringify(access) !== JSON.stringify(accessOf(saved.choice, saved.people)) && (
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" tone="primary" disabled={access === null}>Save</Button>
-          <Button tone="ghost" onClick={() => setEdited(null)}>Discard changes</Button>
+          <Button size="sm" type="submit" tone="primary" disabled={access === null}>Save</Button>
+          <Button size="sm" tone="ghost" onClick={() => setEdited(null)}>Discard changes</Button>
         </div>
       )}
     </form>

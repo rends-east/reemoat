@@ -106,9 +106,9 @@ export function ServerForm({ server, agentId, onSaved, onCancel }: { server: Ser
       )}
       {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" tone="primary" disabled={busy || form.name.trim() === "" || (base !== null && untouched(form, base))}>{base === null ? "Add" : "Save"}</Button>
-        {base !== null && !untouched(form, base) && <Button onClick={theirs}>Discard</Button>}
-        {onCancel !== undefined && <Button tone="ghost" onClick={onCancel}>Cancel</Button>}
+        <Button size="sm" type="submit" tone="primary" disabled={busy || form.name.trim() === "" || (base !== null && untouched(form, base))}>{base === null ? "Add" : "Save"}</Button>
+        {base !== null && !untouched(form, base) && <Button size="sm" onClick={theirs}>Discard</Button>}
+        {onCancel !== undefined && <Button size="sm" tone="ghost" onClick={onCancel}>Cancel</Button>}
       </div>
     </form>
   );

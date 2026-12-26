@@ -126,7 +126,7 @@ function Provider({ daemon, system, signedThrough, onChanged }: { daemon: Machin
         (removing ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <p className="text-sm">New sessions pointed at {system.displayName} will refuse to start.</p>
-            <DangerButton icon={Trash2} disabled={busy} onClick={() => void run(() => daemon.client.removeSystemKey(system.id), "Removed.")}>Remove</DangerButton>
+            <DangerButton size="sm" icon={Trash2} disabled={busy} onClick={() => void run(() => daemon.client.removeSystemKey(system.id), "Removed.")}>Remove</DangerButton>
             <Button size="sm" onClick={() => setRemoving(false)}>Cancel</Button>
           </div>
         ) : (

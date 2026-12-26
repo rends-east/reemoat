@@ -72,7 +72,7 @@ export function LinkDialog({ bot, links, onClose, onLinked }: { bot: Bot; links:
       {done !== null ? (
         <div className="flex flex-col items-start gap-3">
           <p role="status" className="text-sm">Linked: {done.accountName || `your ${name} account`} can now write to this agent.</p>
-          <Button tone="primary" onClick={onClose}>Done</Button>
+          <Button size="sm" tone="primary" onClick={onClose}>Done</Button>
         </div>
       ) : error !== null ? (
         <p role="alert" className="text-sm text-danger">{error}</p>

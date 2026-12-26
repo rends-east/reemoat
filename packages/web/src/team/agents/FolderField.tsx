@@ -123,7 +123,7 @@ function FolderBrowser({ machineId, machineName, start, onUse, onClose }: { mach
       title={`Choose a folder on ${machineName}`}
       onClose={onClose}
       footer={
-        <Button
+        <Button size="sm"
           tone="primary"
           disabled={ready === null || homeLike(ready.path)}
           title={ready !== null && homeLike(ready.path) ? "Open a project's folder first" : undefined}

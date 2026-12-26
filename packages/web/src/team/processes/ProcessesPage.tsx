@@ -2,6 +2,8 @@ import type { TeamProcess, TeamStep } from "@reemoat/protocol";
 import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Badge, Button, Empty, IconButton, Skeleton } from "../../ui/bits";
+import type { MenuItem } from "../../ui/kit/menuModel";
+import { MoreMenu } from "../MoreMenu";
 import { useApp } from "../context";
 import { Modal, PageBody, StatusMark, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
@@ -21,7 +23,7 @@ export function ProcessesPage({ id }: { id: string | null }): ReactNode {
   const writes = rightsOf(state.workspace?.role).write;
   const back = id === null ? undefined : <IconButton icon={ArrowLeft} label="All processes" size="bar" onClick={list} />;
   if (state.processes === null) {
-    const waiting = state.processesFailed ? <Empty failed action={<Button onClick={() => void store.loadProcesses()}>Retry</Button>}>The processes did not load.</Empty> : <Skeleton rows={3} />;
+    const waiting = state.processesFailed ? <Empty failed action={<Button size="sm" onClick={() => void store.loadProcesses()}>Retry</Button>}>The processes did not load.</Empty> : <Skeleton rows={3} />;
     if (id === null) return <SettingsBody title="Processes & statuses" wide>{waiting}</SettingsBody>;
     return (
       <>
@@ -48,7 +50,7 @@ export function ProcessesPage({ id }: { id: string | null }): ReactNode {
         <PageHeader title="Process" back={back} />
         <PageBody>
           <p role="status" className="text-sm text-muted">This process is not here. It was deleted, or it is not shared with you.</p>
-          <Button className="mt-3" onClick={list}>All processes</Button>
+          <Button size="sm" className="mt-3" onClick={list}>All processes</Button>
         </PageBody>
       </>
     );
@@ -60,7 +62,7 @@ export function ProcessesPage({ id }: { id: string | null }): ReactNode {
       wide
       actions={
         writes && (
-          <Button tone="primary" onClick={() => go(href.process("new"))}>
+          <Button size="sm" tone="primary" onClick={() => go(href.process("new"))}>
             <Plus size={14} aria-hidden="true" /> New process
           </Button>
         )
@@ -110,8 +112,15 @@ function One({ process }: { process: TeamProcess }): ReactNode {
   return (
     <>
       <PageHeader back={<IconButton icon={ArrowLeft} label="All processes" size="bar" onClick={list} />} title={<span className="truncate">{process.name}</span>}>
-        {change && !editing && <IconButton icon={Pencil} label="Edit process" size="nav" onClick={() => setEditing(true)} />}
-        {change && !process.isDefault && <IconButton icon={Trash2} label="Delete process" size="nav" onClick={() => (setError(null), setRemoving(true))} />}
+        {change && (!editing || !process.isDefault) && (
+          <MoreMenu
+            label="Process actions"
+            items={[
+              ...(editing ? [] : ([{ kind: "act", label: "Edit…", icon: Pencil, onPick: () => setEditing(true) }] satisfies MenuItem[])),
+              ...(process.isDefault ? [] : ([{ kind: "line" }, { kind: "act", label: "Delete…", icon: Trash2, danger: true, onPick: () => (setError(null), setRemoving(true)) }] satisfies MenuItem[])),
+            ]}
+          />
+        )}
       </PageHeader>
       <PageBody>
         {editing && change ? (
@@ -145,8 +154,8 @@ function One({ process }: { process: TeamProcess }): ReactNode {
           onClose={() => setRemoving(false)}
           footer={
             <>
-              <Button onClick={() => setRemoving(false)}>Cancel</Button>
-              <Button tone="primary" onClick={() => void remove()}>Delete</Button>
+              <Button size="sm" onClick={() => setRemoving(false)}>Cancel</Button>
+              <Button size="sm" tone="primary" onClick={() => void remove()}>Delete</Button>
             </>
           }
         >

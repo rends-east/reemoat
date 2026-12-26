@@ -183,7 +183,7 @@ function GroupFoot({ chat, running }: { chat: Chat; running: Run | null }): Reac
   if (running === null) return <div className="pb-2" />;
   return (
     <div className="mb-2 flex justify-end">
-      <Button disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (w, api) => api.stop(w, chat.id))}>
+      <Button size="sm" disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (w, api) => api.stop(w, chat.id))}>
         <Icon as={Square} size={13} />
         Stop
       </Button>

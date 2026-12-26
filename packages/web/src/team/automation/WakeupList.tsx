@@ -55,7 +55,7 @@ export function WakeupList(): ReactNode {
           <input aria-label="Find in instructions" placeholder="Find in instructions" maxLength={256} value={query.q} onChange={(event) => narrow({ q: event.target.value })} className={`min-w-0 sm:col-span-2 ${FIELD}`} />
         </div>
         {found !== null && "error" in found ? (
-          <Empty failed action={<Button onClick={reload}>Retry</Button>}>{found.error}</Empty>
+          <Empty failed action={<Button size="sm" onClick={reload}>Retry</Button>}>{found.error}</Empty>
         ) : list === null ? (
           <Skeleton rows={4} />
         ) : list.wakeups.length === 0 ? (

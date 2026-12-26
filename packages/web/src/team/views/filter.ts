@@ -3,6 +3,7 @@ import {
   FILTER_DUES, FILTER_PROJECT_STATUSES, FILTER_RELATIONS, FILTER_SPANS, VIEW_LIMITS, VIEW_PRIORITIES,
   type FilterCondition, type FilterField, type FilterGroup, type FilterValue, type ViewFilter,
 } from "@reemoat/protocol";
+import { dayText, todayOf } from "../../ui/kit/days";
 import { liveStatuses, SYSTEM, type Status } from "../statuses";
 
 export const FIELD_NAME: Record<FilterField, string> = {
@@ -57,19 +58,27 @@ export function choices(field: FilterField, named: Named): Choice[] {
 
 export const spanValue = (value: FilterValue): value is { from: string; to: string } => typeof value === "object";
 
-export function conditionWords(condition: FilterCondition, named: Named): string {
+/** A span as the page says days everywhere: "Dec 26", "Dec 1 to Dec 26", "from Dec 1", "until Dec 26". */
+export function spanWords(span: { from: string; to: string }, today: string): string {
+  const from = span.from === "" ? "" : dayText(span.from, today);
+  const to = span.to === "" ? "" : dayText(span.to, today);
+  if (from !== "" && to !== "") return from === to ? from : `${from} to ${to}`;
+  return from !== "" ? `from ${from}` : to !== "" ? `until ${to}` : "";
+}
+
+export function conditionWords(condition: FilterCondition, named: Named, today: string = todayOf(new Date())): string {
   const all = condition.field === "status" ? (named.statuses ?? SYSTEM).map((one) => ({ value: one.key, label: one.name })) : choices(condition.field, named);
   const known = new Map(all.map((one) => [one.value, one.label]));
-  const said = condition.values.map((value) => (spanValue(value) ? `${value.from} to ${value.to}` : (known.get(value) ?? "Unknown")));
+  const said = condition.values.map((value) => (spanValue(value) ? spanWords(value, today) : (known.get(value) ?? "Unknown")));
   const shown = said.length > 3 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} more` : said.join(", ");
   return `${FIELD_NAME[condition.field]}${condition.not === true ? " is not" : ":"} ${shown}`;
 }
 
 export const isGroup = (rule: FilterCondition | FilterGroup): rule is FilterGroup => "rules" in rule;
 
-export function ruleWords(rule: FilterCondition | FilterGroup, named: Named): string {
-  if (!isGroup(rule)) return conditionWords(rule, named);
-  const inner = rule.rules.filter((one) => one.values.length > 0).map((one) => conditionWords(one, named));
+export function ruleWords(rule: FilterCondition | FilterGroup, named: Named, today: string = todayOf(new Date())): string {
+  if (!isGroup(rule)) return conditionWords(rule, named, today);
+  const inner = rule.rules.filter((one) => one.values.length > 0).map((one) => conditionWords(one, named, today));
   return `${rule.match === "any" ? "Any of" : "All of"}: ${inner.join("; ") || "nothing yet"}`;
 }
 

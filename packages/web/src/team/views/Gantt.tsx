@@ -7,7 +7,7 @@ import { DueDate, StatusMark, taskKey } from "../parts";
 import { href } from "../route";
 import { closed, dayWords, localDay } from "../ties";
 import type { Task } from "../types";
-import { barOf, DAY_WIDTH, daysBetween, spanOf, split, type Span } from "./dates";
+import { barOf, DAY_WIDTH, daysBetween, filled, monthWords, spanOf, split, type Span } from "./dates";
 import { useSettled } from "./groups";
 import { openFromLink } from "./open";
 
@@ -21,7 +21,8 @@ const Bar = memo(function Bar({ task, first, days, label }: { task: Task; first:
     <div className="flex h-9 border-b border-edge [content-visibility:auto] [contain-intrinsic-size:auto_2.25rem]">
       <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} title={`${taskKey(task)} ${task.title}, ${said}`} className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-edge bg-surface px-2 text-sm hover:bg-raised" style={{ width: label }}>
         <StatusMark status={task.status} />
-        <span className="truncate">{task.title}</span>
+        <span className="hidden w-14 shrink-0 truncate text-2xs text-faint tabular-nums sm:block">{taskKey(task)}</span>
+        <span className="min-w-0 flex-1 truncate">{task.title}</span>
         <span className="sr-only">{said}</span>
       </a>
       <div className="relative shrink-0" style={{ width: days * DAY_WIDTH }}>
@@ -35,20 +36,36 @@ const Bar = memo(function Bar({ task, first, days, label }: { task: Task; first:
 
 function Head({ span, label, today }: { span: Span; label: number; today: string }): ReactNode {
   const days = useMemo(() => Array.from({ length: span.days }, (_, index) => addDays(span.first, index)), [span.first, span.days]);
+  const months = useMemo(() => {
+    const out: { first: string; count: number }[] = [];
+    for (const one of days) {
+      const last = out.at(-1);
+      if (last !== undefined && last.first.slice(0, 7) === one.slice(0, 7)) last.count += 1;
+      else out.push({ first: one, count: 1 });
+    }
+    return out;
+  }, [days]);
   return (
     <div className="sticky top-0 z-20 flex border-b border-edge bg-raised">
       <div className="sticky left-0 z-10 shrink-0 border-r border-edge bg-raised px-2 text-2xs font-semibold text-muted" style={{ width: label }}>
-        <span className="flex h-10 items-end pb-1">Task</span>
+        <span className="flex h-11 items-end pb-1">Task</span>
       </div>
-      {days.map((one, index) => {
-        const date = Number(one.slice(8));
-        return (
-          <div key={one} className={`relative flex h-10 shrink-0 flex-col justify-end pb-1 text-center text-2xs tabular-nums ${one === today ? "font-bold text-brand" : "text-faint"}`} style={{ width: DAY_WIDTH }}>
-            {(date === 1 || index === 0) && <span className="absolute top-1 left-1 font-semibold whitespace-nowrap text-muted">{new Date(`${one}T12:00:00Z`).toLocaleDateString("en", { month: "short", year: "2-digit" })}</span>}
-            {date}
-          </div>
-        );
-      })}
+      <div className="flex flex-col">
+        <div className="flex h-5">
+          {months.map((one) => (
+            <div key={one.first} className="overflow-clip" style={{ width: one.count * DAY_WIDTH }}>
+              <span className="sticky inline-block pl-1 text-2xs leading-5 font-semibold whitespace-nowrap text-muted" style={{ left: label }}>{monthWords(one.first, span.first)}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex h-6">
+          {days.map((one) => (
+            <div key={one} className={`flex shrink-0 items-start justify-center text-2xs tabular-nums ${one === today ? "font-bold text-brand" : "text-faint"}`} style={{ width: DAY_WIDTH }}>
+              {Number(one.slice(8))}
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -62,18 +79,28 @@ export function Gantt({ groups }: LayoutProps): ReactNode {
   const tasks = groups[0]?.tasks;
   const { dated, undated } = useMemo(() => split(tasks ?? []), [tasks]);
   const today = localDay(Date.now());
-  const span = useMemo(() => spanOf(dated, today), [dated, today]);
+  const [width, setWidth] = useState(0);
   const label = phone ? 140 : 260;
+  const span = useMemo(() => filled(spanOf(dated, today), Math.ceil((width - label) / DAY_WIDTH)), [dated, today, width, label]);
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (node === null) return;
+    const read = (): void => setWidth(node.clientWidth);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
   // Opened at today, a few days of the past still in sight.
   useLayoutEffect(() => {
     if (scroller.current !== null) scroller.current.scrollLeft = Math.max(0, (daysBetween(span.first, today) - 3) * DAY_WIDTH);
   }, [span.first, today]);
   return (
-    <div className="relative min-h-0 flex-1 overflow-y-auto">
-      <div ref={scroller} className="max-h-[70dvh] min-w-0 overflow-auto border-b border-edge" role="region" aria-label="Dates" tabIndex={0}>
+    <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-x-contain">
+      <div ref={scroller} className="max-h-[70dvh] min-w-0 overscroll-x-contain overflow-auto border-b border-edge" role="region" aria-label="Dates" tabIndex={0}>
         <div className="relative w-max">
           <Head span={span} label={label} today={today} />
-          <div aria-hidden="true" className="absolute top-10 bottom-0 w-0.5 bg-brand/40" style={{ left: label + (daysBetween(span.first, today) + 0.5) * DAY_WIDTH }} />
+          <div aria-hidden="true" className="absolute top-11 bottom-0 w-0.5 bg-brand/40" style={{ left: label + (daysBetween(span.first, today) + 0.5) * DAY_WIDTH }} />
           {dated.slice(0, settled ? limit : 20).map((task) => (
             <Bar key={task.id} task={task} first={span.first} days={span.days} label={label} />
           ))}

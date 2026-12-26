@@ -42,7 +42,7 @@ export function Plugins({ daemon, onChanged }: { daemon: MachineDaemon; onChange
         </ul>
       )}
       <div className="mt-3 flex flex-col gap-2">
-        <Button className="self-start" onClick={() => input.current?.click()}>Install from a file</Button>
+        <Button size="sm" className="self-start" onClick={() => input.current?.click()}>Install from a file</Button>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -128,8 +128,8 @@ function Row({ daemon, plugin, onChanged }: { daemon: MachineDaemon; plugin: Plu
           onClose={() => setAsking(false)}
           footer={
             <>
-              <Button onClick={() => setAsking(false)}>Cancel</Button>
-              <DangerButton icon={Trash2} disabled={busy} onClick={() => void run(() => daemon.client.removePlugin(plugin.id), "Removed")}>Remove</DangerButton>
+              <Button size="sm" onClick={() => setAsking(false)}>Cancel</Button>
+              <DangerButton size="sm" icon={Trash2} disabled={busy} onClick={() => void run(() => daemon.client.removePlugin(plugin.id), "Removed")}>Remove</DangerButton>
             </>
           }
         >
@@ -232,8 +232,8 @@ function Install({ daemon, wanted, onClose, onDone }: { daemon: MachineDaemon; w
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone={unread ? "plain" : "primary"} disabled={peek === null || busy} onClick={() => void install(peek?.kind === "ok" ? peek.manifest : null)}>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone={unread ? "plain" : "primary"} disabled={peek === null || busy} onClick={() => void install(peek?.kind === "ok" ? peek.manifest : null)}>
             {busy ? <Spinner /> : !unread ? "Install it" : wanted.kind === "file" ? "Install without reading it" : "Install only if it asks for nothing"}
           </Button>
         </>

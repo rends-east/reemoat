@@ -25,8 +25,8 @@ export function MappingDialog({ plan, into, onApply, onClose }: { plan: TeamProc
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" disabled={busy} onClick={() => void apply()}>Move and save</Button>
+          <Button size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void apply()}>Move and save</Button>
         </>
       }
     >

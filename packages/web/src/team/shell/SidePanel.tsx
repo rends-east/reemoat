@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Plus, Repeat, Search, SlidersHorizontal, UserRound } from "lucide-react";
+import { AlertCircle, BarChart3, Blocks, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Plus, Repeat, SlidersHorizontal, Sparkles, UserRound, Users, Monitor } from "lucide-react";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useAuto } from "../automation/hooks";
 import { groupAutopilots } from "../automation/words";
@@ -20,10 +20,12 @@ import { Pinned } from "../views/Pinned";
 import { BUILTIN, BUILTIN_NAME, isBuiltin } from "../views/places";
 import { closed as finishedTask } from "../ties";
 
-function Title({ children, action }: { children: ReactNode; action?: ReactNode }): ReactNode {
+function Title({ children, action, to, active = false }: { children: ReactNode; action?: ReactNode; to?: string; active?: boolean }): ReactNode {
   return (
     <div className="mt-3 flex min-h-8 items-center gap-2 px-2 first:mt-0">
-      <h3 className="min-w-0 flex-1 truncate text-2xs font-semibold text-faint">{children}</h3>
+      <h3 className="min-w-0 flex-1 truncate text-2xs font-semibold text-faint">
+        {to === undefined ? children : <a href={to} aria-current={active ? "page" : undefined} className={`tap block truncate hover:text-fg ${active ? "text-fg" : ""}`}>{children}</a>}
+      </h3>
       {action}
     </div>
   );
@@ -87,7 +89,13 @@ function AutomationPanel({ route }: { route: Route }): ReactNode {
         <div key={group.title}>
           <Title>{group.title}</Title>
           {group.items.map((one) => (
-            <Row key={one.id} to={href.autopilot(one.id)} active={route.id === one.id}>{one.title}</Row>
+            <Row
+              key={one.id}
+              to={href.autopilot(one.id)}
+              active={route.id === one.id}
+            >
+              {one.title}
+            </Row>
           ))}
         </div>
       ))}
@@ -109,11 +117,6 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
   const projects = state.projects.filter((one) => !one.archived);
   return (
     <>
-      <button type="button" onClick={ui.search} className="tap mb-2 flex min-h-8 w-full items-center gap-2 rounded-md border border-edge-strong px-2 text-left text-xs text-muted hover:bg-raised">
-        <Icon as={Search} size={13} />
-        <span className="min-w-0 flex-1 truncate">Search tasks…</span>
-        <kbd className="shrink-0 text-2xs text-faint">⌘K</kbd>
-      </button>
       <Pinned route={route} />
       {route.page === "inbox" ? (
         <Row icon={Inbox} to={href.page("work", "inbox")} active>Inbox</Row>
@@ -178,23 +181,26 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
   const { state, ui } = useApp();
   const waiting = state.tasks.filter((task) => task.status === "in_review" || task.status === "blocked");
   const working = state.tasks.filter((task) => isActive(task.run) && task.run?.status === "running");
+  const writes = rightsOf(state.workspace?.role).write;
+  const count = (value: number | string): ReactNode => <span className="text-2xs text-faint tabular-nums">{value}</span>;
+  const online = state.machines.filter((one) => one.online).length;
+  const agentsHere = route.page === "" || (route.page === "agents" && route.id === null);
   return (
     <>
-      <Title>Needs attention</Title>
+      {waiting.length > 0 && <Title>Needs attention</Title>}
       {waiting.map((task) => (
         <Row key={task.id} icon={AlertCircle} to={href.task(task.id)}>{task.title}</Row>
       ))}
-      {waiting.length === 0 && <p className="px-2 py-1 text-xs text-faint">Nobody is waiting.</p>}
-      <Title>Working now</Title>
+      {working.length > 0 && <Title>Working now</Title>}
       {working.map((task) => (
         <Row key={task.id} to={href.task(task.id)} lead={<AgentAvatar agent={state.agents.find((one) => one.id === task.run?.agentId)} size={20} />}>{task.title}</Row>
       ))}
-      {working.length === 0 && <p className="px-2 py-1 text-xs text-faint">Nobody is working.</p>}
-      <Title action={rightsOf(state.workspace?.role).write && <IconButton icon={Plus} label="New agent" size="sm" onClick={ui.newAgent} />}>Agents</Title>
+      <Title to={href.page("team", "agents")} active={agentsHere} action={writes && <IconButton icon={Plus} label="New agent" size="sm" onClick={ui.newAgent} />}>Agents</Title>
       {state.agents.filter((one) => one.archived !== true).map((agent) => (
         <Row
           key={agent.id}
-          to={rightsOf(state.workspace?.role).write ? href.agent(agent.id) : href.section("team")}
+          to={writes ? href.agent(agent.id) : href.section("team")}
+          active={route.page === "agents" && route.id === agent.id}
           lead={<AgentAvatar agent={agent} size={20} dim={!agent.online} />}
           trailing={!agent.online && <span className="text-2xs text-faint">offline</span>}
         >
@@ -202,9 +208,9 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
         </Row>
       ))}
       {state.agents.length === 0 && <p className="px-2 py-1 text-xs text-faint">No agents yet.</p>}
-      {rightsOf(state.workspace?.role).write && (
+      {writes && (
         <>
-          <Title action={<IconButton icon={Plus} label="New squad" size="sm" onClick={newSquad} />}>Squads</Title>
+          <Title to={href.page("team", "squads")} active={route.page === "squads" && route.id === null} action={<IconButton icon={Plus} label="New squad" size="sm" onClick={newSquad} />}>Squads</Title>
           {state.squads.map((squad) => (
             <Row key={squad.id} to={href.squad(squad.id)} active={route.page === "squads" && route.id === squad.id} lead={<SquadMark size={15} />}>
               {squad.name}
@@ -214,13 +220,13 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
         </>
       )}
       <Title>Resources</Title>
-      <Row to={href.section("team")}>Members</Row>
-      {rightsOf(state.workspace?.role).write && (
+      <Row icon={Users} to={href.page("team", "people")} active={route.page === "people"} trailing={count(state.members.length)}>Members</Row>
+      {writes && (
         <>
-          <Row to={soon("team", "skills")} active={route.page === "skills"}>Skills</Row>
-          <Row to={href.apps} active={route.page === "apps"}>Apps</Row>
-          <Row to={soon("team", "runtimes")} active={route.page === "runtimes"}>Runtimes</Row>
-          <Row to={href.analytics()} active={route.page === "analytics"}>Analytics</Row>
+          <Row icon={Sparkles} to={soon("team", "skills")} active={route.page === "skills"} trailing={state.skills === null ? undefined : count(state.skills.length)}>Skills</Row>
+          <Row icon={Blocks} to={href.apps} active={route.page === "apps"}>Apps</Row>
+          <Row icon={Monitor} to={soon("team", "runtimes")} active={route.page === "runtimes" || route.page === "machines"} trailing={count(`${online} online`)}>Machines</Row>
+          <Row icon={BarChart3} to={href.analytics()} active={route.page === "analytics"}>Analytics</Row>
         </>
       )}
     </>

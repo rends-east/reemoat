@@ -27,7 +27,7 @@ export function AppAccountPage({ serverId, accountId }: { serverId: string; acco
       <PageHeader title={<span className="truncate">{app === undefined ? "Account" : `${app.name}: ${whose}`}</span>} back={back} />
       <PageBody>
         {held === null ? (
-          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
+          failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
         ) : app === undefined || account === undefined || (account.scope === "team" && !isStaff(state.workspace?.role)) ? (
           <Empty>This is not here.</Empty>
         ) : (
@@ -61,7 +61,7 @@ function Body({ name, account, reload }: { name: string; account: Account; reloa
       {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
       {account.state !== "active" && (
         <div className="mt-2">
-          <Button tone="primary" disabled={busy} onClick={() => void act(() => connect(api, w, account.serverId, account.scope))}>Sign in again</Button>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void act(() => connect(api, w, account.serverId, account.scope))}>Sign in again</Button>
         </div>
       )}
       <Section title="What agents may do">
