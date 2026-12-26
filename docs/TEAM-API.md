@@ -449,6 +449,11 @@ Each person reads and changes their own.
 - `GET W/analytics` member. `?days&tz&projectId&machineId`; another's machine is for staff.
 - `GET W/limits` member.
 - `PUT W/limits` owner. `{atOnce, perDay, storageBytes}`, each a number or null.
+- `GET W/plans` member; a guest is refused. What is left of each agent program's plan, on the machines the machine list
+  shows this person: `{plans: [{machineId, harness, observedAt, plan, windows, credits}]}`. A window is `{kind, model,
+  usedPercent, minutes, resetsAt, status}`, `kind` one of `session`, `weekly`, `monthly`, `other`; times are in
+  milliseconds. The feed says `plan.changed` `{machineId}` to the same people. A machine reports over its link with
+  `plans` `{id, snapshots}`; an older `observedAt` never replaces a newer one.
 - `POST W/tickets` reader. A ticket for the live feed.
 
 ## Programs outside

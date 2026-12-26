@@ -1,6 +1,6 @@
 import { useChats } from "../chat/box";
 import { BookOpen, CircleHelp, FileText, Gauge, Inbox, LogOut, MessageSquare, Monitor, Moon, Repeat, Search, Server, Settings, SquarePen, Sun, User, Users } from "lucide-react";
-import { useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { subscribeTheme } from "../../theme";
 import { appearance, APPEARANCES, chooseAppearance } from "../account/appearance";
 import { Icon, Menu, menuRow, MENU_HEADING, TAP_GROW_Y } from "../../ui/bits";
@@ -8,6 +8,8 @@ import { useApp } from "../context";
 import { PersonAvatar } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Section } from "../route";
+import { usePlans } from "../usage/hooks";
+import { PlansPanel } from "../usage/PlansPanel";
 import { Switcher } from "./Switcher";
 
 export const SECTION_NAME: Record<Section, string> = {
@@ -33,7 +35,7 @@ function hasDraft(): boolean {
 }
 
 /** The narrow strip of sections; in the phone's drawer every icon carries its name. */
-export function Rail({ section, page = "", labelled }: { section: Section; page?: string; labelled: boolean }): ReactNode {
+export function Rail({ section, labelled }: { section: Section; labelled: boolean }): ReactNode {
   const { store, ui, state } = useApp();
   const { chats } = useChats(store.chat);
   const unreadWork = state.inbox?.filter((row) => row.unread).length ?? 0;
@@ -82,12 +84,37 @@ export function Rail({ section, page = "", labelled }: { section: Section; page?
         <span className="my-1 h-px w-6 shrink-0 bg-edge" />
         {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one)))}
         <span className="flex-1" />
-        {rightsOf(state.workspace?.role).write && item("Limits", Gauge, () => go(href.page("settings", "limits")), section === "settings" && page === "limits")}
+        <PlanButton labelled={labelled} />
         {item("Help", CircleHelp, ui.help)}
-        {item("Settings", Settings, () => go(href.section("settings")), section === "settings" && page !== "limits")}
+        {item("Settings", Settings, () => go(href.section("settings")), section === "settings")}
       </div>
       <AccountMenu />
     </nav>
+  );
+}
+
+function PlanButton({ labelled }: { labelled: boolean }): ReactNode {
+  const plans = usePlans();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  if (plans === null || plans.length === 0) return null;
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-label="Plan limits"
+        title="Plan limits"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className={`tap press relative flex flex-col items-center justify-center gap-0.5 rounded-md ${labelled ? "w-full py-1.5" : `h-9 w-9 ${TAP_GROW_Y}`} ${open ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"}`}
+      >
+        <Icon as={Gauge} size={18} />
+        {labelled && <span className="text-2xs">Plan limits</span>}
+      </button>
+      {open && <PlansPanel plans={plans} anchor={button} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 

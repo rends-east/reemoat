@@ -19,6 +19,7 @@ import { dropAcceptances, settleApprovals } from "./consent.js";
 import { lockWorkspaces, type Feed } from "./feed.js";
 import type { Identity, MachineIdentity } from "./identity.js";
 import { commandDone, commandTaken, toldDeclared, toldLaunches } from "./launches.js";
+import { toldPlans } from "./plans.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
 import { appendEvents, claimRuns, finishRun, settleRuns, startRun, waitRun, type Ack } from "./runs.js";
@@ -271,6 +272,7 @@ export class Hub {
       // Marked last, so a removal that failed half way can be asked again.
       await settleRuns(feed, machineId, null, this.tell);
       await pool.query("UPDATE machines SET removed_at = $2 WHERE id = $1", [machineId, Date.now()]);
+      await pool.query("DELETE FROM machine_plans WHERE machine_id = $1", [machineId]);
       await cancelQueuedOn(feed, machineId, this.tell);
     });
   }
@@ -290,6 +292,7 @@ export class Hub {
     const { machine, socket } = link;
     if (socket.readyState !== WebSocket.OPEN) return;
     const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
+    await pool.query("DELETE FROM machine_plans WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     // A computer that changed hands does not get the earlier owner's secrets.
     await pool.query("UPDATE agents SET env = NULL, args = NULL WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     const handed = await pool.query("SELECT a.id, a.workspace_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE h.id = $1 AND h.owner_id <> $2", [machine.id, machine.ownerId]);
@@ -345,6 +348,7 @@ export class Hub {
       link.update = { state: message.state, reason: clean(message.reason), wanted: message.wanted === null ? null : clean(message.wanted) };
       return this.notify(machineId);
     }
+    if (message.type === "plans") return toldPlans(feed, machineId, message.snapshots);
     if (message.type === "said") return said(feed, machineId, message.id, message.run, message.outcome, this.tell);
     if (message.type === "launches") return toldLaunches(feed, machineId, message.items);
     if (message.type === "declared") return toldDeclared(feed, machineId, message.runId, message.items);

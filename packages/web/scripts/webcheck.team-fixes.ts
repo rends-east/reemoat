@@ -33,7 +33,7 @@ process.stdout.write("\nthe team page: ways that lead somewhere\n");
 {
   check("a person found is opened", source("shell/Palette.tsx").includes("href.person(one.userId)"), true);
   check("a new task keeps what is open", source("shell/Palette.tsx").includes("title: needle, ...preset"), true);
-  check("Limits goes to the limits, for who sees them", /rightsOf\([^)]*\)\.write && item\("Limits", Gauge, \(\) => go\(href\.page\("settings", "limits"\)\)/.test(source("shell/Rail.tsx")), true);
+  check("Limits are still reached from the palette", source("shell/Palette.tsx").includes('href.page("settings", "limits")'), true);
   check("Agent settings opens the agent", source("chat/ChatPage.tsx").includes("go(href.agent(settings.id))"), true);
   const unbuilt = ["App.tsx", "parts.tsx", "board/NewTask.tsx", "chat/ChatPage.tsx"].filter((file) => /not built|NotBuilt/i.test(source(file)));
   check("nothing says it is not built", unbuilt, []);

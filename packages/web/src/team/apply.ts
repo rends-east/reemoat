@@ -55,6 +55,7 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
     case "hidden":
     case "git.changed":
     case "limits.changed":
+    case "plan.changed":
     case "skill.changed":
     case "skill.deleted":
     case "extensions.changed":

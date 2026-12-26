@@ -86,6 +86,8 @@ export interface SessionRuntime {
   describe(agent: AgentId): AgentLaunchConfig;
 
   agentCli(agent: AgentId): Promise<AgentCliChoice | null>;
+  /** The CLI and environment this agent runs with; null where no CLI is found. */
+  cliLaunch?(agent: AgentId): Promise<{ command: string; env: NodeJS.ProcessEnv } | null>;
 
   availability(): Promise<AgentAvailability[]>;
 

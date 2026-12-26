@@ -3,6 +3,8 @@ import { ApiError, errorText } from "../../http";
 import { useApp } from "../context";
 import type { AnalyticsQuery } from "./api";
 import type { Analytics, LimitsRead, TaskUsage } from "./model";
+import type { PlanSnapshot } from "./plans";
+import { rightsOf } from "../roles";
 
 const AGAIN_MS = 30_000;
 
@@ -57,6 +59,14 @@ export function useTaskUsage(taskId: string, finished: string, enabled: boolean)
   const w = state.workspace?.id;
   const key = enabled && w !== undefined ? `${w} ${taskId} ${finished}` : null;
   return useRead(key, 0, 0, () => store.client.usage.task(w!, taskId));
+}
+
+/** Null until read, and for a guest, who is told nothing of plans. */
+export function usePlans(): PlanSnapshot[] | null {
+  const { store, state } = useApp();
+  const w = state.workspace?.id;
+  const key = w !== undefined && rightsOf(state.workspace?.role).write ? w : null;
+  return useRead(key, state.planTick, 2_000, () => store.client.usage.plans(w!)).data?.plans ?? null;
 }
 
 export function useLimits(enabled: boolean): Read<LimitsRead> {

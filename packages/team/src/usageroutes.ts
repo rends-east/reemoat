@@ -2,6 +2,7 @@ import type { Context, Hono } from "hono";
 import type pg from "pg";
 import type { Feed } from "./feed.js";
 import { limitsOf, readLimits, setLimits } from "./limits.js";
+import { listPlans } from "./plans.js";
 import { notFound, Refusal } from "./refusal.js";
 import { analytics, taskUsage } from "./usage.js";
 import type { Actor } from "./actor.js";
@@ -28,6 +29,7 @@ export function usageRoutes(app: Hono<any>, { pool, feed, actor, member, body }:
     for (const id of [projectId, machineId]) if (id !== undefined && !/^\w{1,100}$/.test(id)) throw new Refusal(400, "bad_request", "that is not an id");
     return c.json(await analytics(pool, await member(c), me(c), { days: c.req.query("days"), tz: c.req.query("tz"), projectId, machineId }, feed.now()));
   });
+  app.get(`${W}/plans`, async (c) => c.json({ plans: await listPlans(pool, await member(c), me(c)) }));
   app.get(`${W}/limits`, async (c) => c.json(await readLimits(pool, await member(c), me(c), feed.now())));
   app.put(`${W}/limits`, async (c) => {
     const workspaceId = await member(c);

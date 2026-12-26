@@ -15,10 +15,7 @@ while reading like stability.
 asserts that the newest released heading is the version in `package.json`, and
 `deploy/ci-release.sh` extracts a release's notes by reading from its heading to
 the next one. So a released heading is exactly `## [x.y.z] - YYYY-MM-DD`,
-`## [Unreleased]`
-- API keys take a name (now required), an end, a scope (everything, or the tools to read or to write) and one workspace. `cpctl key` takes `--name`.
-- A letter tells an account when its second step changes or a recovery code is used; `cpctl two-factor-off`, or `deploy/team.sh two-factor-off` on the server's host (a sole admin too), lets back in somebody who lost every method.
- carries no date, and a section ends where the next `##` begins.
+`## [Unreleased]` carries no date, and a section ends where the next `##` begins.
 
 One rule that is easy to miss: **no `Q<n>.<m>` citations here.** Everywhere else
 in this repository a decision can be cited by number and `pnpm docscheck` proves
@@ -28,6 +25,10 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- The gauge in the side rail shows what is left of each program's plan, Claude Code and Codex, by machine: the session, the week, and when each resets. The workspace's own limits stay in Settings.
+- The task page's header holds the view, its filter, the display settings and New task; saving, pinning, renaming a view and selecting tasks moved into Display.
+- API keys take a name (now required), an end, a scope (everything, or the tools to read or to write) and one workspace. `cpctl key` takes `--name`.
+- A letter tells an account when its second step changes or a recovery code is used; `cpctl two-factor-off`, or `deploy/team.sh two-factor-off` on the server's host (a sole admin too), lets back in somebody who lost every method.
 - Reemoat is licensed under Apache-2.0 from 0.16.0 on. Earlier versions, and the folder `legacy/`, stay under AGPL-3.0-only.
 - The terms, privacy and acceptable use pages describe the team server: what it stores, who sees it and how long it is kept. A draft for the operator to approve.
 - The `deploy-team` workflow updates a team server by hand. `deploy.yml` refuses a ref with no control plane before it reaches the host.

@@ -41,6 +41,30 @@ export const TEAM_SERVER_NAME = /^[A-Za-z0-9_-]{1,40}$/;
 /** A path, or a ref named after one. */
 export const TEAM_PATH_MAX_CHARS = 4_096;
 
+export const TEAM_PLAN_WINDOWS_MAX = 16;
+export const TEAM_PLAN_TEXT_MAX = 64;
+export const TEAM_PLAN_PERCENT_MAX = 1_000;
+export const TEAM_PLAN_KINDS = ["session", "weekly", "monthly", "other"] as const;
+export const TEAM_PLAN_STATUSES = ["allowed", "warning", "rejected"] as const;
+
+export interface TeamPlanWindow {
+  kind: (typeof TEAM_PLAN_KINDS)[number];
+  model: string | null;
+  usedPercent: number | null;
+  minutes: number | null;
+  resetsAt: number | null;
+  status: (typeof TEAM_PLAN_STATUSES)[number] | null;
+}
+
+/** What is left of the plan an agent program is signed in to; nothing that names the account. */
+export interface TeamPlan {
+  harness: string;
+  observedAt: number;
+  plan: string | null;
+  windows: TeamPlanWindow[];
+  credits: { unlimited: boolean; balance: string | null } | null;
+}
+
 export interface TeamHarness {
   id: string;
   name: string;
@@ -149,6 +173,8 @@ export type TeamMachineMessage =
   | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; peerSecret?: string }
   /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
   | { type: "agents"; harnesses: TeamHarness[] }
+  /** What is left of each program's plan, after a change and now and then; a server that does not know it passes it over. */
+  | { type: "plans"; id: string; snapshots: TeamPlan[] }
   /** How this machine stands with its own updating, said on each link and after a change. */
   | ({ type: "self_update"; id: string } & TeamSelfUpdate)
   | { type: "claim"; id: string; max: number }
@@ -383,6 +409,41 @@ function claimedSkill(value: unknown): TeamClaimedSkill {
   };
 }
 
+function planText(value: unknown): string | null {
+  return value === null ? null : string(value, TEAM_PLAN_TEXT_MAX);
+}
+
+/** Null for a window of a kind unknown here. */
+function planWindow(value: unknown): TeamPlanWindow | null {
+  const one = object(value);
+  const kind = TEAM_PLAN_KINDS.find((known) => known === one["kind"]);
+  if (kind === undefined) return null;
+  const { usedPercent } = one;
+  if (usedPercent !== null && (typeof usedPercent !== "number" || !(usedPercent >= 0 && usedPercent <= TEAM_PLAN_PERCENT_MAX))) throw new Malformed();
+  const status = one["status"] === null ? null : TEAM_PLAN_STATUSES.find((known) => known === one["status"]);
+  if (status === undefined) throw new Malformed();
+  const count = (field: unknown): number | null => (field === null ? null : integer(field, 0));
+  return { kind, model: planText(one["model"]), usedPercent, minutes: count(one["minutes"]), resetsAt: count(one["resetsAt"]), status };
+}
+
+/** Null for a snapshot that does not read, which refuses nothing but itself. */
+export function parseTeamPlan(value: unknown): TeamPlan | null {
+  try {
+    const one = object(value);
+    const credits = one["credits"] === null ? null : object(one["credits"]);
+    return {
+      harness: id(one["harness"]),
+      observedAt: integer(one["observedAt"], 0),
+      plan: planText(one["plan"]),
+      windows: list(one["windows"], TEAM_PLAN_WINDOWS_MAX, planWindow).filter((window) => window !== null),
+      credits: credits === null ? null : { unlimited: flag(credits["unlimited"]), balance: planText(credits["balance"]) },
+    };
+  } catch (error) {
+    if (error instanceof Malformed) return null;
+    throw error;
+  }
+}
+
 function harnessList(value: unknown): TeamHarness[] {
   return list(value, TEAM_HARNESSES_MAX, (entry) => {
     const one = object(entry);
@@ -490,6 +551,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(peerSecret === undefined ? {} : { peerSecret }),
       };
     }
+    case "plans":
+      return { type, id: id(m["id"]), snapshots: list(m["snapshots"], TEAM_HARNESSES_MAX, parseTeamPlan).filter((one) => one !== null) };
     case "agents":
       return { type, harnesses: harnessList(m["harnesses"]) };
     case "self_update": {

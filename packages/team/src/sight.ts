@@ -251,6 +251,7 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "folder.changed":
     case "folder.deleted":
+    case "plan.changed":
     case "limits.changed":
     case "git.changed":
     case "messenger.changed":

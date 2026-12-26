@@ -360,6 +360,7 @@ export type FeedEvent =
   | { seq: number; kind: "status.changed"; data: Record<string, never> }
   | { seq: number; kind: "checkin.changed"; data: { projectId: string } }
   | { seq: number; kind: "limits.changed"; data: Record<string, never> }
+  | { seq: number; kind: "plan.changed"; data: { machineId: string } }
   | { seq: number; kind: "pulls.changed"; data: { taskId: string } };
 
 export type MentionType = "agent" | "member" | "squad" | "all" | "skill";

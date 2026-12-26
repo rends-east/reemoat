@@ -9,6 +9,8 @@ import type { AgentAuthInfo, AgentCapabilities } from "../../wire";
 import { NewAgent } from "../board/NewAgent";
 import { CopyButton } from "../../ui/kit/CopyButton";
 import { useApp } from "../context";
+import { usePlans } from "../usage/hooks";
+import { PlanWindows, useMinute } from "../usage/PlansWindows";
 import { rightsOf } from "../roles";
 import type { Machine } from "../types";
 import type { MachineDaemon } from "./daemon";
@@ -18,6 +20,8 @@ const INSTALL_LOOK_MS = 4000;
 
 export function Runtimes({ machine, daemon }: { machine: Machine; daemon: MachineDaemon }): ReactNode {
   const { state } = useApp();
+  const plans = usePlans();
+  const now = useMinute();
   const id = asMachineId(machine.id);
   const [agents, setAgents] = useState<AgentAuthInfo[] | null>(null);
   const [versions, setVersions] = useState<Record<string, AgentCapabilities>>({});
@@ -94,6 +98,7 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
           const shown = open.has(agent.id);
           const cli = versions[agent.id]?.cli;
           const version = agent.available ? cli?.version : null;
+          const plan = plans?.find((one) => one.machineId === machine.id && one.harness === agent.id);
           return (
             <li key={agent.id}>
               <button type="button" aria-expanded={shown} onClick={() => toggle(agent.id)} className="tap flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-raised">
@@ -104,6 +109,11 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
                 {ready.some((one) => one.id === agent.id) && <span className="shrink-0 text-xs font-medium">Ready</span>}
                 <Icon as={shown ? ChevronDown : ChevronRight} size={14} className="shrink-0 text-muted" />
               </button>
+              {plan !== undefined && plan.windows.length > 0 && (
+                <div className="px-3 pb-2.5">
+                  <PlanWindows snapshot={plan} now={now} small />
+                </div>
+              )}
               {shown && (
                 <div className="border-t border-edge px-3 py-3">
                   <AgentDetail machineId={id} agentId={agent.id} host={host} bare canUpdate={cli?.source !== "override"} onChanged={() => void load()} />

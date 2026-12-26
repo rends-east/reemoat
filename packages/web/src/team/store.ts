@@ -60,6 +60,8 @@ export interface TeamState extends InboxState {
   /** Moved by every word of a run, and of the workspace's limits. */
   runTick: number;
   limitsTick: number;
+  /** Moved by every word of what is left of a plan. */
+  planTick: number;
   /** Moved by a bot or a link of one's own changing. */
   messengerTick: number;
   checkinTick: number;
@@ -90,7 +92,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], mayCreate: true, workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], folders: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], mayCreate: true, workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, planTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], folders: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -535,6 +537,7 @@ export class TeamStore {
     if (event.kind === "account.changed") this.set({ appTick: this.state.appTick + 1 });
     if (event.kind === "run.changed") this.set({ runTick: this.state.runTick + 1 });
     if (event.kind === "limits.changed") this.limitsMoved();
+    if (event.kind === "plan.changed") this.set({ planTick: this.state.planTick + 1 });
     if (event.kind === "launch.changed") launchChanged(event.data.taskId);
     if (event.kind === "messenger.changed" || event.kind === "messenger.linked") this.set({ messengerTick: this.state.messengerTick + 1 });
     if (event.kind === "checkin.changed") this.set({ checkinTick: this.state.checkinTick + 1 });

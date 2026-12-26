@@ -66,6 +66,7 @@ import { endLeftServers } from "../src/team/ext.js";
 import { Given } from "../src/team/given.js";
 import { Launches } from "../src/team/launches/launches.js";
 import { TeamLink } from "../src/team/link.js";
+import { Plans } from "../src/team/plans.js";
 import { FinishedRuns } from "../src/team/finished.js";
 import { TeamRunner } from "../src/team/runner.js";
 import { SelfUpdate } from "../src/selfupdate.js";
@@ -617,6 +618,7 @@ const { app, injectWebSocket } = createApp({
 });
 
 let teamLink: TeamLink | null = null;
+let teamPlans: Plans | null = null;
 let teamRunner: TeamRunner | null = null;
 let selfUpdate: SelfUpdate | null = null;
 let listeningOn = 0;
@@ -701,7 +703,10 @@ function startTeamLink(local: { host: string; port: number }): void {
     console.error("team: REEMOAT_TEAM_URL is set, but this machine has no enrolled key or no known port, so it does not link to it");
     return;
   }
+  teamPlans = Plans.start({ runtime: registry.sessionRuntime });
+  teamPlans.watch(registry);
   teamLink = TeamLink.fromEnv(process.env, {
+    plans: teamPlans,
     key: machineSecret,
     version: DAEMON_VERSION,
     local,
@@ -832,6 +837,7 @@ async function shutdown(signal: string): Promise<void> {
 
   selfUpdate?.close();
   // Before the sessions, so the team server stops handing this daemon new work.
+  teamPlans?.close();
   await teamLink?.close();
   // What it started runs on, and is picked up by the next daemon.
   teamLaunches?.close();

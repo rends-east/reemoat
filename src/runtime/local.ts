@@ -567,6 +567,12 @@ export class LocalRuntime implements SessionRuntime {
     return run;
   }
 
+  async cliLaunch(agent: AgentId): Promise<{ command: string; env: NodeJS.ProcessEnv } | null> {
+    const chosen = await this.agentCli(agent);
+    if (chosen === null) return null;
+    return { command: chosen.path, env: { ...resolveAgent(agent, this.machine).env, ...this.secrets(agent) } };
+  }
+
   /** The file is identified before --version so a swap in between re-chooses rather than misreports. */
   private async chooseCli(agent: AgentId): Promise<{ value: AgentCliChoice; build: string | null } | null> {
     const more = this.machine.harness(agent) === null ? moreAgent(agent) : null;

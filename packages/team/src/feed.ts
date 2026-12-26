@@ -63,6 +63,7 @@ export type FeedKind =
   | "messenger.changed"
   | "messenger.linked"
   | "limits.changed"
+  | "plan.changed"
   | "launch.changed";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */

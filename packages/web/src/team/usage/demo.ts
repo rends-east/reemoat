@@ -1,5 +1,6 @@
 import type { Agent, Run, Task } from "../types";
 import type { UsageApi } from "./api";
+import type { PlanSnapshot } from "./plans";
 import { addNumbers, dayIn, periodDates, TOKEN_KINDS, totalTokens, type DayNumbers, type Limits, type Numbers, type TaskUsage, type Tokens } from "./model";
 
 interface World {
@@ -49,7 +50,20 @@ export function demoUsage({ agents, tasks, runs, publish, now = Date.now }: Worl
       storageBytes: 148_000_000,
     },
   });
+  const HOUR = 3_600_000;
+  const window = (kind: "session" | "weekly", usedPercent: number, hours: number, model: string | null = null): PlanSnapshot["windows"][number] => ({
+    kind, model, usedPercent, minutes: kind === "session" ? 300 : 10_080, resetsAt: now() + hours * HOUR, status: "allowed",
+  });
+  const plan = (machineId: string, harness: string, ago: number, windows: PlanSnapshot["windows"]): PlanSnapshot => ({ machineId, harness, observedAt: now() - ago, plan: null, windows, credits: null });
   return {
+    plans: async () => ({
+      plans: [
+        plan("m_studio", "claude", 4 * 60_000, [window("session", 11, 3.4), window("weekly", 82, 61), window("weekly", 40, 61, "Fable")]),
+        plan("m_studio", "codex", 4 * 60_000, [window("session", 93, 2.5), window("weekly", 35, 100)]),
+        plan("m_attic", "claude", 9 * 24 * HOUR, [window("session", 64, -200), window("weekly", 71, 20)]),
+        plan("m_mira", "claude", 2 * 60_000, [window("session", 100, 1.2), window("weekly", 58, 88)]),
+      ],
+    }),
     analytics: async (_w, { days, tz, projectId, machineId }) => {
       const here = agents.filter((agent) => machineId === undefined || agent.machineId === machineId);
       const share = projectId === undefined ? 1 : 0.4;

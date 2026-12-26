@@ -196,6 +196,11 @@ Each person has an inbox of what needs them, subscriptions to tasks, saved views
 Runs report the tokens and cost that their agent program says. Analytics groups them by day, agent, model and failure.
 An owner can limit a workspace: runs at once, runs per day, and bytes of files.
 
+**Plan limits**, at the foot of the rail, is a different thing: what is left of the plan each agent program is signed in
+to, per machine (Claude Code and Codex; a program run with a provider's key has none). The machine asks the program a few
+seconds after it links, every ten minutes and after a turn. Members see it for their own machines and for those with an
+agent in the workspace; a guest sees none.
+
 ## Programs outside, through `/mcp`
 
 Another program that speaks the tool protocol can work in your workspaces at `<address>/mcp`, or `<address>/w/<slug>/mcp`
@@ -289,6 +294,8 @@ run events (what the agent said and which tools it called), outcomes and usage. 
 session to that machine's owner, so it can read that traffic too; it is not end-to-end encrypted. Secrets are sealed with
 the secret key where there is one; a webhook's signing secret is only ever kept sealed. A webhook's address key and a
 command tool server's arguments are stored as they are, with or without it. Whoever runs the server can read all of it.
+Of each agent program's plan a machine says the plan's name, the share used of each window, when it resets and any credit
+balance, never the account's name, address or sign-in.
 
 It never: reads a machine's folders by itself; starts an agent except as the queue says; writes a person's sign-in
 credential to its database (it asks identity and remembers the answer for at most 10 seconds); gives an agent an app's token; or follows

@@ -19,6 +19,7 @@ import { createWebSocketStream, WebSocket } from "ws";
 import { describeError } from "../http.js";
 import type { ServerPeers } from "../peers/server.js";
 import type { Launches } from "./launches/launches.js";
+import type { Plans } from "./plans.js";
 import type { TeamRunner } from "./runner.js";
 
 const RECONNECT_MIN_MS = 1_000;
@@ -47,6 +48,8 @@ export interface TeamLinkOptions {
     view(): TeamSelfUpdate;
     onChange(listener: () => void): () => void;
   };
+  /** Absent, nothing is told of the agent programs' plans. */
+  plans?: Pick<Plans, "up" | "down" | "agentsChanged">;
   /** While true nothing is claimed. */
   held?: () => boolean;
 }
@@ -67,6 +70,7 @@ export class TeamLink {
   private stale = false;
   private looks = 0;
   private updates = 0;
+  private planned = 0;
   private readonly offAgents: () => void;
   private readonly streams = new Set<() => void>();
   private readonly off: () => void;
@@ -110,6 +114,7 @@ export class TeamLink {
       this.retry = null;
       this.welcomed = false;
       for (const end of [...this.streams]) end();
+      this.options.plans?.down();
       this.socket?.terminate();
     } else if (this.socket === null && this.retry === null) {
       this.attempts = 0;
@@ -152,6 +157,7 @@ export class TeamLink {
     if (this.closed) return;
     this.closed = true;
     this.offUpdate();
+    this.options.plans?.down();
     this.off();
     this.offAgents();
     this.offLaunches();
@@ -228,6 +234,7 @@ export class TeamLink {
       this.welcomed = false;
       this.claiming = null;
       this.options.peers?.down();
+      this.options.plans?.down();
       this.options.runner.unsent();
       if (this.closed) return;
       // Dialling again would take the link from the other, and it back, each time losing the runs of one.
@@ -264,6 +271,7 @@ export class TeamLink {
         if (look !== this.looks || this.socket !== socket || text === this.told) return;
         this.told = text;
         this.send(socket, { type: "agents", harnesses });
+        this.options.plans?.agentsChanged();
       },
       (error: unknown) => this.tell("warning", `could not look for agents: ${describeError(error)}`),
     );
@@ -323,6 +331,9 @@ export class TeamLink {
         this.attempts = 0;
         this.tell("connected", message.machine);
         this.options.peers?.up();
+        this.options.plans?.up((snapshots) => {
+          if (this.socket !== null) this.send(this.socket, { type: "plans", id: `p${++this.planned}`, snapshots });
+        });
         if (this.stale) this.retell();
         this.options.launches?.resay();
         this.options.update?.serverSays(message.version);
