@@ -225,7 +225,7 @@ ok(
   `status ${register.status}`,
 );
 const handoff = await get("/app");
-ok("and /app is the handoff", handoff.status === 200 && handoff.body.includes("<!doctype html"), `status ${handoff.status}`);
+ok("and /app, the old apps' door, is gone", handoff.status === 404, `status ${handoff.status}`);
 const terms = await get("/terms");
 ok("and the legal documents are readable with no credential", terms.status === 200, `status ${terms.status}`);
 
