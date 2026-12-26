@@ -51,6 +51,8 @@ export const href = {
   agent: (id: string): string => at(`team/agents/${id}`),
   machine: (id: string): string => at(`team/machines/${id}`),
   squad: (id: string): string => at(`team/squads/${id}`),
+  skill: (id: string): string => at(`team/skills/${id}`),
+  agentSkills: (id: string): string => at(`team/agents/${id}/skills`),
   projectTasks: (id: string): string => at(`work/of/${id}`),
   view: (id: string): string => at(`work/views/${id}`),
   mine: (tab?: string): string => at(tab === undefined ? "work/mine" : `work/mine/${tab}`),

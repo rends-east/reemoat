@@ -7,6 +7,8 @@ import { Markdown } from "../../ui/Markdown";
 import { WorkingMark } from "../../ui/Mark";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
+import { SkillChips } from "../skills/Chips";
+import { decomposed } from "../talk";
 import { FileList } from "../fileUi";
 import { useNow } from "../hooks";
 import { AgentAvatar, duration } from "../parts";
@@ -123,7 +125,8 @@ function Said({ message }: { message: ChatMessage }): ReactNode {
   if (message.by === "person") {
     return (
       <>
-        <UserBubble text={message.text} />
+        <UserBubble text={decomposed(message.text).text} />
+        <SkillChips text={message.text} className="-mt-4 mb-3 justify-end" />
         {message.files.length > 0 && (
           <div className="mb-3 flex justify-end">
             <FileList files={message.files} readOnly />

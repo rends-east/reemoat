@@ -133,7 +133,10 @@ export const RUNS: Run[] = [
     error: { code: "agent_exited", message: "The agent's process exited before the turn finished." },
   }),
   makeRun("r_live3", 3, "g_builder", "running", 4 * 60_000, null),
-  makeRun("r_done7", 7, "g_reviewer", "succeeded", 5 * HOUR, 11 * 60_000, { text: "Limit is in place: 10 attempts a minute per address, with a test for the 429." }),
+  makeRun("r_done7", 7, "g_reviewer", "succeeded", 5 * HOUR, 11 * 60_000, {
+    text: "Limit is in place: 10 attempts a minute per address, with a test for the 429.",
+    given: { instructions: true, skills: [{ id: "sk_review", revision: 2 }], not: [{ name: "Deploy checklist", why: "not_accepted" }] },
+  }),
   makeRun("r_done4", 4, "g_builder", "succeeded", 2 * DAY, 9 * 60_000, { text: "Stored the last acknowledged sequence beside the session." }),
   makeRun("r_wait5", 5, "g_builder", "waiting_folder", 3 * 60_000, null, { startedAt: null, waiting: { folder: "reemoat", by: "Reviewer" }, sessionId: null }),
   makeRun("r_branch6", 6, "g_reviewer", "succeeded", 2 * HOUR, 14 * 60_000, {
@@ -240,6 +243,7 @@ const reviewer = { type: "agent", id: "g_reviewer" } as const;
 
 export const COMMENTS: Comment[] = [
   said("c_1", rin, 27 * HOUR, "[@Builder](mention://agent/g_builder) the first try died halfway. Start over, and keep the replay separate from the boot sweep."),
+  said("c_1s", mira, 26.5 * HOUR, "[@Release notes](mention://skill/sk_release) says how to word it once it is in."),
   said("c_2", builder, 26 * HOUR, "Agreed. I will store the acknowledged sequence first (RMT-4), then replay from it.", { parentId: "c_1", runId: "r_fail3" }),
   said("c_3", mira, 25 * HOUR, "Please also cover a restart while a permission is pending.", { parentId: "c_1", editedAt: T0 - 24 * HOUR }),
   said("c_s", { type: "system", id: "system" }, 24 * HOUR, "", { parentId: "c_1", kind: "system", system: { code: "run_failed", runId: "r_fail3", detail: { code: "agent_exited", message: "the agent's process exited" } } }),

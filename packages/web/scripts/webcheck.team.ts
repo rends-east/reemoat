@@ -1532,3 +1532,46 @@ process.stdout.write("\nthe team page: a machine's runtimes\n");
   check("a runtime the server was not told of is said so", [unlisted([{ id: "codex" }], [{ id: "claude" }]), unlisted([{ id: "claude" }], [{ id: "claude" }]), unlisted([], [])], [true, false, false]);
   check("only an online machine is called bare, by the daemon first", [lacksRuntime(false, true, 2), lacksRuntime(true, true, 0), lacksRuntime(null, true, 0), lacksRuntime(false, false, 0)], [true, false, true, false]);
 }
+
+process.stdout.write("\nthe team page: skills\n");
+{
+  const words = await import("../src/team/skills/model.js");
+  const talk = await import("../src/team/talk.js");
+  const { keyedSend, EMPTY_INPUT, titleOf } = await import("../src/team/chat/model.js");
+
+  const skill = { name: "a", description: "d", text: "one", revision: 3 };
+  const clean = words.editingOf(skill);
+  const typed = { ...clean, mine: { ...clean.mine, text: "mine" } };
+  check("an untouched form takes what is there now", words.rebase(clean, { ...skill, text: "two", revision: 4 }).mine.text, "two");
+  check("a typed one moves on where only the rest changed", [words.rebase(typed, { ...skill, revision: 4 }).base.revision, words.rebase(typed, { ...skill, revision: 4 }).mine.text], [4, "mine"]);
+  check("and keeps its base where the words changed, so that saving is refused", words.rebase(typed, { ...skill, text: "two", revision: 4 }).base.revision, 3);
+  const over = words.overTheirs(typed, { ...skill, name: "theirs", text: "two", revision: 4 });
+  check("kept over theirs, only what was typed is sent, from their revision", [words.patchOf(over), over.base.revision], [{ text: "mine" }, 4]);
+
+  const snap = (text: string, files: [string, string][] = []): { name: string; description: string; text: string; files: { path: string; content: string }[] } => ({ name: "n", description: "", text, files: files.map(([path, content]) => ({ path, content })) });
+  check("a first reading is all of it", words.changes(null, snap("body", [["a.md", ""]])).map((one) => one.path), ["Name", "SKILL.md", "a.md"]);
+  check("afterwards only what differs", words.changes(snap("one", [["a.md", "x"], ["b.md", "y"]]), snap("one", [["a.md", "z"], ["c.md", "w"]])).map((one) => `${one.what} ${one.path}`), ["changed a.md", "added c.md", "removed b.md"]);
+  const long = Array.from({ length: 300 }, (_, at) => `line ${at}`);
+  const diff = words.lineDiff(long.join("\n"), [...long.slice(0, 150), "new", ...long.slice(150)].join("\n"));
+  check("no line of what is accepted is left out", [diff.length, diff.filter((one) => one.kind === "add").map((one) => one.text)], [301, ["new"]]);
+  const version = (number: number, content: number): { number: number; content: number; action: "update"; from: null; by: string; at: number } => ({ number, content, action: "update", from: null, by: "u", at: 0 });
+  check("the accepted one is the newest version of that content", [words.acceptedVersion([version(3, 2), version(2, 1), version(1, 1)], 1), words.acceptedVersion([version(1, 1)], null)], [2, null]);
+  check("the states say who is waited for", [words.stateWords({ state: "pending" }, false), words.stateWords({ state: "pending" }, true), words.waitsAcceptance({ state: "disabled" })], ["Waits for the machine's owner to accept", "Waits for you to accept", false]);
+  check("paths are judged as the server judges them", [words.pathProblem("a/b.md", []), words.pathProblem("../a", []) === null, words.pathProblem("skill.md", []) === null, words.pathProblem("A.md", ["a.md"]) === null], [null, false, false, false]);
+  check("bytes that were no text are binary", [words.isBinary("x.png", ""), words.isBinary("x", "\uFFFD"), words.isBinary("x.md", "a\tb\n")], [true, true, false]);
+
+  const picked = talk.insertMention(talk.EMPTY_DRAFT, { start: 0, query: "" }, { type: "skill", id: "sk_1", name: "Release notes" });
+  const sent = talk.composed(picked.draft);
+  check("a picked skill is written as its link", sent, "[@Release notes](mention://skill/sk_1) ");
+  check("read back as picked, and found for its chip", [talk.decomposed(sent).text, talk.pickedSkills(`${sent}${sent}\n\`[@x](mention://skill/sk_2)\``)], ["@Release notes ", [{ id: "sk_1", name: "Release notes" }]]);
+  check("a chat is titled by the words, not the link", titleOf({ title: "", last: { excerpt: sent.trim() } } as never), "@Release notes");
+  check("a chat input keeps its picks with the key", keyedSend({ ...EMPTY_INPUT, text: "t", picked: picked.draft.picked }, [], () => "k").picked?.length, 1);
+
+  const demo = (await import("../src/team/demo.js")).createDemoClient();
+  const links = async (): Promise<string[]> => (await demo.skills.links("w", "g_builder")).map((one) => `${one.skillId}:${one.state}`);
+  check("the stand-in has one of each state", await links(), ["sk_review:changed", "sk_voice:disabled", "sk_release:active"]);
+  const stale = await demo.skills.accept("w", "g_builder", "sk_review", 1).then(() => "accepted", (cause) => words.conflicted(cause));
+  check("accepting a content number that moved is refused", stale, true);
+  await demo.skills.accept("w", "g_builder", "sk_review", 2);
+  check("and the one shown is taken", (await links())[0], "sk_review:active");
+}

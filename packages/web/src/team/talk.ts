@@ -22,7 +22,7 @@ export interface Draft {
 
 export const EMPTY_DRAFT: Draft = { text: "", picked: [], key: null, keyFor: null };
 
-export const MENTION_TYPE_NAME: Record<MentionType, string> = { agent: "Agent", member: "Person", squad: "Squad", all: "Everybody" };
+export const MENTION_TYPE_NAME: Record<MentionType, string> = { agent: "Agent", member: "Person", squad: "Squad", all: "Everybody", skill: "Skill" };
 
 /** The `@` being typed before the caret. */
 export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
@@ -85,7 +85,7 @@ export function composed(draft: Pick<Draft, "text" | "picked">): string {
   );
 }
 
-const LINK = /(?<!!)\[@?([^\]\n]+)\]\(mention:\/\/(agent|member|squad|all)\/([\w-]+)\)/g;
+const LINK = /(?<!!)\[@?([^\]\n]+)\]\(mention:\/\/(agent|member|squad|all|skill)\/([\w-]+)\)/g;
 
 /** A stored text back into the box, with whom it names. */
 export function decomposed(text: string): Draft {
@@ -98,6 +98,16 @@ export function decomposed(text: string): Draft {
     }),
   );
   return { ...EMPTY_DRAFT, text: shown, picked };
+}
+
+/** The skills a text picked, once each. */
+export function pickedSkills(text: string): { id: string; name: string }[] {
+  const found = new Map<string, string>();
+  outsideCode(text, (part) => {
+    for (const [, name, type, id] of part.matchAll(LINK)) if (type === "skill") found.set(id!, name!);
+    return part;
+  });
+  return [...found].map(([id, name]) => ({ id, name }));
 }
 
 /** For drawing: a mention is its name in bold, since its address opens nothing. */

@@ -9,6 +9,7 @@ import { readFiles } from "../files";
 import { rightsOf } from "../roles";
 import type { TeamStore } from "../store";
 import { AgentName } from "../agents/AgentLink";
+import { SkillChips } from "../skills/Chips";
 import { actorName, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
 import type { Comment, Task } from "../types";
 import { Composer, dropEdit } from "./Composer";
@@ -69,6 +70,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
             <Markdown text={shownText(comment.text)} finished />
           </div>
         )}
+        {!editing && <SkillChips text={comment.text} className="mt-1" />}
         {!editing && (
           <div className="mt-1 empty:hidden">
             <FileList files={readFiles(comment.files)} />
@@ -135,6 +137,7 @@ export function PinnedComments({ task, comments }: { task: Task; comments: reado
             <div className="max-h-32 overflow-y-auto text-sm wrap-anywhere">
               <Markdown text={shownText(comment.text)} finished />
             </div>
+            <SkillChips text={comment.text} />
           </div>
           {rightsOf(state.workspace?.role).write && <IconButton icon={PinOff} label="Unpin comment" size="sm" onClick={() => void pin(store, task.id, comment)} />}
         </div>

@@ -12,6 +12,7 @@ import { OpenChatSession } from "../session/OpenSession";
 import { PageHeader, useShell } from "../shell/PageHeader";
 import { useChats } from "./box";
 import { Conversation } from "./Conversation";
+import { decomposed } from "../talk";
 import { titleOf, type Chat, type Feed } from "./model";
 
 export function ChatPage({ id }: { id: string | null }): ReactNode {
@@ -165,7 +166,7 @@ function preview(chat: Chat): string {
   if (last.kind === "no_response") return "No reply";
   if (last.kind === "error") return "Could not answer";
   if (last.kind === "stopped") return "Stopped";
-  return `${last.by === "person" ? "You: " : ""}${last.excerpt.replace(/[#*`]/g, "").replace(/\s+/g, " ")}`;
+  return `${last.by === "person" ? "You: " : ""}${decomposed(last.excerpt).text.replace(/[#*`]/g, "").replace(/\s+/g, " ")}`;
 }
 
 function ChatList({ chats, feeds, open, onNew, onFold }: { chats: Chat[] | null; feeds: ReadonlyMap<string, Feed>; open: string | null; onNew: () => void; onFold?: () => void }): ReactNode {

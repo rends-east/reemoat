@@ -95,12 +95,12 @@ function Row({ row, tab, onOwnTime }: { row: InboxRow; tab: Tab; onOwnTime: () =
   const title = state.tasks.find((task) => task.id === row.taskId)?.title ?? row.title;
   const fresh = row.unread && tab !== "Snoozed";
   const open = (): void => {
-    go(row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : href.task(row.taskId));
+    go(row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentSkills(row.agentId) : href.task(row.taskId));
     void store.box.open(row);
   };
   return (
     <div className="relative flex items-start gap-2 rounded-md py-1.5 pr-1 pl-2 hover:bg-raised">
-      <button type="button" onClick={open} aria-label={`Open ${row.docId ? "document" : row.autopilotId ? "autopilot" : row.key} ${title}${row.unread ? ", unread" : ""}`} className="tap absolute inset-0 rounded-md" />
+      <button type="button" onClick={open} aria-label={`Open ${row.docId ? "document" : row.autopilotId ? "autopilot" : row.agentId ? "agent" : row.key} ${title}${row.unread ? ", unread" : ""}`} className="tap absolute inset-0 rounded-md" />
       <span aria-hidden="true" className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${fresh ? "bg-brand" : ""}`} />
       <span className="pointer-events-none min-w-0 flex-1">
         <span className={`block truncate text-xs ${fresh ? "font-semibold" : ""}`}>{title}</span>

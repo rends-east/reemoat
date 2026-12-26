@@ -30,6 +30,8 @@ import { ProjectsPage } from "./projects/ProjectsPage";
 import { SessionPage } from "./session/SessionPage";
 import { NewSquad } from "./squads/NewSquad";
 import { SquadPage } from "./squads/SquadPage";
+import { SkillPage } from "./skills/SkillPage";
+import { NewSkill, SkillsPage } from "./skills/SkillsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { NewWorkspace, WorkspaceForm } from "./shell/NewWorkspace";
 import { Palette } from "./shell/Palette";
@@ -116,8 +118,8 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     };
   }, [store]);
 
-  // A guest has no chats, documents, automation or squads, so the address of one leads to the board.
-  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && route.page === "squads")) && !rightsOf(here?.role).write));
+  // A guest has no chats, documents, automation, squads or skills, so the address of one leads to the board.
+  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && (route.page === "squads" || route.page === "skills"))) && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
     window.history.replaceState(null, "", href.board);
@@ -186,9 +188,10 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "work" && page === "session" && id !== null && route.sub !== undefined) return <SessionPage machineId={id} sessionId={route.sub} />;
   if (section === "work" && page === "projects") return id === null ? <ProjectsPage /> : <ProjectPage key={id} id={id} />;
   if (section === "team" && page === "") return <TeamPage />;
-  if (section === "team" && page === "agents" && id !== null) return <AgentPage key={id} id={id} />;
+  if (section === "team" && page === "agents" && id !== null) return <AgentPage key={`${id}/${route.sub ?? ""}`} id={id} />;
   if (section === "team" && page === "machines" && id !== null) return <MachinePage key={id} id={id} />;
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;
+  if (section === "team" && page === "skills") return id === null ? <SkillsPage /> : id === "new" ? <NewSkill /> : <SkillPage key={id} id={id} />;
   if (section === "settings" && page === "") return <SettingsPage />;
   if (section === "chat") return <ChatPage id={id} />;
   if (section === "docs") return <DocsPage id={page === "d" ? id : null} />;

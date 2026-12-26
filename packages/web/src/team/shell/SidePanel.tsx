@@ -207,7 +207,10 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
       )}
       <Title>Resources</Title>
       <Row to={href.section("team")}>Members</Row>
-      {["Skills", "Runtimes", "Analytics", "Apps"].map((name) => (
+      {rightsOf(state.workspace?.role).write && (
+        <Row to={soon("team", "skills")} active={route.page === "skills"}>Skills</Row>
+      )}
+      {["Runtimes", "Analytics", "Apps"].map((name) => (
         <Row key={name} to={soon("team", name.toLowerCase().replaceAll(" ", "-"))}>{name}</Row>
       ))}
     </>

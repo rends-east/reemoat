@@ -2,11 +2,12 @@ import { ArrowUp, Square } from "lucide-react";
 import { useEffect, useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 import { ApiError, errorText } from "../../http";
 import { IconButton } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { mayStart } from "../agents/model";
+import { SuggestArea } from "../docs/SuggestArea";
+import { composed, decomposed, insertMention, mentionAt, offered, type Mention } from "../talk";
 import type { Agent, Run } from "../types";
 import { useChats } from "./box";
 import { EMPTY_INPUT, keyedSend, readInput, returned, type Chat, type Input } from "./model";
@@ -49,7 +50,10 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
 
   const back = busy ? null : returned(drafts, chat.id, input, uploads.length);
   useEffect(() => {
-    if (back !== null) write({ ...EMPTY_INPUT, text: back.text, files: back.files, took: back.id });
+    if (back !== null) {
+      const { text, picked } = decomposed(back.text);
+      write({ ...EMPTY_INPUT, text, picked, files: back.files, took: back.id });
+    }
   }, [back?.id]);
   // Only once the text is in the input is the draft removed from the server.
   useEffect(() => {
@@ -68,7 +72,7 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
     setBusy(true);
     setError(null);
     try {
-      await store.chat.send(chat.id, { text: next.text.trim(), key: next.key, ...(fileIds.length > 0 && { fileIds }) });
+      await store.chat.send(chat.id, { text: composed({ text: next.text, picked: next.picked ?? [] }).trim(), key: next.key, ...(fileIds.length > 0 && { fileIds }) });
       store.uploads.sent(slot, fileIds);
       write(EMPTY_INPUT);
       onSent();
@@ -79,6 +83,7 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
       setBusy(false);
     }
   };
+  const skills = (state.skills ?? []).map((one): Mention => ({ type: "skill", id: one.id, name: one.name }));
   useImperativeHandle(ref, () => ({ say: (text) => void send({ ...input, text }) }));
 
   return (
@@ -100,14 +105,22 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
             <UploadChips slot={slot} items={uploads} />
           </div>
         )}
-        <textarea
-          {...VERBATIM_FIELD}
-          rows={1}
+        <SuggestArea
           value={input.text}
           disabled={archived}
           readOnly={busy}
-          onChange={(event) => write({ ...input, text: event.target.value })}
-          onKeyDown={(event) => {
+          trigger={(text, caret) => {
+            const found = busy ? null : mentionAt(text, caret);
+            return found === null ? null : { ...found, sign: "@" };
+          }}
+          options={(at) => offered(skills, at.query).map((one) => ({ key: one.id, name: one.name, hint: "Skill", mention: one }))}
+          onText={(text) => write({ ...input, text })}
+          onPick={(option, at) => {
+            const next = insertMention({ text: input.text, picked: input.picked ?? [], key: null, keyFor: null }, at, option.mention);
+            write({ ...input, text: next.draft.text, picked: next.draft.picked });
+            return next.caret;
+          }}
+          onKeys={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send(input);
           }}
           aria-label="Message"

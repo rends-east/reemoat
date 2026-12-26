@@ -9,6 +9,7 @@ import { useNow } from "../hooks";
 import { ago, AgentAvatar, copy, duration, Modal } from "../parts";
 import { rightsOf } from "../roles";
 import { OpenSession } from "../session/OpenSession";
+import { GivenList } from "../skills/Given";
 import { foldRun } from "../steps";
 import { isActive, type Run } from "../types";
 import { Steps } from "./Steps";
@@ -143,6 +144,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
               <Markdown text={answer} finished />
             </div>
           )}
+          {run.given != null && <GivenList given={run.given} />}
           <div className="mt-2 flex flex-wrap gap-1">
             {run.sessionId !== null && <OpenSession machineId={run.machineId} sessionId={run.sessionId} />}
             <Button size="sm" tone="ghost" onClick={() => setLog(true)}>

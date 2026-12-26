@@ -5,6 +5,7 @@ import { ViewsBox } from "./views/box";
 import { DocsBox } from "./docs/box";
 import { AutoBox } from "./automation/box";
 import type { Squad } from "./squads/types";
+import type { Skill } from "./skills/types";
 import { GitBox } from "./git/box";
 import { openTabs, tabName } from "./docs/tab";
 import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, ProjectPatch, ProjectTasks, TaskMove, TaskPatch, TeamClient, BatchAnswer, BatchInput, WrittenTask } from "./api";
@@ -36,6 +37,12 @@ export interface TeamState extends InboxState {
   squads: Squad[];
   /** Moved by every word of a squad, so that its page reads again. */
   squadTick: number;
+  /** Those this person sees; null until read, and for a guest. */
+  skills: Skill[] | null;
+  skillsFailed: boolean;
+  /** Moved by every word of a skill, and of what an agent is given. */
+  skillTick: number;
+  extensionTick: number;
   /** Moved by every word of an agent or one of its runs, so that its page reads again. */
   agentTicks: ReadonlyMap<string, number>;
   machines: Machine[];
@@ -59,7 +66,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, agentTicks: new Map(), machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, agentTicks: new Map(), machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -270,6 +277,7 @@ export class TeamStore {
       if (generation !== this.generation) return;
       this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels });
       void this.loadSquads();
+      void this.loadSkills();
       void this.box.load();
       void this.box.loadMarks();
       void this.chat.load();
@@ -486,6 +494,8 @@ export class TeamStore {
     this.automation.heard(event);
     this.git.heard(event);
     if (event.kind === "squad.changed" || event.kind === "squad.deleted") void this.loadSquads();
+    if (event.kind === "skill.changed" || event.kind === "skill.deleted") void this.loadSkills();
+    if (event.kind === "extensions.changed") this.set({ extensionTick: this.state.extensionTick + 1 });
     if (event.kind === "wakeups.changed") void this.refreshTask(event.data.taskId);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
@@ -507,6 +517,19 @@ export class TeamStore {
       if (generation === this.generation) this.set({ squads, squadTick: this.state.squadTick + 1 });
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
+  }
+
+  async loadSkills(): Promise<void> {
+    const w = this.state.workspace?.id;
+    const generation = this.generation;
+    if (w === undefined || !rightsOf(this.state.workspace?.role).write) return;
+    try {
+      const skills = await this.client.skills.list(w);
+      if (generation === this.generation) this.set({ skills, skillsFailed: false, skillTick: this.state.skillTick + 1 });
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+      else if (generation === this.generation) this.set({ skillsFailed: true });
     }
   }
 

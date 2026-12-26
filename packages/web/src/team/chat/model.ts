@@ -1,3 +1,4 @@
+import { decomposed, type Mention } from "../talk";
 import type { Run, TeamFile } from "../types";
 
 export interface Chat {
@@ -67,6 +68,8 @@ export interface Input {
   files: TeamFile[];
   key: string | null;
   content: string | null;
+  /** The skills picked, so that each `@Name` still in the text is sent as its link. */
+  picked?: Mention[];
   /** The server draft the input was filled from, to be removed there. */
   took: string | null;
 }
@@ -98,5 +101,5 @@ export function returned(drafts: readonly ChatDraft[], chatId: string, input: In
 export function titleOf(chat: Chat, feed?: Feed): string {
   if (chat.title !== "") return chat.title;
   const first = feed?.next === null ? feed.messages[0]?.text : undefined;
-  return (first ?? chat.last?.excerpt ?? "").slice(0, 80) || "New chat";
+  return decomposed(first ?? chat.last?.excerpt ?? "").text.slice(0, 80) || "New chat";
 }

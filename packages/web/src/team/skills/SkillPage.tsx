@@ -1,0 +1,203 @@
+import { ChevronLeft, History, Trash2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ApiError } from "../../http";
+import { Button, DangerButton, Empty, FIELD, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
+import { Field } from "../../ui/kit/Field";
+import { Markdown } from "../../ui/Markdown";
+import { useNames } from "../comments/names";
+import { useApp } from "../context";
+import { PageBody } from "../parts";
+import { Section } from "../people/TeamPage";
+import { go, href } from "../route";
+import { PageHeader } from "../shell/PageHeader";
+import { Audience, seenBody, type Seen } from "./Audience";
+import { Changes } from "./Changes";
+import { Files } from "./Files";
+import { audienceWords, changes, conflicted, dirty, editingOf, overTheirs, patchOf, rebase, refusalWords, sourceWords, type Editing } from "./model";
+import { TextField } from "./TextField";
+import type { SkillFull } from "./types";
+import { Versions } from "./Versions";
+
+type Read = SkillFull | "gone" | "denied" | { failed: string } | null;
+
+export function SkillPage({ id }: { id: string }): ReactNode {
+  const { store, state } = useApp();
+  const names = useNames();
+  const w = state.workspace?.id ?? "";
+  const [read, setRead] = useState<Read>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [armed, setArmed] = useState(false);
+
+  const skill = read !== null && typeof read === "object" && "id" in read ? read : null;
+  const took = (next: SkillFull): void => {
+    setRead(next);
+    setEditing((held) => (held === null ? editingOf(next) : rebase(held, next)));
+  };
+
+  const reread = async (): Promise<void> => {
+    try {
+      took(await store.client.skills.get(w, id));
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+      else if (ApiError.isApiError(cause) && cause.status === 403) setRead("denied");
+      else if (ApiError.isApiError(cause) && cause.status === 404) setRead("gone");
+      else setRead((held) => (held !== null && typeof held === "object" && "id" in held ? held : { failed: refusalWords(cause) }));
+    }
+  };
+  useEffect(() => void reread(), [store, w, id, state.skillTick, attempt]);
+
+  /** One write of the skill; a refusal is said, and a conflict reads theirs. */
+  const write = async (work: () => Promise<SkillFull>): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try {
+      took(await work());
+      void store.loadSkills();
+      return true;
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+      else {
+        setError(refusalWords(cause));
+        if (conflicted(cause)) await reread();
+      }
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const theirs = skill !== null && editing !== null && dirty(editing) && skill.revision !== editing.base.revision ? skill : null;
+  const save = (next: Editing): Promise<boolean> =>
+    write(async () => {
+      const saved = await store.client.skills.patch(w, id, { ...patchOf(next), baseRevision: next.base.revision });
+      setEditing(editingOf(saved));
+      return saved;
+    });
+  const type = (patch: Partial<Editing["mine"]>): void => setEditing((held) => (held === null ? held : { ...held, mine: { ...held.mine, ...patch } }));
+
+  return (
+    <>
+      <PageHeader title={<span className="truncate">{skill?.name ?? "Skill"}</span>} back={<IconButton icon={ChevronLeft} label="All skills" size="nav" onClick={() => go(href.page("team", "skills"))} />}>
+        {skill !== null && (
+          <Button size="sm" onClick={() => setHistory(true)}>
+            <Icon as={History} size={13} />
+            History
+          </Button>
+        )}
+      </PageHeader>
+      <PageBody>
+        {read === "gone" ? (
+          <Empty>There is no such skill. It may have been deleted.</Empty>
+        ) : read === "denied" ? (
+          <Empty>This skill is shared with particular people, and you are not one of them.</Empty>
+        ) : read !== null && typeof read === "object" && "failed" in read ? (
+          <Empty failed action={<Button onClick={() => setAttempt(attempt + 1)}>Retry</Button>}>{read.failed}</Empty>
+        ) : skill === null || editing === null ? (
+          <Skeleton rows={5} />
+        ) : (
+          <>
+            <h1 className="text-xl font-semibold wrap-anywhere">{skill.name}</h1>
+            <p className="text-xs text-muted">
+              {sourceWords(skill.source)}
+              {skill.source.url !== undefined && <span className="wrap-anywhere"> ({skill.source.url})</span>} · by {names.person(skill.createdBy)}
+            </p>
+            {!skill.may.change && <p className="mt-1 text-xs text-muted">Only its creator, the workspace's owner or an admin may change it.</p>}
+            {error !== null && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
+
+            {skill.may.change ? (
+              <form
+                className="mt-4 flex flex-col gap-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (dirty(editing) && theirs === null) void save(editing);
+                }}
+              >
+                {theirs !== null && (
+                  <div role="alert" className="rounded-lg border border-edge-strong p-3">
+                    <p className="text-sm font-medium">Somebody else saved this skill meanwhile. What you typed is kept.</p>
+                    <p className="mb-2 text-xs text-muted">Removed lines are theirs, added lines are yours.</p>
+                    <Changes changes={changes({ ...theirs, files: [] }, { ...theirs, ...patchOf(editing), files: [] })} />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button size="sm" disabled={busy} onClick={() => void save(overTheirs(editing, theirs))}>Save mine over theirs</Button>
+                      <Button size="sm" disabled={busy} onClick={() => (setError(null), setEditing(editingOf(theirs)))}>Use theirs</Button>
+                    </div>
+                  </div>
+                )}
+                <Field label="Name">{({ id: field }) => <input id={field} value={editing.mine.name} maxLength={200} onChange={(event) => type({ name: event.target.value })} className={`w-full ${FIELD}`} />}</Field>
+                <Field label="Description">
+                  {({ id: field }) => <input id={field} value={editing.mine.description} maxLength={4000} onChange={(event) => type({ description: event.target.value })} className={`w-full ${FIELD}`} />}
+                </Field>
+                <TextField value={editing.mine.text} onChange={(text) => type({ text })} />
+                {theirs === null && (
+                  <div className="flex gap-2">
+                    <Button type="submit" tone="primary" disabled={!dirty(editing) || busy || editing.mine.name.trim() === ""}>Save</Button>
+                    {dirty(editing) && <Button onClick={() => (setError(null), setEditing(editingOf(skill)))}>Discard</Button>}
+                  </div>
+                )}
+              </form>
+            ) : (
+              <>
+                {skill.description !== "" && <p className="mt-3 text-sm wrap-anywhere">{skill.description}</p>}
+                <div className="mt-3 rounded-md border border-edge px-3 py-2 text-sm wrap-anywhere">
+                  <Markdown text={skill.text} finished />
+                </div>
+              </>
+            )}
+
+            <Section title="Files">
+              <Files skill={skill} write={write} reread={reread} />
+            </Section>
+            <Section title="Who sees it">
+              {skill.may.change ? <Who skill={skill} write={write} /> : <p className="text-sm">{audienceWords(skill)}</p>}
+            </Section>
+            {skill.may.delete && (
+              <Section title="Delete">
+                <p className="mb-2 text-xs text-muted">Its files and versions go with it, and every agent loses it.</p>
+                <TwoStep
+                  armed={armed}
+                  onArm={setArmed}
+                  question={`Delete ${skill.name}? This cannot be undone.`}
+                  act={{ label: "Delete", danger: true, icon: Trash2 }}
+                  onAct={async () => {
+                    await store.client.skills.remove(w, id);
+                    void store.loadSkills();
+                    go(href.page("team", "skills"));
+                  }}
+                  rest={<DangerButton icon={Trash2} size="sm" onClick={() => setArmed(true)}>Delete the skill</DangerButton>}
+                />
+              </Section>
+            )}
+            {history && <Versions skill={skill} restored={took} onClose={() => setHistory(false)} />}
+          </>
+        )}
+      </PageBody>
+    </>
+  );
+}
+
+function Who({ skill, write }: { skill: SkillFull; write: (work: () => Promise<SkillFull>) => Promise<boolean> }): ReactNode {
+  const { store, state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const [seen, setSeen] = useState<Seen | null>(null);
+  const value = seen ?? { visibility: skill.visibility, people: skill.people };
+  return (
+    <>
+      <Audience value={value} creator={skill.createdBy} onChange={setSeen} />
+      {seen !== null && (
+        <div className="mt-2 flex gap-2">
+          <Button
+            size="sm"
+            onClick={() => void write(() => store.client.skills.patch(w, skill.id, { ...seenBody(seen), baseRevision: skill.revision })).then((ok) => ok && setSeen(null))}
+          >
+            Save who sees it
+          </Button>
+          <Button size="sm" tone="ghost" onClick={() => setSeen(null)}>Cancel</Button>
+        </div>
+      )}
+    </>
+  );
+}

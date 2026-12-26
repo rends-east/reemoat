@@ -29,6 +29,10 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
       commentId: null, runId: null, excerpt: "Should this be fifteen minutes?", details: null, snoozedUntil: null, archivedAt: null, target: {},
     },
   ];
+  rows.push({
+    taskId: "g_reviewer", agentId: "g_reviewer", key: "", title: "Reviewer", unread: true, kind: "agent_approval", level: "action_required", actor: { type: "person", id: "u_mira" }, at: Date.now() - 2 * HOUR,
+    commentId: null, runId: null, excerpt: null, details: null, snoozedUntil: null, archivedAt: null, target: {},
+  });
   const marks = new Set(rows.filter((row) => row.unread).map((row) => row.taskId));
   const awake = (row: InboxRow): boolean => row.archivedAt === null && (row.snoozedUntil === null || row.snoozedUntil <= Date.now());
   const edit = (taskId: string | null, which: (row: InboxRow) => boolean, patch: Partial<InboxRow>): void => {

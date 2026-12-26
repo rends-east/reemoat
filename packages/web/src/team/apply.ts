@@ -53,6 +53,9 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
   switch (event.kind) {
     case "hidden":
     case "git.changed":
+    case "skill.changed":
+    case "skill.deleted":
+    case "extensions.changed":
     case "pulls.changed":
       return { patch: {} };
     case "comment.created":

@@ -1,5 +1,6 @@
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
+import type { Given } from "./skills/types";
 
 export const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
 export type TaskStatus = (typeof STATUSES)[number];
@@ -28,6 +29,7 @@ export interface Run {
   cause?: string;
   triggerCommentId?: string | null;
   commentIds?: string[];
+  given?: Given | null;
   try?: number;
   retryOf?: string | null;
   chain?: number;
@@ -298,10 +300,12 @@ export type FeedEvent =
   | { seq: number; kind: "autopilot.firing"; data: { autopilotId: string; fireId: string; status: string } }
   | { seq: number; kind: "wakeups.changed"; data: { taskId: string } }
   | { seq: number; kind: "squad.changed" | "squad.deleted"; data: { id: string } }
+  | { seq: number; kind: "skill.changed" | "skill.deleted"; data: { id: string } }
+  | { seq: number; kind: "extensions.changed"; data: { agentId: string } }
   | { seq: number; kind: "git.changed"; data: Record<string, never> }
   | { seq: number; kind: "pulls.changed"; data: { taskId: string } };
 
-export type MentionType = "agent" | "member" | "squad" | "all";
+export type MentionType = "agent" | "member" | "squad" | "all" | "skill";
 
 export interface TeamFile {
   id: string;
@@ -366,6 +370,8 @@ export interface InboxRow {
   taskId: string;
   docId?: string | null;
   autopilotId?: string | null;
+  /** A row about what an agent waits to have accepted. */
+  agentId?: string | null;
   key: string;
   title: string;
   unread: boolean;

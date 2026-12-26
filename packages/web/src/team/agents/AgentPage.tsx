@@ -7,7 +7,7 @@ import { useApp } from "../context";
 import { useNow } from "../hooks";
 import { PageBody } from "../parts";
 import { rightsOf } from "../roles";
-import { go, href } from "../route";
+import { go, href, useRoute } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import type { Agent, AgentDetail } from "../types";
 import { AccessTab } from "./AccessTab";
@@ -18,10 +18,11 @@ import { copyOf, filledAgent, mayOf, presence, readyWords, type Copy, type Field
 import { Restore } from "./Restore";
 import { RunsTab } from "./RunsTab";
 import { InstructionsTab, SettingsTab } from "./SettingsTab";
+import { SkillsTab } from "./SkillsTab";
 
-const TABS = ["settings", "instructions", "environment", "arguments", "access", "runs"] as const;
+const TABS = ["settings", "instructions", "skills", "environment", "arguments", "access", "runs"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_NAME: Record<Tab, string> = { settings: "Settings", instructions: "Instructions", environment: "Environment", arguments: "Arguments", access: "Access", runs: "Runs" };
+const TAB_NAME: Record<Tab, string> = { settings: "Settings", instructions: "Instructions", skills: "Skills", environment: "Environment", arguments: "Arguments", access: "Access", runs: "Runs" };
 
 type Read = AgentDetail | "brief" | "gone" | { failed: string } | null;
 
@@ -33,7 +34,8 @@ export function AgentPage({ id }: { id: string }): ReactNode {
   const listed = state.agents.find((one) => one.id === id);
   const [read, setRead] = useState<Read>(null);
   const [attempt, setAttempt] = useState(0);
-  const [tab, setTab] = useState<Tab>("settings");
+  const sub = useRoute().sub;
+  const [tab, setTab] = useState<Tab>(TABS.find((one) => one === sub) ?? "settings");
   const [edits, setEdits] = useState<Partial<Fields>>({});
 
   useEffect(() => {
@@ -93,6 +95,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
                 <div role="tabpanel" aria-label={TAB_NAME[tab]}>
                   {tab === "settings" && <SettingsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
                   {tab === "instructions" && <InstructionsTab agent={detail} edits={edits} setEdits={setEdits} onSaved={saved} />}
+                  {tab === "skills" && <SkillsTab agent={detail} />}
                   {tab === "environment" && <EnvTab agent={detail} />}
                   {tab === "arguments" && <ArgsTab agent={detail} onSaved={saved} />}
                   {tab === "access" && <AccessTab agent={detail} onSaved={saved} />}

@@ -1,4 +1,4 @@
-import { Send, X } from "lucide-react";
+import { BookOpen, Send, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Icon, IconButton, MENU_BOX, menuRow } from "../../ui/bits";
@@ -101,9 +101,10 @@ export function Composer({
         return { type: "squad", id: one.id, name: one.name, ...((leader === undefined || !mayStart(leader)) && { note: "may not start" }) };
       }) : []),
       ...state.members.filter((one) => one.userId !== state.me?.id).map((one): Mention => ({ type: "member", id: one.userId, name: one.name || one.email || "Somebody" })),
+      ...(state.skills ?? []).map((one): Mention => ({ type: "skill", id: one.id, name: one.name })),
       ...(rights.write ? [{ type: "all", id: "all", name: "all" } satisfies Mention] : []),
     ],
-    [rights.write, state.agents, state.squads, state.members, state.me],
+    [rights.write, state.agents, state.squads, state.members, state.me, state.skills],
   );
   const at = shut ? null : mentionAt(draft.text, caret);
   const found = at === null ? [] : offered(people, at.query);
@@ -213,7 +214,7 @@ export function Composer({
                 onMouseEnter={() => setActive(index)}
                 className={`${menuRow("center")} ${index === chosen ? "bg-raised" : ""}`}
               >
-                {one.type === "agent" ? <AgentAvatar agent={state.agents.find((agent) => agent.id === one.id)} size={20} /> : one.type === "squad" ? <SquadMark size={20} /> : <PersonAvatar name={one.name} size={20} />}
+                {one.type === "agent" ? <AgentAvatar agent={state.agents.find((agent) => agent.id === one.id)} size={20} /> : one.type === "squad" ? <SquadMark size={20} /> : one.type === "skill" ? <Icon as={BookOpen} size={16} className="mx-0.5 text-muted" /> : <PersonAvatar name={one.name} size={20} />}
                 <span className="min-w-0 flex-1 truncate">{one.name}</span>
                 <span className="text-2xs text-faint">{one.note ?? MENTION_TYPE_NAME[one.type]}</span>
               </button>

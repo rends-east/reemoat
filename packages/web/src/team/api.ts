@@ -5,6 +5,7 @@ import { realViews, type ViewsApi } from "./views/api";
 import { realDocs, type DocsApi } from "./docs/api";
 import { realAutomation, type AutoApi } from "./automation/api";
 import { realSquads, type SquadApi } from "./squads/api";
+import { realSkills, type SkillApi } from "./skills/api";
 import { realGit, type GitApi } from "./git/api";
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
@@ -177,6 +178,7 @@ export interface TeamClient {
   docs: DocsApi;
   automation: AutoApi;
   squads: SquadApi;
+  skills: SkillApi;
   git: GitApi;
   agent: AgentApi;
   /** What a page at an agent's session reaches its machine through. */
@@ -377,7 +379,7 @@ function feedDeps(client: TeamClient, w: string): FeedDeps {
 
 /** A row about a document or an autopilot is told with no task; the inbox routes take its id in the task's place. */
 export const filledRow = (row: InboxRow): InboxRow => {
-  const about = row.docId ?? row.autopilotId;
+  const about = row.docId ?? row.autopilotId ?? row.agentId;
   return about ? { ...row, taskId: about, key: "" } : row;
 };
 
@@ -392,6 +394,7 @@ export function createRealClient(): TeamClient {
     docs: realDocs(() => authHeader(currentCredential()) ?? {}),
     automation: realAutomation(),
     squads: realSquads(),
+    skills: realSkills(() => authHeader(currentCredential()) ?? {}),
     git: realGit(),
     agent: realAgents(() => authHeader(currentCredential()) ?? {}),
     sessions: browserSessionDeps(() => authHeader(currentCredential()) ?? {}),
