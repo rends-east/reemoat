@@ -9,11 +9,15 @@ import { createTeamApp, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
 import { Feed } from "./feed.js";
 import { sweep } from "./files.js";
-import { Front } from "./front.js";
+import { Front, SETUP_PATH } from "./front.js";
+import { GitApp, type AppSettings } from "./gitapp.js";
 import { gitAddresses } from "./gitconnections.js";
+import { GitOutside } from "./gitoutside.js";
 import { GitSync } from "./gitsync.js";
 import { Hub } from "./hub.js";
 import { Identity } from "./identity.js";
+import type { MessengerHooks } from "./messengers/context.js";
+import { Messengers } from "./messengers/service.js";
 import { Live, type LiveTicket } from "./live.js";
 import { Outside, type OutsideHooks } from "./outside.js";
 import { rememberPerson } from "./people.js";
@@ -40,6 +44,8 @@ export interface TeamOptions {
   secretKey?: string | null;
   /** This server's own address, which nothing it is asked to fetch may name. */
   publicUrl?: string | null;
+  /** For tests alone, by messenger: where its API is and which hosts it may hand files from. */
+  messengers?: Record<string, MessengerHooks>;
   /** For tests alone: there is no environment switch for these. */
   outside?: OutsideHooks;
   /** The built page's folder; without one only identity and the team answer. */
@@ -47,6 +53,10 @@ export interface TeamOptions {
   /** Where GitHub's API and its web pages are; the public service when absent. */
   githubApiUrl?: string | null;
   githubWebUrl?: string | null;
+  /** The operator's GitHub App; any part of it may be absent. */
+  githubApp?: AppSettings;
+  /** `host[:port]` and CIDRs an address a person gave may reach beside the public internet. */
+  gitAllow?: string | null;
   /** How many proxies of the owner's are in front; 0 when absent. */
   trustedProxyHops?: number;
   /** The clock everything due is judged by. */
@@ -79,6 +89,8 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const host = options.host ?? "127.0.0.1";
   const vault = Vault.create(options.secretKey);
   const outside = Outside.create({ hooks: options.outside, publicUrl: options.publicUrl });
+  const gitApp = GitApp.create(options.githubApp);
+  const gitOutside = GitOutside.create(options.gitAllow, options.publicUrl, options.outside);
   // Before anything is opened, so a folder that cannot be made leaves nothing running.
   const store = options.filesDir === null ? null : await folderStore(options.filesDir);
   const front = await Front.create({ identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning });
@@ -90,9 +102,24 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const liveTickets = new Tickets<LiveTicket>();
   const live = Live.create({ pool, identity, hub, tickets: liveTickets });
   hub.onGone = (machineId) => live.drop(machineId);
+  feed.onWork = (machineId) => hub.notify(machineId);
   const gitAt = gitAddresses(options.githubApiUrl, options.githubWebUrl);
   let gitSync: GitSync | null = null;
-  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, onGit: (git) => (gitSync = GitSync.create(git)) });
+  const messengers = Messengers.start(
+    {
+      pool,
+      feed,
+      store,
+      vault,
+      publicUrl: options.publicUrl || null,
+      hooks: options.messengers ?? {},
+      onWarning,
+      tell: { cancel: (machineId, runId) => hub.cancel(machineId, runId), notify: (machineId) => hub.notify(machineId) },
+      online: (machineId) => hub.online(machineId),
+    },
+    options.databaseUrl,
+  );
+  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, messengers, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, gitApp, gitOutside, onGit: (git) => (gitSync = GitSync.create(git)) });
   const answer = getRequestListener(app.fetch);
   const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
 
@@ -137,8 +164,8 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   // No request timeout: an upload forwarded to a machine takes as long as it takes.
   const server = createServer({ requestTimeout: 0 }, (request, response) => {
     const target = request.url ?? "/";
-    if (!target.startsWith("/team/")) return front.handle(request, response);
     const cut = target.indexOf("?");
+    if (!target.startsWith("/team/") || (cut === -1 ? target : target.slice(0, cut)) === SETUP_PATH) return front.handle(request, response);
     const match = LIVE_PATH.exec(cut === -1 ? target : target.slice(0, cut));
     if (match === null) return void answer(request, response);
     void live.handle(request, response, match[1] as string, `${match[2]}${cut === -1 ? "" : target.slice(cut)}`);
@@ -164,6 +191,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
       });
     });
   } catch (error) {
+    await messengers.close();
     await hub.close();
     await pool.end();
     throw error;
@@ -185,6 +213,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
     clearInterval(sweeper);
     await timers.close();
+    await messengers.close();
     await git.close();
     await sweeping;
     live.close();

@@ -12,10 +12,14 @@ import {
   type TeamHarness,
   type TeamHolding,
   type TeamMachineMessage,
+  type TeamModelUse,
   type TeamOutcome,
   type TeamRefusal,
   type TeamRunError,
   type TeamRunGiven,
+  type TeamRunUsage,
+  TEAM_COST_MAX_USD,
+  TEAM_USAGE_MODELS_MAX,
 } from "@reemoat/protocol";
 
 import type { AgentId } from "../acp/agents.js";
@@ -65,7 +69,19 @@ interface Finish {
   text: string;
   error: TeamRunError | null;
   handover: TeamHandover | null;
+  usage?: TeamRunUsage;
 }
+
+/** What every turn of a run used; a turn that did not say makes the whole unknown. */
+interface Spent {
+  models: Map<string, TeamModelUse>;
+  tokensLost: boolean;
+  costUsd: number;
+  costLost: boolean;
+}
+
+// Its figures are of the last model request alone, so a turn's would be too low.
+const NO_TOKENS: ReadonlySet<string> = new Set(["codex"]);
 
 /** Events and the finish stay here until the server has acked them. */
 interface Run {
@@ -84,6 +100,7 @@ interface Run {
   handle: AgentHandle | null;
   events: TeamEvent[];
   seq: number;
+  readonly spent: Spent;
   started: boolean;
   /** What was written for the agent. */
   given: TeamRunGiven | null;
@@ -115,6 +132,7 @@ function newRun(claimed: TeamClaimedRun): Run {
     handle: null,
     events: [],
     seq: 0,
+    spent: { models: new Map(), tokensLost: false, costUsd: 0, costLost: false },
     started: false,
     given: null,
     servers: null,
@@ -148,6 +166,21 @@ function failure(code: string, message: string): TurnEnd {
 /** The person's folder by its last name only. */
 function hidden(text: string, paths: string[]): string {
   return paths.filter((path) => basename(path) !== "").reduce((out, path) => out.replaceAll(path, basename(path)), text);
+}
+
+function counted(spent: Spent, models: readonly TeamModelUse[]): void {
+  for (const one of models) {
+    // Past what a finish carries, the rest go under no name.
+    const name = spent.models.has(one.model) || spent.models.size < TEAM_USAGE_MODELS_MAX - 1 ? one.model : "";
+    const held = spent.models.get(name) ?? { model: name, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    spent.models.set(name, { model: name, input: held.input + one.input, output: held.output + one.output, cacheRead: held.cacheRead + one.cacheRead, cacheWrite: held.cacheWrite + one.cacheWrite });
+  }
+}
+
+function usageOf(spent: Spent, harness: string): { usage?: TeamRunUsage } {
+  const models = spent.tokensLost || NO_TOKENS.has(harness) ? [] : [...spent.models.values()];
+  const costUsd = spent.costLost || !(spent.costUsd > 0) ? null : Math.min(Math.round(spent.costUsd * 1e9) / 1e9, TEAM_COST_MAX_USD);
+  return models.length === 0 && costUsd === null ? {} : { usage: { models, costUsd } };
 }
 
 function wire(handover: Handover, origin: string | null): TeamHandover {
@@ -382,7 +415,8 @@ export class TeamRunner {
     if (run.finish !== null) return;
     if (run.grace !== null) clearTimeout(run.grace);
     run.wait = null;
-    const done: Finish = run.cancelled ? { outcome: "cancelled", text, error: null, handover } : { ...end, text, handover };
+    const ran: Finish = run.cancelled ? { outcome: "cancelled", text, error: null, handover } : { ...end, text, handover };
+    const done: Finish = { ...ran, ...usageOf(run.spent, run.claimed.harness) };
     run.finish = run.mask === null ? done : run.mask.value(done);
     this.changed();
   }
@@ -607,11 +641,19 @@ export class TeamRunner {
       let prompted = false;
       let over = false;
       const offs: (() => void)[] = [];
+      const meter = managed.meter;
+      const before = { spentUsd: meter?.spentUsd ?? 0, unpriced: meter?.unpriced ?? 0 };
+      let ended = false;
       const settle = (end: TurnEnd): void => {
         if (over) return;
         over = true;
         run.settle = null;
         for (const off of offs) off();
+        const spent = (meter?.spentUsd ?? 0) - before.spentUsd;
+        run.spent.costUsd += spent;
+        // A turn nothing was heard of after makes what is known less than what was used.
+        if (prompted && !ended) run.spent.tokensLost = true;
+        if ((meter?.unpriced ?? 0) > before.unpriced || (prompted && !ended && spent === 0)) run.spent.costLost = true;
         resolve(end);
       };
       /** The turn is gone and no turn_end said how. */
@@ -652,6 +694,9 @@ export class TeamRunner {
               kind = kindOf(event.data);
             }
             if (event.type !== "turn_end") return;
+            ended = true;
+            if (event.models === undefined) run.spent.tokensLost = true;
+            else counted(run.spent, event.models);
             if (event.stopReason === "end_turn") settle({ outcome: "succeeded", error: null });
             else if (event.stopReason === "cancelled") settle({ outcome: "cancelled", error: null });
             else settle(failure(turnCode(event.stopReason, kind), said ?? `the agent's turn ended with ${event.stopReason}`));

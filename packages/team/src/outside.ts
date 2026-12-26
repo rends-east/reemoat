@@ -19,7 +19,10 @@ export type OutsideCode = "refused" | "unresolved" | "timeout" | "too_large" | "
 
 /** Its words are fixed: neither the address nor what answered is in them. */
 export class OutsideError extends Error {
-  constructor(readonly code: OutsideCode) {
+  constructor(
+    readonly code: OutsideCode,
+    readonly certificate = false,
+  ) {
     super(`an outside address: ${code}`);
   }
 }
@@ -47,6 +50,10 @@ export interface OutsideAnswer {
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const RESOLVE_MS = 10_000;
+const CERTIFICATE = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS/;
+
+/** An address the owner of this server has opened, public or not, over plain HTTP too. */
+export type Permit = (host: string, port: number, address: string) => boolean;
 
 const closed4 = new BlockList();
 for (const [address, bits] of [
@@ -76,12 +83,13 @@ export class Outside {
   private constructor(
     private readonly hooks: OutsideHooks,
     private readonly ownHost: string | null,
+    private readonly permit: Permit,
   ) {}
 
   /** `publicUrl` is this server's own, which nothing here may reach. */
-  static create(options: { hooks?: OutsideHooks | undefined; publicUrl?: string | null | undefined } = {}): Outside {
+  static create(options: { hooks?: OutsideHooks | undefined; publicUrl?: string | null | undefined; permit?: Permit } = {}): Outside {
     const own = options.publicUrl ? new URL(options.publicUrl).hostname.replace(/\.$/, "") : null;
-    return new Outside(options.hooks ?? {}, own);
+    return new Outside(options.hooks ?? {}, own, options.permit ?? (() => false));
   }
 
   /** Throws `OutsideError` for an address that may not be reached. */
@@ -123,15 +131,19 @@ export class Outside {
       }
     }
     if (found.length === 0) throw new OutsideError("unresolved");
+    const asked = url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
     let hooked = true;
+    let opened = true;
     for (const one of found) {
+      const own = this.permit(host, asked, one.address);
+      if (!own) opened = false;
       if (isPublic(one.address)) hooked = false;
-      else if (this.hooks.allow?.(one.address) !== true) throw new OutsideError("refused");
+      else if (!own && this.hooks.allow?.(one.address) !== true) throw new OutsideError("refused");
     }
     const test = hooked ? found[0] : undefined;
-    if (url.protocol === "http:" && test === undefined) throw new OutsideError("refused");
+    if (url.protocol === "http:" && test === undefined && !opened) throw new OutsideError("refused");
     const secure = url.protocol === "https:" && test?.plain !== true;
-    const port = test?.port ?? (url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port));
+    const port = test?.port ?? asked;
     return { host, port, secure, addresses: found.map((one) => ({ address: one.address, family: isIP(one.address) })) };
   }
 }
@@ -164,12 +176,12 @@ function once(url: URL, target: Target, wanted: OutsideRequest, signal: AbortSig
     const literal = isIP(target.host) !== 0;
     const headers = { ...wanted.headers, host: url.host, ...(wanted.body === undefined ? {} : { "content-length": String(Buffer.byteLength(wanted.body)) }) };
     let over = false;
-    const fail = (code: OutsideCode): void => {
+    const fail = (code: OutsideCode, certificate = false): void => {
       if (over) return;
       over = true;
       signal.removeEventListener("abort", late);
       request.destroy();
-      reject(new OutsideError(code));
+      reject(new OutsideError(code, certificate));
     };
     const late = (): void => fail("timeout");
     const options = {
@@ -191,7 +203,7 @@ function once(url: URL, target: Target, wanted: OutsideRequest, signal: AbortSig
       return reject(new OutsideError("network"));
     }
     signal.addEventListener("abort", late, { once: true });
-    request.on("error", () => fail("network"));
+    request.on("error", (error: NodeJS.ErrnoException) => fail("network", CERTIFICATE.test(error.code ?? "")));
     request.on("response", (response) => {
       const chunks: Buffer[] = [];
       let total = 0;

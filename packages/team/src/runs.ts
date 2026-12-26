@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunSettings } from "@reemoat/protocol";
+import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamHandover, type TeamRefusal, type TeamRunError, type TeamRunGiven, type TeamRunSettings, type TeamRunUsage } from "@reemoat/protocol";
 import { admits } from "./access.js";
 import { actorSight, newRunToken, type Actor } from "./actor.js";
 import { claimedSkills } from "./agentskills.js";
@@ -8,6 +8,7 @@ import { transaction } from "./db.js";
 import { release } from "./dispatch.js";
 import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { cancelChatRun, chatClaimed, chatEnded, chatPrompt } from "./chats.js";
+import { channelBarred } from "./messengers/hooks.js";
 import { record } from "./history.js";
 import { docAnswer, docPrompt } from "./discussions.js";
 import { personSees } from "./docsight.js";
@@ -22,6 +23,9 @@ import { wakeAnswer, wakeBarred, wakeEnded, wakePrompt, wakeStarted } from "./wa
 import { clean, cleanJson, newId, notFound, Refusal } from "./refusal.js";
 import { failed } from "./retry.js";
 import type { Vault } from "./secrets.js";
+import { DAILY_MESSAGE, dayLeft, freed } from "./limits.js";
+import { systemLine, commentRow } from "./thread.js";
+import { storedUsage, usageRead } from "./usage.js";
 import { claimedServers } from "./servers.js";
 import { judgeRole, roleIn, taskSquad, type SquadRole } from "./squads.js";
 import { guest, need, requireSight, seenRun, seesProject, sightOf, taskCondition, type Scope, type Sight } from "./sight.js";
@@ -59,6 +63,7 @@ export interface Run {
   retryOf: string | null;
   chain: number;
   cause: string;
+  usage: TeamRunUsage | null;
 }
 
 /** What the server says back to a machine about a write. */
@@ -104,6 +109,7 @@ export function runOf(row: pg.QueryResultRow): Run {
     retryOf: row.retry_of,
     chain: row.chain,
     cause: row.cause,
+    usage: usageRead(row.usage),
     given: row.given ?? null,
   };
 }
@@ -188,7 +194,7 @@ export async function queueRun(
 /** A run's row in the feed is read by who sees what it is of. */
 export async function announceRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
   // Of a document the row is a hint: an old row of the feed outlives who could see the document then.
-  const said = run.docId === null ? run : { ...run, text: null, sessionId: null, handover: null };
+  const said = run.docId === null ? run : { ...run, text: null, sessionId: null, handover: null, usage: null };
   await unit.emit(workspaceId, "run.changed", said, await readers(unit.db, run.taskId, run.chatId, run.docId, run.startedBy, run.fireId));
   if (run.taskId !== null) {
     const moved = await unit.db.query("UPDATE runs SET woke_status = $2 WHERE id = $1 AND woke_status IS DISTINCT FROM $2", [run.id, run.status]);
@@ -197,6 +203,7 @@ export async function announceRun(unit: Unit, workspaceId: string, run: Run): Pr
       unit.due();
     }
   }
+  if (FINAL.has(run.status) || run.status === "queued") freed(unit, workspaceId);
   if (FINAL.has(run.status)) {
     if (run.fireId !== null) unit.defer(`fire ${run.id}`, () => runSettled(unit, run.id));
     if (run.taskId !== null) unit.defer(`wake ${run.id}`, () => wakeEnded(unit, run.id));
@@ -311,6 +318,10 @@ async function barred(unit: Unit, row: pg.QueryResultRow): Promise<{ code: strin
   if (!admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, row.started_by)) {
     return { code: "invocation_not_allowed", message: "whoever started this may no longer start the agent" };
   }
+  if (row.chat_id !== null) {
+    const asked = await channelBarred(unit.db, row, unit.now());
+    if (asked !== null) return asked;
+  }
   if (row.doc_id !== null) {
     const doc = { visibility: row.doc_visibility, owner_id: row.doc_owner };
     for (const person of [row.started_by, row.owner_id]) {
@@ -341,8 +352,10 @@ async function session(db: pg.PoolClient, run: pg.QueryResultRow): Promise<strin
     "SELECT session_id FROM (SELECT DISTINCT ON (session_id) session_id, id, ord, status, error_code FROM runs " +
       "WHERE COALESCE(task_id, chat_id, doc_id, fire_id) = $1 AND agent_id = $2 AND machine_id = $3 AND session_id IS NOT NULL AND status IN ('succeeded', 'failed', 'cancelled') ORDER BY session_id, ord DESC) s " +
       "WHERE NOT (status = 'failed' AND COALESCE(error_code, '') IN ('context_overflow', 'iteration_limit', 'api_invalid_request')) " +
+      // After `/clear` a chat's earlier sessions are not gone on in.
+      "AND NOT EXISTS (SELECT 1 FROM chats c JOIN messages mine ON mine.chat_id = c.id AND mine.id = $5 AND mine.ord > c.context_from JOIN runs was ON was.id = s.id JOIN messages old ON old.id = was.message_id WHERE old.ord <= c.context_from) " +
       "ORDER BY (id = $4) DESC NULLS LAST, ord DESC LIMIT 1",
-    [run.task_id ?? run.chat_id ?? run.doc_id ?? run.fire_id, run.agent_id, run.machine_id, run.resume_from],
+    [run.task_id ?? run.chat_id ?? run.doc_id ?? run.fire_id, run.agent_id, run.machine_id, run.resume_from, run.message_id],
   );
   return rows[0]?.session_id ?? null;
 }
@@ -375,10 +388,11 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
     const workspaces = waiting.rows.map((row) => row.workspace_id as string);
     if (workspaces.length === 0) return [];
     await lockWorkspaces(unit.db, workspaces);
+    const now = unit.now();
     const taken = await unit.db.query(
       "UPDATE runs SET status = 'claimed', claimed_at = COALESCE(claimed_at, $4) WHERE id IN (" +
-        "SELECT q.id FROM (SELECT r.id, r.ord, r.agent_id, row_number() OVER (PARTITION BY r.agent_id ORDER BY r.ord) AS place FROM runs r " +
-        "WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) AND (r.not_before IS NULL OR r.not_before <= $4) " +
+        "SELECT p.id FROM (SELECT q.id, q.ord, q.workspace_id, row_number() OVER (PARTITION BY q.workspace_id ORDER BY q.ord) AS turn FROM (SELECT r.id, r.ord, r.agent_id, r.workspace_id, row_number() OVER (PARTITION BY r.agent_id ORDER BY r.ord) AS place FROM runs r " +
+        "WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) AND (r.not_before IS NULL OR r.not_before <= $5) " +
         "AND (r.chat_id IS NULL OR (SELECT chats FROM machines WHERE id = $1)) " +
         "AND (r.doc_id IS NULL OR (SELECT docs FROM machines WHERE id = $1)) " +
         "AND (r.fire_id IS NULL OR r.task_id IS NOT NULL OR (SELECT automations FROM machines WHERE id = $1)) " +
@@ -387,9 +401,11 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         "AND (o.status IN ('claimed', 'waiting_folder', 'running') OR (o.status = 'queued' AND " +
         "(COALESCE((SELECT ord FROM messages WHERE id = o.message_id), o.ord), o.ord) < (COALESCE((SELECT ord FROM messages WHERE id = r.message_id), r.ord), r.ord))))) q " +
         "JOIN agents a ON a.id = q.agent_id " +
-        "WHERE q.place + (SELECT count(*) FROM runs b WHERE b.agent_id = q.agent_id AND b.status IN ('claimed', 'waiting_folder', 'running')) <= a.max_runs " +
-        "ORDER BY q.ord LIMIT $3) RETURNING id",
-      [machineId, workspaces, max, Date.now()],
+        "WHERE q.place + (SELECT count(*) FROM runs b WHERE b.agent_id = q.agent_id AND b.status IN ('claimed', 'waiting_folder', 'running')) <= a.max_runs) p " +
+        "LEFT JOIN workspace_limits l ON l.workspace_id = p.workspace_id WHERE l.at_once IS NULL " +
+        "OR p.turn + (SELECT count(*) FROM runs w WHERE w.workspace_id = p.workspace_id AND w.status IN ('claimed', 'waiting_folder', 'running')) <= l.at_once " +
+        "ORDER BY p.ord LIMIT $3) RETURNING id",
+      [machineId, workspaces, max, now, Date.now()],
     );
     const { rows } = await unit.db.query(
       "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, h.settings AS takes_settings, h.extensions, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, " +
@@ -400,7 +416,15 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
     );
     const runs: TeamClaimedRun[] = [];
     let bytes = 1024;
+    const left = await dayLeft(unit.db, rows, now);
     for (const row of rows) {
+      const places = row.attempt === 1 ? left.get(row.workspace_id) : undefined;
+      if (places !== undefined && places <= 0) {
+        await overDay(unit, row, tell);
+        unit.after(() => tell.notify(machineId));
+        continue;
+      }
+      if (places !== undefined) left.set(row.workspace_id, places - 1);
       const refused = await barred(unit, row);
       if (refused !== null) {
         const ended = await unit.db.query("UPDATE runs SET status = 'cancelled', error_code = $2, error_message = $3, finished_at = $4, cancelling = false WHERE id = $1 RETURNING *", [
@@ -459,6 +483,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       // What one message cannot carry waits for the next claim.
       if (bytes > TEAM_MAX_MESSAGE_BYTES && runs.length > 0) {
         await unit.db.query("UPDATE runs SET status = 'queued', claimed_at = CASE WHEN attempt = 1 THEN NULL ELSE claimed_at END WHERE id = $1", [row.id]);
+        if (places !== undefined) left.set(row.workspace_id, places);
         await release(unit, row.workspace_id, row.id, tell);
         continue;
       }
@@ -469,6 +494,22 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
     }
     return runs;
   });
+}
+
+/** Not through `failed`: a retry or a squad's wake would only be refused the same way. */
+async function overDay(unit: Unit, row: pg.QueryResultRow, tell: Tell): Promise<void> {
+  const ended = await unit.db.query("UPDATE runs SET status = 'failed', error_code = 'daily_limit', error_message = $2, finished_at = $3, claimed_at = NULL, cancelling = false WHERE id = $1 RETURNING *", [
+    row.id,
+    DAILY_MESSAGE,
+    unit.now(),
+  ]);
+  await announceRun(unit, row.workspace_id, runOf(ended.rows[0]));
+  if (row.task_id !== null) {
+    const trigger = row.trigger_id === null ? undefined : await commentRow(unit.db, row.trigger_id);
+    const said = { code: "run_failed", runId: row.id, detail: { code: "daily_limit", message: DAILY_MESSAGE } };
+    await systemLine(unit, row.workspace_id, row.task_id, trigger ?? null, "The agent's run failed.", said);
+  }
+  await release(unit, row.workspace_id, row.id, tell);
 }
 
 const isRunId = (id: string): boolean => /^\w+$/.test(id);
@@ -499,7 +540,7 @@ export async function waitRun(feed: Feed, machineId: string, runId: string, atte
       runId,
       named,
       holder,
-      Date.now(),
+      unit.now(),
     ]);
     await announceRun(unit, row.workspace_id, runOf(rows[0]));
     return {};
@@ -560,6 +601,7 @@ export interface Finish {
   text: string;
   error: TeamRunError | null;
   handover: TeamHandover | null;
+  usage?: TeamRunUsage;
 }
 
 /** Keys in one order, so a finish said twice compares equal. */
@@ -584,8 +626,8 @@ export async function finishRun(feed: Feed, machineId: string, runId: string, at
       return same ? {} : { refused: "stale" };
     }
     const { rows } = await unit.db.query(
-      "UPDATE runs SET status = $2, text = $3, error_code = $4, error_message = $5, finished_at = $6, handover = $7, cancelling = false WHERE id = $1 RETURNING *",
-      [runId, finish.outcome, text, code, message, Date.now(), handover],
+      "UPDATE runs SET status = $2, text = $3, error_code = $4, error_message = $5, finished_at = $6, handover = $7, usage = $8, cancelling = false WHERE id = $1 RETURNING *",
+      [runId, finish.outcome, text, code, message, unit.now(), handover, storedUsage(finish.usage)],
     );
     await announceRun(unit, row.workspace_id, runOf(rows[0]));
     const { branch, repo } = finish.handover ?? {};
@@ -611,7 +653,7 @@ export async function settleRuns(feed: Feed, machineId: string, holding: { run: 
     const found = await unit.db.query(open, [machineId]);
     if (found.rows.every((row) => kept.has(`${row.id} ${row.attempt}`))) return;
     await lockWorkspaces(unit.db, found.rows.map((row) => row.workspace_id));
-    const now = Date.now();
+    const now = unit.now();
     for (const one of (await unit.db.query(open, [machineId])).rows) {
       if (kept.has(`${one.id} ${one.attempt}`)) continue;
       const undelivered = holding !== null && one.status !== "running";

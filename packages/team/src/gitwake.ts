@@ -55,7 +55,9 @@ export async function prStarted(db: pg.PoolClient, rule: pg.QueryResultRow): Pro
 export async function prProblem(db: pg.PoolClient, workspaceId: string, taskId: string, what: PrCondition): Promise<string | null> {
   const pulls = await linked(db, taskId);
   if (pulls.length === 0) return "no pull request is linked to this task";
+  if (what === "conflicts" && pulls.every((pull) => pull.provider !== "github")) return "conflicts are known for GitHub only";
   if (what === "merged" || pulls.some((pull) => pull.snapshot_sha === pull.head_sha)) return null;
-  if ((await db.query("SELECT 1 FROM git_connections WHERE workspace_id = $1", [workspaceId])).rowCount === 0) return "no key to GitHub reads its checks";
+  const keys = "SELECT 1 FROM git_connections WHERE workspace_id = $1 UNION ALL SELECT 1 FROM git_installations WHERE workspace_id = $1";
+  if (pulls.every((pull) => pull.provider === "github") && (await db.query(keys, [workspaceId])).rowCount === 0) return "no key to GitHub reads its checks";
   return "there is no snapshot of its checks yet";
 }

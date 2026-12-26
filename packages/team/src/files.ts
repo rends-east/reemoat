@@ -5,6 +5,7 @@ import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import type { Feed, Unit } from "./feed.js";
 import { lookAt } from "./filetype.js";
+import { requireRoom } from "./limits.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, type Sight } from "./sight.js";
 import type { Store } from "./store.js";
@@ -89,11 +90,13 @@ export async function upload(feed: Feed, pool: pg.Pool, store: Store, workspaceI
   try {
     const sight = await transaction(pool, (db) => actorSight(db, workspaceId, actor));
     if (kept) need(sight, "owner", "admin", "member");
+    if (actor.run?.group === true && !answer) throw new Refusal(403, "run_forbidden", "an agent may not do this");
     if (kept && answer) throw badRequest("a file is a document's or an answer's");
     // A file that goes with a chat's answer.
     const turn = answer ? actor.run : null;
     if (answer && turn?.chatId == null) throw badRequest("only a chat's agent sends a file with its answer");
     if (Number(incoming.headers["content-length"] ?? 0) > FILE_MAX) throw tooLarge();
+    await requireRoom(pool, sight.workspaceId, Number(incoming.headers["content-length"] ?? 0));
     const id = newId("f");
     const size = await store.put(id, bytesOf(incoming));
     try {
@@ -101,6 +104,7 @@ export async function upload(feed: Feed, pool: pg.Pool, store: Store, workspaceI
       const who = authorOf(actor);
       return await feed.write(async (unit) => {
         await enterActor(unit, workspaceId, actor);
+        await requireRoom(unit.db, workspaceId, size);
         const { rows } = await unit.db.query(
           "INSERT INTO files (id, workspace_id, name, size, type, width, height, by_type, by_id, created_at, chat_id, run_id, kept) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *",
           [id, workspaceId, name, size, look.type, look.width, look.height, who.type, who.id, Date.now(), turn?.chatId ?? null, turn?.id ?? null, kept],
@@ -141,6 +145,7 @@ export async function discard(unit: Unit, store: Store | null, condition: string
 export async function heldFile(db: pg.PoolClient, sight: Sight, actor: Actor, fileId: string): Promise<pg.QueryResultRow> {
   const row = (await db.query("SELECT * FROM files WHERE id = $1 AND workspace_id = $2", [fileId, sight.workspaceId])).rows[0];
   if (row === undefined) throw notFound();
+  if (actor.run?.group === true && row.chat_id !== actor.run.chatId) throw new Refusal(403, "run_forbidden", "an agent may not do this");
   if (row.kept) {
     // A document's file: every member's by its id, a guest only their own.
     const who = authorOf(actor);
@@ -148,7 +153,7 @@ export async function heldFile(db: pg.PoolClient, sight: Sight, actor: Actor, fi
   } else if (row.chat_id !== null) {
     // Its chat's person, and the agent of one of that chat's runs.
     const chat = await db.query("SELECT 1 FROM chats WHERE id = $1 AND user_id = $2", [row.chat_id, sight.userId]);
-    if (guest(sight) || chat.rowCount === 0 || (actor.run !== null && actor.run.chatId !== row.chat_id)) throw notFound();
+    if (guest(sight) || (actor.run === null ? chat.rowCount === 0 : actor.run.chatId !== row.chat_id)) throw notFound();
   } else if (row.task_id !== null) await heldTask(db, sight, row.task_id);
   else {
     const who = authorOf(actor);

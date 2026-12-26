@@ -1,3 +1,5 @@
+import type { TeamModelUse } from "@reemoat/protocol";
+import type { Totals } from "./spend.js";
 import type {
   PermissionOptionKind,
   PlanEntry,
@@ -344,6 +346,8 @@ export interface TurnEndEvent {
   type: "turn_end";
   stopReason: TurnStopReason;
   usage: Usage | null;
+  /** The turn's tokens by model; absent where they are unknown. */
+  models?: TeamModelUse[];
 }
 
 export interface ContextClearedEvent {
@@ -631,6 +635,7 @@ export interface PersistedSession {
   teamDoc?: boolean;
   /** Absent, like the two above, on a row from before it. */
   queued?: QueuedRow | null;
+  totals?: Totals | null;
   answeredSends?: readonly AnsweredSend[];
 }
 

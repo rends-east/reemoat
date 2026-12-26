@@ -127,6 +127,8 @@ export async function front(): Promise<void> {
     setTimeout(() => waiting.destroy(), 300);
     check("a visitor who leaves takes their request along", await until(() => hung > 0, 3_000), true);
     check("its own routes are its own", (await raw(at(), "/team/v1/health")).status, 200);
+    const landed = await raw(at(), "/team/git/setup?state=a.b&code=c");
+    check("whoever GitHub sends back lands on the page, and only there", [landed.status, landed.body.includes("<title>page"), (await raw(at(), "/team/git/setup", "POST")).status, (await raw(at(), "/team/git/setup/x")).status, (await raw(at(), "/team/git/%73etup")).status], [200, true, 404, 404, 404]);
     const upgrade = await raw(at(), "/v1/socket", "GET", ["Upgrade: websocket", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version: 13"]).catch(() => ({ status: 0 }));
     check("no socket is opened behind it", upgrade.status === 101, false);
 

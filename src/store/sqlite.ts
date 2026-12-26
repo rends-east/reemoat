@@ -4,6 +4,7 @@ import { uptime } from "node:os";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { readVouches, type Vouch } from "@reemoat/protocol";
+import type { Totals } from "../spend.js";
 import { isBuiltinAgentId } from "../acp/agents.js";
 import { MAX_TRACKED_ASYNC_TASKS, readKeptTask } from "../acp/asynctasks.js";
 import {
@@ -369,6 +370,7 @@ function migrate(db: DatabaseSync): void {
   if (!hasSession("team_run")) db.exec("ALTER TABLE sessions ADD COLUMN team_run INTEGER NOT NULL DEFAULT 0");
 
   if (!hasSession("queued_json")) db.exec("ALTER TABLE sessions ADD COLUMN queued_json TEXT");
+  if (!hasSession("totals_json")) db.exec("ALTER TABLE sessions ADD COLUMN totals_json TEXT");
   if (!hasSession("answered_sends_json")) db.exec("ALTER TABLE sessions ADD COLUMN answered_sends_json TEXT");
 
   const identityColumns = db.prepare("PRAGMA table_info(identity)").all();
@@ -850,13 +852,13 @@ export class SqliteSessionStore implements SessionStore {
          id, agent, created_at, updated_at, agent_session_id, agent_pid, status, exit_json,
          container_id, agent_pgid, container_started_at,
          turn_counter, last_event_at, perm_seq, perm_salt, resume_gave_up, last_seq, dropped, title, nickname, pinned, rank,
-         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose, queued_json, answered_sends_json, team_run,
+         ultracode, custom_agent, agent_state_json, peer_messages_off, open_question_json, purpose, queued_json, answered_sends_json, team_run, totals_json,
          workspace_json, workspace_mode, workspace_root, workspace_branch, workspace_base
        ) VALUES (
          :id, :agent, :created_at, :updated_at, :agent_session_id, :agent_pid, :status, :exit_json,
          :container_id, :agent_pgid, :container_started_at,
          :turn_counter, :last_event_at, :perm_seq, :perm_salt, :resume_gave_up, :last_seq, :dropped, :title, :nickname, :pinned, :rank,
-         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose, :queued_json, :answered_sends_json, :team_run,
+         :ultracode, :custom_agent, :agent_state_json, :peer_messages_off, :open_question_json, :purpose, :queued_json, :answered_sends_json, :team_run, :totals_json,
          :workspace_json, :workspace_mode, :workspace_root, :workspace_branch, :workspace_base
        )
        ON CONFLICT(id) DO UPDATE SET
@@ -869,6 +871,7 @@ export class SqliteSessionStore implements SessionStore {
          open_question_json = excluded.open_question_json,
          purpose          = excluded.purpose,
          queued_json      = excluded.queued_json,
+         totals_json      = excluded.totals_json,
          answered_sends_json = excluded.answered_sends_json,
          ultracode        = excluded.ultracode,
          agent_state_json = excluded.agent_state_json,
@@ -1158,6 +1161,7 @@ function toParams(row: PersistedSession): Record<string, string | number | null>
     // 2 is a turn of a chat, 3 a run of a document.
     team_run: row.teamDoc === true ? 3 : row.teamChat === true ? 2 : row.teamRun === true ? 1 : 0,
     queued_json: row.queued == null ? null : JSON.stringify(row.queued),
+    totals_json: row.totals == null ? null : JSON.stringify(row.totals),
     answered_sends_json: row.answeredSends === undefined || row.answeredSends.length === 0 ? null : JSON.stringify(row.answeredSends),
     workspace_json: JSON.stringify(row.workspace),
     workspace_mode: row.workspace.mode,
@@ -1249,6 +1253,18 @@ function toOpenQuestion(value: unknown): OpenQuestionRow | null {
     };
   } catch {
     // Unreadable JSON costs the card, never the session.
+    return null;
+  }
+}
+
+/** Unreadable is unknown: the next resumed turn then reports no usage. */
+function toTotals(value: unknown): Totals | null {
+  if (value == null) return null;
+  try {
+    const parsed = JSON.parse(String(value)) as Partial<Totals> | null;
+    const costUsd = typeof parsed?.costUsd === "number" ? parsed.costUsd : null;
+    return { costUsd, models: typeof parsed?.models === "object" ? parsed.models : null };
+  } catch {
     return null;
   }
 }
@@ -1397,6 +1413,7 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
       teamChat: row["team_run"] === 2,
       teamDoc: row["team_run"] === 3,
       queued: toQueued(row["queued_json"]),
+      totals: toTotals(row["totals_json"]),
       answeredSends: toAnsweredSends(row["answered_sends_json"]),
     };
   } catch {

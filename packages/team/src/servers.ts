@@ -20,7 +20,8 @@ const ENV_MAX = 64;
 const HEADERS_MAX = 20;
 const URL_MAX = 2_000;
 /** What makes a program run code of somebody's choosing whatever its command line says; a value is never shown to who accepts. */
-const LOADERS = /^(LD_|DYLD_|NODE_OPTIONS$|BASH_ENV$|ENV$|PERL5OPT$|RUBYOPT$|PYTHONSTARTUP$|PYTHONHOME$)/i;
+const LOADERS =
+  /^(LD_|DYLD_|NPM_|PIP_|UV_|YARN_|BUN_|DENO_|GEM_|BUNDLE_|GIT_|SSL_CERT_|PYTHON(?!UNBUFFERED$|DONTWRITEBYTECODE$|IOENCODING$|UTF8$)|(PATH|HOME|SHELL|NODE_PATH|NODE_OPTIONS|BASH_ENV|ENV|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|CLASSPATH)$|(HTTP|HTTPS|ALL|NO|FTP|WS|WSS)_PROXY$)/i;
 const HELD_HEADERS = /^(host|connection|content-length|content-type|accept|transfer-encoding|upgrade|te|trailer|keep-alive|expect|mcp-session-id|mcp-protocol-version|proxy-.*)$/i;
 
 export interface ServerFields {
@@ -78,7 +79,7 @@ export function serverFields(wanted: Record<string, unknown>): ServerFields {
   }
   if (wanted["env"] !== undefined) {
     out.env = record(wanted["env"], "env", ENV_MAX, /^[A-Za-z_]\w{0,127}$/);
-    if (Object.keys(out.env).some((key) => LOADERS.test(key) || key.startsWith("REEMOAT_"))) throw badRequest("env may not set what makes a program load other code, nor anything of reemoat's");
+    if (Object.keys(out.env).some((key) => LOADERS.test(key) || key.startsWith("REEMOAT_"))) throw badRequest("env may not set what makes a program load or fetch other code, nor anything of reemoat's: put such things in the arguments, where they are seen");
   }
   if (wanted["url"] !== undefined) out.url = text(wanted["url"], "url", URL_MAX);
   if (wanted["headers"] !== undefined) {

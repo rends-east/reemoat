@@ -42,6 +42,8 @@ export class TeamLink {
   private retry: NodeJS.Timeout | null = null;
   private claiming: { id: string; at: number } | null = null;
   private claims = 0;
+  /** Word of work came while a claim was out: its answer may have been made before. */
+  private more = false;
   private queued = false;
   /** What this connection was last told is installed, and whether that may have moved since it was read. */
   private told = "";
@@ -253,6 +255,7 @@ export class TeamLink {
     const max = Math.min(this.options.runner.free, TEAM_CLAIM_MAX);
     if (socket === null || !this.connected || max < 1) return;
     if (this.claiming !== null && Date.now() - this.claiming.at < CLAIM_EVERY_MS) return;
+    this.more = false;
     this.claiming = { id: `c${++this.claims}`, at: Date.now() };
     this.send(socket, { type: "claim", id: this.claiming.id, max });
   }
@@ -279,6 +282,7 @@ export class TeamLink {
         this.claim();
         return;
       case "work":
+        this.more = true;
         this.claim();
         return;
       case "claimed":
@@ -286,7 +290,7 @@ export class TeamLink {
         if (this.claiming?.id !== message.id) return;
         this.claiming = null;
         // An empty answer is the end of the queue; asking again waits for word of more.
-        if (message.runs.length > 0) this.claim();
+        if (message.runs.length > 0 || this.more) this.claim();
         return;
       case "ack":
         runner.ack(message.id, message.refused, message.last);

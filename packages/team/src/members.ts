@@ -8,6 +8,7 @@ import { release } from "./dispatch.js";
 import { erasePrivate } from "./docruns.js";
 import { unassign } from "./edits.js";
 import { forget } from "./inbox.js";
+import { forgetPerson } from "./messengers/hooks.js";
 import { enter, FEED_LEFT, FEED_ROLE, type Feed, type Unit } from "./feed.js";
 import { addPeople, announceProject, heldProject } from "./projects.js";
 import { notFound, Refusal } from "./refusal.js";
@@ -129,6 +130,7 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
   await pauseAutopilots(unit, workspaceId, { creator: userId });
   await dropCreator(unit, workspaceId, userId);
   await leaveSquads(unit, workspaceId, userId);
+  await forgetPerson(unit.db, workspaceId, userId);
 }
 
 /** Every place of theirs, the private ones included. */

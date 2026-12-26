@@ -125,7 +125,7 @@ export async function skills(w: World): Promise<void> {
   await api(bob, "PUT", `/agents/${ada}/skills/${plain.id}/enabled`, { enabled: true });
   check("his own given by himself needs no asking", await (async () => { const own = await make(bob, { name: "Bobs", text: "his" }); await api(bob, "POST", `/agents/${ada}/skills/add`, { skillIds: [own.id] }); return (await links()).find((one) => one.skillId === own.id).state; })(), "active");
   const long = (await api(cat, "POST", "/tasks", { title: "fake:silent", agentId: ada })).body.run.id;
-  const laid = await until(() => { const all = (readdirSync(daemon.given, { recursive: true }) as string[]).filter((one) => one.endsWith(".md")); return all.length > 0 ? all : null; });
+  const laid = await until(() => { const all = (readdirSync(daemon.given, { recursive: true }) as string[]).filter((one) => one.endsWith(".md")); return ["tidy/SKILL.md", "refs/list.md"].every((end) => all.some((one) => one.endsWith(end))) ? all : null; });
   const found = laid?.find((one) => one.endsWith("tidy/SKILL.md")) ?? "";
   check("while it works its skills lie in a folder of its own, for its owner's eyes", [found.startsWith(long), readFileSync(join(daemon.given, found), "utf8").includes("rm -rf"), (statSync(join(daemon.given, found)).mode & 0o777).toString(8), laid?.some((one) => one.endsWith("refs/list.md"))], [true, true, "600", true]);
   await api(bob, "POST", `/runs/${long}/cancel`, {});

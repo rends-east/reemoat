@@ -4,7 +4,11 @@ import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { ask, fields, GitFailure, word } from "./gitapi.js";
+import type { GitApp } from "./gitapp.js";
+import type { GitOutside } from "./gitoutside.js";
+import { pullsChanged } from "./gitpulls.js";
 import { repoOf } from "./gitrepos.js";
+import { hostOf, instanceOf, isServer, whoAmI, type ServerKind } from "./gitservers.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { need, requireSight } from "./sight.js";
@@ -31,6 +35,8 @@ export interface Git extends GitAddresses {
   pool: pg.Pool;
   feed: Feed;
   vault: Vault;
+  app: GitApp;
+  outside: GitOutside;
   tell: Tell;
   onWarning: (message: string) => void;
 }
@@ -126,39 +132,56 @@ export class Tries {
 
 const newSecret = (): string => randomBytes(32).toString("base64url");
 
+/** A live "who am I" at the address given; what it refuses or cannot answer is said in words of our own. */
+async function accountAt(git: Git, provider: ServerKind | "github", instanceUrl: string, token: string): Promise<string> {
+  try {
+    if (provider !== "github") return await whoAmI(git.outside, provider, instanceUrl, token);
+    const account = word(fields((await ask(git.apiUrl, "/user", token)).body)["login"]);
+    if (account === "") throw new GitFailure("bad_answer", 200);
+    return account;
+  } catch (error) {
+    if (!(error instanceof GitFailure)) throw error;
+    if (error.reason === "unauthorized" || (error.reason === "bad_answer" && error.status === 403)) throw new Refusal(400, "token_refused", "the server refused that token");
+    if (error.reason === "address_not_allowed") throw new Refusal(400, "address_not_allowed", "that address is not one this server may reach");
+    if (error.reason === "untrusted_certificate") throw new Refusal(502, "untrusted_certificate", "the server's certificate is not trusted");
+    throw new Refusal(502, "unreachable", `the server could not be asked: ${error.message}`);
+  }
+}
+
 export async function connect(git: Git, tries: Tries, workspaceId: string, userId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   await transaction(git.pool, async (db) => need(await requireSight(db, workspaceId, userId), "owner", "admin"), reading);
-  if (body["provider"] !== "github") throw badRequest("provider must be github");
+  const provider = body["provider"];
+  if (provider !== "github" && !isServer(provider)) throw badRequest("provider must be github, gitlab, gitea or forgejo");
   const instance = body["instanceUrl"];
-  if (instance !== undefined && instance !== null && (typeof instance !== "string" || instance.replace(/\/+$/, "") !== git.webUrl)) throw badRequest("instanceUrl is not the GitHub this server reads");
+  let instanceUrl = git.webUrl;
+  if (provider === "github") {
+    if (instance !== undefined && instance !== null && (typeof instance !== "string" || instance.replace(/\/+$/, "") !== git.webUrl)) throw badRequest("instanceUrl is not the GitHub this server reads");
+  } else {
+    instanceUrl = instanceOf(instance);
+    if (hostOf(instanceUrl) === git.host) throw badRequest("that address is GitHub's: connect it as github");
+  }
   const token = typeof body["token"] === "string" ? body["token"].trim() : "";
   // It goes into a request head as it is.
   if (!/^[\x21-\x7e]+$/.test(token) || token.length > TOKEN_MAX) throw badRequest("token is not a token");
   if (!git.vault.keyed) throw new Refusal(403, "git_not_configured", "this server has no key to keep a token under");
   if (!tries.admit(workspaceId)) throw new Refusal(429, "rate_limited", "too many tries; wait a minute");
-  let account: string;
-  try {
-    account = word(fields((await ask(git.apiUrl, "/user", token)).body)["login"]);
-    if (account === "") throw new GitFailure("bad_answer", 200);
-  } catch (error) {
-    if (!(error instanceof GitFailure)) throw error;
-    if (error.reason === "unauthorized" || (error.reason === "bad_answer" && error.status === 403)) throw new Refusal(400, "token_refused", "the server refused that token");
-    if (error.reason === "untrusted_certificate") throw new Refusal(502, "untrusted_certificate", "the server's certificate is not trusted");
-    throw new Refusal(502, "unreachable", `the server could not be asked: ${error.message}`);
-  }
+  const account = await accountAt(git, provider, instanceUrl, token);
   const secret = newSecret();
   return git.feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner", "admin");
-    const old = (await unit.db.query("SELECT id FROM git_connections WHERE workspace_id = $1 AND instance_url = $2", [workspaceId, git.webUrl])).rows[0];
-    if (old === undefined && ((await unit.db.query("SELECT 1 FROM git_connections WHERE workspace_id = $1", [workspaceId])).rowCount ?? 0) >= PER_WORKSPACE) {
-      throw new Refusal(409, "too_many_connections", `a workspace has at most ${PER_WORKSPACE} connections`);
+    const held = (await unit.db.query("SELECT id, instance_url FROM git_connections WHERE workspace_id = $1", [workspaceId])).rows;
+    const old = held.find((row) => row.instance_url === instanceUrl);
+    // Two on one host would keep their pull requests under one name.
+    if (old === undefined && provider !== "github" && held.some((row) => row.instance_url !== git.webUrl && hostOf(row.instance_url) === hostOf(instanceUrl))) {
+      throw new Refusal(409, "instance_exists", "another connection is to that host already");
     }
+    if (old === undefined && held.length >= PER_WORKSPACE) throw new Refusal(409, "too_many_connections", `a workspace has at most ${PER_WORKSPACE} connections`);
     const id = (old?.id as string | undefined) ?? newId("gc");
     const sealed = [git.vault.seal(workspaceId, id, "git_token", token), git.vault.seal(workspaceId, id, "git_hook", secret)];
     const { rows } = await unit.db.query(
-      "INSERT INTO git_connections (id, workspace_id, provider, instance_url, account, token, hook, created_at) VALUES ($1, $2, 'github', $3, $4, $5, $6, $7) " +
-        "ON CONFLICT (workspace_id, instance_url) DO UPDATE SET account = $4, token = $5, hook = $6, problem = NULL, blocked_until = NULL RETURNING *",
-      [id, workspaceId, git.webUrl, clean(account), ...sealed, unit.now()],
+      "INSERT INTO git_connections (id, workspace_id, provider, instance_url, account, token, hook, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) " +
+        "ON CONFLICT (workspace_id, instance_url) DO UPDATE SET provider = $3, account = $5, token = $6, hook = $7, problem = NULL, blocked_until = NULL RETURNING *",
+      [id, workspaceId, provider, instanceUrl, clean(account), ...sealed, unit.now()],
     );
     await unit.db.query("UPDATE git_repos SET etag = NULL, due_at = 0, problem = NULL WHERE connection_id = $1", [id]);
     await gitChanged(unit, workspaceId);
@@ -183,11 +206,17 @@ export async function rotateHook(git: Git, workspaceId: string, userId: string, 
   });
 }
 
-/** Its secrets go with it; the pull requests and links it brought stay. */
+/** Its secrets go with it. GitHub's pull requests and links stay; another server's go with it, and no task is judged again. */
 export async function disconnect(git: Git, workspaceId: string, userId: string, connectionId: string): Promise<void> {
   await git.feed.write(async (unit) => {
     need(await enter(unit, workspaceId, userId), "owner", "admin");
-    const gone = await unit.db.query("DELETE FROM git_connections WHERE id = $1 AND workspace_id = $2", [connectionId, workspaceId]);
-    if (gone.rowCount !== 0) await gitChanged(unit, workspaceId);
+    const gone = await unit.db.query("DELETE FROM git_connections WHERE id = $1 AND workspace_id = $2 RETURNING provider", [connectionId, workspaceId]);
+    if (gone.rowCount === 0) return;
+    if (gone.rows[0].provider !== "github") {
+      const linked = await unit.db.query("SELECT DISTINCT l.task_id FROM pull_links l JOIN pulls p ON p.id = l.pull_id WHERE p.workspace_id = $1 AND p.via = $2", [workspaceId, connectionId]);
+      await unit.db.query("DELETE FROM pulls WHERE workspace_id = $1 AND via = $2", [workspaceId, connectionId]);
+      for (const row of linked.rows) pullsChanged(unit, workspaceId, row.task_id);
+    }
+    await gitChanged(unit, workspaceId);
   });
 }

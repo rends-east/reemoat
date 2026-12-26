@@ -6,6 +6,7 @@ import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { ask, pullOf, repoName, type PullData } from "./gitapi.js";
 import { openToken, watched, type Git } from "./gitconnections.js";
 import { settingsOf, type GithubSettings } from "./gitrepos.js";
+import { portless } from "./gitservers.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { badRequest, newId, notFound } from "./refusal.js";
@@ -37,7 +38,7 @@ const NO_CHECKS: Checks = { total: 0, passed: 0, failed: 0, running: 0, failedNa
 
 export function pullView(row: pg.QueryResultRow, now: number): Record<string, unknown> {
   const available = row.snapshot_sha !== null && row.snapshot_sha === row.head_sha;
-  const stale = available && isOpen(row.state) && now - Number(row.snapshot_at) > STALE_MS;
+  const stale = available && row.provider === "github" && isOpen(row.state) && now - Number(row.snapshot_at) > STALE_MS;
   return {
     id: row.id,
     provider: row.provider,
@@ -115,23 +116,38 @@ export async function judge(unit: Unit, workspaceId: string, taskId: string, tel
 /** Judged at the end of the write, so that all it brings is in. */
 const judgeLater = (unit: Unit, workspaceId: string, taskId: string, tell: Tell): void => unit.defer(`judge ${taskId}`, () => judge(unit, workspaceId, taskId, tell));
 
+const namedIn = (prefix: string, title: string, branch: string, body: string): number[] => [...codes(prefix, title), ...codes(prefix, branch), ...codes(prefix, `${title}\n${body}`, true)];
+
+/** GIT-028: the code is a task's in more than one of the workspaces that would link it, so none does. */
+export async function ambiguous(db: pg.PoolClient, workspaceIds: string[], data: PullData): Promise<boolean> {
+  let holding = 0;
+  for (const workspaceId of workspaceIds) {
+    const { prefix, github } = await settingsOf(db, workspaceId);
+    if (!github.enabled || !github.autoLink) continue;
+    const found = await db.query("SELECT 1 FROM tasks WHERE workspace_id = $1 AND number = ANY($2) LIMIT 1", [workspaceId, namedIn(prefix, data.title, data.branch, data.body)]);
+    if (found.rowCount !== 0) holding += 1;
+  }
+  return holding > 1;
+}
+
 /** The tasks whose run handed this branch over, in this very repository. */
 async function runTasks(db: pg.PoolClient, pull: pg.QueryResultRow): Promise<Set<string>> {
   // A fork's branch of the same name is somebody else's.
   if (pull.head_repo !== pull.repo_key || pull.branch === "") return new Set();
   const { rows } = await db.query(
     "SELECT DISTINCT task_id FROM runs WHERE workspace_id = $1 AND task_id IS NOT NULL AND handover->>'branch' = $2 AND lower(handover->>'repo') = $3",
-    [pull.workspace_id, pull.branch, `${pull.host}/${pull.repo_key}`],
+    [pull.workspace_id, pull.branch, `${portless(pull.host)}/${pull.repo_key}`],
   );
   return new Set(rows.map((row) => row.task_id as string));
 }
 
 /** Brings the links to what the text and the runs say; answers the tasks a link came to or left. */
-async function reconcile(unit: Unit, pull: pg.QueryResultRow): Promise<string[]> {
+async function reconcile(unit: Unit, pull: pg.QueryResultRow, ambiguous = false): Promise<string[]> {
   const workspaceId = pull.workspace_id as string;
   const { prefix, github } = await settingsOf(unit.db, workspaceId);
-  if (!github.enabled || !github.autoLink) return [];
-  const numbers = [...codes(prefix, pull.title), ...codes(prefix, pull.branch), ...codes(prefix, `${pull.title}\n${pull.body}`, true)];
+  // The GitHub switches are GitHub's alone.
+  if (pull.provider === "github" && (!github.enabled || !github.autoLink)) return [];
+  const numbers = ambiguous ? [] : namedIn(prefix, pull.title, pull.branch, pull.body);
   const named = await unit.db.query("SELECT id FROM tasks WHERE workspace_id = $1 AND number = ANY($2)", [workspaceId, numbers]);
   const byText = new Set(named.rows.map((row) => row.id as string));
   const byRun = await runTasks(unit.db, pull);
@@ -147,7 +163,7 @@ async function reconcile(unit: Unit, pull: pg.QueryResultRow): Promise<string[]>
       moved.push(taskId);
     }
   }
-  if (isOpen(pull.state)) {
+  if (isOpen(pull.state) || ambiguous) {
     for (const [taskId, link] of held) {
       if (link.manual || link.run || byText.has(taskId) || byRun.has(taskId)) continue;
       await unit.db.query("DELETE FROM pull_links WHERE task_id = $1 AND pull_id = $2", [taskId, pull.id]);
@@ -160,7 +176,7 @@ async function reconcile(unit: Unit, pull: pg.QueryResultRow): Promise<string[]>
 /** A linked open pull request with no snapshot of its head is asked about. */
 export async function queueCheck(db: pg.PoolClient, pullId: string, now: number): Promise<void> {
   await db.query(
-    "UPDATE pulls SET check_next = $2, check_tries = 0 WHERE id = $1 AND state IN ('open', 'draft') AND snapshot_sha IS DISTINCT FROM head_sha AND EXISTS (SELECT 1 FROM pull_links WHERE pull_id = $1)",
+    "UPDATE pulls SET check_next = $2, check_tries = 0 WHERE id = $1 AND provider = 'github' AND state IN ('open', 'draft') AND snapshot_sha IS DISTINCT FROM head_sha AND EXISTS (SELECT 1 FROM pull_links WHERE pull_id = $1)",
     [pullId, now],
   );
 }
@@ -171,10 +187,23 @@ const SHOWN = ["title", "body", "state", "url", "branch", "head_sha", "head_repo
  * One pull request as a source says it is, under the workspace's lock. What is older than what is held is skipped whole,
  * and nothing undoes a merge. Answers the copy.
  */
-export async function applyPull(unit: Unit, workspaceId: string, host: string, data: PullData, via: string | null, tell: Tell): Promise<pg.QueryResultRow> {
+export async function applyPull(
+  unit: Unit,
+  workspaceId: string,
+  host: string,
+  data: PullData,
+  via: string | null,
+  tell: Tell,
+  more: { provider?: string; ambiguous?: boolean } = {},
+): Promise<pg.QueryResultRow> {
+  const provider = more.provider ?? "github";
   const key = data.repo.toLowerCase();
   const old = (await unit.db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND number = $4", [workspaceId, host, key, data.number])).rows[0];
   if (old !== undefined && Number(old.updated_at) > data.updatedAt) return old;
+  // An installation keeps what it brought for as long as it is here: a token's word about it is not taken.
+  if (old?.via?.startsWith("ghi_") && via?.startsWith("gc_") && (await unit.db.query("SELECT 1 FROM git_installations WHERE id = $1", [old.via])).rowCount !== 0) return old;
+  // GitLab says no size: what is held is of the commit it was read at.
+  const sized = provider !== "gitlab" || old?.head_sha === data.headSha ? old : undefined;
   const merged = old?.state === "merged";
   const values = [
     data.title,
@@ -188,27 +217,31 @@ export async function applyPull(unit: Unit, workspaceId: string, host: string, d
     data.createdAt,
     data.mergedAt ?? (merged ? time(old.merged_at) : null),
     data.closedAt ?? (merged ? time(old.closed_at) : null),
-    data.additions ?? old?.additions ?? 0,
-    data.deletions ?? old?.deletions ?? 0,
-    data.changedFiles ?? old?.changed_files ?? 0,
+    data.additions ?? sized?.additions ?? 0,
+    data.deletions ?? sized?.deletions ?? 0,
+    data.changedFiles ?? sized?.changed_files ?? 0,
   ];
   const id = (old?.id as string | undefined) ?? newId("pr");
   const set = SHOWN.map((name, i) => `${name} = $${i + 10}`).join(", ");
   const { rows } = await unit.db.query(
     `INSERT INTO pulls (id, workspace_id, provider, host, repo, repo_key, number, updated_at, via, ${SHOWN.join(", ")}) ` +
       `VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, ${SHOWN.map((_, i) => `$${i + 10}`).join(", ")}) ` +
-      `ON CONFLICT (workspace_id, host, repo_key, number) DO UPDATE SET updated_at = $8, via = COALESCE($9, pulls.via), repo = $5, ${set} RETURNING *`,
-    [id, workspaceId, "github", host, data.repo, key, data.number, data.updatedAt, via, ...values],
+      `ON CONFLICT (workspace_id, host, repo_key, number) DO UPDATE SET updated_at = $8, via = COALESCE($9, pulls.via), provider = $3, repo = $5, ${set} RETURNING *`,
+    [id, workspaceId, provider, host, data.repo, key, data.number, data.updatedAt, via, ...values],
   );
   const pull = rows[0] as pg.QueryResultRow;
   const differs = old === undefined || SHOWN.some((name) => name !== "body" && String(old[name]) !== String(pull[name]));
-  const moved = await reconcile(unit, pull);
+  const moved = await reconcile(unit, pull, more.ambiguous);
+  // Its size is asked for once this is committed.
+  if (provider === "gitlab" && (old === undefined || Number(old.updated_at) !== data.updatedAt || old.head_sha !== data.headSha)) {
+    await unit.db.query("UPDATE pulls SET check_next = $2 WHERE id = $1", [pull.id, unit.now()]);
+  }
   const linked = await linkedTasks(unit.db, pull.id);
   await queueCheck(unit.db, pull.id, unit.now());
   if (differs || moved.length > 0) for (const taskId of new Set([...linked, ...moved])) pullsChanged(unit, workspaceId, taskId);
   else unit.due();
   // A merge seen while GitHub is off is kept and never acted on.
-  if ((await settingsOf(unit.db, workspaceId)).github.enabled) {
+  if (provider !== "github" || (await settingsOf(unit.db, workspaceId)).github.enabled) {
     const first = pull.state === "merged" && !merged;
     for (const taskId of new Set([...moved, ...(first ? linked : [])])) judgeLater(unit, workspaceId, taskId, tell);
   }
@@ -217,13 +250,7 @@ export async function applyPull(unit: Unit, workspaceId: string, host: string, d
 
 /** A run has handed a branch over: the pull requests already known for it are its task's. */
 export async function linkRun(unit: Unit, workspaceId: string, repo: string, branch: string, tell: Tell): Promise<void> {
-  const [host, ...path] = repo.toLowerCase().split("/");
-  const { rows } = await unit.db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND branch = $4 AND head_repo = repo_key", [
-    workspaceId,
-    host,
-    path.join("/"),
-    branch,
-  ]);
+  const { rows } = await unit.db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND regexp_replace(host, ':[0-9]+(?=/|$)', '') || '/' || repo_key = $2 AND branch = $3 AND head_repo = repo_key", [workspaceId, repo.toLowerCase(), branch]);
   for (const pull of rows) {
     const moved = await reconcile(unit, pull);
     await queueCheck(unit.db, pull.id, unit.now());
@@ -251,8 +278,12 @@ export async function headMoved(db: pg.PoolClient, run: pg.QueryResultRow): Prom
 }
 
 async function autoLink(db: pg.PoolClient, workspaceId: string, github: GithubSettings): Promise<{ active: boolean; reason: string | null }> {
-  if ((await db.query("SELECT 1 FROM git_connections WHERE workspace_id = $1", [workspaceId])).rowCount === 0) return { active: false, reason: "no_integration" };
-  return github.enabled && github.autoLink ? { active: true, reason: null } : { active: false, reason: "disabled" };
+  const { rows } = await db.query(
+    "SELECT provider FROM git_connections WHERE workspace_id = $1 UNION ALL SELECT 'github' FROM git_installations WHERE workspace_id = $1",
+    [workspaceId],
+  );
+  if (rows.length === 0) return { active: false, reason: "no_integration" };
+  return (github.enabled && github.autoLink) || rows.some((row) => row.provider !== "github") ? { active: true, reason: null } : { active: false, reason: "disabled" };
 }
 
 async function taskAnswer(db: pg.PoolClient, sight: Sight, taskId: string, now: number): Promise<Record<string, unknown>> {
@@ -285,7 +316,7 @@ export async function taskPulls(git: Git, workspaceId: string, actor: Actor, tas
   );
   const asked = await git.pool.query(
     "UPDATE pulls SET check_next = $2, check_tries = 0 WHERE id IN (SELECT pull_id FROM pull_links WHERE task_id = $1) AND state IN ('open', 'draft') " +
-      "AND (snapshot_sha IS DISTINCT FROM head_sha OR snapshot_at < $3) AND (check_at IS NULL OR check_at <= $4) AND check_next IS NULL",
+      "AND provider = 'github' AND (snapshot_sha IS DISTINCT FROM head_sha OR snapshot_at < $3) AND (check_at IS NULL OR check_at <= $4) AND check_next IS NULL",
     [taskId, now, now - SNAPSHOT_AGE_MS, now - LOOK_MS],
   );
   if (asked.rowCount !== 0) git.feed.onDue();
@@ -347,19 +378,52 @@ function addressed(git: Git, url: string): { repo: string; number: number } | nu
   return repo === null ? null : { repo, number: Number((match as RegExpExecArray)[3]) };
 }
 
-/** A pull request nobody has told of, read by its number: with our key only in a repository that is listed. */
-async function fetched(git: Git, workspaceId: string, repo: string, number: number): Promise<{ data: PullData; via: string | null } | null> {
+/** The keys that may be tried for a repository nobody has told of: only one whose workspace lists it. */
+async function keyFor(git: Git, workspaceId: string, repo: string): Promise<{ token: string; via: string } | null> {
+  const lists = async (row: pg.QueryResultRow): Promise<boolean> => (await watched(git.pool, row, git.host)).repos.includes(repo.toLowerCase());
+  const owner = repo.split("/")[0]?.toLowerCase();
+  const installed = (await git.pool.query("SELECT * FROM git_installations WHERE workspace_id = $1 AND lower(account) = $2 ORDER BY created_at, id", [workspaceId, owner])).rows[0];
+  if (installed !== undefined && git.app.browses && (await lists(installed))) {
+    try {
+      return { token: await git.app.token(git, Number(installed.installation_id), LOOK_MS), via: installed.id };
+    } catch {
+      // No token of the installation: the connection's is tried.
+    }
+  }
   const connection = (await git.pool.query("SELECT * FROM git_connections WHERE workspace_id = $1 AND instance_url = $2", [workspaceId, git.webUrl])).rows[0];
-  let token: string | null = null;
-  if (connection !== undefined && (await watched(git.pool, connection, git.host)).repos.includes(repo.toLowerCase())) token = openToken(git, connection);
+  if (connection === undefined || !(await lists(connection))) return null;
+  const token = openToken(git, connection);
+  return token === null ? null : { token, via: connection.id };
+}
+
+/** A pull request nobody has told of, read by its number. */
+async function fetched(git: Git, workspaceId: string, repo: string, number: number): Promise<{ data: PullData; via: string | null } | null> {
+  const key = await keyFor(git, workspaceId, repo);
   try {
-    const answer = await ask(git.apiUrl, `/repos/${repo}/pulls/${number}`, token, { ms: LOOK_MS });
+    const answer = await ask(git.apiUrl, `/repos/${repo}/pulls/${number}`, key?.token ?? null, { ms: LOOK_MS });
     const data = pullOf(answer.body, null) ?? pullOf(answer.body, repo);
-    return data === null || data.number !== number ? null : { data, via: token === null ? null : (connection.id as string) };
+    return data === null || data.number !== number ? null : { data, via: key?.via ?? null };
   } catch {
     // Not there, not ours to read, or not answered: all one to whoever asks.
     return null;
   }
+}
+
+/** The address of a pull request on a connected server, as its copy would hold it; null for any other. */
+async function elsewhere(db: pg.PoolClient, workspaceId: string, url: string): Promise<string | null> {
+  const { rows } = await db.query("SELECT instance_url FROM git_connections WHERE workspace_id = $1 AND provider <> 'github'", [workspaceId]);
+  for (const row of rows) {
+    const at = new URL(row.instance_url);
+    let given: URL;
+    try {
+      given = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `${at.protocol}//${url}`);
+    } catch {
+      return null;
+    }
+    const match = /^(.+?\/(?:pulls|-\/merge_requests)\/\d{1,9})(\/.*)?$/.exec(given.pathname);
+    if (given.host === at.host && match !== null && `${given.pathname}/`.startsWith(`${at.pathname.replace(/\/+$/, "")}/`)) return `${given.host}${match[1]}`;
+  }
+  return null;
 }
 
 export async function linkPull(git: Git, workspaceId: string, actor: Actor, taskId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -367,10 +431,11 @@ export async function linkPull(git: Git, workspaceId: string, actor: Actor, task
   const named = typeof url === "string" ? addressed(git, url.trim()) : null;
   if (pullId === undefined && (typeof url !== "string" || url.trim() === "")) throw badRequest("url or pullId is required");
   if (pullId !== undefined && typeof pullId !== "string") throw badRequest("pullId must be a string");
-  if (pullId === undefined && named === null) throw badRequest("that is not a pull request's address");
+  const other = pullId === undefined && named === null ? await transaction(git.pool, (db) => elsewhere(db, workspaceId, (url as string).trim()), reading) : null;
+  if (pullId === undefined && named === null && other === null) throw badRequest("that is not a pull request's address");
   const find = async (db: pg.PoolClient): Promise<pg.QueryResultRow | undefined> => {
     if (typeof pullId === "string") return (await db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND id = $2", [workspaceId, pullId])).rows[0];
-    if (named === null) return undefined;
+    if (named === null) return (await db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND lower(regexp_replace(url, '^https?://', '')) = lower($2) AND provider <> 'github'", [workspaceId, other])).rows[0];
     const at = [workspaceId, git.host, named.repo.toLowerCase(), named.number];
     return (await db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND number = $4", at)).rows[0];
   };
@@ -417,6 +482,14 @@ export async function setAutoComplete(git: Git, workspaceId: string, actor: Acto
     }
     return taskAnswer(unit.db, sight, taskId, unit.now());
   });
+}
+
+/** Locks every workspace that holds an installation, in order of id, and answers its rows there. */
+export async function lockHolders(unit: Unit, installationId: number): Promise<pg.QueryResultRow[]> {
+  const holding = "SELECT * FROM git_installations WHERE installation_id = $1 ORDER BY workspace_id";
+  const before = (await unit.db.query(holding, [installationId])).rows;
+  const locked = new Set(await lockWorkspaces(unit.db, before.map((row) => row.workspace_id as string)));
+  return (await unit.db.query(holding, [installationId])).rows.filter((row) => locked.has(row.workspace_id));
 }
 
 /** Locks the workspace and applies what a source brought, if `still` says it is still wanted. */

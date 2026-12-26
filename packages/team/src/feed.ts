@@ -52,7 +52,10 @@ export type FeedKind =
   | "skill.deleted"
   | "extensions.changed"
   | "server.changed"
-  | "server.deleted";
+  | "server.deleted"
+  | "messenger.changed"
+  | "messenger.linked"
+  | "limits.changed";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;
@@ -75,6 +78,8 @@ export interface Unit {
   now(): number;
   /** Something may be due already: the timers look once this is committed. */
   due(): void;
+  /** Tells a machine there may be work for it, once the write is committed. */
+  work(machineId: string): void;
 }
 
 /** Answers the ids that were there to lock. */
@@ -106,6 +111,7 @@ export class Feed {
 
   /** Told after a write that left something due. */
   onDue: () => void = () => {};
+  onWork: (machineId: string) => void = () => {};
 
   private constructor(
     private readonly pool: pg.Pool,
@@ -152,6 +158,7 @@ export class Feed {
         after: (then) => later.push(then),
         now: this.now,
         due: () => (due = true),
+        work: (machineId) => later.push(() => this.onWork(machineId)),
       });
       // What one of these defers runs in turn.
       for (const then of deferred.values()) await then();

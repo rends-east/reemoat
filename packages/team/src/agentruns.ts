@@ -84,6 +84,7 @@ export async function listAgentRuns(pool: pg.Pool, workspaceId: string, userId: 
           about: seesAbout ? about : null,
           error: seesAbout ? run.error : null,
           cause: seesAbout ? run.cause : null,
+          usage: seesAbout ? run.usage : null,
         };
       });
       return { runs, next: rows.length > limit ? (rows[limit - 1]?.id ?? null) : null };

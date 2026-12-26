@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import { describeError } from "../../../src/http.js";
 import { startTeam } from "./index.js";
 
@@ -13,6 +14,8 @@ try {
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error("REEMOAT_TEAM_PORT must be a port number");
   const hops = Number(process.env["REEMOAT_TEAM_TRUSTED_PROXY_HOPS"] || 0);
   if (!Number.isInteger(hops) || hops < 0 || hops > 8) throw new Error("REEMOAT_TEAM_TRUSTED_PROXY_HOPS must be a number from 0 to 8");
+  const app = (name: string): string | null => process.env[`REEMOAT_TEAM_GITHUB_${name}`] || null;
+  const keyFile = app("APP_PRIVATE_KEY_FILE");
   const team = await startTeam({
     databaseUrl: required("REEMOAT_TEAM_DATABASE_URL"),
     identityUrl: required("REEMOAT_TEAM_IDENTITY_URL"),
@@ -25,6 +28,15 @@ try {
     trustedProxyHops: hops,
     githubApiUrl: process.env["REEMOAT_TEAM_GITHUB_API_URL"] || null,
     githubWebUrl: process.env["REEMOAT_TEAM_GITHUB_WEB_URL"] || null,
+    githubApp: {
+      appId: app("APP_ID"),
+      slug: app("APP_SLUG"),
+      clientId: app("APP_CLIENT_ID"),
+      clientSecret: app("APP_CLIENT_SECRET"),
+      privateKey: app("APP_PRIVATE_KEY") ?? (keyFile === null ? null : readFileSync(keyFile, "utf8")),
+      webhookSecret: app("WEBHOOK_SECRET"),
+    },
+    gitAllow: process.env["REEMOAT_TEAM_GIT_ALLOW"] || null,
     waitForDatabaseMs: 60_000,
     onWarning: (message) => process.stderr.write(`team: ${message}\n`),
   });

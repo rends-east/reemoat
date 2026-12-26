@@ -15,6 +15,9 @@ export interface FrontOptions {
   onWarning: (message: string) => void;
 }
 
+/** Where GitHub sends somebody back to: the page itself, at an address it can be told. */
+export const SETUP_PATH = "/team/git/setup";
+
 const HOP = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
 const HOST = /^[\w.~:[\]-]{1,255}$/;
 const MAX_ADDRESS_CHARS = 64;
@@ -142,7 +145,7 @@ export class Front {
 
   private async file(path: string, request: IncomingMessage, response: ServerResponse): Promise<boolean> {
     if (this.page === null) return false;
-    const segments = path === "/" ? ["team.html"] : path.slice(1).split("/");
+    const segments = path === "/" || path === SETUP_PATH ? ["team.html"] : path.slice(1).split("/");
     if (segments.some((segment) => segment === "" || segment.startsWith("."))) return false;
     const name = (segments.at(-1) as string).toLowerCase();
     if (name.endsWith(".map") || name.endsWith(".map.gz")) return false;

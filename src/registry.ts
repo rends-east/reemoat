@@ -76,6 +76,7 @@ import {
   type PosedQuestion,
   type PoseResult,
 } from "./peers/ask.js";
+import type { Meter, Totals } from "./spend.js";
 import {
   clipElicitationMessage,
   ElicitationRefusedError,
@@ -920,6 +921,7 @@ export interface ManagedSessionInit {
   openQuestion?: OpenQuestionRow | null;
   queued?: QueuedRow | null;
   answeredSends?: readonly AnsweredSend[];
+  totals?: Totals | null;
 }
 
 /** A provider that drops `launch` puts claude's bearer back on its command line and retires none at exit. */
@@ -1086,6 +1088,8 @@ export class ManagedSession {
   private rankValue: number | null;
 
   private ultracodeChoice: boolean | null;
+  /** Outlives the process: a resume and a restart of the daemon both count on from it. */
+  private heldTotals: Totals | null = null;
   private readonly ultracodeDefault: () => boolean;
 
   private contextUsageState: ContextUsage | null = null;
@@ -1190,6 +1194,7 @@ export class ManagedSession {
       this.earlierTasks = this.backgroundTasksState = init.agentState.tasks ?? [];
     }
     this.ultracodeChoice = init.ultracode ?? null;
+    this.heldTotals = init.totals ?? null;
     this.ultracodeDefault = options.ultracodeDefault ?? (() => false);
     // After askSeq and askSalt, so the restored id is one answerElicitation still recognises; not logged again.
     if (init.openQuestion != null) this.restorePosed(init.openQuestion);
@@ -1246,6 +1251,7 @@ export class ManagedSession {
         ultracode: row.ultracode,
         openQuestion: row.openQuestion ?? null,
         queued: row.queued ?? null,
+        totals: row.totals ?? null,
         answeredSends: row.answeredSends ?? [],
       },
     });
@@ -1704,6 +1710,7 @@ export class ManagedSession {
   }
 
   private armForStart(): void {
+    this.heldTotals = this.totals;
     this.exitRecord = null;
     // Cleared with the exit record, or a later returnToParked would park a session holding a live agent.
     this.parkedAtSignOut = false;
@@ -1729,6 +1736,15 @@ export class ManagedSession {
       else if (type === "prompt") cleared = false;
     }
     return cleared;
+  }
+
+  /** The process of now, or what the last one counted to. */
+  get meter(): Meter | null {
+    return this.session?.meter ?? null;
+  }
+
+  private get totals(): Totals | null {
+    return this.session?.meter.totals ?? this.heldTotals;
   }
 
   private async doResume(timeoutMs: number, quiet: boolean): Promise<void> {
@@ -1763,7 +1779,7 @@ export class ManagedSession {
       await this.launch(
         empty
           ? Session.start(this.launchOptions)
-          : Session.resume({ ...this.launchOptions, agentSessionId }),
+          : Session.resume({ ...this.launchOptions, agentSessionId, totals: this.heldTotals }),
         timeoutMs,
       );
       this.onResumed();
@@ -3498,6 +3514,7 @@ export class ManagedSession {
           : null,
       lastSeq: snapshot.lastSeq,
       dropped: snapshot.dropped,
+      totals: this.totals,
       title: snapshot.title,
       nickname: snapshot.nickname,
       pinned: snapshot.pinned,

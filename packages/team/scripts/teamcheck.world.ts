@@ -18,8 +18,10 @@ import { TeamRunner } from "../../../src/team/runner.js";
 import { TeamDesk } from "../../../src/team/tools.js";
 import { fakeRuntime } from "../../../scripts/fakecli.runtime.js";
 import { tmp } from "../../../scripts/tmp.js";
+import type { AppSettings } from "../src/gitapp.js";
 import type { OutsideHooks } from "../src/outside.js";
 import { startTeam } from "../src/index.js";
+import type { MessengerHooks } from "../src/messengers/context.js";
 import { testDatabase } from "./teamcheck.db.js";
 
 export const LOST_AFTER_MS = 2_500;
@@ -142,6 +144,7 @@ export interface World {
   desk(who: Person, machine: Machine, cwd?: string): Promise<{ w: string; agent: string }>;
   finished(who: Person, w: string, run: string, ms?: number): Promise<any>;
   restartTeam(): Promise<void>;
+  warnings: string[];
   close(): Promise<void>;
 }
 
@@ -150,6 +153,11 @@ export interface Clock {
   tickMs: number;
   githubApiUrl: string;
   outside: OutsideHooks;
+  githubWebUrl: string;
+  gitAllow: string;
+  githubApp: AppSettings;
+  messengers: Record<string, MessengerHooks>;
+  publicUrl: string;
 }
 
 export async function world(clock: Partial<Clock> = {}, secretKey: string | null = null): Promise<World> {
@@ -162,8 +170,9 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
     const started = serve({ fetch: cp.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
   });
   const identityUrl = `http://127.0.0.1:${portOf(identity)}`;
+  const warnings: string[] = [];
   const boot = (port: number): ReturnType<typeof startTeam> =>
-    startTeam({ databaseUrl: database.url, identityUrl, port, lostAfterMs: LOST_AFTER_MS, identityTtlMs: 200, filesDir: FILES, secretKey, ...clock, onWarning: (message) => void (process.env["TEAMCHECK_WARN"] === "1" && process.stdout.write(`  warn  ${message}\n`)) });
+    startTeam({ databaseUrl: database.url, identityUrl, port, lostAfterMs: LOST_AFTER_MS, identityTtlMs: 200, filesDir: FILES, secretKey, ...clock, onWarning: (message) => { warnings.push(message); if (process.env["TEAMCHECK_WARN"] === "1") process.stdout.write(`  warn  ${message}\n`); } });
   let team = await boot(0);
   const port = Number(new URL(team.url).port);
   const closers: (() => Promise<void>)[] = [];
@@ -188,6 +197,7 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
     url: team.url,
     identityUrl,
     databaseUrl: database.url,
+    warnings,
     db,
     person: (name) => {
       const id = newId("u");

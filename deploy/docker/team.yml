@@ -87,6 +87,7 @@ services:
       REEMOAT_TEAM_DATABASE_URL: postgres://reemoat:${REEMOAT_TEAM_DB_PASSWORD:?run deploy/team.sh}@postgres:5432/team
       REEMOAT_TEAM_IDENTITY_URL: http://identity:7888
       REEMOAT_TEAM_SECRET_KEY: ${REEMOAT_TEAM_SECRET_KEY:-}
+      REEMOAT_TEAM_PUBLIC_URL: ${REEMOAT_TEAM_PUBLIC_URL:-}
       REEMOAT_TEAM_TRUSTED_PROXY_HOPS: ${REEMOAT_TEAM_TRUSTED_PROXY_HOPS:-0}
     volumes:
       - team-files:/var/lib/reemoat-files

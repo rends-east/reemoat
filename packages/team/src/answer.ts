@@ -17,6 +17,8 @@ const SECRETS = [
   /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})/g,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
   /\brt_[A-Za-z0-9_-]{16,}/g,
+  /\b\d{5,}:[A-Za-z0-9_-]{30,}/g,
+  /\bx(ox[abposr]|app)-[A-Za-z0-9-]{10,}/g,
 ];
 
 export const masked = (text: string): string => SECRETS.reduce((read, secret) => read.replace(secret, "[secret removed]"), text);

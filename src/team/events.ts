@@ -38,7 +38,8 @@ function clip(value: unknown, depth: number): unknown {
 /** Null for what a run's reader has no use for. */
 export function runEvent(event: SessionEvent): { kind: string; data: unknown } | null {
   if (!KINDS.has(event.type) || (event.type === "text" && event.role !== "agent")) return null;
-  const { type, ...rest } = event;
+  // What a turn used travels in the finish alone.
+  const { type, ...rest } = event.type === "turn_end" ? { type: event.type, stopReason: event.stopReason, usage: event.usage } : event;
   const data = clip(rest, 0);
   return { kind: type, data: Buffer.byteLength(JSON.stringify(data)) > MAX_DATA_BYTES ? { truncated: true } : data };
 }

@@ -1,9 +1,10 @@
 import type { Context, Hono } from "hono";
 import type { Actor } from "./actor.js";
+import { bindChoice, finishSetup, installationRepos, listInstallations, removeInstallation, startConnect } from "./gitapp.js";
 import { connect, disconnect, listConnections, rotateHook, Tries, type Git } from "./gitconnections.js";
 import { allPulls, linkPull, setAutoComplete, taskPulls, unlinkPull } from "./gitpulls.js";
 import { addResource, changeResource, deleteResource, listResources } from "./gitrepos.js";
-import { notFound } from "./refusal.js";
+import { notFound, Refusal } from "./refusal.js";
 
 export interface GitRoutes<E extends import("hono").Env> {
   git: Git;
@@ -27,6 +28,23 @@ export function gitRoutes<E extends import("hono").Env>(app: Hono<E>, { git, me,
   app.post(`${W}/git/connections/:c/rotate-webhook`, async (c) => c.json(await rotateHook(git, await member(c), me(c), param(c, "c"))));
   app.delete(`${W}/git/connections/:c`, async (c) => {
     await disconnect(git, await member(c), me(c), param(c, "c"));
+    return c.body(null, 204);
+  });
+
+  /** A person's own: the state or proof names the workspace. */
+  const person = (c: Context<E>): string => {
+    if (actor(c).run !== null) throw new Refusal(403, "forbidden", "only a person does this");
+    return me(c);
+  };
+  app.post(`${W}/git/github/connect`, async (c) => c.json(await startConnect(git, await member(c), me(c), (await body(c))["mode"])));
+  app.post("/team/v1/git/github/setup", async (c) => c.json(await finishSetup(git, person(c), await body(c))));
+  app.post("/team/v1/git/github/setup/bind", async (c) => c.json(await bindChoice(git, person(c), await body(c))));
+  app.get(`${W}/git/installations`, async (c) => c.json(await listInstallations(git, await member(c), actor(c))));
+  app.get(`${W}/git/installations/:i/repositories`, async (c) =>
+    c.json(await installationRepos(git, await member(c), me(c), param(c, "i"), c.req.query("page"), c.req.query("perPage"))),
+  );
+  app.delete(`${W}/git/installations/:i`, async (c) => {
+    await removeInstallation(git, await member(c), me(c), param(c, "i"));
     return c.body(null, 204);
   });
 

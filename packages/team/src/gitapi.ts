@@ -1,6 +1,6 @@
 import { clean } from "./refusal.js";
 
-/** GitHub's API as far as it is read here: nothing is ever written there. */
+/** GitHub's API as far as it is used here: nothing is ever written to a repository. */
 
 const ANSWER_BYTES = 10 * 1024 * 1024;
 const WAIT_MS = 10_000;
@@ -9,7 +9,7 @@ const BODY_MAX = 64 * 1024;
 const TEXT_MAX = 1_000;
 const CERTIFICATE = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS/;
 
-export type GitReason = "unreachable" | "untrusted_certificate" | "unauthorized" | "rate_limited" | "bad_answer";
+export type GitReason = "unreachable" | "untrusted_certificate" | "unauthorized" | "rate_limited" | "bad_answer" | "address_not_allowed";
 
 /** Its words are all that is ever said of a call: no body, header or address. */
 export class GitFailure extends Error {
@@ -49,14 +49,27 @@ async function read(response: Response): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-export async function ask(api: string, path: string, token: string | null, more: { etag?: string | null; ms?: number } = {}): Promise<Answer> {
+export interface Asking {
+  etag?: string | null;
+  ms?: number;
+  method?: "POST" | "DELETE";
+  body?: unknown;
+  authorization?: string;
+}
+
+export async function ask(api: string, path: string, token: string | null, more: Asking = {}): Promise<Answer> {
   let response: Response;
   try {
     response = await fetch(`${api.replace(/\/+$/, "")}${path}`, {
+      // What writes carries a secret of the app, which follows no redirect.
+      ...(more.method === undefined ? {} : { method: more.method, redirect: "manual" as const }),
+      ...(more.body === undefined ? {} : { body: JSON.stringify(more.body) }),
       headers: {
         accept: "application/vnd.github+json",
         "user-agent": "reemoat",
         ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+        ...(more.authorization === undefined ? {} : { authorization: more.authorization }),
+        ...(more.body === undefined ? {} : { "content-type": "application/json" }),
         ...(more.etag == null ? {} : { "if-none-match": more.etag }),
       },
       signal: AbortSignal.timeout(more.ms ?? WAIT_MS),
@@ -66,13 +79,15 @@ export async function ask(api: string, path: string, token: string | null, more:
     throw new GitFailure(CERTIFICATE.test(code) ? "untrusted_certificate" : "unreachable");
   }
   const held = limited(response);
-  if (held !== null || response.status !== 200) {
+  const done = response.status === 200 || (more.method !== undefined && (response.status === 201 || response.status === 204));
+  if (held !== null || !done) {
     await response.body?.cancel().catch(() => undefined);
     if (held !== null) throw held;
     if (response.status === 304) return { body: null, etag: more.etag ?? null };
     if (response.status === 401) throw new GitFailure("unauthorized", 401);
     throw new GitFailure("bad_answer", response.status);
   }
+  if (response.status === 204) return { body: null, etag: null };
   try {
     return { body: await read(response), etag: response.headers.get("etag") };
   } catch (error) {

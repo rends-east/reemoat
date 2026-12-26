@@ -151,7 +151,7 @@ export interface Seen {
 
 const HIDDEN: Seen = { kind: "hidden" };
 
-const PERSONAL = new Set(["inbox.changed", "unread.changed", "preferences.changed", "pins.changed", "view_preferences.changed"]);
+const PERSONAL = new Set(["messenger.linked", "inbox.changed", "unread.changed", "preferences.changed", "pins.changed", "view_preferences.changed"]);
 
 /** Who may read an agent in full, as it is when the row is sent. */
 export interface AgentReaders {
@@ -245,7 +245,9 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return sawBefore() ? { kind, data } : HIDDEN;
     case "pulls.changed":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
+    case "limits.changed":
     case "git.changed":
+    case "messenger.changed":
       return outsider ? HIDDEN : { kind, data };
     case "task.deleted":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;

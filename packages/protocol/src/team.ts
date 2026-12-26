@@ -70,6 +70,26 @@ export interface TeamHandover {
   repo?: string | null;
 }
 
+export const TEAM_USAGE_MODELS_MAX = 16;
+export const TEAM_MODEL_MAX_CHARS = 200;
+export const TEAM_TOKENS_MAX = 1e12;
+export const TEAM_COST_MAX_USD = 1e6;
+
+export interface TeamModelUse {
+  /** Empty where the agent did not say which. */
+  model: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** What a run used: `models` is empty where its tokens are unknown, `costUsd` null where no cost was named. */
+export interface TeamRunUsage {
+  models: TeamModelUse[];
+  costUsd: number | null;
+}
+
 export type TeamMachineMessage =
   | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean }
   /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
@@ -78,7 +98,7 @@ export type TeamMachineMessage =
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string; given?: TeamRunGiven }
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
-  | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null };
+  | { type: "run_finished"; id: string; run: string; attempt: number; outcome: TeamOutcome; text: string; error: TeamRunError | null; handover: TeamHandover | null; usage?: TeamRunUsage };
 
 /** An agent's own launch settings: handed to one run's process and kept nowhere on the machine. */
 export interface TeamRunSettings {
@@ -213,6 +233,18 @@ function handover(value: unknown): TeamHandover | null {
   return { branch: optional(one["branch"]), commits: integer(one["commits"], 0), leftovers: optional(one["leftovers"]), kept: optional(one["kept"]), ...(repo === null ? {} : { repo }) };
 }
 
+function runUsage(value: unknown): TeamRunUsage {
+  const one = object(value);
+  const cost = one["costUsd"];
+  if (cost !== null && (typeof cost !== "number" || !(cost >= 0 && cost <= TEAM_COST_MAX_USD))) throw new Malformed();
+  const models = list(one["models"], TEAM_USAGE_MODELS_MAX, (value) => {
+    const used = object(value);
+    const tokens = (field: string): number => integer(used[field], 0, TEAM_TOKENS_MAX);
+    return { model: string(used["model"], TEAM_MODEL_MAX_CHARS), input: tokens("input"), output: tokens("output"), cacheRead: tokens("cacheRead"), cacheWrite: tokens("cacheWrite") };
+  });
+  return { models, costUsd: cost };
+}
+
 function mode(value: unknown): TeamAgentMode {
   if (value !== "in_place" && value !== "worktree") throw new Malformed();
   return value;
@@ -336,6 +368,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         text: string(m["text"], TEAM_RUN_TEXT_MAX_CHARS),
         error: runError(m["error"]),
         handover: handover(m["handover"]),
+        ...(m["usage"] === undefined || m["usage"] === null ? {} : { usage: runUsage(m["usage"]) }),
       };
     default:
       return null;

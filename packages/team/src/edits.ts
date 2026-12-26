@@ -1,3 +1,4 @@
+import { freed } from "./limits.js";
 import type pg from "pg";
 import { authorOf, enterActor, type Actor } from "./actor.js";
 import { follow } from "./assign.js";
@@ -432,6 +433,7 @@ async function erase(unit: Unit, store: Store | null, sight: Sight, actor: Actor
       tell.notify(run.machine_id);
     }
   });
+  freed(unit, workspaceId);
   await taskSettled(unit, taskId, "failed", "task_deleted");
   await discard(unit, store, "task_id = $1", [taskId]);
   await unit.db.query("UPDATE tasks SET parent_id = NULL, stage = NULL WHERE parent_id = $1", [taskId]);

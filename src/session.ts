@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
+import { Meter, type Totals } from "./spend.js";
 import {
   AcpClient,
   type ElicitationRequest,
@@ -232,6 +233,8 @@ export interface McpLaunch {
 
 export interface ResumeOptions extends SessionOptions {
   agentSessionId: string;
+  /** The conversation's totals as its last process left them. */
+  totals?: Totals | null;
 }
 
 export class SessionForgottenError extends Error {
@@ -293,6 +296,8 @@ export class Session {
   private effortAsking = false;
   private effortAgain = false;
   private usage: ContextUsage | null = null;
+  /** What this agent process has used, apart from the reading above, which a later update erases. */
+  meter = Meter.create();
   private readonly usageListeners = new Set<(usage: ContextUsage) => void>();
   private agentNumbersMessages = false;
   private unnumberedMessages = 0;
@@ -650,6 +655,7 @@ export class Session {
     runtime.forgetStartRefusal(options.agent);
 
     const session = Session.adopt(options, client, options.agentSessionId, response, mcpServers);
+    session.meter = Meter.create(options.agent === "claude", options.totals ?? null);
 
     // For a native pairing this is the only pin on resume (Q2.215); it demotes rather than refuses (Q2.216).
     let unpinned: string | null;
@@ -916,6 +922,7 @@ export class Session {
         : null;
 
     this.usage = { used, size: size > 0 ? size : 0, cost };
+    if (cost !== null && cost.currency === "USD" && cost.amount >= 0) this.meter.cost(cost.amount);
     for (const listener of this.usageListeners) {
       try {
         listener(this.usage);
@@ -1052,6 +1059,7 @@ export class Session {
     const askedAt = Date.now();
     this.spokeThisTurn = false;
     this.cancelAsked = false;
+    this.meter.turnStarted();
     const ask = (): Promise<acp.PromptResponse> =>
       this.client.agent.request(acp.methods.agent.session.prompt, {
         sessionId: this.sessionId,
@@ -1073,13 +1081,16 @@ export class Session {
           this.setUnprompted(null);
           this.dropUnclaimedCalls();
           if (failure !== null) {
+            this.meter.turnLost();
             this.queue.push({ type: "error", message: failure, data: null });
             return;
           }
+          const models = this.meter.turnEnded(response, String(this.modelOption?.value ?? ""));
           this.queue.push({
             type: "turn_end",
             stopReason: response.stopReason,
             usage: response.usage ?? null,
+            ...(models === null ? {} : { models }),
           });
         },
         (error: unknown) => {
@@ -1087,6 +1098,7 @@ export class Session {
           this.flushToolDraft();
           this.setUnprompted(null);
           this.dropUnclaimedCalls();
+          this.meter.turnLost();
           this.queue.push({
             type: "error",
             message: describeTurnError(error),
@@ -1209,6 +1221,7 @@ export class Session {
     this.promptEpoch += 1;
     this.turnActive = false;
     this.flushToolDraft();
+    this.meter.turnLost();
     this.queue.push({ type: "turn_end", stopReason, usage: null });
     return true;
   }

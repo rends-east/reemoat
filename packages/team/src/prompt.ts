@@ -46,7 +46,7 @@ async function childLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<st
 async function codeLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string[]> {
   const { prefix } = await settingsOf(db, row.workspace_id);
   const repos = await repoLines(db, row.workspace_id, row.project_id);
-  const code = `This task's code is ${prefix}-${row.number}: put it in the title of a pull request you open for it.`;
+  const code = `If you open a pull request for this task, put ${prefix}-${row.number} in its title; otherwise do not mention it.`;
   return repos.length === 0 ? [code] : [code, ["Repositories of this work:", ...repos].join("\n")];
 }
 

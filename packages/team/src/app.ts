@@ -11,8 +11,10 @@ import { quietOf } from "./autopilots.js";
 import { wakeupRoutes } from "./wakeroutes.js";
 import { squadRoutes } from "./squadroutes.js";
 import { hook, Limits } from "./hooks.js";
+import type { GitApp } from "./gitapp.js";
 import { gitContext, type Git, type GitAddresses } from "./gitconnections.js";
 import { GitHooks } from "./githooks.js";
+import type { GitOutside } from "./gitoutside.js";
 import { githubOf, reposOf } from "./gitrepos.js";
 import { gitRoutes } from "./gitroutes.js";
 import { clientAddress } from "./front.js";
@@ -46,8 +48,11 @@ import { listTasks, PRIORITIES, readTask, TASK_STATUSES } from "./tasks.js";
 import { viewRoutes } from "./viewroutes.js";
 import { skillBodyBytes, skillRoutes } from "./skillroutes.js";
 import { Gateway } from "./gateway.js";
+import { messengerRoutes } from "./messengers/routes.js";
+import type { Messengers } from "./messengers/service.js";
 import type { Outside } from "./outside.js";
 import { serverRoutes } from "./serverroutes.js";
+import { usageRoutes } from "./usageroutes.js";
 import { longText } from "./text.js";
 import type { Vault } from "./secrets.js";
 import type { Store } from "./store.js";
@@ -75,7 +80,10 @@ export interface AppOptions {
   outside: Outside;
   /** How many proxies of the owner's are in front, for the webhook's count by address. */
   trustedProxyHops: number;
+  messengers: Messengers;
   gitAddresses: GitAddresses;
+  gitApp: GitApp;
+  gitOutside: GitOutside;
   /** Told the one context every Git part shares. */
   onGit(git: Git): void;
 }
@@ -289,13 +297,19 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     return c.json(said.body, said.status);
   });
 
-  const git = gitContext(options.gitAddresses, { pool, feed, vault: options.vault, tell, onWarning: options.onWarning });
+  const git = gitContext(options.gitAddresses, { pool, feed, vault: options.vault, app: options.gitApp, outside: options.gitOutside, tell, onWarning: options.onWarning });
   options.onGit(git);
   const gitHooks = GitHooks.create(git);
   app.post("/team/v1/git/hooks/:c", async (c) => {
     const socket = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket;
     const address = clientAddress(c.req.header("x-forwarded-for"), options.trustedProxyHops, socket?.remoteAddress);
     const said = await gitHooks.deliver(c.req.param("c"), address, c.req.raw);
+    return c.json(said.body, said.status);
+  });
+
+  app.post("/team/v1/git/github", async (c) => {
+    const socket = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket;
+    const said = await gitHooks.deliverApp(clientAddress(c.req.header("x-forwarded-for"), options.trustedProxyHops, socket?.remoteAddress), c.req.raw);
     return c.json(said.body, said.status);
   });
 
@@ -311,6 +325,9 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       const person = await identity.person(credential);
       c.set("person", person);
       c.set("actor", personActor(person.id));
+      // A messenger runs for somebody only while they still come to reemoat; an hour's grain is enough.
+      const now = feed.now();
+      await pool.query("UPDATE members SET seen_at = $2 WHERE user_id = $1 AND seen_at < $3", [person.id, now, now - 60 * 60_000]);
     }
     c.set("credential", credential ?? "");
     return next();
@@ -329,7 +346,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const run = c.get("actor").run;
     if (run === null) return next();
     const { rows } = await pool.query("SELECT slug FROM workspaces WHERE id = $1", [run.workspaceId]);
-    await requireAgentMay(c.req.method, c.req.path, [run.workspaceId, rows[0]?.slug], () => body(c));
+    await requireAgentMay(c.req.method, c.req.path, [run.workspaceId, rows[0]?.slug], () => body(c), run.group);
     return next();
   });
 
@@ -351,12 +368,14 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   squadRoutes(app, { pool, feed, online, actor, member, body });
   agentRoutes(app, { pool, feed, vault: options.vault, online, tell, me, actor, member, body });
   chatRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
+  messengerRoutes(app, { ctx: options.messengers.context, me, actor, member, body });
   inboxRoutes(app, { pool, feed, me, member, body });
   viewRoutes(app, { pool, feed, me, actor, member, body });
   docRoutes(app, { pool, feed, tell, actor, member, body });
   skillRoutes(app, { pool, feed, outside: options.outside, actor, member, body });
   const gateway = Gateway.create({ pool, vault: options.vault, outside: options.outside });
   serverRoutes(app, { pool, feed, vault: options.vault, outside: options.outside, gateway, actor, member, body });
+  usageRoutes(app, { pool, feed, actor, member, body });
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);
     const made = await createWorkspace(
