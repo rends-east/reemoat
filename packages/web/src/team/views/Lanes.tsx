@@ -8,6 +8,7 @@ import { assigneeOf, useAssign } from "../board/Assign";
 import { Card, type CardCalls, type Step } from "../board/Card";
 import { useCardDrag } from "../board/drag";
 import { useApp } from "../context";
+import { useCardPulls } from "../git/hooks";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { STATUS_NAME, StatusMark } from "../parts";
 import { go, href } from "../route";
@@ -34,6 +35,7 @@ export function Lanes({ groups, definition, selection, writes }: LayoutProps): R
   const [more, setMore] = useState<Readonly<Record<string, number>>>({});
   const [removing, setRemoving] = useState<Task | null>(null);
   const group = definition.group;
+  const pulls = useCardPulls(definition.card.includes("pulls"));
   const columns = VIEW_STATUSES.filter((status) => !definition.hidden.includes(status)) as TaskStatus[];
   const cells = useMemo(() => {
     const found = new Map<string, Task[]>();
@@ -215,6 +217,7 @@ export function Lanes({ groups, definition, selection, writes }: LayoutProps): R
                               key={task.id}
                               task={task}
                               description={description}
+                              pulls={pulls.get(task.id)}
                               lifted={drag.carried?.id === task.id}
                               chosen={picked?.id === task.id}
                               selected={selected?.has(task.id)}
@@ -250,7 +253,7 @@ export function Lanes({ groups, definition, selection, writes }: LayoutProps): R
       {drag.carried !== null && carried !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <div className="animate-lift rounded-lg">
-            <Card task={carried} description={description} />
+            <Card task={carried} description={description} pulls={pulls.get(carried.id)} />
           </div>
         </div>
       )}

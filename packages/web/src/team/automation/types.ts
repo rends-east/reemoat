@@ -16,8 +16,7 @@ export interface Autopilot {
   title: string;
   prompt: string;
   projectId: string | null;
-  /** Squads join the types here. */
-  assignee: { type: "agent"; id: string };
+  assignee: { type: "agent" | "squad"; id: string };
   mode: AutopilotMode;
   status: AutopilotStatus;
   pauseReason: string | null;
@@ -33,6 +32,7 @@ export interface Autopilot {
 
 export interface ListedAutopilot extends Autopilot {
   triggerKinds: TriggerKind[];
+  schedules: { cron: string; timezone: string | null; enabled: boolean }[];
   nextRunAt: number | null;
   lastStatus: FiringStatus | null;
 }
@@ -104,6 +104,7 @@ export interface Condition {
   field?: "status" | "agent" | "label";
   equals?: string;
   children?: "done";
+  pr?: "checks_finished" | "merged" | "conflicts";
   stage?: number;
   task?: string;
   is?: "done" | "ended" | "in_review" | "blocked";
@@ -124,6 +125,8 @@ export interface Wakeup {
   condition: Condition | null;
   repeat: boolean;
   deadline: number | null;
+  /** Set where the deadline was given as a time from now, which an edit keeps so. */
+  deadlineSeconds?: number | null;
   onDeadline: "end" | "wake" | null;
   maxFires: number | null;
   fires: number;

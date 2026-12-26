@@ -4,6 +4,7 @@ import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode
 import { Button, Icon, IconButton, Menu, menuRow } from "../../ui/bits";
 import { LAYER } from "../../ui/overlay";
 import { useApp } from "../context";
+import { useCardPulls } from "../git/hooks";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { STATUS_NAME } from "../parts";
 import { go, href } from "../route";
@@ -37,6 +38,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const [removing, setRemoving] = useState<Task | null>(null);
   const settled = useSettled();
   const group = definition.group;
+  const pulls = useCardPulls(definition.card.includes("pulls"));
   const manual = isManual(definition);
   const sortWords = sortedBy(definition);
   const lanes = groups.map((one) => one.key);
@@ -248,6 +250,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                     <Card
                       task={task}
                       description={description}
+                      pulls={pulls.get(task.id)}
                       lifted={drag.carried?.id === task.id}
                       chosen={picked?.id === task.id}
                       selected={selected?.has(task.id)}
@@ -277,7 +280,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
       {drag.carried !== null && carriedTask !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <div className="animate-lift rounded-lg">
-            <Card task={carriedTask} description={description} />
+            <Card task={carriedTask} description={description} pulls={pulls.get(carriedTask.id)} />
           </div>
         </div>
       )}

@@ -47,6 +47,7 @@ export function DisplayMenu({ definition, change, onClose }: { definition: ViewD
   const statused = layout === "board" || layout === "list" ? group === "status" : layout === "lanes" || group === "status";
   const manual = layout === "lanes" || group === "status";
   const columns = columnsOf(definition);
+  const flip = (field: string): void => change({ ...definition, card: definition.card.includes(field) ? definition.card.filter((one) => one !== field) : [...definition.card, field] });
   return (
     <Modal title="Display" onClose={onClose} footer={<Button tone="primary" onClick={onClose}>Done</Button>}>
       <Pills label="Layout" values={VIEW_LAYOUTS} name={LAYOUT_NAME} value={layout} onChange={(next) => change(withLayout(definition, next))} />
@@ -80,7 +81,8 @@ export function DisplayMenu({ definition, change, onClose }: { definition: ViewD
       {(layout === "board" || layout === "lanes") && (
         <fieldset>
           <legend className={MENU_HEADING}>On the card</legend>
-          <Toggle on={definition.card.includes("description")} onToggle={() => change({ ...definition, card: definition.card.includes("description") ? [] : ["description"] })}>Description</Toggle>
+          <Toggle on={definition.card.includes("description")} onToggle={() => flip("description")}>Description</Toggle>
+          <Toggle on={definition.card.includes("pulls")} onToggle={() => flip("pulls")}>Pull requests</Toggle>
         </fieldset>
       )}
       {layout === "table" && (

@@ -22,7 +22,7 @@ export interface Draft {
 
 export const EMPTY_DRAFT: Draft = { text: "", picked: [], key: null, keyFor: null };
 
-export const MENTION_TYPE_NAME: Record<MentionType, string> = { agent: "Agent", member: "Person", all: "Everybody" };
+export const MENTION_TYPE_NAME: Record<MentionType, string> = { agent: "Agent", member: "Person", squad: "Squad", all: "Everybody" };
 
 /** The `@` being typed before the caret. */
 export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
@@ -85,7 +85,7 @@ export function composed(draft: Pick<Draft, "text" | "picked">): string {
   );
 }
 
-const LINK = /(?<!!)\[@?([^\]\n]+)\]\(mention:\/\/(agent|member|all)\/([\w-]+)\)/g;
+const LINK = /(?<!!)\[@?([^\]\n]+)\]\(mention:\/\/(agent|member|squad|all)\/([\w-]+)\)/g;
 
 /** A stored text back into the box, with whom it names. */
 export function decomposed(text: string): Draft {
@@ -151,6 +151,8 @@ const REASONS: Record<string, string> = {
   chain_limit: "the chain of runs reached the workspace's limit",
   already_active: "it is already working on this",
   waiting_on_tasks: "the task is waiting for others",
+  handed_to_leader: "the squad's leader takes over",
+  squad_archived: "that squad is archived",
 };
 
 export const reasonWords = (reason: string | null): string => (reason === null ? "" : (REASONS[reason] ?? reason.replaceAll("_", " ")));
@@ -171,7 +173,14 @@ export interface Names {
   status(value: string): string;
   task(id: string): string;
   label(id: string): string;
+  squad?(id: string): string;
 }
+
+const HANDOFF_WHY: Record<string, string> = {
+  round_limit: ": the same two passed it back and forth too often",
+  daily_limit: ": it changed hands too often in a day",
+  run_failed: ": a member's run failed",
+};
 
 /** A system line by its code; `who` is the agent of the run it speaks of, where that is known. */
 export function systemWords(system: NonNullable<Comment["system"]>, who: string | null): string {
@@ -180,6 +189,8 @@ export function systemWords(system: NonNullable<Comment["system"]>, who: string 
   const detail = system.detail?.message ?? system.detail?.code?.replaceAll("_", " ") ?? "";
   const after = detail === "" ? "" : `: ${detail}`;
   switch (system.code) {
+    case "squad_handoff":
+      return `The squad's leader takes over${HANDOFF_WHY[system.detail?.reason ?? ""] ?? ""}.`;
     case "mention_refused":
       return `Could not call ${system.targets?.join(", ") || "that agent"}.`;
     case "run_failed":
@@ -209,6 +220,20 @@ export function eventWords(event: HistoryEvent, names: Names): string {
   const from = read("from");
   const to = read("to");
   switch (event.kind) {
+    case "squad": {
+      const squad = (id: string): string => names.squad?.(id) ?? "a squad";
+      if (to !== null) return `${who} gave it to the squad ${squad(to)}`;
+      return from === null ? `${who} changed the squad` : `${who} took it from the squad ${squad(from)}`;
+    }
+    case "squad_decision": {
+      const note = typeof data["note"] === "string" && data["note"] !== "" ? `: ${data["note"]}` : "";
+      const said = data["action"] === "no_action" ? "decided that nothing needs doing" : data["action"] === "failed" ? "could not decide what to do" : "made a decision";
+      return `${who}, leading the squad, ${said}${note}`;
+    }
+    case "squad_handoff": {
+      const round = typeof data["round"] === "number" && data["round"] > 1 ? ` (round ${data["round"]})` : "";
+      return `${who} passed it to ${to === null ? "another member" : names.agent(to)}${round}`;
+    }
     case "wakeup_created":
       return `${who} set a wake-up`;
     case "wakeup_enabled":
@@ -227,7 +252,14 @@ export function eventWords(event: HistoryEvent, names: Names): string {
       return `${who} checked in${typeof data["note"] === "string" ? `: ${data["note"]}` : ""}`;
     case "created":
       return `${who} created the task`;
+    case "pr_linked":
+      return `${who} linked ${pullName(data)}`;
+    case "pr_unlinked":
+      return `${who} unlinked ${pullName(data)}`;
+    case "pr_auto_complete_changed":
+      return data["disabled"] === true ? `${who} stopped merging from moving it` : `${who} let merging move it`;
     case "status":
+      if (data["source"] === "pr_automation" && to !== null) return `${mergedWords(data["pulls"])} moved it to ${names.status(to)}`;
       return from === null || to === null ? `${who} changed the status` : `${who} moved it from ${names.status(from)} to ${names.status(to)}`;
     case "agent":
       return to === null ? `${who} unassigned it` : `${who} assigned it to ${names.agent(to)}`;
@@ -264,6 +296,14 @@ export function eventWords(event: HistoryEvent, names: Names): string {
     default:
       return `${who} changed ${event.kind.replaceAll("_", " ")}`;
   }
+}
+
+const pullName = (data: Record<string, unknown>): string =>
+  typeof data["repo"] === "string" && typeof data["number"] === "number" ? `${data["repo"]}#${data["number"]}` : "a pull request";
+
+function mergedWords(pulls: unknown): string {
+  const numbers = Array.isArray(pulls) ? pulls.filter((one) => typeof one === "number").map((one) => `#${one}`) : [];
+  return numbers.length === 0 ? "Merging" : `Merging ${numbers.join(", ")}`;
 }
 
 /** What a list gained and lost, by name. */

@@ -6,6 +6,8 @@ import { Icon, IconButton } from "../../ui/bits";
 import { useApp } from "../context";
 import { DocTree } from "../docs/DocTree";
 import { InboxList } from "../inbox/InboxList";
+import { SquadMark } from "../board/Assign";
+import { newSquad } from "../squads/Squads";
 import { AgentAvatar, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, type Route } from "../route";
@@ -60,7 +62,7 @@ const soon = href.page;
 
 export function SidePanel({ route }: { route: Route }): ReactNode {
   if (route.section === "work") return <WorkPanel route={route} />;
-  if (route.section === "team") return <TeamPanel />;
+  if (route.section === "team") return <TeamPanel route={route} />;
   if (route.section === "automations") return <AutomationPanel route={route} />;
   if (route.section === "docs") return <DocTree openId={route.page === "d" ? route.id : null} />;
   return (
@@ -164,7 +166,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
   );
 }
 
-function TeamPanel(): ReactNode {
+function TeamPanel({ route }: { route: Route }): ReactNode {
   const { state, ui } = useApp();
   const waiting = state.tasks.filter((task) => task.status === "in_review" || task.status === "blocked");
   const working = state.tasks.filter((task) => isActive(task.run) && task.run?.status === "running");
@@ -192,6 +194,17 @@ function TeamPanel(): ReactNode {
         </Row>
       ))}
       {state.agents.length === 0 && <p className="px-2 py-1 text-xs text-faint">No agents yet.</p>}
+      {rightsOf(state.workspace?.role).write && (
+        <>
+          <Title action={<IconButton icon={Plus} label="New squad" size="sm" onClick={newSquad} />}>Squads</Title>
+          {state.squads.map((squad) => (
+            <Row key={squad.id} to={href.squad(squad.id)} active={route.page === "squads" && route.id === squad.id} lead={<SquadMark size={15} />}>
+              {squad.name}
+            </Row>
+          ))}
+          {state.squads.length === 0 && <p className="px-2 py-1 text-xs text-faint">No squads yet.</p>}
+        </>
+      )}
       <Title>Resources</Title>
       <Row to={href.section("team")}>Members</Row>
       {["Skills", "Runtimes", "Analytics", "Apps"].map((name) => (

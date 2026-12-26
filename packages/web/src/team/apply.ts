@@ -52,6 +52,8 @@ export function deletedTasks(held: Held, ids: readonly string[]): Partial<Held> 
 export function applyEvent(held: Held, event: FeedEvent): Applied {
   switch (event.kind) {
     case "hidden":
+    case "git.changed":
+    case "pulls.changed":
       return { patch: {} };
     case "comment.created":
     case "comment.changed":

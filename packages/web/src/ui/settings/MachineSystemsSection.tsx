@@ -8,6 +8,7 @@ import { harnessSigninPath, settingsPath } from "../../settings";
 import type { AppState } from "../../store";
 import { Button, Empty, NotReachable, Spinner } from "../bits";
 import { AgentDetail } from "./AgentsPanel";
+import { appAgentHost } from "./appAgentHost";
 import { SystemChooser, SystemDetail } from "./SystemsPanel";
 
 export function MachineSystemsSection({
@@ -56,7 +57,7 @@ export function MachineSystemsSection({
           <NotReachable machine={machine} />
         </Empty>
       ) : signin !== null ? (
-        <AgentDetail key={`${machineId}:${signin}`} machineId={machineId} agentId={signin} />
+        <AgentDetail key={`${machineId}:${signin}`} machineId={machineId} agentId={signin} host={appAgentHost} />
       ) : system === null ? (
         // probing lands here on purpose: a re-probe must not take the panel away.
         <SystemChooser

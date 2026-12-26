@@ -1,24 +1,31 @@
-import { UserRound } from "lucide-react";
+import { UserRound, UsersRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { Dropdown, Icon, type DropdownItem } from "../../ui/bits";
 import { useApp } from "../context";
 import { mayStart } from "../agents/model";
 import { AgentAvatar, PersonAvatar } from "../parts";
+import type { Squad } from "../squads/types";
+import { squadOfValue, squadValue } from "../squads/words";
 import type { Agent, Member, Task } from "../types";
 
 const NONE = "";
 const NEW = "new";
 const PERSON = "person:";
 
-export const assigneeOf = (task: Task): string => (task.personId === null ? (task.agentId ?? NONE) : `${PERSON}${task.personId}`);
+export const assigneeOf = (task: Task): string => {
+  if (task.squadId != null) return squadValue(task.squadId);
+  return task.personId === null ? (task.agentId ?? NONE) : `${PERSON}${task.personId}`;
+};
 
 /** What choosing one of `assigneeItems` writes. */
-export function assigneePatch(value: string): { agentId: string | null } | { personId: string | null } | { agentId: null; personId: null } {
+export function assigneePatch(value: string): { agentId: string | null } | { personId: string | null } | { squadId: string } | { agentId: null; personId: null } {
   if (value === NONE) return { agentId: null, personId: null };
+  const squad = squadOfValue(value);
+  if (squad !== null) return { squadId: squad };
   return value.startsWith(PERSON) ? { personId: value.slice(PERSON.length) } : { agentId: value };
 }
 
-export function assigneeItems(agents: readonly Agent[], members: readonly Member[], canCreate = true, starting = true): DropdownItem<string>[] {
+export function assigneeItems(agents: readonly Agent[], members: readonly Member[], canCreate = true, starting = true, squads: readonly Squad[] = []): DropdownItem<string>[] {
   const [none, ...rest] = agentItems(agents, canCreate, starting);
   return [
     none!,
@@ -26,8 +33,35 @@ export function assigneeItems(agents: readonly Agent[], members: readonly Member
       const name = one.name || one.email || "Somebody";
       return { value: `${PERSON}${one.userId}`, label: name, group: "People", adornment: <PersonAvatar name={name} size={20} /> };
     }),
+    ...squadItems(squads, agents, starting),
     ...rest.map((one) => ({ ...one, group: "Agents" })),
   ];
+}
+
+/** A squad is started through its leader, so it is barred where the leader is. */
+export function squadItems(squads: readonly Squad[], agents: readonly Agent[], starting = true): DropdownItem<string>[] {
+  return squads.map((squad) => {
+    const leader = agents.find((one) => one.id === squad.leaderId);
+    const barred = starting && (leader === undefined || leader.archived === true || !mayStart(leader));
+    return {
+      value: squadValue(squad.id),
+      label: squad.name,
+      group: "Squads",
+      description: barred ? "You may not start its leader" : `Led by ${leader?.name ?? "an agent"}`,
+      disabled: barred,
+      adornment: <SquadMark />,
+    };
+  });
+}
+
+/** Where only agents and squads are offered. */
+export function runnerItems(agents: readonly Agent[], squads: readonly Squad[], canCreate = false): DropdownItem<string>[] {
+  const [none, ...rest] = agentItems(agents, canCreate);
+  return squads.length === 0 ? [none!, ...rest] : [none!, ...squadItems(squads, agents), ...rest.map((one) => ({ ...one, group: "Agents" }))];
+}
+
+export function SquadMark({ size = 16 }: { size?: number }): ReactNode {
+  return <Icon as={UsersRound} size={size} className="shrink-0 text-muted" />;
 }
 
 /** `starting`: picking one would start it, so those the person may not start are shown as such. */
@@ -50,7 +84,18 @@ export function agentItems(agents: readonly Agent[], canCreate = true, starting 
   ];
 }
 
-export function AssigneeLabel({ agent, person }: { agent: Agent | undefined; person?: string | null }): ReactNode {
+export function AssigneeLabel({ agent, person, squad }: { agent: Agent | undefined; person?: string | null; squad?: Squad }): ReactNode {
+  if (squad !== undefined) {
+    return (
+      <span className="flex min-w-0 items-center gap-2" title={`${squad.name}, led by ${agent?.name ?? "an agent"}`}>
+        <SquadMark />
+        <span className="truncate">
+          {squad.name}
+          <span className="text-muted"> · {agent?.name ?? "an agent"}</span>
+        </span>
+      </span>
+    );
+  }
   if (person != null) {
     return (
       <span className="flex min-w-0 items-center gap-2">
@@ -88,12 +133,12 @@ export function AssigneeField({ task, onPick, id, labelledBy }: { task: Task; on
   const { state } = useApp();
   return (
     <Dropdown
-      items={assigneeItems(state.agents, state.members)}
+      items={assigneeItems(state.agents, state.members, true, true, state.squads)}
       value={assigneeOf(task)}
       onChange={onPick}
       id={id}
       labelledBy={labelledBy}
-      trigger={<AssigneeLabel agent={state.agents.find((agent) => agent.id === task.agentId)} person={personName(state.members, task.personId)} />}
+      trigger={<AssigneeLabel agent={state.agents.find((agent) => agent.id === task.agentId)} person={personName(state.members, task.personId)} squad={state.squads.find((one) => one.id === task.squadId)} />}
     />
   );
 }

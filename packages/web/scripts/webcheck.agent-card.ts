@@ -520,7 +520,7 @@ process.stdout.write("\nthe sign-in screens, cut\n");
   check(
     "it reads the daemon at render, refuses the act without one, and never toasts a tap",
     [
-      /const daemon = store\.daemonFor\(machineId\);/.test(signOut),
+      /const daemon = host\.daemonFor\(machineId\);/.test(signOut),
       /disabled=\{daemon === undefined\}\s*onAct=\{run\}/.test(signOut),
       /if \(daemon === undefined\) return undefined;/.test(signOut),
       /not reachable/.test(signOut),

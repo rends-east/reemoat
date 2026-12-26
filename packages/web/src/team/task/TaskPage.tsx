@@ -1,4 +1,4 @@
-import { ChevronLeft, Link2, MoreHorizontal, PanelRight, Trash2, X } from "lucide-react";
+import { ChevronLeft, GitPullRequest, Link2, MoreHorizontal, PanelRight, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Empty, Icon, IconButton, Menu, menuRow, Skeleton } from "../../ui/bits";
 import { copyText } from "../../ui/clipboard";
@@ -6,6 +6,8 @@ import { WorkingMark } from "../../ui/Mark";
 import { currentLayers, LAYER, shortcutsEnabled, useDismissible } from "../../ui/overlay";
 import { toast } from "../../ui/Toast";
 import { useAssign, AssigneeField } from "../board/Assign";
+import { LinkPull } from "../git/LinkPull";
+import { PullsBlock } from "../git/PullsBlock";
 import { useApp } from "../context";
 import { useMedia, useStored } from "../hooks";
 import { ProgressRing, StatusMark, taskKey } from "../parts";
@@ -31,6 +33,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
   const [drawer, setDrawer] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [linking, setLinking] = useState(false);
   const assign = useAssign();
   const task = state.tasks.find((one) => one.id === id);
   const runs = state.runs.get(id);
@@ -125,6 +128,19 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                   className={`${menuRow("center")} hover:bg-raised`}
                   onClick={() => {
                     close();
+                    setLinking(true);
+                  }}
+                >
+                  <Icon as={GitPullRequest} size={14} />
+                  Link pull request…
+                </button>
+              )}
+              {writes && (
+                <button
+                  type="button"
+                  className={`${menuRow("center")} hover:bg-raised`}
+                  onClick={() => {
+                    close();
                     ui.change(task, { status: "cancelled" });
                   }}
                 >
@@ -189,6 +205,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
               )}
               <Description key={task.id} task={task} writes={writes} />
               <Subtasks task={task} writes={writes} />
+              <PullsBlock key={`pulls:${task.id}`} task={task} />
               {writes && <Wakeups task={task} />}
               <Activity task={task} runs={own} />
             </div>
@@ -205,6 +222,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
           </aside>
         )}
       </div>
+      {linking && <LinkPull taskId={task.id} onClose={() => setLinking(false)} />}
       {removing && <DeleteTask task={task} onClose={() => setRemoving(false)} onDone={() => go(href.board)} />}
       {!wide && drawer && (
         <div className={`fixed inset-0 ${LAYER.overlay} flex justify-end`}>

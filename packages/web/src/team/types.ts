@@ -1,3 +1,4 @@
+import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
 
 export const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
@@ -83,6 +84,9 @@ export interface Task {
   /** Lower is higher in its column. */
   position: number;
   children: { total: number; closed: number };
+  /** While set, `agentId` is this squad's leader. Never told to a guest. */
+  squadId?: string | null;
+  wakeup?: "planned" | "paused" | null;
   /** Null also where the original is not visible to the reader. */
   duplicateOf: string | null;
 }
@@ -184,6 +188,9 @@ export interface Workspace {
   childDone?: boolean;
   /** Hours in which no schedule fires, for every autopilot without its own. */
   quiet?: Quiet | null;
+  /** Named for agents; empty to a guest. */
+  repos?: Repo[];
+  github?: GithubSettings;
 }
 
 export interface Member {
@@ -289,9 +296,12 @@ export type FeedEvent =
   | { seq: number; kind: "doc.comments"; data: { docId: string } }
   | { seq: number; kind: "autopilot.changed" | "autopilot.deleted"; data: { id: string } }
   | { seq: number; kind: "autopilot.firing"; data: { autopilotId: string; fireId: string; status: string } }
-  | { seq: number; kind: "wakeups.changed"; data: { taskId: string } };
+  | { seq: number; kind: "wakeups.changed"; data: { taskId: string } }
+  | { seq: number; kind: "squad.changed" | "squad.deleted"; data: { id: string } }
+  | { seq: number; kind: "git.changed"; data: Record<string, never> }
+  | { seq: number; kind: "pulls.changed"; data: { taskId: string } };
 
-export type MentionType = "agent" | "member" | "all";
+export type MentionType = "agent" | "member" | "squad" | "all";
 
 export interface TeamFile {
   id: string;
@@ -323,7 +333,7 @@ export interface Comment {
   deleted: boolean;
   files?: TeamFile[];
   pinned?: { at: number; by: unknown } | null;
-  system: { code: string; runId?: string; targets?: string[]; detail?: { code: string | null; message: string | null } } | null;
+  system: { code: string; runId?: string; targets?: string[]; detail?: { code: string | null; message: string | null; reason?: string } } | null;
 }
 
 export interface Outcome {

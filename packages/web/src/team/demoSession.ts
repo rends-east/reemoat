@@ -1,8 +1,10 @@
+import { demoRuntimes } from "./machine/demo";
 import type { SessionDeps, SessionResponse, SessionSocket } from "./session/connection";
 import type { SessionEvent, SessionSnapshot, StoredEvent } from "../wire";
 
 /** The stand-in's one session on any of its machines: a short talk with a request waiting. */
 export function demoSessions(): SessionDeps {
+  const runtimes = demoRuntimes();
   const events: StoredEvent[] = [];
   let socket: SessionSocket | null = null;
   const add = (event: SessionEvent): void => {
@@ -45,6 +47,8 @@ export function demoSessions(): SessionDeps {
     fetch: async (url, init) => {
       if (url === "/v1/tokens") return answer({ token: "demo", expiresAt: Date.now() + 3_600_000 });
       if (url.endsWith("/tickets")) return answer({ ticket: "demo" });
+      const runtime = runtimes(url, init);
+      if (runtime !== null) return runtime;
       if (url.includes("/events")) return answer({ events: [], firstSeq: 1, lastSeq: events.length, dropped: 0, gap: false });
       if (url.includes("/permissions/")) {
         change({ pendingPermissions: [], status: "idle", turn: null });

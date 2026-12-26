@@ -104,9 +104,12 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
           <StatusField task={task} />
         </Property>
         <Property name="Assignee">
-          {writes ? <AssigneeField task={task} onPick={onAssign} /> : <AssigneeLabel agent={state.agents.find((one) => one.id === task.agentId)} person={personName(state.members, task.personId)} />}
+          {writes ? <AssigneeField task={task} onPick={onAssign} /> : <AssigneeLabel agent={state.agents.find((one) => one.id === task.agentId)} person={personName(state.members, task.personId)} squad={state.squads.find((one) => one.id === task.squadId)} />}
           {writes && task.agentId !== null && (
-            <a href={href.agent(task.agentId)} className="text-2xs text-muted underline underline-offset-2 hover:text-fg">Agent’s page</a>
+            <span className="flex flex-wrap gap-x-3 text-2xs text-muted">
+              {task.squadId != null && <a href={href.squad(task.squadId)} className="underline underline-offset-2 hover:text-fg">Squad’s page</a>}
+              <a href={href.agent(task.agentId)} className="underline underline-offset-2 hover:text-fg">{task.squadId == null ? "Agent’s page" : "Leader’s page"}</a>
+            </span>
           )}
         </Property>
         {writes ? (

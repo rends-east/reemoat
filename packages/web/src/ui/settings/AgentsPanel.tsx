@@ -1,14 +1,11 @@
 import { Check, Download, ExternalLink, LogIn, LogOut, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { keepPick } from "../../agentPick";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { offersStripTile } from "../../agents";
 import type { DaemonClient } from "../../daemon";
 import { ApiError, errorText } from "../../http";
 import type { MachineId } from "../../ids";
 import { entered } from "../../keys";
-import { newSessionFor } from "../../nav";
-import { navigate, useOrigin } from "../../router";
-import { store } from "../../store";
+import { isBuiltinAgentId } from "../../wire";
 import type {
   AgentAuthInfo,
   AgentAuthListing,
@@ -47,14 +44,44 @@ import {
   tokenBlockFor,
   type AgentStance,
 } from "../agentCard";
-import { rosterChanged } from "../board/assignees";
+import { VERBATIM_FIELD } from "../composing";
 import { toast } from "../Toast";
 import { CopyButton } from "../kit/CopyButton";
 import { Field } from "../kit/Field";
 import { ActionRow, DangerRow, Group, TABLE, TD, TWO_STEP_ROW } from "../kit/List";
 import { Pending, RecheckButton } from "../kit/Status";
 
-function useAgentAuth(machineId: MachineId): {
+/** What the card needs of whoever mounts it: the app gives its store, the team page its own way to the machine. */
+export interface AgentHost {
+  daemonFor(machineId: MachineId): DaemonClient | undefined;
+  changed(machineId: MachineId): void;
+  /** A hook, answering null where no chat can be started. */
+  useNewSession(machineId: MachineId): ((agent: { id: string }) => void) | null;
+}
+
+const Host = createContext<AgentHost | null>(null);
+
+const useHost = (): AgentHost => useContext(Host)!;
+
+/** The agents this tab holds an unfinished sign-in or install of. */
+export function heldAgents(machineId: MachineId, agents: readonly string[]): string[] {
+  return agents.filter((agent) => {
+    try {
+      return window.sessionStorage.getItem(loginKey(machineId, agent)) !== null || heldInstall(machineId, agent) !== null;
+    } catch {
+      // Storage disabled: nothing was held.
+      return false;
+    }
+  });
+}
+
+/** The agent the machine is installing now, whoever started it. */
+export async function installingAgent(daemon: DaemonClient): Promise<string | null> {
+  const { run } = await daemon.liveInstall();
+  return run !== null && !run.done ? run.agent : null;
+}
+
+function useAgentAuth(host: AgentHost, machineId: MachineId): {
   listing: AgentAuthListing | null;
   error: string | null;
   loading: boolean;
@@ -68,7 +95,7 @@ function useAgentAuth(machineId: MachineId): {
 
   const refresh = (): void => {
     const mine = (epoch.current += 1);
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) {
       setError("That machine is not reachable.");
       setLoading(false);
@@ -113,7 +140,15 @@ export function AgentDetail({
   keyEnv,
   follows = false,
   onChanged,
+  host,
+  bare = false,
+  canUpdate = false,
 }: {
+  host: AgentHost;
+  /** Without the name and badge, under a row that already shows them. */
+  bare?: boolean;
+  /** Offers to run the installer over an installed agent. */
+  canUpdate?: boolean;
   machineId: MachineId;
   agentId: AgentId;
   /** The card's heading where the harness name is not what the reader came for, such as a system's name. */
@@ -125,10 +160,10 @@ export function AgentDetail({
   /** Told of every change, for a parent that holds its own copy of the listing. */
   onChanged?: () => void;
 }): ReactNode {
-  const { listing, error, loading, refresh } = useAgentAuth(machineId);
+  const { listing, error, loading, refresh } = useAgentAuth(host, machineId);
   const changed = (): void => {
     refresh();
-    rosterChanged(machineId);
+    host.changed(machineId);
     onChanged?.();
   };
 
@@ -156,15 +191,16 @@ export function AgentDetail({
   const login = agent.login ?? { supported: listing.loginSupported, needsInput: true };
 
   return (
+    <Host.Provider value={host}>
     <div className={follows ? "mt-8" : undefined}>
-      <div className="flex items-center gap-2 px-4">
+      {!bare && <div className="flex items-center gap-2 px-4">
         <span className="min-w-0 flex-1 truncate text-base font-semibold">{title ?? harnessName(agent)}</span>
         {loading ? (
           <Badge tone="plain">checking…</Badge>
         ) : (
           status !== null && <Badge tone={status.tone}>{status.text}</Badge>
         )}
-      </div>
+      </div>}
 
       <SignIn
         machineId={machineId}
@@ -176,8 +212,10 @@ export function AgentDetail({
         checking={loading}
         checkFailed={error !== null}
         onChanged={changed}
+        canUpdate={canUpdate}
       />
     </div>
+    </Host.Provider>
   );
 }
 
@@ -195,7 +233,9 @@ function SignIn({
   checking,
   checkFailed,
   onChanged,
+  canUpdate,
 }: {
+  canUpdate: boolean;
   machineId: MachineId;
   agent: AgentAuthInfo;
   login: AgentLoginSupport;
@@ -216,13 +256,14 @@ function SignIn({
     }
   });
   const [installing, setInstalling] = useState(() => heldInstall(machineId, agent.id) !== null);
-  const origin = useOrigin();
+  const host = useHost();
+  const newSession = host.useNewSession(machineId);
   const [rechecking, setRechecking] = useState(false);
   /** The daemon said it installs nothing. The auth listing does not fold that into installable, so this is the only suppression; it only ever rises. */
   const [noInstallRoute, setNoInstallRoute] = useState(false);
   // Adopt what the daemon is already running: one install run daemon-wide, while the stored id is per tab and per agent.
   useEffect(() => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) return;
     // Read before the request, so a pane seeded from storage is told apart from a press made while the read was out.
     const held = heldInstall(machineId, agent.id);
@@ -265,6 +306,7 @@ function SignIn({
   const canSignIn = login.supported && agent.available;
   const block = tokenBlockFor(stance, stored);
   const canInstall = agent.installable === true && !noInstallRoute;
+  const canInstallRoute = !noInstallRoute;
   // Under its own name beside a key box, an absent CLI's sentence is said only where no button says it.
   const second = follows && stance === "not_installed";
   const line = (second ? !canInstall : wholeAgent) ? stanceLine(agent, stance, canSignIn, os, canInstall) : null;
@@ -285,11 +327,8 @@ function SignIn({
   const said = line ?? (control === "none" && stance === "signed_in" ? signOutSentence(agent.id, stored) : null);
   const refused = wholeAgent && stance === "start_refused";
   // A card scoped to one key slot is a system's, and a system has no tile of its own.
-  const tile = keyEnv === null && offersStripTile(agent);
-  const toNewSession = (): void => {
-    keepPick(machineId, { kind: "harness", id: agent.id });
-    navigate(newSessionFor(machineId, origin), true);
-  };
+  const tile = keyEnv === null && newSession !== null && offersStripTile(agent);
+  const toNewSession = (): void => newSession?.(agent);
 
   /** One Check again per card: for a refusal it asks the daemon to measure the start again, otherwise it re-reads. */
   const recheck = (): void => {
@@ -297,7 +336,7 @@ function SignIn({
       onChanged();
       return;
     }
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) {
       toast("error", "That machine is not reachable.");
       return;
@@ -380,6 +419,12 @@ function SignIn({
         }
       })()}
 
+      {canUpdate && canInstallRoute && (control === "sign_in" || control === "sign_out" || control === "none") && agent.available && isBuiltinAgentId(agent.id) && (
+        <Group>
+          <ActionRow title={`Update ${harnessName(agent)}`} glyph={Download} onClick={() => setInstalling(true)} />
+        </Group>
+      )}
+
       {block === "editable" && (
         <Group title={divider ?? "Keys"} footer={choice ?? undefined} unboxed>
           <div className="flex flex-col gap-4">
@@ -452,8 +497,9 @@ function SignOutButton({
   agent: AgentAuthInfo;
   onChanged: () => void;
 }): ReactNode {
+  const host = useHost();
   const [confirming, setConfirming] = useState(false);
-  const daemon = store.daemonFor(machineId);
+  const daemon = host.daemonFor(machineId);
 
   const run = (): Promise<void> | undefined => {
     if (daemon === undefined) return undefined;
@@ -500,10 +546,11 @@ function CredentialSlot({
   editable: boolean;
   onChanged: () => void;
 }): ReactNode {
+  const host = useHost();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const daemon = store.daemonFor(machineId);
+  const daemon = host.daemonFor(machineId);
 
   const label = credentialLabel(slot.envName);
 
@@ -512,7 +559,7 @@ function CredentialSlot({
   const canSave = !busy && value.trim().length > 0 && !tooLong;
   const save = (): void => {
     if (!canSave) return;
-    const reached = store.daemonFor(machineId);
+    const reached = host.daemonFor(machineId);
     if (reached === undefined) {
       toast("error", "That machine is not reachable.");
       return;
@@ -755,6 +802,7 @@ function LoginWizard({
   onClose: () => void;
   onDone: () => void;
 }): ReactNode {
+  const host = useHost();
   const [attempt, setAttempt] = useState(0);
   const [loginId, setLoginId] = useState<string | null>(null);
   const [output, setOutput] = useState("");
@@ -768,7 +816,7 @@ function LoginWizard({
   onDoneRef.current = onDone;
 
   useEffect(() => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) {
       setTrouble({ text: "That machine is not reachable.", retrying: false });
       return;
@@ -905,7 +953,7 @@ function LoginWizard({
   }, [output]);
 
   const send = (): void => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined || loginId === null || sending) return;
     const text = input;
     // Emptied only once the daemon confirms, since a device code is unrecoverable if it evaporates; one send at a time.
@@ -918,7 +966,7 @@ function LoginWizard({
   };
 
   const close = (cancel: boolean): void => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (cancel && daemon !== undefined && loginId !== null) {
       void daemon.cancelLogin(loginId).catch(() => {});
     }
@@ -1006,6 +1054,7 @@ function LoginWizard({
             {({ id }) => (
               <div className="flex gap-2">
                 <input
+                  {...VERBATIM_FIELD}
                   id={id}
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
@@ -1091,6 +1140,7 @@ function InstallPane({
   onDone: () => void;
   onClose: () => void;
 }): ReactNode {
+  const host = useHost();
   const [run, setRun] = useState<InstallRunView | null>(null);
   const [output, setOutput] = useState("");
   const [gap, setGap] = useState(false);
@@ -1102,7 +1152,7 @@ function InstallPane({
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) {
       setTrouble({ text: "That machine is not reachable.", retrying: false });
       return;
@@ -1283,7 +1333,7 @@ function InstallPane({
           <Button
             tone="ghost"
             onClick={() => {
-              const daemon = store.daemonFor(machineId);
+              const daemon = host.daemonFor(machineId);
               const id = run?.installId;
               if (daemon === undefined || id === undefined) return;
               void daemon

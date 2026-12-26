@@ -19,7 +19,8 @@ const person = (userId: string, name: string, role: Member["role"], projects?: s
 /** People, projects and settings of the stand-in, kept for the life of the page. */
 export function demoPeople(rekey: (prefix: string) => void, projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }))): PeopleCalls {
   const workspaces: Workspace[] = [
-    { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, chainLimit: 10, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done." },
+    { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, chainLimit: 10, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done.",
+      repos: [{ url: "https://github.com/lakeside/app", description: "The pages and the server." }], github: { enabled: true, autoLink: true, sidebar: true, mergeStatus: "done" } },
   ];
   const members = [person(ME, ME, "owner"), person("u_mira", "Mira", "admin"), person("u_tom", "Tom", "member"), person("u_ana", "Ana", "guest", ["p_web"])];
   const listed = new Map<string, string[]>([["p_daemon", [ME, "u_mira"]], ["p_web", ["u_ana"]], ["p_hiring", ["u_mira"]]]);

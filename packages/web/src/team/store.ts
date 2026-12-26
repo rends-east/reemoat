@@ -4,6 +4,8 @@ import { ChatBox } from "./chat/box";
 import { ViewsBox } from "./views/box";
 import { DocsBox } from "./docs/box";
 import { AutoBox } from "./automation/box";
+import type { Squad } from "./squads/types";
+import { GitBox } from "./git/box";
 import { openTabs, tabName } from "./docs/tab";
 import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, ProjectPatch, ProjectTasks, TaskMove, TaskPatch, TeamClient, BatchAnswer, BatchInput, WrittenTask } from "./api";
 import { AGENT_REFUSALS, filledAgent } from "./agents/model";
@@ -30,6 +32,10 @@ export interface TeamState extends InboxState {
   workspace: Workspace | null;
   tasks: Task[];
   agents: Agent[];
+  /** The live ones; none for a guest. */
+  squads: Squad[];
+  /** Moved by every word of a squad, so that its page reads again. */
+  squadTick: number;
   /** Moved by every word of an agent or one of its runs, so that its page reads again. */
   agentTicks: ReadonlyMap<string, number>;
   machines: Machine[];
@@ -53,7 +59,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], agentTicks: new Map(), machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, agentTicks: new Map(), machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -72,6 +78,7 @@ export class TeamStore {
   readonly views: ViewsBox;
   readonly docs: DocsBox;
   readonly automation: AutoBox;
+  readonly git: GitBox;
 
   private constructor(
     readonly client: TeamClient,
@@ -103,6 +110,7 @@ export class TeamStore {
       signedOut: () => this.signedOut(),
       storage: typeof window === "undefined" ? null : window.localStorage,
     });
+    this.git = GitBox.create({ api: client.git, workspace: () => this.value.workspace?.id ?? null, signedOut: () => this.signedOut() });
     this.automation = AutoBox.create({
       api: client.automation,
       workspace: () => (rightsOf(this.value.workspace?.role).write ? (this.value.workspace?.id ?? null) : null),
@@ -217,6 +225,7 @@ export class TeamStore {
     this.views.reset();
     this.docs.drop();
     this.automation.reset();
+    this.git.reset();
     this.client.forget();
     this.set({ ...EMPTY, phase: "signedout" });
   }
@@ -245,6 +254,7 @@ export class TeamStore {
     this.views.reset();
     this.docs.reset();
     this.automation.reset();
+    this.git.reset();
     nameAddresses(workspace.slug);
     this.set({ ...EMPTY, me: this.state.me, workspaces: this.state.workspaces, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspace });
     try {
@@ -259,6 +269,7 @@ export class TeamStore {
       ]);
       if (generation !== this.generation) return;
       this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels });
+      void this.loadSquads();
       void this.box.load();
       void this.box.loadMarks();
       void this.chat.load();
@@ -304,6 +315,7 @@ export class TeamStore {
     this.views.reset();
     this.docs.reset();
     this.automation.reset();
+    this.git.reset();
     nameAddresses(null);
     this.set({ ...EMPTY, me: this.state.me, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
     const next = workspaces[0];
@@ -340,6 +352,13 @@ export class TeamStore {
     } catch {
       // Offered again the next time the list is opened.
     }
+  }
+
+  /** The open workspace's own settings again, with nothing else read anew. */
+  async rereadWorkspaces(): Promise<void> {
+    const workspaces = await this.client.workspaces();
+    const workspace = workspaces.find((one) => one.id === this.state.workspace?.id);
+    this.set({ workspaces, ...(workspace !== undefined && { workspace: { ...workspace } }) });
   }
 
   async pin(w: string, pinned: boolean): Promise<void> {
@@ -465,6 +484,9 @@ export class TeamStore {
     this.views.heard(event);
     this.docs.heard(event);
     this.automation.heard(event);
+    this.git.heard(event);
+    if (event.kind === "squad.changed" || event.kind === "squad.deleted") void this.loadSquads();
+    if (event.kind === "wakeups.changed") void this.refreshTask(event.data.taskId);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
     if (event.kind === "run.changed") this.agentMoved(event.data.agentId);
@@ -473,6 +495,40 @@ export class TeamStore {
     if (reread && this.grouping) this.stale = true;
     else if (reread) void this.refreshTasks();
     if (event.kind === "task.changed" && this.state.files.has(event.data.id)) void this.loadFiles(event.data.id);
+  }
+
+  /** Quiet on failure: the pickers then offer none. */
+  async loadSquads(): Promise<void> {
+    const w = this.state.workspace?.id;
+    const generation = this.generation;
+    if (w === undefined || !rightsOf(this.state.workspace?.role).write) return;
+    try {
+      const squads = await this.client.squads.list(w);
+      if (generation === this.generation) this.set({ squads, squadTick: this.state.squadTick + 1 });
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
+  }
+
+  /** The task's own marks, which no event of its own carries. */
+  private async refreshTask(id: string): Promise<void> {
+    const w = this.state.workspace?.id;
+    const generation = this.generation;
+    if (w === undefined || !this.state.tasks.some((task) => task.id === id)) return;
+    try {
+      const { runs: _runs, ...task } = await this.client.task(w, id);
+      if (generation === this.generation) this.set({ tasks: upsert(this.state.tasks, task) });
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
+  }
+
+  /** What an assignment does to the squad and the agent, drawn before the server says. */
+  private assigned<T extends { agentId?: string | null; personId?: string | null; squadId?: string }>(change: T): T & Partial<Pick<Task, "agentId" | "personId" | "squadId">> {
+    if (change.squadId !== undefined) {
+      return { ...change, agentId: this.state.squads.find((one) => one.id === change.squadId)?.leaderId ?? null, personId: null };
+    }
+    return change.agentId !== undefined || change.personId != null ? { ...change, squadId: null } : change;
   }
 
   private agentMoved(id: string): void {
@@ -563,7 +619,7 @@ export class TeamStore {
     const w = this.state.workspace?.id;
     const before = this.state.tasks.find((task) => task.id === id);
     if (w === undefined || before === undefined) return;
-    const { start: _start, ...shown } = marking(patch);
+    const { start: _start, ...shown } = this.assigned(marking(patch));
     this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, updatedAt: Date.now() }) });
     try {
       await this.written(await this.client.patchTask(w, id, patch));
@@ -580,7 +636,7 @@ export class TeamStore {
     const status = move.status ?? before.status;
     const position = positionFor(this.state.tasks.filter((task) => task.status === status), id, move.above, move.below);
     const { above: _above, below: _below, start: _start, ...shown } = move;
-    this.set({ tasks: upsert(this.state.tasks, { ...before, ...marking(shown), position }) });
+    this.set({ tasks: upsert(this.state.tasks, { ...before, ...marking(this.assigned(shown)), position }) });
     try {
       await this.written(await this.client.moveTask(w, id, move));
     } catch (cause) {

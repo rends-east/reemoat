@@ -30,6 +30,7 @@ import { Badge, Button, Empty, Icon, NotReachable, RowAction, RowMenu, SkeletonR
 import { ActionRow, EmptyRow, Group } from "../kit/List";
 import { rosterChanged } from "../board/assignees";
 import { AgentDetail } from "./AgentsPanel";
+import { appAgentHost } from "./appAgentHost";
 
 // Stored per machine on the daemon, and lists every harness that can ever have a tile, wider than the strip draws (Q3.640).
 
@@ -107,7 +108,7 @@ export function MachineAgentsSection({
 
   // Below the guards so a gone or unreachable machine is said first; keyed so a live run never carries between harnesses (Q3.640).
   if (harness !== null) {
-    return <AgentDetail key={`${machineId}:${harness}`} machineId={machineId} agentId={harness} />;
+    return <AgentDetail key={`${machineId}:${harness}`} machineId={machineId} agentId={harness} host={appAgentHost} />;
   }
 
   return <StripEditor key={machineId} machineId={machineId} />;

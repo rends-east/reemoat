@@ -29,7 +29,6 @@ function Autopilots(): ReactNode {
   const { store } = useApp();
   const auto = useAuto();
   useEffect(() => void store.automation.load(), [store]);
-  useEffect(() => void store.automation.schedules(), [store, auto.list]);
   const groups = groupAutopilots(auto.list ?? []);
   return (
     <>
@@ -62,10 +61,7 @@ function Autopilots(): ReactNode {
 }
 
 function Row({ one }: { one: ListedAutopilot }): ReactNode {
-  const auto = useAuto();
-  const detail = auto.details.get(one.id);
-  const schedules =
-    typeof detail === "object" ? detail.triggers.flatMap((each) => (each.kind === "schedule" && each.enabled && each.cron !== null ? [{ cron: each.cron, timezone: each.timezone }] : [])) : null;
+  const schedules = one.schedules.filter((each) => each.enabled);
   return (
     <li>
       <a href={href.autopilot(one.id)} className="tap flex flex-col gap-0.5 px-3 py-2 hover:bg-raised">

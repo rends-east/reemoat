@@ -23,7 +23,6 @@ export interface AutoDeps {
 }
 
 const EMPTY: AutoState = { list: null, failed: false, details: new Map(), wakeups: new Map(), ticks: new Map(), ran: 0 };
-const AT_ONCE = 4;
 
 export class AutoBox {
   private state: AutoState = EMPTY;
@@ -102,15 +101,6 @@ export class AutoBox {
         if (gone || !this.state.details.has(id)) this.put("details", id, gone ? "missing" : "failed");
       },
     );
-  }
-
-  /** The list names no schedule, so each scheduled one is read for its words. */
-  async schedules(): Promise<void> {
-    const wanted = (this.state.list ?? []).filter((one) => one.triggerKinds.includes("schedule") && !this.state.details.has(one.id)).map((one) => one.id);
-    const next = async (): Promise<void> => {
-      for (let id = wanted.shift(); id !== undefined; id = wanted.shift()) await this.open(id);
-    };
-    await Promise.all(Array.from({ length: AT_ONCE }, next));
   }
 
   loadWakeups(taskId: string): Promise<void> {

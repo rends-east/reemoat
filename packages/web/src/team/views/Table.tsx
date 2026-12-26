@@ -9,6 +9,7 @@ import { dayWords, labelsOf, overdue } from "../ties";
 import type { Task } from "../types";
 import { COLUMN_NAME, columnsOf, DEFAULT_WIDTH, movedColumn, resized, tableRows, type ColumnId, type TableRow } from "./columns";
 import { nameOf, useLooks, type Looks } from "./context";
+import { WakeMark } from "../squads/marks";
 import { GroupMark, groupName, useSettled } from "./groups";
 
 const SORT_OF: Partial<Record<ColumnId, ViewSort>> = { title: "title", status: "status", priority: "priority", startOn: "startOn", dueOn: "dueOn", createdAt: "createdAt", updatedAt: "updatedAt" };
@@ -18,7 +19,7 @@ function cell(id: ColumnId, task: Task, looks: Looks): ReactNode {
     case "key": return <span className="text-2xs text-faint tabular-nums">{taskKey(task)}</span>;
     case "status": return <span className="flex items-center gap-1.5"><StatusMark status={task.status} />{STATUS_NAME[task.status]}</span>;
     case "priority": return task.priority === "none" ? null : <span className="flex items-center gap-1.5"><PriorityMark priority={task.priority} />{PRIORITY_NAME[task.priority]}</span>;
-    case "assignee": return task.agentId !== null ? (looks.agents.get(task.agentId)?.name ?? "Unknown agent") : task.personId !== null ? nameOf(looks.members.get(task.personId)) : null;
+    case "assignee": return task.squadId != null && looks.squads.has(task.squadId) ? `${looks.squads.get(task.squadId)!.name} · ${looks.agents.get(task.agentId ?? "")?.name ?? "Unknown agent"}` : task.agentId !== null ? (looks.agents.get(task.agentId)?.name ?? "Unknown agent") : task.personId !== null ? nameOf(looks.members.get(task.personId)) : null;
     case "project": return task.projectId === null ? null : (looks.projects.get(task.projectId)?.name ?? null);
     case "labels": return <span className="flex gap-1">{labelsOf(task, looks.labels).map((label) => <LabelChip key={label.id} label={label} />)}</span>;
     case "stage": return task.stage;
@@ -48,6 +49,7 @@ const Line = memo(function Line({ row, order, fresh, onFold }: { row: Extract<Ta
               )}
               <a href={href.task(task.id)} data-row={task.id} className="min-w-0 truncate">{task.title}</a>
               {fresh && <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
+              <WakeMark wakeup={task.wakeup} />
             </span>
           </td>
         ) : (

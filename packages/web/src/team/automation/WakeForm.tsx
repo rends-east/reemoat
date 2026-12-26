@@ -13,7 +13,8 @@ import type { Wakeup } from "./types";
 import { EVENT_NAME } from "./words";
 
 const UNIT_NAME: Record<Unit, string> = { minutes: "Minutes", hours: "Hours", days: "Days" };
-const FIELD_NAME = { status: "Status is", agent: "Assigned to", label: "Has label", children: "Subtasks done", task: "Another task" } as const;
+const FIELD_NAME = { status: "Status is", agent: "Assigned to", label: "Has label", children: "Subtasks done", task: "Another task", pr: "Pull requests" } as const;
+const PR_NAME = { checks_finished: "Checks finished", merged: "Merged", conflicts: "Has conflicts" } as const;
 const IS_NAME = { done: "is done", ended: "is done or cancelled", in_review: "is in review", blocked: "is blocked" } as const;
 const AFTER_NAME = { end: "Stop silently", wake: "Wake once to say so" } as const;
 const units = Object.entries(UNIT_NAME).map(([value, label]) => ({ value, label }));
@@ -110,9 +111,10 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
               label="Condition"
               items={Object.entries(FIELD_NAME).map(([value, label]) => ({ value, label }))}
               value={draft.field}
-              onChange={(field) => set({ field: field as WakeDraft["field"], equals: field === "status" ? "in_review" : "" })}
+              onChange={(field) => set({ field: field as WakeDraft["field"], equals: field === "status" ? "in_review" : field === "pr" ? "checks_finished" : "" })}
             />
             {draft.field === "status" && <Pick label="Status" items={STATUSES.map((one) => ({ value: one, label: STATUS_NAME[one] }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
+            {draft.field === "pr" && <Pick label="Any linked one" items={Object.entries(PR_NAME).map(([value, label]) => ({ value, label }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
             {draft.field === "agent" && <Pick label="Agent" items={state.agents.map((one) => ({ value: one.id, label: one.name }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
             {draft.field === "label" && <Pick label="Label" items={state.labels.map((one) => ({ value: one.id, label: one.name }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
             {draft.field === "children" && (

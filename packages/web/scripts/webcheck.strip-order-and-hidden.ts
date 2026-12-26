@@ -288,7 +288,7 @@ process.stdout.write("\nthe order and the hidden set a machine remembers for its
   check(
     "and the card is a leaf of this screen, mounted untitled",
     [
-      /<AgentDetail\s+key=\{`\$\{machineId\}:\$\{harness\}`\}\s+machineId=\{machineId\}\s+agentId=\{harness\}\s*\/>/.test(
+      /<AgentDetail\s+key=\{`\$\{machineId\}:\$\{harness\}`\}\s+machineId=\{machineId\}\s+agentId=\{harness\}\s+host=\{appAgentHost\}\s*\/>/.test(
         pane,
       ),
       /import\s+\{\s*AgentDetail\s*\}\s+from\s+"\.\/AgentsPanel"/.test(pane),

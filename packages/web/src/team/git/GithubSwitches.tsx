@@ -1,0 +1,44 @@
+import { useState, type ReactNode } from "react";
+import { CHECKBOX } from "../../ui/kit/Field";
+import { Pick } from "../automation/Fields";
+import { useApp } from "../context";
+import { STATUS_NAME } from "../parts";
+import type { Workspace } from "../types";
+import { saveCode } from "./save";
+import type { GithubSettings, MergeStatus } from "./types";
+
+const SWITCHES = [
+  ["enabled", "Let pull requests link to tasks and move them"],
+  ["autoLink", "Link a pull request that names a task's code"],
+  ["sidebar", "Show pull requests on tasks"],
+] as const;
+
+const MOVES: MergeStatus[] = ["in_progress", "in_review", "done", "none"];
+const moveName = (status: MergeStatus): string => (status === "none" ? "Leave it where it is" : STATUS_NAME[status]);
+
+export function GithubSwitches({ workspace, writes }: { workspace: Workspace; writes: boolean }): ReactNode {
+  const { store } = useApp();
+  const [error, setError] = useState<string | null>(null);
+  const github: GithubSettings = workspace.github ?? { enabled: true, autoLink: true, sidebar: true };
+  const status = github.mergeStatus ?? "done";
+  const save = async (patch: Partial<GithubSettings>): Promise<void> => setError(await saveCode(store, workspace.id, { github: { ...github, mergeStatus: status, ...patch } }));
+  return (
+    <div className="mt-4">
+      <h3 className="mb-1 text-sm font-semibold">GitHub</h3>
+      {SWITCHES.map(([key, words]) => (
+        <label key={key} className="flex min-h-9 items-center gap-2 text-sm">
+          <input type="checkbox" className={CHECKBOX} checked={github[key]} disabled={!writes} onChange={(event) => void save({ [key]: event.target.checked })} />
+          <span className="min-w-0">{words}</span>
+        </label>
+      ))}
+      <div className="mt-1 max-w-xs">
+        {writes ? (
+          <Pick label="When all are merged, move the task to" items={MOVES.map((value) => ({ value, label: moveName(value) }))} value={status} onChange={(next) => void save({ mergeStatus: next as MergeStatus })} />
+        ) : (
+          <p className="text-sm">When all are merged: {moveName(status)}.</p>
+        )}
+      </div>
+      {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
+    </div>
+  );
+}

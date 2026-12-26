@@ -4,9 +4,12 @@ import { Badge, Dropdown, Icon, IconButton, Menu, menuRow, MENU_HEADING, Spinner
 import { WorkingMark } from "../../ui/Mark";
 import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, ProgressRing, STATUS_NAME, StatusMark, taskKey } from "../parts";
 import { labelsOf } from "../ties";
+import { CardPulls } from "../git/Marks";
+import type { PullPair } from "../git/types";
 import { nameOf, useLooks } from "../views/context";
 import { isActive, STATUSES, type Task, type TaskStatus } from "../types";
-import { assigneeItems, assigneeOf } from "./Assign";
+import { WakeMark } from "../squads/marks";
+import { assigneeItems, assigneeOf, SquadMark } from "./Assign";
 
 export type Step = "up" | "down" | "top" | "bottom";
 
@@ -28,6 +31,8 @@ const STEPS: readonly (readonly [Step, string, typeof ArrowUp])[] = [
 interface CardProps {
   task: Task;
   description: boolean;
+  /** Where the view shows them on the card. */
+  pulls?: readonly PullPair[] | undefined;
   lifted?: boolean;
   /** Picked up by the keyboard. */
   chosen?: boolean;
@@ -45,7 +50,7 @@ interface CardProps {
   removable?: boolean;
 }
 
-export const Card = memo(function Card({ task, description, lifted = false, chosen = false, selected, fresh = false, original = null, calls, writes = false, ordered = false, removable = false }: CardProps): ReactNode {
+export const Card = memo(function Card({ task, description, pulls, lifted = false, chosen = false, selected, fresh = false, original = null, calls, writes = false, ordered = false, removable = false }: CardProps): ReactNode {
   const looks = useLooks();
   const agentId = isActive(task.run) ? task.run?.agentId : task.agentId;
   const agent = agentId == null ? undefined : looks.agents.get(agentId);
@@ -53,6 +58,7 @@ export const Card = memo(function Card({ task, description, lifted = false, chos
   const queued = task.run?.status === "queued" || task.run?.status === "claimed" || task.run?.status === "waiting_folder";
   const running = task.run?.status === "running";
   const labels = labelsOf(task, looks.labels);
+  const squad = task.squadId == null ? undefined : looks.squads.get(task.squadId);
   const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
   const face = person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} dim={queued} /> : null;
 
@@ -80,6 +86,7 @@ export const Card = memo(function Card({ task, description, lifted = false, chos
           </span>
         )}
         <PriorityMark priority={task.priority} />
+        <WakeMark wakeup={task.wakeup} />
         {task.waiting && (
           <span className="inline-flex items-center gap-1 text-2xs text-muted" title="Waiting for other tasks">
             <Icon as={Hourglass} size={11} />
@@ -110,6 +117,7 @@ export const Card = memo(function Card({ task, description, lifted = false, chos
       </div>
       <p className="mt-1 line-clamp-3 text-sm font-medium wrap-anywhere">{task.title}</p>
       {description && task.description !== "" && <p className="mt-1 line-clamp-2 text-xs text-muted">{task.description}</p>}
+      {pulls !== undefined && <CardPulls pulls={pulls} />}
       {task.duplicateOf !== null && (
         <p className="mt-1 flex min-w-0 items-center gap-1 text-2xs text-muted">
           <Icon as={Copy} size={11} />
@@ -127,13 +135,16 @@ export const Card = memo(function Card({ task, description, lifted = false, chos
       )}
       <div className="mt-2 flex min-h-6 items-center gap-2">
         {!writes || calls === undefined ? (
-          face
+          <>
+            {face}
+            {squad !== undefined && <span className="truncate text-xs text-muted">{squad.name}</span>}
+          </>
         ) : (
           <span className="relative flex min-w-0 items-center" onPointerDown={(event) => event.stopPropagation()}>
             <Dropdown
               variant="chip"
               label="Assignee"
-              items={assigneeItems(looks.agentList, looks.memberList)}
+              items={assigneeItems(looks.agentList, looks.memberList, true, true, looks.squadList)}
               value={assigneeOf(task)}
               onChange={(value) => calls.assign(task, value)}
               className="-ml-2"
@@ -146,7 +157,10 @@ export const Card = memo(function Card({ task, description, lifted = false, chos
                 ) : (
                   <>
                     {face}
-                    <span className="truncate text-fg">{person ?? agent?.name}</span>
+                    {squad !== undefined && <SquadMark size={13} />}
+                    <span className="truncate text-fg" title={squad === undefined ? undefined : `${squad.name}, led by ${looks.agents.get(squad.leaderId)?.name ?? "an agent"}`}>
+                      {person ?? squad?.name ?? agent?.name}
+                    </span>
                   </>
                 )
               }

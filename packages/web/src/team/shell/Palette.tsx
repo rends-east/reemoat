@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, SEARCH_FIELD, Icon, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
 import type { Found } from "../api";
+import { SquadMark } from "../board/Assign";
 import { useApp } from "../context";
 import { titled } from "../docs/model";
 import type { FoundDoc } from "../docs/types";
@@ -159,6 +160,9 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       const name = one.name || one.email || "Somebody";
       return { id: one.userId, group: "People", name, lead: <PersonAvatar name={name} size={20} />, label: name, hint: "Person", run: () => go(href.section("team")) };
     }),
+    ...state.squads.map((one) => ({
+      id: one.id, group: "Squads", name: one.name, lead: <SquadMark size={20} />, label: one.name, hint: "Squad", run: () => go(href.squad(one.id)),
+    })),
     ...state.agents.filter((one) => !one.archived).map((one) => ({
       id: one.id, group: "Agents", name: one.name, lead: <AgentAvatar agent={one} size={20} />, label: one.name, hint: "Agent", run: () => go(writes ? href.agent(one.id) : href.section("team")),
     })),

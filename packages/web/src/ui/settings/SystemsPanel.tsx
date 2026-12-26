@@ -15,6 +15,7 @@ import { Field } from "../kit/Field";
 import { DangerRow, Group, LinkRow, TWO_STEP_ROW } from "../kit/List";
 import { Pending, RecheckButton } from "../kit/Status";
 import { AgentDetail } from "./AgentsPanel";
+import { appAgentHost } from "./appAgentHost";
 
 // You sign in to a system; the device-code flow stays per harness, and SystemInfo.loginVia names which CLI drives it.
 
@@ -180,6 +181,7 @@ export function SystemDetail({
   const card =
     system.loginVia === null ? null : (
       <AgentDetail
+        host={appAgentHost}
         key={`${machineId}:${system.loginVia}`}
         machineId={machineId}
         agentId={system.loginVia}

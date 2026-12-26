@@ -28,7 +28,7 @@ export function demoMachines(later: (run: () => void) => void = (run) => void se
       machine.enrolled = true;
       const now = linked.find((one) => one.id === machine.id);
       if (now !== undefined) now.online = true;
-      else linked.push({ id: machine.id, name: machine.name, online: true, mine: true, harnesses: [{ id: "claude", name: "Claude Code" }] });
+      else linked.push({ id: machine.id, name: machine.name, online: true, mine: true, harnesses: [] });
     });
     return { machineId: machine.id, code: "demo-code", expiresAt: Date.now() + 3_600_000, address: "https://team.example.com" };
   };

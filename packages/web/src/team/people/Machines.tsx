@@ -3,14 +3,17 @@ import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, typ
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { controlPlaneOrigin } from "../../native";
 import { ApiError, errorText } from "../../http";
-import { Button, DangerButton, FIELD, Icon, Spinner } from "../../ui/bits";
+import { Button, DangerButton, FIELD, Icon, LINK, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Field } from "../../ui/kit/Field";
 import { AgentName } from "../agents/AgentLink";
 import { NewAgent } from "../board/NewAgent";
 import { useApp } from "../context";
+import { lacksRuntime, NO_RUNTIME } from "../machine/model";
+import { useReady } from "../machine/ready";
 import { copy, day, Modal } from "../parts";
 import { rightsOf } from "../roles";
+import { go, href } from "../route";
 import type { Enrollment, Machine, OwnMachine } from "../types";
 import { linkStep, removalWords } from "./machineWords";
 import { Section } from "./TeamPage";
@@ -82,9 +85,10 @@ export function Machines(): ReactNode {
                 ) : (
                   <>
                     <span className="min-w-0 flex-1 basis-40">
-                      <span className="block truncate text-sm font-medium">{machine.name}</span>
+                      <a href={href.machine(machine.id)} className={`tap block truncate text-sm font-medium ${LINK}`}>{machine.name}</a>
                       <span className="block truncate text-xs text-muted">{[standing, seen?.harnesses.map((one) => one.name).join(", "), since(seen)].filter(Boolean).join(" · ")}</span>
                       <Living machineId={machine.id} />
+                      <Unready machineId={machine.id} online={seen?.online === true} listed={seen?.harnesses.length ?? 0} />
                     </span>
                     <span className="ml-auto flex flex-wrap items-center gap-1">
                       <Button size="sm" ariaLabel={`Set up ${machine.name} again`} onClick={() => void again(machine)}>Set up again</Button>
@@ -148,6 +152,16 @@ export function Machines(): ReactNode {
 }
 
 const since = (machine: Machine | undefined): string | null => (machine?.online === false && machine.offlineSince != null ? `offline since ${day(machine.offlineSince)}` : null);
+
+function Unready({ machineId, online, listed }: { machineId: string; online: boolean; listed: number }): ReactNode {
+  const ready = useReady(machineId, online);
+  if (!lacksRuntime(ready, online, listed)) return null;
+  return (
+    <a href={href.machine(machineId)} className={`tap block text-xs ${LINK}`}>
+      {NO_RUNTIME}
+    </a>
+  );
+}
 
 function Living({ machineId }: { machineId: string }): ReactNode {
   const { state } = useApp();
@@ -217,6 +231,7 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
   const [wasOnline] = useState(online);
   const away = useRef(!online);
   const [linked, setLinked] = useState(false);
+  const ready = useReady(ticket.machineId, linked && online);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const next = linkStep(away.current, online);
@@ -239,16 +254,25 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
   const agents = machine?.harnesses.map((one) => one.name).join(", ") ?? "";
 
   if (linked) {
+    const bare = lacksRuntime(ready, online, machine?.harnesses.length ?? 0);
+    const setUp = (): void => {
+      onClose();
+      go(href.machine(ticket.machineId));
+    };
     return (
       <Modal
         title={`${name} is connected`}
         onClose={onClose}
         footer={
-          rightsOf(state.workspace?.role).write ? <Button tone="primary" autoFocus onClick={() => onAgent(ticket.machineId)}>Add an agent</Button> : undefined
+          bare ? (
+            <Button tone="primary" autoFocus onClick={setUp}>Set up an agent</Button>
+          ) : rightsOf(state.workspace?.role).write ? (
+            <Button tone="primary" autoFocus onClick={() => onAgent(ticket.machineId)}>Add an agent</Button>
+          ) : undefined
         }
       >
         <p role="status" className="text-sm">
-          {agents === "" ? "No agent program was found on it yet." : `It can run: ${agents}.`}
+          {bare ? `${NO_RUNTIME} yet. Install one and sign it in.` : agents === "" ? "No agent program was found on it yet." : `It can run: ${agents}.`}
         </p>
       </Modal>
     );

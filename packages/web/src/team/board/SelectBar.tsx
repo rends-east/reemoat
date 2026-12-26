@@ -85,7 +85,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
         <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
           {pick("Status", STATUSES.map((value) => ({ value, label: STATUS_NAME[value], adornment: <StatusMark status={value} /> })), (status) => void send({ status }), "left")}
           {pick("Priority", (Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> })), (priority) => void send({ priority }), "right")}
-          {pick("Assignee", assigneeItems(state.agents, state.members, false), (value) => void send(assigneePatch(value)), "left")}
+          {pick("Assignee", assigneeItems(state.agents, state.members, false, true, state.squads), (value) => void send(assigneePatch(value)), "left")}
           {pick("Project", [{ value: "", label: "No project" }, ...state.projects.filter((one) => !one.archived).map((one) => ({ value: one.id, label: one.name }))], (id) => void send({ projectId: id === "" ? null : id }), "right")}
           <Button size="sm" disabled={off} onClick={() => setDialog({ kind: "labels" })}>
             <Icon as={Tag} size={13} />

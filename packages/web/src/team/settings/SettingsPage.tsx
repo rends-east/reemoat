@@ -11,6 +11,7 @@ import { Section } from "../people/TeamPage";
 import { rightsOf } from "../roles";
 import { PageHeader } from "../shell/PageHeader";
 import { QuietSection } from "../automation/QuietSection";
+import { CodeSettings } from "../git/CodeSettings";
 import { LabelList } from "./LabelsSection";
 import { NotificationsSection } from "./NotificationsSection";
 import type { Workspace } from "../types";
@@ -144,6 +145,7 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
         </Section>
       )}
       {rights.write && <QuietSection workspace={workspace} />}
+      <CodeSettings workspace={workspace} />
       <NotificationsSection />
       <Section title="Leave">
         {soleOwner ? (

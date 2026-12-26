@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Squads } from "../squads/Squads";
 import { SETTINGS_HEADING, SETTINGS_SECTION } from "../../ui/bits";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
@@ -30,6 +31,7 @@ export function TeamPage(): ReactNode {
         {rights.people && <ShareLink />}
         {rights.write && <Machines />}
         <Agents />
+        {rights.write && <Squads />}
       </PageBody>
     </>
   );

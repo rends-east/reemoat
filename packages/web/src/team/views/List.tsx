@@ -5,7 +5,9 @@ import { Badge, Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { LAYER } from "../../ui/overlay";
 import { useCardDrag } from "../board/drag";
+import { SquadMark } from "../board/Assign";
 import type { LayoutProps } from "../board/Board";
+import { WakeMark } from "../squads/marks";
 import { pageOf } from "../board/view";
 import { useApp } from "../context";
 import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, STATUS_NAME, StatusMark, taskKey } from "../parts";
@@ -29,6 +31,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
   const person = task.personId === null ? null : nameOf(looks.members.get(task.personId));
   const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
   const labels = labelsOf(task, looks.labels);
+  const squad = task.squadId == null ? undefined : looks.squads.get(task.squadId);
   return (
     <div
       data-card={task.id}
@@ -68,7 +71,14 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
         </button>
         {fresh && <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
         {task.run?.status === "running" && <WorkingMark />}
+        <WakeMark wakeup={task.wakeup} />
       </span>
+      {squad !== undefined && (
+        <span className="hidden max-w-32 shrink-0 items-center gap-1 text-2xs text-muted sm:flex" title={`${squad.name}, led by ${looks.agents.get(squad.leaderId)?.name ?? "an agent"}`}>
+          <SquadMark size={12} />
+          <span className="truncate">{squad.name}</span>
+        </span>
+      )}
       <span className="hidden min-w-0 items-center gap-1 md:flex">
         {project !== undefined && <Badge tone="strong">{project.name}</Badge>}
         {labels.slice(0, 2).map((label) => (

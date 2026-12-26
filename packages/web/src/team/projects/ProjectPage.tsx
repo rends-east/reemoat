@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import type { ProjectPatch } from "../api";
 import { useApp } from "../context";
+import { ProjectRepos } from "../git/ProjectRepos";
 import { PageBody, PersonAvatar, PriorityMark, StatusMark } from "../parts";
 import { Section } from "../people/TeamPage";
 import { projectRights, rightsOf } from "../roles";
@@ -116,6 +117,7 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
             <Progress project={project} />
           </Field>
         </section>
+        {writes && <ProjectRepos projectId={project.id} />}
         <Tasks project={project} />
         {writes && (
           <Section title="People">

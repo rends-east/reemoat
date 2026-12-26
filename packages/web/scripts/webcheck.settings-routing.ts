@@ -301,7 +301,7 @@ process.stdout.write("\nwhich settings screen a URL names\n");
     ["/new/m_1/%2Fsrv%2Fapp", "/new/m_1", "/new/m_1", "/new/m_1", "/new/m_1", "/new/m_1", "/new/a%20b"],
   );
   {
-    const panel = stripComments(srcFile("ui/settings/AgentsPanel.tsx"));
+    const panel = stripComments(srcFile("ui/settings/appAgentHost.ts"));
     check(
       "the card keeps the pick before it navigates, so the tile is chosen when the screen mounts",
       /keepPick\(machineId, \{ kind: "harness", id: agent\.id \}\);\s*navigate\(newSessionFor\(machineId, origin\), true\);/.test(panel),

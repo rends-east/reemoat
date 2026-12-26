@@ -1396,3 +1396,139 @@ process.stdout.write("\nthe team page: an agent's page\n");
   check("the stand-in lists no archived agent and no arguments", [listed.some((one) => one.archived === true), listed.some((one) => "args" in one)], [false, false]);
   check("another's arguments are read masked", (await demo.agent.get("w_demo", "g_courier")).args, ["--token", "****"]);
 }
+
+process.stdout.write("\nthe team page: pull requests and the code settings\n");
+{
+  const g = await import("../src/team/git/model.js");
+  const checks = { available: true, stale: false, conclusion: null as "passed" | "failed" | "pending" | null, total: 0, passed: 0, failed: 0, running: 0, failedNames: [] as string[] };
+  const of = (state: "open" | "draft" | "closed" | "merged", more: Partial<typeof checks> = {}, mergeState: string | null = null, mergeable: string | null = null): string | null =>
+    g.verdict({ state, checks: { ...checks, ...more }, mergeState, mergeable })?.words ?? null;
+  const failing = { conclusion: "failed" as const, total: 5, passed: 1, failed: 4, failedNames: ["a", "b", "c", "d"] };
+  check("merged and closed say nothing of checks", [of("merged", failing), of("closed", failing)], ["Merged", "Closed without merging"]);
+  check("failed checks name at most three reasons, a conflict first", of("open", failing, "dirty", "conflicting"), "4 checks failed: merge conflict, a, b, +2");
+  check("then conflict, running, behind, blocked and draft, in that order", [
+    of("open", { conclusion: "pending", total: 3 }, "behind", "conflicting"),
+    of("draft", { conclusion: "pending", total: 3, passed: 1 }, "behind"),
+    of("draft", { conclusion: "passed", total: 1 }, "behind"),
+    of("draft", {}, "blocked"),
+    of("draft", {}, "clean"),
+  ], ["Has merge conflicts", "Checks running: 1 of 3 done", "Behind the base branch", "Merging is blocked by branch rules", "Draft"]);
+  check("ready only when clean or with hooks, then passed, none found, and nothing", [
+    of("open", { conclusion: "passed", total: 1 }, "clean"),
+    of("open", {}, "has_hooks"),
+    of("open", { conclusion: "passed", total: 1 }, "unstable"),
+    of("open"),
+    of("open", { available: false }),
+  ], ["Ready to merge", "Ready to merge", "Checks passed", "No checks", null]);
+  check("a size of nothing is not shown", [g.sizeWords({ additions: 0, deletions: 0, changedFiles: 0 }), g.sizeWords({ additions: 2, deletions: 1, changedFiles: 1 })], [null, "+2 −1 in 1 file"]);
+  check("only http and https are links", [g.webUrl("javascript:alert(1)"), g.webUrl("git@github.com:a/b.git"), g.webUrl("https://github.com/a/b")], [null, null, "https://github.com/a/b"]);
+
+  const said = { state: "not_merged" as const, pullIds: [], targetStatus: "done", enabled: true, issueDisabled: false };
+  const pull = (id: string, state: "closed" | "merged") => ({ id, state }) as unknown as import("../src/team/git/types.js").Pull;
+  const unlinks = (pulls: ReturnType<typeof pull>[], state: typeof said.state | "issue_disabled" | "waiting" = said.state): string | null => g.autoLine({ ...said, state }, pulls, (id) => id).unlink?.id ?? null;
+  check("one closed one is offered to be unlinked, two are not", [unlinks([pull("a", "closed"), pull("b", "merged")]), unlinks([pull("a", "closed"), pull("b", "closed")]), unlinks([pull("a", "closed")], "issue_disabled"), unlinks([pull("a", "closed")], "waiting")], ["a", null, "a", null]);
+  check("no line and no switch where nothing would move", [g.autoLine({ ...said, state: "at_target" }, [], (id) => id).words, g.switchShown({ ...said, targetStatus: null }), g.switchShown({ ...said, state: "terminal" }), g.switchShown(said)], [null, false, false, true]);
+
+  check("a token is one word", [g.tokenOf("  ghp_abc \n"), "error" in g.tokenOf("a b"), "error" in g.tokenOf(" ")], [{ token: "ghp_abc" }, true, true]);
+  check("problems are said in words", [g.problemWords("bad_answer 500"), g.problemWords("unauthorized").startsWith("GitHub refused")], ["GitHub answered with an error (500).", true]);
+  check("the webhook's address is the page's own", g.hookAddress("https://x.test", "/team/v1/git/hooks/gc_1"), "https://x.test/team/v1/git/hooks/gc_1");
+  const list = g.reposWith([], null, { url: " git@github.com:a/b.git ", description: "", paths: "src\n\n docs " });
+  check("a repository is added with its folders", list, [{ url: "git@github.com:a/b.git", sparsePaths: ["src", "docs"] }]);
+  check("a repeat and a word are refused", [typeof g.reposWith(list as never, null, { url: "git@github.com:a/b.git", description: "", paths: "" }), typeof g.reposWith([], null, { url: "nothing", description: "", paths: "" })], ["string", "string"]);
+  check("empty fields of a project's repository are sent as none", g.resourceBody(g.resourceDraft({ url: "https://github.com/a/b", label: null, ref: null, defaultBranch: null, sparsePaths: null })), { type: "repo", url: "https://github.com/a/b", label: null, ref: null, defaultBranch: null, sparsePaths: null });
+
+  const { wakeBody, wakeDraft } = await import("../src/team/automation/form.js");
+  const { eventWords } = await import("../src/team/talk.js");
+  const draft = { ...wakeDraft(null, "g", 0, "UTC"), instruction: "Look", how: "condition" as const, field: "pr" as const, equals: "merged" };
+  check("a wake-up may wait on pull requests", (wakeBody(draft, null) as Record<string, unknown>)["condition"], { pr: "merged" });
+  const names = { person: () => "Kim", agent: () => "A", project: () => "P", task: () => "T", label: () => "L", status: () => "Done" } as never;
+  check("history says what was linked and what merging moved", [
+    eventWords({ type: "event", id: "1", at: 0, kind: "pr_linked", actor: { type: "person", id: "u" }, data: { repo: "a/b", number: 2 } }, names),
+    eventWords({ type: "event", id: "2", at: 0, kind: "status", actor: { type: "system", id: "system" }, data: { from: "todo", to: "done", source: "pr_automation", pulls: [2, 3] } }, names),
+  ], ["Kim linked a/b#2", "Merging #2, #3 moved it to Done"]);
+
+  const { createDemoClient } = await import("../src/team/demo.js");
+  const demo = createDemoClient();
+  const before = await demo.git.summary("w_demo");
+  const taskId = before[0]!.taskId;
+  const linked = await demo.git.link("w_demo", taskId, "https://github.com/lakeside/app/pull/77/files");
+  check("the stand-in links by address and counts it in the summary", [linked.pulls.some((one) => one.number === 77), (await demo.git.summary("w_demo")).length], [true, before.length + 1]);
+  check("and a disabled switch is read back", (await demo.git.setAutoComplete("w_demo", taskId, true)).autoComplete.issueDisabled, true);
+}
+
+process.stdout.write("\nthe team page: squads\n");
+{
+  const words = await import("../src/team/squads/words.js");
+  const forms = await import("../src/team/automation/form.js");
+  const auto = await import("../src/team/automation/words.js");
+  const talk = await import("../src/team/talk.js");
+  const { assigneeOf, assigneePatch } = await import("../src/team/board/Assign.js");
+
+  const task = filledTask({ id: "t", agentId: "g_lead", personId: null, squadId: "sq_1" });
+  check("a squad's task is assigned to the squad, not to its leader", [assigneeOf(task), assigneeOf({ ...task, squadId: null })], ["squad:sq_1", "g_lead"]);
+  check("choosing a squad sends the squad alone", [assigneePatch("squad:sq_1"), assigneePatch("g_lead")], [{ squadId: "sq_1" }, { agentId: "g_lead" }]);
+
+  const squad = { members: [{ type: "agent" as const, id: "a", role: "" }, { type: "person" as const, id: "u", role: "" }] };
+  const spare = words.addable(squad, [{ id: "a" }, { id: "b" }, { id: "c", archived: true }], [{ userId: "u", role: "member" }, { userId: "v", role: "guest" }, { userId: "w", role: "admin" }]);
+  check("only who is not in it may be added, and no guest or archived agent", [spare.agents.map((one) => one.id), spare.people.map((one) => one.userId)], [["b"], ["w"]]);
+  check("archiving says who gets the work", words.archiveWords("Ada").slice(0, 2), ["Its tasks stay with Ada, the leader, and are no longer the squad's.", "Its autopilots are given to Ada."]);
+
+  const filled = { ...forms.draftOf(null, "UTC"), title: "t", prompt: "p", agentId: words.squadValue("sq_1") };
+  check("an autopilot of a squad names the squad as its assignee", forms.createBody(filled)["assignee"], { type: "squad", id: "sq_1" });
+  check("a pause for failures has its own words", [auto.pauseWords("failures"), auto.pauseWords(null)], ["Paused: nearly every run of the last week failed.", "Paused by somebody."]);
+
+  const names = { person: () => "Rin", agent: (id: string) => (id === "g" ? "Ada" : "an agent"), project: () => "p", status: () => "s", task: () => "t", label: () => "l", squad: () => "Crew" };
+  const event = (kind: string, data: unknown): string => talk.eventWords({ type: "event", id: "h", at: 0, kind, actor: { type: "agent", id: "g" }, data }, names);
+  check("history says what became of a squad's task", [
+    event("squad", { from: null, to: "sq" }),
+    event("squad", { from: "sq", to: null }),
+    event("squad_decision", { squadId: "sq", action: "no_action", note: "Done already." }),
+    event("squad_handoff", { to: "g", round: 2 }),
+  ], ["Ada gave it to the squad Crew", "Ada took it from the squad Crew", "Ada, leading the squad, decided that nothing needs doing: Done already.", "Ada passed it to Ada (round 2)"]);
+  check("a leader taking over says why", talk.systemWords({ code: "squad_handoff", detail: { code: null, message: null, reason: "daily_limit" } }, null), "The squad's leader takes over: it changed hands too often in a day.");
+  check("a squad's mention is drawn and read back as one", [talk.shownText("[@Crew](mention://squad/sq_1) go"), talk.decomposed("[@Crew](mention://squad/sq_1)").picked[0]?.type], ["**@Crew** go", "squad"]);
+
+  const rule = {
+    id: "w", taskId: "t", agentId: "g", instruction: "x", kind: "every" as const, at: null, seconds: 3_600, cron: null, timezone: null, events: null, filter: null, condition: null, repeat: true, deadline: 10_000_000,
+    deadlineSeconds: 7_200, onDeadline: "end" as const, maxFires: null, fires: 0, threadId: null, createdBy: "u", byRun: null, enabled: true, pausedReason: null, disabledAt: null, disabledBy: null, disabledReason: null,
+    expiredAt: null, nextAt: null, problem: null, revision: 1, may: { change: true },
+  };
+  check("editing keeps a deadline given from now relative", (forms.wakeBody(forms.wakeDraft(rule, "g", 0, "UTC"), rule) as Record<string, unknown>)["deadline"], { seconds: 7_200 });
+
+  const { createDemoClient } = await import("../src/team/demo.js");
+  const demo = createDemoClient();
+  const made = await demo.createTask("w_demo", { title: "For the crew", squadId: "sq_release", start: false });
+  check("a task for a squad is its leader's", [made.squadId, made.agentId], ["sq_release", "g_builder"]);
+  await demo.squads.archive("w_demo", "sq_release");
+  const after = await demo.task("w_demo", made.id);
+  check("and stays the leader's once the squad is archived", [after.squadId, after.agentId], [null, "g_builder"]);
+}
+
+process.stdout.write("\nthe team page: a machine's runtimes\n");
+{
+  const { lacksRuntime, readyRuntimes, runtimeWords, unlisted } = await import("../src/team/machine/model.js");
+  const { machineDaemon } = await import("../src/team/machine/daemon.js");
+  const { demoRuntimes } = await import("../src/team/machine/demo.js");
+  const run = demoRuntimes();
+  const asked: string[] = [];
+  const daemon = machineDaemon("m_demo1", {
+    auth: () => ({}),
+    now: () => 0,
+    later: () => () => {},
+    socket: () => ({ onmessage: null, onclose: null, close: () => {} }),
+    fetch: async (url, init) => {
+      asked.push(`${init.method} ${url}`);
+      if (url === "/v1/tokens") return { status: 200, ok: true, json: async () => ({ token: "t", expiresAt: 3_600_000 }) };
+      return run(url, init) ?? { status: 404, ok: false, json: async () => ({ error: { code: "not_found", message: "no" } }) };
+    },
+  });
+  const bare = (await daemon.client.agentAuth()).agents;
+  check("a new machine has nothing ready", [readyRuntimes(bare).length, runtimeWords(bare[0]!, false), runtimeWords(bare[0]!, true)], [0, "Not installed", "Installing…"]);
+  check("the daemon is asked through the server, with one token", [asked.filter((one) => one.includes("/v1/tokens")).length, asked.at(-1)], [1, "GET /team/v1/machines/m_demo1/live/agent-auth"]);
+  await daemon.client.saveCredential("claude", "ANTHROPIC_API_KEY", "k");
+  const other = (await daemon.client.agentAuth()).agents;
+  check("a key alone does not make a missing runtime ready", readyRuntimes(other).length, 0);
+  check("a refusal keeps the daemon's words", await daemon.client.readLogin("nope", 0).catch((error: unknown) => (error as Error).message), "no");
+  check("a runtime the server was not told of is said so", [unlisted([{ id: "codex" }], [{ id: "claude" }]), unlisted([{ id: "claude" }], [{ id: "claude" }]), unlisted([], [])], [true, false, false]);
+  check("only an online machine is called bare, by the daemon first", [lacksRuntime(false, true, 2), lacksRuntime(true, true, 0), lacksRuntime(null, true, 0), lacksRuntime(false, false, 0)], [true, false, true, false]);
+}

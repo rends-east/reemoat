@@ -4,6 +4,9 @@ import { realChat, type ChatApi } from "./chat/api";
 import { realViews, type ViewsApi } from "./views/api";
 import { realDocs, type DocsApi } from "./docs/api";
 import { realAutomation, type AutoApi } from "./automation/api";
+import { realSquads, type SquadApi } from "./squads/api";
+import { realGit, type GitApi } from "./git/api";
+import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
 import { authHeader, changePassword, clearSession, createMachine, currentCredential, login, logout, machines as ownedAndShared, me, mintEnrollment, mintToken, onPasswordOwed, renameMachine, revokeMachine } from "../cp";
 import { fileRefusal, readFile, readFiles } from "./files";
@@ -20,6 +23,8 @@ export interface NewTaskInput {
   description?: string;
   status?: TaskStatus;
   agentId?: string;
+  /** Instead of an agent: the squad's leader starts. */
+  squadId?: string;
   projectId?: string;
   parentId?: string;
   stage?: number;
@@ -34,6 +39,7 @@ export type TaskPatch = Partial<{
   description: string;
   status: TaskStatus;
   agentId: string | null;
+  squadId: string;
   personId: string | null;
   projectId: string | null;
   priority: Priority;
@@ -48,7 +54,7 @@ export type TaskPatch = Partial<{
   start: boolean;
 }>;
 
-export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "personId" | "projectId" | "priority" | "startOn" | "dueOn">;
+export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "squadId" | "personId" | "projectId" | "priority" | "startOn" | "dueOn">;
 
 export interface BatchInput {
   ids: string[];
@@ -76,6 +82,7 @@ export interface TaskMove {
   below: string | null;
   status?: TaskStatus;
   agentId?: string | null;
+  squadId?: string;
   personId?: string | null;
   start?: boolean;
 }
@@ -143,7 +150,7 @@ export interface NewWorkspaceInput {
   prefix?: string;
 }
 
-export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number; childDone: boolean; quiet: Quiet | null }>;
+export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number; childDone: boolean; quiet: Quiet | null; repos: Repo[]; github: GithubSettings }>;
 export type ProjectFields = Partial<{
   description: string;
   status: ProjectStatus;
@@ -169,6 +176,8 @@ export interface TeamClient {
   views: ViewsApi;
   docs: DocsApi;
   automation: AutoApi;
+  squads: SquadApi;
+  git: GitApi;
   agent: AgentApi;
   /** What a page at an agent's session reaches its machine through. */
   sessions: SessionDeps;
@@ -224,7 +233,7 @@ export interface TeamClient {
   resolveComment(w: string, id: string, resolved: boolean): Promise<Comment>;
   pinComment(w: string, id: string, pinned: boolean): Promise<Comment>;
   retryRun(w: string, runId: string, fresh: boolean): Promise<Run>;
-  previewStarts(w: string, tasks: { taskId?: string; status?: TaskStatus; agentId?: string | null }[]): Promise<Start[]>;
+  previewStarts(w: string, tasks: { taskId?: string; status?: TaskStatus; agentId?: string | null; squadId?: string }[]): Promise<Start[]>;
   machines(w: string): Promise<Machine[]>;
   ownMachines(): Promise<OwnMachine[]>;
   addMachine(name: string): Promise<Enrollment>;
@@ -382,6 +391,8 @@ export function createRealClient(): TeamClient {
     views: realViews(),
     docs: realDocs(() => authHeader(currentCredential()) ?? {}),
     automation: realAutomation(),
+    squads: realSquads(),
+    git: realGit(),
     agent: realAgents(() => authHeader(currentCredential()) ?? {}),
     sessions: browserSessionDeps(() => authHeader(currentCredential()) ?? {}),
     me: () => me(),

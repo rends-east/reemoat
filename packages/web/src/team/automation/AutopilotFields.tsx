@@ -2,10 +2,11 @@ import type { ReactNode } from "react";
 import { Dropdown, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
-import { agentItems, AssigneeLabel } from "../board/Assign";
+import { AssigneeLabel, runnerItems } from "../board/Assign";
 import { useApp } from "../context";
 import { AREA, Choice, Labelled, Pick, QuietFields } from "./Fields";
 import type { Draft } from "./form";
+import { squadOfValue, startWords } from "../squads/words";
 import { quietWords } from "./words";
 
 const MODE_NAME = { create_task: "Makes a task", run_only: "Runs without a task" } as const;
@@ -13,12 +14,13 @@ const MODE_NAME = { create_task: "Makes a task", run_only: "Runs without a task"
 export function AutopilotFields({ draft, writes, onChange }: { draft: Draft; writes: boolean; onChange: (next: Draft) => void }): ReactNode {
   const { state } = useApp();
   const set = (patch: Partial<Draft>): void => onChange({ ...draft, ...patch });
-  const agent = state.agents.find((one) => one.id === draft.agentId);
+  const squad = state.squads.find((one) => one.id === squadOfValue(draft.agentId));
+  const agent = state.agents.find((one) => one.id === (squad?.leaderId ?? draft.agentId));
   const project = state.projects.find((one) => one.id === draft.projectId);
   const people = state.members.filter((one) => one.role !== "guest");
   const named = (id: string): string => state.members.find((one) => one.userId === id)?.name || "Somebody";
   // "Unassigned" and "New agent…" are not choices here.
-  const agents = agentItems(state.agents.filter((one) => !one.archived), false).slice(1);
+  const agents = runnerItems(state.agents.filter((one) => !one.archived), state.squads).slice(1);
   const projects = [{ value: "", label: "No project" }, ...state.projects.filter((one) => !one.archived || one.id === draft.projectId).map((one) => ({ value: one.id, label: one.name }))];
 
   return (
@@ -31,12 +33,13 @@ export function AutopilotFields({ draft, writes, onChange }: { draft: Draft; wri
       </Labelled>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className={FIELD_LABEL}>Agent</span>
+          <span className={FIELD_LABEL}>Assignee</span>
           {writes ? (
-            <Dropdown title="Agent" items={agents} value={draft.agentId} onChange={(agentId) => set({ agentId })} trigger={<AssigneeLabel agent={agent} person={null} />} />
+            <Dropdown title="Assignee" items={agents} value={draft.agentId} onChange={(agentId) => set({ agentId })} trigger={<AssigneeLabel agent={agent} person={null} squad={squad} />} />
           ) : (
-            <span className="text-sm">{agent?.name ?? "An archived agent"}</span>
+            <span className="text-sm">{squad?.name ?? agent?.name ?? "An archived agent"}</span>
           )}
+          {squad !== undefined && <p className="text-xs text-faint">{startWords(agent?.name ?? "The leader", squad.name)}</p>}
         </div>
         {writes ? (
           <Pick label="Project" items={projects} value={draft.projectId} onChange={(projectId) => set({ projectId })} empty="A project you do not see" />

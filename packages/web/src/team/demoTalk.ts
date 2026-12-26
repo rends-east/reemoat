@@ -8,6 +8,7 @@ import type { Agent, Comment, Outcome, Run, Start, Task, TimelineEntry } from ".
 type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts">;
 
 interface World {
+  leader(squadId: string): string;
   agents: Agent[];
   runs: Run[];
   files: DemoFiles;
@@ -18,7 +19,7 @@ interface World {
 }
 
 /** Comments and what they start, by the simplest of the server's rules: the agents named, or else the task's. */
-export function demoTalk({ agents, runs, files, find, queue, publish, runChanged }: World): TalkCalls {
+export function demoTalk({ leader, agents, runs, files, find, queue, publish, runChanged }: World): TalkCalls {
   const comments: Comment[] = COMMENTS.map((one) => ({ ...one }));
   files.seed(comments);
   const shown = (comment: Comment): Comment => ({ ...comment, files: files.of(comment.id) });
@@ -29,7 +30,7 @@ export function demoTalk({ agents, runs, files, find, queue, publish, runChanged
     if (found === undefined) throw missing();
     return found;
   };
-  const named = (text: string): string[] => decomposed(text).picked.filter((one) => one.type === "agent").map((one) => one.id);
+  const named = (text: string): string[] => decomposed(text).picked.flatMap((one) => (one.type === "agent" ? [one.id] : one.type === "squad" ? [leader(one.id)] : []));
   const chosen = (taskId: string, text: string): { id: string; reason: string }[] => {
     if (text.trimStart().toLowerCase().startsWith("/note")) return [];
     const mentioned = named(text);
@@ -112,10 +113,10 @@ export function demoTalk({ agents, runs, files, find, queue, publish, runChanged
     previewStarts: async (_w, tasks) =>
       tasks.flatMap((change, index): Start[] => {
         const task = change.taskId === undefined ? null : find(change.taskId);
-        const agentId = change.agentId === undefined ? (task?.agentId ?? null) : change.agentId;
+        const agentId = change.squadId !== undefined ? leader(change.squadId) : change.agentId === undefined ? (task?.agentId ?? null) : change.agentId;
         const status = change.status ?? task?.status ?? "todo";
         if (agentId === null || status === "backlog" || status === "done" || status === "cancelled") return [];
-        if (agentId !== task?.agentId) return [{ index, agentId, reason: "assign" }];
+        if (agentId !== task?.agentId || (change.squadId !== undefined && change.squadId !== task.squadId)) return [{ index, agentId, reason: "assign" }];
         return task.status === "backlog" ? [{ index, agentId, reason: "status" }] : [];
       }),
   };

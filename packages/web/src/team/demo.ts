@@ -6,6 +6,7 @@ import { demoBatch } from "./demoBatch";
 import { demoBoard } from "./demoBoard";
 import { demoDocs } from "./demoDocs";
 import { demoFiles } from "./demoFiles";
+import { demoGit } from "./git/demo";
 import { demoInbox } from "./demoInbox";
 import { demoMachines } from "./demoMachines";
 import { demoPeople } from "./demoPeople";
@@ -14,6 +15,7 @@ import { demoSessions } from "./demoSession";
 import { demoTalk } from "./demoTalk";
 import { demoViews } from "./views/demo";
 import { demoBulk } from "./views/demoBulk";
+import { demoSquads } from "./squads/demo";
 import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
@@ -115,6 +117,19 @@ export function createDemoClient(bulk = 0): TeamClient {
   });
   recount = shelves.recount;
 
+  const squads = demoSquads({ me: ME, agents, tasks, runs, publish, changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }) });
+  const crew = tasks.find((task) => task.agentId === "g_builder" && task.status === "in_progress");
+  if (crew !== undefined) {
+    crew.squadId = "sq_release";
+    const at = Date.now() - 600_000;
+    const by = { type: "agent" as const, id: "g_builder" };
+    HISTORY.push(
+      { type: "event", id: "h_squad1", taskId: crew.id, at, kind: "squad", actor: { type: "person", id: ME }, data: { from: null, to: "sq_release" } },
+      { type: "event", id: "h_squad2", taskId: crew.id, at: at + 60_000, kind: "squad_handoff", actor: by, data: { to: "g_reviewer", round: 1 } },
+      { type: "event", id: "h_squad3", taskId: crew.id, at: at + 61_000, kind: "squad_decision", actor: by, data: { squadId: "sq_release", action: "action", note: "Reviewer reads the change first." } },
+    );
+  }
+
   const files = demoFiles({ find, touch: (taskId) => void touch(find(taskId)) });
 
   const docs = demoDocs({ me: ME, agents, publish, upload: (file, name) => files.calls.uploadFile("", file, name, () => {}, new AbortController().signal) });
@@ -122,6 +137,7 @@ export function createDemoClient(bulk = 0): TeamClient {
   const patchTask = async (taskId: string, patch: TaskPatch): Promise<Task> => {
     const task = find(taskId);
     const before = task.agentId;
+    const crewed = task.squadId ?? null;
     if (patch.projectId !== undefined && patch.projectId !== task.projectId) shelves.requireOpen(patch.projectId);
     const original = patch.duplicateOf;
     if (original !== undefined) {
@@ -135,6 +151,9 @@ export function createDemoClient(bulk = 0): TeamClient {
     if (patch.agentId) task.personId = null;
     if (patch.personId) task.agentId = null;
     Object.assign(task, fields);
+    if (patch.squadId !== undefined) Object.assign(task, { agentId: squads.leader(patch.squadId), personId: null });
+    else if (patch.agentId !== undefined || patch.personId) task.squadId = null;
+    if (patch.start !== false && patch.squadId !== undefined && patch.squadId !== crewed) queue(task, squads.leader(patch.squadId));
     if (patch.start !== false && patch.agentId !== undefined && patch.agentId !== null && patch.agentId !== before) queue(task, patch.agentId);
     return touch(task);
   };
@@ -155,7 +174,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     ...files.calls,
     ...people,
     ...shelves.calls,
-    ...demoTalk({ agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
+    ...demoTalk({ leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
     ...demoInbox(
       tasks,
       (taskId) => publish({ kind: "inbox.changed", data: { taskId } }),
@@ -165,6 +184,8 @@ export function createDemoClient(bulk = 0): TeamClient {
     views: demoViews(ME, tasks, publish),
     sessions: demoSessions(),
     docs,
+    squads: squads.api,
+    git: demoGit({ me: ME, tasks, workspaces: people.workspaces, publish }),
     automation: demoAutomation({ me: ME, agents, tasks, runs, publish }),
     chat: demoChat({
       me: ME, now: Date.now(), events, script: LIVE_SCRIPT, stepMs: REPLY_MS,
@@ -190,7 +211,7 @@ export function createDemoClient(bulk = 0): TeamClient {
       shelves.requireOpen(input.projectId ?? parent?.projectId ?? null);
       const task: Task = filledTask({
         id: id("t"), number: Math.max(...tasks.map((one) => one.number)) + 1, title: input.title, description: input.description ?? "",
-        status: input.status ?? "todo", agentId: input.agentId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
+        status: input.status ?? "todo", agentId: input.squadId === undefined ? (input.agentId ?? null) : squads.leader(input.squadId), squadId: input.squadId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
         projectId: input.projectId ?? parent?.projectId ?? null, key: "", parentId: input.parentId ?? null, stage: input.stage ?? null,
         position: board.top(input.status ?? "todo"),
       });

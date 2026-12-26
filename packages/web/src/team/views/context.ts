@@ -2,6 +2,7 @@ import { localDay } from "../ties";
 import { applyView, type Applied, type ViewContext, type ViewDefinition, type ViewPlace } from "@reemoat/protocol";
 import { createContext, useContext, useMemo, useRef } from "react";
 import { useApp } from "../context";
+import type { Squad } from "../squads/types";
 import type { Agent, Label, Member, Project, Task } from "../types";
 import { useViews } from "./box";
 
@@ -33,9 +34,11 @@ export interface Looks {
   memberList: readonly Member[];
   projects: ReadonlyMap<string, Project>;
   labels: readonly Label[];
+  squads: ReadonlyMap<string, Squad>;
+  squadList: readonly Squad[];
 }
 
-export const LooksContext = createContext<Looks>({ agents: new Map(), agentList: [], members: new Map(), memberList: [], projects: new Map(), labels: [] });
+export const LooksContext = createContext<Looks>({ agents: new Map(), agentList: [], members: new Map(), memberList: [], projects: new Map(), labels: [], squads: new Map(), squadList: [] });
 export const useLooks = (): Looks => useContext(LooksContext);
 
 export function useLooksValue(): Looks {
@@ -48,8 +51,10 @@ export function useLooksValue(): Looks {
       memberList: state.members,
       projects: new Map(state.projects.map((one) => [one.id, one])),
       labels: state.labels,
+      squads: new Map(state.squads.map((one) => [one.id, one])),
+      squadList: state.squads,
     }),
-    [state.agents, state.members, state.projects, state.labels],
+    [state.agents, state.members, state.projects, state.labels, state.squads],
   );
 }
 

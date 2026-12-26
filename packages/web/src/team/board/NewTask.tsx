@@ -10,7 +10,8 @@ import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi"
 import { Modal, STATUS_NAME, StatusMark, taskKey } from "../parts";
 import { DRAFT_KEY } from "../shell/Rail";
 import { STATUSES, type TaskStatus } from "../types";
-import { agentItems, AssigneeLabel } from "./Assign";
+import { squadOfValue, startWords } from "../squads/words";
+import { AssigneeLabel, runnerItems } from "./Assign";
 
 interface Draft {
   title: string;
@@ -45,7 +46,8 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const [mode, setMode] = useState<"manual" | "ask">("manual");
   const [wide, setWide] = useState(false);
   const [busy, setBusy] = useState(false);
-  const agent = state.agents.find((one) => one.id === agentId);
+  const squad = state.squads.find((one) => one.id === squadOfValue(agentId));
+  const agent = state.agents.find((one) => one.id === (squad?.leaderId ?? agentId));
   // An archived project takes no new task, so one named by the preset or archived meanwhile is let go.
   const projects = state.projects.filter((one) => !one.archived);
   const project = projects.find((one) => one.id === projectId);
@@ -70,7 +72,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       title,
       description: draft.description,
       status,
-      ...(agentId !== "" && { agentId }),
+      ...(agentId !== "" && (squad === undefined ? { agentId } : { squadId: squad.id })),
       ...(project !== undefined && { projectId: project.id }),
       ...(preset.parentId !== undefined && { parentId: preset.parentId }),
       ...(files.ids.length > 0 && { fileIds: files.ids }),
@@ -157,14 +159,14 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
               title="Project"
               trigger={<span className="truncate">{project?.name ?? "No project"}</span>}
             />
-            <Dropdown items={agentItems(state.agents, false)} value={agentId} onChange={setAgentId} title="Assignee" trigger={<AssigneeLabel agent={agent} />} />
+            <Dropdown items={runnerItems(state.agents, state.squads)} value={agentId} onChange={setAgentId} title="Assignee" trigger={<AssigneeLabel agent={agent} squad={squad} />} />
           </div>
           {shelved !== undefined && (
             <p role="status" className="text-xs text-muted">{shelved.name} is archived, so the task will be in no project.</p>
           )}
           {agent !== undefined && (
             <p role="status" className="rounded-md bg-raised px-3 py-2 text-xs">
-              A run will start: {agent.name} begins as soon as the task is created.
+              A run will start: {squad === undefined ? `${agent.name} begins as soon as the task is created.` : startWords(agent.name, squad.name)}
             </p>
           )}
         </form>

@@ -51,12 +51,14 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
   // An exact set: a screen holding a connection would be a second place deciding what a transport failure means.
   const holders = files.filter((f) => /\bMachineConnection\b/.test(stripComments(src(f)))).sort();
   // runSocket.ts is a command run's stream.ts: the one attach socket, with its own rotation and close codes (Q5.122).
-  check("the daemon transport is named in five modules", holders, [
+  check("the daemon transport is named in six modules", holders, [
     "daemon.ts",
     "machine.ts",
     "runSocket.ts",
     "store.ts",
     "stream.ts",
+    // The team page reaches a daemon through the server, so it hands the same client its own request.
+    "team/machine/daemon.ts",
   ]);
   report(
     "and no screen is one of them",
@@ -229,6 +231,8 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
         .map((tag) => [f, hrefOf(tag)] as const),
     ).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     [
+      // A repository or pull request address a server told of, let through by `webUrl` as http or https only.
+      ["team/git/Marks.tsx", "href"],
       ["ui/Markdown.tsx", "target"],
       ["ui/SignIn.tsx", "`${authority}/forgot`"],
       ["ui/SignIn.tsx", "`${authority}/register`"],

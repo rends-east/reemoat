@@ -1,6 +1,7 @@
 /** What the forms hold and what they send; no React, so the checks can run it. */
 import type { AutopilotBody } from "./api";
 import type { Autopilot, AutopilotMode, Condition, FilterRule, Quiet, Wakeup } from "./types";
+import { squadOfValue, squadValue } from "../squads/words";
 import { fromCron, ownZone, toCron, type Schedule } from "./words";
 
 export interface QuietDraft {
@@ -31,6 +32,7 @@ export function quietProblem(draft: QuietDraft): string | null {
 export interface Draft {
   title: string;
   prompt: string;
+  /** An agent's id, or a squad as its picker names it. */
   agentId: string;
   mode: AutopilotMode;
   taskTitle: string;
@@ -44,7 +46,7 @@ export function draftOf(one: Autopilot | null, zone: string = ownZone()): Draft 
   return {
     title: one?.title ?? "",
     prompt: one?.prompt ?? "",
-    agentId: one?.assignee.id ?? "",
+    agentId: one === null ? "" : one.assignee.type === "squad" ? squadValue(one.assignee.id) : one.assignee.id,
     mode: one?.mode ?? "create_task",
     taskTitle: one?.taskTitle ?? "",
     projectId: one?.projectId ?? "",
@@ -74,7 +76,10 @@ export const changedFields = (base: Draft, draft: Draft): FieldName[] => FIELDS.
 function sent(draft: Draft, key: FieldName): [string, unknown] {
   switch (key) {
     case "agentId":
-      return ["assignee", { type: "agent", id: draft.agentId }];
+    {
+      const squad = squadOfValue(draft.agentId);
+      return ["assignee", squad === null ? { type: "agent", id: draft.agentId } : { type: "squad", id: squad }];
+    }
     case "title":
       return ["title", draft.title.trim()];
     case "taskTitle":
@@ -94,7 +99,7 @@ export const createBody = (draft: Draft): AutopilotBody => Object.fromEntries(FI
 export const patchBody = (base: Draft, draft: Draft, revision: number): AutopilotBody => ({ ...Object.fromEntries(changedFields(base, draft).map((key) => sent(draft, key))), revision });
 
 const FIELD_NAME: Record<FieldName, string> = {
-  title: "Title", prompt: "Prompt", agentId: "Agent", mode: "Kind", taskTitle: "Task title", projectId: "Project", quiet: "Quiet hours", subscribers: "Subscribers",
+  title: "Title", prompt: "Prompt", agentId: "Assignee", mode: "Kind", taskTitle: "Task title", projectId: "Project", quiet: "Quiet hours", subscribers: "Subscribers",
 };
 
 export interface Lost {
@@ -164,7 +169,7 @@ export interface WakeDraft {
   events: string[];
   /** "" for anyone, "keep" for a filter this form cannot show. */
   by: string;
-  field: "status" | "agent" | "label" | "children" | "task";
+  field: "status" | "agent" | "label" | "children" | "task" | "pr";
   equals: string;
   stage: string;
   task: string;
@@ -190,6 +195,7 @@ function inUnits(seconds: number): { amount: string; unit: Unit } {
 export function wakeDraft(rule: Wakeup | null, agentId: string, now: number, zone: string = ownZone()): WakeDraft {
   const span = inUnits(rule?.seconds ?? 3_600);
   const condition = rule?.condition ?? null;
+  const relative = rule?.deadline != null && rule.deadlineSeconds != null ? inUnits(rule.deadlineSeconds) : null;
   const by = rule?.filter?.["agentId"] !== undefined ? rule.filter["agentId"] : rule?.filter === null || rule?.filter === undefined ? "" : "keep";
   return {
     agentId: rule?.agentId ?? agentId,
@@ -202,15 +208,15 @@ export function wakeDraft(rule: Wakeup | null, agentId: string, now: number, zon
     timezone: rule?.timezone ?? zone,
     events: rule?.events ?? ["run.succeeded", "run.failed"],
     by,
-    field: condition?.children !== undefined ? "children" : condition?.task !== undefined ? "task" : (condition?.field ?? "status"),
-    equals: condition?.equals ?? "in_review",
+    field: condition?.pr !== undefined ? "pr" : condition?.children !== undefined ? "children" : condition?.task !== undefined ? "task" : (condition?.field ?? "status"),
+    equals: condition?.pr ?? condition?.equals ?? "in_review",
     stage: condition?.stage === undefined ? "" : String(condition.stage),
     task: condition?.task ?? "",
     is: condition?.is ?? "done",
     repeat: rule?.kind === "event" && rule.repeat,
-    deadline: rule?.deadline != null && rule.deadline > now ? "keep" : "none",
-    giveUp: "1",
-    giveUpUnit: "days",
+    deadline: relative !== null ? "after" : rule?.deadline != null && rule.deadline > now ? "keep" : "none",
+    giveUp: relative?.amount ?? "1",
+    giveUpUnit: relative?.unit ?? "days",
     onDeadline: rule?.onDeadline ?? "end",
     maxFires: rule?.maxFires == null ? "" : String(rule.maxFires),
   };
@@ -247,6 +253,8 @@ export function wakeBody(draft: WakeDraft, old: Wakeup | null): AutopilotBody | 
       body["events"] = draft.events;
       if (draft.by === "keep") body["filter"] = old?.filter ?? null;
       else if (draft.by !== "") body["filter"] = { agentId: draft.by };
+    } else if (draft.field === "pr") {
+      body["condition"] = { pr: draft.equals };
     } else if (draft.field === "children") {
       body["condition"] = { children: "done", ...(draft.stage.trim() !== "" && { stage: Number(draft.stage) }) };
     } else if (draft.field === "task") {

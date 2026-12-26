@@ -75,8 +75,8 @@ export const STATUS_WORD = { active: "Active", paused: "Paused", archived: "Arch
 export function pauseWords(reason: string | null): string {
   if (reason === "member_removed") return "Paused: the person who made it is no longer a member.";
   if (reason === "project_archived") return "Paused: its project was archived.";
-  // The server writes no reason for a failure pause, so the two cannot be told apart.
-  return "Paused by somebody, or because nearly every run failed.";
+  if (reason === "failures") return "Paused: nearly every run of the last week failed.";
+  return "Paused by somebody.";
 }
 
 export const FIRING_WORD: Record<FiringStatus, string> = { task_created: "Task made", running: "Running", completed: "Done", failed: "Failed", skipped: "Skipped" };
@@ -165,6 +165,7 @@ export interface WakeNames {
   task(id: string): string;
 }
 
+export const PR_WHEN = { checks_finished: "checks finish", merged: "is merged", conflicts: "has merge conflicts" } as const;
 const IS_WORD = { done: "is done", ended: "is done or cancelled", in_review: "is in review", blocked: "is blocked" } as const;
 
 export function wakeWhat(rule: Wakeup, names: WakeNames): string {
@@ -179,6 +180,7 @@ export function wakeWhat(rule: Wakeup, names: WakeNames): string {
     return `${each}${rule.events.map((one) => lower(EVENT_NAME[one] ?? one)).join(" or ")}${by}`;
   }
   const condition = rule.condition ?? {};
+  if (condition.pr !== undefined) return `${each}${condition.pr === "checks_finished" ? "a linked pull request's checks finish" : `a linked pull request ${PR_WHEN[condition.pr]}`}`;
   if (condition.children !== undefined) return `${each}${condition.stage === undefined ? "all subtasks are done" : `subtasks up to stage ${condition.stage} are done`}`;
   if (condition.task !== undefined) return `${each}${names.task(condition.task)} ${IS_WORD[condition.is ?? "done"]}`;
   const value = condition.equals ?? "";

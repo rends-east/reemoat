@@ -64,6 +64,7 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
   const autopilots: Autopilot[] = [
     autopilot({ id: "ap_triage", title: "Morning triage", prompt: "Read what came in overnight and sort it by what cannot wait.", taskTitle: "Triage {{date}}", subscribers: ["u_mira"], lastRunAt: now - 5 * HOUR }),
     autopilot({ id: "ap_alerts", title: "Look into alerts", prompt: "An alert came in. Find the cause and say what to do.", mode: "run_only", assignee: { type: "agent", id: agents[1]!.id }, lastRunAt: now - HOUR }),
+    autopilot({ id: "ap_checks", title: "Release checks", prompt: "See that the release is ready.", assignee: { type: "squad", id: "sq_release" }, status: "paused", pauseReason: "failures" }),
     autopilot({ id: "ap_digest", title: "Weekly digest", prompt: "Summarise the week.", status: "paused", pauseReason: "project_archived" }),
   ];
   const triggers = new Map<string, Trigger[]>([
@@ -98,6 +99,12 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
       rule({ id: "wk_2", taskId: task.id, kind: "event", events: ["run.failed"], repeat: true, maxFires: 20, fires: 20, enabled: false, pausedReason: "max_fires", instruction: "Say why the run failed." }),
     ]);
 
+  const mark = (taskId: string): void => {
+    const task = tasks.find((one) => one.id === taskId);
+    const own = wakeups.filter((one) => one.taskId === taskId);
+    if (task !== undefined) task.wakeup = own.some((one) => one.enabled) ? "planned" : own.some((one) => one.pausedReason !== null) ? "paused" : null;
+  };
+  for (const one of wakeups) mark(one.taskId);
   const held = (a: string): Autopilot => {
     const one = autopilots.find((each) => each.id === a);
     if (one === undefined) throw missing();
@@ -129,6 +136,7 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
   };
   const woke = (one: Wakeup, patch: Partial<Wakeup>): Wakeup => {
     Object.assign(one, patch, { revision: one.revision + 1 });
+    mark(one.taskId);
     publish({ kind: "wakeups.changed", data: { taskId: one.taskId } });
     return { ...one };
   };
@@ -140,6 +148,7 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
     return {
       agentId: b.agentId!, instruction: b.instruction!, kind, at, seconds, cron: b.cron ?? null, timezone: b.timezone ?? null, events: b.events ?? null, filter: b.filter ?? null,
       condition: b.condition ?? null, repeat: b.repeat ?? (kind === "every" || kind === "cron"), maxFires: b.maxFires ?? (kind === "event" ? 20 : null), onDeadline: b.onDeadline ?? null,
+      deadlineSeconds: b.deadline?.seconds ?? null,
       deadline: b.deadline === undefined ? null : (b.deadline.at ?? Date.now() + b.deadline.seconds! * 1_000),
       nextAt: kind === "at" ? at : kind === "every" ? Date.now() + seconds! * 1_000 : kind === "cron" ? (nextTimes(b.cron!, 1)[0] ?? null) : null,
     };
@@ -156,6 +165,7 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
           return {
             ...copy(one),
             triggerKinds: [...new Set(own(one.id).map((each) => each.kind))],
+            schedules: own(one.id).flatMap((each) => (each.kind === "schedule" && each.cron !== null ? [{ cron: each.cron, timezone: each.timezone, enabled: each.enabled }] : [])),
             nextRunAt: times.length === 0 ? null : Math.min(...times),
             lastStatus: firings.find((each) => each.autopilotId === one.id)?.status ?? null,
           };
@@ -268,6 +278,7 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
     deleteWakeup: async (_w, k) => {
       const one = wake(k);
       wakeups = wakeups.filter((each) => each.id !== k);
+      mark(one.taskId);
       publish({ kind: "wakeups.changed", data: { taskId: one.taskId } });
     },
     wakeRuns: async (_w, k): Promise<WakeRun[]> => runs.filter((run) => run.taskId === wake(k).taskId).slice(-3).reverse().map((run) => ({ ...run, note: null, commented: false })),
