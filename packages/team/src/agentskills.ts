@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import type pg from "pg";
 import type { TeamClaimedSkill } from "@reemoat/protocol";
 import type { Actor } from "./actor.js";
-import { linkState, settleApprovals, type LinkState } from "./consent.js";
+import { accept, addLink, agentRow, linksChanged as changed, linkState, manage, type LinkState, type Managed } from "./consent.js";
 import { transaction } from "./db.js";
-import { enter, type Feed, type Unit } from "./feed.js";
+import type { Feed } from "./feed.js";
 import { mentionedSkills } from "./mentions.js";
 import { notFound, Refusal } from "./refusal.js";
-import { guest, need, requireSight, sightOf, type Sight } from "./sight.js";
+import { requireSight, sightOf, type Sight } from "./sight.js";
 import { seesSkill, skillFiles, viewer, type Viewer } from "./skills.js";
 
 /** The skills of an agent: giving and accepting them, and what a run of it gets. */
@@ -27,13 +27,6 @@ export interface SkillLink {
 }
 
 const LINKS = "SELECT l.*, s.name, s.content, s.visibility, s.people, s.created_by FROM agent_skills l JOIN skills s ON s.id = l.skill_id WHERE l.agent_id = $1";
-
-async function agentRow(db: pg.PoolClient, sight: Sight, agentId: string): Promise<{ ownerId: string }> {
-  if (guest(sight)) throw new Refusal(403, "forbidden", "your role does not allow this");
-  const row = (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, sight.workspaceId])).rows[0];
-  if (row === undefined) throw notFound();
-  return { ownerId: row.owner_id };
-}
 
 function linkOf(row: pg.QueryResultRow, ownerId: string, sees: boolean): SkillLink {
   const link = { agentId: row.agent_id, skillId: row.skill_id, name: row.name, enabled: row.enabled, state: linkState(row, ownerId) };
@@ -58,34 +51,14 @@ export async function agentSkills(pool: pg.Pool, workspaceId: string, actor: Act
   );
 }
 
-interface Managed {
-  unit: Unit;
-  view: Viewer;
-  ownerId: string;
-  /** The caller owns the agent's machine, so what they give is accepted. */
-  owner: boolean;
-}
+type Held = Managed & { view: Viewer };
 
-/** A write by one who manages the agent: its machine's owner, or the workspace's owner or an admin. */
-function manage<T>(feed: Feed, workspaceId: string, actor: Actor, agentId: string, work: (held: Managed) => Promise<T>): Promise<T> {
-  return feed.write(async (unit) => {
-    const sight = await enter(unit, workspaceId, actor.userId);
-    const { ownerId } = await agentRow(unit.db, sight, agentId);
-    const owner = ownerId === actor.userId;
-    if (!owner) need(sight, "owner", "admin");
-    return work({ unit, view: await viewer(unit.db, sight, actor), ownerId, owner });
-  });
-}
-
-async function changed(held: Managed, actor: Actor, agentId: string, turned: boolean): Promise<void> {
-  const workspaceId = held.view.sight.workspaceId;
-  await settleApprovals(held.unit, workspaceId, agentId, { type: "person", id: actor.userId }, turned);
-  await held.unit.emit(workspaceId, "extensions.changed", { agentId }, { staff: true });
-}
+const managing = <T>(feed: Feed, workspaceId: string, actor: Actor, agentId: string, work: (held: Held) => Promise<T>): Promise<T> =>
+  manage(feed, workspaceId, actor, agentId, async (held) => work({ ...held, view: await viewer(held.unit.db, held.sight, actor) }));
 
 /** `keep` leaves the links already there; without it the given ones are all there are. */
 export async function giveSkills(feed: Feed, workspaceId: string, actor: Actor, agentId: string, skillIds: string[], keep: boolean): Promise<SkillLink[]> {
-  return manage(feed, workspaceId, actor, agentId, async (held) => {
+  return managing(feed, workspaceId, actor, agentId, async (held) => {
     const { db } = held.unit;
     const before = new Set((await db.query("SELECT skill_id FROM agent_skills WHERE agent_id = $1", [agentId])).rows.map((row) => row.skill_id as string));
     const wanted = [...new Set(skillIds)];
@@ -94,22 +67,14 @@ export async function giveSkills(feed: Feed, workspaceId: string, actor: Actor, 
     if (found.length !== fresh.length || !found.every((row) => held.view.sees(row))) throw notFound();
     if ((keep ? before.size : wanted.length - fresh.length) + fresh.length > SKILLS_MAX) throw new Refusal(409, "too_many_skills", `an agent has at most ${SKILLS_MAX} skills`);
     const gone = keep ? 0 : ((await db.query("DELETE FROM agent_skills WHERE agent_id = $1 AND skill_id <> ALL($2)", [agentId, wanted])).rowCount ?? 0);
-    for (const row of found) {
-      await db.query("INSERT INTO agent_skills (workspace_id, agent_id, skill_id, accepted, accepted_by) VALUES ($1, $2, $3, $4, $5)", [
-        workspaceId,
-        agentId,
-        row.id,
-        held.owner ? row.content : null,
-        held.owner ? actor.userId : null,
-      ]);
-    }
+    for (const row of found) await addLink(held, "skill", agentId, row.id, row.content);
     if (found.length > 0 || gone > 0) await changed(held, actor, agentId, found.length > 0 && !held.owner);
     return linksOf(db, held.view, agentId, held.ownerId);
   });
 }
 
 export async function takeSkill(feed: Feed, workspaceId: string, actor: Actor, agentId: string, skillId: string): Promise<void> {
-  await manage(feed, workspaceId, actor, agentId, async (held) => {
+  await managing(feed, workspaceId, actor, agentId, async (held) => {
     const gone = await held.unit.db.query("DELETE FROM agent_skills WHERE agent_id = $1 AND skill_id = $2", [agentId, skillId]);
     if (gone.rowCount !== 0) await changed(held, actor, agentId, false);
   });
@@ -122,7 +87,7 @@ async function linkRow(db: pg.PoolClient, agentId: string, skillId: string): Pro
 }
 
 export async function enableSkill(feed: Feed, workspaceId: string, actor: Actor, agentId: string, skillId: string, enabled: boolean): Promise<SkillLink> {
-  return manage(feed, workspaceId, actor, agentId, async (held) => {
+  return managing(feed, workspaceId, actor, agentId, async (held) => {
     const before = await linkRow(held.unit.db, agentId, skillId);
     const sees = held.owner || held.view.sees({ ...before, id: skillId });
     if (enabled && !sees) throw new Refusal(403, "skill_access_denied", "you may not see this skill");
@@ -136,11 +101,8 @@ export async function enableSkill(feed: Feed, workspaceId: string, actor: Actor,
 }
 
 export async function acceptSkill(feed: Feed, workspaceId: string, actor: Actor, agentId: string, skillId: string, content: number): Promise<SkillLink> {
-  return manage(feed, workspaceId, actor, agentId, async (held) => {
-    if (!held.owner) throw new Refusal(403, "forbidden", "only the owner of the agent's machine accepts what it is given");
-    const before = await linkRow(held.unit.db, agentId, skillId);
-    if (before.content !== content) throw new Refusal(409, "revision_conflict", "the skill has changed since it was read", { expected: content, current: before.content });
-    await held.unit.db.query("UPDATE agent_skills SET accepted = $3, accepted_by = $4 WHERE agent_id = $1 AND skill_id = $2", [agentId, skillId, content, actor.userId]);
+  return managing(feed, workspaceId, actor, agentId, async (held) => {
+    await accept(held, "skill", agentId, skillId, content, (await linkRow(held.unit.db, agentId, skillId)).content);
     await changed(held, actor, agentId, false);
     return linkOf(await linkRow(held.unit.db, agentId, skillId), held.ownerId, true);
   });

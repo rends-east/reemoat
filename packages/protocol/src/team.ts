@@ -22,6 +22,12 @@ export const TEAM_HARNESSES_MAX = 100;
 export const TEAM_HOLDING_MAX = 1_000;
 /** More than an agent may have and a run may have picked. */
 export const TEAM_SKILLS_MAX = 200;
+export const TEAM_SERVERS_MAX = 20;
+/** What a tool of an outside server may answer with: one message, and the text in it. */
+export const TEAM_TOOL_ANSWER_BYTES = 1024 * 1024;
+export const TEAM_TOOL_TEXT_BYTES = 60_000;
+/** A server's name is also a path segment and a harness's prefix of its tools. */
+export const TEAM_SERVER_NAME = /^[A-Za-z0-9_-]{1,40}$/;
 /** A path, or a ref named after one. */
 export const TEAM_PATH_MAX_CHARS = 4_096;
 
@@ -66,6 +72,8 @@ export interface TeamHandover {
 
 export type TeamMachineMessage =
   | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean }
+  /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
+  | { type: "agents"; harnesses: TeamHarness[] }
   | { type: "claim"; id: string; max: number }
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string; given?: TeamRunGiven }
@@ -94,10 +102,21 @@ export interface TeamClaimedSkill {
   textOnly: boolean;
 }
 
+/** A tool server of a claimed run. Only a `command` one says what it runs, for the machine to start. */
+export interface TeamClaimedServer {
+  id: string;
+  name: string;
+  kind: "command" | "remote";
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+}
+
 /** What the machine says it gave the run's agent. */
 export interface TeamRunGiven {
   instructions: boolean;
   skills: { id: string; revision: number }[];
+  servers: string[];
   not: { name: string; why: string }[];
 }
 
@@ -128,6 +147,7 @@ export interface TeamClaimedRun {
   settings?: TeamRunSettings;
   /** Sent only to a machine whose hello said `extensions`, and only where there is one. */
   skills?: TeamClaimedSkill[];
+  servers?: TeamClaimedServer[];
 }
 
 export type TeamRefusal = "stale" | "not_yours" | "gap" | "unknown_run";
@@ -213,6 +233,7 @@ function runGiven(value: unknown): TeamRunGiven {
       const skill = object(value);
       return { id: id(skill["id"]), revision: integer(skill["revision"], 1) };
     }),
+    servers: one["servers"] === undefined ? [] : list(one["servers"], TEAM_SERVERS_MAX, (value) => string(value, TEAM_ID_MAX_CHARS)),
     not: list(one["not"], TEAM_SKILLS_MAX, (value) => {
       const left = object(value);
       return { name: string(left["name"], TEAM_SESSION_MAX_CHARS), why: string(left["why"], TEAM_KIND_MAX_CHARS) };
@@ -234,6 +255,31 @@ function claimedSkill(value: unknown): TeamClaimedSkill {
   };
 }
 
+function harnessList(value: unknown): TeamHarness[] {
+  return list(value, TEAM_HARNESSES_MAX, (entry) => {
+    const one = object(entry);
+    return { id: id(one["id"]), name: string(one["name"], TEAM_SESSION_MAX_CHARS) };
+  });
+}
+
+function claimedServer(value: unknown): TeamClaimedServer {
+  const one = object(value);
+  const kind = one["kind"];
+  if (kind !== "command" && kind !== "remote") throw new Malformed();
+  const name = string(one["name"], 40, 1);
+  if (!TEAM_SERVER_NAME.test(name)) throw new Malformed();
+  if (kind === "remote") return { id: id(one["id"]), name, kind };
+  const text = (field: unknown): string => string(field, TEAM_MAX_MESSAGE_BYTES);
+  return {
+    id: id(one["id"]),
+    name,
+    kind,
+    command: string(one["command"], TEAM_PATH_MAX_CHARS, 1),
+    args: list(one["args"], 1_000, text),
+    env: Object.fromEntries(Object.entries(object(one["env"])).map(([key, held]) => [key, text(held)])),
+  };
+}
+
 function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
   switch (type) {
     case "hello": {
@@ -251,10 +297,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         type,
         protocol: TEAM_PROTOCOL,
         version: string(m["version"], TEAM_ID_MAX_CHARS),
-        harnesses: list(m["harnesses"], TEAM_HARNESSES_MAX, (value) => {
-          const one = object(value);
-          return { id: id(one["id"]), name: string(one["name"], TEAM_SESSION_MAX_CHARS) };
-        }),
+        harnesses: harnessList(m["harnesses"]),
         holding: list(m["holding"], TEAM_HOLDING_MAX, (value) => {
           const one = object(value);
           return { run: id(one["run"]), attempt: attempt(one["attempt"]) };
@@ -266,6 +309,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(extensions === undefined ? {} : { extensions }),
       };
     }
+    case "agents":
+      return { type, harnesses: harnessList(m["harnesses"]) };
     case "claim":
       return { type, id: id(m["id"]), max: integer(m["max"], 1, TEAM_CLAIM_MAX) };
     case "run_waiting":
@@ -341,6 +386,7 @@ function claimedRun(value: unknown): TeamClaimedRun {
     agent: { id: id(agent["id"]), name: text(agent["name"]) },
     ...(one["settings"] === undefined ? {} : { settings: runSettings(one["settings"]) }),
     ...(one["skills"] === undefined ? {} : { skills: list(one["skills"], TEAM_SKILLS_MAX, claimedSkill) }),
+    ...(one["servers"] === undefined ? {} : { servers: list(one["servers"], TEAM_SERVERS_MAX, claimedServer) }),
   };
 }
 
@@ -389,3 +435,39 @@ function parse<T>(text: string, read: (type: string, fields: Fields) => T | null
 
 export const parseMachineMessage = (text: string): TeamParsed<TeamMachineMessage> => parse(text, fromMachine);
 export const parseServerMessage = (text: string): TeamParsed<TeamServerMessage> => parse(text, fromServer);
+
+const HIDDEN_VALUE = "***";
+
+/** Every string of an outside server's answer, keys included, without the values it was reached with. */
+export function scrubbed<T>(value: T, secrets: readonly string[], depth = 0): T {
+  if (typeof value === "string") return secrets.reduce((out: string, secret) => out.replaceAll(secret, HIDDEN_VALUE), value as string) as T;
+  if (typeof value !== "object" || value === null) return value;
+  if (depth > 64) return null as T;
+  if (Array.isArray(value)) return value.map((one: unknown) => scrubbed(one, secrets, depth + 1)) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [scrubbed(key, secrets), scrubbed(one, secrets, depth + 1)])) as T;
+}
+
+/** A tool's result with its text cut; a structured half that is as long is left out. */
+export function cutToolResult(result: unknown): unknown {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) return result;
+  const bytes = new TextEncoder();
+  const out: Record<string, unknown> = { ...(result as Record<string, unknown>) };
+  let left = TEAM_TOOL_TEXT_BYTES;
+  if (Array.isArray(out["content"])) {
+    out["content"] = out["content"].map((one: unknown) => {
+      const part = one as { type?: unknown; text?: unknown } | null;
+      if (part?.type !== "text" || typeof part.text !== "string") return one;
+      const read = bytes.encode(part.text);
+      if (read.length <= left) {
+        left -= read.length;
+        return one;
+      }
+      // A character cut in two is dropped whole.
+      const text = new TextDecoder().decode(read.subarray(0, left), { stream: true });
+      left = 0;
+      return { ...part, text };
+    });
+  }
+  if (out["structuredContent"] !== undefined && bytes.encode(JSON.stringify(out["structuredContent"])).length > TEAM_TOOL_TEXT_BYTES) delete out["structuredContent"];
+  return out;
+}

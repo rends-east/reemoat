@@ -1,6 +1,9 @@
 import type { PeerOrigin } from "../events.js";
 
 /** The name every injected agent knows this daemon's MCP server by. */
+/** Under the daemon's own endpoint: a run's tool servers, one path each. */
+export const TEAM_EXT_PATH = "/team-ext/";
+
 export const PEER_SERVER_NAME = "reemoat";
 export const MAX_PEER_NAME_CHARS = 32;
 /** A contributed harness id, `<pluginId>:<localId>`, is 32 characters a side. */

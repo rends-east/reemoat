@@ -88,6 +88,8 @@ export interface SessionRuntime {
   availability(): Promise<AgentAvailability[]>;
 
   forgetAvailability(): void;
+  /** Told after each forgetAvailability, which is when what is installed may have moved. */
+  onForgotten?(listener: () => void): () => void;
 
   /** Only on ACP auth_required at start, never on a mid-session authentication_failed (Q7.99). */
   noteStartRefusal(agent: AgentId, message: string, routed: boolean): void;

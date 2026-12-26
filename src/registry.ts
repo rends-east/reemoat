@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { TeamRunSettings } from "@reemoat/protocol";
 import { Mask } from "./mask.js";
+import type { RunServers } from "./team/ext.js";
 import { AgentUnavailableError, ASK_NOTE_HARNESSES, QUESTION_TOOL_HARNESSES, type AgentId } from "./acp/agents.js";
 import {
   isTerminalAsyncTaskState,
@@ -1076,6 +1077,7 @@ export class ManagedSession {
   private peerMessagesOffValue: boolean;
   private purposeValue: SessionPurpose | null;
   private runSettings: TeamRunSettings | null = null;
+  private servers: RunServers | null = null;
   private mask: Mask | null = null;
   readonly teamRun: boolean;
   /** A team run that is a turn of a chat, which the team tools differ for. */
@@ -1589,6 +1591,20 @@ export class ManagedSession {
     this.runSettings = settings;
     const mask = Mask.of(settings);
     // Kept once set: the process may still speak after the run has let go of it.
+    if (mask === null) return;
+    this.mask = mask;
+    this.log.redact = (event) => mask.value(event);
+  }
+
+  get runServers(): RunServers | null {
+    return this.servers;
+  }
+
+  /** Held while the run lasts: whoever takes the conversation up later is told of none of them. */
+  setRunServers(servers: RunServers | null): void {
+    this.servers = servers;
+    if (servers === null) return;
+    const mask = Mask.of(this.runSettings, servers.secrets);
     if (mask === null) return;
     this.mask = mask;
     this.log.redact = (event) => mask.value(event);
@@ -3556,6 +3572,8 @@ export interface CreateSessionOptions {
   teamDoc?: boolean;
   /** A team run's launch settings. Never read from a request body and never stored. */
   runSettings?: TeamRunSettings | null;
+  /** A team run's tool servers; as short-lived as its settings. */
+  runServers?: RunServers | null;
 }
 
 export type WorktreePolicy = "auto" | "require" | "never";
@@ -4186,12 +4204,14 @@ export class SessionRegistry {
     this.announce(managed, "created", options.origin ?? null);
 
     managed.setRunSettings(options.runSettings ?? null);
+    managed.setRunServers(options.runServers ?? null);
     // On failure the worktree is deliberately kept; the session stays listed and terminal.
     try {
       await managed.start();
     } catch (error) {
       // Or a person taking the session up would start it with them.
       managed.setRunSettings(null);
+      managed.setRunServers(null);
       throw error;
     }
     return managed;

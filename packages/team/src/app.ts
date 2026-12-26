@@ -45,6 +45,9 @@ import { usablePrefix, usableSlug } from "./slugs.js";
 import { listTasks, PRIORITIES, readTask, TASK_STATUSES } from "./tasks.js";
 import { viewRoutes } from "./viewroutes.js";
 import { skillBodyBytes, skillRoutes } from "./skillroutes.js";
+import { Gateway } from "./gateway.js";
+import type { Outside } from "./outside.js";
+import { serverRoutes } from "./serverroutes.js";
 import { longText } from "./text.js";
 import type { Vault } from "./secrets.js";
 import type { Store } from "./store.js";
@@ -69,6 +72,7 @@ export interface AppOptions {
   /** Null for a server that keeps no files. */
   store: Store | null;
   vault: Vault;
+  outside: Outside;
   /** How many proxies of the owner's are in front, for the webhook's count by address. */
   trustedProxyHops: number;
   gitAddresses: GitAddresses;
@@ -350,7 +354,9 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   inboxRoutes(app, { pool, feed, me, member, body });
   viewRoutes(app, { pool, feed, me, actor, member, body });
   docRoutes(app, { pool, feed, tell, actor, member, body });
-  skillRoutes(app, { pool, feed, actor, member, body });
+  skillRoutes(app, { pool, feed, outside: options.outside, actor, member, body });
+  const gateway = Gateway.create({ pool, vault: options.vault, outside: options.outside });
+  serverRoutes(app, { pool, feed, vault: options.vault, outside: options.outside, gateway, actor, member, body });
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);
     const made = await createWorkspace(

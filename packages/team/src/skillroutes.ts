@@ -3,6 +3,8 @@ import type pg from "pg";
 import type { Actor } from "./actor.js";
 import { acceptSkill, agentSkills, enableSkill, giveSkills, runSkill, takeSkill } from "./agentskills.js";
 import type { Feed } from "./feed.js";
+import { importAddress, refreshSkill } from "./import.js";
+import type { Outside } from "./outside.js";
 import { badRequest, clean, notFound } from "./refusal.js";
 import {
   changeSkill,
@@ -25,6 +27,7 @@ import {
 export interface SkillRoutes {
   pool: pg.Pool;
   feed: Feed;
+  outside: Outside;
   actor: (c: Context<any>) => Actor;
   member: (c: Context<any>) => Promise<string>;
   body: (c: Context<any>) => Promise<Record<string, unknown>>;
@@ -102,6 +105,14 @@ export function skillRoutes(app: Hono<any>, options: SkillRoutes): void {
   });
   app.post(`${skills}/import`, async (c) => {
     const workspaceId = await member(c);
+    if (/^application\/json\b/.test(c.req.header("content-type") ?? "")) {
+      const said = await body(c);
+      const conflict = oneOf(said["on_conflict"] ?? "fail", CONFLICTS, "on_conflict");
+      const { visibility, people } = fields({ visibility: said["visibility"], people: said["people"] });
+      const seen = { ...(visibility === undefined ? {} : { visibility }), ...(people === undefined ? {} : { people }) };
+      const done = await importAddress(options, workspaceId, actor(c), string(said["url"], "url").slice(0, 2_000), conflict, seen);
+      return c.json(done, done.status === "created" ? 201 : 200);
+    }
     if (!/^application\/(x-)?zip(-compressed)?\b/.test(c.req.header("content-type") ?? "")) throw badRequest("only a ZIP archive, as application/zip, is imported");
     const conflict = oneOf(c.req.query("on_conflict") ?? "fail", CONFLICTS, "on_conflict");
     const visibility = c.req.query("visibility");
@@ -138,6 +149,8 @@ export function skillRoutes(app: Hono<any>, options: SkillRoutes): void {
   app.get(`${one}/versions`, async (c) => c.json({ versions: await listVersions(pool, await member(c), actor(c), skill(c)) }));
   app.get(`${one}/versions/:n`, async (c) => c.json(await readVersion(pool, await member(c), actor(c), skill(c), c.req.param("n") ?? "")));
   app.post(`${one}/versions/:n/restore`, async (c) => c.json(await restoreVersion(feed, await member(c), actor(c), skill(c), c.req.param("n") ?? "")));
+
+  app.post(`${one}/refresh`, async (c) => c.json(await refreshSkill(options, await member(c), actor(c), skill(c))));
 
   app.get(given, async (c) => c.json({ links: await agentSkills(pool, await member(c), actor(c), agent(c)) }));
   app.put(given, async (c) => {

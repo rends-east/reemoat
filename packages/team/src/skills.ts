@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
-import { settleApprovals } from "./consent.js";
+import { acceptByEdit, touched, unlinkAll } from "./consent.js";
 import { transaction } from "./db.js";
 import type { Feed, Unit } from "./feed.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
@@ -11,9 +11,9 @@ import { TooBig, Unreadable, zipEntries } from "./zip.js";
 /** The workspace's skills: who sees and changes each, its files and its versions. */
 
 export const MAIN_FILE = "SKILL.md";
-const FILE_BYTES = 1024 * 1024;
-const FILES_BYTES = 8 * 1024 * 1024;
-const FILES_MAX = 512;
+export const FILE_BYTES = 1024 * 1024;
+export const FILES_BYTES = 8 * 1024 * 1024;
+export const FILES_MAX = 512;
 const NAME_MAX = 200;
 const DESCRIPTION_MAX = 4_000;
 const PATH_MAX = 1_024;
@@ -78,10 +78,10 @@ export function skillPath(path: string): string | null {
   return parts.every((part) => part !== "" && part !== "." && part !== ".." && size(part) <= SEGMENT_BYTES) ? parts.join("/") : null;
 }
 
-const isMain = (path: string): boolean => path.toLowerCase() === MAIN_FILE.toLowerCase();
+export const isMain = (path: string): boolean => path.toLowerCase() === MAIN_FILE.toLowerCase();
 
 /** Checked paths, the main file's own left out; two that one machine would write as one are refused. */
-function filesOf(files: File[]): File[] {
+export function filesOf(files: File[]): File[] {
   const seen = new Set<string>();
   const out: File[] = [];
   for (const file of files) {
@@ -110,7 +110,7 @@ function checked(next: Snapshot): Snapshot {
   return next;
 }
 
-interface Snapshot {
+export interface Snapshot {
   name: string;
   description: string;
   body: string;
@@ -164,7 +164,7 @@ function skillOf(row: pg.QueryResultRow, view: Viewer): Skill {
   };
 }
 
-async function fullOf(db: pg.PoolClient, row: pg.QueryResultRow, view: Viewer): Promise<object> {
+export async function fullOf(db: pg.PoolClient, row: pg.QueryResultRow, view: Viewer): Promise<object> {
   return { ...skillOf(row, view), text: row.body, files: await skillFiles(db, row.id) };
 }
 
@@ -189,7 +189,7 @@ function read<T>(pool: pg.Pool, workspaceId: string, actor: Actor, work: (db: pg
   return transaction(pool, async (db) => work(db, await viewer(db, await actorSight(db, workspaceId, actor), actor)), reading);
 }
 
-function write<T>(feed: Feed, workspaceId: string, actor: Actor, work: (unit: Unit, view: Viewer) => Promise<T>): Promise<T> {
+export function write<T>(feed: Feed, workspaceId: string, actor: Actor, work: (unit: Unit, view: Viewer) => Promise<T>): Promise<T> {
   return feed.write(async (unit) => work(unit, await viewer(unit.db, await enterActor(unit, workspaceId, actor), actor)));
 }
 
@@ -268,19 +268,8 @@ async function insert(unit: Unit, workspaceId: string, actor: Actor, next: Snaps
   return rows[0];
 }
 
-/** Those agents' rows in an inbox, and their links, after a change of what they read. */
-async function touched(unit: Unit, workspaceId: string, skillId: string, actor: Actor, turned: boolean): Promise<string[]> {
-  const { rows } = await unit.db.query("SELECT agent_id, enabled, accepted, accepted_by FROM agent_skills WHERE skill_id = $1", [skillId]);
-  const content = (await unit.db.query("SELECT content FROM skills WHERE id = $1", [skillId])).rows[0]?.content;
-  for (const link of rows) {
-    await settleApprovals(unit, workspaceId, link.agent_id, authorOf(actor), turned && link.enabled && link.accepted !== content);
-    await unit.emit(workspaceId, "extensions.changed", { agentId: link.agent_id }, { staff: true });
-  }
-  return rows.map((row) => row.agent_id as string);
-}
-
 /** Every change of a skill that is there: its revision always, its content only with what an agent reads. */
-async function save(
+export async function save(
   unit: Unit,
   workspaceId: string,
   actor: Actor,
@@ -288,6 +277,7 @@ async function save(
   change: Partial<Snapshot> & { visibility?: Visibility; people?: string[] },
   action: string,
   from: number | null = null,
+  consents = true,
 ): Promise<pg.QueryResultRow> {
   const held: Snapshot = { name: row.name, description: row.description, body: row.body, files: (await skillFiles(unit.db, row.id)).map(({ path, content }) => ({ path, content })) };
   const next: Snapshot = { name: change.name ?? held.name, description: change.description ?? held.description, body: change.body ?? held.body, files: change.files ?? held.files };
@@ -302,21 +292,16 @@ async function save(
   if (changed) {
     await writeFiles(unit.db, row.id, next.files);
     await writeVersion(unit, row.id, rows[0].content, next, action, from, actor.userId);
-    // A person's own edit is their consent for the agents on their machines; an agent's token gives none.
-    if (actor.run === null) {
-      await unit.db.query(
-        "UPDATE agent_skills l SET accepted = $3, accepted_by = $2 FROM agents a JOIN machines h ON h.id = a.machine_id WHERE l.skill_id = $1 AND a.id = l.agent_id AND h.owner_id = $2",
-        [row.id, actor.userId, rows[0].content],
-      );
-    }
-    await touched(unit, workspaceId, row.id, actor, true);
+    // An agent's token gives no consent.
+    if (actor.run === null && consents) await acceptByEdit(unit, "skill", row.id, actor.userId, row.content, rows[0].content);
+    await touched(unit, workspaceId, "skill", row.id, authorOf(actor), true);
   }
   await announce(unit, workspaceId, "skill.changed", row.id);
   return rows[0];
 }
 
 /** The skill, for a change by somebody who may make it, from the revision they read if they say one. */
-async function changeable(unit: Unit, view: Viewer, skillId: string, baseRevision?: number): Promise<pg.QueryResultRow> {
+export async function changeable(unit: Unit, view: Viewer, skillId: string, baseRevision?: number): Promise<pg.QueryResultRow> {
   const row = await rowOf(unit.db, view.sight.workspaceId, skillId);
   if (!view.sees(row)) throw denied();
   if (!view.changes(row)) throw forbidden("only its creator, the workspace's owner or an admin may change a skill");
@@ -369,12 +354,7 @@ export const deleteSkillFile = (feed: Feed, workspaceId: string, actor: Actor, s
 export const deleteSkill = (feed: Feed, workspaceId: string, actor: Actor, skillId: string): Promise<void> =>
   write(feed, workspaceId, actor, async (unit, view) => {
     await changeable(unit, view, skillId);
-    const { rows } = await unit.db.query("DELETE FROM agent_skills WHERE skill_id = $1 RETURNING agent_id", [skillId]);
-    await unit.db.query("DELETE FROM skills WHERE id = $1", [skillId]);
-    for (const link of rows) {
-      await settleApprovals(unit, workspaceId, link.agent_id, authorOf(actor), false);
-      await unit.emit(workspaceId, "extensions.changed", { agentId: link.agent_id }, { staff: true });
-    }
+    await unlinkAll(unit, workspaceId, "skill", skillId, authorOf(actor), () => unit.db.query("DELETE FROM skills WHERE id = $1", [skillId]));
     await announce(unit, workspaceId, "skill.deleted", skillId);
   });
 
@@ -407,8 +387,8 @@ export const restoreVersion = (feed: Feed, workspaceId: string, actor: Actor, sk
     return fullOf(unit.db, await save(unit, workspaceId, actor, row, change, "restore", old.number), view);
   });
 
-const LICENSE = /^(licen[sc]e|copying)(\.|-|$)/i;
-const BINARY =
+export const LICENSE = /^(licen[sc]e|copying)(\.|-|$)/i;
+export const BINARY =
   /\.(png|jpe?g|gif|webp|bmp|ico|tiff?|heic|avif|pdf|docx?|xlsx?|pptx?|odt|ods|odp|zip|gz|tgz|bz2|xz|7z|rar|tar|skill|jar|class|exe|dll|so|dylib|a|o|bin|dat|wasm|pyc|pyo|mp[34]|m4a|wav|ogg|flac|mov|avi|mkv|webm|woff2?|ttf|otf|eot|sqlite|db|parquet|pkl|onnx|pt|safetensors)$/i;
 
 /** `name` and `description` of a main file's header, as far as plain lines and block scalars say them. */
@@ -486,11 +466,15 @@ function unpacked(bytes: Buffer): Snapshot & { skipped: Skipped[] } {
       skipped.push({ path, why: error instanceof TooBig ? "too_large" : "unreadable" });
     }
   }
+  const named_ = called(body, root.split("/").filter((part) => part !== "").at(-1));
+  if (named_.name === "") throw bad(`the archive names no skill: give ${MAIN_FILE} a \`name\``);
+  return { ...named_, body, files: filesOf([...files.values()]), skipped };
+}
+
+/** Name and description of an imported skill: its header's, or the folder's name. */
+export function called(body: string, folder: string | undefined): { name: string; description: string } {
   const said = header(body);
-  const folder = root.split("/").filter((part) => part !== "").at(-1);
-  const name = (said.name ?? folder ?? "").trim().slice(0, NAME_MAX);
-  if (name === "") throw bad(`the archive names no skill: give ${MAIN_FILE} a \`name\``);
-  return { name, description: (said.description ?? "").slice(0, DESCRIPTION_MAX), body, files: filesOf([...files.values()]), skipped };
+  return { name: clean(said.name ?? folder ?? "").trim().slice(0, NAME_MAX), description: (said.description ?? "").slice(0, DESCRIPTION_MAX) };
 }
 
 export interface Imported {
@@ -501,6 +485,21 @@ export interface Imported {
 
 export async function importArchive(feed: Feed, workspaceId: string, actor: Actor, bytes: Buffer, conflict: Conflict, wanted: { visibility?: Visibility; people?: string[] }): Promise<Imported> {
   const { skipped, ...found } = unpacked(bytes);
+  return importSnapshot(feed, workspaceId, actor, found, skipped, { type: "archive" }, conflict, wanted);
+}
+
+/** `consents` is false for what was fetched from elsewhere: nobody has read it yet. */
+export function importSnapshot(
+  feed: Feed,
+  workspaceId: string,
+  actor: Actor,
+  found: Snapshot,
+  skipped: Skipped[],
+  source: Skill["source"],
+  conflict: Conflict,
+  wanted: { visibility?: Visibility; people?: string[] },
+  consents = true,
+): Promise<Imported> {
   return write(feed, workspaceId, actor, async (unit, view): Promise<Imported> => {
     const holder = await holderOf(unit.db, workspaceId, found.name);
     if (holder !== undefined) {
@@ -508,7 +507,7 @@ export async function importArchive(feed: Feed, workspaceId: string, actor: Acto
       if (conflict === "skip") return { status: "skipped", skill: view.sees(holder) ? await fullOf(unit.db, holder, view) : null, skipped };
       if (conflict === "overwrite") {
         if (holder.created_by !== actor.userId) throw forbidden("only its creator may overwrite a skill by import");
-        return { status: "updated", skill: await fullOf(unit.db, await save(unit, workspaceId, actor, holder, found, "import"), view), skipped };
+        return { status: "updated", skill: await fullOf(unit.db, await save(unit, workspaceId, actor, holder, found, "import", null, consents), view), skipped };
       }
       let free: string | null = null;
       for (let n = 2; n <= RENAMES + 1 && free === null; n += 1) {
@@ -519,6 +518,6 @@ export async function importArchive(feed: Feed, workspaceId: string, actor: Acto
       found.name = free;
     }
     const seen = await audience(unit.db, workspaceId, actor.userId, { visibility: "workspace", people: [] }, wanted);
-    return { status: "created", skill: await fullOf(unit.db, await insert(unit, workspaceId, actor, found, seen, { type: "archive" }, "import"), view), skipped };
+    return { status: "created", skill: await fullOf(unit.db, await insert(unit, workspaceId, actor, found, seen, source, "import"), view), skipped };
   });
 }

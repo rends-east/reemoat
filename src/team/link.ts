@@ -43,12 +43,21 @@ export class TeamLink {
   private claiming: { id: string; at: number } | null = null;
   private claims = 0;
   private queued = false;
+  /** What this connection was last told is installed, and whether that may have moved since it was read. */
+  private told = "";
+  private stale = false;
+  private looks = 0;
+  private readonly offAgents: () => void;
   private readonly streams = new Set<() => void>();
   private readonly off: () => void;
   private readonly every: NodeJS.Timeout;
 
   private constructor(private readonly options: TeamLinkOptions) {
     this.off = options.runner.onChange(() => this.wake());
+    this.offAgents = options.runner.onAgentsForgotten(() => {
+      this.stale = true;
+      this.retell();
+    });
     this.every = setInterval(() => {
       this.reconsider();
       this.flush();
@@ -102,6 +111,7 @@ export class TeamLink {
     if (this.closed) return;
     this.closed = true;
     this.off();
+    this.offAgents();
     clearInterval(this.every);
     if (this.retry !== null) clearTimeout(this.retry);
     for (const end of [...this.streams]) end();
@@ -189,9 +199,28 @@ export class TeamLink {
   }
 
   private async hello(socket: WebSocket): Promise<void> {
+    this.stale = false;
     const harnesses = await this.options.runner.harnesses();
     if (this.socket !== socket) return;
+    this.told = JSON.stringify(harnesses);
     this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, ...(this.options.runner.takesExtensions ? { extensions: true } : {}) });
+  }
+
+  /** Before the welcome nothing is sent: it looks again then. Only the latest look speaks. */
+  private retell(): void {
+    const socket = this.socket;
+    if (socket === null || !this.connected) return;
+    this.stale = false;
+    const look = ++this.looks;
+    this.options.runner.harnesses().then(
+      (harnesses) => {
+        const text = JSON.stringify(harnesses);
+        if (look !== this.looks || this.socket !== socket || text === this.told) return;
+        this.told = text;
+        this.send(socket, { type: "agents", harnesses });
+      },
+      (error: unknown) => this.tell("warning", `could not look for agents: ${describeError(error)}`),
+    );
   }
 
   private send(socket: WebSocket, message: TeamMachineMessage): void {
@@ -245,6 +274,7 @@ export class TeamLink {
         this.welcomed = true;
         this.attempts = 0;
         this.tell("connected", message.machine);
+        if (this.stale) this.retell();
         this.flush();
         this.claim();
         return;

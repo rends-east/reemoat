@@ -25,6 +25,7 @@ import { Mask } from "../mask.js";
 import type { ManagedSession, SessionRegistry, SessionSnapshot } from "../registry.js";
 import { ModelNotPinnedError } from "../session.js";
 import { Outgoing, runEvent, Said, storable } from "./events.js";
+import { RunServers } from "./ext.js";
 import type { Given } from "./given.js";
 import { FolderError, type Folders, type FolderStay, type FolderWait, type Handover } from "./folders.js";
 import { descendants, killPids } from "./killtree.js";
@@ -86,6 +87,7 @@ interface Run {
   started: boolean;
   /** What was written for the agent. */
   given: TeamRunGiven | null;
+  servers: RunServers | null;
   finish: Finish | null;
   sent: Sent | null;
   cancelled: boolean;
@@ -99,7 +101,7 @@ interface Run {
 }
 
 function newRun(claimed: TeamClaimedRun): Run {
-  const mask = Mask.of(claimed.settings);
+  const mask = Mask.of(claimed.settings, (claimed.servers ?? []).flatMap((one) => Object.values(one.env ?? {})));
   return {
     claimed,
     mask,
@@ -115,6 +117,7 @@ function newRun(claimed: TeamClaimedRun): Run {
     seq: 0,
     started: false,
     given: null,
+    servers: null,
     finish: null,
     sent: null,
     cancelled: false,
@@ -210,6 +213,10 @@ export class TeamRunner {
 
   holding(): TeamHolding[] {
     return [...this.runs.values()].filter((run) => !run.orphaned).map((run) => ({ run: run.claimed.run, attempt: run.claimed.attempt }));
+  }
+
+  onAgentsForgotten(listener: () => void): () => void {
+    return this.registry.sessionRuntime.onForgotten?.(listener) ?? (() => {});
   }
 
   async harnesses(): Promise<TeamHarness[]> {
@@ -460,7 +467,7 @@ export class TeamRunner {
         return null;
       });
       if (laid === null || run.cancelled || this.closing) return;
-      managed = await this.open(claimed, stay.cwd);
+      managed = await this.open(run, stay.cwd);
       if (run.cancelled || this.closing) return;
       const short = await this.effort(managed, claimed.settings?.effort ?? null);
       if (short !== null) {
@@ -473,7 +480,7 @@ export class TeamRunner {
       run.wait = null;
       run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
       this.changed();
-      const prompt = [stay.notice, claimed.prompt, laid.note].filter((part) => part !== null && part !== "").join("\n\n");
+      const prompt = [stay.notice, claimed.prompt, laid.note, this.told(run)].filter((part) => part !== null && part !== "").join("\n\n");
       end = await this.follow(run, managed, prompt);
       text = run.said.final;
       if (end.outcome === "succeeded" && !run.cancelled && !this.closing) {
@@ -491,6 +498,7 @@ export class TeamRunner {
           await this.release(managed);
           // Whoever takes the conversation up later starts it without them.
           managed.setRunSettings(null);
+          managed.setRunServers(null);
           killPids(tree);
           this.stopping.delete(managed.id);
           run.handle = null;
@@ -499,6 +507,7 @@ export class TeamRunner {
         this.warn(`team run ${claimed.run}: could not clear its processes: ${describeError(error)}`);
       }
       try {
+        await run.servers?.close();
         this.files?.remove(claimed.run);
       } catch (error) {
         this.warn(`team run ${claimed.run}: could not remove what it was given: ${describeError(error)}`);
@@ -520,14 +529,34 @@ export class TeamRunner {
   private async lay(run: Run): Promise<{ note: string }> {
     const { claimed } = run;
     const skills = claimed.skills ?? [];
+    const servers = claimed.servers ?? [];
     if (this.files === null || this.tools === null) {
-      if (skills.length > 0) throw new Error("this machine takes no skills");
+      if (skills.length + servers.length > 0) throw new Error("this machine takes no skills or tool servers");
       return { note: "" };
     }
     const tools = this.tools;
     const laid = await this.files.lay(claimed.run, skills, (skillId) => tools.bundle(claimed, skillId, run.abort.signal));
     run.given = laid.given;
+    if (servers.length > 0) {
+      const made = RunServers.create({ servers, folder: await this.files.folder(claimed.run), gateway: (serverId, message, signal) => tools.gateway(claimed, serverId, message, signal) });
+      run.servers = made;
+      // A cancelled run's processes go at once, not when its turn is done with.
+      run.abort.signal.addEventListener("abort", () => void made.close(), { once: true });
+      if (run.abort.signal.aborted) void made.close();
+    }
     return laid;
+  }
+
+  /** Records what the agent was launched with, and answers what its prompt is to say of the rest. */
+  private told(run: Run): string {
+    const offered = new Set(run.servers?.offered ?? []);
+    const names = run.servers?.names ?? [];
+    const left = names.filter((name) => !offered.has(name));
+    if (run.given !== null) {
+      run.given.servers = names.filter((name) => offered.has(name));
+      run.given.not.push(...left.map((name) => ({ name, why: "tools_unsupported" })));
+    }
+    return left.length === 0 ? "" : `The tools of these servers are not available to this agent here: ${left.join(", ")}.`;
   }
 
   /** Why the run's effort could not be set, or null. */
@@ -547,12 +576,14 @@ export class TeamRunner {
     return failure(error.code, hidden(error.message, [path, await real(path)]));
   }
 
-  private async open(claimed: TeamClaimedRun, cwd: string): Promise<ManagedSession> {
+  private async open(run: Run, cwd: string): Promise<ManagedSession> {
+    const { claimed } = run;
     const earlier = claimed.resume === null ? undefined : this.registry.get(claimed.resume);
     if (earlier !== undefined) {
       await this.stopping.get(earlier.id);
       if (earlier.resumable && earlier.agent === claimed.harness && (await real(earlier.requestedCwd)) === (await real(cwd))) {
         earlier.setRunSettings(claimed.settings ?? null);
+        earlier.setRunServers(run.servers);
         try {
           await earlier.resume();
           return earlier;
@@ -560,12 +591,13 @@ export class TeamRunner {
           const why = describeError(error);
           this.warn(`${earlier.id}: not resumed for team run ${claimed.run}: ${Mask.of(claimed.settings)?.text(why) ?? why}`);
           earlier.setRunSettings(null);
+          earlier.setRunServers(null);
           void this.release(earlier);
         }
       }
     }
     // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
-    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, runSettings: claimed.settings ?? null });
+    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, runSettings: claimed.settings ?? null, runServers: run.servers });
   }
 
   private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {

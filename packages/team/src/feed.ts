@@ -50,7 +50,9 @@ export type FeedKind =
   | "squad.deleted"
   | "skill.changed"
   | "skill.deleted"
-  | "extensions.changed";
+  | "extensions.changed"
+  | "server.changed"
+  | "server.deleted";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { DAEMON_VERSION } from "../version.js";
 import type { PeerHub, PeerListing, SendResult } from "./hub.js";
 import { ASK_INSTRUCTIONS, ASK_PENDING, ASK_TOOL, ASK_TOOL_NAME, type PoseResult } from "./ask.js";
-import { PEER_SERVER_NAME } from "./envelope.js";
+import { PEER_SERVER_NAME, TEAM_EXT_PATH } from "./envelope.js";
 import { SEND_FILE_INSTRUCTIONS, SEND_FILE_TOOL, SEND_FILE_TOOL_NAME, sentFileText, type SendFileResult } from "./files.js";
 import type { TaskDesk } from "../tasks/desk.js";
 import { callTaskTool } from "../tasks/mcp.js";
@@ -11,6 +11,8 @@ import { BOARD_AGENT_INSTRUCTIONS, BOARD_APPLY_TOOL, DISPATCH_INSTRUCTIONS, TASK
 
 export const PEER_MCP_PATH = "/mcp";
 const MAX_BODY_BYTES = 256 * 1024;
+/** One message to an outside server. */
+const MAX_OUTSIDE_BYTES = 1024 * 1024;
 // Newest first; a client asking for one outside the list is answered with the first.
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -111,7 +113,9 @@ export class PeerMcpEndpoint {
 }
 
 async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | null, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  if ((req.url ?? "").split("?")[0] !== PEER_MCP_PATH) {
+  const path = (req.url ?? "").split("?")[0] ?? "";
+  const outside = path.startsWith(TEAM_EXT_PATH) ? path.slice(TEAM_EXT_PATH.length) : null;
+  if (path !== PEER_MCP_PATH && outside === null) {
     res.writeHead(404).end();
     return;
   }
@@ -130,7 +134,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
     res.writeHead(401).end();
     return;
   }
-  const body = await readBody(req);
+  const body = await readBody(req, outside === null ? MAX_BODY_BYTES : MAX_OUTSIDE_BYTES);
   if (body === null) {
     res.writeHead(413).end();
     return;
@@ -146,6 +150,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
     reply(res, null, { error: { code: -32600, message: "one request per POST" } });
     return;
   }
+  if (outside !== null) return relay(hub, caller, outside, message as Record<string, unknown>, res);
   // A notification or a response: nothing to answer.
   if (message.id === undefined || message.id === null) {
     res.writeHead(202).end();
@@ -206,6 +211,21 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
     // Includes 2026-07-28's server/discover, which claude and grok try first and fall back from on -32601 (measured).
     default:
       reply(res, id, { error: { code: -32601, message: "method not found" } });
+  }
+}
+
+/** A run's tool server, for the agent the run launched with it. */
+async function relay(hub: PeerHub, caller: string, name: string, message: Record<string, unknown>, res: ServerResponse): Promise<void> {
+  const gone = new AbortController();
+  res.once("close", () => gone.abort());
+  const answer = (await hub.runServers(caller)?.serve(name, message, gone.signal)) ?? null;
+  if (answer === null) {
+    res.writeHead(404).end();
+  } else if (answer.body === null) {
+    res.writeHead(202).end();
+  } else {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(answer.body));
   }
 }
 
@@ -334,12 +354,12 @@ function reply(res: ServerResponse, id: unknown, payload: { result: unknown } | 
   res.end(JSON.stringify({ jsonrpc: "2.0", id, ...payload }));
 }
 
-async function readBody(req: IncomingMessage): Promise<string | null> {
+async function readBody(req: IncomingMessage, most: number): Promise<string | null> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     total += chunk.length;
-    if (total > MAX_BODY_BYTES) return null;
+    if (total > most) return null;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");

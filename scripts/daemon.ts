@@ -65,6 +65,7 @@ import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { TaskDesk } from "../src/tasks/desk.js";
 import { Folders } from "../src/team/folders.js";
+import { endLeftServers } from "../src/team/ext.js";
 import { Given } from "../src/team/given.js";
 import { TeamLink } from "../src/team/link.js";
 import { TeamRunner } from "../src/team/runner.js";
@@ -235,6 +236,8 @@ interface AuthSetup {
   machineId: string | null;
   /** Both halves of a usable relay, or `null`. */
   relay: { relayUrl: string; tunnelKey: string } | null;
+  /** The enrolled key by itself: the team server takes it whether or not there is a relay. */
+  machineSecret: string | null;
   /** The control plane the stored identity enrolled with, for the announcement only; not REEMOAT_CONTROL_PLANE, which only enrollment reads. */
   controlPlane: string | null;
   /** How a key-set statement announced on the tunnel dial reaches the verifier; empty under the shared secret. */
@@ -245,6 +248,7 @@ const {
   verifier,
   machineId,
   relay: enrolledRelay,
+  machineSecret,
   controlPlane: enrolledControlPlane,
   keyset: keysetAnnouncements,
 } = await buildVerifier();
@@ -442,6 +446,8 @@ const teamUrl = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
 const teamDesk = teamUrl.length === 0 ? null : TeamDesk.open({ url: teamUrl, files: join(stateHome, "team-run-files"), localOnly: () => deviceGate.localOnly });
 if (teamDesk !== null) peers.serveTeam();
 const teamGiven = teamDesk === null ? null : Given.open({ root: join(stateHome, "team-runs") });
+// A daemon no longer linked still ends what the last one started for its runs.
+if (teamGiven === null) endLeftServers(join(stateHome, "team-runs"));
 // Whatever the env and the policy say: ask_question and the board's tools need no messaging switch (Q2.250, Q2.259).
 const peerEndpoint = await PeerMcpEndpoint.listen(peers, tasks, teamDesk);
 peers.setEndpoint(peerEndpoint.url);
@@ -679,12 +685,12 @@ async function recoverTeamCopies(): Promise<void> {
 function startTeamLink(local: { host: string; port: number }): void {
   const url = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
   if (url.length === 0) return;
-  if (enrolledRelay === null || local.port === 0) {
+  if (machineSecret === null || local.port === 0) {
     console.error("team: REEMOAT_TEAM_URL is set, but this machine has no enrolled key or no known port, so it does not link to it");
     return;
   }
   teamLink = TeamLink.fromEnv(process.env, {
-    key: enrolledRelay.tunnelKey,
+    key: machineSecret,
     version: DAEMON_VERSION,
     local,
     localOnly: () => deviceGate.localOnly,
@@ -936,7 +942,7 @@ async function buildVerifier(): Promise<AuthSetup> {
       console.error("REEMOAT_TOKEN is required for REEMOAT_AUTH=shared_secret.");
       process.exit(2);
     }
-    return { verifier: shared, machineId: null, relay: null, controlPlane: null, keyset: {} };
+    return { verifier: shared, machineId: null, relay: null, machineSecret: null, controlPlane: null, keyset: {} };
   }
 
   const controlPlane = (process.env["REEMOAT_CONTROL_PLANE"] ?? "").trim();
@@ -1069,6 +1075,7 @@ async function buildVerifier(): Promise<AuthSetup> {
       verifier: new CompositeVerifier(signed, shared),
       machineId: identity.machineId,
       relay,
+      machineSecret: identity.tunnelKey,
       controlPlane: announcedControlPlane(identity.controlPlane),
       keyset,
     };
@@ -1077,6 +1084,7 @@ async function buildVerifier(): Promise<AuthSetup> {
     verifier: signed,
     machineId: identity.machineId,
     relay,
+    machineSecret: identity.tunnelKey,
     controlPlane: announcedControlPlane(identity.controlPlane),
     keyset,
   };

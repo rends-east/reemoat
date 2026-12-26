@@ -165,7 +165,7 @@ async function run(prompt: string, more: Partial<TeamClaimedRun> = {}): Promise<
     for (const message of runner.outbox()) {
       sent.push(message);
       if (message.type === "run_started") session = message.session;
-      if (message.type === "hello" || message.type === "claim") continue;
+      if (message.type === "hello" || message.type === "claim" || message.type === "agents") continue;
       runner.ack(message.id);
       if (message.type !== "run_finished") continue;
       live.delete(token);

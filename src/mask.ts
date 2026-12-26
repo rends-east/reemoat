@@ -8,9 +8,9 @@ export class Mask {
   private constructor(private readonly secrets: readonly string[]) {}
 
   /** Null where there is nothing long enough to hide. */
-  static of(settings: TeamRunSettings | null | undefined): Mask | null {
-    if (settings === null || settings === undefined) return null;
-    const values = [...Object.values(settings.env), ...argSecrets(settings.args)].filter((value) => value.length >= MIN_CHARS);
+  static of(settings: TeamRunSettings | null | undefined, more: readonly string[] = []): Mask | null {
+    const own = settings === null || settings === undefined ? [] : [...Object.values(settings.env), ...argSecrets(settings.args)];
+    const values = [...own, ...more].filter((value) => value.length >= MIN_CHARS);
     // As written inside a JSON string too: a printed environment is one.
     const all = [...new Set(values.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]))];
     return all.length === 0 ? null : new Mask(all.sort((a, b) => b.length - a.length));

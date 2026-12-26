@@ -20,7 +20,9 @@ import {
   peerMessage,
   peerNotice,
   PEER_SERVER_NAME,
+  TEAM_EXT_PATH,
 } from "./envelope.js";
+import type { RunServers } from "../team/ext.js";
 
 export const MAX_PEER_MESSAGE_CHARS = 32_000;
 /** Turns other agents may cause in a session with no message from its person in between. */
@@ -388,7 +390,8 @@ export class PeerHub {
     const session = this.registry.get(sessionId);
     const messaging = this.allowed && session?.peerMessages !== false;
     // Also served with messaging off: a question or a file is for the session's own person, which no messaging switch is about (Q2.250, Q2.252).
-    if (!messaging && session?.takesPosedQuestions !== true && session?.sendsFiles !== true && !(this.tasksServed && session?.teamRun !== true) && !(this.teamServed && session?.teamRun === true)) return [];
+    const outside = session?.runServers ?? null;
+    if (!messaging && session?.takesPosedQuestions !== true && session?.sendsFiles !== true && !(this.tasksServed && session?.teamRun !== true) && !(this.teamServed && session?.teamRun === true) && outside === null) return [];
     const bearer = launch?.bearer ?? null;
     const token = bearer?.token ?? randomBytes(32).toString("base64url");
     this.tokenBySession.set(sessionId, token);
@@ -398,14 +401,12 @@ export class PeerHub {
       () => this.retireBearer(sessionId, token),
       () => this.retireBearer(sessionId, token),
     );
+    // claude's adapter puts headers on its CLI's argv, and the CLI expands this from its own environment (Q2.236).
+    const headers = [{ name: "Authorization", value: bearer === null ? `Bearer ${token}` : `Bearer \${${bearer.env}}` }];
+    const root = new URL(this.endpoint).origin;
     return [
-      {
-        type: "http",
-        name: PEER_SERVER_NAME,
-        url: this.endpoint,
-        // claude's adapter puts headers on its CLI's argv, and the CLI expands this from its own environment (Q2.236).
-        headers: [{ name: "Authorization", value: bearer === null ? `Bearer ${token}` : `Bearer \${${bearer.env}}` }],
-      },
+      { type: "http", name: PEER_SERVER_NAME, url: this.endpoint, headers },
+      ...(outside?.offer() ?? []).map((name) => ({ type: "http" as const, name, url: `${root}${TEAM_EXT_PATH}${name}`, headers })),
     ];
   }
 
@@ -443,6 +444,10 @@ export class PeerHub {
 
   listsTeam(callerId: string): boolean {
     return this.registry.get(callerId)?.teamRun === true;
+  }
+
+  runServers(callerId: string): RunServers | null {
+    return this.registry.get(callerId)?.runServers ?? null;
   }
 
   listsTeamChat(callerId: string): boolean {

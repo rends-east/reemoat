@@ -24,6 +24,8 @@ export type TeamToolResult = { ok: true; answer: Record<string, unknown> } | { o
 const TIMEOUT_MS = 30_000;
 const ANSWER_BYTES = 8 * 1024 * 1024;
 const TRANSFER_MS = 10 * 60_000;
+/** A little over what the team server gives a server to answer. */
+const GATEWAY_MS = 70_000;
 const FILE_BYTES = 100 * 1024 * 1024;
 const FILES_MAX = 20;
 const LIST_MAX = 100;
@@ -462,6 +464,22 @@ export class TeamDesk {
       throw new Error(`a skill was not to be had: the team server answered ${response.status}`);
     }
     return { name: said.name, description: said.description, text: said.text, files: files! };
+  }
+
+  /** One message to a remote server, through the team server and with that run's own token. */
+  async gateway(run: { workspace: string; token: string }, serverId: string, message: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown> | null> {
+    if (this.localOnly()) throw new Error("this machine is kept to its owner's own computer");
+    const response = await fetch(`${this.url}/team/v1/workspaces/${encodeURIComponent(run.workspace)}/gateway/${encodeURIComponent(serverId)}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${run.token}`, "content-type": "application/json" },
+      body: JSON.stringify(message),
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(GATEWAY_MS)]),
+    });
+    if (response.status === 202) return null;
+    const said = (await bounded(response)).replaceAll(run.token, "[hidden]");
+    if (!response.ok) throw new Error(`the team server answered ${response.status}`);
+    return JSON.parse(said) as Record<string, unknown>;
   }
 
   async call(sessionId: string, name: string, args: Args): Promise<TeamToolResult> {

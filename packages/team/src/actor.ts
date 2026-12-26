@@ -71,6 +71,7 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "PUT", path: /^\/skills\/\w+\/files$/, fields: ["path", "content", "baseRevision"] },
   { method: "DELETE", path: /^\/skills\/\w+\/files\/\w+$/ },
   { method: "GET", path: /^\/runs\/\w+\/skills\/\w+$/ },
+  { method: "POST", path: /^\/gateway\/\w+$/ },
   { method: "GET", path: /^\/agents$/ },
   { method: "GET", path: /^\/agents\/\w+$/ },
   { method: "POST", path: /^\/tasks\/\w+\/comments$/, fields: ["text", "parentId", "kind", "suppressAgentIds", "fileIds"] },

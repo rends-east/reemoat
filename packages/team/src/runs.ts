@@ -22,6 +22,7 @@ import { wakeAnswer, wakeBarred, wakeEnded, wakePrompt, wakeStarted } from "./wa
 import { clean, cleanJson, newId, notFound, Refusal } from "./refusal.js";
 import { failed } from "./retry.js";
 import type { Vault } from "./secrets.js";
+import { claimedServers } from "./servers.js";
 import { judgeRole, roleIn, taskSquad, type SquadRole } from "./squads.js";
 import { guest, need, requireSight, seenRun, seesProject, sightOf, taskCondition, type Scope, type Sight } from "./sight.js";
 
@@ -415,9 +416,10 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       }
       const own = settingsFor(row, vault);
       const extensions = "code" in own ? own : await claimedSkills(unit.db, row);
-      const outdated = "skills" in extensions && extensions.skills.length > 0 && !row.extensions;
-      const lacking = outdated ? { code: "machine_outdated", message: "that machine has to be updated before it can run an agent with skills" } : "code" in extensions ? extensions : null;
-      if ("code" in own || lacking !== null || !("skills" in extensions)) {
+      const tools = "code" in extensions ? extensions : await claimedServers(unit.db, row, vault);
+      const outdated = "skills" in extensions && "servers" in tools && extensions.skills.length + tools.servers.length > 0 && !row.extensions;
+      const lacking = outdated ? { code: "machine_outdated", message: "that machine has to be updated before it can run an agent with skills or tool servers" } : "code" in tools ? tools : null;
+      if ("code" in own || lacking !== null || !("skills" in extensions) || !("servers" in tools)) {
         const why = lacking!;
         const ended = await unit.db.query("UPDATE runs SET status = 'failed', error_code = $2, error_message = $3, finished_at = $4, cancelling = false WHERE id = $1 RETURNING *", [
           row.id,
@@ -451,6 +453,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         ...(row.fire_number === null ? {} : { fire: { id: row.fire_id, number: row.fire_number, title: row.fire_title } }),
         ...(own.settings === null ? {} : { settings: own.settings }),
         ...(extensions.skills.length === 0 ? {} : { skills: extensions.skills }),
+        ...(tools.servers.length === 0 ? {} : { servers: tools.servers }),
       };
       bytes += Buffer.byteLength(JSON.stringify(run)) + 1;
       // What one message cannot carry waits for the next claim.

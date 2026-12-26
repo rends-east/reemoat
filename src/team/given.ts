@@ -4,6 +4,8 @@ import { dirname, join, resolve, sep } from "node:path";
 
 import type { TeamClaimedSkill, TeamRunGiven } from "@reemoat/protocol";
 
+import { endLeftServers } from "./ext.js";
+
 /** What a run's agent is given as files: under the daemon's state, never in the working folder, gone with the run. */
 
 export interface SkillBundle {
@@ -65,13 +67,22 @@ export class Given {
   /** What a daemon that died left here is emptied. */
   static open(options: { root: string }): Given {
     const root = resolve(options.root);
+    // Their records go with the folder, so the processes they name are ended first.
+    endLeftServers(root);
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root, { recursive: true, mode: 0o700 });
     return new Given(root);
   }
 
+  /** The run's own folder, made if it is not there. */
+  async folder(runId: string): Promise<string> {
+    const folder = join(this.root, runId);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    return folder;
+  }
+
   async lay(runId: string, skills: TeamClaimedSkill[], load: (skillId: string) => Promise<SkillBundle>): Promise<Laid> {
-    const given: TeamRunGiven = { instructions: true, skills: [], not: [] };
+    const given: TeamRunGiven = { instructions: true, skills: [], servers: [], not: [] };
     const listed: string[] = [];
     const taken = new Set<string>();
     for (const skill of skills) {

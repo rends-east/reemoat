@@ -15,6 +15,7 @@ import { GitSync } from "./gitsync.js";
 import { Hub } from "./hub.js";
 import { Identity } from "./identity.js";
 import { Live, type LiveTicket } from "./live.js";
+import { Outside, type OutsideHooks } from "./outside.js";
 import { rememberPerson } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { Vault } from "./secrets.js";
@@ -37,6 +38,10 @@ export interface TeamOptions {
   filesDir: string | null;
   /** 32 bytes in base64, which agents' secrets are sealed under; without one they are stored plain. */
   secretKey?: string | null;
+  /** This server's own address, which nothing it is asked to fetch may name. */
+  publicUrl?: string | null;
+  /** For tests alone: there is no environment switch for these. */
+  outside?: OutsideHooks;
   /** The built page's folder; without one only identity and the team answer. */
   pageDir?: string | null;
   /** Where GitHub's API and its web pages are; the public service when absent. */
@@ -73,6 +78,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const onWarning = options.onWarning ?? ((): void => {});
   const host = options.host ?? "127.0.0.1";
   const vault = Vault.create(options.secretKey);
+  const outside = Outside.create({ hooks: options.outside, publicUrl: options.publicUrl });
   // Before anything is opened, so a folder that cannot be made leaves nothing running.
   const store = options.filesDir === null ? null : await folderStore(options.filesDir);
   const front = await Front.create({ identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning });
@@ -86,7 +92,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   hub.onGone = (machineId) => live.drop(machineId);
   const gitAt = gitAddresses(options.githubApiUrl, options.githubWebUrl);
   let gitSync: GitSync | null = null;
-  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, onGit: (git) => (gitSync = GitSync.create(git)) });
+  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, onGit: (git) => (gitSync = GitSync.create(git)) });
   const answer = getRequestListener(app.fetch);
   const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
 

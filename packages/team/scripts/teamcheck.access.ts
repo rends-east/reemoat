@@ -1,4 +1,4 @@
-import { Tape, check, type World } from "./teamcheck.world.js";
+import { Tape, check, until, type World } from "./teamcheck.world.js";
 
 export async function access(w: World): Promise<void> {
   const ann = w.person("ann");
@@ -57,6 +57,18 @@ export async function access(w: World): Promise<void> {
   }
   check("nor take her agent", (await w.call(bob, "POST", `/workspaces/${bobs}/tasks`, { title: "x", agentId: agent })).status >= 400, true);
   check("ann's title stands", (await w.call(ann, "GET", `/workspaces/${desk}/tasks/${task.id}`)).body.title, "secret");
+
+  const late = w.machine(ann, "late");
+  const line = await Tape.open(`${w.url}/team/v1/machine/link`, late.key);
+  const claude = { id: "claude", name: "Claude" };
+  line.send({ type: "hello", protocol: 1, version: "0", harnesses: [claude], holding: [] });
+  await line.wait((one) => one.type === "welcome");
+  const offers = async (): Promise<string[]> => ((await w.call(ann, "GET", `/workspaces/${ws}/machines`)).body.machines as any[]).find((one) => one.id === late.id)?.harnesses.map((one: any) => one.id);
+  check("a machine offers what it said as it linked", await offers(), ["claude"]);
+  line.send({ type: "something_newer" });
+  line.send({ type: "agents", harnesses: [claude, { id: "codex", name: "Codex" }] });
+  check("what it says later takes its place, on the same link, a message nobody knows passed over", [await until(async () => (await offers()).length === 2), await offers(), line.closed], [true, ["claude", "codex"], null]);
+  line.close();
 
   check("a person's key does not open a machine's link", (await Tape.open(`${w.url}/team/v1/machine/link`, ann.key)).status, 401);
   check("nor does no key", (await Tape.open(`${w.url}/team/v1/machine/link`)).status, 401);

@@ -1,7 +1,10 @@
+import { spawn } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { parseMachineMessage, type TeamClaimedRun, type TeamMachineMessage } from "@reemoat/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -41,6 +44,7 @@ server.on("upgrade", (request, raw, head) =>
       if (!parsed.ok) return;
       const message = parsed.message;
       heard.push(message);
+      if (message.type === "agents") return;
       if (message.type === "hello") return opened.send(JSON.stringify({ type: "welcome", protocol: 1, machine: "m_1", owner: "u_1" }));
       if (message.type === "claim") return opened.send(JSON.stringify({ type: "claimed", id: message.id, runs: queued.splice(0, message.max) }));
       if (message.type === "run_started") onStarted(message.run, message.attempt);
@@ -60,7 +64,8 @@ async function until<T>(read: () => T | null | undefined | false, ms = 15_000): 
   return null;
 }
 
-const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("daemoncheck-team-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, fakeRuntime(), null);
+const runtime = fakeRuntime();
+const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("daemoncheck-team-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, runtime, null);
 const runner = new TeamRunner({ registry, folders: Folders.open({ root: tmp("daemoncheck-team-copies-") }) });
 const options = { key: "k", version: "0.0.0", local: { host: "127.0.0.1", port: 1 }, runner, reconnectMinMs: 20 };
 
@@ -75,6 +80,18 @@ link.reconsider();
 check("opened again, it links", (await until(() => link.connected)) !== null, true);
 const greeting = await until(() => heard.find((one) => one.type === "hello"));
 check("and says it can run a chat", greeting?.type === "hello" && greeting.chats, true);
+
+const said = (): string[][] => heard.flatMap((one) => (one.type === "agents" ? [one.harnesses.map((harness) => harness.id)] : []));
+runtime.forgetAvailability();
+await pause(300);
+check("looked again and found the same, nothing is said", said(), []);
+const listed = runtime.availability.bind(runtime);
+runtime.availability = async () => [...(await listed()), { id: "late", displayName: "Late", available: true, installable: false, loggedIn: true, hint: null, lastStartRefusal: null }];
+runtime.forgetAvailability();
+check("an agent installed since is said, with no new connection", [(await until(() => said().at(-1)))?.includes("late"), dials], [true, 1]);
+runtime.availability = listed;
+runtime.forgetAvailability();
+check("and one removed", [(await until(() => said().length === 2 && said().at(-1)))?.includes("late"), dials], [false, 1]);
 
 const cwd = tmp("daemoncheck-team-cwd-");
 const claimed = (run: string, attempt: number, prompt: string): TeamClaimedRun => ({
@@ -219,6 +236,28 @@ check("nor after a restart of the daemon", await boardOf(second, team.id, ordina
 for (const one of tools) await one.endpoint.close();
 await second.registry.shutdown();
 stores.close();
+
+// The real daemon, enrolled where there is no relay: the team link needs the enrolled key alone.
+const dials0 = dials;
+const keys: (string | undefined)[] = [];
+server.on("upgrade", (request) => keys.push(request.headers.authorization));
+const { publicKey } = generateKeyPairSync("ed25519");
+server.on("request", (request, response) => {
+  if (request.url !== "/v1/enroll") return void response.writeHead(404).end();
+  response.writeHead(200, { "content-type": "application/json" });
+  response.end(JSON.stringify({ machineId: "m_bare", issuer: "bare", keys: [{ kid: "k1", jwk: publicKey.export({ format: "jwk" }) }], tunnelKey: "tk_bare", relay: null }));
+});
+const home = tmp("daemoncheck-team-home-");
+const daemon = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./daemon.ts", import.meta.url))], {
+  cwd: fileURLToPath(new URL("..", import.meta.url)),
+  env: { PATH: "/usr/bin:/bin", HOME: home, REEMOAT_HOME: join(home, ".reemoat"), REEMOAT_ROOTS: home, REEMOAT_PORT: "0", REEMOAT_AUTH: "signed", REEMOAT_CONTROL_PLANE: url, REEMOAT_ENROLL_CODE: "ec_bare", REEMOAT_TEAM_URL: url, REEMOAT_PLUGINS: "0", REEMOAT_AGENT_UPDATES: "off", REEMOAT_MODEL_GATEWAY: "off" },
+  stdio: "ignore",
+});
+const gone = new Promise<void>((resolve) => daemon.once("exit", () => resolve()));
+await until(() => dials > dials0, 30_000);
+check("a daemon enrolled with no relay opens its link to the team server, by its enrolled key", [dials - dials0, keys.at(-1)], [1, "Bearer tk_bare"]);
+daemon.kill("SIGTERM");
+await gone;
 
 sockets.close();
 server.closeAllConnections();

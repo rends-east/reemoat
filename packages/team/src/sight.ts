@@ -225,6 +225,8 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
     case "skill.changed":
     case "skill.deleted":
     case "extensions.changed":
+    case "server.changed":
+    case "server.deleted":
       return outsider ? HIDDEN : { kind, data };
     case "autopilot.changed":
     case "autopilot.deleted":

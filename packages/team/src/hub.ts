@@ -262,6 +262,11 @@ export class Hub {
     const answer = (reply: TeamServerMessage): void => {
       if (link.socket.readyState === WebSocket.OPEN) link.socket.send(JSON.stringify(reply));
     };
+    if (message.type === "agents") {
+      const harnesses = message.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
+      await this.options.pool.query("UPDATE machines SET harnesses = $2 WHERE id = $1", [machineId, JSON.stringify(harnesses)]);
+      return this.notify(machineId);
+    }
     if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell, this.options.vault) });
     let ack: Ack;
     if (message.type === "run_waiting") ack = await waitRun(feed, machineId, message.run, message.attempt, message.folder, message.by);

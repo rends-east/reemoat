@@ -255,6 +255,7 @@ export class LocalRuntime implements SessionRuntime {
   private readonly loginProbed = new Map<AgentId, { at: number; value: boolean | null }>();
   private readonly loginInFlight = new Map<AgentId, Promise<boolean | null>>();
   private probeGeneration = 0;
+  private readonly forgotten = new Set<() => void>();
 
   // Deliberately in memory and not cleared by forgetAvailability: a durable record outlives its truth (Q7.99).
   private readonly startRefused = new Map<AgentId, StartRefusal>();
@@ -366,6 +367,12 @@ export class LocalRuntime implements SessionRuntime {
     // Safe to clear: each in-flight decision's cleanup deletes only the entry it still owns.
     this.cliInFlight.clear();
     forgetPathHits();
+    for (const listener of this.forgotten) listener();
+  }
+
+  onForgotten(listener: () => void): () => void {
+    this.forgotten.add(listener);
+    return () => this.forgotten.delete(listener);
   }
 
   /** The command comes from AGENT_LOGIN, never a request; detached so the kill ladder reaches the whole group. */
