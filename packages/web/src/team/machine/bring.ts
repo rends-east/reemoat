@@ -50,18 +50,8 @@ export function mapping(tasks: readonly TaskSnapshot[], board: Board | null): Ma
   return [...out.values()];
 }
 
+/** The server answers a key used before with the task it made then, so a second press makes nothing. */
 export const importKey = (machineId: string, taskId: string): string => `board:${machineId}:${taskId}`;
-
-/** The last line of a brought task's description, by which a second press knows it. */
-export const markerLine = (machineId: string, taskId: string): string => `Brought from a machine's board: ${importKey(machineId, taskId)}`;
-
-export const broughtAs = <T extends { description: string }>(tasks: readonly T[], machineId: string, taskId: string): T | undefined =>
-  tasks.find((one) => one.description.split("\n").includes(markerLine(machineId, taskId)));
-
-export function descriptionOf(brief: string, machineId: string, taskId: string): string {
-  const tail = `\n\n${markerLine(machineId, taskId)}`;
-  return `${brief.slice(0, TEXT_MAX - tail.length)}${tail}`;
-}
 
 const when = (ms: number): string => new Date(ms).toLocaleString("en", { month: "long", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -86,7 +76,7 @@ export interface Tally {
   failed: { title: string; why: string }[];
 }
 
-type Server = Pick<TeamClient, "tasks" | "createTask" | "patchTask" | "labels" | "createLabel" | "uploadFile" | "timeline" | "comment">;
+type Server = Pick<TeamClient, "createTask" | "patchTask" | "labels" | "createLabel" | "uploadFile" | "attachFiles" | "timeline" | "comment">;
 
 /** Nothing on the machine is changed, nobody is assigned and no run starts. */
 export async function bring(options: {
@@ -102,7 +92,6 @@ export async function bring(options: {
 }): Promise<Tally> {
   const { server, machine, machineId, workspace: w, projectId, tasks, board, words } = options;
   const tally: Tally = { came: 0, there: 0, failed: [] };
-  const held = (await server.tasks(w)).tasks;
   const labels = new Map((await server.labels(w)).map((one) => [one.name.toLowerCase(), one.id]));
 
   const labelIds = async (names: readonly string[], title: string): Promise<string[]> => {
@@ -134,11 +123,26 @@ export async function bring(options: {
   for (const [at, task] of tasks.entries()) {
     const title = (task.title.trim() || "Untitled").slice(0, TITLE_MAX);
     try {
-      const there = broughtAs(held, machineId, task.id);
-      if (there !== undefined) {
+      const made = await server.createTask(
+        w,
+        {
+          title,
+          description: task.brief.slice(0, TEXT_MAX),
+          status: targetOf(task, board),
+          labelIds: await labelIds(task.labels ?? [], title),
+          start: false,
+          ...(projectId !== null && { projectId }),
+        },
+        importKey(machineId, task.id),
+      );
+      if (made.replayed === true) {
         tally.there += 1;
-        await say(task, there.id, true);
+        await say(task, made.id, true);
       } else {
+        tally.came += 1;
+        // A project's process may hand it to somebody, which is not what was asked for.
+        if (made.agentId !== null) await server.patchTask(w, made.id, { agentId: null, start: false });
+        // After the task, so that a second press uploads nothing.
         const fileIds: string[] = [];
         for (const file of task.files ?? []) {
           try {
@@ -149,22 +153,7 @@ export async function bring(options: {
             tally.failed.push({ title, why: `The file ${file.name} did not come: ${words(cause)}` });
           }
         }
-        const made = await server.createTask(
-          w,
-          {
-            title,
-            description: descriptionOf(task.brief, machineId, task.id),
-            status: targetOf(task, board),
-            labelIds: await labelIds(task.labels ?? [], title),
-            fileIds,
-            start: false,
-            ...(projectId !== null && { projectId }),
-          },
-          importKey(machineId, task.id),
-        );
-        tally.came += 1;
-        // A project's process may hand it to somebody, which is not what was asked for.
-        if (made.agentId !== null) await server.patchTask(w, made.id, { agentId: null, start: false });
+        if (fileIds.length > 0) await server.attachFiles(w, made.id, fileIds);
         await say(task, made.id, false);
       }
     } catch (cause) {

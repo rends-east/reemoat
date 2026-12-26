@@ -9,6 +9,8 @@ import { CHECKBOX } from "../ui/kit/Field";
 import { toast } from "../ui/Toast";
 import { LAYER, useDismissible } from "../ui/overlay";
 import { X } from "lucide-react";
+import { usePicture } from "./account/pictures";
+import { TeamContext } from "./context";
 import { href } from "./route";
 import { liveStatuses, statusOf, SYSTEM, type Status } from "./statuses";
 import { dayWords, overdue } from "./ties";
@@ -112,10 +114,16 @@ export function ProjectChecks({ projects, chosen, onChange }: { projects: readon
   );
 }
 
-export function PersonAvatar({ name, size = 24 }: { name: string; size?: number }): ReactNode {
+export function PersonAvatar({ id, name, size = 24 }: { id?: string; name: string; size?: number }): ReactNode {
+  // Not `useApp`, which would redraw every avatar at every change of the store.
+  const context = useContext(TeamContext);
+  const state = context?.store.get();
+  // Names are unique on identity, so a caller holding only the name still finds its person.
+  const person = id ?? (state?.me?.name === name ? state.me.id : state?.members.find((one) => one.name === name)?.userId);
+  const picture = usePicture(person, context?.store.client.extras != null);
   return (
     <span title={name} style={{ width: size, height: size }} className="inline-flex shrink-0 overflow-hidden rounded-full">
-      <Monogram name={name} className="h-full! w-full! rounded-full! bg-raised text-fg" />
+      {picture !== null ? <img src={picture} alt="" className="h-full w-full object-cover" /> : <Monogram name={name} className="h-full! w-full! rounded-full! bg-raised text-fg" />}
     </span>
   );
 }

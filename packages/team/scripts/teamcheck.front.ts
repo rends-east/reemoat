@@ -102,13 +102,13 @@ export async function front(): Promise<void> {
     // The part that is not a visitor's.
     const before = seen.length;
     const past: string[] = [];
-    for (const path of ["/v1/admin", "/v1/admin/root", "/v1/admin?x", "/v1/admin/signing-keys", "/v1/admin/keyset/draft", "/v1/admin/machines", "/v1/admin/usersx", "/v1/ADMIN/root", "/v1/admin/users/../root", "/v1/admin/users/%2e%2e/root", "/v1/admin/users%2f..%2froot", "/v1//admin/root", "//v1/admin/root", "/v1/./admin/root", "/v1/x/../admin/root", "/v1/%61dmin/root", "/v1%2fadmin/root", "/%76%31/admin/root", "/v1/x/%2e%2e/admin/root", "/v1\\admin\\root", "/v1/%5cadmin", "/team/../v1/admin/root", "http://team.example/v1/admin/root"]) {
+    for (const path of ["/v1/admin", "/v1/admin/root", "/v1/admin?x", "/v1/admin/signing-keys", "/v1/admin/keyset/draft", "/v1/admin/machines", "/v1/admin/usersx", "/v1/ADMIN/root", "/v1/internal", "/v1/internal/accounts", "/v1/%69nternal/accounts", "/v1/x/../internal/accounts", "/V1/Internal/accounts", "/v1/admin/users/../root", "/v1/admin/users/%2e%2e/root", "/v1/admin/users%2f..%2froot", "/v1//admin/root", "//v1/admin/root", "/v1/./admin/root", "/v1/x/../admin/root", "/v1/%61dmin/root", "/v1%2fadmin/root", "/%76%31/admin/root", "/v1/x/%2e%2e/admin/root", "/v1\\admin\\root", "/v1/%5cadmin", "/team/../v1/admin/root", "http://team.example/v1/admin/root"]) {
       for (const method of ["GET", "POST"]) {
         const answer = await raw(at(), path, method);
         if (answer.status !== 404 && answer.status !== 400) past.push(`${method} ${path} ${answer.status}`);
       }
     }
-    check("keys and machines of the server cannot be reached by any spelling", [past, seen.slice(before).map((one) => one.url).filter((url) => /admin/i.test(decodeURIComponent(url)))], [[], []]);
+    check("keys and machines of the server cannot be reached by any spelling", [past, seen.slice(before).map((one) => one.url).filter((url) => /admin|internal/i.test(decodeURIComponent(url)))], [[], []]);
 
     // Bytes go through as they come, and both ends let go.
     const early = await new Promise<string>((resolve, reject) => {

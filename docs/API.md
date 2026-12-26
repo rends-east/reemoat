@@ -2,7 +2,7 @@
 
 Two services, two surfaces, and they are not the same shape. The **control
 plane** issues identity and holds accounts; the **daemon** owns sessions and runs
-on your machine.
+on your machine. The team server's routes are in [TEAM-API.md](TEAM-API.md).
 
 A client talks to both, and how it reaches the second depends on where it is. The
 control plane is always addressed directly.
@@ -104,7 +104,7 @@ a page elsewhere can neither send it nor read the refusal. A caller that sends n
 
 | | |
 |---|---|
-| `GET /agents` | What is installed, which are signed in, and which have a sign-in at all. **Every harness this machine offers**, which is the six this repository ships plus any a plugin added and has not been switched off. `installable` says which of the absent ones this daemon can fetch |
+| `GET /agents` | What is installed, which are signed in, and which have a sign-in at all. **Every harness this machine offers**: the six this repository ships, then each of the 26 in `src/acp/more.ts` whose command is on this machine (`museapp`: whose address is set), then any a plugin added and has not been switched off. A row from that table carries `label`, its name, and `proven`: `handshake` where the real program has answered this build, `none` where it has not been tried with the real program. One older than the oldest this daemon runs is `available: false` with a `hint` saying how to update. `others` names the rest of that table, those this machine has not got: `id`, `name`, `install` (the command, or where to get it), `signIn` and `proven`. `installable` says which of the absent ones this daemon can fetch |
 | `GET /agent-auth` | Where each agent's credentials go |
 | `PUT /agent-auth/:agent` · `DELETE /agent-auth/:agent` | Set or clear a pasted credential |
 | `POST /agent-auth/:agent/login` | Start a device-code login on a pty |
@@ -326,7 +326,7 @@ like a code or a fingerprint taken out (Q1.656); a name left empty is `null`.
 
 ---
 
-## The control plane — 78 routes
+## The control plane — 105 routes
 
 Holds the accounts, the machines, the grants and the fleet's signing key.
 `pnpm cpctl` drives it.
@@ -348,6 +348,10 @@ these, so a new route is private by doing nothing. "Public" is not
 | `POST /v1/provision` | Add a daemon for somebody else. Takes a `pk_`, not an account |
 | `POST /v1/register` · `POST /v1/register/confirm` | Sign up, then prove the address. A taken name answers 409; a taken address does not. Where the instance publishes legal documents (`legal.documents`), `acceptedTerms: true` is required and its absence answers `400 terms_not_accepted`; nothing about the acceptance is stored |
 | `POST /v1/forgot` · `POST /v1/reset` | Mailed recovery. `forgot` answers identically for known, unknown and unverified |
+| `POST /v1/login/second` · `POST /v1/login/second/passkey` | The second step. Where the account has a second factor, `/v1/login` and `/v1/google/finish` answer `403 two_factor_required` with `detail: {challenge, methods, expiresAt}` and no session: ten minutes, five tries, bound to that attempt. `{challenge, method: "totp"\|"recovery", code}` or `{challenge, method: "passkey", ceremony, credential}`, the latter's options from `/passkey`. `403 invalid_code` or `passkey_failed` with `detail.triesLeft`, `two_factor_challenge_expired`; wrong tries count against the account's own throttle. `POST /v1/reset` on such an account changes the password and answers `two_factor_required` |
+| `POST /v1/passkey/begin` · `POST /v1/passkey/finish` | Sign in by passkey alone: `{ceremony, options}`, then `{ceremony, credential, device?}`. Only where the server is at an https name or localhost (`409 passkeys_unavailable`) |
+| `GET /v1/google/start?to=#/…` · `GET /v1/google/callback` · `POST /v1/google/finish` | With `REEMOAT_CP_GOOGLE_CLIENT_ID` and `_SECRET`; `/v1/instance` says `signIn.google`. Start redirects to Google with `state`, `nonce` and PKCE and sets an HttpOnly cookie for that browser; the callback answers `/#google=CODE&to=…` (or `google_error`, `google_linked`, `google_proof`), and `finish {code, device?}` from the same browser turns the code, good for a minute, into a session like `/v1/login`. An account is found by its linked Google identity, else by a **confirmed** address (`email_unconfirmed` otherwise), else made where registration allows (`signup_prohibited`) |
+| `POST /v1/internal/accounts` | For the team server, which holds nobody's credential: `{ids}` (up to 200) answers `{live}`, those that exist and are switched on. `Authorization: Bearer $REEMOAT_CP_TEAM_KEY`; `404` with the variable unset, and the front never forwards it |
 
 ### Your own account
 
@@ -368,6 +372,24 @@ password is asked for none (Q1.667).
 | `PUT /v1/me/keys/current/binding` | `{publicKey, replace?}`: the X25519 key the **asking** API key dials with, so the capabilities it mints name it (Q1.661). The same key again changes nothing; another is `409 key_bound_elsewhere` with `detail.keySetAt` unless `replace: true`; a session gets `409 binding_needs_api_key`. A revoke ends it with the key |
 | `PUT /v1/me/permissions` | `{agentMessaging?, tasksMove?}` for every machine you own, answering it with `policyAt`. Off revokes every live link either end of which is yours, in the same write, so the relay refuses the next message between two machines before either daemon hears. Each machine's own switch is kept under it. Q1.654 |
 | `PUT /v1/me/email` · `POST /v1/me/email/verify` | The address is the recovery channel, so changing it takes `{email, currentPassword}` |
+
+#### How you get in
+
+A **session** only: an API key answers `403 session_required`. A change to the ways in takes `proof`:
+`{kind: "password", password}`, `{kind: "totp"\|"recovery", code}`, `{kind: "passkey", ceremony, credential}` or
+`{kind: "google", code}`. With a second factor on, only the factor kinds are taken; else the password; else
+(no password) a fresh Google sign-in. A missing or wrong kind is `403 proof_required` with `detail.methods`.
+
+| | |
+|---|---|
+| `GET /v1/me/security` | What is on: password, second factor and recovery codes left, passkeys, the linked Google account, the picture's version |
+| `POST /v1/me/proof/passkey` | Options for proving a change with a passkey |
+| `POST` · `DELETE /v1/me/two-factor/totp` · `POST /v1/me/two-factor/totp/confirm` | Set up an authenticator (`{secret, uri}`, on after one right code) and remove it. Needs `REEMOAT_CP_SECRET_KEY` (`409 two_factor_unavailable`). The first factor answers ten `recoveryCodes`, once |
+| `POST /v1/me/two-factor/recovery-codes` · `POST /v1/me/two-factor/disable` | New codes; turn the second step off, authenticator, passkeys and codes together |
+| `POST /v1/me/passkeys/begin` · `POST /v1/me/passkeys` · `PATCH` · `DELETE /v1/me/passkeys/:id` | Register (up to 20), rename and remove |
+| `POST /v1/me/google/start` · `DELETE /v1/me/google` | `{purpose: "link"\|"proof", proof, to}` answers `{url}`; unlink. The last way in cannot be removed (`409 last_way_in`). An account with no password sets one only by the reset letter (`409 password_by_reset`) |
+| `PATCH /v1/me` | `{name}`, by the same rules as at sign-up, three changes a day; `409 name_taken` |
+| `PUT` · `DELETE /v1/me/picture` · `GET /v1/pictures?ids=` · `GET /v1/users/:id/picture?v=` | The body is the image itself: PNG, JPEG or WebP by its bytes, 1 MiB at most. The list answers the version of each who has one |
 
 ### Machines and tokens
 
@@ -394,6 +416,7 @@ password change is refused all of it by a second positional gate.
 | `GET` · `POST /v1/admin/users` · `DELETE /v1/admin/users/:id` | `isAdmin: true` takes `currentPassword`. Delete is irreversible; disable is not. Somebody else's account only: your own is `POST /v1/me/delete` |
 | `POST /v1/admin/users/:id/disable` · `/enable` · `/invite` | Suspend and restore an account, or mail an invitation |
 | `PUT` · `DELETE /v1/admin/users/:id/machine-limit` | The commercial limit, per person |
+| `DELETE /v1/admin/users/:id/two-factor` | For somebody locked out: turns their second step off, ends their sessions and writes a log line. Not your own (`409 cannot_disable_self`). The user list says `twoFactor` |
 | `GET` · `POST · PATCH /v1/admin/machines[/:id]` | Every machine in the fleet, whoever owns it |
 | `POST /v1/admin/machines/:id/enrollments` · `/revoke` · `PUT /v1/admin/machines/:id/owner` | Mint a code, revoke a machine, adopt an ownerless one. **The enrollment mint refuses a machine that is enrolled and has an owner *or grantees*** (`409 machine_enrolled`) — redeeming a code retires the running daemon's tunnel key, so it would replace somebody's machine rather than read it; its owner mints their own. **The owner route refuses a transfer away from a live owner** (`403 machine_owned`), and refuses adopting an ownerless machine somebody holds a grant on unless they are the one being handed it (`403 machine_granted`) — so what it adopts is a row nobody depends on, and what it re-labels is a machine for the owner it already has. Adopting burns that machine's outstanding codes and says how many |
 | `DELETE /v1/admin/machines/:id/machine-key` | **Unpin a machine's static key.** A machine's X25519 key is pinned on first sight and a *different* one on a later dial is refused, which is the right answer for a substituted machine and the wrong one for a daemon whose database was legitimately rebuilt — so this is the operator's undo, and the only one. Idempotent, with `cleared` saying whether a row actually changed rather than turning the second attempt into an error. It returns `previousKey`, deliberately: it is a public key, this route is admin-only, and this is the only moment anybody can write down what *was* pinned, so refusing it would mean repairing a mismatch also destroys the evidence of what the mismatch was. `403 machine_revoked` for a revoked machine, which dials nothing and therefore has no pin to repair |

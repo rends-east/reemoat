@@ -11,6 +11,7 @@ import { NotBuilt } from "./parts";
 import { PasswordWall } from "./PasswordWall";
 import { rightsOf } from "./roles";
 import { useOauthReturn } from "./apps/oauth";
+import { useConsent } from "./connections/consent";
 import { at, go, href, parseRoute, useRoute, type Route, type Section } from "./route";
 import { useTeam, type TeamStore } from "./store";
 import { SavedViews } from "./views/SavedViews";
@@ -53,6 +54,7 @@ const OauthPage = lazy(() => import("./apps/OauthPage").then((module) => ({ defa
 const AppPage = lazy(() => import("./apps/AppPage").then((module) => ({ default: module.AppPage })));
 const NewAppPage = lazy(() => import("./apps/AppPage").then((module) => ({ default: module.NewAppPage })));
 const AppAccountPage = lazy(() => import("./apps/AppAccount").then((module) => ({ default: module.AppAccountPage })));
+const ConsentPage = lazy(() => import("./connections/ConsentPage").then((module) => ({ default: module.ConsentPage })));
 const AccountPage = lazy(() => import("./account/AccountPage").then((module) => ({ default: module.AccountPage })));
 const ServerPage = lazy(() => import("./account/ServerPage").then((module) => ({ default: module.ServerPage })));
 
@@ -78,6 +80,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const starts = useStartAsk(store);
   const returned = useSetupReturn();
   const signedInto = useOauthReturn();
+  const asked = useConsent();
   const ui = useMemo<Ui>(
     () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
     [starts.change],
@@ -97,7 +100,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     if (named !== undefined) void store.open(named);
   }, [store, named?.id]);
   useEffect(() => {
-    if (state.phase !== "ready" || here === null || route.outside !== null || route.slug !== null) return;
+    if (state.phase !== "ready" || here === null || asked !== null || route.outside !== null || route.slug !== null) return;
     const rest = window.location.hash.replace(/^#\/?/, "") || "work";
     // The effect runs again before the new address is read, and must not name the workspace twice.
     if (parseRoute(window.location.hash).slug !== null) return;
@@ -175,6 +178,10 @@ export function App({ store }: { store: TeamStore }): ReactNode {
       <StatusContext.Provider value={state.statuses}>
         {state.passwordOwed ? (
           <PasswordWall store={store} />
+        ) : asked !== null && (state.phase === "ready" || state.phase === "noworkspace") ? (
+          <Suspense fallback={<Loading />}>
+            <ConsentPage asked={asked} />
+          </Suspense>
         ) : returned !== null && (state.phase === "ready" || state.phase === "noworkspace" || state.phase === "signedout") ? (
           <SetupPage returned={returned} />
         ) : signedInto !== null && (state.phase === "ready" || state.phase === "noworkspace") ? (
@@ -186,12 +193,23 @@ export function App({ store }: { store: TeamStore }): ReactNode {
         ) : elsewhere && state.phase === "ready" ? (
           // Nothing is drawn under another workspace's address: its pages would ask the open one for them.
           named === undefined ? <Unknown own={here.slug} /> : <Loading />
+        ) : state.phase === "noworkspace" && route.section === "settings" && route.page === "account" ? (
+          // Your own account needs no workspace.
+          <div className="flex h-dvh flex-col bg-surface">
+            <div className="flex justify-between px-3 pt-2">
+              <Button size="sm" onClick={() => go("#/")}>Back</Button>
+              <Button size="sm" onClick={() => void store.signOut()}>Sign out</Button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col">
+              <Page route={route} />
+            </div>
+          </div>
         ) : state.phase === "ready" ? (
           <Shell route={route}>
             {barred ? null : <Page route={route} />}
           </Shell>
         ) : (
-          <Gate store={store} />
+          <Gate store={store} notice={asked === null ? null : "Sign in, and you are asked about the program that sent you here."} />
         )}
         {starts.dialog}
         {founding && <NewWorkspace onClose={() => setFounding(false)} />}
@@ -272,12 +290,12 @@ function Loading(): ReactNode {
 }
 
 /** Everything before the workspace is on screen. */
-function Gate({ store }: { store: TeamStore }): ReactNode {
+function Gate({ store, notice }: { store: TeamStore; notice: string | null }): ReactNode {
   const state = useTeam(store);
   if (state.phase === "signedout") {
     return (
       <div className="h-dvh overflow-y-auto bg-ink">
-        <SignIn notice={null} config={null} />
+        <SignIn notice={notice} config={null} />
       </div>
     );
   }
@@ -298,6 +316,10 @@ function Gate({ store }: { store: TeamStore }): ReactNode {
               </Button>
             ))}
             <WorkspaceForm onDone={() => {}} />
+            <div className="mt-3 flex justify-between gap-2">
+              <Button size="sm" onClick={() => go(href.account)}>Your account</Button>
+              <Button size="sm" onClick={() => void store.signOut()}>Sign out</Button>
+            </div>
           </>
         )}
       </div>

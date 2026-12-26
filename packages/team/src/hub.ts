@@ -276,7 +276,7 @@ export class Hub {
       await this.options.pool.query("UPDATE machines SET harnesses = $2 WHERE id = $1", [machineId, JSON.stringify(harnesses)]);
       return this.notify(machineId);
     }
-    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell, this.options.vault) });
+    if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell, this.options.vault, this.options.identity) });
     let ack: Ack;
     if (message.type === "run_waiting") ack = await waitRun(feed, machineId, message.run, message.attempt, message.folder, message.by);
     else if (message.type === "run_started") ack = await startRun(feed, machineId, message.run, message.attempt, message.session, this.tell, message.given ?? null);

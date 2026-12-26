@@ -162,7 +162,7 @@ export interface AgentReaders {
   targets: AccessTarget[];
 }
 
-/** An agent's row, which holds no arguments: whole for who may see it so, else the brief (CONTRACT-11 B). */
+/** An agent's row, which holds no arguments: whole for who may see it so, else the brief. */
 function seenAgent(sight: Sight, now: AgentReaders, data: any): unknown {
   const owner = now.ownerId === sight.userId;
   const administers = sight.role === "owner" || sight.role === "admin";

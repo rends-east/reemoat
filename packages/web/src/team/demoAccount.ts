@@ -1,5 +1,5 @@
 import { ApiError } from "../http.js";
-import type { AdminUserRow, ApiKeyRecord, SettingsAnswer } from "../cp.js";
+import type { AdminUserRow, ApiKeyRecord, Proof, Security, SettingsAnswer } from "../cp.js";
 import type { ConfigField } from "../instance.js";
 import type { Me, SessionRecord } from "../wire.js";
 import type { AccountApi } from "./account/api.js";
@@ -28,6 +28,7 @@ export function demoAccount(): AccountApi {
     person("u_mira", "Mira", { machines: 2 }),
     person("u_tom", "Tom", { hasPassword: false, emailVerified: false, sessions: 0, machines: 0 }),
     person("u_ana", "Ana", { disabled: true, email: null, emailVerified: false }),
+    Object.assign(person("u_kai", "Kai"), { twoFactor: true }),
   ];
   const stored = new Map<string, string>([
     ["registration.enabled", "false"], ["machines.per_user", "5"], ["smtp.host", "smtp.example.com"], ["smtp.port", "587"],
@@ -45,6 +46,18 @@ export function demoAccount(): AccountApi {
   });
   let minted = false;
   let serial = 0;
+  let totp = false;
+  let recoveryLeft = 0;
+  let linked: { email: string | null } | null = null;
+  let picture: number | null = null;
+  let passkeys: Security["passkeys"]["list"] = [];
+  const factor = (): boolean => totp || passkeys.length > 0;
+  const proven = (proof: Proof | undefined): void => prove(proof?.kind === "password" ? proof.password : undefined);
+  const codes = (): string[] => {
+    recoveryLeft = 10;
+    return Array.from({ length: 10 }, (_, index) => `demo${index}-code${index}`);
+  };
+  const firstFactor = (): { recoveryCodes?: string[] } => (factor() ? {} : { recoveryCodes: codes() });
   const prove = (current: string | undefined): void => {
     if (current === "wrong") throw new ApiError(401, "invalid_password", "that is not your current password");
   };
@@ -126,6 +139,78 @@ export function demoAccount(): AccountApi {
     mintProvisioningKey: async () => {
       minted = true;
       return { key: "rpk_demo-provisioning-key" };
+    },
+    security: async (): Promise<Security> => ({
+      hasPassword: true,
+      twoFactor: { available: true, on: factor(), totp, recoveryLeft: factor() ? recoveryLeft : 0, methods: [...(totp ? ["totp"] : []), ...(passkeys.length > 0 ? ["passkey"] : []), ...(factor() ? ["recovery"] : [])] },
+      passkeys: { available: true, limit: 20, list: passkeys.map((one) => ({ ...one })) },
+      google: { available: true, linked },
+      picture,
+    }),
+    proofPasskey: async () => ({ kind: "passkey", ceremony: "demo", credential: { id: "demo", response: {} } }),
+    totpBegin: async (proof) => {
+      proven(proof);
+      const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+      return { secret, uri: `otpauth://totp/Reemoat:${me.name}?secret=${secret}&issuer=Reemoat` };
+    },
+    totpConfirm: async (code) => {
+      if (!/^\d{6}$/.test(code)) throw new ApiError(403, "invalid_code", "that code is not right");
+      const added = firstFactor();
+      totp = true;
+      return added;
+    },
+    totpRemove: async (proof) => {
+      proven(proof);
+      totp = false;
+    },
+    renewRecoveryCodes: async (proof) => {
+      proven(proof);
+      return { recoveryCodes: codes() };
+    },
+    disableSecondFactor: async (proof) => {
+      proven(proof);
+      totp = false;
+      passkeys = [];
+    },
+    addPasskey: async (proof, name) => {
+      proven(proof);
+      const added = firstFactor();
+      passkeys.push({ id: `pk_${(serial += 1)}`, name, createdAt: Date.now(), lastUsedAt: null });
+      return added;
+    },
+    renamePasskey: async (id, name) => {
+      passkeys = passkeys.map((one) => (one.id === id ? { ...one, name } : one));
+    },
+    removePasskey: async (id, proof) => {
+      proven(proof);
+      passkeys = passkeys.filter((one) => one.id !== id);
+    },
+    googleStart: async (purpose, proof) => {
+      if (purpose === "link") {
+        proven(proof);
+        linked = { email: me.email ?? null };
+      }
+      return { url: "" };
+    },
+    googleUnlink: async (proof) => {
+      proven(proof);
+      linked = null;
+    },
+    rename: async (name) => {
+      if (users.some((one) => one.name === name && one.id !== ME)) throw new ApiError(409, "name_taken", "that name is taken");
+      Object.assign(me, { name });
+      userOf(ME).name = name;
+      return { name };
+    },
+    putPicture: async () => {
+      picture = (picture ?? 0) + 1;
+      return { picture };
+    },
+    removePicture: async () => {
+      picture = null;
+    },
+    adminDisableSecondFactor: async (id) => {
+      Object.assign(userOf(id), { twoFactor: false });
     },
   };
 }

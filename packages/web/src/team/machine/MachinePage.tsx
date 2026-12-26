@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, Empty, SETTINGS_HEADING, SETTINGS_SECTION } from "../../ui/bits";
 import { AgentName } from "../agents/AgentLink";
 import { useApp } from "../context";
@@ -8,9 +8,15 @@ import { PageHeader } from "../shell/PageHeader";
 import { MachineUsage } from "../usage/MachineUsage";
 import type { Machine, OwnMachine } from "../types";
 import { machineDaemon, type Health, type MachineDaemon } from "./daemon";
+import { Part } from "./Part";
 import { Runtimes } from "./Runtimes";
 
 const ImportBoard = lazy(() => import("./ImportBoard").then((module) => ({ default: module.ImportBoard })));
+const Providers = lazy(() => import("./Providers").then((module) => ({ default: module.Providers })));
+const Plugins = lazy(() => import("./Plugins").then((module) => ({ default: module.Plugins })));
+const Behaviour = lazy(() => import("./Behaviour").then((module) => ({ default: module.Behaviour })));
+const Messaging = lazy(() => import("./Behaviour").then((module) => ({ default: module.Messaging })));
+const ThisMachine = lazy(() => import("./ThisMachine").then((module) => ({ default: module.ThisMachine })));
 
 const LOOK_MS = 15_000;
 
@@ -20,6 +26,7 @@ export function MachinePage({ id }: { id: string }): ReactNode {
   const machine = state.machines.find((one) => one.id === id);
   // A machine not yet linked is in the account's list alone.
   const [own, setOwn] = useState<OwnMachine | null | undefined>(undefined);
+  const [renamed, setRenamed] = useState<string | null>(null);
   useEffect(() => {
     let gone = false;
     store.client
@@ -46,16 +53,19 @@ export function MachinePage({ id }: { id: string }): ReactNode {
       </>
     );
   }
-  const name = own?.name ?? machine?.name;
+  const name = renamed ?? own?.name ?? machine?.name;
   if (name === undefined) return <PageHeader title="Machine" />;
-  return <Mine key={id} id={id} name={name} machine={machine} enrolled={machine !== undefined || own?.enrolled === true} />;
+  return <Mine key={id} id={id} name={name} machine={machine} enrolled={machine !== undefined || own?.enrolled === true} onRenamed={setRenamed} />;
 }
 
-function Mine({ id, name, machine, enrolled }: { id: string; name: string; machine: Machine | undefined; enrolled: boolean }): ReactNode {
+function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: string; machine: Machine | undefined; enrolled: boolean; onRenamed: (name: string) => void }): ReactNode {
   const { store, state } = useApp();
   const online = machine?.online === true;
   const daemon = useMemo<MachineDaemon>(() => machineDaemon(id, store.client.sessions), [store, id]);
   const [health, setHealth] = useState<Health | null>(null);
+  // Bumped by a plugin's coming and going, so the runtimes it adds are read again.
+  const [round, setRound] = useState(0);
+  const changed = useCallback(() => setRound((held) => held + 1), []);
   useEffect(() => {
     setHealth(null);
     if (!online) return;
@@ -91,13 +101,39 @@ function Mine({ id, name, machine, enrolled }: { id: string; name: string; machi
         <section aria-label="Runtimes" className={SETTINGS_SECTION}>
           <h2 className={`${SETTINGS_HEADING} mb-2`}>Runtimes</h2>
           {online && machine !== undefined ? (
-            <Runtimes machine={machine} daemon={daemon} />
+            <Runtimes key={round} machine={machine} daemon={daemon} />
           ) : (
             <p role="status" className="text-sm text-muted">
               {enrolled ? "This machine is offline. Start it to install agents or sign them in." : "Set this machine up from the Team page first."}
             </p>
           )}
         </section>
+        <Suspense fallback={null}>
+          {online && machine !== undefined ? (
+            <>
+              <Part title="Model providers">
+                <Providers key={round} daemon={daemon} />
+              </Part>
+              <Part title="Plugins">
+                <Plugins daemon={daemon} onChanged={changed} />
+              </Part>
+              <Part title="Behaviour">
+                <Behaviour daemon={daemon} machineId={id} name={name} />
+              </Part>
+            </>
+          ) : (
+            enrolled && (
+              <section aria-label="Behaviour" className={SETTINGS_SECTION}>
+                <h2 className={`${SETTINGS_HEADING} mb-2`}>Behaviour</h2>
+                <p className="mb-2 text-sm text-muted">Model providers, plugins and the rest of its settings need the machine online.</p>
+                <Messaging daemon={null} machineId={id} name={name} />
+              </section>
+            )
+          )}
+          <Part title="This machine">
+            <ThisMachine machineId={id} name={name} linked={machine !== undefined} health={online ? health : null} onRenamed={onRenamed} />
+          </Part>
+        </Suspense>
         {online && machine !== undefined && (
           <Suspense fallback={null}>
             <ImportBoard machineId={id} daemon={daemon} />

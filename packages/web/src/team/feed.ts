@@ -7,7 +7,7 @@ export interface FeedListener {
   refused(): void;
   /** Put out of the workspace, or it was deleted; nothing is asked again. */
   ended(why: "left" | "deleted"): void;
-  /** The role changed: everything is to be read again and the feed followed anew. */
+  /** The role changed, or rows are gone: everything is to be read again and the feed followed anew. */
   restart(): void;
 }
 
@@ -27,6 +27,7 @@ export interface FeedDeps {
 const LEFT = 4403;
 const DELETED = 4404;
 const ROLE_CHANGED = 4409;
+const BEHIND = 4410;
 
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 15_000;
@@ -96,7 +97,7 @@ export function follow(deps: FeedDeps, after: number, listener: FeedListener): (
     socket.onclose = (gone) => {
       if (gone?.code === LEFT) end("left");
       else if (gone?.code === DELETED) end("deleted");
-      else if (gone?.code === ROLE_CHANGED) {
+      else if (gone?.code === ROLE_CHANGED || gone?.code === BEHIND) {
         stop();
         listener.restart();
       } else again();

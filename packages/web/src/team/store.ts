@@ -315,7 +315,7 @@ export class TeamStore {
     }
   }
 
-  /** The role changed: the list says the new one, and everything is read again. */
+  /** The role changed or the feed was left behind: everything is read again. */
   private async reload(w: string): Promise<void> {
     try {
       const workspaces = await this.client.workspaces();

@@ -9,6 +9,7 @@ import { answer } from "./answer.js";
 import { transaction } from "./db.js";
 import { mayStart, release } from "./dispatch.js";
 import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
+import type { Identity } from "./identity.js";
 import { cancelChatRun, chatClaimed, chatEnded, chatPrompt } from "./chats.js";
 import { channelBarred } from "./messengers/hooks.js";
 import { record } from "./history.js";
@@ -276,7 +277,7 @@ export async function readRun(pool: pg.Pool, workspaceId: string, actor: Actor, 
   );
 }
 
-/** A tool event with its input and output blanked: its name and that it happened stay (AGT-015). */
+/** A tool event with its input and output blanked: its name and that it happened stay. */
 function withheld(kind: string, data: any): unknown {
   if (kind === "tool_call") return { ...data, rawInput: null, locations: [], title: data?.kind === "execute" ? "Run a command" : data?.title };
   if (kind === "tool_call_update") return { ...data, rawInput: null, locations: [], content: null, images: null, title: null };
@@ -329,7 +330,8 @@ export async function cancelRun(feed: Feed, workspaceId: string, userId: string,
 }
 
 /** Why a run may no longer be handed out: asked in the claiming transaction, under the workspace's lock. */
-async function barred(unit: Unit, row: pg.QueryResultRow): Promise<{ code: string | null; message: string | null } | null> {
+async function barred(unit: Unit, row: pg.QueryResultRow, live: Set<string>): Promise<{ code: string | null; message: string | null } | null> {
+  if (!live.has(row.started_by)) return { code: "invocation_not_allowed", message: "whoever started this no longer has an account that is switched on" };
   if (!admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, row.started_by)) {
     return { code: "invocation_not_allowed", message: "whoever started this may no longer start the agent" };
   }
@@ -407,7 +409,11 @@ async function promptOf(db: pg.PoolClient, row: pg.QueryResultRow): Promise<stri
  * Only runs of agents placed on this machine, at most one of an agent on a task at a time,
  * and no more of one agent's at once than it may.
  */
-export async function claimRuns(feed: Feed, machineId: string, max: number, tell: Tell, vault: Vault): Promise<TeamClaimedRun[]> {
+export async function claimRuns(feed: Feed, machineId: string, max: number, tell: Tell, vault: Vault, accounts: Pick<Identity, "live">): Promise<TeamClaimedRun[]> {
+  // Asked before the transaction, so no lock is held over the network; a run of somebody not asked about waits for the next claim.
+  const starters = await feed.write(async ({ db }) => (await db.query("SELECT DISTINCT started_by FROM runs WHERE machine_id = $1 AND status = 'queued'", [machineId])).rows.map((row) => row.started_by as string));
+  if (starters.length === 0) return [];
+  const live = await accounts.live(starters);
   return feed.write(async (unit) => {
     const waiting = await unit.db.query("SELECT DISTINCT workspace_id FROM runs WHERE machine_id = $1 AND status = 'queued'", [machineId]);
     const workspaces = waiting.rows.map((row) => row.workspace_id as string);
@@ -417,7 +423,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
     const taken = await unit.db.query(
       "UPDATE runs SET status = 'claimed', claimed_at = COALESCE(claimed_at, $4) WHERE id IN (" +
         "SELECT p.id FROM (SELECT q.id, q.ord, q.workspace_id, row_number() OVER (PARTITION BY q.workspace_id ORDER BY q.ord) AS turn FROM (SELECT r.id, r.ord, r.agent_id, r.workspace_id, row_number() OVER (PARTITION BY r.agent_id ORDER BY r.ord) AS place FROM runs r " +
-        "WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) AND (r.not_before IS NULL OR r.not_before <= $5) " +
+        "WHERE r.machine_id = $1 AND r.status = 'queued' AND r.workspace_id = ANY($2) AND r.started_by = ANY($6) AND (r.not_before IS NULL OR r.not_before <= $5) " +
         "AND (r.chat_id IS NULL OR (SELECT chats FROM machines WHERE id = $1)) " +
         "AND (r.doc_id IS NULL OR (SELECT docs FROM machines WHERE id = $1)) " +
         "AND (r.fire_id IS NULL OR r.task_id IS NOT NULL OR (SELECT automations FROM machines WHERE id = $1)) " +
@@ -430,7 +436,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         "LEFT JOIN workspace_limits l ON l.workspace_id = p.workspace_id WHERE l.at_once IS NULL " +
         "OR p.turn + (SELECT count(*) FROM runs w WHERE w.workspace_id = p.workspace_id AND w.status IN ('claimed', 'waiting_folder', 'running')) <= l.at_once " +
         "ORDER BY p.ord LIMIT $3) RETURNING id",
-      [machineId, workspaces, max, now, Date.now()],
+      [machineId, workspaces, max, now, Date.now(), starters],
     );
     const { rows } = await unit.db.query(
       "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, " +
@@ -450,7 +456,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
         continue;
       }
       if (places !== undefined) left.set(row.workspace_id, places - 1);
-      const refused = await barred(unit, row);
+      const refused = await barred(unit, row, live);
       if (refused !== null) {
         const ended = await unit.db.query("UPDATE runs SET status = 'cancelled', error_code = $2, error_message = $3, finished_at = $4, cancelling = false WHERE id = $1 RETURNING *", [
           row.id,

@@ -62,6 +62,29 @@ process.stdout.write("\nthe team page: the demo's identity\n");
   check("the mail password is never read back", (await api.settings()).settings.find((one) => one.key === "smtp.password")?.value, null);
 }
 
+process.stdout.write("\nthe team page: ways in, on the demo's identity\n");
+{
+  const api = demoAccount();
+  check("somebody with a second step can have it turned off", personActs((await api.users()).find((one) => one.name === "Kai")!, "u_me", false), ["limit", "twoFactorOff", "disable", "delete"]);
+  const proof = { kind: "password", password: "right" } as const;
+  await api.totpBegin(proof);
+  const wrong = await api.totpConfirm("12").then(() => null, (cause: unknown) => endsSession(cause));
+  check("a wrong code signs nobody out and turns nothing on", [wrong, (await api.security()).twoFactor.on], [false, false]);
+  const first = await api.totpConfirm("123456");
+  const second = await api.addPasskey(proof, "Laptop");
+  check("recovery codes come with the first factor alone", [first.recoveryCodes?.length, second.recoveryCodes], [10, undefined]);
+  await api.disableSecondFactor(proof);
+  const off = await api.security();
+  check("turning it off takes the passkeys too", [off.twoFactor.on, off.passkeys.list.length], [false, 0]);
+
+  const { takeGoogleReturn, googleReturn } = await import("../src/googleReturn.js");
+  const moved: string[] = [];
+  takeGoogleReturn({ hash: "#google=abc&to=%23%2Fsettings%2Faccount", pathname: "/", search: "" }, { replaceState: (_data, _unused, url) => void moved.push(url) });
+  check("a code from Google leaves the address at once and is taken once", [moved, googleReturn("signin")?.value, googleReturn("signin")], [["/#/settings/account"], "abc", null]);
+  takeGoogleReturn({ hash: "#google_error=signup_prohibited&to=https%3A%2F%2Felsewhere", pathname: "/", search: "" }, { replaceState: (_data, _unused, url) => void moved.push(url) });
+  check("and it never leads anywhere but this page", [moved.at(-1), googleReturn("signin"), googleReturn("error")?.value], ["/#/", null, "signup_prohibited"]);
+}
+
 process.stdout.write("\nthe team page: appearance\n");
 {
   const host = globalThis as unknown as { window: Record<string, unknown>; document: Record<string, unknown> };

@@ -16,6 +16,7 @@ import { toast } from "../../ui/Toast";
 import { canCancelTurn, cancelInFlight, isTerminal, showsWorking, type SessionSnapshot, type StoredEvent } from "../../wire";
 import { useChats } from "../chat/box";
 import { useApp } from "../context";
+import { runtimeName } from "../machine/model";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { Steps } from "../task/Steps";
@@ -147,7 +148,7 @@ function Transcript({ connection, machineId, sessionId, at }: { connection: Sess
 
   if (view.phase === "gone") return <NotHere />;
   const machine = state.machines.find((one) => one.id === machineId);
-  const agent = machine?.harnesses.find((one) => one.id === session?.agent)?.name ?? session?.agent ?? "the agent";
+  const agent = session?.agent === undefined ? "the agent" : runtimeName(session.agent, machine === undefined ? state.machines : [machine, ...state.machines]);
   const older = (): void => {
     following.current = false;
     above.current = scroller.current?.scrollHeight ?? null;

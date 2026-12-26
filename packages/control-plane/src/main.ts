@@ -26,6 +26,7 @@ import { pruneRegistrations } from "./registration.js";
 import { mailConfigured, readSetting, registrationMode } from "./settings.js";
 import { pruneSessions } from "./sessions.js";
 import { createRelayListener } from "./relay/listener.js";
+import { MIN_SECRET_KEY_CHARS, sealingKey } from "./totp.js";
 import { isBrowserReachable, parseRelayUrls } from "./relay/routing.js";
 import { DEFAULT_RELAY_ID, dbRelayView } from "./relay/presence.js";
 import { TunnelRegistry, type RelayView } from "./relay/registry.js";
@@ -357,6 +358,13 @@ if (appDownloadUrl !== null && !isBrowserReachable(appDownloadUrl)) {
 const legalRaw = (process.env["REEMOAT_CP_LEGAL_DOCUMENTS"] ?? "").trim().toLowerCase();
 const legalDocuments = legalRaw !== "" && !["0", "off", "false", "no"].includes(legalRaw);
 
+const secretKey = (process.env["REEMOAT_CP_SECRET_KEY"] ?? "").trim() || null;
+if (secretKey !== null && sealingKey(secretKey) === null) {
+  console.warn(`REEMOAT_CP_SECRET_KEY is shorter than ${MIN_SECRET_KEY_CHARS} characters, so no authenticator app can be set up.`);
+}
+const googleClientId = (process.env["REEMOAT_CP_GOOGLE_CLIENT_ID"] ?? "").trim();
+const googleClientSecret = (process.env["REEMOAT_CP_GOOGLE_CLIENT_SECRET"] ?? "").trim();
+
 const app = createControlPlaneApp({
   db: store.db,
   issuer,
@@ -371,6 +379,10 @@ const app = createControlPlaneApp({
   gateRoot,
   appDownloadUrl: appDownloadUrl !== null && isBrowserReachable(appDownloadUrl) ? appDownloadUrl : null,
   legalDocuments,
+  secretKey,
+  google: googleClientId !== "" && googleClientSecret !== "" ? { clientId: googleClientId, clientSecret: googleClientSecret } : null,
+  passkeyRpId: (process.env["REEMOAT_CP_PASSKEY_RP_ID"] ?? "").trim().toLowerCase() || null,
+  teamKey: (process.env["REEMOAT_CP_TEAM_KEY"] ?? "").trim() || null,
 });
 
 // Wraps app.fetch because middleware added after the routes would never run.

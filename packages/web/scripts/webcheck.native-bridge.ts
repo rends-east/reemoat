@@ -89,8 +89,8 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
   report("there are navigations to check", sites.length > 0, `${sites.length} assignments`);
   check(
     "every navigation this app makes is a root-relative literal",
-    // The one exception: an app's sign-in is another site's address, on the team page, which no shell shows.
-    sites.filter((site) => !/:\s*"\/[^"]*"$/.test(site) && site !== "team/apps/connect.ts: url"),
+    // The two exceptions go to another program's address, on the team page, which no shell shows.
+    sites.filter((site) => !/:\s*"\/[^"]*"$/.test(site) && site !== "team/apps/connect.ts: url" && site !== "team/connections/ConsentPage.tsx: address"),
     [],
   );
 }
@@ -234,6 +234,8 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
     [
       // A repository or pull request address a server told of, let through by `webUrl` as http or https only.
       ["team/git/Marks.tsx", "href"],
+      // A provider's sign-in page as the machine answered it, linked only where it is https.
+      ["team/machine/Providers.tsx", "run.openUrl"],
       ["ui/Markdown.tsx", "target"],
       ["ui/SignIn.tsx", "`${authority}/forgot`"],
       ["ui/SignIn.tsx", "`${authority}/register`"],

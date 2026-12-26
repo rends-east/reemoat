@@ -47,6 +47,8 @@ await import("./webcheck.team.js");
 await import("./webcheck.team-commands.js");
 await import("./webcheck.team-account.js");
 await import("./webcheck.team-apps.js");
+await import("./webcheck.team-machine.js");
+await import("./webcheck.team-connections.js");
 closeWss();
 await import("./webcheck.plugin-protocol.js");
 await import("./webcheck.plugin-consent.js");

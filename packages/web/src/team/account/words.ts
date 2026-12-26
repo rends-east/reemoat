@@ -22,7 +22,9 @@ export function personBadge(user: AdminUserRow, mail: boolean): string | null {
   return state !== null ? userStateText(state) : user.isAdmin ? "admin" : null;
 }
 
-export type PersonAct = "limit" | "invite" | "reset" | "disable" | "enable" | "delete";
+export type PersonAct = "limit" | "invite" | "reset" | "twoFactorOff" | "disable" | "enable" | "delete";
+
+export const hasSecondFactor = (user: AdminUserRow): boolean => (user as AdminUserRow & { twoFactor?: boolean }).twoFactor === true;
 
 /** What identity would take for this person: it refuses the rest, so they are not offered. */
 export function personActs(user: AdminUserRow, selfId: string, mail: boolean): PersonAct[] {
@@ -30,6 +32,7 @@ export function personActs(user: AdminUserRow, selfId: string, mail: boolean): P
   const address = typeof user.email === "string" && user.email !== "";
   if (mail && address && !user.disabled && !user.hasPassword) acts.push("invite");
   if (mail && address && !user.disabled && user.hasPassword && user.emailVerified === true) acts.push("reset");
+  if (user.id !== selfId && hasSecondFactor(user)) acts.push("twoFactorOff");
   if (user.id !== selfId) acts.push(user.disabled ? "enable" : "disable", "delete");
   return acts;
 }

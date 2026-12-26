@@ -7,11 +7,12 @@ import { harnessName } from "../../ui/agentCard";
 import { AgentDetail, heldAgents, installingAgent, type AgentHost } from "../../ui/settings/AgentsPanel";
 import type { AgentAuthInfo, AgentCapabilities } from "../../wire";
 import { NewAgent } from "../board/NewAgent";
+import { CopyButton } from "../../ui/kit/CopyButton";
 import { useApp } from "../context";
 import { rightsOf } from "../roles";
 import type { Machine } from "../types";
 import type { MachineDaemon } from "./daemon";
-import { readyRuntimes, runtimeWords, unlisted, untried } from "./model";
+import { isCommand, readyRuntimes, runtimeWords, unlisted, untried, type OtherAgent } from "./model";
 
 const INSTALL_LOOK_MS = 4000;
 
@@ -24,6 +25,7 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [others, setOthers] = useState<OtherAgent[]>([]);
   const epoch = useRef(0);
 
   const host = useMemo<AgentHost>(() => ({ daemonFor: () => daemon.client, changed: () => {}, useNewSession: () => null }), [daemon]);
@@ -37,6 +39,12 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
       setAgents(listing.agents);
       setInstalling(running);
       setFailed(null);
+      void daemon.client
+        .agents()
+        .then((answer) => mine === epoch.current && setOthers((answer as { others?: OtherAgent[] }).others ?? []))
+        .catch(() => {
+          // Only what it could also run; the list above stands without it.
+        });
       const held = heldAgents(id, listing.agents.map((one) => one.id));
       const busy = running === null ? held : [...held, running];
       if (busy.length > 0) setOpen((before) => new Set([...before, ...busy]));
@@ -115,7 +123,45 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
           )}
         </div>
       )}
+      {others.length > 0 && <Others others={others} />}
       {adding && <NewAgent on={machine.id} onClose={() => setAdding(false)} />}
     </>
+  );
+}
+
+const ticked = (text: string): ReactNode[] =>
+  text.split("`").map((part, at) => (at % 2 === 1 ? <code key={at} className="font-mono text-fg">{part}</code> : part));
+
+function Others({ others }: { others: readonly OtherAgent[] }): ReactNode {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-3">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="tap flex min-h-9 items-center gap-1.5 text-left text-sm text-muted hover:text-fg">
+        <Icon as={open ? ChevronDown : ChevronRight} size={14} className="shrink-0" />
+        Other agents reemoat can run
+      </button>
+      {open && (
+        <>
+          <p className="mb-2 text-xs text-muted">This machine offers one once its command is on the PATH Reemoat runs with.</p>
+          <ul className="divide-y divide-edge rounded-lg border border-edge">
+            {others.map((one) => (
+              <li key={one.id} className="px-3 py-2">
+                <span className="block text-sm font-medium wrap-anywhere">{one.name}</span>
+                {isCommand(one.install) ? (
+                  <span className="flex items-center gap-1">
+                    <code className="min-w-0 flex-1 font-mono text-xs wrap-anywhere">{one.install}</code>
+                    <CopyButton value={one.install} label={`the command for ${one.name}`} />
+                  </span>
+                ) : (
+                  <span className="block text-xs wrap-anywhere text-muted">Install: {ticked(one.install)}</span>
+                )}
+                <span className="block text-xs wrap-anywhere text-muted">Sign in: {ticked(one.signIn)}</span>
+                {one.proven === "none" && <span className="block text-xs text-faint">not tried with the real program</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }

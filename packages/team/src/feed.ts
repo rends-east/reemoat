@@ -66,6 +66,17 @@ export type FeedKind =
 export const FEED_LEFT = 4403;
 export const FEED_DELETED = 4404;
 export const FEED_ROLE = 4409;
+/** Rows after the reader's number are gone: everything is to be read again. */
+export const FEED_BEHIND = 4410;
+export const FEED_KEPT_MS = 7 * 24 * 60 * 60_000;
+
+/** By number, not by time alone: what is kept of a workspace stays without gaps. */
+export async function sweepFeed(pool: pg.Pool, now: number): Promise<void> {
+  await pool.query(
+    "DELETE FROM feed f USING (SELECT workspace_id, max(seq) AS seq FROM feed WHERE at < $1 GROUP BY workspace_id) old WHERE f.workspace_id = old.workspace_id AND f.seq <= old.seq",
+    [now - FEED_KEPT_MS],
+  );
+}
 
 /** A transaction that writes feed rows. Lock its workspaces before anything else in it, or two writers deadlock. */
 export interface Unit {
@@ -195,7 +206,9 @@ export class Feed {
       set.delete(watcher);
       if (set.size === 0 && this.watchers.get(workspaceId) === set) this.watchers.delete(workspaceId);
     });
-    const { rows } = await this.pool.query("SELECT feed_seq FROM workspaces WHERE id = $1", [workspaceId]);
+    const { rows } = await this.pool.query("SELECT w.feed_seq, (SELECT min(f.seq) FROM feed f WHERE f.workspace_id = w.id) AS oldest FROM workspaces w WHERE w.id = $1", [workspaceId]);
+    const oldest = rows[0]?.oldest ?? null;
+    if (rows[0] !== undefined && after < (oldest === null ? Number(rows[0].feed_seq) : Number(oldest) - 1)) return socket.close(FEED_BEHIND);
     socket.send(JSON.stringify({ type: "hello", seq: Number(rows[0]?.feed_seq ?? 0) }));
     watcher.busy = false;
     this.pump(watcher);

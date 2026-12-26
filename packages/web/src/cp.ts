@@ -14,6 +14,7 @@ import {
   setNativeDevice,
 } from "./native";
 import { dropTrust, startTrust } from "./trust";
+import { getPasskey, type CreationOptions, type PasskeyAnswer, type RequestOptions } from "./webauthn";
 import type { ConfigField, InstanceConfig } from "./instance";
 import type {
   AdminUser,
@@ -264,7 +265,133 @@ export class AccountAlreadyOpen extends Error {
   }
 }
 
-export async function login(name: string, password: string): Promise<Me> {
+export interface SecondStep {
+  challenge: string;
+  methods: string[];
+}
+
+export type SecondAnswer = { method: "totp" | "recovery"; code: string } | { method: "passkey"; ceremony: string; credential: PasskeyAnswer };
+
+/** Asks the person for the second factor; `failed` is why the last answer was refused, and null gives up. */
+export type SecondAsker = (step: SecondStep, failed: unknown) => Promise<SecondAnswer | null>;
+
+let secondAsker: SecondAsker | null = null;
+
+/** The sign-in form provides it, so that a sign-in waits for the second step wherever it was started. */
+export function askSecondStep(asker: SecondAsker): () => void {
+  secondAsker = asker;
+  return () => {
+    if (secondAsker === asker) secondAsker = null;
+  };
+}
+
+export class SecondStepLeft extends Error {
+  constructor() {
+    super("the second step was left");
+    this.name = "SecondStepLeft";
+  }
+}
+
+async function secondStep(error: unknown): Promise<SessionToken> {
+  if (!ApiError.isApiError(error) || error.code !== "two_factor_required" || secondAsker === null) throw error;
+  const step = error.detail as SecondStep | null;
+  if (step === null || typeof step.challenge !== "string") throw error;
+  let failed: unknown = null;
+  for (;;) {
+    const answer: SecondAnswer | null = await secondAsker(step, failed);
+    if (answer === null) throw new SecondStepLeft();
+    try {
+      return await publicPost<SessionToken>("/v1/login/second", { challenge: step.challenge, ...answer });
+    } catch (cause) {
+      if (!ApiError.isApiError(cause) || !["invalid_code", "passkey_failed", "too_many_attempts"].includes(cause.code)) throw cause;
+      failed = cause;
+    }
+  }
+}
+
+interface Ceremony<O> {
+  ceremony: string;
+  options: O;
+}
+
+export async function secondStepPasskey(challenge: string): Promise<SecondAnswer> {
+  const begun = await publicPost<Ceremony<RequestOptions>>("/v1/login/second/passkey", { challenge });
+  return { method: "passkey", ceremony: begun.ceremony, credential: await getPasskey(begun.options) };
+}
+
+/** A passkey alone: no name, no password, no second step. */
+export async function passkeySignIn(): Promise<Me> {
+  const begun = await publicPost<Ceremony<RequestOptions>>("/v1/passkey/begin", {});
+  return login("", "", await publicPost<SessionToken>("/v1/passkey/finish", { ceremony: begun.ceremony, credential: await getPasskey(begun.options) }));
+}
+
+export async function googleSignIn(code: string): Promise<Me> {
+  return login("", "", await publicPost<SessionToken>("/v1/google/finish", { code }).catch(secondStep));
+}
+
+/** What the account page draws of how somebody gets in. */
+export interface Security {
+  hasPassword: boolean;
+  twoFactor: { available: boolean; on: boolean; totp: boolean; recoveryLeft: number; methods: string[] };
+  passkeys: { available: boolean; limit: number; list: { id: string; name: string; createdAt: number; lastUsedAt: number | null }[] };
+  google: { available: boolean; linked: { email: string | null } | null };
+  picture: number | null;
+}
+
+export type Proof =
+  | { kind: "password"; password: string }
+  | { kind: "totp" | "recovery"; code: string }
+  | { kind: "passkey"; ceremony: string; credential: PasskeyAnswer }
+  | { kind: "google"; code: string };
+
+export const security = (): Promise<Security> => cpFetch<Security>("/v1/me/security");
+
+const send = <T>(method: string, path: string, body?: unknown): Promise<T> => cpFetch<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+export async function proofPasskey(): Promise<Proof> {
+  const begun = await send<Ceremony<RequestOptions>>("POST", "/v1/me/proof/passkey", {});
+  return { kind: "passkey", ceremony: begun.ceremony, credential: await getPasskey(begun.options) };
+}
+
+export const totpBegin = (proof: Proof): Promise<{ secret: string; uri: string }> => send("POST", "/v1/me/two-factor/totp", { proof });
+export const totpConfirm = (code: string): Promise<{ recoveryCodes?: string[] }> => send("POST", "/v1/me/two-factor/totp/confirm", { code });
+export const totpRemove = (proof: Proof): Promise<unknown> => send("DELETE", "/v1/me/two-factor/totp", { proof });
+export const renewRecoveryCodes = (proof: Proof): Promise<{ recoveryCodes: string[] }> => send("POST", "/v1/me/two-factor/recovery-codes", { proof });
+export const disableSecondFactor = (proof: Proof): Promise<unknown> => send("POST", "/v1/me/two-factor/disable", { proof });
+export const passkeyBegin = (proof: Proof): Promise<Ceremony<CreationOptions>> => send("POST", "/v1/me/passkeys/begin", { proof });
+export const passkeyFinish = (ceremony: string, name: string, credential: PasskeyAnswer): Promise<{ recoveryCodes?: string[] }> =>
+  send("POST", "/v1/me/passkeys", { ceremony, name, credential });
+export const renamePasskey = (id: string, name: string): Promise<unknown> => send("PATCH", `/v1/me/passkeys/${encodeURIComponent(id)}`, { name });
+export const removePasskey = (id: string, proof: Proof): Promise<unknown> => send("DELETE", `/v1/me/passkeys/${encodeURIComponent(id)}`, { proof });
+/** Answers Google's address to go to; the cookie that binds the trip to this browser comes with it. */
+export const googleStart = (purpose: "link" | "proof", proof: Proof | undefined, to: string): Promise<{ url: string }> =>
+  send("POST", "/v1/me/google/start", { purpose, proof, to });
+export const googleUnlink = (proof: Proof): Promise<unknown> => send("DELETE", "/v1/me/google", { proof });
+export const renameMe = (name: string): Promise<{ name: string }> => send("PATCH", "/v1/me", { name });
+export const removePicture = (): Promise<unknown> => send("DELETE", "/v1/me/picture");
+export const pictureVersions = (ids: readonly string[]): Promise<Record<string, number>> =>
+  cpFetch<{ pictures: Record<string, number> }>(`/v1/pictures?ids=${ids.map(encodeURIComponent).join(",")}`).then((answer) => answer.pictures);
+export const adminDisableSecondFactor = (userId: string): Promise<unknown> => send("DELETE", `/v1/admin/users/${encodeURIComponent(userId)}/two-factor`);
+
+/** Bytes rather than JSON, so from a browser only: the native shell's bridge carries text. */
+function cpBytes(path: string, init: RequestInit): Promise<Response> {
+  const headers = authHeader(credential);
+  if (headers === null) throw new ApiError(401, "missing_api_key", "not signed in");
+  if (init.body instanceof Blob) headers["content-type"] = init.body.type;
+  return fetch(path, { ...init, headers, signal: withTimeout(CP_TIMEOUT_MS) });
+}
+
+export async function putPicture(picture: Blob): Promise<{ picture: number }> {
+  return readJson<{ picture: number }>(await cpBytes("/v1/me/picture", { method: "PUT", body: picture }));
+}
+
+export async function pictureBlob(userId: string, version: number): Promise<Blob | null> {
+  if (inNativeShell()) return null;
+  const response = await cpBytes(`/v1/users/${encodeURIComponent(userId)}/picture?v=${version}`, {});
+  return response.ok ? response.blob() : null;
+}
+
+async function passwordSession(name: string, password: string): Promise<SessionToken> {
   // Names no device: in the shell the device belongs to the account this request discovers, so registration follows in bootstrap.
   const response = await cpSend("/v1/login", {
     method: "POST",
@@ -272,7 +399,12 @@ export async function login(name: string, password: string): Promise<Me> {
     body: JSON.stringify({ name, password }),
     signal: withTimeout(CP_TIMEOUT_MS),
   });
-  const body = await readJson<SessionToken>(response);
+  return readJson<SessionToken>(response).catch(secondStep);
+}
+
+/** `answered` is a session got another way, which is adopted the same. */
+export async function login(name: string, password: string, answered?: SessionToken): Promise<Me> {
+  const body = answered ?? (await passwordSession(name, password));
   if (inNativeShell()) {
     // Native: adopt only once the host answers bound; any other answer leaves the page holding nothing (Q1.651).
     const bound = await bindNativeCredential(body.token);

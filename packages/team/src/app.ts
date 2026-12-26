@@ -315,7 +315,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.post("/team/v1/hooks/:key", async (c) => {
     const socket = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket;
     const address = clientAddress(c.req.header("x-forwarded-for"), options.trustedProxyHops, socket?.remoteAddress);
-    const said = await hook(feed, pool, limits, c.req.param("key"), address, c.req.raw, fired);
+    const said = await hook(feed, pool, limits, c.req.param("key"), address, c.req.raw, fired, options.vault);
     if (said.retryAfter !== undefined) c.header("retry-after", String(said.retryAfter));
     return c.json(said.body, said.status);
   });
@@ -398,7 +398,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   mcpRoutes(app, { ...outsiders, me, member, body });
   gitRoutes(app, { git, me, actor, member, body });
-  autopilotRoutes(app, { pool, feed, env: fired, actor, member, body });
+  autopilotRoutes(app, { pool, feed, vault: options.vault, env: fired, actor, member, body });
   wakeupRoutes(app, { pool, feed, tell, actor, member, body });
   squadRoutes(app, { pool, feed, online, actor, member, body });
   processRoutes(app, { pool, feed, me, actor, member, body });

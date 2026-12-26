@@ -6,11 +6,15 @@ import type { SessionDeps } from "../session/connection";
 export interface Health {
   version?: string;
   startedAt?: number;
+  /** Kept to its own computer. */
+  localOnly?: boolean;
 }
 
 export interface MachineDaemon {
   client: DaemonClient;
   health(): Promise<Health>;
+  /** For the routes the client has no call of. */
+  request<T>(path: string, init?: RequestInit): Promise<T>;
 }
 
 const TOKEN_MARGIN_MS = 60_000;
@@ -58,6 +62,18 @@ export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaem
     return response.blob();
   };
 
-  // The client's calls used here go through `request` and `download` alone.
-  return { client: new DaemonClient({ request, download } as unknown as MachineConnection), health: () => request<Health>("/health") };
+  // Sent in one piece, so the progress is only its ends; `fetch` takes a file as it is, whatever the type here says.
+  const upload = async <T>(path: string, file: Blob, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<T> => {
+    const value = await bearer();
+    signal.throwIfAborted();
+    onProgress(0);
+    const response = await deps.fetch(`${base}${path}`, { method: "POST", headers: { ...deps.auth(), "x-reemoat-machine-token": value, "content-type": "application/octet-stream" }, body: file as unknown as string, signal } as never);
+    const parsed = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+    if (!response.ok) throw new ApiError(response.status, parsed?.error?.code ?? `http_${response.status}`, parsed?.error?.message ?? `HTTP ${response.status}`);
+    onProgress(1);
+    return parsed as T;
+  };
+
+  // The client's calls used here go through these three alone.
+  return { client: new DaemonClient({ request, download, upload } as unknown as MachineConnection), health: () => request<Health>("/health"), request };
 }

@@ -36,7 +36,7 @@ paged.
 `{"type": "event", "seq", "kind", "data"}` for every change after `after`, in order and without gaps. An event you may not
 see arrives as `"kind": "hidden"` with no data, so numbers stay complete. The task list answers the `seq` to start from.
 Close codes: 4403 you are no longer a member, 4404 the workspace was deleted, 4409 your role changed (read everything
-again), 1008 signed out.
+again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read everything again), 1008 signed out.
 
 ## How to read the lists
 
@@ -227,7 +227,7 @@ again), 1008 signed out.
 - `PATCH W/autopilots/:a/triggers/:g` [run] changer.
 - `DELETE W/autopilots/:a/triggers/:g` [run] changer. 204.
 - `POST W/autopilots/:a/triggers/:g/rotate-key` changer. A new webhook address.
-- `PUT W/autopilots/:a/triggers/:g/secret` changer. `{secret}` for signatures.
+- `PUT W/autopilots/:a/triggers/:g/secret` changer. `{secret}` for signatures, empty to clear; setting one needs a secret key, else 409 `secrets_not_configured`.
 - `POST W/autopilots/:a/run` [run] changer. Runs it now.
 - `GET W/autopilots/:a/firings` [run] member. `?limit&offset`.
 - `GET W/autopilots/:a/firings/:f` [run] member. One.

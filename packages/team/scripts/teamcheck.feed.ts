@@ -1,3 +1,5 @@
+import pg from "pg";
+import { sweepFeed } from "../src/feed.js";
 import { Tape, check, until, type World } from "./teamcheck.world.js";
 
 export async function feed(w: World): Promise<void> {
@@ -52,4 +54,30 @@ export async function feed(w: World): Promise<void> {
   const next = await after.wait((one) => one.type === "event");
   check("a restart of the server neither repeats nor skips a number", [next?.seq, next?.data.title], [list.seq + 1, "after the restart"]);
   for (const one of [back, after, ...joined]) one.close();
+
+  // Rows a week old go, and whoever was away longer is told to read everything again.
+  const db = new pg.Client({ connectionString: w.databaseUrl });
+  await db.connect();
+  const newest = next.seq as number;
+  await db.query("UPDATE feed SET at = 0 WHERE workspace_id = $1 AND seq <= $2", [ws, newest - 1]);
+  const pool = db as unknown as pg.Pool;
+  await sweepFeed(pool, Date.now());
+  const ends = async (from: number): Promise<number | null> => {
+    const one = await open(from);
+    await until(() => one.closed !== null || events(one).length > 0 || one.got.some((each) => each.type === "hello"));
+    await new Promise((go) => setTimeout(go, 100));
+    const how = one.closed;
+    one.close();
+    return how;
+  };
+  check("old rows are gone, the new one stays", (await db.query("SELECT array_agg(seq::int) AS left FROM feed WHERE workspace_id = $1", [ws])).rows[0].left, [newest]);
+  check("behind what is kept, a reader is sent to read all again; at its edge it is not", [await ends(newest - 2), await ends(newest - 1), await ends(newest)], [4410, null, null]);
+  await db.query("UPDATE feed SET at = 0 WHERE workspace_id = $1", [ws]);
+  await sweepFeed(pool, Date.now());
+  check("with nothing kept, only who is at the end reads on", [await ends(newest - 1), await ends(newest)], [4410, null]);
+  await make("after the sweep");
+  const fresh = await open(newest);
+  check("and the numbers go on", (await fresh.wait((one) => one.type === "event"))?.seq, newest + 1);
+  fresh.close();
+  await db.end();
 }

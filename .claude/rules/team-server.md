@@ -16,6 +16,9 @@ The lock is also what makes feed numbers gapless: `emit` takes them from `worksp
 **Ask who somebody is under that lock.** The route's `member(c)` only resolves the workspace. The role that counts is the
 one `enter` returns inside the write, or `requireSight` inside a read snapshot.
 
+**The feed keeps 7 days and is cut by number.** `sweepFeed` deletes a prefix of each workspace's rows, never a row in the
+middle: a gap makes a page reconnect for ever. A reader below what is kept is closed with 4410 before `hello`.
+
 **`sight.ts` is the only place that says what a person sees.** Reads, writes and the feed all go through it. A new feed
 kind needs a `case` in `seenEvent`, or it is `hidden` for everybody: the default is closed. A row for one person is
 emitted with `emitTo`, which puts `to` in its scope and hides it from all others, owners included.

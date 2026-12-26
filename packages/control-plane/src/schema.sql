@@ -381,3 +381,55 @@ CREATE TABLE IF NOT EXISTS machine_last_seen (
   machine_id TEXT PRIMARY KEY,
   at         INTEGER NOT NULL
 );
+
+-- One authenticator app per account; `sealed` opens only with REEMOAT_CP_SECRET_KEY. last_step: a time step is taken once.
+CREATE TABLE IF NOT EXISTS user_totp (
+  user_id    TEXT PRIMARY KEY,
+  sealed     TEXT    NOT NULL,
+  last_step  INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_recovery_codes (
+  user_id   TEXT    NOT NULL,
+  code_hash TEXT    NOT NULL,
+  used_at   INTEGER,
+  PRIMARY KEY (user_id, code_hash)
+);
+
+CREATE TABLE IF NOT EXISTS user_passkeys (
+  id            TEXT PRIMARY KEY,        -- pk_<hex>
+  user_id       TEXT    NOT NULL,
+  credential_id TEXT    NOT NULL UNIQUE,
+  public_key    TEXT    NOT NULL,        -- a JWK
+  algorithm     INTEGER NOT NULL,
+  counter       INTEGER NOT NULL,
+  name          TEXT    NOT NULL,
+  created_at    INTEGER NOT NULL,
+  last_used_at  INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_passkeys_user ON user_passkeys (user_id);
+
+-- Which Google account signs this one in. The address is kept for showing only; `sub` is what is matched.
+CREATE TABLE IF NOT EXISTS google_links (
+  user_id   TEXT PRIMARY KEY,
+  sub       TEXT    NOT NULL UNIQUE,
+  email     TEXT,
+  linked_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_pictures (
+  user_id TEXT PRIMARY KEY,
+  type    TEXT    NOT NULL,
+  bytes   BLOB    NOT NULL,
+  version INTEGER NOT NULL
+);
+
+-- What bounds renaming to three in a day.
+CREATE TABLE IF NOT EXISTS user_name_changes (
+  user_id TEXT    NOT NULL,
+  at      INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_name_changes_user ON user_name_changes (user_id, at);

@@ -1,10 +1,16 @@
 import * as cp from "../../cp.js";
-import type { AdminUserRow, ApiKeyRecord, DisabledAnswer, InviteAnswer, MachineLimitAnswer, SettingsAnswer } from "../../cp.js";
+import type { AdminUserRow, ApiKeyRecord, DisabledAnswer, InviteAnswer, MachineLimitAnswer, Proof, Security, SettingsAnswer } from "../../cp.js";
 import type { InstanceConfig } from "../../instance.js";
 import type { CreatedUser, Me, SessionRecord } from "../../wire.js";
+import { createPasskey } from "../../webauthn.js";
 import { demoAccount } from "../demoAccount.js";
 
 /** What identity answers these two pages: its own routes, or the demo's stand-in. */
+/** Present where this is the first factor, to be kept: they are not shown again. */
+export interface Added {
+  recoveryCodes?: string[];
+}
+
 export interface AccountApi {
   me(): Promise<Me>;
   config(): Promise<InstanceConfig>;
@@ -30,6 +36,23 @@ export interface AccountApi {
   testMail(to: string | undefined): Promise<{ to: string }>;
   hasProvisioningKey(): Promise<boolean>;
   mintProvisioningKey(): Promise<{ key: string }>;
+  security(): Promise<Security>;
+  proofPasskey(): Promise<Proof>;
+  totpBegin(proof: Proof): Promise<{ secret: string; uri: string }>;
+  totpConfirm(code: string): Promise<Added>;
+  totpRemove(proof: Proof): Promise<unknown>;
+  renewRecoveryCodes(proof: Proof): Promise<{ recoveryCodes: string[] }>;
+  disableSecondFactor(proof: Proof): Promise<unknown>;
+  addPasskey(proof: Proof, name: string): Promise<Added>;
+  renamePasskey(id: string, name: string): Promise<unknown>;
+  removePasskey(id: string, proof: Proof): Promise<unknown>;
+  /** Answers where to send the browser; empty where there is nowhere to go. */
+  googleStart(purpose: "link" | "proof", proof: Proof | undefined, to: string): Promise<{ url: string }>;
+  googleUnlink(proof: Proof): Promise<unknown>;
+  rename(name: string): Promise<unknown>;
+  putPicture(picture: Blob): Promise<unknown>;
+  removePicture(): Promise<unknown>;
+  adminDisableSecondFactor(userId: string): Promise<unknown>;
 }
 
 const real: AccountApi = {
@@ -57,6 +80,25 @@ const real: AccountApi = {
   testMail: cp.adminTestMail,
   hasProvisioningKey: cp.adminHasProvisioningKey,
   mintProvisioningKey: cp.adminMintProvisioningKey,
+  security: cp.security,
+  proofPasskey: cp.proofPasskey,
+  totpBegin: cp.totpBegin,
+  totpConfirm: cp.totpConfirm,
+  totpRemove: cp.totpRemove,
+  renewRecoveryCodes: cp.renewRecoveryCodes,
+  disableSecondFactor: cp.disableSecondFactor,
+  addPasskey: async (proof, name) => {
+    const begun = await cp.passkeyBegin(proof);
+    return cp.passkeyFinish(begun.ceremony, name, await createPasskey(begun.options));
+  },
+  renamePasskey: cp.renamePasskey,
+  removePasskey: cp.removePasskey,
+  googleStart: cp.googleStart,
+  googleUnlink: cp.googleUnlink,
+  rename: cp.renameMe,
+  putPicture: cp.putPicture,
+  removePicture: cp.removePicture,
+  adminDisableSecondFactor: cp.adminDisableSecondFactor,
 };
 
 let demo: AccountApi | null = null;

@@ -13,6 +13,8 @@ export interface FrontOptions {
   /** How many proxies of the owner's stand in front; 0 believes no x-forwarded-*. */
   trustedProxyHops: number;
   onWarning: (message: string) => void;
+  /** Somebody renamed themselves through the page, under this credential. */
+  onRenamed?: (credential: string) => void;
 }
 
 /** Where GitHub sends somebody back to: the page itself, at an address it can be told. */
@@ -31,7 +33,7 @@ const ANSWER_MS = 60_000;
 
 const PAGE_HEADERS = {
   "content-security-policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",
@@ -113,11 +115,12 @@ export class Front {
     private readonly page: string | null,
     private readonly hops: number,
     private readonly onWarning: (message: string) => void,
+    private readonly onRenamed: (credential: string) => void,
   ) {}
 
   static async create(options: FrontOptions): Promise<Front> {
     const page = options.pageDir === null ? null : await realpath(options.pageDir);
-    return new Front(new URL(options.identityUrl), page, options.trustedProxyHops, options.onWarning);
+    return new Front(new URL(options.identityUrl), page, options.trustedProxyHops, options.onWarning, options.onRenamed ?? (() => {}));
   }
 
   handle(request: IncomingMessage, response: ServerResponse): void {
@@ -130,7 +133,7 @@ export class Front {
   private async route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const path = normalPath(request.url ?? "");
     // People, sign-up and mail are the page's to administer; keys, the trust root and other people's machines only `cpctl` reaches, on the server itself.
-    if (path === null || (/^\/v1\/admin(\/|$)/i.test(path) && !/^\/v1\/admin\/(users|settings|mail)(\/|$)/.test(path))) return missing(response);
+    if (path === null || /^\/v1\/internal(\/|$)/i.test(path) || (/^\/v1\/admin(\/|$)/i.test(path) && !/^\/v1\/admin\/(users|settings|mail)(\/|$)/.test(path))) return missing(response);
     if (path.startsWith("/v1/") || path === "/install.sh") return this.proxy(request, response);
     if (request.method !== "GET" && request.method !== "HEAD") return missing(response);
     if (await this.file(path, request, response)) return;
@@ -225,6 +228,8 @@ export class Front {
     });
     upstream.on("response", (incoming) => {
       upstream.setTimeout(0);
+      const bearer = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? "")?.[1];
+      if (request.method === "PATCH" && incoming.statusCode === 200 && bearer !== undefined && normalPath(request.url ?? "") === "/v1/me") this.onRenamed(bearer);
       try {
         response.writeHead(incoming.statusCode ?? 502, endToEnd(incoming.rawHeaders).flat());
       } catch (error) {

@@ -139,6 +139,8 @@ have a secret key.
 
 An autopilot starts an agent or squad on a schedule, on a webhook, or by hand. It either creates a task or only runs.
 Webhooks have an address with a key, filters, and an optional signature secret; deliveries are listed and can be replayed.
+Setting a signature secret needs the server to have a secret key. If the key changes, signed webhooks are refused until
+their secrets are set again.
 An autopilot whose occasions nearly all fail is paused and its creator is told.
 
 ## Messengers
@@ -198,7 +200,9 @@ programs that only start local tool servers. Run `reemoat --help` for every opti
 ## First start
 
 See [The team server on one computer](../deploy/README.md#the-team-server-on-one-computer) for `deploy/team.sh`, the
-reverse proxy and backups. Choose the public address before the first start: machines and tokens carry it.
+reverse proxy and backups. In that stack a code host app's private key goes in the settings file as
+`REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY`, on one line with `\n` for each line break.
+ Choose the public address before the first start: machines and tokens carry it.
 
 ## Environment variables
 
@@ -224,7 +228,7 @@ Variables the team server reads, then those of the daemon, the deploy script and
 | `REEMOAT_TEAM_GITHUB_APP_CLIENT_ID` | none | Your app's client id |
 | `REEMOAT_TEAM_GITHUB_APP_CLIENT_SECRET` | none | Your app's client secret |
 | `REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY` | none | Your app's private key, PEM |
-| `REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY_FILE` | none | A file holding it, if the variable above is unset |
+| `REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY_FILE` | none | A file holding it, if the variable above is unset. Not passed into the `team.sh` stack |
 | `REEMOAT_TEAM_GITHUB_WEBHOOK_SECRET` | none | Secret the app's webhooks are signed with |
 | `REEMOAT_TEAM_URL` | none | Daemon: the team server to link to |
 | `REEMOAT_TEAM_DB_PASSWORD` | made by `team.sh` | Deploy: the database password |
@@ -238,14 +242,15 @@ Variables the team server reads, then those of the daemon, the deploy script and
 It keeps everything that makes up a workspace: people and roles, tasks, comments, chats, documents, files, run prompts,
 run events (what the agent said and which tools it called), outcomes and usage. It relays the live view of a machine's
 session to that machine's owner, so it can read that traffic too; it is not end-to-end encrypted. Secrets are sealed with
-the secret key where there is one. A webhook's address key and signing secret, and a command tool server's arguments, are
-stored as they are, with or without it. Whoever runs the server can read all of it.
+the secret key where there is one; a webhook's signing secret is only ever kept sealed. A webhook's address key and a
+command tool server's arguments are stored as they are, with or without it. Whoever runs the server can read all of it.
 
 It never: reads a machine's folders by itself; starts an agent except as the queue says; writes a person's sign-in
 credential to its database (it asks identity and remembers the answer for at most 10 seconds); gives an agent an app's token; or follows
 a redirect with a code host key attached.
 
-Run events and the change feed are not pruned. Webhook bodies are dropped after thirty days.
+The change feed keeps 7 days; a page or script further behind reads the workspace again. Run events are not pruned.
+Webhook bodies are dropped after thirty days.
 
 ## What does not exist, on purpose
 

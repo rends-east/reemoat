@@ -19,6 +19,7 @@ export interface MachineIdentity {
 
 const MAX_TTL_MS = 10_000;
 const TIMEOUT_MS = 5_000;
+const ASKED_AT_ONCE = 200;
 
 const unreachable = (): Refusal => new Refusal(503, "identity_unreachable", "the identity service did not answer");
 const unsigned = (): Refusal => new Refusal(401, "invalid_api_key", "that credential is not valid");
@@ -26,15 +27,64 @@ const unsigned = (): Refusal => new Refusal(401, "invalid_api_key", "that creden
 export class Identity {
   private readonly people = new Map<string, { until: number; answer: Promise<Person> }>();
 
+  private readonly accounts = new Map<string, { until: number; live: boolean }>();
+
   private constructor(
     private readonly url: string,
     private readonly ttlMs: number,
     private readonly remember: (person: Person) => Promise<void>,
+    private readonly key: string | null,
   ) {}
 
   /** `remember` is told of a person each time identity answers. */
-  static create(url: string, remember: (person: Person) => Promise<void>, ttlMs = MAX_TTL_MS): Identity {
-    return new Identity(url.replace(/\/+$/, ""), Math.min(ttlMs, MAX_TTL_MS), remember);
+  static create(url: string, remember: (person: Person) => Promise<void>, ttlMs = MAX_TTL_MS, key: string | null = null): Identity {
+    return new Identity(url.replace(/\/+$/, ""), Math.min(ttlMs, MAX_TTL_MS), remember, key === "" ? null : key);
+  }
+
+  /** Which of these accounts exist and are switched on. Without the key nothing can be asked, so all are. */
+  async live(ids: readonly string[]): Promise<Set<string>> {
+    if (this.key === null) return new Set(ids);
+    const now = Date.now();
+    const wanted = [...new Set(ids)];
+    const answer = new Map<string, boolean>();
+    const unknown: string[] = [];
+    for (const id of wanted) {
+      const held = this.accounts.get(id);
+      if (held !== undefined && held.until > now) answer.set(id, held.live);
+      else unknown.push(id);
+    }
+    if (this.accounts.size >= 10_000) this.accounts.clear();
+    for (let at = 0; at < unknown.length; at += ASKED_AT_ONCE) {
+      const asked = unknown.slice(at, at + ASKED_AT_ONCE);
+      const live = new Set(await this.askLive(asked));
+      for (const id of asked) {
+        answer.set(id, live.has(id));
+        this.accounts.set(id, { until: now + this.ttlMs, live: live.has(id) });
+      }
+    }
+    return new Set(wanted.filter((id) => answer.get(id) === true));
+  }
+
+  // Any failure is unreachable: a key the two do not share must not read as everybody switched off.
+  private async askLive(ids: string[]): Promise<unknown[]> {
+    try {
+      const response = await fetch(`${this.url}/v1/internal/accounts`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
+        body: JSON.stringify({ ids }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      const body = (await response.json()) as { live?: unknown } | null;
+      if (response.status === 200 && Array.isArray(body?.live)) return body.live;
+    } catch {
+      // Refused, timed out, or not JSON.
+    }
+    throw unreachable();
+  }
+
+  /** After that credential's holder changed who they are, so the next request asks again. */
+  forget(credential: string): void {
+    this.people.delete(createHash("sha256").update(credential).digest("base64"));
   }
 
   person(credential: string | null): Promise<Person> {

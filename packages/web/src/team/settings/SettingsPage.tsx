@@ -18,6 +18,7 @@ import { NotificationsSection } from "./NotificationsSection";
 import type { Workspace } from "../types";
 import { LimitsSection } from "../usage/LimitsSection";
 import { MessengersSection } from "../messengers/MessengersSection";
+import { WorkspaceConnections } from "../connections/WorkspaceConnections";
 
 export function SettingsPage(): ReactNode {
   const { state } = useApp();
@@ -156,6 +157,11 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
       {rights.write && <LimitsSection />}
       <CodeSettings workspace={workspace} />
       {rights.write && <MessengersSection />}
+      {rights.settings && (
+        <Section title="Connected programs">
+          <WorkspaceConnections w={workspace.id} />
+        </Section>
+      )}
       <NotificationsSection />
       <Section title="Leave">
         {soleOwner ? (

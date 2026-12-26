@@ -11,6 +11,8 @@ import { realApps, type AppsApi } from "./apps/api";
 import { realGit, type GitApi } from "./git/api";
 import { realUsage, type UsageApi } from "./usage/api";
 import { realMessengers, type MessengersApi } from "./messengers/api";
+import { realConnections, type ConnectionsApi } from "./connections/api";
+import { realPolicy, type PolicyApi } from "./machine/policy";
 import { realProcesses, type ProcessApi } from "./processes/api";
 import { realCheckins, type CheckinApi } from "./checkins/api";
 import type { GithubSettings, Repo } from "./git/types";
@@ -195,6 +197,9 @@ export interface TeamClient {
   git: GitApi;
   usage: UsageApi;
   messengers: MessengersApi;
+  connections: ConnectionsApi;
+  /** Which of one's machines let their agents write to each other. */
+  policy: PolicyApi;
   agent: AgentApi;
   /** What a page at an agent's session reaches its machine through. */
   sessions: SessionDeps;
@@ -264,7 +269,8 @@ export interface TeamClient {
   createAgent(w: string, input: NewAgentInput): Promise<Agent>;
   tasks(w: string): Promise<{ tasks: Task[]; seq: number }>;
   task(w: string, id: string): Promise<Task & { runs: Run[] }>;
-  createTask(w: string, input: NewTaskInput, key?: string): Promise<Task>;
+  /** `replayed`: the key was used before, and this is the task it made then. */
+  createTask(w: string, input: NewTaskInput, key?: string): Promise<Task & { replayed?: true }>;
   moveTask(w: string, id: string, move: TaskMove): Promise<WrittenTask>;
   deleteTask(w: string, id: string): Promise<void>;
   processes: ProcessApi;
@@ -421,6 +427,8 @@ export function createRealClient(): TeamClient {
     git: realGit(),
     usage: realUsage(),
     messengers: realMessengers(),
+    connections: realConnections(),
+    policy: realPolicy(),
     agent: realAgents(() => authHeader(currentCredential()) ?? {}),
     sessions: browserSessionDeps(() => authHeader(currentCredential()) ?? {}),
     me: () => me(),

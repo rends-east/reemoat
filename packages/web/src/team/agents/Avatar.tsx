@@ -5,7 +5,10 @@ import { TeamContext } from "../context";
 import type { Agent } from "../types";
 import { AvatarUrls } from "./avatars";
 
-const urls = AvatarUrls.create({ create: (blob) => URL.createObjectURL(blob), revoke: (url) => URL.revokeObjectURL(url) });
+/** For pictures drawn by an <img> alone, never an anchor. */
+export const imageUrl = (blob: Blob): string => URL.createObjectURL(blob);
+
+const urls = AvatarUrls.create({ create: imageUrl, revoke: (url) => URL.revokeObjectURL(url) });
 
 function useImage(agent: Agent | undefined): string | null {
   // Not `useApp`, which would redraw every avatar at every change of the store.

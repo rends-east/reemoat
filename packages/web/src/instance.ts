@@ -11,6 +11,10 @@ export interface InstanceConfig {
 
   /** Only a literal true adopts the built-in documents; anything else means no documents and no consent box (Q1.638). */
   legal: boolean;
+
+  /** Ways in beside a password; absent means not offered. */
+  google?: boolean;
+  passkeys?: boolean;
 }
 
 /** Absolute http(s) only: a scheme-less value becomes a relative href that the SPA fallback answers with the app itself. */
@@ -49,6 +53,8 @@ export function parseInstanceConfig(body: unknown): InstanceConfig | null {
     catalogue: typeof catalogue === "string" && isAbsoluteHttpUrl(catalogue) ? catalogue : null,
     appDownload: typeof appDownload === "string" && isAbsoluteHttpUrl(appDownload) ? appDownload : null,
     legal: legal === true,
+    ...(read(read(body, "signIn"), "google") === true && { google: true }),
+    ...(read(read(body, "signIn"), "passkeys") === true && { passkeys: true }),
   };
 }
 

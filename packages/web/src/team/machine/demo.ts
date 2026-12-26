@@ -1,9 +1,15 @@
 import type { SessionResponse } from "../session/connection";
+import { demoSettings } from "./demoSettings";
 import type { AgentAuthInfo, InstallChunk } from "../../wire";
 
 const SLOTS: Record<string, string> = { claude: "ANTHROPIC_API_KEY", codex: "OPENAI_API_KEY", opencode: "OPENCODE_API_KEY" };
 const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const INSTALL_MS = 4000;
+const OTHERS = [
+  { id: "copilot", name: "GitHub Copilot", install: "npm i -g @github/copilot", signIn: "run `copilot login`", proven: "handshake" },
+  { id: "qwen", name: "Qwen Code", install: "npm i -g @qwen-code/qwen-code", signIn: "run `qwen` and use /auth, or set OPENAI_API_KEY", proven: "handshake" },
+  { id: "traecli", name: "Trae CLI", install: "the vendor's installer, so that `traecli` is on PATH", signIn: "sign in from the `traecli` command itself", proven: "none" },
+];
 
 /** One machine's own board, for bringing its tasks. */
 function demoBoardOf(path: string): SessionResponse | null {
@@ -33,6 +39,7 @@ export function demoRuntimes(): (url: string, init: { method: string; body?: str
   const installs = new Map<string, { machine: string; agent: string; startedAt: number }>();
   const logins = new Map<string, { machine: string; agent: string; done: boolean }>();
   const startedAt = Date.now() - 3 * 3_600_000;
+  const settings = demoSettings();
 
   const agentsOf = (machine: string): AgentAuthInfo[] => {
     let held = machines.get(machine);
@@ -42,6 +49,7 @@ export function demoRuntimes(): (url: string, init: { method: string; body?: str
         id: id as AgentAuthInfo["id"], displayName: NAMES[id]!, available: !bare && at < 2, hint: null, loggedIn: !bare && at === 0, installable: bare || at >= 2,
         login: { supported: true, needsInput: true, canSignOut: true }, credentials: [{ envName: SLOTS[id]!, set: false, updatedAt: null }],
       }));
+      if (!bare) held.push({ id: "qwen" as AgentAuthInfo["id"], displayName: "Qwen Code", label: "Qwen Code", proven: "handshake", available: true, hint: null, loggedIn: null, installable: false, credentials: [] });
       // One past the built-in ones, which this build has only read about.
       if (!bare) held.push({ id: "pi" as AgentAuthInfo["id"], displayName: "Pi", label: "Pi", proven: "none", available: true, hint: null, loggedIn: null, installable: false, credentials: [] });
       machines.set(machine, held);
@@ -69,12 +77,16 @@ export function demoRuntimes(): (url: string, init: { method: string; body?: str
     const machine = decodeURIComponent(match[1]!);
     const path = match[2]!;
     const [, head = "", second = "", third = ""] = path.split("/");
-    const board = demoBoardOf(path);
-    if (board !== null) return board;
+    const other = demoBoardOf(path) ?? settings(machine, path, init);
+    if (other !== null) return other;
     if (path === "/health") return ok({ version: "0.9.0", startedAt });
-    if (path === "/agents") return ok({ agents: agentsOf(machine) });
+    if (path === "/agents") {
+      const has = agentsOf(machine);
+      return ok({ agents: has, others: OTHERS.filter((one) => !has.some((agent) => agent.id === one.id)) });
+    }
     if (path === "/agents/capabilities") {
-      return ok({ agents: Object.fromEntries(agentsOf(machine).filter((one) => one.available).map((one) => [one.id, { models: [{ id: "default", name: "Default" }], routing: null, cli: { version: "1.4.0", source: "path" }, error: null }])) });
+      const routed = (id: string): object | null => (id === "claude" ? { providerId: "custom", supported: ["anthropic"], hosts: ["anthropic"] } : id === "opencode" ? { providerId: "custom", supported: ["openai"], hosts: ["openai"] } : null);
+      return ok({ agents: Object.fromEntries(agentsOf(machine).filter((one) => one.available).map((one) => [one.id, { models: [{ id: "default", name: "Default" }], routing: routed(one.id), cli: { version: "1.4.0", source: "path" }, error: null }])) });
     }
     if (head === "agent-install") {
       if (second === "runs") return installs.has(third) ? ok(chunk(third)) : null;

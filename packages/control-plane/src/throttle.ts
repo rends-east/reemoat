@@ -179,6 +179,7 @@ const MAIL_TEST_NS = "mailtest";
 const ENROLL_NS = "enroll";
 const PROVISION_NS = "provision";
 const WRITE_NS = "write";
+const SECOND_NS = "second";
 const SEPARATOR = "|";
 
 // Bounds the name half so normalize never cuts off the address half.
@@ -203,6 +204,7 @@ export const MAX_KEY_CHARS = Math.max(
   keyChars(ENROLL_NS, MAX_ADDRESS_CHARS),
   keyChars(PROVISION_NS, MAX_ADDRESS_CHARS),
   keyChars(WRITE_NS, MAX_NAME_KEY_CHARS, MAX_NAME_KEY_CHARS),
+  keyChars(SECOND_NS, MAX_NAME_KEY_CHARS),
 );
 
 /** Separator-stripped, so caller-chosen halves cannot be re-cut into another key. */
@@ -263,4 +265,9 @@ export function provisionKey(address: string): string {
 /** `what` must be a fixed literal at the call site, never derived from the request. */
 export function writeKey(who: string, what: string): string {
   return [WRITE_NS, field(what, MAX_NAME_KEY_CHARS), field(who, MAX_NAME_KEY_CHARS)].join(SEPARATOR);
+}
+
+/** Codes of a second factor: the account at sign-in, the credential where a signed-in caller proves itself. */
+export function secondKey(who: string): string {
+  return [SECOND_NS, field(who, MAX_NAME_KEY_CHARS)].join(SEPARATOR);
 }

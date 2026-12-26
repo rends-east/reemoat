@@ -148,6 +148,8 @@ export interface World {
   close(): Promise<void>;
 }
 
+const TEAM_KEY = "team-key-of-the-check";
+
 export interface Clock {
   now: () => number;
   tickMs: number;
@@ -165,14 +167,14 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
   const db = new DatabaseSync(":memory:");
   applyControlPlaneSchema(db);
   ensureSigningKey(db);
-  const cp = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, relayUrl: "http://127.0.0.1:1", relay: new TunnelRegistry() });
+  const cp = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, relayUrl: "http://127.0.0.1:1", relay: new TunnelRegistry(), teamKey: TEAM_KEY });
   const identity = await new Promise<ReturnType<typeof serve>>((resolve) => {
     const started = serve({ fetch: cp.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
   });
   const identityUrl = `http://127.0.0.1:${portOf(identity)}`;
   const warnings: string[] = [];
   const boot = (port: number): ReturnType<typeof startTeam> =>
-    startTeam({ databaseUrl: database.url, identityUrl, port, lostAfterMs: LOST_AFTER_MS, identityTtlMs: 200, filesDir: FILES, secretKey, ...clock, onWarning: (message) => { warnings.push(message); if (process.env["TEAMCHECK_WARN"] === "1") process.stdout.write(`  warn  ${message}\n`); } });
+    startTeam({ databaseUrl: database.url, identityUrl, port, lostAfterMs: LOST_AFTER_MS, identityTtlMs: 200, identityKey: TEAM_KEY, filesDir: FILES, secretKey, ...clock, onWarning: (message) => { warnings.push(message); if (process.env["TEAMCHECK_WARN"] === "1") process.stdout.write(`  warn  ${message}\n`); } });
   let team = await boot(0);
   const port = Number(new URL(team.url).port);
   const closers: (() => Promise<void>)[] = [];

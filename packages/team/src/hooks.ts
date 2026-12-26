@@ -5,6 +5,7 @@ import { deliveryOf, heldAutopilot, needChange, write } from "./autopilots.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { fire, type Env } from "./firings.js";
 import { badRequest, clean, cleanJson, newId, notFound, Refusal } from "./refusal.js";
+import type { Vault } from "./secrets.js";
 
 /** The webhook's address, what a delivery is called, which filters let it through, and sending one again. */
 
@@ -242,8 +243,18 @@ async function deliver(unit: Unit, trigger: pg.QueryResultRow, autopilot: pg.Que
 
 const autopilotRow = async (db: pg.PoolClient, id: string): Promise<pg.QueryResultRow> => (await db.query("SELECT * FROM autopilots WHERE id = $1", [id])).rows[0] as pg.QueryResultRow;
 
+/** Null where the server's key no longer opens it, so that nothing is accepted. */
+function opened(vault: Vault, trigger: pg.QueryResultRow): string | null {
+  try {
+    return vault.open(trigger.workspace_id, trigger.id, "trigger_secret", trigger.secret) as string;
+  } catch {
+    // Unopenable says nothing more.
+    return null;
+  }
+}
+
 /** One request to a webhook's address, the checks in the contract's order; the answer goes once the write is in. */
-export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: string, address: string, request: Request, env: Env): Promise<Answered> {
+export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: string, address: string, request: Request, env: Env, vault: Vault): Promise<Answered> {
   if (!limits.admit(address)) return tooMany(60);
   const found = /^whk_[\w-]{43}$/.test(key) ? (await pool.query("SELECT id, workspace_id FROM triggers WHERE key = $1", [key])).rows[0] : undefined;
   const unknown = (): Answered => {
@@ -277,7 +288,8 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
     const deliveryKey = given === null ? null : clean(given);
     const autopilot = await autopilotRow(unit.db, trigger.autopilot_id);
     const signature = request.headers.get("x-hub-signature-256");
-    if (trigger.secret !== null && (signature === null || !signed(trigger.secret, raw, signature))) {
+    const secret = trigger.secret === null ? null : opened(vault, trigger);
+    if (trigger.secret !== null && (signature === null || secret === null || !signed(secret, raw, signature))) {
       limits.wrong(address);
       const code = signature === null ? "missing_signature" : "invalid_signature";
       await unit.db.query("INSERT INTO deliveries (id, workspace_id, autopilot_id, trigger_id, status, code, event, at, headers, key) VALUES ($1, $2, $3, $4, 'rejected', $5, $6, $7, $8, $9)", [
@@ -285,7 +297,8 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
         autopilot.workspace_id,
         autopilot.id,
         trigger.id,
-        code,
+        // What the owner reads says why; the sender is answered as for any wrong signature.
+        secret === null ? "secret_unreadable" : code,
         clean(eventName(body, headers)).slice(0, PATH_MAX),
         unit.now(),
         JSON.stringify(headers),

@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { getCookie, setCookie } from "hono/cookie";
 import { ALL_SCOPES, AUTH_LEEWAY_MS, HANDOFF_SCOPE, LINK_SCOPE, type Scope } from "../../../src/auth.js";
 import { bearerToken, boundedInt, describeError, gzipResponses, jsonError, readJsonObject } from "../../../src/http.js";
 import {
@@ -36,6 +37,32 @@ import {
   signingKeyRows,
   tokenSigningKey,
 } from "./keys.js";
+import {
+  addPasskey,
+  deleteAccessState,
+  googleLinkOf,
+  googleOwner,
+  keepTotp,
+  linkGoogle,
+  MAX_PASSKEYS,
+  mintRecoveryCodes,
+  passkeyByCredential,
+  passkeysOf,
+  PICTURE_MAX_BYTES,
+  pictureType,
+  pictureVersion,
+  recoveryLeft,
+  removeSecondFactor,
+  secondFactorOn,
+  spendRecoveryCode,
+  spendTotpStep,
+  totpOf,
+  usedPasskey,
+} from "./factors.js";
+import { Google, GoogleRefused, randomToken, type GoogleIdentity, type GoogleOptions } from "./google.js";
+import { Pending } from "./pending.js";
+import { newTotpSecret, otpauthUri, seal, sealingKey, totpMatch, unseal } from "./totp.js";
+import { ALGORITHMS, PasskeyRefused, readCredential, relyingParty, verifyAssertion, verifyRegistration, type RelyingParty } from "./webauthn.js";
 import {
   adoptRoot,
   announcedKeyset,
@@ -191,6 +218,7 @@ import {
   RESET_MAIL_THROTTLE,
   resetKey,
   resetMailKey,
+  secondKey,
   ACCOUNT_WRITE_THROTTLE,
   WRITE_THROTTLE,
   writeKey,
@@ -288,6 +316,15 @@ export interface ControlPlaneOptions {
   mail?: MailSender | null;
   // How many of your own proxies front this listener; decides how much of x-forwarded-for is believed (net.ts).
   trustedProxyHops?: number;
+  /** REEMOAT_CP_SECRET_KEY: what authenticator-app secrets are sealed under; without it codes are not offered. */
+  secretKey?: string | null;
+  google?: GoogleOptions | null;
+  /** A parent of the public address's host; anything else is ignored. */
+  passkeyRpId?: string | null;
+  /** REEMOAT_CP_TEAM_KEY: what the team server asks which accounts are live with. */
+  teamKey?: string | null;
+  /** The clock of the sign-in steps, for a check. */
+  now?: () => number;
 }
 
 interface Caller {
@@ -301,7 +338,44 @@ interface Caller {
   apiKeyId: string | null;
 }
 
-type AppEnv = { Variables: { caller: Caller } };
+type AppEnv = { Variables: { caller: Caller; ways: { google?: true; passkeys?: true } } };
+
+const SIGN_IN_STEP_MS = 10 * 60 * 1000;
+const CEREMONY_MS = 5 * 60 * 1000;
+const TOTP_SETUP_MS = 15 * 60 * 1000;
+const GOOGLE_STATE_MS = 15 * 60 * 1000;
+const GOOGLE_CODE_MS = 60 * 1000;
+const SECOND_STEP_TRIES = 5;
+const MAX_NAME_CHANGES_A_DAY = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const GOOGLE_COOKIE = "reemoat_g_";
+
+interface SecondStep {
+  userId: string;
+  device: unknown;
+  tries: number;
+  /** The password hash the first step was passed with: a change in between ends the attempt. */
+  stamp: string | null;
+}
+
+interface Ceremony {
+  kind: "register" | "login" | "second" | "proof";
+  challenge: string;
+  userId: string | null;
+  /** The sign-in attempt or the session it was begun for. */
+  binding: string | null;
+}
+
+interface GoogleState {
+  cookie: string;
+  browser: string;
+  nonce: string;
+  verifier: string;
+  to: string;
+  purpose: "signin" | "link" | "proof";
+  userId: string | null;
+  sessionId: string | null;
+}
 
 const MACHINE_HIDDEN =
   "this machine is hidden from this device. Let the device in on that computer, under Settings → Privacy";
@@ -406,7 +480,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const credentialOf = (caller: Caller): string => caller.sessionId ?? caller.apiKeyId ?? caller.userId;
 
   // Null means carry on. Recorded with fail, since a legitimate write is still a write.
-  // There are **twenty-four** call sites; relaycheck compares that word with the calls.
+  // There are **twenty-eight** call sites; relaycheck compares that word with the calls.
   const spendWrite = (c: Context, what: string): Response | null => {
     const caller = c.get("caller");
     // The credential's own first: a stolen sign-in that floods a route must not hold its owner out of it (Q1.667).
@@ -502,6 +576,331 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     );
   });
 
+  const clock = options.now ?? Date.now;
+  const sealKey = sealingKey(options.secretKey ?? null);
+  const google = options.google === undefined || options.google === null ? null : Google.create(options.google);
+  const party = (): RelyingParty | null => relyingParty(publicOrigin(), options.passkeyRpId ?? null);
+  // Google redirects only to https or to this computer, and the flow's cookie is Secure.
+  const googleOrigin = (): string | null => {
+    if (google === null) return null;
+    try {
+      const url = new URL(publicOrigin());
+      return url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "127.0.0.1" ? url.origin : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const secondSteps = Pending.create<SecondStep>(SIGN_IN_STEP_MS, clock);
+  const ceremonies = Pending.create<Ceremony>(CEREMONY_MS, clock);
+  const totpSetups = Pending.create<string>(TOTP_SETUP_MS, clock);
+  const googleStates = Pending.create<GoogleState>(GOOGLE_STATE_MS, clock);
+  const googleCodes = Pending.create<{ userId: string; cookie: string; browser: string }>(GOOGLE_CODE_MS, clock);
+  const googleProofs = Pending.create<{ userId: string; sessionId: string }>(CEREMONY_MS, clock);
+  const secondThrottle = new LoginThrottle();
+
+  const passwordHashOf = (userId: string): string | null => {
+    const row = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(userId);
+    return row === undefined ? null : String(row["hash"]);
+  };
+
+  // For the routes an anonymous caller can fill memory with.
+  const spendCeremony = (c: Context): Response | null => {
+    const key = writeKey(callerAddress(c), "ceremony");
+    const decision = writeThrottle.check(key);
+    if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
+    writeThrottle.fail(key);
+    return null;
+  };
+
+  // The one place a sign-in by a second step, a passkey or Google ends in a session.
+  const sessionFor = (c: Context, userId: string, device: unknown): Response => {
+    const user = db.prepare("SELECT id, name, is_admin, disabled_at FROM users WHERE id = ?").get(userId);
+    if (user === undefined) return jsonError(c, 401, "invalid_login", "those sign-in details do not match");
+    if (user["disabled_at"] !== null) return jsonError(c, 403, "user_disabled", "this account has been disabled");
+    const offered = readDeviceInput(device);
+    let deviceId: string | null = null;
+    if (offered !== null) {
+      try {
+        const offeredId = readDeviceId((device as Record<string, unknown>)["id"]);
+        deviceId = adoptDevice(db, userId, adoptableAtSignIn(db, userId, offeredId, offered.publicKey ?? null), offered);
+      } catch (error) {
+        if (!(error instanceof DeviceLimitError)) throw error;
+      }
+    }
+    const session = mintSession(db, userId, { ip: callerAddress(c), userAgent: c.req.header("user-agent") ?? null }, deviceId);
+    return c.json({
+      token: session.token,
+      sessionId: session.id,
+      expiresAt: session.expiresAt,
+      deviceId,
+      user: { id: userId, name: String(user["name"]), isAdmin: Number(user["is_admin"]) === 1 },
+      serverTime: Date.now(),
+    });
+  };
+
+  const factorMethods = (userId: string): string[] => [
+    ...(totpOf(db, userId) !== null && sealKey !== null ? ["totp"] : []),
+    ...(passkeysOf(db, userId).length > 0 && party() !== null ? ["passkey"] : []),
+    ...(recoveryLeft(db, userId) > 0 ? ["recovery"] : []),
+  ];
+
+  // A session, or the second step where the account has one. Never a session past a second factor that is on.
+  const finishSignIn = (c: Context, userId: string, device: unknown): Response => {
+    if (!secondFactorOn(db, userId)) return sessionFor(c, userId, device);
+    const challenge = randomToken();
+    const expiresAt = secondSteps.put(challenge, { userId, device, tries: 0, stamp: passwordHashOf(userId) });
+    return jsonError(c, 403, "two_factor_required", "a second factor is needed to finish signing in", { challenge, methods: factorMethods(userId), expiresAt });
+  };
+
+  // An assertion by one of `userId`'s keys against a ceremony begun for this very use; the ceremony is spent either way.
+  const assertPasskey = (body: Record<string, unknown>, kind: Ceremony["kind"], userId: string | null, binding: string | null): string | null => {
+    const held = typeof body["ceremony"] === "string" ? ceremonies.take(body["ceremony"]) : null;
+    const relying = party();
+    const credential = readCredential(body["credential"]);
+    if (held === null || relying === null || credential === null || held.kind !== kind || held.userId !== userId || held.binding !== binding) return null;
+    const passkey = passkeyByCredential(db, credential.id);
+    if (passkey === null || (userId !== null && passkey.userId !== userId)) return null;
+    if (credential.userHandle !== null && credential.userHandle !== passkey.userId) return null;
+    try {
+      usedPasskey(db, passkey.id, verifyAssertion(credential, held.challenge, relying, passkey), clock());
+    } catch (error) {
+      if (error instanceof PasskeyRefused) return null;
+      throw error;
+    }
+    return passkey.userId;
+  };
+
+  // Synchronous throughout, so two requests cannot both spend one code.
+  const factorHolds = (userId: string, method: unknown, body: Record<string, unknown>, kind: "second" | "proof", binding: string): boolean => {
+    const code = typeof body["code"] === "string" ? body["code"].slice(0, 64) : "";
+    if (method === "totp") {
+      const held = totpOf(db, userId);
+      const secret = held === null || sealKey === null ? null : unseal(sealKey, userId, held.sealed);
+      if (held === null || secret === null) return false;
+      const step = totpMatch(secret, code, clock(), held.lastStep);
+      return step !== null && spendTotpStep(db, userId, step);
+    }
+    if (method === "recovery") return spendRecoveryCode(db, userId, code, clock());
+    if (method === "passkey") return assertPasskey(body, kind, userId, binding) === userId;
+    return false;
+  };
+
+  const assertionOptions = (kind: Ceremony["kind"], userId: string | null, binding: string | null, relying: RelyingParty): Record<string, unknown> => {
+    const ceremony = randomToken();
+    const challenge = randomToken();
+    ceremonies.put(ceremony, { kind, challenge, userId, binding });
+    return {
+      ceremony,
+      options: {
+        challenge,
+        rpId: relying.rpId,
+        timeout: CEREMONY_MS,
+        userVerification: "required",
+        allowCredentials: userId === null ? [] : passkeysOf(db, userId).map((one) => ({ type: "public-key", id: one.credentialId })),
+      },
+    };
+  };
+
+  app.post("/v1/login/second/passkey", bodyLimit({ maxSize: PUBLIC_BODY_LIMIT_BYTES, onError: payloadTooLarge }), async (c) => {
+    const body = await readJsonObject(c);
+    const flooded = spendCeremony(c);
+    if (flooded !== null) return flooded;
+    const challenge = typeof body?.["challenge"] === "string" ? body["challenge"] : "";
+    const step = secondSteps.peek(challenge);
+    if (step === null) return jsonError(c, 403, "two_factor_challenge_expired", "that sign-in attempt has ended — sign in again");
+    const relying = party();
+    if (relying === null) return jsonError(c, 409, "passkeys_unavailable", "this server cannot use passkeys");
+    return c.json(assertionOptions("second", step.userId, challenge, relying));
+  });
+
+  app.post("/v1/login/second", bodyLimit({ maxSize: PUBLIC_BODY_LIMIT_BYTES, onError: payloadTooLarge }), async (c) => {
+    const body = await readJsonObject(c);
+    if (!body) return jsonError(c, 400, "bad_request", "expected a JSON object body");
+    const challenge = typeof body["challenge"] === "string" ? body["challenge"] : "";
+    const spray = addressKey(callerAddress(c));
+    const sprayed = addressThrottle.check(spray);
+    if (!sprayed.allowed) return tooManyAttempts(c, sprayed.retryAfterSeconds);
+    const step = secondSteps.peek(challenge);
+    if (step === null || step.tries >= SECOND_STEP_TRIES || step.stamp !== passwordHashOf(step.userId)) {
+      secondSteps.drop(challenge);
+      addressThrottle.fail(spray);
+      return jsonError(c, 403, "two_factor_challenge_expired", "that sign-in attempt has ended — sign in again");
+    }
+    const account = secondKey(step.userId);
+    const decision = secondThrottle.check(account);
+    if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds, "too many wrong codes — wait and try again");
+    step.tries += 1;
+    secondThrottle.fail(account);
+    if (!factorHolds(step.userId, body["method"], body, "second", challenge)) {
+      addressThrottle.fail(spray);
+      const passkey = body["method"] === "passkey";
+      return jsonError(c, 403, passkey ? "passkey_failed" : "invalid_code", passkey ? "that passkey was not accepted" : "that code was not accepted", {
+        triesLeft: SECOND_STEP_TRIES - step.tries,
+      });
+    }
+    secondThrottle.succeed(account);
+    secondSteps.drop(challenge);
+    return sessionFor(c, step.userId, step.device);
+  });
+
+  app.post("/v1/passkey/begin", bodyLimit({ maxSize: PUBLIC_BODY_LIMIT_BYTES, onError: payloadTooLarge }), (c) => {
+    const flooded = spendCeremony(c);
+    if (flooded !== null) return flooded;
+    const relying = party();
+    if (relying === null) return jsonError(c, 409, "passkeys_unavailable", "this server cannot use passkeys");
+    return c.json(assertionOptions("login", null, null, relying));
+  });
+
+  // A passkey alone signs in: the device checked the person itself, so there is no second step.
+  app.post("/v1/passkey/finish", bodyLimit({ maxSize: PUBLIC_BODY_LIMIT_BYTES, onError: payloadTooLarge }), async (c) => {
+    const body = await readJsonObject(c);
+    if (!body) return jsonError(c, 400, "bad_request", "expected a JSON object body");
+    const spray = addressKey(callerAddress(c));
+    const sprayed = addressThrottle.check(spray);
+    if (!sprayed.allowed) return tooManyAttempts(c, sprayed.retryAfterSeconds);
+    const userId = assertPasskey(body, "login", null, null);
+    if (userId === null) {
+      addressThrottle.fail(spray);
+      return jsonError(c, 403, "passkey_failed", "that passkey was not accepted");
+    }
+    return sessionFor(c, userId, body["device"]);
+  });
+
+  // Only a place inside the page may be returned to, so the redirect leads nowhere else.
+  const pageHash = (raw: unknown): string => (typeof raw === "string" && /^#\/[\w./~-]{0,200}$/.test(raw) ? raw : "#/");
+  const backTo = (c: Context, what: string, value: string, to: string): Response => {
+    c.header("cache-control", "no-store");
+    return c.redirect(`/#${what}=${encodeURIComponent(value)}&to=${encodeURIComponent(to)}`, 302);
+  };
+
+  const beginGoogle = (c: Context, origin: string, purpose: GoogleState["purpose"], to: string, userId: string | null, sessionId: string | null): string => {
+    const state = randomToken();
+    const nonce = randomToken();
+    const verifier = randomToken();
+    const browser = randomToken();
+    const cookie = `${GOOGLE_COOKIE}${state.slice(0, 8)}`;
+    googleStates.put(state, { cookie, browser: hashCredential(browser), nonce, verifier, to, purpose, userId, sessionId });
+    setCookie(c, cookie, browser, { path: "/v1/google", httpOnly: true, secure: true, sameSite: "Lax", maxAge: GOOGLE_STATE_MS / 1000 });
+    return (google as Google).authorizeUrl({ redirect: `${origin}/v1/google/callback`, state, nonce, verifier });
+  };
+
+  const sameBrowser = (c: Context, held: { cookie: string; browser: string }): boolean => {
+    const value = getCookie(c, held.cookie);
+    return value !== undefined && credentialMatches(value, held.browser);
+  };
+
+  app.get("/v1/google/start", (c) => {
+    const to = pageHash(c.req.query("to"));
+    const origin = googleOrigin();
+    if (origin === null) return backTo(c, "google_error", "google_unavailable", to);
+    const flooded = spendCeremony(c);
+    if (flooded !== null) return flooded;
+    c.header("cache-control", "no-store");
+    return c.redirect(beginGoogle(c, origin, "signin", to, null, null), 302);
+  });
+
+  // A name from the address, made free by a number.
+  const freeName = (email: string): string => {
+    const base = (email.split("@")[0] ?? "").replace(/[^A-Za-z0-9._-]/g, "").replace(/^[._-]+/, "").slice(0, 48) || "user";
+    for (let n = 1; ; n += 1) {
+      const name = n === 1 ? base : n > 50 ? `${base}-${newId("x").slice(2, 10)}` : `${base}${n}`;
+      if (!nameTaken(db, name)) return name;
+    }
+  };
+
+  /** Whose account a Google identity is, linking or making one; a string is the refusal's code. */
+  const accountFor = (identity: GoogleIdentity): { userId: string } | string => {
+    const linked = googleOwner(db, identity.sub);
+    if (linked !== null) return { userId: linked };
+    const checked = checkEmailAddress(identity.email);
+    if (!checked.ok || !identity.emailVerified) return "email_unconfirmed";
+    const owner = verifiedOwnerOf(db, checked.folded);
+    if (owner !== null) {
+      linkGoogle(db, owner, identity.sub, checked.address, clock());
+      return { userId: owner };
+    }
+    // An address somebody only claimed is not proof it is theirs, and nothing is made beside it.
+    if (db.prepare("SELECT 1 FROM user_emails WHERE email_folded = ?").get(checked.folded) !== undefined) return "email_unconfirmed";
+    const domains = parseEmailDomains(readString(db, "registration.email_domains"));
+    if (!registrationMode(db).enabled || !emailDomainAllowed(checked.folded, domains)) return "signup_prohibited";
+    const userId = newId("u");
+    const now = clock();
+    const name = freeName(checked.folded);
+    db.exec("BEGIN");
+    try {
+      db.prepare("INSERT INTO users (id, name, is_admin, created_at) VALUES (?, ?, 0, ?)").run(userId, name, now);
+      db.prepare("INSERT INTO user_emails (user_id, email, email_folded, verified_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(userId, checked.address, checked.folded, now, now);
+      linkGoogle(db, userId, identity.sub, checked.address, now);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return { userId };
+  };
+
+  const liveSession = (userId: string, sessionId: string): boolean =>
+    db
+      .prepare(
+        "SELECT 1 FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.disabled_at IS NULL",
+      )
+      .get(sessionId, userId, Date.now()) !== undefined;
+
+  app.get("/v1/google/callback", async (c) => {
+    const state = c.req.query("state") ?? "";
+    const held = googleStates.take(state);
+    if (held === null || !sameBrowser(c, held)) return backTo(c, "google_error", "google_state", "#/");
+    const fail = (code: string): Response => backTo(c, "google_error", code, held.to);
+    const code = c.req.query("code");
+    const origin = googleOrigin();
+    if (origin === null) return fail("google_unavailable");
+    if (code === undefined || code === "") return fail("google_cancelled");
+    let identity: GoogleIdentity;
+    try {
+      identity = await (google as Google).identify({ code, redirect: `${origin}/v1/google/callback`, verifier: held.verifier, nonce: held.nonce });
+    } catch (error) {
+      if (error instanceof GoogleRefused) return fail(error.code);
+      throw error;
+    }
+    if (held.purpose === "signin") {
+      const account = accountFor(identity);
+      if (typeof account === "string") return fail(account);
+      const once = randomToken();
+      // The cookie stays until the code is spent, so the code works in this browser alone.
+      googleCodes.put(once, { userId: account.userId, cookie: held.cookie, browser: held.browser });
+      return backTo(c, "google", once, held.to);
+    }
+    const userId = held.userId ?? "";
+    const sessionId = held.sessionId ?? "";
+    if (!liveSession(userId, sessionId)) return fail("google_state");
+    if (held.purpose === "link") {
+      const other = googleOwner(db, identity.sub);
+      if (other !== null && other !== userId) return fail("google_taken");
+      linkGoogle(db, userId, identity.sub, identity.email, clock());
+      return backTo(c, "google_linked", "1", held.to);
+    }
+    if (googleLinkOf(db, userId)?.sub !== identity.sub) return fail("google_other_account");
+    const proof = randomToken();
+    googleProofs.put(proof, { userId, sessionId });
+    return backTo(c, "google_proof", proof, held.to);
+  });
+
+  app.post("/v1/google/finish", bodyLimit({ maxSize: PUBLIC_BODY_LIMIT_BYTES, onError: payloadTooLarge }), async (c) => {
+    const body = await readJsonObject(c);
+    const code = typeof body?.["code"] === "string" ? body["code"] : "";
+    const held = googleCodes.peek(code);
+    if (held === null || !sameBrowser(c, held)) return jsonError(c, 403, "token_unusable", "that sign-in has ended — start again");
+    googleCodes.drop(code);
+    setCookie(c, held.cookie, "", { path: "/v1/google", httpOnly: true, secure: true, sameSite: "Lax", maxAge: 0 });
+    return finishSignIn(c, held.userId, body?.["device"]);
+  });
+
+  app.use("/v1/instance", async (c, next) => {
+    c.set("ways", { ...(googleOrigin() !== null && { google: true as const }), ...(party() !== null && { passkeys: true as const }) });
+    await next();
+  });
+
   // Daemons do not poll this; it is for inspection and manual re-enrollment.
   app.get("/v1/jwks", (c) =>
     // activePublicKeys: an unauthenticated path never loads a private key.
@@ -593,6 +992,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           // The sign-in stands. The row is re-tried on the next one.
         }
       }
+
+      // Before any device or session exists for the attempt.
+      if (secondFactorOn(db, String(user["id"]))) return finishSignIn(c, String(user["id"]), body["device"]);
 
       // Resolved only after the KDF. An id not adopted registers a fresh device, and the cap is swallowed so sign-in never fails on it.
       const offered = readDeviceInput(body["device"]);
@@ -737,6 +1139,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       app: { download: appDownloadUrl },
       legal: { documents: legalDocuments },
       plugins: { catalogue: pluginCatalogueUrl },
+      signIn: c.var?.ways,
       // The AGPL §13 offer. Public because the people it is owed to are the ones
       // who have not signed in — see `SOURCE_URL`.
       source: { url: SOURCE_URL, version: VERSION },
@@ -1155,6 +1558,11 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       ] ?? 0,
     );
 
+    // A reset proves the mailbox, not the second factor.
+    if (secondFactorOn(db, held.userId)) {
+      return jsonError(c, 403, "two_factor_required", "Your password is changed. Sign in with it and your second factor.");
+    }
+
     const session = mintSession(
       db,
       held.userId,
@@ -1298,11 +1706,26 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     });
   });
 
+  // The team server's, under a key of its own: it has no credential of the people it asks about.
+  const teamKey = options.teamKey ?? null;
+  const teamKeyHash = teamKey === null || teamKey === "" ? null : hashCredential(teamKey);
+  app.post("/v1/internal/accounts", bodyLimit({ maxSize: PUBLIC_BODY_LIMIT_BYTES, onError: payloadTooLarge }), async (c) => {
+    if (teamKeyHash === null) return jsonError(c, 404, "not_found", "not found");
+    const presented = bearerToken(c.req.header("authorization"));
+    if (presented === null || !credentialMatches(presented, teamKeyHash)) return jsonError(c, 401, "invalid_api_key", "invalid API key");
+    const ids = (await readJsonObject(c))?.["ids"];
+    if (!Array.isArray(ids) || ids.length > 200 || !ids.every((id) => typeof id === "string")) return jsonError(c, 400, "bad_request", "ids is a list of at most 200 account ids");
+    const live = db.prepare("SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL");
+    return c.json({ live: (ids as string[]).filter((id) => live.get(id) !== undefined) });
+  });
+
   // THE LINE: every route registered below needs a credential. A new public route goes above it.
   app.use("/v1/*", callerAuth(db));
 
   // After the gate, so an anonymous caller is refused before any body is read.
-  app.use("/v1/*", bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: payloadTooLarge }));
+  const bounded = bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: payloadTooLarge });
+  // The picture route states its own, larger bound.
+  app.use("/v1/*", (c, next) => (c.req.path === "/v1/me/picture" ? next() : bounded(c, next)));
 
   const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
     if (!c.get("caller").isAdmin) {
@@ -1365,12 +1788,16 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return null;
   };
 
+  const passwordByReset = (c: Context): Response =>
+    jsonError(c, 409, "password_by_reset", "set a password first: use “Forgot password” on the sign-in page");
+
   // For the acts that lock an owner out or outlast their sign-in (Q1.667): the credential alone is what a thief would hold.
   // Null when proved, and for an account with no password row, whose API key is all the proof there is.
   const provePassword = async (c: Context<AppEnv>, current: unknown): Promise<Response | null> => {
     const userId = c.get("caller").userId;
     const stored = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(userId);
-    if (stored === undefined) return null;
+    // An account Google made has no password to give, and its session alone is what a thief would hold.
+    if (stored === undefined) return googleLinkOf(db, userId) === null ? null : passwordByReset(c);
     try {
       return await verifyCurrentPassword(c, current, String(stored["hash"]));
     } catch (error) {
@@ -1404,6 +1831,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (problem !== null) return jsonError(c, 400, "weak_password", problem);
 
     const stored = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(caller.userId);
+
+    if (stored === undefined && googleLinkOf(db, caller.userId) !== null) return passwordByReset(c);
 
     try {
       if (stored !== undefined) {
@@ -1518,6 +1947,328 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   // THE SECOND LINE: below it an account owing a password change gets 403, not the 401 clients read as a dead credential.
   // Not a security boundary: minted tokens and open sockets keep working.
   app.use("/v1/*", requirePasswordCurrent(db));
+
+  // How somebody gets in is changed from a sign-in only, never with a key.
+  const bySession = (c: Context<AppEnv>): Response | null =>
+    c.get("caller").via === "session" ? spendWrite(c, "access") : jsonError(c, 403, "session_required", "sign in to change how you sign in; an API key cannot");
+
+  // With the factor on, only the factor proves; without it the password, or for an account with none a fresh Google sign-in.
+  const prove = async (c: Context<AppEnv>, raw: unknown): Promise<Response | null> => {
+    const caller = c.get("caller");
+    const userId = caller.userId;
+    const proof = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    const wanted = (methods: string[]): Response => jsonError(c, 403, "proof_required", "confirm it is you first", { methods });
+    if (secondFactorOn(db, userId)) {
+      const method = proof["kind"];
+      if (method !== "totp" && method !== "recovery" && method !== "passkey") return wanted(factorMethods(userId));
+      const key = secondKey(credentialOf(caller));
+      const decision = secondThrottle.check(key);
+      if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
+      secondThrottle.fail(key);
+      if (!factorHolds(userId, method, proof, "proof", caller.sessionId ?? "")) {
+        return jsonError(c, 403, method === "passkey" ? "passkey_failed" : "invalid_code", method === "passkey" ? "that passkey was not accepted" : "that code was not accepted");
+      }
+      secondThrottle.succeed(key);
+      return null;
+    }
+    const stored = passwordHashOf(userId);
+    if (stored !== null) {
+      if (proof["kind"] !== "password") return wanted(["password"]);
+      try {
+        return await verifyCurrentPassword(c, proof["password"], stored);
+      } catch (error) {
+        if (error instanceof PasswordBusyError) return passwordBusy(c);
+        throw error;
+      }
+    }
+    if (googleLinkOf(db, userId) === null) return wanted([]);
+    const held = proof["kind"] === "google" && typeof proof["code"] === "string" ? googleProofs.take(proof["code"]) : null;
+    return held !== null && held.userId === userId && held.sessionId === caller.sessionId ? null : wanted(["google"]);
+  };
+
+  // A Google link and a password are ways in that survive; a passkey is one only while there is another.
+  const lastWay = (c: Context): Response => jsonError(c, 409, "last_way_in", "that is the only way left to sign in to this account");
+
+  app.get("/v1/me/security", (c) => {
+    const userId = c.get("caller").userId;
+    const link = googleLinkOf(db, userId);
+    return c.json({
+      hasPassword: passwordHashOf(userId) !== null,
+      twoFactor: { available: sealKey !== null, on: secondFactorOn(db, userId), totp: totpOf(db, userId) !== null, recoveryLeft: recoveryLeft(db, userId), methods: factorMethods(userId) },
+      passkeys: {
+        available: party() !== null,
+        limit: MAX_PASSKEYS,
+        list: passkeysOf(db, userId).map((one) => ({ id: one.id, name: one.name, createdAt: one.createdAt, lastUsedAt: one.lastUsedAt })),
+      },
+      google: { available: googleOrigin() !== null, linked: link === null ? null : { email: link.email } },
+      picture: pictureVersion(db, userId),
+    });
+  });
+
+  app.post("/v1/me/proof/passkey", (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const caller = c.get("caller");
+    const relying = party();
+    if (relying === null) return jsonError(c, 409, "passkeys_unavailable", "this server cannot use passkeys");
+    return c.json(assertionOptions("proof", caller.userId, caller.sessionId, relying));
+  });
+
+  app.post("/v1/me/two-factor/totp", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const caller = c.get("caller");
+    const body = await readJsonObject(c);
+    if (sealKey === null) return jsonError(c, 409, "two_factor_unavailable", "this server has no REEMOAT_CP_SECRET_KEY, so it cannot hold a secret for codes");
+    if (totpOf(db, caller.userId) !== null) return jsonError(c, 409, "two_factor_already_enabled", "an authenticator app is already set up");
+    const unproved = await prove(c, body?.["proof"]);
+    if (unproved !== null) return unproved;
+    const secret = newTotpSecret();
+    const expiresAt = totpSetups.put(`${caller.userId}|${caller.sessionId}`, secret);
+    return c.json({ secret, uri: otpauthUri(secret, instanceName(), caller.name), expiresAt });
+  });
+
+  app.post("/v1/me/two-factor/totp/confirm", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const caller = c.get("caller");
+    const body = await readJsonObject(c);
+    const key = `${caller.userId}|${caller.sessionId}`;
+    const secret = totpSetups.peek(key);
+    if (secret === null || sealKey === null) return jsonError(c, 409, "two_factor_setup_expired", "start setting up the app again");
+    const attempt = secondKey(credentialOf(caller));
+    const decision = secondThrottle.check(attempt);
+    if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
+    secondThrottle.fail(attempt);
+    const step = totpMatch(secret, typeof body?.["code"] === "string" ? body["code"].slice(0, 64) : "", clock(), 0);
+    if (step === null) return jsonError(c, 403, "invalid_code", "that code was not accepted");
+    secondThrottle.succeed(attempt);
+    totpSetups.drop(key);
+    const first = !secondFactorOn(db, caller.userId);
+    keepTotp(db, caller.userId, seal(sealKey, caller.userId, secret), step, clock());
+    return c.json({ enabled: true, ...(first && { recoveryCodes: mintRecoveryCodes(db, caller.userId) }) });
+  });
+
+  app.delete("/v1/me/two-factor/totp", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const userId = c.get("caller").userId;
+    const body = await readJsonObject(c);
+    if (totpOf(db, userId) === null) return jsonError(c, 409, "two_factor_not_enabled", "no authenticator app is set up");
+    const unproved = await prove(c, body?.["proof"]);
+    if (unproved !== null) return unproved;
+    db.prepare("DELETE FROM user_totp WHERE user_id = ?").run(userId);
+    if (!secondFactorOn(db, userId)) removeSecondFactor(db, userId);
+    return c.json({ removed: true });
+  });
+
+  app.post("/v1/me/two-factor/recovery-codes", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const userId = c.get("caller").userId;
+    const body = await readJsonObject(c);
+    if (!secondFactorOn(db, userId)) return jsonError(c, 409, "two_factor_not_enabled", "there is no second factor to recover from");
+    const unproved = await prove(c, body?.["proof"]);
+    if (unproved !== null) return unproved;
+    return c.json({ recoveryCodes: mintRecoveryCodes(db, userId) });
+  });
+
+  app.post("/v1/me/two-factor/disable", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const userId = c.get("caller").userId;
+    const body = await readJsonObject(c);
+    if (!secondFactorOn(db, userId)) return jsonError(c, 409, "two_factor_not_enabled", "the second factor is already off");
+    // Turning it off takes the passkeys with it.
+    if (passkeysOf(db, userId).length > 0 && passwordHashOf(userId) === null && googleLinkOf(db, userId) === null) return lastWay(c);
+    const unproved = await prove(c, body?.["proof"]);
+    if (unproved !== null) return unproved;
+    removeSecondFactor(db, userId);
+    return c.json({ disabled: true });
+  });
+
+  app.post("/v1/me/passkeys/begin", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const caller = c.get("caller");
+    const body = await readJsonObject(c);
+    const relying = party();
+    if (relying === null) return jsonError(c, 409, "passkeys_unavailable", "this server cannot use passkeys");
+    const full = (): boolean => passkeysOf(db, caller.userId).length >= MAX_PASSKEYS;
+    if (full()) return jsonError(c, 409, "passkey_limit", `an account holds at most ${MAX_PASSKEYS} passkeys`);
+    const unproved = await prove(c, body?.["proof"]);
+    if (unproved !== null) return unproved;
+    const ceremony = randomToken();
+    const challenge = randomToken();
+    ceremonies.put(ceremony, { kind: "register", challenge, userId: caller.userId, binding: caller.sessionId });
+    return c.json({
+      ceremony,
+      options: {
+        rp: { id: relying.rpId, name: "Reemoat" },
+        user: { id: Buffer.from(caller.userId).toString("base64url"), name: caller.name, displayName: caller.name },
+        challenge,
+        pubKeyCredParams: ALGORITHMS.map((alg) => ({ type: "public-key", alg })),
+        timeout: CEREMONY_MS,
+        attestation: "none",
+        authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
+        excludeCredentials: passkeysOf(db, caller.userId).map((one) => ({ type: "public-key", id: one.credentialId })),
+      },
+    });
+  });
+
+  const passkeyName = (raw: unknown): string | null => {
+    const name = typeof raw === "string" ? raw.trim() : "";
+    return name.length > 0 && name.length <= 64 && !/[\x00-\x1f\x7f]/.test(name) ? name : null;
+  };
+
+  app.post("/v1/me/passkeys", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const caller = c.get("caller");
+    const body = await readJsonObject(c);
+    const name = passkeyName(body?.["name"]);
+    if (name === null) return jsonError(c, 400, "bad_request", "a name of at most 64 characters is required");
+    const held = typeof body?.["ceremony"] === "string" ? ceremonies.take(body["ceremony"]) : null;
+    const relying = party();
+    const credential = readCredential(body?.["credential"]);
+    if (held === null || relying === null || credential === null || held.kind !== "register" || held.userId !== caller.userId || held.binding !== caller.sessionId) {
+      return jsonError(c, 403, "passkey_failed", "that passkey was not accepted — start again");
+    }
+    let made;
+    try {
+      made = verifyRegistration(credential, held.challenge, relying);
+    } catch (error) {
+      if (error instanceof PasskeyRefused) return jsonError(c, 403, "passkey_failed", "that passkey was not accepted");
+      throw error;
+    }
+    if (passkeyByCredential(db, made.credentialId) !== null) return jsonError(c, 409, "passkey_exists", "that passkey is already registered");
+    if (passkeysOf(db, caller.userId).length >= MAX_PASSKEYS) return jsonError(c, 409, "passkey_limit", `an account holds at most ${MAX_PASSKEYS} passkeys`);
+    const first = !secondFactorOn(db, caller.userId);
+    const id = addPasskey(db, caller.userId, { ...made, name }, clock());
+    return c.json({ passkey: { id, name }, ...(first && { recoveryCodes: mintRecoveryCodes(db, caller.userId) }) }, 201);
+  });
+
+  app.patch("/v1/me/passkeys/:id", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const name = passkeyName((await readJsonObject(c))?.["name"]);
+    if (name === null) return jsonError(c, 400, "bad_request", "a name of at most 64 characters is required");
+    const changed = db.prepare("UPDATE user_passkeys SET name = ? WHERE id = ? AND user_id = ?").run(name, c.req.param("id"), c.get("caller").userId);
+    return Number(changed.changes) === 1 ? c.json({ id: c.req.param("id"), name }) : jsonError(c, 404, "passkey_not_found", "no such passkey");
+  });
+
+  app.delete("/v1/me/passkeys/:id", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const userId = c.get("caller").userId;
+    const id = c.req.param("id");
+    const body = await readJsonObject(c);
+    const held = passkeysOf(db, userId);
+    if (!held.some((one) => one.id === id)) return jsonError(c, 404, "passkey_not_found", "no such passkey");
+    if (held.length === 1 && passwordHashOf(userId) === null && googleLinkOf(db, userId) === null) return lastWay(c);
+    const unproved = await prove(c, body?.["proof"]);
+    if (unproved !== null) return unproved;
+    db.prepare("DELETE FROM user_passkeys WHERE id = ? AND user_id = ?").run(id, userId);
+    if (!secondFactorOn(db, userId)) removeSecondFactor(db, userId);
+    return c.json({ removed: true });
+  });
+
+  app.post("/v1/me/google/start", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const caller = c.get("caller");
+    const body = await readJsonObject(c);
+    const origin = googleOrigin();
+    if (origin === null) return jsonError(c, 409, "google_unavailable", "this server has no Google sign-in");
+    const purpose = body?.["purpose"] === "proof" ? "proof" : "link";
+    if (purpose === "proof" && googleLinkOf(db, caller.userId) === null) return jsonError(c, 409, "google_not_linked", "no Google account is linked");
+    if (purpose === "link") {
+      const unproved = await prove(c, body?.["proof"]);
+      if (unproved !== null) return unproved;
+    }
+    return c.json({ url: beginGoogle(c, origin, purpose, pageHash(body?.["to"]), caller.userId, caller.sessionId) });
+  });
+
+  app.delete("/v1/me/google", async (c) => {
+    const refused = bySession(c);
+    if (refused !== null) return refused;
+    const userId = c.get("caller").userId;
+    const body = await readJsonObject(c);
+    if (googleLinkOf(db, userId) === null) return jsonError(c, 409, "google_not_linked", "no Google account is linked");
+    if (passwordHashOf(userId) === null && (passkeysOf(db, userId).length === 0 || party() === null)) return lastWay(c);
+    const unproved = await prove(c, body?.["proof"]);
+    if (unproved !== null) return unproved;
+    db.prepare("DELETE FROM google_links WHERE user_id = ?").run(userId);
+    return c.json({ unlinked: true });
+  });
+
+  // Sessions and everything else point at the id, so only the name moves; the old one is free at once.
+  app.patch("/v1/me", async (c) => {
+    const writeGuard = spendWrite(c, "name");
+    if (writeGuard !== null) return writeGuard;
+    const caller = c.get("caller");
+    const raw = (await readJsonObject(c))?.["name"];
+    const name = typeof raw === "string" ? raw.trim() : "";
+    if (!USER_NAME.test(name)) return jsonError(c, 400, "bad_request", USER_NAME_HELP);
+    if (name === caller.name) return c.json({ id: caller.userId, name });
+    const now = clock();
+    db.prepare("DELETE FROM user_name_changes WHERE user_id = ? AND at <= ?").run(caller.userId, now - DAY_MS);
+    const changes = db.prepare("SELECT at FROM user_name_changes WHERE user_id = ? ORDER BY at").all(caller.userId);
+    if (changes.length >= MAX_NAME_CHANGES_A_DAY) {
+      return tooManyAttempts(c, Math.ceil((Number(changes[0]?.["at"]) + DAY_MS - now) / 1000), `a name can be changed ${MAX_NAME_CHANGES_A_DAY} times a day`);
+    }
+    const taken =
+      db.prepare("SELECT 1 FROM users WHERE lower(name) = ? AND id != ?").get(foldName(name), caller.userId) !== undefined ||
+      (foldName(name) !== foldName(caller.name) && nameTaken(db, name));
+    if (taken) return jsonError(c, 409, "name_taken", "somebody already has that name");
+    try {
+      db.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, caller.userId);
+    } catch (error) {
+      if (isUniqueViolation(error)) return jsonError(c, 409, "name_taken", "somebody already has that name");
+      throw error;
+    }
+    db.prepare("INSERT INTO user_name_changes (user_id, at) VALUES (?, ?)").run(caller.userId, now);
+    return c.json({ id: caller.userId, name });
+  });
+
+  app.put("/v1/me/picture", bodyLimit({ maxSize: PICTURE_MAX_BYTES, onError: payloadTooLarge }), async (c) => {
+    const writeGuard = spendWrite(c, "picture");
+    if (writeGuard !== null) return writeGuard;
+    const bytes = Buffer.from(await c.req.arrayBuffer());
+    const type = pictureType(bytes);
+    if (type === null) return jsonError(c, 400, "bad_request", "a picture is a PNG, JPEG or WebP of at most 1 MiB");
+    const userId = c.get("caller").userId;
+    // Above the last one, so two uploads in one millisecond still move the address.
+    const version = Math.max(clock(), (pictureVersion(db, userId) ?? 0) + 1);
+    db.prepare(
+      "INSERT INTO user_pictures (user_id, type, bytes, version) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT(user_id) DO UPDATE SET type = excluded.type, bytes = excluded.bytes, version = excluded.version",
+    ).run(userId, type, bytes, version);
+    return c.json({ picture: version });
+  });
+
+  app.delete("/v1/me/picture", (c) => {
+    const writeGuard = spendWrite(c, "picture");
+    if (writeGuard !== null) return writeGuard;
+    db.prepare("DELETE FROM user_pictures WHERE user_id = ?").run(c.get("caller").userId);
+    return c.json({ picture: null });
+  });
+
+  // Which of the people a page already knows have one; ids it does not know are not told.
+  app.get("/v1/pictures", (c) => {
+    const ids = (c.req.query("ids") ?? "").split(",").filter((id) => id !== "").slice(0, 200);
+    return c.json({ pictures: Object.fromEntries(ids.map((id) => [id, pictureVersion(db, id)]).filter(([, version]) => version !== null)) });
+  });
+
+  app.get("/v1/users/:id/picture", (c) => {
+    const row = db.prepare("SELECT type, bytes, version FROM user_pictures WHERE user_id = ?").get(c.req.param("id"));
+    if (row === undefined) return jsonError(c, 404, "not_found", "no picture");
+    return c.body(new Uint8Array(row["bytes"] as Uint8Array), 200, {
+      "content-type": String(row["type"]),
+      // A versioned address never changes what it holds; private, since it takes a sign-in to read.
+      "cache-control": c.req.query("v") === String(row["version"]) ? "private, max-age=31536000, immutable" : "private, no-cache",
+    });
+  });
 
   /** Where you are signed in. Bounded by the per-user cap, so it needs no paging. */
   app.get("/v1/me/sessions", (c) => {
@@ -2796,6 +3547,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           "     AND s.expires_at > ?) AS sessions, " +
           "  e.email AS email, e.verified_at AS email_verified_at, " +
           "  (SELECT COUNT(*) FROM password_obligations o WHERE o.user_id = u.id) AS owes_password, " +
+          "  (SELECT COUNT(*) FROM user_totp t WHERE t.user_id = u.id) + " +
+          "  (SELECT COUNT(*) FROM user_passkeys k WHERE k.user_id = u.id) AS factors, " +
           "  (SELECT COUNT(*) FROM machine_owners mo WHERE mo.user_id = u.id) AS machines, " +
           "  ml.max_machines AS machine_limit " +
           // Unpaged on purpose: this grows with people, not with time.
@@ -2817,6 +3570,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         mustChangePassword: Number(row["owes_password"]) > 0,
         hasPassword: Number(row["has_password"]) > 0,
         sessions: Number(row["sessions"]),
+        twoFactor: Number(row["factors"]) > 0,
         // No keys field: an admin is told nothing about anybody's credentials (Q1.631).
         // machinesOverLimit is arithmetic: quota.ts ranks densely from 0, so the ones over are the newest N - L.
         machines: Number(row["machines"]),
@@ -3137,6 +3891,19 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (changed.changes !== 1) return jsonError(c, 404, "user_not_found", "no such user, or not disabled");
     // Sessions and enrollment codes that disable burned stay burned.
     return c.json({ disabled: false });
+  });
+
+  // For somebody who lost every method. It signs them out, and leaves a line in the log.
+  app.delete("/v1/admin/users/:id/two-factor", requireAdmin, (c) => {
+    const caller = c.get("caller");
+    const userId = c.req.param("id");
+    if (userId === caller.userId) return jsonError(c, 409, "cannot_disable_self", "turn your own off under your account, with proof");
+    if (!db.prepare("SELECT 1 FROM users WHERE id = ?").get(userId)) return jsonError(c, 404, "user_not_found", "no such user");
+    if (!secondFactorOn(db, userId)) return jsonError(c, 409, "two_factor_not_enabled", "their second factor is already off");
+    removeSecondFactor(db, userId);
+    const sessionsRevoked = revokeAllSessions(db, userId, null, Date.now());
+    console.error(`admin ${caller.userId} turned off the second factor of ${userId}`);
+    return c.json({ disabled: true, sessionsRevoked });
   });
 
   // Somebody else's account; your own is `POST /v1/me/delete`. Disable is the reversible act.
@@ -3930,6 +4697,7 @@ function removeUser(
     }
     // foreign_keys is off, so nothing cascades: a new per-user table must be swept here.
     deleteEmailState(db, userId);
+    deleteAccessState(db, userId);
     db.prepare("DELETE FROM password_obligations WHERE user_id = ?").run(userId);
     db.prepare("DELETE FROM user_machine_limits WHERE user_id = ?").run(userId);
     db.prepare("DELETE FROM account_permissions WHERE user_id = ?").run(userId);

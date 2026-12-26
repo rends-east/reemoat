@@ -19,9 +19,9 @@ paths:
 field makes it unopenable, which is intended. A new kind of secret gets its own `SecretField`.
 
 **Without `REEMOAT_TEAM_SECRET_KEY` agents' env and arguments are stored plain.** Apps, tool server addresses, headers
-and env, code host tokens and bots are refused instead (`requireKey`, `vault.keyed`). A new credential refuses too. An
-autopilot trigger's signing secret and address key do not go through the vault at all: plain with or without a key.
-The same for a command tool server's arguments, unlike an agent's.
+and env, code host tokens and bots are refused instead (`requireKey`, `vault.keyed`). A new credential refuses too. A
+webhook's signing secret is sealed under its trigger's id, with its last four in a column so listing opens nothing; one
+that cannot be opened refuses the delivery. The address key, and a command tool server's arguments, are stored plain.
 
 **Unopenable says nothing.** A parser's or cipher's message can quote the plain text, so `Vault.open` throws its own.
 The same holds for logs, refusals and lists: no value, code, state or token in any of them.

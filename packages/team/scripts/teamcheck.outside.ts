@@ -160,4 +160,14 @@ async function letIn(w: World, db: pg.Client): Promise<void> {
   let answered = 0;
   for (let n = 0; n < 8; n += 1) if ((await rpc(dan.key, Array(20).fill({ jsonrpc: "2.0", id: 1, method: "ping" }))).status === 200) answered += 1;
   check("a batch counts for each it holds, beside the one before", answered, 5);
+
+  // An account switched off takes its programs along, and they do not come back with it.
+  const ping = async (): Promise<number> => (await rpc(hers.access_token, { jsonrpc: "2.0", id: 1, method: "ping" })).status;
+  const before = await ping();
+  w.db.prepare("UPDATE users SET disabled_at = ? WHERE id = ?").run(Date.now(), ann.id);
+  const out401 = await until(async () => ((await ping()) === 401 ? 401 : null));
+  const spent = (await renew(hers.refresh_token)).body.error;
+  w.db.prepare("UPDATE users SET disabled_at = NULL WHERE id = ?").run(ann.id);
+  await new Promise((go) => setTimeout(go, 300));
+  check("an account switched off loses the programs it let in, for good", [before, out401, spent, await ping()], [200, 401, "invalid_grant", 401]);
 }

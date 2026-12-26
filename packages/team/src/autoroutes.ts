@@ -29,9 +29,11 @@ import type { Env as FireEnv } from "./firings.js";
 import { replay } from "./hooks.js";
 import { notFound } from "./refusal.js";
 import { requireSight } from "./sight.js";
+import type { Vault } from "./secrets.js";
 
 export interface AutoRoutes<E extends import("hono").Env> {
   pool: pg.Pool;
+  vault: Vault;
   feed: Feed;
   env: FireEnv;
   actor(c: Context<E>): Actor;
@@ -39,7 +41,7 @@ export interface AutoRoutes<E extends import("hono").Env> {
   body(c: Context<E>): Promise<Record<string, unknown>>;
 }
 
-export function autopilotRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, env, actor, member, body }: AutoRoutes<E>): void {
+export function autopilotRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, feed, vault, env, actor, member, body }: AutoRoutes<E>): void {
   const W = "/team/v1/workspaces/:w/autopilots";
   const id = (value: unknown): string => {
     if (typeof value !== "string" || !/^\w{1,100}$/.test(value)) throw notFound();
@@ -80,7 +82,7 @@ export function autopilotRoutes<E extends import("hono").Env>(app: Hono<E>, { po
     return c.body(null, 204);
   });
   app.post(`${W}/:a/triggers/:g/rotate-key`, async (c) => c.json(await rotateKey(feed, await member(c), actor(c), a(c), g(c))));
-  app.put(`${W}/:a/triggers/:g/secret`, async (c) => c.json(await setSecret(feed, await member(c), actor(c), a(c), g(c), (await body(c))["secret"])));
+  app.put(`${W}/:a/triggers/:g/secret`, async (c) => c.json(await setSecret(feed, vault, await member(c), actor(c), a(c), g(c), (await body(c))["secret"])));
 
   app.post(`${W}/:a/run`, async (c) => c.json(await runByHand(feed, await member(c), actor(c), a(c), key(c), env)));
   app.get(`${W}/:a/firings`, async (c) => c.json(await listFirings(pool, await member(c), actor(c), a(c), page(c))));

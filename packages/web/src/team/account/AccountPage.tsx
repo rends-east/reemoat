@@ -4,46 +4,50 @@ import { ageText, deleteAccountError, orderKeys, passwordProblem, passwordProble
 import { clearSession, currentCredential } from "../../cp.js";
 import type { ApiKeyRecord } from "../../cp.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
+import type { Security } from "../../cp.js";
 import { shortDuration, Badge, Button, DangerButton, Icon } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { subscribeTheme } from "../../theme.js";
 import type { Me, SessionRecord } from "../../wire.js";
 import { useApp } from "../context.js";
-import { day, PageBody, PersonAvatar } from "../parts.js";
+import { day, PageBody } from "../parts.js";
 import { Section } from "../people/TeamPage.js";
 import { go } from "../route.js";
 import { PageHeader } from "../shell/PageHeader.js";
+import { ConnectionsSection } from "../connections/ConnectionsSection.js";
 import { appearance, APPEARANCES, chooseAppearance } from "./appearance.js";
-import { Ask, Pending, ROW, Secret, TextField, useAccountApi, useLoad, useRefusal } from "./bits.js";
+import { Ask, Pending, ROW, Secret, TextField, useAccountApi, useLoad, useRefusal, type Loaded } from "./bits.js";
+import { Profile } from "./Profile.js";
+import { PasswordByLetter, SecuritySections } from "./Security.js";
 import { sessionName, sessionPlace } from "./words.js";
 
 export function AccountPage(): ReactNode {
   const api = useAccountApi();
   const me = useLoad(() => api.me());
   const config = useLoad(() => api.config());
+  const security = useLoad(() => api.security());
   return (
     <>
       <PageHeader title="Your account" />
       <PageBody>
-        {me.data === null ? <Pending of={me} /> : <Body me={me.data} config={config.data} reload={me.reload} />}
+        {me.data === null ? <Pending of={me} /> : <Body me={me.data} config={config.data} security={security} reload={me.reload} />}
       </PageBody>
     </>
   );
 }
 
-function Body({ me, config, reload }: { me: Me; config: InstanceConfig | null; reload: () => void }): ReactNode {
+function Body({ me, config, security, reload }: { me: Me; config: InstanceConfig | null; security: Loaded<Security>; reload: () => void }): ReactNode {
+  const held = security.data;
   return (
     <>
-      <div className="mb-6 flex items-center gap-3">
-        <PersonAvatar name={me.name} size={48} />
-        <span className="min-w-0 truncate text-lg font-semibold">{me.name}</span>
-        {me.isAdmin && <Badge tone="strong">admin</Badge>}
-      </div>
+      <Profile me={me} picture={held?.picture ?? null} reload={security.reload} renamed={reload} />
       <Email me={me} config={config} reload={reload} />
-      <Password me={me} reload={reload} />
+      {held !== null && !held.hasPassword && held.google.linked !== null ? <PasswordByLetter me={me} config={config} /> : <Password me={me} reload={reload} />}
+      {held === null ? <Pending of={security} /> : <SecuritySections security={held} me={me} reload={security.reload} />}
       <Look />
       <Sessions me={me} />
       <Keys me={me} />
+      <ConnectionsSection />
       <Delete me={me} />
     </>
   );

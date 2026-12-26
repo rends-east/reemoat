@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Dropdown, Skeleton } from "../../ui/bits";
 import { Choice, Retry } from "../automation/Fields";
 import { useApp } from "../context";
+import { runtimeName } from "../machine/model";
 import { PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
 import { PageHeader } from "../shell/PageHeader";
@@ -83,7 +84,7 @@ function Usage({ data }: { data: Analytics }): ReactNode {
             rows={data.models.map((one) => [
               <>
                 {one.model === "" ? "Model not named" : one.model}
-                <span className="block text-faint">{one.harness}</span>
+                <span className="block text-faint">{runtimeName(one.harness, state.machines)}</span>
               </>,
               ...TOKEN_KINDS.map((kind) => countWords(one[kind.key])),
             ])}

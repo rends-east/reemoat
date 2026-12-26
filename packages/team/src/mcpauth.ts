@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { BlockList, isIP } from "node:net";
 import type pg from "pg";
 import { transaction } from "./db.js";
+import type { Identity } from "./identity.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, sightOf } from "./sight.js";
 
@@ -280,11 +281,21 @@ export async function dropConsents(db: pg.PoolClient, workspaceId: string, userI
 
 const invalidGrant = (why: string): OAuthError => new OAuthError("invalid_grant", why);
 
+type Accounts = Pick<Identity, "live">;
+
+/** Asked outside any transaction. A switched-off or deleted account loses every connection it agreed to. */
+async function gone(pool: pg.Pool, accounts: Accounts, userId: string, now: number): Promise<boolean> {
+  if ((await accounts.live([userId])).has(userId)) return false;
+  await pool.query("UPDATE mcp_grants SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL", [userId, now]);
+  await pool.query("DELETE FROM mcp_codes WHERE user_id = $1", [userId]);
+  return true;
+}
+
 function sameResource(held: string | null, sent: string | undefined): void {
   if (sent !== undefined && held !== null && sent.replace(/\/+$/, "") !== held.replace(/\/+$/, "")) throw new OAuthError("invalid_target", "that is not the resource the person agreed to");
 }
 
-async function exchangeCode(pool: pg.Pool, clientId: string, form: Record<string, string>, now: number): Promise<Record<string, unknown>> {
+async function exchangeCode(pool: pg.Pool, accounts: Accounts, clientId: string, form: Record<string, string>, now: number): Promise<Record<string, unknown>> {
   // Any attempt burns the code.
   const code = (await pool.query("DELETE FROM mcp_codes WHERE hash = $1 RETURNING *", [hashed(form["code"] ?? "")])).rows[0];
   if (code === undefined || Number(code.expires_at) <= now || code.client_id !== clientId) throw invalidGrant("that code is not valid");
@@ -292,6 +303,7 @@ async function exchangeCode(pool: pg.Pool, clientId: string, form: Record<string
   const verifier = form["code_verifier"] ?? "";
   if (!/^[\w.~-]{43,128}$/.test(verifier) || createHash("sha256").update(verifier).digest("base64url") !== code.challenge) throw invalidGrant("the code verifier does not fit");
   sameResource(code.resource, form["resource"]);
+  if (await gone(pool, accounts, code.user_id, now)) throw invalidGrant("the person is no longer a member");
   return transaction(pool, async (db) => {
     if (!(await stillIn(db, code.workspace_id, code.user_id))) throw invalidGrant("the person is no longer a member");
     const id = newId("rmg");
@@ -306,8 +318,10 @@ async function exchangeCode(pool: pg.Pool, clientId: string, form: Record<string
   });
 }
 
-async function refreshPair(pool: pg.Pool, clientId: string, form: Record<string, string>, now: number): Promise<Record<string, unknown>> {
+async function refreshPair(pool: pg.Pool, accounts: Accounts, clientId: string, form: Record<string, string>, now: number): Promise<Record<string, unknown>> {
   const old = form["refresh_token"] ?? "";
+  const whose = (await pool.query("SELECT g.user_id FROM mcp_tokens t JOIN mcp_grants g ON g.id = t.grant_id WHERE t.hash = $1 AND t.kind = 'refresh' AND g.client_id = $2", [hashed(old), clientId])).rows[0];
+  if (whose !== undefined && (await gone(pool, accounts, whose.user_id, now))) throw invalidGrant("the person is no longer a member");
   // Made from the old token, so that a lost race can be answered alike without the new ones being kept.
   const next = (prefix: string, salt: string): string => prefix + createHmac("sha256", old).update(`${prefix}${salt}`).digest("base64url");
   // A refusal that revokes is returned, not thrown, so that the revocation is kept.
@@ -339,12 +353,12 @@ async function refreshPair(pool: pg.Pool, clientId: string, form: Record<string,
   return done;
 }
 
-export async function issueTokens(pool: pg.Pool, form: Record<string, string>, authorization: string | undefined, now: number): Promise<Record<string, unknown>> {
+export async function issueTokens(pool: pg.Pool, accounts: Accounts, form: Record<string, string>, authorization: string | undefined, now: number): Promise<Record<string, unknown>> {
   const kind = form["grant_type"];
   if (kind === undefined) throw new OAuthError("invalid_request", "grant_type is required");
   if (kind !== "authorization_code" && kind !== "refresh_token") throw new OAuthError("unsupported_grant_type", "authorization_code or refresh_token");
   const clientId = await clientOf(pool, form, authorization);
-  return kind === "authorization_code" ? exchangeCode(pool, clientId, form, now) : refreshPair(pool, clientId, form, now);
+  return kind === "authorization_code" ? exchangeCode(pool, accounts, clientId, form, now) : refreshPair(pool, accounts, clientId, form, now);
 }
 
 /** A refresh token ends its connection; an access token only itself. Unknown ones are answered alike. */
@@ -368,14 +382,14 @@ export interface Grant {
 const invalidToken = (): Refusal => new Refusal(401, "invalid_token", "that token is not valid");
 
 /** The connection an access token stands for, while its person is still a member. */
-export async function grantOf(pool: pg.Pool, token: string, now: number): Promise<Grant> {
+export async function grantOf(pool: pg.Pool, accounts: Accounts, token: string, now: number): Promise<Grant> {
   const row = (
     await pool.query(
       "SELECT g.* FROM mcp_tokens t JOIN mcp_grants g ON g.id = t.grant_id WHERE t.hash = $1 AND t.kind = 'access' AND t.expires_at > $2 AND g.revoked_at IS NULL",
       [hashed(token), now],
     )
   ).rows[0];
-  if (row === undefined) throw invalidToken();
+  if (row === undefined || (await gone(pool, accounts, row.user_id, now))) throw invalidToken();
   if (!(await stillIn(pool, row.workspace_id, row.user_id))) {
     await revoke(pool, row.id, now);
     throw invalidToken();

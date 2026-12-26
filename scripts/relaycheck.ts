@@ -19,6 +19,7 @@ import { approvals } from "./relaycheck.approvals.js";
 import { localOnly } from "./relaycheck.local-only.js";
 import { visibility } from "./relaycheck.visibility.js";
 import { signingKeysAndRoot } from "./relaycheck.keys.js";
+import { secondFactor } from "./relaycheck.second-factor.js";
 import { SignedTokenVerifier } from "../src/auth.js";
 import { DeviceGate } from "../src/devices.js";
 import { DEVICE_NOT_APPROVED } from "../src/e2ee.js";
@@ -143,6 +144,7 @@ import {
   registerKey,
   resetKey,
   resetMailKey,
+  secondKey,
 } from "../packages/control-plane/src/throttle.js";
 import {
   SMTP_TIMEOUTS,
@@ -3548,6 +3550,7 @@ process.stdout.write("\nthe login throttle\n");
       // Without PROVISION_NS a provisioning attempt would share addressKey's counter; only this list catches that.
       { name: "provisionKey", of: provisionKey },
       { name: "writeKey", of: (value) => writeKey(value, value) },
+      { name: "secondKey", of: secondKey },
     ];
     for (const argument of ["pwchg", "mail", "reset", "a|b", "x".repeat(300)]) {
       const produced = builders.map((builder) => builder.of(argument));
@@ -6411,7 +6414,8 @@ process.stdout.write("\ncpctl, against the routes it calls\n");
       two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
       eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
       seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, "twenty-one": 21,
-      "twenty-two": 22, "twenty-three": 23, "twenty-four": 24,
+      "twenty-two": 22, "twenty-three": 23, "twenty-four": 24, "twenty-five": 25, "twenty-six": 26, "twenty-seven": 27,
+      "twenty-eight": 28,
     };
     const stated = /There are \*\*([a-z-]+)\*\*/.exec(appSource)?.[1] ?? "";
     report("spendWrite's docblock still states its count as a word", stated in WRITTEN, `"${stated}"`);
@@ -7916,6 +7920,7 @@ await approvals({ db, issuer: ISSUER, check });
 await passwordProof({ db, issuer: ISSUER, check });
 await signingKeysAndRoot({ issuer: ISSUER, check, report });
 await localOnly({ issuer: ISSUER, check });
+await secondFactor({ issuer: ISSUER, check });
 
 process.stdout.write("\nthe SMTP client, against a fake server\n");
 {

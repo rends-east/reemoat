@@ -49,6 +49,9 @@ list rather than an SPA fallback, so the product is not in the image to be serve
 so it could load the app and reach no machine at all. Q4.118, Q1.649,
 `docs/AUTHORITY.md`.
 
+`packages/team` is the team server and `src/team` the daemon's half of it; see
+`docs/TEAM.md` and `.claude/rules/team-*.md`.
+
 **No test framework.** `typecheck`, `protocolcheck`, `boardcheck`, `authcheck`, `daemoncheck`,
 `foldercheck`, `gatewaycheck`, `relaycheck`, `teamcheck`, `webcheck`, `nativecheck`, `pincheck`, `deploycheck`,
 `docscheck`, `imagecheck`, `gitfloor` and `harness` are the whole automated safety net, and they are

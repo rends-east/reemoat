@@ -220,8 +220,7 @@ export function storedChip(agent: { id: string; label?: string }, stance: AgentS
   return "saved";
 }
 
-export function signOutSentence(id: string, stored: number): string {
-  const name = agentLabel(id);
+export function signOutSentence(id: string, stored: number, name = agentLabel(id)): string {
   return stored > 0
     ? `${name} can't be signed out from here. Remove the key below.`
     : `${name} can't be signed out from here. Clear it on the machine itself.`;

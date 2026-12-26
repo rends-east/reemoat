@@ -31,7 +31,7 @@ engine() {
 # The subshell drops what the caller's shell exports: compose takes it over --env-file.
 team_compose() {
   (
-    unset REEMOAT_TEAM_PUBLIC_URL REEMOAT_TEAM_DB_PASSWORD REEMOAT_TEAM_SECRET_KEY REEMOAT_CP_KEY_SECRET REEMOAT_TEAM_TRUSTED_PROXY_HOPS REEMOAT_TEAM_PUBLISH REEMOAT_TEAM_PORT
+    unset REEMOAT_TEAM_PUBLIC_URL REEMOAT_TEAM_DB_PASSWORD REEMOAT_TEAM_SECRET_KEY REEMOAT_TEAM_IDENTITY_KEY REEMOAT_CP_KEY_SECRET REEMOAT_CP_SECRET_KEY REEMOAT_TEAM_TRUSTED_PROXY_HOPS REEMOAT_TEAM_PUBLISH REEMOAT_TEAM_PORT
     REEMOAT_TEAM_ENV_FILE=$TEAM_ENV
     export REEMOAT_TEAM_ENV_FILE
     exec "${REEMOAT_DOCKER:-docker}" compose --project-directory "$DEPLOY_DIR/docker" -p "$TEAM_PROJECT" \
@@ -91,8 +91,16 @@ secret() {
   printf '%s' "$_s"
 }
 
-# Agents' stored environments and arguments are sealed under it, so it is made once and never replaced.
+# Each made once and never replaced; an install from before one of them gets it here.
 ensure_secret_key() {
+  # Authenticator-app secrets are sealed under the first; the team server asks identity which accounts are live with the second.
+  for _name in REEMOAT_CP_SECRET_KEY REEMOAT_TEAM_IDENTITY_KEY; do
+    if [ -z "$(file_value "$TEAM_ENV" "$_name")" ]; then
+      _made=$(secret)
+      set_env "$_name" "$_made" "$TEAM_ENV"
+    fi
+  done
+  # Agents' stored environments and arguments are sealed under it.
   [ -z "$(file_value "$TEAM_ENV" REEMOAT_TEAM_SECRET_KEY)" ] || return 0
   _sk=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
   [ ${#_sk} -eq 44 ] || die "could not read 32 random bytes from /dev/urandom."
@@ -340,8 +348,10 @@ cmd_restore() {
     # Identity's keys in the backup open only with the secret they were wrapped under.
     set_env REEMOAT_CP_KEY_SECRET "$(file_value "$_from/team.env" REEMOAT_CP_KEY_SECRET)" "$TEAM_ENV"
     # And the agents' secrets in the database only under theirs.
-    _sk=$(file_value "$_from/team.env" REEMOAT_TEAM_SECRET_KEY)
-    [ -z "$_sk" ] || set_env REEMOAT_TEAM_SECRET_KEY "$_sk" "$TEAM_ENV"
+    for _name in REEMOAT_TEAM_SECRET_KEY REEMOAT_CP_SECRET_KEY REEMOAT_TEAM_IDENTITY_KEY; do
+      _sk=$(file_value "$_from/team.env" "$_name")
+      [ -z "$_sk" ] || set_env "$_name" "$_sk" "$TEAM_ENV"
+    done
   fi
   [ ! -f "$_from/team-admin.env" ] || cp "$_from/team-admin.env" "$TEAM_ADMIN_ENV"
   images_present || team_compose build

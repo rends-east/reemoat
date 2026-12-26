@@ -8,7 +8,7 @@ import { errorEnvelope } from "../../../src/http.js";
 import { Apps } from "./accounts.js";
 import { createTeamApp, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
-import { Feed } from "./feed.js";
+import { Feed, sweepFeed } from "./feed.js";
 import { sweep } from "./files.js";
 import { Front, OUTSIDE_PATHS, SETUP_PATH } from "./front.js";
 import { sweepOutside } from "./mcpauth.js";
@@ -39,6 +39,8 @@ export interface TeamOptions {
   /** How long a machine may be away before its runs are failed. */
   lostAfterMs?: number;
   identityTtlMs?: number;
+  /** What identity is asked with which accounts are live; without it all are taken to be. */
+  identityKey?: string | null;
   /** How long to wait for a database that is not answering yet; none by default. */
   waitForDatabaseMs?: number;
   /** The folder files are kept in; null keeps none. */
@@ -96,9 +98,9 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const gitOutside = GitOutside.create(options.gitAllow, options.publicUrl, options.outside);
   // Before anything is opened, so a folder that cannot be made leaves nothing running.
   const store = options.filesDir === null ? null : await folderStore(options.filesDir);
-  const front = await Front.create({ identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning });
+  const front = await Front.create({ identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning, onRenamed: (credential) => identity.forget(credential) });
   const pool = await openDatabase(options.databaseUrl, onWarning, options.waitForDatabaseMs);
-  const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs);
+  const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs, options.identityKey);
   const feed = Feed.create(pool, onWarning, options.now);
   const hub = Hub.start({ pool, feed, identity, vault, lostAfterMs: options.lostAfterMs ?? 3 * 60 * 60_000, onWarning });
   const feedTickets = new Tickets<FeedTicket>();
@@ -214,6 +216,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
 
   let sweeping: Promise<void> = Promise.resolve();
   const clear = (): void => {
+    sweeping = sweeping.then(() => sweepFeed(pool, feed.now())).catch((error: unknown) => onWarning(`feed: ${String(error)}`));
     sweeping = sweeping.then(() => sweepOutside(pool, feed.now())).catch((error: unknown) => onWarning(`connections: ${String(error)}`));
     if (store !== null) sweeping = sweeping.then(() => sweep(pool, store)).catch((error: unknown) => onWarning(`files: ${String(error)}`));
   };

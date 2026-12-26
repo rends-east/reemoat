@@ -324,7 +324,7 @@ function SignIn({
     canSignOut: login.canSignOut !== false,
   });
   // The card's one line: the stance, or why a signed-in agent offers no Sign out.
-  const said = line ?? (control === "none" && stance === "signed_in" ? signOutSentence(agent.id, stored) : null);
+  const said = line ?? (control === "none" && stance === "signed_in" ? signOutSentence(agent.id, stored, harnessName(agent)) : null);
   const refused = wholeAgent && stance === "start_refused";
   // A card scoped to one key slot is a system's, and a system has no tile of its own.
   const tile = keyEnv === null && newSession !== null && offersStripTile(agent);

@@ -1,4 +1,5 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
+import pg from "pg";
 import { parse } from "../src/cron.js";
 import { startTeam } from "../src/index.js";
 import { FILES, Tape, check, sleep, until, world, type Person, type World } from "./teamcheck.world.js";
@@ -55,7 +56,7 @@ function schedules(): void {
 export async function auto(_: World): Promise<void> {
   schedules();
   let ahead = 0;
-  const w = await world({ now: () => Date.now() + ahead, tickMs: 50 });
+  const w = await world({ now: () => Date.now() + ahead, tickMs: 50 }, randomBytes(32).toString("base64"));
   try {
     await autopilots(w, { now: () => Date.now() + ahead, go: (ms) => (ahead += ms), to: (at) => (ahead = at - Date.now()) });
   } finally {
@@ -281,6 +282,11 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
     await raw(hook.path, text, { ...issue, "x-hub-signature-256": "sha256=zz" }),
     await raw(hook.path, text, { ...issue, "x-hub-signature-256": sign(text) }),
   ], [[true, "WORD", false], 401, 401, 401, 401, 401, 200]);
+  const db = new pg.Client({ connectionString: w.databaseUrl });
+  await db.connect();
+  const row = (await db.query("SELECT secret, secret_last4 FROM triggers WHERE id = $1", [hook.id])).rows[0];
+  await db.end();
+  check("the secret is kept sealed", [row.secret.startsWith("s:"), row.secret.includes("SECRETWORD"), row.secret_last4], [true, false, "WORD"]);
   const list = (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries`)).body;
   const rejected = list.deliveries.find((each: any) => each.status === "rejected");
   const accepted = list.deliveries.find((each: any) => each.id === took.body.deliveryId);

@@ -49,7 +49,7 @@ services:
     tmpfs:
       - /tmp:mode=1777,size=64m
     env_file:
-      # Further REEMOAT_CP_* settings, mail among them, go in the same file.
+      # Further REEMOAT_CP_* settings go in the same file: mail, REEMOAT_CP_GOOGLE_CLIENT_ID and _SECRET, REEMOAT_CP_PASSKEY_RP_ID.
       - ${REEMOAT_TEAM_ENV_FILE:?run deploy/team.sh}
     environment:
       REEMOAT_CP_HOST: "0.0.0.0"
@@ -64,6 +64,8 @@ services:
       # The same file holds it, and identity has no use for it.
       REEMOAT_TEAM_DB_PASSWORD: ""
       REEMOAT_TEAM_SECRET_KEY: ""
+      REEMOAT_CP_TEAM_KEY: ${REEMOAT_TEAM_IDENTITY_KEY:-}
+      REEMOAT_TEAM_IDENTITY_KEY: ""
       REEMOAT_TEAM_GITHUB_APP_CLIENT_SECRET: ""
       REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY: ""
       REEMOAT_TEAM_GITHUB_WEBHOOK_SECRET: ""
@@ -90,6 +92,7 @@ services:
       REEMOAT_TEAM_DATABASE_URL: postgres://reemoat:${REEMOAT_TEAM_DB_PASSWORD:?run deploy/team.sh}@postgres:5432/team
       REEMOAT_TEAM_IDENTITY_URL: http://identity:7888
       REEMOAT_TEAM_SECRET_KEY: ${REEMOAT_TEAM_SECRET_KEY:-}
+      REEMOAT_TEAM_IDENTITY_KEY: ${REEMOAT_TEAM_IDENTITY_KEY:-}
       REEMOAT_TEAM_PUBLIC_URL: ${REEMOAT_TEAM_PUBLIC_URL:-}
       REEMOAT_TEAM_TRUSTED_PROXY_HOPS: ${REEMOAT_TEAM_TRUSTED_PROXY_HOPS:-0}
       # Git servers on a private network that may be asked, as host:port, comma separated.

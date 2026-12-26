@@ -19,6 +19,7 @@ try {
   const team = await startTeam({
     databaseUrl: required("REEMOAT_TEAM_DATABASE_URL"),
     identityUrl: required("REEMOAT_TEAM_IDENTITY_URL"),
+    identityKey: process.env["REEMOAT_TEAM_IDENTITY_KEY"] || null,
     host: process.env["REEMOAT_TEAM_HOST"] || "127.0.0.1",
     port,
     filesDir: process.env["REEMOAT_TEAM_FILES"] || null,

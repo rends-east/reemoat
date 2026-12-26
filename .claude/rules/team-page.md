@@ -14,7 +14,7 @@ Components read it through `useApp`.
 implementation: a new method goes in both.
 
 **The feed is the source of change.** `feed.ts` takes exactly the next number: a repeat is skipped and a gap drops the
-socket and asks again from the last one. 4403 and 4404 end it, 4409 (role changed) reads everything again. Do not patch
+socket and asks again from the last one. 4403 and 4404 end it, 4409 (role changed) and 4410 (rows no longer kept) read everything again. Do not patch
 state from a second stream.
 
 **`apply.ts` changes what is held for an event; `store.apply` also tells the boxes** (inbox, chat, views, docs,

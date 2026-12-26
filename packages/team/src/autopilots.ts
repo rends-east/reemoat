@@ -11,6 +11,7 @@ import { hint } from "./notify.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, seesProject, sightOf, taskCondition, visibleProjects, type Sight } from "./sight.js";
 import { longerThan } from "./text.js";
+import type { Vault } from "./secrets.js";
 
 /** Autopilots and their triggers: who reads and changes them, when a schedule falls due and when one is stopped. */
 
@@ -117,7 +118,7 @@ function triggerOf(row: pg.QueryResultRow, mayChange: boolean, now: number): Rec
     filters: row.filters,
     path: mayChange && row.key !== null ? `/team/v1/hooks/${row.key}` : null,
     signed: row.secret !== null,
-    secretLast4: row.secret === null ? null : (row.secret as string).slice(-4),
+    secretLast4: row.secret_last4 ?? null,
   };
 }
 
@@ -523,11 +524,13 @@ export const rotateKey = (feed: Feed, workspaceId: string, actor: Actor, id: str
     return answered(unit, actor, autopilot, triggerId);
   });
 
-export const setSecret = (feed: Feed, workspaceId: string, actor: Actor, id: string, triggerId: string, secret: unknown): Promise<Record<string, unknown>> =>
+export const setSecret = (feed: Feed, vault: Vault, workspaceId: string, actor: Actor, id: string, triggerId: string, secret: unknown): Promise<Record<string, unknown>> =>
   onTrigger(feed, workspaceId, actor, id, triggerId, async (unit, _sight, autopilot, trigger) => {
     if (trigger.kind !== "webhook") throw badRequest("only a webhook has a secret");
     if (typeof secret !== "string" || (secret !== "" && (secret.length < 16 || secret.length > 256)) || secret !== clean(secret)) throw badRequest("secret is 16 to 256 characters, or empty");
-    await unit.db.query("UPDATE triggers SET secret = $2 WHERE id = $1", [triggerId, secret === "" ? null : secret]);
+    if (secret !== "" && !vault.keyed) throw new Refusal(409, "secrets_not_configured", "this server has no key to keep secrets under");
+    const sealed = secret === "" ? null : vault.seal(workspaceId, triggerId, "trigger_secret", secret);
+    await unit.db.query("UPDATE triggers SET secret = $2, secret_last4 = $3 WHERE id = $1", [triggerId, sealed, secret === "" ? null : secret.slice(-4)]);
     return answered(unit, actor, autopilot, triggerId);
   });
 

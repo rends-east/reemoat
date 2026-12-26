@@ -24,6 +24,8 @@ import { demoTools } from "./tools/demo";
 import { demoApps } from "./apps/demo";
 import { demoUsage } from "./usage/demo";
 import { demoMessengers } from "./messengers/demo";
+import { demoConnections } from "./connections/demo";
+import { demoPolicy } from "./machine/policy";
 import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
@@ -222,6 +224,8 @@ export function createDemoClient(bulk = 0): TeamClient {
     (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
   );
 
+  /** Tasks made under a key, so a repeat answers the first. */
+  const keyed = new Map<string, string>();
   return {
     ...board.calls,
     ...statuses.calls,
@@ -271,6 +275,8 @@ export function createDemoClient(bulk = 0): TeamClient {
     tools: demoTools({ owns: (agentId) => agents.find((one) => one.id === agentId)?.owner?.id === ME, publish }),
     git: demoGit({ me: ME, tasks, workspaces: people.workspaces, publish }),
     usage: demoUsage({ agents, tasks, runs, publish }),
+    connections: demoConnections({ me: ME, workspaces: () => people.workspaces() }),
+    policy: demoPolicy(),
     messengers: demoMessengers({
       me: ME,
       linked: (botId) => publish({ kind: "messenger.linked", data: { botId } }),
@@ -288,7 +294,9 @@ export function createDemoClient(bulk = 0): TeamClient {
     ...demoAgents({ me: ME, agents, runs, tasks, publish, cancel: cancelRun, id }),
     tasks: async () => ({ tasks: board.all(), seq }),
     task: async (_w, taskId) => ({ ...board.shown(find(taskId)), runs: runs.filter((run) => run.taskId === taskId).reverse().map((run) => ({ ...run })) }),
-    createTask: async (_w, input) => {
+    createTask: async (_w, input, key) => {
+      const held = tasks.find((one) => one.id === keyed.get(key ?? ""));
+      if (held !== undefined) return { ...board.shown(held), replayed: true as const };
       const now = Date.now();
       const attach = files.take(input.fileIds ?? []);
       const parent = input.parentId === undefined ? undefined : find(input.parentId);
@@ -301,6 +309,7 @@ export function createDemoClient(bulk = 0): TeamClient {
       });
       task.key = `${tasks[0]?.key.split("-")[0] ?? "RMT"}-${task.number}`;
       tasks.push(task);
+      if (key !== undefined) keyed.set(key, task.id);
       attach(task.id);
       if (task.agentId !== null && input.start !== false) queue(task, task.agentId);
       publish({ kind: "task.created", data: board.shown(task) });

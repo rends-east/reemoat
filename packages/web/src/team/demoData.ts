@@ -8,7 +8,7 @@ export const ME = "Rin";
 const ME_NAME = ME;
 
 export const MACHINES: Machine[] = [
-  { id: "m_studio", name: "studio", online: true, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }] },
+  { id: "m_studio", name: "studio", online: true, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }, { id: "qwen", name: "Qwen Code" }] },
   { id: "m_attic", name: "attic-box", online: false, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: T0 - 9 * DAY, harnesses: [{ id: "kimi", name: "Kimi" }] },
   { id: "m_mira", name: "mira-laptop", online: true, mine: false, ownerName: "Mira", takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude Code" }] },
 ];

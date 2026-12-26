@@ -157,6 +157,18 @@ async function page(w: World, db: pg.Client): Promise<void> {
   check("only who may changes calls them off", [(await api(eve, "POST", `/agents/${ada}/cancel-runs`)).status, (await api(ann, "POST", `/agents/${ada}/cancel-runs`)).body.cancelled], [403, 2]);
   check("and they end", [(await w.finished(bob, ws, held))?.status, (await w.finished(eve, ws, waits))?.status, (await api(ann, "POST", `/agents/${ada}/cancel-runs`)).body.cancelled], ["cancelled", "cancelled", 0]);
 
+  // Whoever asked is switched off while it waits.
+  const holds = (await api(bob, "POST", "/tasks", { title: "fake:silent", agentId: ada })).body.run.id;
+  await until(async () => (await api(bob, "GET", `/runs/${holds}`)).body.status === "running");
+  const hersWaits = (await api(eve, "POST", "/tasks", { title: "waits", agentId: ada })).body.run.id;
+  w.db.prepare("UPDATE users SET disabled_at = ? WHERE id = ?").run(Date.now(), eve.id);
+  await until(async () => (await api(eve, "GET", "/agents")).status !== 200);
+  await api(bob, "POST", `/runs/${holds}/cancel`, {});
+  const off = await w.finished(bob, ws, hersWaits);
+  check("a run whose asker's account was switched off does not start", [off?.status !== "succeeded", off?.error?.code, off?.startedAt ?? null], [true, never, null]);
+  w.db.prepare("UPDATE users SET disabled_at = NULL WHERE id = ?").run(eve.id);
+  await until(async () => (await api(eve, "GET", "/agents")).status === 200);
+
   // Put away, and on another machine.
   const lap = w.machine(bob, "lap");
   const third = await w.daemon(lap);
