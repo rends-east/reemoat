@@ -61,17 +61,31 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 const host = process.env["REEMOAT_CP_HOST"] ?? DEFAULT_HOST;
 
-const relayUrl = (process.env["REEMOAT_CP_RELAY_URL"] ?? "").trim();
-if (relayUrl.length === 0) {
+const relayMode = (process.env["REEMOAT_CP_RELAY_MODE"] ?? "embedded").trim() || "embedded";
+if (relayMode !== "embedded" && relayMode !== "external" && relayMode !== "none") {
+  console.error(
+    `REEMOAT_CP_RELAY_MODE must be "embedded", "external" or "none", got "${relayMode}".\n` +
+      "  embedded: this process holds the tunnels (the default, and what `pnpm cp` runs).\n" +
+      "  external: a separate relay process does, and this one reads presence from the database.\n" +
+      "  none: this install has no relay; daemons are given no address to dial.",
+  );
+  process.exit(2);
+}
+const relayEmbedded = relayMode === "embedded";
+
+// Under `none` the address is not read, so one left in the env file cannot reach a daemon.
+const relayUrl = relayMode === "none" ? null : (process.env["REEMOAT_CP_RELAY_URL"] ?? "").trim();
+if (relayUrl !== null && relayUrl.length === 0) {
   console.error(
     "REEMOAT_CP_RELAY_URL is required.\n" +
       "  Every daemon dials it and every request to a machine goes through it, so a\n" +
       "  control plane without one is a fleet nobody can reach. Set it to the origin\n" +
-      "  daemons and browsers see this service at, e.g. https://relay.example",
+      "  daemons and browsers see this service at, e.g. https://relay.example\n" +
+      "  An install that has no relay says REEMOAT_CP_RELAY_MODE=none instead.",
   );
   process.exit(2);
 }
-if (!isBrowserReachable(relayUrl)) {
+if (relayUrl !== null && !isBrowserReachable(relayUrl)) {
   console.error(
     `REEMOAT_CP_RELAY_URL must be an absolute http:// or https:// URL, got "${relayUrl}".\n` +
       "  Browsers reach machines through this, and they need a scheme fetch() accepts:\n" +
@@ -82,17 +96,6 @@ if (!isBrowserReachable(relayUrl)) {
   );
   process.exit(2);
 }
-
-const relayMode = (process.env["REEMOAT_CP_RELAY_MODE"] ?? "embedded").trim() || "embedded";
-if (relayMode !== "embedded" && relayMode !== "external") {
-  console.error(
-    `REEMOAT_CP_RELAY_MODE must be "embedded" or "external", got "${relayMode}".\n` +
-      "  embedded: this process holds the tunnels (the default, and what `pnpm cp` runs).\n" +
-      "  external: a separate relay process does, and this one reads presence from the database.",
-  );
-  process.exit(2);
-}
-const relayEmbedded = relayMode === "embedded";
 
 // Refused rather than defaulted: a wrong hop count collapses every caller into one throttle bucket. See net.ts.
 const trustedProxyHops = Number.parseInt(
@@ -112,7 +115,7 @@ if (!Number.isInteger(trustedProxyHops) || trustedProxyHops < 0 || trustedProxyH
 }
 
 // Where a browser reaches each relay (https, never wss); REEMOAT_CP_RELAY_URL stays the one name daemons dial.
-const relayUrls = parseRelayUrls(process.env["REEMOAT_CP_RELAY_URLS"]);
+const relayUrls = relayUrl === null ? null : parseRelayUrls(process.env["REEMOAT_CP_RELAY_URLS"]);
 if (relayUrls === "invalid") {
   console.error(
     `REEMOAT_CP_RELAY_URLS must be a comma-separated list of <relay-id>=<absolute url>, got ` +
@@ -291,7 +294,7 @@ const tunnels = relayEmbedded
   ?
     new TunnelRegistry((event, detail) => console.error(`relay: ${event} ${detail}`), null, relayId)
   : null;
-const relayView: RelayView = tunnels ?? dbRelayView(store.db);
+const relayView: RelayView | null = relayUrl === null ? null : (tunnels ?? dbRelayView(store.db));
 
 // Only the gate is served, never the app; a missing build is survivable.
 const gateRoot = fileURLToPath(new URL("../../web/dist-gate", import.meta.url));
@@ -412,7 +415,9 @@ const server = serve({ fetch: fetchWithProxyWarning, hostname: host, port }, (in
   console.log(threadpoolNote());
   console.log(`state: ${dbPath}`);
   console.log(
-    relayEmbedded
+    relayUrl === null
+      ? "relay: none — daemons are given no address to dial"
+      : relayEmbedded
       ? `relay: ${relayUrl} (listening on ${relayHost}:${relayPort})`
       : `relay: ${relayUrl} (external — tunnels are held by another process; presence read from ${dbPath})`,
   );

@@ -355,7 +355,8 @@ Two settings decide whether a fleet works at all:
   control plane without a relay is a fleet nobody can reach, and `pnpm cp`
   refuses to start rather than pretend otherwise. It must be the URL clients use,
   not the bind address: derived from the latter you get `http://0.0.0.0:7889`,
-  which works nowhere.
+  which works nowhere. The one exception is `REEMOAT_CP_RELAY_MODE=none`, for an
+  install that has no relay, as the team server's has not.
 
 ## Update
 
@@ -649,7 +650,9 @@ work there, and they say so rather than guess.
 ## The team server on one computer
 
 `deploy/team.sh` runs the whole team server with Docker: PostgreSQL, the identity server and the team server, which is
-the one address. The page, sign-in, the team API and the machines' links are all on it. There is no relay.
+the one address. The page, sign-in, the team API and the machines' links are all on it. There is no relay: identity runs
+with `REEMOAT_CP_RELAY_MODE=none`, so a joining machine is given no relay address and dials none. A daemon that enrolled
+while one was still named keeps dialing it, and logging that it cannot, until it enrolls again with a new code.
 
 ```sh
 deploy/team.sh up --url https://team.example   # first time: settings, build, start, the first account's password

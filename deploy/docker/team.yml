@@ -55,9 +55,8 @@ services:
       REEMOAT_CP_HOST: "0.0.0.0"
       REEMOAT_CP_PORT: "7888"
       REEMOAT_CP_DB: "/var/lib/reemoat/control-plane.db"
-      REEMOAT_CP_RELAY_MODE: "external"
-      # No relay runs; the address is required and daemons are told it.
-      REEMOAT_CP_RELAY_URL: ${REEMOAT_TEAM_PUBLIC_URL:?run deploy/team.sh}
+      # No relay runs, so daemons are given no address to dial.
+      REEMOAT_CP_RELAY_MODE: "none"
       REEMOAT_CP_ISSUER: ${REEMOAT_TEAM_PUBLIC_URL:?run deploy/team.sh}
       REEMOAT_CP_MAIL_PUBLIC_URL: ${REEMOAT_TEAM_PUBLIC_URL:?run deploy/team.sh}
       # The team server is the one hop in front, and writes x-forwarded-* anew.

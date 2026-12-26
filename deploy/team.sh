@@ -257,6 +257,8 @@ resume() {
   rm -rf "$PART"
   # shellcheck disable=SC2086 # a list of service names
   [ -z "$WAS" ] || team_compose start $WAS >/dev/null || echo "note: could not start $WAS again. Run: $SELF up" >&2
+  # Both answer only together, so one that ran alone is not waited for.
+  [ "$WAS" != " identity team" ] || wait_up || echo "note: not answering after ${TEAM_WAIT}s. See: $SELF status, $SELF logs" >&2
   [ "$DB_WAS" != stopped ] || team_compose stop postgres >/dev/null || true
   exit "$_rc"
 }

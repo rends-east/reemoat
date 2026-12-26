@@ -1002,12 +1002,14 @@ verify_running() {
 
 summary() {
   say ""
+  # With a team server the person came from its web page, not from the app.
+  _open=${TEAM_URL:-"the Reemoat app"}
   if [ "$NAMED" = 1 ]; then
     _row="$LABEL"
-    say "\"$LABEL\" is in your machine list — open the Reemoat app."
+    say "\"$LABEL\" is in your machine list — open $_open."
   else
     _row="<this machine>"
-    say "This machine is in your machine list — open the Reemoat app."
+    say "This machine is in your machine list — open $_open."
   fi
   say ""
   case "$AUTOSTART" in
@@ -1016,7 +1018,11 @@ summary() {
     *)     note "starts        NOT by itself after a reboot, only while $(id -un) is logged in. To change that:"
            note "                  sudo loginctl enable-linger $(id -un)" ;;
   esac
-  note "next          Settings -> Machines -> $_row -> Agents, and choose Set up for the agent you want"
+  if [ -n "${TEAM_URL:-}" ]; then
+    note "next          Team, this machine, and set up the agent you want"
+  else
+    note "next          Settings -> Machines -> $_row -> Agents, and choose Set up for the agent you want"
+  fi
   note "update        $CHECKOUT/deploy/deploy.sh"
   note "uninstall     curl -fsSL $CP/install.sh | sh -s -- --uninstall$(dir_flag)"
 }

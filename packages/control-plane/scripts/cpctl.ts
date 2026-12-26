@@ -1246,7 +1246,7 @@ async function admin(args: string[]): Promise<void> {
       }>("/v1/admin/relay");
       show(body, () => {
         if (!body.enabled) {
-          out("relay disabled (set REEMOAT_CP_RELAY_URL to enable)");
+          out("no relay (REEMOAT_CP_RELAY_MODE=none)");
           return;
         }
         out(`relay ${body.url}`);
