@@ -1,4 +1,5 @@
-import { AGENT_IDS, type AgentId, type CatalogueState, type ContributedHarness, type HarnessCatalogue } from "./agents.js";
+import { AGENT_IDS, findOnPath, type AgentId, type CatalogueState, type ContributedHarness, type HarnessCatalogue } from "./agents.js";
+import { installedMoreIds, isMoreAgentId } from "./more.js";
 import { doorOf, type HarnessDoor } from "./doors.js";
 import type { SignInTokens } from "../gateway/signin/types.js";
 
@@ -233,8 +234,8 @@ export type MachineCatalogue = HarnessCatalogue & SystemCatalogue;
 
 export const BUILTIN_CATALOGUE: MachineCatalogue = {
   harness: () => null,
-  harnessIds: () => AGENT_IDS,
-  harnessState: (id) => (AGENT_IDS as readonly string[]).includes(id) ? "enabled" : "unknown",
+  harnessIds: () => [...AGENT_IDS, ...installedMoreIds(findOnPath)],
+  harnessState: (id) => (AGENT_IDS as readonly string[]).includes(id) || isMoreAgentId(id) ? "enabled" : "unknown",
   system: (id) => (isBuiltinSystemId(id) ? SYSTEMS[id] : null),
   systemIds: () => SYSTEM_IDS,
   systemState: (id) => (isBuiltinSystemId(id) ? "enabled" : "unknown"),

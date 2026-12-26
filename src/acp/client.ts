@@ -475,6 +475,7 @@ export class AcpClient {
 
   onLog(listener: LogListener): () => void {
     this.router.logListeners.add(listener);
+    if (this.config.notice !== undefined) listener(this.config.notice);
     return () => this.router.logListeners.delete(listener);
   }
 

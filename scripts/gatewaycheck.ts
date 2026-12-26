@@ -1001,9 +1001,11 @@ process.stdout.write("\nwhat may be signed, and from where\n");
     .sort();
   // Every place this daemon speaks first, named: another is a decision, and the one on a session's path is the gateway's alone.
   check("the daemon's outbound calls are these and no others", callers, [
+    "src/acp/bridge/service.ts",
     "src/enroll.ts",
     "src/gateway/signin/identity.ts",
     "src/gateway/upstream.ts",
+    "src/peers/server.ts",
     "src/plugins/api.ts",
     "src/plugins/source.ts",
     "src/team/tools.ts",

@@ -1,8 +1,10 @@
 import {
   AGENT_IDS,
+  findOnPath,
   type CatalogueState,
   type ContributedHarness,
 } from "../acp/agents.js";
+import { installedMoreIds, isMoreAgentId } from "../acp/more.js";
 import {
   declaredEndpoints,
   isBuiltinSystemId,
@@ -89,11 +91,11 @@ export class Contributions implements MachineCatalogue {
   }
 
   harnessIds(): readonly string[] {
-    return [...AGENT_IDS, ...this.harnesses.keys()];
+    return [...AGENT_IDS, ...installedMoreIds(findOnPath), ...this.harnesses.keys()];
   }
 
   harnessState(id: string): CatalogueState {
-    if ((AGENT_IDS as readonly string[]).includes(id)) return "enabled";
+    if ((AGENT_IDS as readonly string[]).includes(id) || isMoreAgentId(id)) return "enabled";
     return this.stateOf(id, this.harnesses.has(id), this.declaredHarnesses);
   }
 

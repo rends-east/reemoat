@@ -43,5 +43,6 @@ await import("./daemoncheck.announce.js");
 await import("./daemoncheck.command-runs.js");
 await import("./daemoncheck.team-link.js");
 await import("./daemoncheck.team-tools.js");
+await import("./daemoncheck.other-agents.js");
 
 finish();

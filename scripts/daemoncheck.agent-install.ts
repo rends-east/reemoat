@@ -346,6 +346,9 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
   // An empty list passes every, so the row count is reported first.
   const listed = (rows.body?.agents ?? []) as { installable?: boolean }[];
   report("the listing route answered with rows at all", listed.length > 0, `${String(listed.length)} rows`);
+  const others = (rows.body?.others ?? []) as { id: string; name: string; install: string; proven: string }[];
+  const ids = new Set((rows.body?.agents ?? []).map((one: { id: string }) => one.id));
+  check("the agents this machine has not got are named apart, each with how to get it", [others.length > 0, others.some((one) => ids.has(one.id)), others.every((one) => one.name.length > 0 && one.install.length > 0)], [true, false, true]);
   check(
     "with no install store, no row is installable",
     [rows.status, listed.filter((one) => one.installable !== false).length],

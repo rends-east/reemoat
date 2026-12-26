@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcessByStdio } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir, uptime as osUptime } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -21,6 +22,7 @@ import {
   type BuiltinAgentId,
   type LoginStatusProbe,
 } from "../acp/agents.js";
+import { moreAgent, olderThan, type MoreAgent } from "../acp/more.js";
 import { BUILTIN_CATALOGUE, type MachineCatalogue, type SystemId } from "../acp/systems.js";
 import type { GatewayGrant, GatewayGrants, GrantSpec } from "../gateway/types.js";
 import { hostGit, type GitExec } from "../git.js";
@@ -301,9 +303,12 @@ export class LocalRuntime implements SessionRuntime {
     return Promise.all(
       this.machine.harnessIds().map(async (id): Promise<AgentAvailability> => {
         const contributed = this.machine.harness(id);
+        const more = contributed === null ? moreAgent(id) : null;
         const extra =
           contributed === null
-            ? {}
+            ? more === null
+              ? {}
+              : { label: more.name, proven: more.proven }
             : {
                 label: contributed.name,
                 contributedBy: { pluginId: contributed.pluginId, pluginName: contributed.pluginName },
@@ -314,7 +319,7 @@ export class LocalRuntime implements SessionRuntime {
         } catch (error) {
           return {
             id,
-            displayName: contributed?.name ?? id,
+            displayName: contributed?.name ?? more?.name ?? id,
             available: false,
             hint: describeError(error),
             installable: error instanceof AgentUnavailableError && error.installable,
@@ -322,6 +327,10 @@ export class LocalRuntime implements SessionRuntime {
             lastStartRefusal: this.startRefusal(id),
             ...extra,
           };
+        }
+        const old = more === null ? null : await this.tooOld(more);
+        if (old !== null) {
+          return { id, displayName: config.displayName, available: false, hint: old, installable: false, loggedIn: null, lastStartRefusal: this.startRefusal(id), ...extra };
         }
         const loggedIn = await this.loginState(id, generation);
         return {
@@ -460,13 +469,18 @@ export class LocalRuntime implements SessionRuntime {
 
   async launch(agent: AgentId, extra: NodeJS.ProcessEnv = {}, routed = false, cwd?: string, run: RunLaunch | null = null): Promise<AgentProcess> {
     const config = resolveAgent(agent, this.machine);
+    const more = this.machine.harness(agent) === null ? moreAgent(agent) : null;
+    const old = more === null ? null : await this.tooOld(more);
+    if (old !== null) throw new AgentUnavailableError(old);
     const chosen = await this.agentCli(agent);
-    const { command, env: cliEnv } = spawnPlan(config.command, chosen, this.builtinLogin(agent)?.executableEnv ?? null);
+    const bridged = more?.door === "bridge";
+    const { command, env: cliEnv } = spawnPlan(config.command, bridged ? null : chosen, this.builtinLogin(agent)?.executableEnv ?? null);
+    const own = more === null ? { args: [], env: {} } : this.moreSpawn(more, bridged ? chosen : null, cwd);
     // Detached so the whole group can be killed: adapters' own children are not cleaned up under SIGKILL.
-    const child = spawn(command, run === null ? config.args : [...config.args, ...run.args], {
+    const child = spawn(command, [...config.args, ...own.args, ...(run?.args ?? [])], {
       // Secrets after the ambient env so a pasted token wins; extra last so a pinned model beats the host's.
       // A routed session gets no harness credentials: it is aimed at another vendor's endpoint.
-      env: { ...config.env, ...cliEnv, ...(routed ? {} : this.secrets(agent)), ...runEnv(run?.env ?? {}), ...extra },
+      env: { ...config.env, ...cliEnv, ...own.env, ...(routed ? {} : this.secrets(agent)), ...runEnv(run?.env ?? {}), ...extra },
       ...(config.inSessionCwd && cwd !== undefined ? { cwd } : {}),
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
@@ -479,9 +493,32 @@ export class LocalRuntime implements SessionRuntime {
   /** A method id only when not routed and a key was pasted, since launch withholds secrets on a routed session. */
   authMethod(agent: AgentId, routed = false): string | null {
     if (routed) return null;
+    const byEnv = moreAgent(agent)?.authByEnv;
+    if (byEnv !== undefined) return (process.env[byEnv.variable] ?? "").trim().length > 0 ? byEnv.method : null;
     const method = ACP_AUTH_METHOD[agent];
     if (method === undefined) return null;
     return Object.keys(this.secrets(agent)).length > 0 ? method : null;
+  }
+
+  private async tooOld(one: MoreAgent): Promise<string | null> {
+    if (one.minVersion === undefined) return null;
+    const version = (await this.agentCli(one.id))?.version ?? null;
+    if (!olderThan(version, one.minVersion)) return null;
+    return `${one.name} ${version} is older than ${one.minVersion}, the oldest this daemon runs. Update it: ${one.install}.`;
+  }
+
+  private moreSpawn(one: MoreAgent, bridged: AgentCliChoice | null, cwd: string | undefined): { args: string[]; env: NodeJS.ProcessEnv } {
+    const env: NodeJS.ProcessEnv = {};
+    const args: string[] = [];
+    const home = this.doorHome(one.id, null);
+    if (one.door === "bridge") env["HARNESS_BRIDGE_STATE"] = home;
+    if (bridged !== null) env["HARNESS_BRIDGE_CLI"] = bridged.path;
+    if (one.workspaceArg !== undefined) {
+      const workspace = join(home, createHash("sha256").update(cwd ?? "").digest("hex").slice(0, 16));
+      mkdirSync(workspace, { recursive: true, mode: 0o700 });
+      args.push(one.workspaceArg, workspace);
+    }
+    return { args, env };
   }
 
   git(): GitExec {
@@ -532,10 +569,11 @@ export class LocalRuntime implements SessionRuntime {
 
   /** The file is identified before --version so a swap in between re-chooses rather than misreports. */
   private async chooseCli(agent: AgentId): Promise<{ value: AgentCliChoice; build: string | null } | null> {
+    const more = this.machine.harness(agent) === null ? moreAgent(agent) : null;
     const login = this.builtinLogin(agent);
-    if (login === null) return null;
+    if (login === null && (more === null || more.endpointEnv !== undefined)) return null;
 
-    const overrideName = login.executableEnv;
+    const overrideName = login?.executableEnv ?? null;
     if (overrideName !== null) {
       const override = (process.env[overrideName] ?? "").trim();
       if (override.length > 0) {
@@ -544,14 +582,14 @@ export class LocalRuntime implements SessionRuntime {
       }
     }
 
-    const onPath = findOnPath(login.command);
+    const onPath = findOnPath(login?.command ?? more!.command);
     if (onPath === null) return null;
     const build = await this.identify(onPath);
-    return { value: { path: onPath, version: await this.cliVersion(onPath), source: "path" }, build };
+    return { value: { path: onPath, version: await this.cliVersion(onPath, more?.versionArgs), source: "path" }, build };
   }
 
-  private async cliVersion(command: string): Promise<string | null> {
-    const out = await this.exec(command, ["--version"], agentEnv(), "stdout");
+  private async cliVersion(command: string, args: readonly string[] = ["--version"]): Promise<string | null> {
+    const out = await this.exec(command, args, agentEnv(), "stdout");
     return firstVersion(out ?? "");
   }
 

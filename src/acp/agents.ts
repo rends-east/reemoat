@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { probeText } from "../stall.js";
+import { bridgeArgv, missingMoreAgent, moreAgent, type MoreAgent } from "./more.js";
 
 /** The built-in harnesses only, never what a machine offers (see HarnessCatalogue); sweeps against AGENT_LOGIN rely on that. Q6.106, Q4.114. */
 export const AGENT_IDS = ["claude", "kimi", "codex", "opencode", "grok", "cursor"] as const;
@@ -52,6 +53,8 @@ export interface AgentLaunchConfig {
   inSessionCwd: boolean;
   /** Where the harness puts MCP headers on a command line and expands `${VAR}` in them: the reemoat bearer is spawned into this variable instead (Q2.236). */
   mcpBearerEnv?: string;
+  /** Said once into the conversation's log when it opens. */
+  notice?: string;
 }
 
 /** installable is true only for a built-in's missing CLI, the one absence deploy/agents.sh repairs; auto-resume defers on nothing else. */
@@ -94,7 +97,7 @@ export const DAEMON_ENV_PREFIX = "REEMOAT_";
 /** Added after agentEnv(), so the agent keeps it; the prefix keeps it from the agents of any daemon that agent starts. */
 export const MCP_BEARER_ENV = "REEMOAT_MCP_BEARER";
 
-/** What an agent's own environment on a team server may not replace; dropped without a word (AGT-032). */
+/** What an agent's own environment on a team server may not replace; dropped without a word. */
 const KEPT_ENV = new Set(
   "HOME PATH USER SHELL TERM TMPDIR TMP TEMP CODEX_HOME REASONIX_STATE_HOME CURSOR_DATA_DIR OPENCLAW_CONFIG_PATH OPENCLAW_INCLUDE_ROOTS CURSOR_MCP_AUTH_SOURCE".split(" "),
 );
@@ -205,8 +208,10 @@ export function codexConfigEnv(ambient: string | undefined): string | undefined 
 /** undefined rather than an empty object, so the request carries no _meta key at all. */
 export function sessionMetaFor(
   agent: string,
-  flags: { ultracode: boolean; elicitation: boolean },
+  flags: { ultracode: boolean; elicitation: boolean; cwd?: string },
 ): Record<string, unknown> | undefined {
+  // Its --workspace is a folder of its own, so the project is named here.
+  if (agent === "qwenpaw") return flags.cwd === undefined ? undefined : { "qwenpaw.coding_project_dir": flags.cwd };
   // grok keeps its question tool whatever the client declares, so withdrawing it is this key, measured (Q6.113).
   if (agent === "grok") return flags.elicitation ? undefined : { askUserQuestion: false };
   if (agent !== "claude") return undefined;
@@ -442,11 +447,38 @@ function noCli(agent: "claude" | "codex"): string {
   );
 }
 
+function moreLaunchConfig(one: MoreAgent): AgentLaunchConfig {
+  const endpoint = one.endpointEnv === undefined ? null : (process.env[one.endpointEnv] ?? "").trim();
+  const path = endpoint === null ? findOnPath(one.command) : null;
+  if (path === null && (endpoint === null || endpoint === "")) throw new AgentUnavailableError(missingMoreAgent(one));
+  const env: NodeJS.ProcessEnv = { ...agentEnv(), ...one.env };
+  if (one.door === "bridge") {
+    if (path !== null) env["HARNESS_BRIDGE_CLI"] = path;
+    if (endpoint !== null) {
+      env["HARNESS_BRIDGE_ENDPOINT"] = endpoint;
+      const token = process.env["REEMOAT_MUSEAPP_TOKEN"];
+      if (token !== undefined) env["HARNESS_BRIDGE_TOKEN"] = token;
+    }
+  }
+  return {
+    id: one.id,
+    displayName: one.name,
+    command: one.door === "bridge" ? process.execPath : path!,
+    args: one.door === "bridge" ? bridgeArgv(one.id) : [...one.args],
+    env,
+    inSessionCwd: one.inSessionCwd === true,
+    authHint: `${one.name} is not signed in on this machine: ${one.signIn}, in a terminal here.`,
+    ...(one.mcp === "none" ? { notice: `${one.name} runs without reemoat's own tools: it takes no MCP servers from outside. Its answer is the result.` } : {}),
+  };
+}
+
 /** Resolves the ACP adapter and refuses when its CLI is missing; which CLI copy runs is LocalRuntime.agentCli's decision. */
 export function resolveAgent(id: string, machine?: HarnessCatalogue): AgentLaunchConfig {
   // Catalogue first, so a removed plugin's harness gets its own refusal rather than a missing-binary one.
   const contributed = machine?.harness(id) ?? null;
   if (contributed !== null) return contributedLaunchConfig(contributed);
+  const more = moreAgent(id);
+  if (more !== null) return moreLaunchConfig(more);
   if (!isBuiltinAgentId(id)) throw new AgentUnavailableError(unknownHarness(id, machine ?? null));
 
   switch (id) {

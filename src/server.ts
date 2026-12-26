@@ -13,6 +13,7 @@ import { HTTPException } from "hono/http-exception";
 import type { WSContext } from "hono/ws";
 import type { WebSocket as RawWebSocket } from "ws";
 import { AgentUnavailableError, claudeSettingsMode, clearsContext, isBuiltinAgentId, type AgentId } from "./acp/agents.js";
+import { MORE_AGENTS, moreAgent } from "./acp/more.js";
 import {
   hostable,
   hostedProtocols,
@@ -486,11 +487,13 @@ export function createApp(options: ServerOptions): AppBundle {
 
   app.get("/agents", read, async (c) => {
     const extras = await agentRowExtras();
+    const offered = await registry.sessionRuntime.availability();
     return c.json({
-      agents: (await registry.sessionRuntime.availability()).map((agent) => ({
+      agents: offered.map((agent) => ({
         ...agent,
         ...extras(agent),
       })),
+      others: MORE_AGENTS.filter((one) => !offered.some((agent) => agent.id === one.id)).map(({ id, name, install, signIn, proven }) => ({ id, name, install, signIn, proven })),
     });
   });
 
@@ -1233,6 +1236,10 @@ export function createApp(options: ServerOptions): AppBundle {
     }
     const agent = agentIdParam(c);
     if (agent === null) return noSuchHarness(c);
+    const more = moreAgent(agent);
+    if (more !== null) {
+      return jsonError(c, 503, "harness_not_installable", `this daemon does not install ${more.name}; on this machine: ${more.install}`);
+    }
     if (!isBuiltinAgentId(agent)) {
       return jsonError(
         c,

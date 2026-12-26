@@ -2098,7 +2098,7 @@ function recordOf(value: unknown): Record<string, unknown> | null {
 }
 
 function sessionMetaOf(options: SessionOptions): Record<string, unknown> | undefined {
-  return sessionMetaFor(options.agent, { ultracode: options.ultracode === true, elicitation: options.elicitations != null });
+  return sessionMetaFor(options.agent, { ultracode: options.ultracode === true, elicitation: options.elicitations != null, cwd: options.cwd });
 }
 
 // Native pairings, and a door set at the spawn. Answers a sentence: start refuses on it, openResumed demotes (Q2.216).

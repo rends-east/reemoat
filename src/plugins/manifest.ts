@@ -1,4 +1,5 @@
 import { AGENT_IDS, AGENT_LOGIN, DAEMON_ENV_PREFIX, SESSION_SCOPED_ENV } from "../acp/agents.js";
+import { isMoreAgentId } from "../acp/more.js";
 import { SYSTEM_IDS, SYSTEMS } from "../acp/systems.js";
 import {
   type ClassifierContribution,
@@ -460,6 +461,7 @@ function readHarnesses(raw: unknown, scopes: readonly PluginScope[], presenting:
       return "every harness needs an id of 1–32 lower-case letters, digits and hyphens";
     }
     if (out.some((seen) => seen.id === id)) return `harness ${JSON.stringify(id)} is declared twice`;
+    if (isMoreAgentId(id)) return `harness ${JSON.stringify(id)} is an agent this daemon already knows; give it another id`;
 
     const name = one["name"];
     if (typeof name !== "string" || name.trim().length === 0 || name.length > MAX_CONTRIBUTED_NAME_CHARS) {

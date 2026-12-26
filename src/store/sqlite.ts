@@ -6,6 +6,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { readVouches, type Vouch } from "@reemoat/protocol";
 import type { Totals } from "../spend.js";
 import { isBuiltinAgentId } from "../acp/agents.js";
+import { isMoreAgentId } from "../acp/more.js";
 import { MAX_TRACKED_ASYNC_TASKS, readKeptTask } from "../acp/asynctasks.js";
 import {
   isBuiltinSystemId,
@@ -1379,7 +1380,7 @@ function fromRow(row: Record<string, unknown>): PersistedSession | null {
     if (typeof workspace?.root !== "string") return null;
     // Validated, not cast: an unknown built-in id drops the row; a contributed id passes by shape (Q7.31).
     const agent = String(row["agent"]);
-    if (!isBuiltinAgentId(agent) && !isContributedId(agent)) return null;
+    if (!isBuiltinAgentId(agent) && !isMoreAgentId(agent) && !isContributedId(agent)) return null;
     const exitJson = row["exit_json"];
     return {
       id: String(row["id"]),
@@ -1577,7 +1578,7 @@ export class SqliteCustomAgentStore {
 function readCustomAgent(row: Record<string, unknown>): CustomAgent | null {
   const harness = String(row["harness"]);
   const system = String(row["system"]);
-  if (!isBuiltinAgentId(harness) && !isContributedId(harness)) return null;
+  if (!isBuiltinAgentId(harness) && !isMoreAgentId(harness) && !isContributedId(harness)) return null;
   if (!isBuiltinSystemId(system) && !isContributedId(system)) return null;
   return {
     id: String(row["id"]),

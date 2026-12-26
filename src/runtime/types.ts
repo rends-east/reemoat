@@ -62,6 +62,8 @@ export interface AgentAvailability {
   lastStartRefusal: StartRefusal | null;
   label?: string;
   contributedBy?: { pluginId: string; pluginName: string };
+  /** Table harnesses only: whether the real program has answered this build (src/acp/more.ts). */
+  proven?: "handshake" | "none";
 }
 
 export interface ReapDecision {

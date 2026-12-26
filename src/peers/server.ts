@@ -24,7 +24,7 @@ export interface ServerPeersOptions {
   onWarning?: (detail: string) => void;
 }
 
-/** The owner's other machines, reached through the team server (CONTRACT-23 A). */
+/** The owner's other machines, reached through the team server. */
 export class ServerPeers implements PeerNetwork {
   private machines: { id: string; name: string }[] | null = null;
   private secret: string | null = null;
