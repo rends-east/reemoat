@@ -228,6 +228,19 @@ reverse proxy and backups. In that stack a code host app's private key goes in t
 `REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY`, on one line with `\n` for each line break.
  Choose the public address before the first start: machines and tokens carry it.
 
+## Updating
+
+On the server's host: move the checkout to the release (`git fetch --tags && git checkout --detach v<version>`), then
+`deploy/team.sh update`. It builds, backs up, restarts and waits for both servers; if they do not answer it prints the
+backup and the commands that restore it. Machines then update their own daemons.
+
+The same from GitHub is the `deploy-team` workflow, run by hand with a ref, once you have done the first `up` yourself. It
+refuses a commit whose `check` run is not green, and a host where the checkout has changes or no server was put up. It
+reads its own environment, `team-production`, with the secrets `TEAM_DEPLOY_HOST`, `TEAM_DEPLOY_USER`,
+`TEAM_DEPLOY_SSH_KEY` and `TEAM_DEPLOY_KNOWN_HOSTS`, and the variable `TEAM_DEPLOY_DIR` (default `~/reemoat`).
+
+A server of the older system is a different program on a different host and is not updated by either.
+
 ## Environment variables
 
 Variables the team server reads, then those of the daemon, the deploy script and the tests.

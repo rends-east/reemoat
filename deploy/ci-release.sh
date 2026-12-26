@@ -8,13 +8,16 @@ DOCKER=${DOCKER:-docker}
 _here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 RELEASE_ROOT=${RELEASE_ROOT:-$(dirname -- "$_here")}
 
-RELEASE_IMAGE=${RELEASE_IMAGE:-ghcr.io/rends-east/reemoat/control-plane}
+# A name of its own: installs of the older server follow tags under `control-plane`.
+RELEASE_IMAGE=${RELEASE_IMAGE:-ghcr.io/rends-east/reemoat/team-identity}
 
 # linux/amd64 only until imagecheck has built and run this image on arm64.
 RELEASE_PLATFORMS=${RELEASE_PLATFORMS:-linux/amd64}
 RELEASE_PLATFORM=${RELEASE_PLATFORM:-$RELEASE_PLATFORMS}
 
 RELEASE_LATEST=${RELEASE_LATEST:-1}
+# Off while the older system is live: its documented installer is `releases/latest/download/install.sh`.
+RELEASE_MARK_LATEST=${RELEASE_MARK_LATEST:-0}
 
 RELEASE_WORK=${RELEASE_WORK:-${RUNNER_TEMP:-/tmp}/reemoat-release}
 RELEASE_NOTES_FILE=${RELEASE_NOTES_FILE:-$RELEASE_WORK/notes.md}
@@ -335,12 +338,14 @@ case "$verb" in
       printf '%s  %s\n' "$digest" "$(basename "$asset")" >> "$sums"
     done
 
+    mark_latest=false
+    [ "$RELEASE_MARK_LATEST" = "1" ] && mark_latest=true
     echo "publishing $RELEASE_TAG with the installer and its checksum"
     "$GH" release create "$RELEASE_TAG" \
       --title "$RELEASE_TAG" \
       --notes-file "$RELEASE_NOTES_FILE" \
       --verify-tag \
-      --latest \
+      --latest="$mark_latest" \
       "$RELEASE_WORK/install.sh" \
       "$sums"
     ;;

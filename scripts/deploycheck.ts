@@ -2330,7 +2330,7 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
 
   const planned = release("plan");
   check("a green tag plans", planned.status, 0);
-  check("the image is published under the expected name", planned.out.includes("ghcr.io/"), true);
+  check("the image is published under a name the older server's installs do not follow", /^image=ghcr\.io\/.+\/team-identity$/m.test(planned.out), true);
   check("the version tag is the git tag verbatim", planned.out.includes("tag_version=") && planned.out.includes(":v0.1.0"), true);
   check("the commit gets a tag of its own, which is the one a rollback wants", /tag_sha=\S+:sha-abc123def456\b/.test(planned.out), true);
   check("latest is offered", planned.out.includes(":latest"), true);
@@ -2395,6 +2395,8 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     /release create[\s\S]*\/install\.sh/.test(published.out),
     true,
   );
+  check("the release is not marked latest, which the older installer's address follows", published.out.includes("--latest=false"), true);
+  check("until that is asked for", release("publish", { RELEASE_WORK: publishWork, RELEASE_MARK_LATEST: "1" }).out.includes("--latest=true"), true);
   check("publish refuses when plan never wrote the notes", release("publish").status, 2);
   check("and the verb that built apps is gone", release("app").status, 2);
   const sums = readFileSync(join(publishWork, "SHA256SUMS"), "utf8");
@@ -3779,6 +3781,127 @@ process.stdout.write("\nthe team server on one computer\n");
     return readFileSync(file, "utf8").split("\n").filter((line) => line.startsWith("REEMOAT_TEAM_URL="));
   };
   check("and writes its address only then", [teamLine("https://cp.example"), teamLine("")], [["REEMOAT_TEAM_URL='https://cp.example'"], []]);
+}
+
+process.stdout.write("\nthe team server's update, and the older one kept apart from it\n");
+
+{
+  const top = tmp("teamdeploy-");
+  const hostDir = join(top, "checkout");
+  mkdirSync(join(hostDir, "deploy"), { recursive: true });
+  const git = (...args: string[]): string =>
+    (spawnSync("git", ["-C", hostDir, "-c", "user.name=t", "-c", "user.email=t@t.invalid", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8", env: baseEnv }).stdout ?? "").trim();
+  const commit = (message: string): string => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q");
+  writeFileSync(join(hostDir, "deploy", "lib.sh"), 'SERVICES="daemon control-plane relay"\n');
+  const older = commit("older");
+  writeFileSync(join(hostDir, "deploy", "lib.sh"), 'SERVICES="daemon"\n');
+  writeFileSync(join(hostDir, "deploy", "team.sh"), '#!/bin/sh\necho "team.sh $1" >> "$STUB_LOG"\nexit "${TEAM_FAILS:-0}"\n');
+  chmodSync(join(hostDir, "deploy", "team.sh"), 0o755);
+  const first = commit("first");
+  const second = commit("second");
+
+  const yml = readFileSync(join(repoRoot, ".github", "workflows", "deploy.yml"), "utf8");
+  const guard = /- name: refuse a ref with no control plane\n[\s\S]*?run: \|\n([\s\S]*?)\n\n/.exec(yml)?.[1] ?? "exit 99";
+  const guarded = (ref: string): Run => {
+    const run = spawnSync("sh", ["-e", "-c", guard], { cwd: hostDir, encoding: "utf8", env: { ...baseEnv, REQUESTED_REF: ref } });
+    return { status: run.status ?? -1, out: run.stdout ?? "", err: run.stderr ?? "" };
+  };
+  check("deploy.yml lets through a ref that still has the control plane", guarded(older).status, 0);
+  const refused = guarded(second);
+  check("and refuses one that does not, naming the other workflow", [refused.status, refused.out.includes("deploy-team.yml")], [1, true]);
+  check("before anything touches the host", yml.indexOf("refuse a ref with no control plane") < yml.indexOf("deploy/ci-deploy.sh\n"), true);
+
+  const sshLog = join(top, "ssh.log");
+  const sshStub = join(top, "ssh");
+  writeFileSync(sshStub, '#!/bin/sh\necho "$*" >> "$SSH_LOG"\nfor last; do :; done\nexec sh -c "$last"\n');
+  chmodSync(sshStub, 0o755);
+  const gh = join(top, "gh");
+  writeFileSync(gh, '#!/bin/sh\necho "${VERDICT:-success}"\n');
+  chmodSync(gh, 0o755);
+  const teamEnv = join(top, "team.env");
+  writeFileSync(teamEnv, "");
+  const log = join(top, "team.log");
+  const update = (env: Record<string, string>): Run & { called: boolean } => {
+    rmSync(log, { force: true });
+    const run = spawnSync("sh", [join(deployDir, "ci-team.sh")], {
+      cwd: top,
+      encoding: "utf8",
+      env: {
+        ...baseEnv, SSH: sshStub, SSH_LOG: sshLog, GH: gh, SSH_DIR: join(top, "dot-ssh"), STUB_LOG: log, REEMOAT_TEAM_ENV_FILE: teamEnv,
+        TEAM_DEPLOY_HOST: "team.example", TEAM_DEPLOY_USER: "deployer", TEAM_DEPLOY_SSH_KEY: "not-a-real-key", TEAM_DEPLOY_KNOWN_HOSTS: "pinned-line",
+        TEAM_DEPLOY_DIR: hostDir, DEPLOY_REF: first, ...env,
+      },
+    });
+    return { status: run.status ?? -1, out: run.stdout ?? "", err: run.stderr ?? "", called: existsSync(log) };
+  };
+  const unset = update({ TEAM_DEPLOY_KNOWN_HOSTS: "" });
+  check("an unpinned team host reaches nothing", [unset.status, existsSync(sshLog)], [2, false]);
+  const red = update({ VERDICT: "failure" });
+  check("nor does a commit whose checks failed", [red.status, existsSync(sshLog)], [2, false]);
+  const ok = update({});
+  check("a green ref is checked out on the host and team.sh updates it", [ok.status, git("rev-parse", "HEAD"), readFileSync(log, "utf8")], [0, first, "team.sh update\n"]);
+  check("over a strict ssh, leaving no key behind and printing none",
+    [readFileSync(sshLog, "utf8").includes("StrictHostKeyChecking=yes"), existsSync(join(top, "dot-ssh", "id_reemoat_team_deploy")), `${ok.out}${ok.err}`.includes("not-a-real-key")],
+    [true, false, false]);
+  const sick = update({ DEPLOY_REF: second, TEAM_FAILS: "1" });
+  check("an unhealthy update fails the job and says how to go back",
+    [sick.status, sick.err.includes(`git checkout --detach ${first}`), sick.err.includes("backup")], [1, true, true]);
+  const gone = update({ DEPLOY_REF: older });
+  check("a ref with no team.sh changes nothing on the host", [gone.status, gone.called, git("rev-parse", "HEAD")], [2, false, second]);
+  const bare = update({ REEMOAT_TEAM_ENV_FILE: join(top, "absent.env") });
+  check("and neither does a host where nobody ran up", [bare.status, bare.called, git("rev-parse", "HEAD")], [2, false, second]);
+  writeFileSync(join(hostDir, "stray"), "x");
+  const dirty = update({});
+  check("nor one whose checkout has changes", [dirty.status, dirty.called], [2, false]);
+
+  const teamYml = readFileSync(join(repoRoot, ".github", "workflows", "deploy-team.yml"), "utf8").split("\n").map((line) => line.trim());
+  const script = readFileSync(join(deployDir, "ci-team.sh"), "utf8");
+  const needed = [...script.matchAll(/missing="\$missing (TEAM_\w+)"/g)].map((m) => m[1] ?? "");
+  check("deploy-team.yml forwards each secret under its own name",
+    [needed.length, needed.filter((name) => !teamYml.includes(`${name}: \${{ secrets.${name} }}`))], [4, []]);
+  check("is run by hand only, in an environment of its own",
+    [teamYml.includes("workflow_dispatch:"), teamYml.some((l) => /^(push|schedule|pull_request):/.test(l)), teamYml.includes("environment: team-production")],
+    [true, false, true]);
+
+  const boot = readFileSync(join(deployDir, "bootstrap.sh"), "utf8").split("\n");
+  const refuse = blockIn("bootstrap.sh", boot, "refuse_other_install", "refuse_other_install() {", "}");
+  const other = (envFile: string | null, unit: boolean, cp: string): Run => {
+    const dir = tmp("twosystems-");
+    const file = join(dir, "daemon.env");
+    if (envFile !== null) writeFileSync(file, envFile);
+    if (unit) {
+      mkdirSync(join(dir, "systemd", "user"), { recursive: true });
+      writeFileSync(join(dir, "systemd", "user", "reemoat-daemon.service"), "");
+    }
+    return sh(`die() { printf '%s\\n' "$*" >&2; exit 2; }\ndir_flag() { :; }\n${refuse}\nPLATFORM=linux; CP=${cp}\nrefuse_other_install`, { REEMOAT_ENV_FILE: file, XDG_CONFIG_HOME: dir });
+  };
+  const oldEnv = "REEMOAT_CONTROL_PLANE='https://old.example'\n";
+  const taken = other(oldEnv, true, "https://new.example");
+  check("the installer stops at a daemon joined to another server, and names the way out",
+    [taken.status, taken.err.includes("https://old.example"), taken.err.includes("--uninstall"), taken.err.includes("mv ~/.reemoat")], [2, true, true, true]);
+  check("and at a unit with no settings to say whose it is", other(null, true, "https://new.example").status, 2);
+  check("and goes on for its own server, or an empty computer",
+    [other(oldEnv, true, "https://old.example").status, other(null, false, "https://new.example").status], [0, 0]);
+  const steps = blockIn("bootstrap.sh", boot, "main", "main() {", "}").split("\n").map((line) => line.trim());
+  check("before anything is installed or written",
+    [steps.indexOf("refuse_other_install") > steps.indexOf("resolve_control_plane"), steps.indexOf("refuse_other_install") < steps.indexOf("ensure_git")], [true, true]);
+
+  const installer = readFileSync(join(deployDir, "install.sh"), "utf8");
+  const stop = /^_other=""\n[\s\S]*?\n {2}exit 2\nfi$/m.exec(installer)?.[0] ?? "false";
+  const local = (envFile: string | null, answers: number): number => {
+    const file = join(tmp("twoclone-"), "daemon.env");
+    if (envFile !== null) writeFileSync(file, envFile);
+    return sh(`SERVICE=daemon; ENV_FILE="$F"\nhttp_ok() { return ${answers}; }\nsvc_installed() { return 0; }\nunit_target() { printf unit; }\n${stop}`, { F: file }).status;
+  };
+  check("install.sh stops at the same two, and not for a team server", [
+    local(oldEnv, 1), local(null, 1), local(oldEnv, 0), local(`${oldEnv}REEMOAT_TEAM_URL='https://old.example'\n`, 1), local("REEMOAT_AUTH='shared_secret'\n", 1),
+  ], [2, 2, 0, 0, 0]);
+  check("before it makes or renders anything", installer.indexOf('_other=""') < installer.indexOf('mkdir -p "$ENV_DIR"'), true);
 }
 
 process.stdout.write("\nwhat this driver left behind\n");

@@ -86,8 +86,13 @@ publishes an offer naming a version whose source nobody can fetch.
 
 ## What a tag publishes
 
-The control-plane image and, on the GitHub Release, `install.sh` with its checksum. `release.yml` runs `plan`, `image`,
+The identity server's image, `team-identity`, and on the GitHub Release `install.sh` with its checksum. `release.yml` runs `plan`, `image`,
 `manifest` and `publish`, and reads no repository secret.
+
+**Nothing the older system follows moves.** The image has its own name, never `control-plane`. The release is created with
+`--latest=false`, so `releases/latest/download/install.sh` stays the older installer; the repository variable
+`RELEASE_MARK_LATEST=1` changes that, once the older system is retired. A patch release of the older system is tagged from
+its own branch with a `0.15.x` version, and marks itself `latest` as before.
 
 **AGPL §6 rides the notes.** `plan` appends a source offer naming **this tag** — `main` is routinely ahead of every tag —
 derived from `app.ts`'s `SOURCE_URL`, so a fork that obeys the licence instruction gets a correct offer for free.

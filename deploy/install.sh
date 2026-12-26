@@ -61,6 +61,25 @@ require_git_floor
 ENV_FILE=$(env_file "$SERVICE")
 ENV_EXAMPLE=$(env_example "$SERVICE")
 
+# A daemon of the older system has this unit name and this home; re-rendering its unit would cut it off from its server.
+_other=""
+if [ -f "$ENV_FILE" ]; then
+  _bound=$(file_value "$ENV_FILE" REEMOAT_CONTROL_PLANE)
+  if [ -n "$_bound" ] && [ -z "$(file_value "$ENV_FILE" REEMOAT_TEAM_URL)" ] && ! http_ok "${_bound%/}/team/v1/health"; then
+    _other="$ENV_FILE joins this computer's daemon to $_bound, which does not answer as a team server."
+  fi
+elif svc_installed "$SERVICE"; then
+  _other="$(unit_target "$SERVICE") is installed, and there is no $ENV_FILE to say which server it answers."
+fi
+if [ -n "$_other" ]; then
+  echo >&2
+  echo "there is already a Reemoat daemon here for another server, and nothing was changed." >&2
+  echo "  $_other" >&2
+  echo "  To replace it: remove it with the one-line installer's --uninstall, move ~/.reemoat aside, run this again." >&2
+  echo "  If that server is a team server, add REEMOAT_TEAM_URL=<its address> to $ENV_FILE." >&2
+  exit 2
+fi
+
 if [ -f "$ENV_FILE" ]; then
   echo "  environment:  $ENV_FILE (existing, left alone)"
 else

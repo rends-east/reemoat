@@ -186,4 +186,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_REF: ${{ github.sha }}
+          RELEASE_MARK_LATEST: ${{ vars.RELEASE_MARK_LATEST }}
         run: deploy/ci-release.sh publish

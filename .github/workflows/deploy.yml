@@ -35,6 +35,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: refuse a ref with no control plane
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          sha=$(git rev-parse --verify --end-of-options "${REQUESTED_REF:-HEAD}^{commit}")
+          if ! git show "$sha:deploy/lib.sh" | grep -q '^SERVICES=.*control-plane'; then
+            echo "::error::$sha has no control-plane service, so nothing was touched. The team server is deployed by the deploy-team workflow (deploy-team.yml); for the older server, run this workflow from the older code's branch."
+            exit 1
+          fi
+
       - name: deploy the control plane
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}

@@ -1,0 +1,46 @@
+# The team server, from a button: nothing deploys on a push. Every decision is in `deploy/ci-team.sh`, which `deploycheck` drives.
+
+name: deploy-team
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit to deploy (blank = the ref this was dispatched on)."
+        required: false
+        default: ""
+
+# `actions: read`: the script asks `gh run list` whether `check` is green.
+permissions:
+  contents: read
+  actions: read
+
+# One at a time: a superseded deploy is a half-done update on somebody's host.
+concurrency:
+  group: deploy-team-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Above the check wait plus a cold image build on the host.
+    timeout-minutes: 45
+    environment: team-production
+
+    steps:
+      # This workflow's commit, never `inputs.ref`: the script holds the key.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: update the team server
+        env:
+          TEAM_DEPLOY_HOST: ${{ secrets.TEAM_DEPLOY_HOST }}
+          TEAM_DEPLOY_USER: ${{ secrets.TEAM_DEPLOY_USER }}
+          TEAM_DEPLOY_SSH_KEY: ${{ secrets.TEAM_DEPLOY_SSH_KEY }}
+          TEAM_DEPLOY_KNOWN_HOSTS: ${{ secrets.TEAM_DEPLOY_KNOWN_HOSTS }}
+          TEAM_DEPLOY_DIR: ${{ vars.TEAM_DEPLOY_DIR }}
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          DEPLOY_REF=$(git rev-parse --verify --end-of-options "${REQUESTED_REF:-HEAD}^{commit}") deploy/ci-team.sh

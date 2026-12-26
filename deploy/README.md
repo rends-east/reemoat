@@ -94,6 +94,13 @@ On a machine that has nothing on it yet:
 curl -fsSL https://github.com/rends-east/reemoat/releases/latest/download/install.sh | sh
 ```
 
+While the older system is still live, releases of this one are not marked `latest`, so that link fetches the **older**
+installer. Use your server's own, which the page prints: `curl -fsSL https://team.example/install.sh | sh`.
+
+A computer holds one Reemoat daemon: both systems use the same service name, `~/.reemoat`, port `7887` and
+`~/srv/reemoat`. The installer stops, before it changes anything, where a daemon is joined to another server. To move it:
+`--uninstall`, then `mv ~/.reemoat ~/.reemoat.old`, then install again. Its sessions and worktrees stay in that folder.
+
 **Three ways to say which server, and the download URL is not one of
 them.** `--url` (or `REEMOAT_CONTROL_PLANE`) wins outright. Failing that, a copy
 **served by the server** carries its own origin, which is
@@ -285,9 +292,13 @@ checkout's `deploy/backup.sh`.
 
 ## Continuous deployment
 
-**Nothing deploys on a push.** `.github/workflows/check.yml` runs the checks. `.github/workflows/deploy.yml` is a
-`workflow_dispatch` and nothing else, and it calls `deploy/ci-deploy.sh` to update a **control plane** of the older
-shape; dispatched with a ref that no longer has one, it fails on the host without replacing the running containers.
+**Nothing deploys on a push.** `.github/workflows/check.yml` runs the checks. Two workflows deploy, both by hand:
+
+- `deploy-team.yml` updates the team server with `deploy/ci-team.sh`, which checks the ref out on the host and runs
+  `deploy/team.sh update`. Its environment, secrets and refusals are in [docs/TEAM.md](../docs/TEAM.md#updating). A
+  failed health check fails the job and prints how to go back to the backup.
+- `deploy.yml` updates a **control plane** of the older system, with `deploy/ci-deploy.sh`. From a branch of the older
+  code it works as before. Here it refuses a ref with no such service before it reaches the host.
 
 ## Releasing
 
@@ -333,7 +344,7 @@ are deliberately awkward to type. `deploycheck` drives all of it with no registr
 and no forge.
 
 **What it publishes:** a GitHub Release whose notes are the changelog section, and
-`ghcr.io/rends-east/reemoat/control-plane` (the identity server's image) under three tags — the version, a
+`ghcr.io/rends-east/reemoat/team-identity` (the identity server's image) under three tags — the version, a
 `sha-<12>`, and `latest`. No rolling `0.1` or `0`: under SemVer a 0.x minor is the
 breaking one, so those names would promise stability they cannot keep. Build
 provenance is attested, verifiable with `gh attestation verify`.
@@ -344,5 +355,8 @@ or started this image on arm64, and the release path is the wrong place for a
 first. `RELEASE_PLATFORMS` is the one variable that changes it — and the price of
 admission is a matching matrix entry in `check.yml`, so `imagecheck` gets there
 first.
+
+**The older system follows other names.** Its image is `control-plane`, which nothing here pushes, and the release is not
+marked `latest` unless the repository variable `RELEASE_MARK_LATEST` is `1`: set it when the older system is retired.
 
 `deploy/team.sh` builds its images from the checkout and pulls none of these.

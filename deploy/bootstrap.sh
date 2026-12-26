@@ -1027,6 +1027,32 @@ summary() {
   note "uninstall     curl -fsSL $CP/install.sh | sh -s -- --uninstall$(dir_flag)"
 }
 
+# The older and the newer system share the unit name, ~/.reemoat, the port and the checkout, so one install takes over the other.
+refuse_other_install() {
+  _env="${REEMOAT_ENV_FILE:-$HOME/.reemoat/daemon.env}"
+  case "$PLATFORM" in
+    darwin) _unit="$HOME/Library/LaunchAgents/com.reemoat.daemon.plist" ;;
+    *) _unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/reemoat-daemon.service" ;;
+  esac
+  if [ -f "$_env" ]; then
+    _bound=$(sed -n "s/^REEMOAT_CONTROL_PLANE='\{0,1\}\([^']*\)'\{0,1\}.*/\1/p" "$_env" | tail -1)
+    _bound=${_bound%/}
+    [ -n "$_bound" ] && [ "$_bound" != "$CP" ] || return 0
+    _what="$_env joins this computer's daemon to $_bound, and this install is for $CP."
+  else
+    [ -f "$_unit" ] || return 0
+    _what="$_unit is installed, and there is no $_env to say which server it answers."
+  fi
+  die "there is already a Reemoat daemon here for another server, and nothing was changed.
+
+  $_what
+  Two daemons cannot share one account: same service name, ~/.reemoat, port and checkout. No option skips this.
+  To move this computer to $CP, remove the old daemon and put its data aside, then run this again:
+      curl -fsSL $CP/install.sh | sh -s -- --uninstall$(dir_flag)
+      mv ~/.reemoat ~/.reemoat.old
+  Its sessions and worktrees go with that folder. To keep the old daemon, install on another computer."
+}
+
 # Asked before a credential. Without a code, re-enrolling is never the default: it mints a second machine row and spends a slot.
 existing_install() {
   _env="${REEMOAT_ENV_FILE:-$HOME/.reemoat/daemon.env}"
@@ -1207,6 +1233,7 @@ main() {
   # Before resolve_control_plane: uninstalling never needs a control plane.
   if [ "$UNINSTALL" = 1 ]; then do_uninstall; return 0; fi
   resolve_control_plane
+  refuse_other_install
   require_supervisor
 
   ensure_git
