@@ -1,5 +1,7 @@
 # Kept, not run
 
+Everything here is under [AGPL-3.0-only](LICENSE), unlike the rest of the repository.
+
 ## The old client and the apps
 
 The last commit where everything here worked is `0c55b25`, the tag `relay-last` (the owner makes the tag).

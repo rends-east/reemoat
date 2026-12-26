@@ -80,9 +80,9 @@ tree disagrees with:
 whose `check` run is not green, a tag that already has a release or an image, an
 empty changelog section — and `deploycheck` drives all of them offline.
 
-The `VERSION` literal is the one worth not forgetting. It is served as the AGPL
-section 13 source offer, so a release that moves the tag and not the literal
-publishes an offer naming a version whose source nobody can fetch.
+The `VERSION` literal is the one worth not forgetting. It is served as the
+address of the source, so a release that moves the tag and not the literal
+names a version whose source nobody can fetch.
 
 ## What a tag publishes
 
@@ -94,8 +94,8 @@ The identity server's image, `team-identity`, and on the GitHub Release `install
 `RELEASE_MARK_LATEST=1` changes that, once the older system is retired. A patch release of the older system is tagged from
 its own branch with a `0.15.x` version, and marks itself `latest` as before.
 
-**AGPL §6 rides the notes.** `plan` appends a source offer naming **this tag** — `main` is routinely ahead of every tag —
-derived from `app.ts`'s `SOURCE_URL`, so a fork that obeys the licence instruction gets a correct offer for free.
+**The notes end with the licence and the source.** `plan` appends both, naming **this tag** — `main` is routinely ahead of every tag —
+derived from `app.ts`'s `SOURCE_URL`, so a fork that changes it names its own.
 
 **No `Q<n>.<m>` citations in `CHANGELOG.md`.** Everywhere else a decision can be
 cited by number and `docscheck` proves it resolves; that file is deliberately

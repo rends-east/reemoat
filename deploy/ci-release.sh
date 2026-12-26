@@ -223,8 +223,7 @@ case "$verb" in
   plan)
     mkdir -p "$RELEASE_WORK"
     printf '%s\n' "$notes" > "$RELEASE_NOTES_FILE"
-    # AGPL section 6 source offer naming this tag.
-    printf '\n---\n\nWhat this release publishes is AGPL-3.0-only.\nThe corresponding source for this release is the `Source code` archive on this\npage and %s/tree/%s.\n' \
+    printf '\n---\n\nWhat this release publishes is licensed under Apache-2.0.\nThe source for this release is the `Source code` archive on this\npage and %s/tree/%s.\n' \
       "$source_url" "$RELEASE_TAG" >> "$RELEASE_NOTES_FILE"
     emit version "$VERSION"
     emit tag "$RELEASE_TAG"

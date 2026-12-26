@@ -132,7 +132,7 @@ through seams.**
   it is the only place the URL surfaces, so keep `SOURCE_URL`.
 - **A tag publishes the image, `install.sh` and its checksum.** `manifest` needs `image` and `publish` needs both
   earlier jobs, with no `if:` overriding either.
-- `plan` appends the §6 offer naming the **tag**, from `SOURCE_URL`. `publish` does not ask image-exists; the
+- `plan` appends the licence and the source of the **tag**, from `SOURCE_URL`. `publish` does not ask image-exists; the
   release build has no `--load`. **`linux/amd64` only** (`RELEASE_PLATFORMS`); arm64
   needs an entry there and in `check.yml`.
 - **Freshness**: `deploy/ci-freshness.sh` reads `@agentclientprotocol/*-acp` pins off

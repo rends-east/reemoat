@@ -45,7 +45,7 @@ published document false.
 
 ## The party is compiled in, with a marker
 
-`cp-accounts.md` forbids compiled-in defaults for environment-only values (AGPL; forks run
+`cp-accounts.md` forbids compiled-in defaults for environment-only values (forks run
 their own control planes). The party is compiled in anyway, deliberately, in `OPERATOR`, with
 a warning block at the head of `legal.ts` in `SOURCE_URL`'s shape. **The prose is the
 software's; the party is one deployment's.** Q1.638. `operatorIncomplete` makes an unfilled
@@ -56,8 +56,8 @@ field a counted `skip`, not a silent pass.
 Inside `Register`'s `<form>`, **before** the submit button, never in `GateCard`'s `footer`
 (the way back's slot). **A control that gates another comes before it.** Q3.599.
 
-`GateCard.tsx`'s tombstone says the AGPL §13 `SourceNotice` must not be restored; this box
-is not that. §13 is discharged in artefacts (Q3.440); consent is a term of an act at the
+`GateCard.tsx`'s tombstone says the `SourceNotice` must not be restored; this box
+is not that (Q3.440); consent is a term of an act at the
 moment of the act. Read that docblock before putting anything else legal on a gate screen.
 
 The label is generated from `LEGAL_DOCS` and named by `legalTitle`, so a fourth document

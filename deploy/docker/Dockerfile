@@ -89,6 +89,7 @@ FROM node:24-slim AS team
 WORKDIR /app
 
 COPY --from=team-deps /app /app
+COPY LICENSE NOTICE ./
 
 COPY src/http.ts ./src/
 COPY tsconfig.json ./
@@ -124,6 +125,7 @@ WORKDIR /app
 
 # The whole tree: the package's node_modules are relative symlinks into ../../../node_modules/.pnpm/.
 COPY --from=deps /app /app
+COPY LICENSE NOTICE ./
 
 # Root-owned, so the process cannot rewrite its own code. Every import from the root is named here and in .dockerignore; a
 # missing one passes every driver but `imagecheck`.

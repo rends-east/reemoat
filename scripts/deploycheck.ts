@@ -2126,7 +2126,7 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
           {
             name: "reemoat",
             version: v,
-            license: t.license ?? "AGPL-3.0-only",
+            license: t.license ?? "Apache-2.0",
             author: t.author ?? "rends-east",
             homepage: t.homepage ?? "https://reemoat.com",
             repository: { type: "git", url: `git+${source}.git` },
@@ -2408,11 +2408,10 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
   check("which is uploaded on that same call", /release create[\s\S]*install\.sh[\s\S]*SHA256SUMS/.test(published.out), true);
   check("and there is no second upload call", published.out.includes("release upload"), false);
 
-  // AGPL §6: the source offer rides the release notes and names this tag.
   const offerWork = join(tmp("reloffer-"), "w");
   release("plan", { RELEASE_WORK: offerWork });
   const offerText = readFileSync(join(offerWork, "notes.md"), "utf8");
-  check("the notes carry the source offer a conveyed image needs", offerText.includes("corresponding source"), true);
+  check("the notes name the licence and the source", offerText.includes("Apache-2.0") && offerText.includes("The source for this release"), true);
   check("and it names this tag rather than a branch", offerText.includes("/tree/v0.1.0"), true);
   check("and it follows SOURCE_URL rather than repository.url", 
     readFileSync(join((() => { const w = join(tmp("relfork-"), "w"); release("plan", { RELEASE_WORK: w }, fixture({ sourceUrl: "https://forge.example/fork/reemoat" })); return w; })(), "notes.md"), "utf8")

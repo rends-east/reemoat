@@ -22,7 +22,7 @@ export const TERMS_EN: LegalDocument = {
         },
         {
           kind: "para",
-          text: "The Service does not include the Reemoat software itself. That software is published under the GNU Affero General Public License v3.0-only, and you may run your own copy of it without agreeing to anything here. These terms govern the instance we operate, not the program.",
+          text: "The Service does not include the Reemoat software itself. That software is published under the Apache License, Version 2.0, and you may run your own copy of it without agreeing to anything here. These terms govern the instance we operate, not the program.",
         },
         {
           kind: "para",
@@ -265,7 +265,7 @@ export const TERMS_EN: LegalDocument = {
         },
         {
           kind: "para",
-          text: "Nothing in these terms limits any right the GNU Affero General Public License v3.0-only grants you in the Reemoat software. Where these terms and that licence would disagree about what you may do with the software, the licence wins.",
+          text: "Nothing in these terms limits any right the Apache License, Version 2.0 grants you in the Reemoat software. Where these terms and that licence would disagree about what you may do with the software, the licence wins.",
         },
       ],
     },

@@ -217,7 +217,7 @@ import {
   writeKey,
 } from "./throttle.js";
 
-// AGPL section 13 source offer: change SOURCE_URL if you run a modified copy. identitycheck pins VERSION to package.json.
+// Where the source is: change SOURCE_URL if you run a modified copy. identitycheck pins VERSION to package.json.
 const SOURCE_URL = "https://github.com/rends-east/reemoat";
 const VERSION = "0.16.0";
 
@@ -1143,8 +1143,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       legal: { documents: legalDocuments },
       plugins: { catalogue: pluginCatalogueUrl },
       signIn: c.var?.ways,
-      // The AGPL §13 offer. Public because the people it is owed to are the ones
-      // who have not signed in — see `SOURCE_URL`.
       source: { url: SOURCE_URL, version: VERSION },
       serverTime: Date.now(),
     });

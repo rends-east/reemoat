@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/rends-east/reemoat/actions/workflows/check.yml"><img src="https://github.com/rends-east/reemoat/actions/workflows/check.yml/badge.svg" alt="check"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="license: AGPL-3.0-only"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="license: Apache-2.0"></a>
 </p>
 
 ## What it is
@@ -108,7 +108,8 @@ pnpm check                                # every check, one after another
 
 ## License
 
-AGPL-3.0-only. Third-party licenses, and the one dependency that is **not** open
+[Apache-2.0](LICENSE), except `legacy/`, which stays under [AGPL-3.0-only](legacy/LICENSE), as does every version before
+0.16.0. The name and the logo are not licensed with the code. Third-party licenses, and the one dependency that is **not** open
 source, are in [`THIRD-PARTY.md`](THIRD-PARTY.md).
 
 The Terms of Use, Acceptable Use Policy and Privacy Policy in

@@ -1,6 +1,6 @@
 # Third-party components
 
-This project is AGPL-3.0-only. **The dependency worth knowing about before a legal
+This project is Apache-2.0, `legacy/` aside, which is AGPL-3.0-only and ships nowhere. **The dependency worth knowing about before a legal
 review is the one that is not open source at all**, and that is what this file is
 for.
 
@@ -61,8 +61,7 @@ project neither grants nor restricts.
 
 Permissively licensed, and the manifests are the record: MIT, Apache-2.0,
 BSD-3-Clause and ISC across the runtime and build dependencies. Nothing else in
-the tree carries a license that restricts redistribution, and the AGPL obligations
-this project takes on are its own rather than inherited.
+the tree carries a license that restricts redistribution.
 
 ## Text adapted from elsewhere
 

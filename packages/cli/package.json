@@ -2,7 +2,7 @@
   "name": "@reemoat/cli",
   "version": "0.16.0",
   "description": "Reemoat from your own scripts: tasks, runs, chats, documents and files of a workspace, with a personal API key.",
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "author": "rends-east",
   "repository": {
     "type": "git",

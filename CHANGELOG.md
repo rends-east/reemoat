@@ -28,6 +28,7 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- Reemoat is licensed under Apache-2.0 from 0.16.0 on. Earlier versions, and the folder `legacy/`, stay under AGPL-3.0-only.
 - The terms, privacy and acceptable use pages describe the team server: what it stores, who sees it and how long it is kept. A draft for the operator to approve.
 - The `deploy-team` workflow updates a team server by hand. `deploy.yml` refuses a ref with no control plane before it reaches the host.
 - Releases are not marked latest and the image is `team-identity`, so installs of the older system go on following their own.

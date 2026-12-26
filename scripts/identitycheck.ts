@@ -6391,7 +6391,7 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     false,
   );
 
-  // AGPL §13 source offer, on the unauthenticated response; app.ts holds the version as a literal, so this is its drift check.
+  // Where the source is, on the unauthenticated response; app.ts holds the version as a literal, so this is its drift check.
   {
     const instance = (await (await gget("/v1/instance")).json()) as {
       source?: { url?: unknown; version?: unknown };
