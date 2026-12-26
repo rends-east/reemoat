@@ -47,8 +47,10 @@ export function StatusMark({ status, size = 14 }: { status: TaskStatus; size?: n
 }
 
 /** The live ones, as a menu lists them. */
-export const useStatusItems = (): { value: string; label: string; adornment: ReactNode }[] =>
-  liveStatuses(useStatuses()).map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} /> }));
+export const useStatusItems = (only?: readonly Status[]): { value: string; label: string; adornment: ReactNode }[] => {
+  const all = useStatuses();
+  return (only ?? liveStatuses(all)).map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} /> }));
+};
 
 export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
 const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1, none: 0 } as const;

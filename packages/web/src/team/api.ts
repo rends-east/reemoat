@@ -10,6 +10,7 @@ import { realTools, type ToolApi } from "./tools/api";
 import { realGit, type GitApi } from "./git/api";
 import { realUsage, type UsageApi } from "./usage/api";
 import { realMessengers, type MessengersApi } from "./messengers/api";
+import { realProcesses, type ProcessApi } from "./processes/api";
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
 import { authHeader, changePassword, clearSession, createMachine, currentCredential, login, logout, machines as ownedAndShared, me, mintEnrollment, mintToken, onPasswordOwed, renameMachine, revokeMachine } from "../cp";
@@ -57,6 +58,9 @@ export type TaskPatch = Partial<{
   /** Sent alone but for `start`. */
   duplicateOf: string;
   start: boolean;
+  /** Runs the step the task is in again. */
+  enterStep: true;
+  stopPrevious: true;
 }>;
 
 export type BatchChange = Pick<TaskPatch, "status" | "agentId" | "squadId" | "personId" | "projectId" | "priority" | "startOn" | "dueOn">;
@@ -259,6 +263,7 @@ export interface TeamClient {
   createTask(w: string, input: NewTaskInput): Promise<Task>;
   moveTask(w: string, id: string, move: TaskMove): Promise<WrittenTask>;
   deleteTask(w: string, id: string): Promise<void>;
+  processes: ProcessApi;
   statuses(w: string): Promise<Status[]>;
   createStatus(w: string, input: StatusInput): Promise<Status>;
   patchStatus(w: string, key: string, patch: StatusPatch): Promise<Status>;
@@ -506,6 +511,7 @@ export function createRealClient(): TeamClient {
     deleteTask: (w, id) => call("DELETE", `${ws(w)}/tasks/${enc(id)}`),
     batchTasks: (w, input) => call("POST", `${ws(w)}/tasks/batch`, input),
     batchDelete: (w, ids, dryRun) => call("POST", `${ws(w)}/tasks/batch-delete`, { ids, dryRun }),
+    processes: realProcesses,
     statuses: async (w) => (await call<{ statuses: Status[] }>("GET", `${ws(w)}/statuses`)).statuses,
     createStatus: (w, input) => call("POST", `${ws(w)}/statuses`, input),
     patchStatus: (w, key, patch) => call("PATCH", `${ws(w)}/statuses/${enc(key)}`, patch),

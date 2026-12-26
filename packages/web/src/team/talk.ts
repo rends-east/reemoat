@@ -1,4 +1,5 @@
 /** Comments, mentions and history in words; no React, so the checks can run it. */
+import { skippedWords } from "./processes/model";
 import type { Comment, HistoryEvent, MentionType, Outcome, Run, TimelineEntry } from "./types";
 
 export interface Mention {
@@ -244,6 +245,16 @@ export function eventWords(event: HistoryEvent, names: Names): string {
       const round = typeof data["round"] === "number" && data["round"] > 1 ? ` (round ${data["round"]})` : "";
       return `${who} passed it to ${to === null ? "another member" : names.agent(to)}${round}`;
     }
+    case "step_handoff": {
+      const handler = (data["handler"] ?? {}) as { type?: string; id?: string };
+      const id = handler.id ?? "";
+      const to_ = handler.type === "agent" ? names.agent(id) : handler.type === "squad" ? `the squad ${names.squad?.(id) ?? ""}`.trimEnd() : names.person(id);
+      return `The process handed it to ${to_} on entering ${names.status(String(data["status"]))}`;
+    }
+    case "step_skipped":
+      return `Entering ${names.status(String(data["status"]))} assigned nobody: ${skippedWords(data["reason"])}`;
+    case "move_skipped":
+      return `It was not moved to ${names.status(String(data["status"]))}: the project's process has no such status`;
     case "wakeup_created":
       return `${who} set a wake-up`;
     case "wakeup_enabled":
@@ -269,6 +280,7 @@ export function eventWords(event: HistoryEvent, names: Names): string {
     case "pr_auto_complete_changed":
       return data["disabled"] === true ? `${who} stopped merging from moving it` : `${who} let merging move it`;
     case "status":
+      if (data["source"] === "mapping" && from !== null && to !== null) return `${who} moved it from ${names.status(from)} to ${names.status(to)} with a change of process. Nobody was started.`;
       if (data["source"] === "pr_automation" && to !== null) return `${mergedWords(data["pulls"])} moved it to ${names.status(to)}`;
       return from === null || to === null ? `${who} changed the status` : `${who} moved it from ${names.status(from)} to ${names.status(to)}`;
     case "agent":

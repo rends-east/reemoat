@@ -268,7 +268,7 @@ async function onMachine(): Promise<void> {
   const script = join(root, "server.mjs");
   writeFileSync(
     script,
-    `import { createInterface } from "node:readline"; import { spawn } from "node:child_process"; import { writeFileSync } from "node:fs";
+    `import { createInterface } from "node:readline"; import { spawn } from "node:child_process"; import { writeFileSync, writeSync } from "node:fs";
 const child = spawn("sleep", ["600"], { stdio: "ignore" }); writeFileSync("pids", process.pid + " " + child.pid);
 const say = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 createInterface({ input: process.stdin }).on("line", (line) => { const m = JSON.parse(line);
@@ -279,7 +279,7 @@ createInterface({ input: process.stdin }).on("line", (line) => { const m = JSON.
   if (t === "env") return w(process.pid + " " + process.env.SHOP_KEY + " " + (process.env.REEMOAT_TOKEN ?? "none") + " " + process.cwd());
   if (t === "die") process.exit(1);
   if (t === "junk") { process.stdout.write("not json\\n{\\n"); return w("AFTERJUNK"); }
-  if (t === "flood") for (;;) process.stdout.write("x".repeat(65536));
+  if (t === "flood") for (;;) try { writeSync(1, "x".repeat(65536)); } catch (error) { if (error.code !== "EAGAIN") process.exit(1); }
 });`,
   );
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };

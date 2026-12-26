@@ -6,7 +6,9 @@ import { WorkingMark } from "../../ui/Mark";
 import { AgentName } from "../agents/AgentLink";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
-import { ago, AgentAvatar, copy, duration, Modal } from "../parts";
+import { movedOnWords } from "../processes/model";
+import { statusName } from "../statuses";
+import { ago, AgentAvatar, copy, duration, Modal, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
 import { OpenSession } from "../session/OpenSession";
 import { GivenList } from "../skills/Given";
@@ -37,10 +39,12 @@ export const CAUSE_WORD: Record<string, string> = {
   child_done: "subtasks are done",
   wakeup: "a wake-up",
   autopilot: "an autopilot",
+  step: "handed on by the process",
 };
 
 export function RunBlock({ run, answered = false }: { run: Run; answered?: boolean }): ReactNode {
   const { store, state } = useApp();
+  const statuses = useStatuses();
   const active = isActive(run);
   const rights = rightsOf(state.workspace?.role);
   const [open, setOpen] = useState(active);
@@ -54,6 +58,8 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
   const steps = folded.steps;
   const took = run.startedAt === null ? null : (run.finishedAt ?? now) - run.startedAt;
   const offline = agent?.online === false && run.status === "queued";
+  const at = state.tasks.find((one) => one.id === run.taskId)?.status;
+  const left = active && run.step != null && at !== undefined && at !== run.step ? run.step : null;
 
   useEffect(() => {
     void store.loadEvents(run.id);
@@ -119,6 +125,8 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
         </p>
       )}
       {run.status === "queued" && !offline && <WaitingPlace className="border-t border-edge px-3 py-2 text-xs" />}
+      {left !== null && <p role="status" className="border-t border-edge px-3 py-2 text-xs text-muted">{movedOnWords(statusName(statuses, left))}</p>}
+      {run.status === "cancelled" && run.cause === "step" && run.error !== null && !open && <p className="border-t border-edge px-3 py-2 text-xs text-muted">{runErrorWords(run.error)}</p>}
       {run.handover != null && <Handover handover={run.handover} />}
       {open && rights.runDetails && (
         <div className="border-t border-edge px-3 py-2.5">

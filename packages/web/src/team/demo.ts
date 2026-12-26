@@ -11,6 +11,7 @@ import { demoInbox } from "./demoInbox";
 import { demoMachines } from "./demoMachines";
 import { demoPeople } from "./demoPeople";
 import { demoProjects } from "./demoProjects";
+import { demoProcesses } from "./processes/demo";
 import { demoStatuses } from "./demoStatuses";
 import { demoSessions } from "./demoSession";
 import { demoTalk } from "./demoTalk";
@@ -76,7 +77,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     if (agent === undefined) return;
     const run: Run = {
       id: id("r"), taskId: task.id, agentId, machineId: agent.machineId, status: "queued", attempt: 1, cancelling: false,
-      queuedAt: Date.now(), startedAt: null, finishedAt: null, text: null, error: null, sessionId: null, lastEvent: 0,
+      queuedAt: Date.now(), startedAt: null, finishedAt: null, text: null, error: null, sessionId: null, lastEvent: 0, step: task.status,
     };
     runs.push(run);
     events.set(run.id, []);
@@ -124,6 +125,11 @@ export function createDemoClient(bulk = 0): TeamClient {
   recount = shelves.recount;
 
   const squads = demoSquads({ me: ME, agents, tasks, runs, publish, changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }) });
+  const processes = demoProcesses({
+    me: ME, statuses: statuses.list, make: (input) => statuses.calls.createStatus("", input), projects, tasks, runs, publish,
+    agentName: (agentId) => agents.find((one) => one.id === agentId)?.name ?? "Agent", leader: squads.leader,
+    changed: (task) => publish({ kind: "task.changed", data: board.shown(task) }),
+  });
   const crew = tasks.find((task) => task.agentId === "g_builder" && task.status === "in_progress");
   if (crew !== undefined) {
     crew.squadId = "sq_release";
@@ -152,7 +158,12 @@ export function createDemoClient(bulk = 0): TeamClient {
       if (tasks.some((one) => one.duplicateOf === taskId)) throw new ApiError(409, "task_has_duplicates", "other tasks are duplicates of this one");
       if (task.duplicateOf !== original) HISTORY.push({ type: "event", id: id("h"), taskId, at: Date.now(), kind: "duplicate", actor: { type: "person", id: ME }, data: { to: original } });
     }
-    const { start: _start, ...fields } = marking(patch);
+    const { start: _start, enterStep, stopPrevious, ...fields } = marking(patch);
+    if (fields.status !== undefined && fields.status !== task.status) processes.allows(patch.projectId ?? task.projectId, fields.status);
+    const named = patch.agentId !== undefined || patch.squadId !== undefined || patch.personId !== undefined;
+    const entering = !named && (enterStep === true || (fields.status !== undefined && fields.status !== task.status));
+    if (stopPrevious === true) for (const run of runs.filter((one) => one.taskId === taskId && isActive(one))) Object.assign(run, { status: "cancelled", finishedAt: Date.now() });
+    const handed = entering ? processes.handOff(task, fields.status ?? task.status) : null;
     if (fields.status !== undefined && fields.status !== task.status) task.position = board.top(fields.status);
     if (patch.agentId) task.personId = null;
     if (patch.personId) task.agentId = null;
@@ -161,6 +172,10 @@ export function createDemoClient(bulk = 0): TeamClient {
     else if (patch.agentId !== undefined || patch.personId) task.squadId = null;
     if (patch.start !== false && patch.squadId !== undefined && patch.squadId !== crewed) queue(task, squads.leader(patch.squadId));
     if (patch.start !== false && patch.agentId !== undefined && patch.agentId !== null && patch.agentId !== before) queue(task, patch.agentId);
+    if (handed !== null) {
+      Object.assign(task, handed);
+      if (patch.start !== false && handed.agentId !== null) queue(task, handed.agentId);
+    }
     return touch(task);
   };
 
@@ -177,6 +192,18 @@ export function createDemoClient(bulk = 0): TeamClient {
   return {
     ...board.calls,
     ...statuses.calls,
+    processes: processes.api,
+    moveTask: async (w, taskId, move) => {
+      const task = find(taskId);
+      const moves = move.status !== undefined && move.status !== task.status;
+      if (moves) processes.allows(task.projectId, move.status!);
+      const answer = await board.calls.moveTask(w, taskId, move);
+      const handed = moves && move.agentId === undefined && move.personId === undefined && move.squadId === undefined ? processes.handOff(task, move.status!) : null;
+      if (handed === null) return answer;
+      Object.assign(task, handed);
+      if (move.start !== false && handed.agentId !== null) queue(task, handed.agentId);
+      return touch(task);
+    },
     ...demoBatch({ statuses: statuses.list, tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
     ...files.calls,
     ...people,

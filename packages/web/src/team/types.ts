@@ -26,6 +26,8 @@ export interface Run {
   error: { code: string; message: string } | null;
   sessionId: string | null;
   lastEvent: number;
+  /** The status of the task when it was queued. */
+  step?: string | null;
   /** Once it has ended; null or absent where nothing was reported. */
   usage?: RunUsage | null;
   startedBy?: string;
@@ -264,6 +266,8 @@ export interface Project {
   startOn: string | null;
   dueOn: string | null;
   archived: boolean;
+  /** Null or left out: the default one. */
+  processId?: string | null;
   createdBy: string;
   progress: { total: number; done: number; cancelled: number };
 }
@@ -302,6 +306,7 @@ export type FeedEvent =
   | { seq: number; kind: "doc.changed"; data: { id: string; revision: number } }
   | { seq: number; kind: "doc.deleted"; data: { id: string } }
   | { seq: number; kind: "docs.tree"; data: Record<string, never> }
+  | { seq: number; kind: "process.changed" | "process.deleted"; data: { id: string } }
   | { seq: number; kind: "doc.comments"; data: { docId: string } }
   | { seq: number; kind: "autopilot.changed" | "autopilot.deleted"; data: { id: string } }
   | { seq: number; kind: "autopilot.firing"; data: { autopilotId: string; fireId: string; status: string } }

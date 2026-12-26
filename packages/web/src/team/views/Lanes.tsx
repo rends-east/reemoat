@@ -11,6 +11,7 @@ import { useCardPulls } from "../git/hooks";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
 import { StatusMark } from "../parts";
 import { go, href } from "../route";
+import { useAllowed } from "../processes/hooks";
 import { liveKeys, statusName } from "../statuses";
 import { placeAt } from "../ties";
 import type { Task, TaskStatus } from "../types";
@@ -23,7 +24,7 @@ const CELL = 5;
 const LANES = 10;
 
 /** Rows by parent, project or assignee; columns are statuses. */
-export function Lanes({ groups, definition, selection, writes }: LayoutProps): ReactNode {
+export function Lanes({ groups, definition, selection, writes, preset }: LayoutProps): ReactNode {
   const { store, ui, state } = useApp();
   const looks = useLooks();
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -36,7 +37,8 @@ export function Lanes({ groups, definition, selection, writes }: LayoutProps): R
   const [removing, setRemoving] = useState<Task | null>(null);
   const group = definition.group;
   const pulls = useCardPulls(definition.card.includes("pulls"));
-  const columns: TaskStatus[] = liveKeys(looks.statuses).filter((status) => !definition.hidden.includes(status));
+  const allowed = useAllowed(preset.projectId);
+  const columns: TaskStatus[] = (preset.projectId === undefined ? liveKeys(looks.statuses) : allowed.map((one) => one.key)).filter((status) => !definition.hidden.includes(status));
   const cells = useMemo(() => {
     const found = new Map<string, Task[]>();
     for (const lane of groups) {

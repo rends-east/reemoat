@@ -208,6 +208,7 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
       )}
       <Title>Resources</Title>
       <Row to={href.section("team")}>Members</Row>
+      <Row to={href.processes} active={route.page === "processes"}>Processes</Row>
       {rightsOf(state.workspace?.role).write && (
         <>
           <Row to={soon("team", "skills")} active={route.page === "skills"}>Skills</Row>

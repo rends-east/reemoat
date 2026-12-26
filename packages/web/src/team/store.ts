@@ -21,6 +21,8 @@ import { unsaid } from "./people/machineWords";
 import { projectRefusal } from "./projects/words";
 import { outcomeWords } from "./talk";
 import { categorised, statusOf, SYSTEM, type Status } from "./statuses";
+import type { TeamProcess } from "@reemoat/protocol";
+import { processRefusal } from "./processes/model";
 import { marking, positionFor, REFUSALS, sortedLabels } from "./ties";
 import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
 
@@ -58,6 +60,9 @@ export interface TeamState extends InboxState {
   labels: Label[];
   /** All of them, archived too, in column order; the seven until read. */
   statuses: readonly Status[];
+  /** Those this person may read; null until read. */
+  processes: TeamProcess[] | null;
+  processesFailed: boolean;
   deleted: ReadonlySet<string>;
   /** Waiting for this person, in any workspace. */
   invitations: OwnInvitation[];
@@ -75,7 +80,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -288,6 +293,7 @@ export class TeamStore {
       this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels, statuses });
       this.views.statusesRead();
       void this.loadSquads();
+      void this.loadProcesses();
       void this.loadSkills();
       void this.box.load();
       void this.box.loadMarks();
@@ -505,6 +511,7 @@ export class TeamStore {
     this.automation.heard(event);
     this.git.heard(event);
     if (event.kind === "status.changed") void this.loadStatuses();
+    if (event.kind === "status.changed" || event.kind === "process.changed" || event.kind === "process.deleted" || event.kind === "project.changed" || event.kind === "project.created") void this.loadProcesses();
     if (event.kind === "squad.changed" || event.kind === "squad.deleted") void this.loadSquads();
     if (event.kind === "skill.changed" || event.kind === "skill.deleted") void this.loadSkills();
     if (event.kind === "extensions.changed") this.set({ extensionTick: this.state.extensionTick + 1 });
@@ -535,6 +542,19 @@ export class TeamStore {
     } catch (cause) {
       // Kept as they were; the next change reads them again.
       if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
+  }
+
+  async loadProcesses(): Promise<void> {
+    const w = this.state.workspace?.id;
+    const generation = this.generation;
+    if (w === undefined) return;
+    try {
+      const processes = await this.client.processes.list(w);
+      if (generation === this.generation) this.set({ processes, processesFailed: false });
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+      else if (generation === this.generation) this.set({ processesFailed: true });
     }
   }
 
@@ -797,7 +817,7 @@ export class TeamStore {
 
   private refusal(cause: unknown): void {
     if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
-    else this.onFailure(projectRefusal(cause) ?? (ApiError.isApiError(cause) ? (REFUSALS[cause.code] ?? AGENT_REFUSALS[cause.code]) : undefined) ?? errorText(cause));
+    else this.onFailure(processRefusal(cause, (key) => statusOf(this.value.statuses, key).name) ?? projectRefusal(cause) ?? (ApiError.isApiError(cause) ? (REFUSALS[cause.code] ?? AGENT_REFUSALS[cause.code]) : undefined) ?? errorText(cause));
   }
 }
 

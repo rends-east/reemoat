@@ -9,6 +9,7 @@ import { Section } from "../people/TeamPage";
 import { projectRights, rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { ProjectProcess } from "../processes/ProjectProcess";
 import { byPosition, closed } from "../ties";
 import type { Access, Member, Project } from "../types";
 import { Editable } from "../task/Editable";
@@ -112,6 +113,9 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
               <DayPick value={project.dueOn} label="Due date" writes={can.edit} onChange={(dueOn) => void save({ dueOn })} />
               {late(project, Date.now()) && <span className="text-2xs font-medium text-danger">Overdue</span>}
             </span>
+          </Field>
+          <Field name="Process">
+            <ProjectProcess key={project.id} project={project} />
           </Field>
           <Field name="Progress">
             <Progress project={project} />

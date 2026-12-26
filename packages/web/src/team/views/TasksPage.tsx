@@ -7,6 +7,7 @@ import { CHECKBOX } from "../../ui/kit/Field";
 import { Board, type LayoutProps } from "../board/Board";
 import { SelectBar } from "../board/SelectBar";
 import { useApp } from "../context";
+import { useAllowed } from "../processes/hooks";
 import { usePhone } from "../hooks";
 import { Modal } from "../parts";
 import { rightsOf } from "../roles";
@@ -89,6 +90,15 @@ export function TasksPage({ place }: { place: Place }): ReactNode {
   );
 }
 
+/** A project's board has the columns of its process, in its order; one with tasks outside it stays. */
+function processColumns<T extends { key: string; tasks: unknown[] }>(groups: T[], allowed: readonly { key: string }[]): T[] {
+  const at = (key: string): number => {
+    const found = allowed.findIndex((one) => one.key === key);
+    return found < 0 ? allowed.length : found;
+  };
+  return groups.filter((one) => one.tasks.length > 0 || at(one.key) < allowed.length).sort((a, b) => at(a.key) - at(b.key));
+}
+
 function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; held: Held & { definition: ViewDefinition }; saved: string | undefined }): ReactNode {
   const { store, ui, state } = useApp();
   const views = useViews(store.views);
@@ -99,6 +109,8 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
   // The menus follow at once; the thousands of tasks a moment later.
   const drawn = useDeferredValue(definition);
   const { applied } = useApplied(drawn, held.place);
+  const allowed = useAllowed(place.kind === "project" ? place.id : null);
+  const order = allowed.map((one) => one.key).join();
   const groups = useMemo(() => {
     if (drawn.layout === "lanes") {
       const hidden = new Set(drawn.hidden);
@@ -107,8 +119,9 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
         return tasks.length === 0 ? [] : [{ ...one, tasks }];
       });
     }
-    return applied.groups.filter((one) => one.hidden !== true);
-  }, [applied, drawn.layout, drawn.hidden]);
+    const shown = applied.groups.filter((one) => one.hidden !== true);
+    return place.kind === "project" && drawn.group === "status" ? processColumns(shown, allowed) : shown;
+  }, [applied, drawn.layout, drawn.hidden, drawn.group, order]);
   const present = useMemo(() => new Set(groups.flatMap((one) => one.tasks.map((task) => task.id))), [groups]);
   const selectable = drawn.layout === "board" || drawn.layout === "list" || drawn.layout === "lanes";
   const selection = useSelection(present, writes && selectable);

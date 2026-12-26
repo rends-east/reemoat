@@ -60,6 +60,8 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
     case "server.changed":
     case "server.deleted":
     case "pulls.changed":
+    case "process.changed":
+    case "process.deleted":
       return { patch: {} };
     case "comment.created":
     case "comment.changed":

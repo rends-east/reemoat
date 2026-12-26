@@ -1,13 +1,13 @@
+import { useAllowed } from "../processes/hooks";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, Copy, Hourglass, MoreHorizontal, Trash2, UserRound } from "lucide-react";
 import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Badge, Dropdown, Icon, IconButton, Menu, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
-import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, ProgressRing, StatusMark, taskKey, useStatuses } from "../parts";
+import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, ProgressRing, StatusMark, taskKey } from "../parts";
 import { labelsOf } from "../ties";
 import { CardPulls } from "../git/Marks";
 import type { PullPair } from "../git/types";
 import { nameOf, useLooks } from "../views/context";
-import { liveStatuses } from "../statuses";
 import { isActive, type Task, type TaskStatus } from "../types";
 import { WakeMark } from "../squads/marks";
 import { assigneeItems, assigneeOf, SquadMark } from "./Assign";
@@ -177,7 +177,7 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
 });
 
 function MoveMenu({ task, calls, ordered, removable, close }: { task: Task; calls: CardCalls; ordered: boolean; removable: boolean; close: () => void }): ReactNode {
-  const statuses = useStatuses();
+  const statuses = useAllowed(task.projectId);
   const act = (work: () => void) => (): void => {
     close();
     work();
@@ -193,7 +193,7 @@ function MoveMenu({ task, calls, ordered, removable, close }: { task: Task; call
           </button>
         ))}
       <p className={MENU_HEADING}>Move to</p>
-      {liveStatuses(statuses).filter((one) => one.key !== task.status).map(({ key: status, name }) => (
+      {statuses.filter((one) => one.key !== task.status).map(({ key: status, name }) => (
         <button key={status} type="button" role="menuitem" className={row} onClick={act(() => calls.to(task, status))}>
           <span aria-hidden="true" className="flex">
             <StatusMark status={status} />

@@ -29,14 +29,43 @@ export const KEY_STEPS: Record<string, readonly string[]> = {
     "One bot serves one agent. A bot that already has a webhook is refused, so use a new one or remove the webhook first.",
   ],
   slack: [
-    "Create your own Slack app at api.slack.com/apps.",
-    "Turn on Socket Mode and make an app-level token (it starts with xapp-) with connections:write.",
-    "Give the app its bot scopes, events and commands, and install it to your Slack workspace.",
-    "Paste the bot token (xoxb-) and the app-level token below.",
+    "At api.slack.com/apps choose Create New App, then From a manifest. Pick your Slack workspace and paste the manifest below.",
+    "Under Basic Information, make an app-level token with the connections:write scope. It starts with xapp-.",
+    "Install the app to your Slack workspace and copy the bot token. It starts with xoxb-.",
+    "Paste both tokens below. Both are needed: the bot token reads and writes messages, the app-level token holds the connection open.",
   ],
   dingtalk: ["Create an internal app in DingTalk and add a robot to it.", "Turn on Stream mode for the robot.", "Paste the app's client ID and client secret below."],
   wecom: ["In WeCom, create an AI bot that connects over a long connection.", "Paste its bot ID and secret below."],
 };
+
+const SLACK_COMMANDS: readonly (readonly [string, string])[] = [
+  ["link", "Link your account with a code"],
+  ["new", "Start a new chat"],
+  ["clear", "Forget this chat"],
+  ["issue", "Make a task"],
+  ["help", "What can be typed here"],
+];
+
+export const SLACK_MANIFEST = `display_information:
+  name: reemoat
+features:
+  app_home:
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: reemoat
+  slash_commands:
+${SLACK_COMMANDS.map(([name, words]) => `    - command: /${name}\n      description: ${words}`).join("\n")}
+oauth_config:
+  scopes:
+    bot:
+${["app_mentions:read", "channels:history", "channels:read", "chat:write", "commands", "files:read", "groups:history", "groups:read", "im:history", "reactions:write", "users:read"].map((one) => `      - ${one}`).join("\n")}
+settings:
+  socket_mode_enabled: true
+  event_subscriptions:
+    bot_events:
+${["app_mention", "message.channels", "message.groups", "message.im"].map((one) => `      - ${one}`).join("\n")}
+`;
 
 export const SCAN_STEPS: Record<string, readonly string[]> = {
   lark: ["Choose Feishu or Lark, the one your organisation uses.", "Scan the code with that app and confirm. It makes the bot for you, and your account is linked."],

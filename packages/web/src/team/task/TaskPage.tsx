@@ -22,6 +22,7 @@ import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "
 import { Wakeups } from "../automation/Wakeups";
 import { Activity } from "./Activity";
 import { Editable } from "./Editable";
+import { TaskStep } from "../processes/TaskStep";
 import { Props, StatusField } from "./Props";
 import { Subtasks } from "./Subtasks";
 import { TaskUsageBlock } from "../usage/TaskUsage";
@@ -205,6 +206,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                 </div>
               )}
               <Description key={task.id} task={task} writes={writes} />
+              <TaskStep task={task} runs={own} />
               <Subtasks task={task} writes={writes} />
               <PullsBlock key={`pulls:${task.id}`} task={task} />
               {writes && <Wakeups task={task} />}

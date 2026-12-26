@@ -5,6 +5,8 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
+import { useAllowed, useStepWords } from "../processes/hooks";
+import { processFor } from "../processes/model";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { Modal, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
@@ -40,9 +42,8 @@ function writeDraft(draft: Draft): void {
 export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; title?: string }; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [draft, setDraft] = useState(() => (preset.title === undefined ? readDraft() : { title: preset.title, description: "" }));
-  const [status, setStatus] = useState<TaskStatus>(preset.status ?? "todo");
+  const [picked, setStatus] = useState<TaskStatus>(preset.status ?? "todo");
   const statuses = useStatuses();
-  const statusItems = useStatusItems();
   const [agentId, setAgentId] = useState(preset.agentId ?? "");
   const [projectId, setProjectId] = useState(preset.projectId ?? "");
   const [again, setAgain] = useState(false);
@@ -54,6 +55,11 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   // An archived project takes no new task, so one named by the preset or archived meanwhile is let go.
   const projects = state.projects.filter((one) => !one.archived);
   const project = projects.find((one) => one.id === projectId);
+  const allowed = useAllowed(project?.id);
+  const statusItems = useStatusItems(allowed);
+  const status = allowed.some((one) => one.key === picked) ? picked : "todo";
+  const step = project === undefined || agentId !== "" ? undefined : processFor(state.processes, state.projects, project.id)?.steps.find((one) => one.status === status);
+  const handedTo = useStepWords(project?.id, step);
   const shelved = state.projects.find((one) => one.id === projectId && one.archived);
   const w = state.workspace?.id ?? "";
   const slot = `reemoat.team.new.${w}`;
@@ -166,6 +172,11 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           </div>
           {shelved !== undefined && (
             <p role="status" className="text-xs text-muted">{shelved.name} is archived, so the task will be in no project.</p>
+          )}
+          {handedTo !== null && (
+            <p role="status" className="rounded-md bg-raised px-3 py-2 text-xs">
+              The process hands a task in {statusName(statuses, status)} to {handedTo} as soon as it is created.
+            </p>
           )}
           {agent !== undefined && (
             <p role="status" className="rounded-md bg-raised px-3 py-2 text-xs">

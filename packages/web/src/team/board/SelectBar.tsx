@@ -5,6 +5,7 @@ import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import type { BatchChange, BatchInput } from "../api";
 import { useApp } from "../context";
+import { allowedForAll } from "../processes/model";
 import { mayDeleteTask } from "../DeleteTask";
 import { LabelDot, Modal, PRIORITY_NAME, PriorityMark, taskKey, useStatusItems } from "../parts";
 import type { Priority, Task } from "../types";
@@ -20,11 +21,11 @@ type Dialog =
 
 /** What is done to the tasks chosen on the board. */
 export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; shown: number; onAll: () => void; onDone: () => void }): ReactNode {
-  const statusItems = useStatusItems();
   const { store, state } = useApp();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const n = chosen.length;
+  const statusItems = useStatusItems(allowedForAll(state.statuses, state.processes, state.projects, chosen.map((task) => task.projectId)));
   const off = busy || n === 0 || n > BATCH_MAX;
   const deletable = chosen.filter((task) => mayDeleteTask(task, state.workspace?.role, state.me?.id)).length;
   const close = (): void => setDialog(null);

@@ -4,6 +4,7 @@ import { Button, Disclosure, Dropdown, FIELD, IconButton } from "../../ui/bits";
 import { AssigneeField, AssigneeLabel, personName } from "../board/Assign";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
+import { useAllowed } from "../processes/hooks";
 import { ago, PRIORITY_NAME, PriorityMark, StatusMark, useStatuses, useStatusItems } from "../parts";
 import { pickable } from "../projects/words";
 import { rightsOf } from "../roles";
@@ -27,7 +28,7 @@ function Property({ name, children }: { name: string; children: ReactNode }): Re
 export function StatusField({ task }: { task: Task }): ReactNode {
   const { ui, state } = useApp();
   const statuses = useStatuses();
-  const statusItems = useStatusItems();
+  const statusItems = useStatusItems(useAllowed(task.projectId));
   if (!rightsOf(state.workspace?.role).write) {
     return (
       <span className="flex items-center gap-2 text-sm">

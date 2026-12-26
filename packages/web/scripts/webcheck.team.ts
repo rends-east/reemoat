@@ -1776,3 +1776,57 @@ process.stdout.write("\nthe team page: a workspace's own statuses\n");
   check("and keeps an archived one", (await demo.statuses("w")).find((one) => one.key === made.key)?.archived, true);
   check("its tasks carry the category", (await demo.tasks("w")).tasks.find((one) => one.status === "in_testing")?.category, "started");
 }
+
+process.stdout.write("\nthe team page: processes\n");
+{
+  const p = await import("../src/team/processes/model.js");
+  const { SYSTEM } = await import("../src/team/statuses.js");
+  const { ApiError } = await import("../src/http.js");
+  const qa = { name: "QA", category: "started" as const, color: "teal" as const };
+  const draft = p.ordered([...p.startingSteps(), p.blankStep("", qa), p.blankStep("blocked")]);
+  check("the fixed ones keep their places", draft.map(p.refOf), ["todo", "in_progress", "in_review", "QA", "blocked", "done", "cancelled"]);
+  check("a middle step moves", p.moveStep(draft, 3, 1).map(p.refOf).slice(0, 3), ["todo", "QA", "in_progress"]);
+  check("and never past a fixed one", [p.moveStep(draft, 1, 0).map(p.refOf), p.moveStep(draft, 3, 4).map(p.refOf)], [draft.map(p.refOf), draft.map(p.refOf)]);
+  const pointing = draft.map((one) => (one.status === "in_progress" ? { ...one, next: "QA", back: "todo" } : one));
+  check("a removed step takes the pointers to it", p.removeStep(pointing, "QA").find((one) => one.status === "in_progress")?.next, "");
+  check("todo, done and cancelled stay", draft.filter((one) => !p.removable(one)).map(p.refOf), ["todo", "done", "cancelled"]);
+  const handing = [{ ...p.blankStep("in_progress"), handler: { type: "member" as const, id: "u" }, instructions: "x", byInstructions: true, next: "done" }, { ...p.blankStep("", qa), instructions: "left" }];
+  check("what is sent: by instructions only for agents, instructions only with a handler", p.stepsInput(handing), [
+    { status: "in_progress", handler: { type: "member", id: "u" }, instructions: "x" },
+    { newStatus: qa, handler: { type: "none" }, instructions: "" },
+  ]);
+  const keys = ["todo", "in_progress", "blocked", "done", "cancelled"];
+  check("next without saying skips blocked and closed", [p.defaultNext(SYSTEM, keys, "in_progress"), p.defaultNext(SYSTEM, keys, "done")], ["done", null]);
+  const step = (status: string): { status: string; handler: { type: "none" }; instructions: string; problem: null } => ({ status, handler: { type: "none" }, instructions: "", problem: null });
+  const process_ = (id: string, held: string[]) => ({ id, name: id, description: "", isDefault: id === "default", ownerId: null, steps: held.map(step), projectIds: [], revision: 1, may: { change: false } });
+  const processes = [process_("default", ["todo", "done"]), process_("pr", ["done", "todo", "in_review"])];
+  const projects = [{ id: "a", processId: "pr" }, { id: "b" }];
+  const offered = (id: string | null): string[] => p.allowedStatuses(SYSTEM, processes, projects, id).map((one) => one.key);
+  check("a project offers its process's statuses, in its order", [offered("a"), offered("b"), offered(null)], [["done", "todo", "in_review"], ["todo", "done"], ["todo", "done"]]);
+  check("many tasks offer what all have", p.allowedForAll(SYSTEM, processes, projects, ["a", "b"]).map((one) => one.key), ["done", "todo"]);
+  check("until read, every live one", p.allowedStatuses(SYSTEM, null, projects, "a").length, 7);
+  const run = (status: "queued" | "succeeded" | "failed", at: string, queuedAt: number) => ({ status, step: at, queuedAt });
+  const handler = { handler: { type: "agent" as const, id: "g" } };
+  const task = { status: "todo", agentId: "g" };
+  check("a step's state is its newest run", [p.stepState(handler, task, [run("failed", "todo", 1), run("queued", "todo", 2), run("succeeded", "done", 3)], false), p.stepState(handler, task, [], false), p.stepState(handler, { ...task, waiting: true }, [], false), p.stepState(handler, task, [], true)], ["queued", "held", "waiting", "skipped"]);
+  check("skipped is said until something newer", [p.skippedReason([{ type: "event", kind: "step_skipped", data: { status: "todo", reason: "agent_archived" } }], "todo"), p.skippedReason([{ type: "event", kind: "step_skipped", data: { status: "todo", reason: "x" } }, { type: "event", kind: "status", data: {} }], "todo")], ["agent_archived", null]);
+  const codes = ["handoff_not_allowed", "status_create_forbidden", "process_name_taken", "too_many_processes", "process_is_default", "process_mismatch", "revision_conflict", "mapping_required", "step_moved", "invocation_not_allowed", "project_access_blocked", "process_in_use", "status_not_in_process"];
+  check("every refusal has words of its own", codes.filter((code) => p.processRefusal(new ApiError(409, code, "raw")) === null), []);
+  check("with names for keys", p.processRefusal(new ApiError(400, "status_not_in_process", "no", { processName: "Dev", allowed: ["todo"] }), () => "To do"), "The process Dev has no such status. It has To do.");
+
+  const { createDemoClient } = await import("../src/team/demo.js");
+  const demo = createDemoClient();
+  const app = (await demo.processes.list("w")).find((one) => one.id === "pr_app")!;
+  check("the stand-in has a process a project uses", app.projectIds, ["p_web"]);
+  const plan = await demo.processes.planChoose("w", "p_web", null);
+  check("leaving it asks where tasks go", plan.required.length > 0, true);
+  check("and refuses without", await demo.processes.choose("w", "p_web", null).then(() => "done", (cause) => (cause as { code: string }).code), "mapping_required");
+  check("a stale save is refused", await demo.processes.change("w", "pr_app", { baseRevision: 9 }).then(() => "done", (cause) => (cause as { code: string }).code), "revision_conflict");
+  const todo = (await demo.tasks("w")).tasks.find((one) => one.projectId === "p_web" && one.status === "todo")!;
+  const preview = await demo.processes.handoff("w", todo.id, { status: "in_progress" });
+  check("a move says who gets it first", preview.handoff && preview.handler, { type: "agent", id: "g_builder" });
+  const moved = await demo.patchTask("w", todo.id, { status: "in_progress" });
+  check("and hands it on", [moved.agentId, moved.run?.step], ["g_builder", "in_progress"]);
+  const slack = await import("../src/team/messengers/model.js");
+  check("the Slack manifest has what the server uses", ["socket_mode_enabled: true", "message.im", "users:read", "command: /link"].filter((one) => !slack.SLACK_MANIFEST.includes(one)), []);
+}

@@ -6,6 +6,7 @@ import { LAYER } from "../../ui/overlay";
 import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
+import { HandlerMark } from "../processes/HandlerMark";
 import { go, href } from "../route";
 import { statusName } from "../statuses";
 import type { Task, TaskStatus } from "../types";
@@ -208,6 +209,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                 <span className="truncate text-xs font-semibold">{name}</span>
                 <span className="text-xs text-muted tabular-nums">{all.length}</span>
                 {carried?.over === key && !manual && <span className="truncate text-2xs text-muted">ordered by {sortWords}</span>}
+                {group === "status" && preset.projectId !== undefined && <HandlerMark projectId={preset.projectId} status={key} />}
                 <span className="flex-1" />
                 <Menu align="right" panelClassName="w-48" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label={`${name} column`} size="nav" expanded={open} onClick={toggle} />}>
                   {(close) => (

@@ -28,6 +28,7 @@ import { SetupPage } from "./git/SetupPage";
 import { JoinPage } from "./join/JoinPage";
 import { TeamPage } from "./people/TeamPage";
 import { MachinePage } from "./machine/MachinePage";
+import { ProcessesPage } from "./processes/ProcessesPage";
 import { ProjectPage } from "./projects/ProjectPage";
 import { ProjectsPage } from "./projects/ProjectsPage";
 import { SessionPage } from "./session/SessionPage";
@@ -204,6 +205,7 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;
   if (section === "team" && page === "skills") return id === null ? <SkillsPage /> : id === "new" ? <NewSkill /> : <SkillPage key={id} id={id} />;
   if (section === "team" && page === "tools") return id === null ? <ToolsPage /> : id === "new" ? <NewTool /> : <ToolPage key={id} id={id} />;
+  if (section === "team" && page === "processes") return <ProcessesPage key={id ?? ""} id={id} />;
   if (section === "team" && page === "runtimes") return <RuntimesPage />;
   if (section === "team" && page === "analytics") return <AnalyticsPage key={id ?? ""} machineId={id} />;
   if (section === "settings" && page === "") return <SettingsPage />;

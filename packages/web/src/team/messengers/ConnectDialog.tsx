@@ -5,9 +5,9 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { FIELD_LABEL } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { Modal } from "../parts";
+import { copy, Modal } from "../parts";
 import { rightsOf } from "../roles";
-import { KEY_STEPS, keyField, kindName, mayConnect, refusalWords, SCAN_STEPS } from "./model";
+import { KEY_STEPS, keyField, kindName, mayConnect, refusalWords, SCAN_STEPS, SLACK_MANIFEST } from "./model";
 import { ScanSignin } from "./ScanSignin";
 import type { KindOffer, Messengers } from "./types";
 
@@ -79,6 +79,12 @@ function Way({ agentId, offer, replacing, onClose, onChanged }: { agentId: strin
           <li key={step}>{step}</li>
         ))}
       </ol>
+      {!scan && offer.kind === "slack" && (
+        <div className="flex flex-col items-start gap-2">
+          <Button size="sm" onClick={() => copy(SLACK_MANIFEST, "Manifest")}>Copy the app manifest</Button>
+          <pre tabIndex={0} aria-label="Slack app manifest" className="max-h-48 w-full overflow-auto rounded-md bg-raised p-3 text-xs">{SLACK_MANIFEST}</pre>
+        </div>
+      )}
       {!offer.filesOut && <p className="text-xs text-muted">{kindName(offer.kind)} gets no files back from the agent. They stay in reemoat.</p>}
       {scan ? <ScanSignin agentId={agentId} kind={offer.kind} onDone={() => (onChanged(), onClose())} /> : <KeysForm agentId={agentId} offer={offer} replacing={replacing} onClose={onClose} onChanged={onChanged} />}
     </>

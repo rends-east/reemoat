@@ -10,6 +10,7 @@ import type { LayoutProps } from "../board/Board";
 import { WakeMark } from "../squads/marks";
 import { pageOf } from "../board/view";
 import { useApp } from "../context";
+import { useAllowed } from "../processes/hooks";
 import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, StatusMark, taskKey, useStatusItems } from "../parts";
 import { go, href } from "../route";
 import { labelsOf } from "../ties";
@@ -32,7 +33,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
   const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
   const labels = labelsOf(task, looks.labels);
   const squad = task.squadId == null ? undefined : looks.squads.get(task.squadId);
-  const statusItems = useStatusItems();
+  const statusItems = useStatusItems(useAllowed(task.projectId));
   return (
     <div
       data-card={task.id}
