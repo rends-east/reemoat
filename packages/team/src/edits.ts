@@ -147,8 +147,23 @@ async function ripple(unit: Unit, workspaceId: string, before: Map<string, Links
   }
 }
 
-export async function createTask(feed: Feed, workspaceId: string, actor: Actor, wanted: NewTask, start: boolean, tell: Tell): Promise<Written> {
-  return feed.write(async (unit) => createTaskIn(unit, await enterActor(unit, workspaceId, actor), actor, wanted, start, tell));
+/** A `key` its author used before answers the task it made, whatever is sent with it now. */
+export async function createTask(feed: Feed, workspaceId: string, actor: Actor, wanted: NewTask, start: boolean, tell: Tell, key: string | null = null): Promise<Written & { replayed?: true }> {
+  return feed.write(async (unit) => {
+    const sight = await enterActor(unit, workspaceId, actor);
+    if (key === null) return createTaskIn(unit, sight, actor, wanted, start, tell);
+    need(sight, "owner", "admin", "member");
+    const who = authorOf(actor);
+    const author = `${who.type}:${who.id}`;
+    const held = (await unit.db.query("SELECT task_id FROM task_keys WHERE workspace_id = $1 AND author = $2 AND key = $3", [sight.workspaceId, author, key])).rows[0];
+    if (held !== undefined) {
+      await heldTask(unit.db, sight, held.task_id);
+      return { ...(await viewedTask(unit.db, sight, held.task_id)), outcome: null, replayed: true as const };
+    }
+    const made = await createTaskIn(unit, sight, actor, wanted, start, tell);
+    await unit.db.query("INSERT INTO task_keys (workspace_id, author, key, task_id) VALUES ($1, $2, $3, $4)", [sight.workspaceId, author, key, made.id]);
+    return made;
+  });
 }
 
 /** `createTask` inside a write already begun; `by` is for a task an autopilot makes, authored by its agent for a person. */

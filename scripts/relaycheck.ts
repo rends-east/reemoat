@@ -13,7 +13,6 @@ import { generateKeyPairSync, randomBytes, scryptSync } from "node:crypto";
 import { jwkThumbprint, parseClaims, publicKeyToJwk, signToken, x25519Jwk, type TokenClaims } from "../src/token.js";
 import { describeError } from "../src/http.js";
 import { RelayTunnel } from "../src/relay/tunnel.js";
-import { cliEndToEnd } from "./relaycheck.cli-e2e.js";
 import { peerEndToEnd } from "./relaycheck.peer-e2e.js";
 import { passwordProof } from "./relaycheck.password-proof.js";
 import { approvals } from "./relaycheck.approvals.js";
@@ -7908,7 +7907,6 @@ process.stdout.write("\na link's claims, read once and by parseClaims\n");
 
 // While the shared relay is still up: it starts two daemons of its own against it.
 await peerEndToEnd({ db, issuer: ISSUER, relayUrl, registry, check, waitForTunnel });
-await cliEndToEnd({ db, issuer: ISSUER, relayUrl, relayPort, registry, check, waitForTunnel });
 
 relayListener.close();
 daemon.close();

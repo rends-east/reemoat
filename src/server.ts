@@ -49,7 +49,7 @@ import { PLUGIN_API_VERSION, type PluginResult } from "./plugins/protocol.js";
 import { isSourceRefusal, readConsent, readSource } from "./plugins/source.js";
 import { listDirs, makeDir, PathError, resolveCwd } from "./browse.js";
 import { reviveScratch } from "./scratch.js";
-import { commandRefusal } from "@reemoat/protocol";
+import { commandRefusal, TEAM_PEER_HEADER, TEAM_PEER_SECRET_HEADER } from "@reemoat/protocol";
 import {
   CommandRuns,
   DEFAULT_RUN_COLS,
@@ -78,6 +78,7 @@ import { RELAY_PROTOCOL_VERSION } from "./relay/protocol.js";
 import { DAEMON_VERSION } from "./version.js";
 import type { PeerHub } from "./peers/hub.js";
 import { linksFromBody, policyFromBody, selfNameFromBody } from "./peers/links.js";
+import type { ServerPeers } from "./peers/server.js";
 import type { SqlitePeerLinkStore } from "./store/sqlite.js";
 import type { TaskChange, TaskDesk } from "./tasks/desk.js";
 import type { ClaimResult } from "./tasks/files.js";
@@ -237,6 +238,8 @@ export interface ServerOptions {
   plugins?: PluginHost | null;
   // Absent, every /peer and /peers route answers 503.
   peers?: { hub: PeerHub; links: SqlitePeerLinkStore } | null;
+  /** Another machine of the owner's, by way of the team server: its two headers, on the three routes it carries. */
+  serverPeers?: Pick<ServerPeers, "principal">;
   // Absent, every /tasks route answers 503.
   tasks?: TaskDesk | null;
   // Absent, every /devices route answers 503 and no key is ever refused.
@@ -343,6 +346,16 @@ export function createApp(options: ServerOptions): AppBundle {
 
   app.use("*", async (c, next) => {
     if (c.req.path === "/health") return next();
+
+    const peer = c.req.header(TEAM_PEER_HEADER);
+    const secret = c.req.header(TEAM_PEER_SECRET_HEADER);
+    if (peer !== undefined && secret !== undefined && ["/peer/agents", "/peer/messages", "/peer/notices"].includes(c.req.path)) {
+      const principal = (await options.serverPeers?.principal(peer, secret)) ?? null;
+      if (principal !== null) {
+        c.set("principal", principal);
+        return next();
+      }
+    }
 
     const result = verifier.verify(readCredential(c));
     if (!result.ok) {

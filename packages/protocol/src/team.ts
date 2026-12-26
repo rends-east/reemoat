@@ -9,6 +9,15 @@ export const TEAM_MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 export const TEAM_CLOSE_MALFORMED = 4400;
 export const TEAM_CLOSE_SUPERSEDED = 4409;
 
+/** The request headers a server adds to what it carries from one machine of an owner to another. */
+export const TEAM_PEER_HEADER = "x-reemoat-peer";
+export const TEAM_PEER_SECRET_HEADER = "x-reemoat-peer-secret";
+export const TEAM_PEER_SECRET = /^[A-Za-z0-9_-]{32,100}$/;
+/** Where a machine asks for its owner's other machines. */
+export const TEAM_PEERS_PATH = "/team/v1/machine/peers";
+/** On the far machine's own answer, so it is told from the server's refusal. */
+export const TEAM_PEER_ANSWER_HEADER = "x-reemoat-peer-answer";
+
 export const TEAM_CLAIM_MAX = 20;
 /** A sender also keeps each message under TEAM_MAX_MESSAGE_BYTES. */
 export const TEAM_EVENTS_MAX = 500;
@@ -91,7 +100,7 @@ export interface TeamRunUsage {
 }
 
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; peerSecret?: string }
   /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
   | { type: "agents"; harnesses: TeamHarness[] }
   | { type: "claim"; id: string; max: number }
@@ -328,6 +337,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       const processes = m["processes"] === undefined ? undefined : flag(m["processes"]);
       if (automations !== undefined && typeof automations !== "boolean") throw new Malformed();
       if (settings !== undefined && typeof settings !== "boolean") throw new Malformed();
+      const peerSecret = m["peerSecret"];
+      if (peerSecret !== undefined && (typeof peerSecret !== "string" || !TEAM_PEER_SECRET.test(peerSecret))) throw new Malformed();
       return {
         type,
         protocol: TEAM_PROTOCOL,
@@ -343,6 +354,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(automations === undefined ? {} : { automations }),
         ...(extensions === undefined ? {} : { extensions }),
         ...(processes === undefined ? {} : { processes }),
+        ...(peerSecret === undefined ? {} : { peerSecret }),
       };
     }
     case "agents":

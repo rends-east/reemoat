@@ -2,7 +2,7 @@ import { createServer, STATUS_CODES, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { getRequestListener } from "@hono/node-server";
-import { TEAM_LINK_PATH, TEAM_STREAM_PATH } from "@reemoat/protocol";
+import { TEAM_LINK_PATH, TEAM_PEERS_PATH, TEAM_STREAM_PATH } from "@reemoat/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import { errorEnvelope } from "../../../src/http.js";
 import { Apps } from "./accounts.js";
@@ -21,6 +21,7 @@ import type { MessengerHooks } from "./messengers/context.js";
 import { Messengers } from "./messengers/service.js";
 import { Live, type LiveTicket } from "./live.js";
 import { Outside, type OutsideHooks } from "./outside.js";
+import { Peers } from "./peers.js";
 import { rememberPerson } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { Vault } from "./secrets.js";
@@ -102,7 +103,11 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const feedTickets = new Tickets<FeedTicket>();
   const liveTickets = new Tickets<LiveTicket>();
   const live = Live.create({ pool, identity, hub, tickets: liveTickets });
-  hub.onGone = (machineId) => live.drop(machineId);
+  const peers = Peers.create({ pool, identity, hub });
+  hub.onGone = (machineId) => {
+    live.drop(machineId);
+    peers.drop(machineId);
+  };
   feed.onWork = (machineId) => hub.notify(machineId);
   const gitAt = gitAddresses(options.githubApiUrl, options.githubWebUrl);
   let gitSync: GitSync | null = null;
@@ -168,7 +173,9 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     const target = request.url ?? "/";
     const cut = target.indexOf("?");
     if (!target.startsWith("/team/") || (cut === -1 ? target : target.slice(0, cut)) === SETUP_PATH) return front.handle(request, response);
-    const match = LIVE_PATH.exec(cut === -1 ? target : target.slice(0, cut));
+    const path = cut === -1 ? target : target.slice(0, cut);
+    if (path === TEAM_PEERS_PATH || path.startsWith(`${TEAM_PEERS_PATH}/`)) return void peers.handle(request, response, path);
+    const match = LIVE_PATH.exec(path);
     if (match === null) return void answer(request, response);
     void live.handle(request, response, match[1] as string, `${match[2]}${cut === -1 ? "" : target.slice(cut)}`);
   });
@@ -220,6 +227,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     await git.close();
     await sweeping;
     live.close();
+    peers.close();
     await hub.close();
     for (const socket of sockets) socket.destroy();
     server.closeAllConnections();

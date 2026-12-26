@@ -71,6 +71,7 @@ import { TeamLink } from "../src/team/link.js";
 import { TeamRunner } from "../src/team/runner.js";
 import { TeamDesk } from "../src/team/tools.js";
 import { createPeerNetwork } from "../src/peers/links.js";
+import { ServerPeers } from "../src/peers/server.js";
 import { resolveUploadRoot, Uploads } from "../src/uploads.js";
 import { DAEMON_VERSION } from "../src/version.js";
 import { TaskFiles } from "../src/tasks/files.js";
@@ -406,11 +407,23 @@ const peerMessages = !SWITCHED_OFF.has((process.env["REEMOAT_PEER_MESSAGES"] ?? 
 // Off here is for good: no stored setting can lift it, and the settings screen shows it locked (Q1.664).
 registry.setRunCommandsLocked(SWITCHED_OFF.has((process.env["REEMOAT_RUN_COMMANDS"] ?? "").trim().toLowerCase()));
 const commandRuns = new CommandRuns();
+const teamUrl = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
+// With a team server, the owner's other machines are reached through it rather than through the relay.
+const serverPeers =
+  teamUrl.length === 0 || machineSecret === null
+    ? null
+    : ServerPeers.create({
+        url: teamUrl,
+        key: machineSecret,
+        localOnly: () => deviceGate.localOnly,
+        waiting: () => stores.peerOutbox.due(Number.MAX_SAFE_INTEGER, 1_000).map((entry) => ({ id: entry.targetMachineId, name: entry.targetName })),
+        onWarning: (detail) => console.error(`peers: ${detail}`),
+      });
 const peers = new PeerHub({
   registry,
   enabled: peerMessages,
   machineId,
-  network: createPeerNetwork(stores.peerLinks, stores.machineKeys),
+  network: serverPeers ?? createPeerNetwork(stores.peerLinks, stores.machineKeys),
   outbox: stores.peerOutbox,
   seen: stores.peerSeen,
   // What the owner's app last delivered; the env above is a ceiling it never lifts (Q2.244).
@@ -442,7 +455,6 @@ const tasks = new TaskDesk({
   },
 });
 peers.serveTasks();
-const teamUrl = (process.env["REEMOAT_TEAM_URL"] ?? "").trim();
 const teamDesk = teamUrl.length === 0 ? null : TeamDesk.open({ url: teamUrl, files: join(stateHome, "team-run-files"), localOnly: () => deviceGate.localOnly });
 if (teamDesk !== null) peers.serveTeam();
 const teamGiven = teamDesk === null ? null : Given.open({ root: join(stateHome, "team-runs") });
@@ -615,6 +627,7 @@ const { app, injectWebSocket } = createApp({
   roots,
   plugins: pluginHost,
   peers: { hub: peers, links: stores.peerLinks },
+  ...(serverPeers === null ? {} : { serverPeers }),
   tasks,
   devices: deviceGate,
   machineKey: liveMachineKey,
@@ -694,6 +707,7 @@ function startTeamLink(local: { host: string; port: number }): void {
     version: DAEMON_VERSION,
     local,
     localOnly: () => deviceGate.localOnly,
+    ...(serverPeers === null ? {} : { peers: serverPeers }),
     runner: (teamRunner = new TeamRunner({
       registry,
       ...(teamDesk === null ? {} : { tools: teamDesk }),
@@ -907,6 +921,7 @@ async function shutdown(signal: string): Promise<void> {
   await teamLeft;
   // After the agents: a tool call in flight during their stop still gets an answer.
   peers.close();
+  serverPeers?.close();
   await peerEndpoint.close();
   await modelGateway?.close();
   signInRuns.shutdown();

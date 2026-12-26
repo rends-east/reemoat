@@ -565,7 +565,10 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       status: status(wanted["status"] ?? "todo"),
       fileIds: someFiles(wanted["fileIds"], "a task") ?? [],
     };
-    return c.json(await createTask(feed, workspaceId, actor(c), task, flag(wanted["start"], "start", true), tell), 201);
+    const key = c.req.header("idempotency-key") ?? null;
+    if (key !== null && (key.length === 0 || key.length > KEY_MAX)) throw badRequest(`an idempotency key is 1 to ${KEY_MAX} characters`);
+    const made = await createTask(feed, workspaceId, actor(c), task, flag(wanted["start"], "start", true), tell, key);
+    return c.json(made, made.replayed === true ? 200 : 201);
   });
   app.get(`${W}/tasks`, async (c) => c.json(await listTasks(pool, await member(c), me(c))));
   app.post(`${W}/tasks/preview`, async (c) => {

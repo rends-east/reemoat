@@ -15,6 +15,7 @@ import {
 import { createWebSocketStream, WebSocket } from "ws";
 
 import { describeError } from "../http.js";
+import type { ServerPeers } from "../peers/server.js";
 import type { TeamRunner } from "./runner.js";
 
 const RECONNECT_MIN_MS = 1_000;
@@ -33,6 +34,8 @@ export interface TeamLinkOptions {
   reconnectMinMs?: number;
   /** While true the machine is its owner's own computer's alone and does not link. */
   localOnly?: () => boolean;
+  /** Absent, this machine takes nothing from its owner's other machines. */
+  peers?: Pick<ServerPeers, "renew" | "up" | "down">;
 }
 
 export class TeamLink {
@@ -187,6 +190,7 @@ export class TeamLink {
       this.socket = null;
       this.welcomed = false;
       this.claiming = null;
+      this.options.peers?.down();
       this.options.runner.unsent();
       if (this.closed) return;
       // Dialling again would take the link from the other, and it back, each time losing the runs of one.
@@ -208,7 +212,7 @@ export class TeamLink {
     const harnesses = await this.options.runner.harnesses();
     if (this.socket !== socket) return;
     this.told = JSON.stringify(harnesses);
-    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, ...(this.options.runner.takesExtensions ? { extensions: true } : {}) });
+    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }) });
   }
 
   /** Before the welcome nothing is sent: it looks again then. Only the latest look speaks. */
@@ -280,6 +284,7 @@ export class TeamLink {
         this.welcomed = true;
         this.attempts = 0;
         this.tell("connected", message.machine);
+        this.options.peers?.up();
         if (this.stale) this.retell();
         this.flush();
         this.claim();

@@ -30,6 +30,8 @@ interface Link {
   key: string;
   /** Welcomed, so it may be sent to. */
   ready: boolean;
+  /** What its last hello said a request from another machine is to carry; null takes none. */
+  peerSecret: string | null;
 }
 
 interface Dial {
@@ -74,6 +76,12 @@ export class Hub {
 
   online(machineId: string): boolean {
     return this.links.get(machineId)?.ready === true;
+  }
+
+  /** Who holds the link now, and the secret it takes its owner's other machines by. */
+  peer(machineId: string): { ownerId: string; secret: string | null } | null {
+    const link = this.links.get(machineId);
+    return link?.ready === true ? { ownerId: link.machine.ownerId, secret: link.peerSecret } : null;
   }
 
   private readonly tell = {
@@ -140,7 +148,7 @@ export class Hub {
   }
 
   private attach(socket: WebSocket, machine: MachineIdentity, key: string): void {
-    const link: Link = { socket, machine, key, ready: false };
+    const link: Link = { socket, machine, key, ready: false, peerSecret: null };
     let greeted = false;
     let answered = true;
     let checked = Date.now();
@@ -246,6 +254,7 @@ export class Hub {
     this.goneAt.delete(machine.id);
     await settleRuns(feed, machine.id, hello.holding, this.tell);
     socket.send(JSON.stringify({ type: "welcome", protocol: 1, machine: machine.id, owner: machine.ownerId } satisfies TeamServerMessage));
+    link.peerSecret = hello.peerSecret ?? null;
     link.ready = true;
     // A cancel said while the machine was away, or a run given up on, is said again.
     const held = hello.holding.map((one) => clean(one.run));

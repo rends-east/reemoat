@@ -1,6 +1,7 @@
 import { Agent, request as httpRequest, type ClientRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import type pg from "pg";
+import { TEAM_PEER_HEADER, TEAM_PEER_SECRET_HEADER } from "@reemoat/protocol";
 import { bearerToken, errorEnvelope } from "../../../src/http.js";
 import type { Hub } from "./hub.js";
 import type { Identity } from "./identity.js";
@@ -24,7 +25,7 @@ export interface LiveOptions {
 const TOKEN_HEADER = "x-reemoat-machine-token";
 const HOP = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
 // The daemon answers this computer and its own app: the person's Host, Origin and credentials stay here.
-const WITHHELD = ["authorization", "cookie", "expect", "host", "origin", TOKEN_HEADER];
+const WITHHELD = ["authorization", "cookie", "expect", "host", "origin", TOKEN_HEADER, TEAM_PEER_HEADER, TEAM_PEER_SECRET_HEADER];
 /** Below the daemon's own keep-alive, so a connection is not reused as it closes. */
 const IDLE_MS = 4_000;
 const CORS = [
@@ -48,7 +49,7 @@ export async function owns(pool: pg.Pool, machineId: string, userId: string): Pr
 }
 
 /** A node Agent whose connections are the machine's streams. */
-class Streams extends Agent {
+export class Streams extends Agent {
   private readonly idle = new Map<Duplex, NodeJS.Timeout>();
 
   constructor(
