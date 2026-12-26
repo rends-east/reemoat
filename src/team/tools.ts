@@ -271,6 +271,17 @@ const SKILL_TOOLS = [
   ),
 ];
 
+const APP_TOOLS = [
+  tool(
+    "team_connect_request",
+    "Ask a person to connect an app this agent was given and that has no account yet. End your turn afterwards: once they answer, you are started again here.",
+    { serverId: text("The app's id, from what told you it is not connected."), note: text("Why you need it, in a sentence.") },
+    ["serverId"],
+    false,
+    false,
+  ),
+];
+
 const CHAT_TOOLS = [
   tool("team_chat_history", "Read earlier messages of this chat, newest first; `next` of an answer is the `before` for older ones.", { before: { type: "string" } }, [], true),
   tool("team_checkin_silent", "In a scheduled check of a project that found nothing worth telling: end without a message, saying why in `note`.", { note: { type: "string" } }, ["note"]),
@@ -278,7 +289,7 @@ const CHAT_TOOLS = [
 ];
 
 export const teamTools = (chat: boolean): Record<string, unknown>[] => {
-  const all = [...TEAM_TOOLS, ...DOC_TOOLS, ...WAKE_TOOLS, ...SQUAD_TOOLS, ...AUTOPILOT_TOOLS, ...SKILL_TOOLS];
+  const all = [...TEAM_TOOLS, ...DOC_TOOLS, ...WAKE_TOOLS, ...SQUAD_TOOLS, ...AUTOPILOT_TOOLS, ...SKILL_TOOLS, ...APP_TOOLS];
   return chat ? [...all, ...CHAT_TOOLS] : all;
 };
 
@@ -603,6 +614,8 @@ export class TeamDesk {
         const rule = required(id(args, "id"), "id");
         return args["delete"] === true ? this.ask(held, "DELETE", `/wakeups/${rule}`) : this.ask(held, "POST", `/wakeups/${rule}/disable`, {});
       }
+      case "team_connect_request":
+        return this.ask(held, "POST", "/connect-requests", { serverId: required(id(args, "serverId"), "serverId"), ...given(args, ["note"]) });
       case "team_wakeup_checkin":
         return this.ask(held, "POST", "/wakeups/current/checkin", { note: required(string(args, "note"), "note") });
       default:

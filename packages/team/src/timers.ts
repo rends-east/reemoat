@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { CALLS_KEPT_MS } from "./accounts.js";
 import { dropBodies, dueSchedules, failSchedule, monitor, runSchedule } from "./autopilots.js";
 import type { Feed } from "./feed.js";
 import type { Env } from "./firings.js";
@@ -13,6 +14,8 @@ export interface TimerOptions {
   onWarning: (message: string) => void;
   /** Asks its Git servers on its own, so that a slow one holds nothing here back. */
   git: { kick(): void };
+  /** Likewise: it speaks to providers. */
+  apps: { kick(): void };
 }
 
 const FIRST_LOOK_MS = 60_000;
@@ -59,6 +62,7 @@ export class Timers {
   private async pass(): Promise<void> {
     const { pool, feed, env, onWarning } = this.options;
     this.options.git.kick();
+    this.options.apps.kick();
     for (const due of await dueSchedules(pool, feed.now())) {
       if (this.stopped) return;
       try {
@@ -89,6 +93,7 @@ export class Timers {
     this.lookAt = feed.now() + DAY_MS;
     await monitor(feed, pool);
     await dropBodies(pool, feed.now());
+    await pool.query("DELETE FROM app_calls WHERE at <= $1", [feed.now() - CALLS_KEPT_MS]);
   }
 
   async close(): Promise<void> {

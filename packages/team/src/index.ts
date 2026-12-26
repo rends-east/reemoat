@@ -5,6 +5,7 @@ import { getRequestListener } from "@hono/node-server";
 import { TEAM_LINK_PATH, TEAM_STREAM_PATH } from "@reemoat/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import { errorEnvelope } from "../../../src/http.js";
+import { Apps } from "./accounts.js";
 import { createTeamApp, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
 import { Feed } from "./feed.js";
@@ -119,7 +120,8 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     },
     options.databaseUrl,
   );
-  const app = createTeamApp({ pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, messengers, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, gitApp, gitOutside, onGit: (git) => (gitSync = GitSync.create(git)) });
+  const apps = Apps.create({ pool, feed, vault, outside, publicUrl: options.publicUrl || null, onWarning });
+  const app = createTeamApp({ apps, pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, messengers, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, gitApp, gitOutside, onGit: (git) => (gitSync = GitSync.create(git)) });
   const answer = getRequestListener(app.fetch);
   const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
 
@@ -199,7 +201,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const { port } = server.address() as AddressInfo;
   const env = { tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId) }, online: (machineId: string) => hub.online(machineId) };
   const git = gitSync as unknown as GitSync;
-  const timers = Timers.start({ pool, feed, env, tickMs: options.tickMs ?? 5_000, onWarning, git });
+  const timers = Timers.start({ pool, feed, env, tickMs: options.tickMs ?? 5_000, onWarning, git, apps });
 
   let sweeping: Promise<void> = Promise.resolve();
   const clear = (): void => {
@@ -213,6 +215,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
     clearInterval(sweeper);
     await timers.close();
+    await apps.close();
     await messengers.close();
     await git.close();
     await sweeping;

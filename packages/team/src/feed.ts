@@ -57,6 +57,7 @@ export type FeedKind =
   | "extensions.changed"
   | "server.changed"
   | "server.deleted"
+  | "account.changed"
   | "messenger.changed"
   | "messenger.linked"
   | "limits.changed";

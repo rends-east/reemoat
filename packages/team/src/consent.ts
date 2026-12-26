@@ -39,8 +39,12 @@ export async function settleApprovals(unit: Unit, workspaceId: string, agentId: 
   const waits = !agent.archived && (await unit.db.query(WAITS, [agentId, agent.owner_id])).rowCount !== 0;
   const owner = (await unit.db.query("SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $2 AND role <> 'guest'", [workspaceId, agent.owner_id])).rowCount !== 0;
   const keep = waits && owner ? agent.owner_id : "";
-  await unit.db.query("DELETE FROM notices WHERE task_id = $1 AND user_id <> $2", [agentId, keep]);
-  const gone = await unit.db.query("DELETE FROM inbox WHERE task_id = $1 AND user_id <> $2 RETURNING user_id", [agentId, keep]);
+  // The agent's row in an inbox may also hold an app's request, which is not this rule's to take.
+  await unit.db.query("DELETE FROM notices WHERE task_id = $1 AND kind = 'agent_approval' AND user_id <> $2", [agentId, keep]);
+  const gone = await unit.db.query(
+    "DELETE FROM inbox i WHERE i.task_id = $1 AND i.user_id <> $2 AND NOT EXISTS (SELECT 1 FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id) RETURNING user_id",
+    [agentId, keep],
+  );
   await hint(unit, workspaceId, agentId, gone.rows.map((row) => row.user_id as string));
   if (keep === "" || !turned) return;
   const now = Date.now();
@@ -49,7 +53,7 @@ export async function settleApprovals(unit: Unit, workspaceId: string, agentId: 
       "ON CONFLICT (task_id, user_id) DO UPDATE SET unread = true, archived_at = NULL, sort_at = $4, snoozed_until = NULL",
     [workspaceId, agentId, keep, now],
   );
-  await unit.db.query("DELETE FROM notices WHERE task_id = $1 AND user_id = $2", [agentId, keep]);
+  await unit.db.query("DELETE FROM notices WHERE task_id = $1 AND user_id = $2 AND kind = 'agent_approval'", [agentId, keep]);
   await unit.db.query(
     "INSERT INTO notices (workspace_id, task_id, agent_id, user_id, kind, level, actor_type, actor_id, at, details) VALUES ($1, $2, $2, $3, 'agent_approval', 'action_required', $4, $5, $6, $7)",
     [workspaceId, agentId, keep, by.type, by.id, now, JSON.stringify({ title: agent.name })],
@@ -59,6 +63,7 @@ export async function settleApprovals(unit: Unit, workspaceId: string, agentId: 
 
 /** A changed owner has accepted nothing, even one who had before; nor do the earlier one's values go to the new one's machine. */
 export async function dropAcceptances(unit: Unit, agentIds: string[]): Promise<void> {
+  await unit.db.query("DELETE FROM app_account_agents WHERE agent_id = ANY($1)", [agentIds]);
   for (const t of Object.values(TABLES)) await unit.db.query(`UPDATE ${t.links} SET accepted = NULL, accepted_by = NULL WHERE agent_id = ANY($1)`, [agentIds]);
   await unit.db.query("UPDATE servers SET env = NULL, env_keys = '{}', headers = NULL, header_keys = '{}', content = content + 1 WHERE agent_id = ANY($1) AND (env IS NOT NULL OR headers IS NOT NULL)", [agentIds]);
 }

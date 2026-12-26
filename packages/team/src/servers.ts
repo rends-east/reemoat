@@ -1,6 +1,8 @@
 import type pg from "pg";
 import { TEAM_SERVER_NAME, type TeamClaimedServer } from "@reemoat/protocol";
 import { authorOf, type Actor } from "./actor.js";
+import { accountChanged, dropServerApps } from "./appdrop.js";
+import { usableAccount } from "./connects.js";
 import { accept, acceptByEdit, addLink, agentRow, linksChanged, linkState, manage, touched, unlinkAll, type LinkState, type Managed } from "./consent.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
@@ -26,7 +28,11 @@ const HELD_HEADERS = /^(host|connection|content-length|content-type|accept|trans
 
 export interface ServerFields {
   name?: string;
-  kind?: "command" | "remote";
+  kind?: "command" | "remote" | "app";
+  clientId?: string;
+  clientSecret?: string;
+  scope?: "personal" | "team";
+  level?: "read" | "write";
   agentId?: string;
   command?: string;
   args?: string[];
@@ -63,9 +69,11 @@ export function serverFields(wanted: Record<string, unknown>): ServerFields {
     out.name = name;
   }
   if (wanted["kind"] !== undefined) {
-    if (wanted["kind"] !== "command" && wanted["kind"] !== "remote") throw badRequest("kind must be command or remote");
+    if (wanted["kind"] !== "command" && wanted["kind"] !== "remote" && wanted["kind"] !== "app") throw badRequest("kind must be command, remote or app");
     out.kind = wanted["kind"];
   }
+  if (wanted["clientId"] !== undefined) out.clientId = text(wanted["clientId"], "clientId", 500);
+  if (wanted["clientSecret"] !== undefined) out.clientSecret = text(wanted["clientSecret"], "clientSecret", 2_000);
   if (wanted["agentId"] !== undefined && wanted["agentId"] !== null) {
     if (typeof wanted["agentId"] !== "string" || !/^\w{1,100}$/.test(wanted["agentId"])) throw notFound();
     out.agentId = wanted["agentId"];
@@ -121,6 +129,7 @@ function serverOf(vault: Vault, row: pg.QueryResultRow, full: boolean): object {
   const brief = { id: row.id, name: row.name, kind: row.kind, agentId: row.agent_id, content: row.content, agents: row.agents };
   if (!full) return brief;
   if (row.kind === "command") return { ...brief, command: row.command, args: row.args, envKeys: row.env_keys };
+  if (row.kind === "app") return { ...brief, url: shownUrl(vault, row), clientId: row.client_id, clientSecretSet: row.client_secret !== null };
   return { ...brief, url: shownUrl(vault, row), headerKeys: row.header_keys };
 }
 
@@ -170,7 +179,17 @@ async function checkAddress(servers: Servers, url: string): Promise<void> {
   }
 }
 
-function requireKey(vault: Vault, wanted: ServerFields): void {
+/** Which fields of what was sent are not of this kind. */
+function foreign(kind: string, wanted: ServerFields): boolean {
+  const own: Record<string, (keyof ServerFields)[]> = { command: ["command", "args", "env"], remote: ["url", "headers"], app: ["url", "clientId", "clientSecret"] };
+  const all = Object.values(own).flat();
+  return all.some((key) => wanted[key] !== undefined && !own[kind]!.includes(key));
+}
+
+const SHAPES = "a command server has command, args and env; a remote one url and headers; an app url, clientId and clientSecret";
+
+function requireKey(vault: Vault, wanted: ServerFields, kind: string): void {
+  if (kind === "app" && !vault.keyed) throw new Refusal(403, "apps_not_configured", "this server has no key to keep an app's tokens under");
   const values = wanted.url !== undefined || Object.keys(wanted.env ?? {}).length > 0 || Object.keys(wanted.headers ?? {}).length > 0;
   if (values && !vault.keyed) throw new Refusal(409, "secrets_not_configured", "this server has no key to keep secrets under");
 }
@@ -192,10 +211,11 @@ export async function createServer(servers: Servers, workspaceId: string, actor:
   await read(servers.pool, async (db) => mayWrite(db, await requireSight(db, workspaceId, actor.userId), actor.userId, agentId));
   const { name, kind } = wanted;
   if (name === undefined || kind === undefined) throw badRequest("a server has a name and a kind");
-  const other = kind === "command" ? [wanted.url, wanted.headers] : [wanted.command, wanted.args, wanted.env];
-  if (other.some((one) => one !== undefined)) throw badRequest("a command server has command, args and env; a remote one url and headers");
+  if (foreign(kind, wanted)) throw badRequest(SHAPES);
+  if (kind === "app" && agentId !== null) throw badRequest("an app is the workspace's, not one agent's");
   if ((kind === "command" ? wanted.command : wanted.url) === undefined) throw badRequest(`a ${kind} server needs its ${kind === "command" ? "command" : "url"}`);
-  requireKey(servers.vault, wanted);
+  if (wanted.clientSecret !== undefined && wanted.clientId === undefined) throw badRequest("a client secret goes with its clientId");
+  requireKey(servers.vault, wanted, kind);
   if (wanted.url !== undefined) await checkAddress(servers, wanted.url);
   const env = wanted.env ?? {};
   const headers = wanted.headers ?? {};
@@ -234,23 +254,25 @@ export async function createServer(servers: Servers, workspaceId: string, actor:
       await addLink(held, "server", agentId!, id, 1);
       await linksChanged(held, actor, agentId!, !held.owner);
     }
+    if (wanted.clientId !== undefined) {
+      const secret = wanted.clientSecret === undefined ? null : servers.vault.seal(workspaceId, id, "app_secret", wanted.clientSecret);
+      await unit.db.query("UPDATE servers SET client_id = $2, client_secret = $3 WHERE id = $1", [id, wanted.clientId, secret]);
+    }
     await announce(unit, workspaceId, "server.changed", id);
     return serverOf(servers.vault, await serverRow(unit.db, workspaceId, id), true);
   });
 }
 
 export async function changeServer(servers: Servers, workspaceId: string, actor: Actor, serverId: string, wanted: ServerFields): Promise<object> {
-  await read(servers.pool, async (db) => {
+  const kind = await read(servers.pool, async (db) => {
     const sight = await requireSight(db, workspaceId, actor.userId);
     if (guest(sight)) throw forbidden();
     const row = await serverRow(db, workspaceId, serverId);
     await mayWrite(db, sight, actor.userId, row.agent_id);
-    const other = row.kind === "command" ? [wanted.url, wanted.headers] : [wanted.command, wanted.args, wanted.env];
-    if (other.some((one) => one !== undefined) || (wanted.kind !== undefined && wanted.kind !== row.kind) || wanted.agentId !== undefined) {
-      throw badRequest("a server's kind and owner stay; a command server has command, args and env; a remote one url and headers");
-    }
+    if (foreign(row.kind, wanted) || (wanted.kind !== undefined && wanted.kind !== row.kind) || wanted.agentId !== undefined) throw badRequest(`a server's kind and owner stay; ${SHAPES}`);
+    return row.kind as string;
   });
-  requireKey(servers.vault, wanted);
+  requireKey(servers.vault, wanted, kind);
   if (wanted.url !== undefined) await checkAddress(servers, wanted.url);
   return servers.feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, actor.userId);
@@ -275,11 +297,38 @@ export async function changeServer(servers: Servers, workspaceId: string, actor:
         set.set("url", seal("url", wanted.url));
         changed = true;
         // What was sent to one host is not sent to another.
-        if (held === null || new URL(held).host !== new URL(wanted.url).host) headers ??= {};
+        if (held === null || new URL(held).host !== new URL(wanted.url).host) {
+          headers ??= {};
+          if (row.kind === "app" && wanted.clientSecret === undefined && row.client_secret !== null) set.set("client_secret", null);
+        }
+        if (row.kind === "app") {
+          await dropServerApps(unit, workspaceId, serverId);
+          const ended = await unit.db.query("UPDATE app_accounts SET state = 'expired', sealed = NULL WHERE server_id = $1 AND state = 'active' RETURNING user_id", [serverId]);
+          for (const one of ended.rows) await accountChanged(unit, workspaceId, serverId, one.user_id);
+        }
+      }
+    }
+    if (wanted.clientId !== undefined && wanted.clientId !== row.client_id) {
+      set.set("client_id", wanted.clientId);
+      // A secret belongs to the client it was given for.
+      if (wanted.clientSecret === undefined && row.client_secret !== null) set.set("client_secret", null);
+      changed = true;
+    }
+    if (wanted.clientSecret !== undefined) {
+      if ((wanted.clientId ?? row.client_id) === null) throw badRequest("a client secret goes with its clientId");
+      let held: unknown = null;
+      try {
+        held = row.client_secret === null ? null : vault.open(workspaceId, serverId, "app_secret", row.client_secret);
+      } catch {
+        // Unopenable: what was sent replaces it.
+      }
+      if (held !== wanted.clientSecret) {
+        set.set("client_secret", vault.seal(workspaceId, serverId, "app_secret", wanted.clientSecret));
+        changed = true;
       }
     }
     for (const [field, next, keys] of [["env", wanted.env, "env_keys"], ["headers", headers, "header_keys"]] as const) {
-      if (next === undefined) continue;
+      if (next === undefined || row.kind === "app") continue;
       const held = opened<Record<string, string>>(vault, row, field, {});
       if (held !== null && same(sorted(held), sorted(next))) continue;
       set.set(field, Object.keys(next).length === 0 ? null : seal(field, next));
@@ -296,7 +345,7 @@ export async function changeServer(servers: Servers, workspaceId: string, actor:
         const whole =
           row.kind === "command"
             ? wanted.command !== undefined && wanted.args !== undefined && (wanted.env !== undefined || row.env === null)
-            : wanted.url !== undefined && (wanted.headers !== undefined || row.headers === null);
+            : wanted.url !== undefined && (row.kind === "app" || wanted.headers !== undefined || row.headers === null);
         await acceptByEdit(unit, "server", serverId, actor.userId, row.content, after, whole);
         await touched(unit, workspaceId, "server", serverId, authorOf(actor), true);
       }
@@ -312,6 +361,7 @@ export function deleteServer(servers: Servers, workspaceId: string, actor: Actor
     if (guest(sight)) throw forbidden();
     const row = await serverRow(unit.db, workspaceId, serverId);
     await mayWrite(unit.db, sight, actor.userId, row.agent_id);
+    await dropServerApps(unit, workspaceId, serverId);
     await unlinkAll(unit, workspaceId, "server", serverId, authorOf(actor), () => unit.db.query("DELETE FROM servers WHERE id = $1", [serverId]));
     await announce(unit, workspaceId, "server.deleted", serverId);
   });
@@ -325,6 +375,9 @@ export interface ServerLink {
   state: LinkState;
   content: number;
   accepted: number | null;
+  /** Of an app alone. */
+  scope?: "personal" | "team";
+  level?: "read" | "write";
 }
 
 const LINKS = "SELECT l.*, s.name, s.kind, s.content FROM agent_servers l JOIN servers s ON s.id = l.server_id WHERE l.agent_id = $1";
@@ -337,6 +390,7 @@ const linkOf = (row: pg.QueryResultRow, ownerId: string): ServerLink => ({
   state: linkState(row, ownerId),
   content: row.content,
   accepted: row.accepted_by === ownerId ? row.accepted : null,
+  ...(row.kind === "app" ? { scope: row.scope ?? "personal", level: row.level ?? "write" } : {}),
 });
 
 export function agentServers(servers: Servers, workspaceId: string, actor: Actor, agentId: string): Promise<ServerLink[]> {
@@ -352,12 +406,18 @@ async function linkRow(db: pg.PoolClient, agentId: string, serverId: string): Pr
 }
 
 /** Gives the server to the agent, or switches the one it has. */
-export function putServer(servers: Servers, workspaceId: string, actor: Actor, agentId: string, serverId: string, enabled: boolean | undefined): Promise<ServerLink> {
+export function putServer(servers: Servers, workspaceId: string, actor: Actor, agentId: string, serverId: string, wanted: Pick<ServerFields, "scope" | "level"> & { enabled?: boolean | undefined }): Promise<ServerLink> {
+  const { enabled, scope, level } = wanted;
   return manage(servers.feed, workspaceId, actor, agentId, async (held) => {
     const { db } = held.unit;
     const server = await serverRow(db, workspaceId, serverId);
     if (server.agent_id !== null && server.agent_id !== agentId) throw notFound();
     const before = await linkRow(db, agentId, serverId);
+    if (server.kind !== "app" && (scope !== undefined || level !== undefined)) throw badRequest("scope and level are set for an app alone");
+    const wide = scope ?? before?.scope ?? "personal";
+    if (server.kind === "app" && (wide === "team" || before?.scope === "team") && !staff(held.sight)) {
+      throw forbidden("only the workspace's owner or an admin gives, changes or takes an account for all");
+    }
     if (before === undefined) {
       // Its values would go to that machine: the workspace's owner or an admin says whether they may.
       if (server.agent_id === null && server.kind === "command" && server.env !== null && !staff(held.sight)) {
@@ -368,8 +428,16 @@ export function putServer(servers: Servers, workspaceId: string, actor: Actor, a
     }
     const moved = enabled !== undefined && enabled !== (before?.enabled ?? true);
     if (moved) await db.query("UPDATE agent_servers SET enabled = $3 WHERE agent_id = $1 AND server_id = $2", [agentId, serverId, enabled]);
+    const wasScope = before?.scope ?? "personal";
+    const wasLevel = before?.level ?? "write";
+    const reaches = server.kind === "app" && (wide !== wasScope || (level ?? wasLevel) !== wasLevel);
+    if (server.kind === "app") await db.query("UPDATE agent_servers SET scope = $3, level = $4 WHERE agent_id = $1 AND server_id = $2", [agentId, serverId, wide, level ?? wasLevel]);
+    // Another's account, or more of it, is asked of the machine's owner again.
+    if (before !== undefined && reaches && !held.owner && (wide !== wasScope || level === "write")) {
+      await db.query("UPDATE agent_servers SET accepted = NULL, accepted_by = NULL WHERE agent_id = $1 AND server_id = $2", [agentId, serverId]);
+    }
     const row = (await linkRow(db, agentId, serverId))!;
-    if (before === undefined || moved) await linksChanged(held, actor, agentId, ["pending", "changed"].includes(linkState(row, held.ownerId)));
+    if (before === undefined || moved || reaches) await linksChanged(held, actor, agentId, ["pending", "changed"].includes(linkState(row, held.ownerId)));
     return linkOf(row, held.ownerId);
   });
 }
@@ -386,25 +454,31 @@ export function acceptServer(servers: Servers, workspaceId: string, actor: Actor
 
 export function takeServer(servers: Servers, workspaceId: string, actor: Actor, agentId: string, serverId: string): Promise<void> {
   return manage(servers.feed, workspaceId, actor, agentId, async (held) => {
+    if ((await linkRow(held.unit.db, agentId, serverId))?.scope === "team" && !staff(held.sight)) throw forbidden("only the workspace's owner or an admin takes an account for all");
     const gone = await held.unit.db.query("DELETE FROM agent_servers WHERE agent_id = $1 AND server_id = $2", [agentId, serverId]);
     if (gone.rowCount !== 0) await linksChanged(held, actor, agentId, false);
   });
 }
 
 /** The servers a run of this claim is given: the accepted ones, an agent's own before a library one of its name. */
-export async function claimedServers(db: pg.PoolClient, run: pg.QueryResultRow, vault: Vault): Promise<{ servers: TeamClaimedServer[] } | { code: string; message: string }> {
+export async function claimedServers(db: pg.PoolClient, run: pg.QueryResultRow, vault: Vault): Promise<{ servers: TeamClaimedServer[]; notes: string } | { code: string; message: string }> {
   const { rows } = await db.query(
-    "SELECT s.*, l.enabled, l.accepted, l.accepted_by FROM agent_servers l JOIN servers s ON s.id = l.server_id WHERE l.agent_id = $1 AND s.workspace_id = $2 ORDER BY s.agent_id NULLS LAST, lower(s.name), s.id",
+    "SELECT s.*, l.enabled, l.accepted, l.accepted_by, l.scope FROM agent_servers l JOIN servers s ON s.id = l.server_id WHERE l.agent_id = $1 AND s.workspace_id = $2 ORDER BY s.agent_id NULLS LAST, lower(s.name), s.id",
     [run.agent_id, run.workspace_id],
   );
   const found = new Map<string, TeamClaimedServer>();
+  const notes: string[] = [];
   for (const row of rows) {
     const name = (row.name as string).toLowerCase();
     if (linkState(row, run.owner_id) !== "active" || found.has(name)) continue;
     const env = opened<Record<string, string>>(vault, row, "env", {});
     const unreadable = env === null || opened(vault, row, "url", "") === null || opened(vault, row, "headers", {}) === null;
     if (unreadable) return { code: "secret_unreadable", message: "the server cannot open a stored secret of one of this agent's tool servers" };
+    // An app with no account lists no tools, so the agent is told how to ask for one.
+    if (row.kind === "app" && (await usableAccount(db, { serverId: row.id, scope: row.scope ?? "personal", initiator: run.started_by, agentId: run.agent_id, ownerId: run.owner_id })) === null) {
+      notes.push(`The app "${row.name}" is not connected, so it has no tools yet. If you need it, call team_connect_request with serverId ${row.id} and end your turn.`);
+    }
     found.set(name, row.kind === "command" ? { id: row.id, name: row.name, kind: "command", command: row.command, args: row.args, env } : { id: row.id, name: row.name, kind: "remote" });
   }
-  return { servers: [...found.values()] };
+  return { servers: [...found.values()], notes: notes.join("\n") };
 }

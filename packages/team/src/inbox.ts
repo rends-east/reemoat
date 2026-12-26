@@ -197,7 +197,7 @@ async function heldRow(db: pg.PoolClient, sight: Sight, id: string): Promise<{ p
   const other = guest(sight)
     ? undefined
     : (await db.query("SELECT doc_id, autopilot_id, agent_id FROM inbox WHERE task_id = $1 AND user_id = $2 AND workspace_id = $3 AND (doc_id IS NOT NULL OR autopilot_id IS NOT NULL OR agent_id IS NOT NULL)", [id, sight.userId, sight.workspaceId])).rows[0];
-  if (other !== undefined) return { project: undefined, taskId: null, ...(other.doc_id !== null ? { docId: id } : other.agent_id !== null ? { agentId: id } : { autopilotId: id }), task: null };
+  if (other !== undefined) return { project: undefined, taskId: null, ...(other.doc_id !== null ? { docId: id } : other.agent_id !== null ? { agentId: other.agent_id as string } : { autopilotId: id }), task: null };
   const task = await heldTask(db, sight, id);
   return { project: task.project_id, taskId: id, task };
 }

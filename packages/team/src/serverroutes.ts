@@ -45,10 +45,12 @@ export function serverRoutes(app: Hono<any>, options: ServerRoutes): void {
   app.put(`${given}/:v`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    if (Object.keys(wanted).some((key) => key !== "enabled")) throw badRequest("only enabled is set for a server of these kinds");
-    const enabled = wanted["enabled"];
+    if (Object.keys(wanted).some((key) => !["enabled", "scope", "level"].includes(key))) throw badRequest("only enabled, and an app's scope and level, are set");
+    const { enabled, scope, level } = wanted;
     if (enabled !== undefined && typeof enabled !== "boolean") throw badRequest("enabled must be true or false");
-    return c.json(await putServer(options, workspaceId, actor(c), agent(c), server(c), enabled));
+    if (scope !== undefined && scope !== "personal" && scope !== "team") throw badRequest("scope must be personal or team");
+    if (level !== undefined && level !== "read" && level !== "write") throw badRequest("level must be read or write");
+    return c.json(await putServer(options, workspaceId, actor(c), agent(c), server(c), { enabled, ...(scope === undefined ? {} : { scope }), ...(level === undefined ? {} : { level }) }));
   });
   app.put(`${given}/:v/accept`, async (c) => {
     const workspaceId = await member(c);

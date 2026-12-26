@@ -1,13 +1,18 @@
 import type pg from "pg";
 import { cutToolResult, scrubbed, TEAM_TOOL_ANSWER_BYTES } from "@reemoat/protocol";
+import type { Apps } from "./accounts.js";
 import type { Actor } from "./actor.js";
+import { classOf, type AppClass } from "./appclass.js";
+import { RUN_PROJECT, usableAccount } from "./connects.js";
 import { linkState } from "./consent.js";
+import { transaction } from "./db.js";
+import { mayStart } from "./dispatch.js";
 import { Outside } from "./outside.js";
-import { badRequest, notFound, Refusal } from "./refusal.js";
+import { badRequest, clean, notFound, Refusal } from "./refusal.js";
 import { opened } from "./servers.js";
 import type { Vault } from "./secrets.js";
 
-/** A remote server, reached for a run: the machine is never told its address or its headers. */
+/** A remote server or an app, reached for a run: the machine is never told its address, its headers or a token. */
 
 const METHODS = new Set(["initialize", "ping", "notifications/initialized", "tools/list", "tools/call"]);
 const CALL_MS = 60_000;
@@ -15,6 +20,10 @@ const SESSIONS_MAX = 5_000;
 const AT_ONCE = 16;
 /** A shorter value would take ordinary words out of every answer. */
 const SECRET_MIN = 4;
+const PER_MINUTE = 30;
+const MINUTE_MS = 60_000;
+const TOOL_CHARS = 100;
+const PROTOCOL = "2025-06-18";
 
 type Rpc = Record<string, unknown>;
 
@@ -24,6 +33,31 @@ export interface GatewayAnswer {
 }
 
 const isRecord = (value: unknown): value is Rpc => typeof value === "object" && value !== null && !Array.isArray(value);
+
+class Refused extends Error {
+  constructor(readonly status: number) {
+    super("refused");
+  }
+}
+
+interface Reach {
+  url: string;
+  headers: Record<string, string>;
+  /** What else is taken out of whatever comes back. */
+  secrets: string[];
+  key: string;
+}
+
+/** What a link to an app lets this run do. */
+interface App {
+  accountId: string | null;
+  personal: boolean;
+  level: string;
+  rules: Record<string, string>;
+  missing: string;
+}
+
+const allows = (app: App, kind: AppClass): boolean => (app.level !== "read" || kind === "read") && app.rules[kind] !== "block";
 
 function secretsOf(url: string, headers: Record<string, string>): string[] {
   const read = new URL(url);
@@ -55,22 +89,26 @@ const eventData = (event: string): string =>
 export class Gateway {
   private readonly sessions = new Map<string, { session: string | null; version: string | null }>();
   private readonly busy = new Map<string, number>();
+  /** When each account's calls of the last minute were. */
+  private readonly recent = new Map<string, number[]>();
 
   private constructor(
     private readonly pool: pg.Pool,
     private readonly vault: Vault,
     private readonly outside: Outside,
+    private readonly apps: Apps,
+    private readonly now: () => number,
   ) {}
 
-  static create(options: { pool: pg.Pool; vault: Vault; outside: Outside }): Gateway {
-    return new Gateway(options.pool, options.vault, options.outside);
+  static create(options: { pool: pg.Pool; vault: Vault; outside: Outside; apps: Apps; now: () => number }): Gateway {
+    return new Gateway(options.pool, options.vault, options.outside, options.apps, options.now);
   }
 
   async call(actor: Actor, serverId: string, message: Rpc, signal: AbortSignal): Promise<GatewayAnswer> {
     const run = actor.run;
     if (run === null) throw new Refusal(403, "forbidden", "this is for a run alone");
     const { rows } = await this.pool.query(
-      "SELECT s.*, l.enabled, l.accepted, l.accepted_by FROM agent_servers l JOIN servers s ON s.id = l.server_id WHERE l.agent_id = $1 AND l.server_id = $2 AND s.workspace_id = $3 AND s.kind = 'remote'",
+      "SELECT s.*, l.enabled, l.accepted, l.accepted_by, l.scope, l.level FROM agent_servers l JOIN servers s ON s.id = l.server_id WHERE l.agent_id = $1 AND l.server_id = $2 AND s.workspace_id = $3 AND s.kind IN ('remote', 'app')",
       [run.agentId, serverId, run.workspaceId],
     );
     const row = rows[0];
@@ -81,32 +119,113 @@ export class Gateway {
     if (id !== undefined && typeof id !== "string" && typeof id !== "number") throw badRequest("a JSON-RPC id is a string or a number");
     const refused = (code: number, words: string): GatewayAnswer => ({ body: id === undefined ? null : { jsonrpc: "2.0", id, error: { code, message: words } } });
     if (!METHODS.has(method)) return refused(-32601, "method not found");
-    const failed = (): GatewayAnswer => {
-      const words = "upstream_unavailable: the server did not answer as it should";
+    const told = (words: string): GatewayAnswer => {
       if (method !== "tools/call" || id === undefined) return refused(-32000, words);
       return { body: { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: words }], isError: true } } };
     };
+    const failed = (): GatewayAnswer => told("upstream_unavailable: the server did not answer as it should");
+    const app = row.kind === "app" ? await this.appOf(actor, row) : null;
+    const params = message["params"];
+    const tool = method === "tools/call" && isRecord(params) && typeof params["name"] === "string" ? params["name"] : null;
+    const kind: AppClass = classOf(tool ?? "", isRecord(params) ? params["arguments"] : undefined);
+    const note = (outcome: "ok" | "error" | "blocked" | "rate_limited"): Promise<unknown> =>
+      app === null || method !== "tools/call"
+        ? Promise.resolve()
+        : this.pool.query(
+            "INSERT INTO app_calls (workspace_id, account_id, run_id, task_id, agent_id, server, tool, class, outcome, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            [run.workspaceId, app.accountId, run.id, run.taskId, run.agentId, row.name, clean(tool ?? "").slice(0, TOOL_CHARS), kind, outcome, this.now()],
+          );
+    if (app !== null) {
+      if (app.accountId === null) {
+        if (id === undefined) return { body: null };
+        const said = (result: Rpc): GatewayAnswer => ({ body: { jsonrpc: "2.0", id, result } });
+        if (method === "initialize") {
+          const asked = isRecord(params) && typeof params["protocolVersion"] === "string" ? params["protocolVersion"] : PROTOCOL;
+          return said({ protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: row.name, version: "0" }, instructions: app.missing });
+        }
+        if (method === "ping") return said({});
+        if (method === "tools/list") return said({ tools: [] });
+        await note("error");
+        return told(app.missing);
+      }
+      if (method === "tools/call") {
+        if (tool === null) return refused(-32602, "a tool call names its tool");
+        if (!allows(app, kind)) {
+          await note("blocked");
+          return told(`blocked: this agent may not ${kind} through this account`);
+        }
+        if (!this.counted(app.accountId)) {
+          await note("rate_limited");
+          return told("rate_limited: too many calls through this account; wait a minute");
+        }
+      }
+    }
     const url = opened<string | null>(this.vault, row, "url", null);
-    const headers = opened<Record<string, string>>(this.vault, row, "headers", {});
+    const headers = app === null ? opened<Record<string, string>>(this.vault, row, "headers", {}) : {};
     if (url === null || headers === null) return failed();
     const held = this.busy.get(run.id) ?? 0;
     if (held >= AT_ONCE) return failed();
     this.busy.set(run.id, held + 1);
     try {
-      const reply = await this.forward(`${run.id} ${serverId} ${row.content}`, url, headers, { jsonrpc: "2.0", ...(id === undefined ? {} : { id }), method, ...(message["params"] === undefined ? {} : { params: message["params"] }) }, signal);
-      if (id === undefined) return { body: null };
-      if (reply === null) return failed();
-      const clean = scrubbed(reply, secretsOf(url, headers));
-      const error = clean["error"];
-      if (error !== undefined) {
-        const words = isRecord(error) && typeof error["message"] === "string" ? error["message"].slice(0, 2_000) : "the server refused";
-        if (method !== "tools/call") return refused(-32000, words);
-        return { body: { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: words }], isError: true } } };
+      const sent = { jsonrpc: "2.0", ...(id === undefined ? {} : { id }), method, ...(params === undefined ? {} : { params }) };
+      let reach: Reach = { url, headers, secrets: [], key: `${run.id} ${serverId} ${row.content}` };
+      let reply: Rpc | null;
+      if (app === null) reply = await this.forward(reach, sent, signal);
+      else {
+        const signed = async (refusedToken?: string): Promise<{ access: string; reach: Reach } | null> => {
+          const token = await this.apps.token(app.accountId!, refusedToken);
+          return token === null
+            ? null
+            : { access: token.access, reach: { url, headers: { authorization: `Bearer ${token.access}` }, secrets: [...token.secrets, ...reach.secrets], key: `${run.id} ${serverId} ${row.content} ${app.accountId}` } };
+        };
+        let now = await signed();
+        if (now === null) {
+          await note("error");
+          return told(app.missing);
+        }
+        if (app.personal) await this.pool.query("UPDATE runs SET personal = true WHERE id = $1 AND NOT personal", [run.id]);
+        reach = now.reach;
+        try {
+          reply = await this.forward(reach, sent, signal);
+        } catch (error) {
+          if (!(error instanceof Refused) || error.status !== 401) throw error;
+          now = await signed(now.access);
+          if (now === null) {
+            await note("error");
+            return told(app.missing);
+          }
+          reach = now.reach;
+          try {
+            reply = await this.forward(reach, sent, signal);
+          } catch (again) {
+            if (again instanceof Refused && again.status === 401) await this.apps.expire(app.accountId!);
+            throw again;
+          }
+        }
       }
-      const body = { jsonrpc: "2.0", id, result: method === "tools/call" ? cutToolResult(clean["result"]) : clean["result"] };
-      return Buffer.byteLength(JSON.stringify(body)) > TEAM_TOOL_ANSWER_BYTES ? failed() : { body };
+      if (id === undefined) return { body: null };
+      if (reply === null) {
+        await note("error");
+        return failed();
+      }
+      const shown = scrubbed(reply, [...new Set([...secretsOf(url, reach.headers), ...reach.secrets])].sort((a, b) => b.length - a.length));
+      const error = shown["error"];
+      if (error !== undefined) {
+        await note("error");
+        const words = isRecord(error) && typeof error["message"] === "string" ? error["message"].slice(0, 2_000) : "the server refused";
+        return told(words);
+      }
+      let result = method === "tools/call" ? cutToolResult(shown["result"]) : shown["result"];
+      if (app !== null && method === "tools/list" && isRecord(result) && Array.isArray(result["tools"])) {
+        result = { ...result, tools: result["tools"].filter((one) => isRecord(one) && typeof one["name"] === "string" && allows(app, classOf(one["name"]))) };
+      }
+      const body = { jsonrpc: "2.0", id, result };
+      const large = Buffer.byteLength(JSON.stringify(body)) > TEAM_TOOL_ANSWER_BYTES;
+      await note(large || (isRecord(result) && result["isError"] === true) ? "error" : "ok");
+      return large ? failed() : { body };
     } catch {
       // Its words may name the address: nothing of them is kept or said.
+      await note("error");
       return failed();
     } finally {
       const left = (this.busy.get(run.id) ?? 1) - 1;
@@ -115,7 +234,39 @@ export class Gateway {
     }
   }
 
-  private async forward(key: string, url: string, headers: Record<string, string>, message: Rpc, signal: AbortSignal): Promise<Rpc | null> {
+  /** Who the run acts for must still be able to start the agent; then whose account the link names, if it may be used. */
+  private async appOf(actor: Actor, row: pg.QueryResultRow): Promise<App> {
+    const run = actor.run!;
+    this.apps.requireKey();
+    const scope = (row.scope as string | null) ?? "personal";
+    const account = await transaction(this.pool, async (db) => {
+      const project = (await db.query(RUN_PROJECT, [run.id])).rows[0]?.project_id ?? null;
+      if ("reason" in (await mayStart(db, run.workspaceId, run.agentId, actor.userId, project))) {
+        throw new Refusal(401, "invocation_not_allowed", "whoever this run is for may no longer start the agent");
+      }
+      return usableAccount(db, { serverId: row.id, scope, initiator: actor.userId, agentId: run.agentId, ownerId: run.ownerId });
+    });
+    return {
+      accountId: account?.id ?? null,
+      personal: scope === "personal",
+      level: (row.level as string | null) ?? "write",
+      rules: account?.rules ?? {},
+      missing: `not_connected: the app "${row.name}" is not connected. Ask for it with team_connect_request, serverId ${row.id}, then end your turn.`,
+    };
+  }
+
+  /** Counts a call against the account's minute; false when it is full. */
+  private counted(accountId: string): boolean {
+    const now = this.now();
+    const times = (this.recent.get(accountId) ?? []).filter((at) => at > now - MINUTE_MS);
+    const room = times.length < PER_MINUTE;
+    if (room) times.push(now);
+    this.recent.set(accountId, times);
+    return room;
+  }
+
+  private async forward(reach: Reach, message: Rpc, signal: AbortSignal): Promise<Rpc | null> {
+    const { key, url, headers } = reach;
     const kept = this.sessions.get(key);
     let buffered = "";
     let found: Rpc | null = null;
@@ -144,7 +295,7 @@ export class Gateway {
     });
     if (answer.status < 200 || answer.status > 299) {
       if (answer.status === 404) this.sessions.delete(key);
-      throw new Error("refused");
+      throw new Refused(answer.status);
     }
     if (message["id"] === undefined) return null;
     const reply = found ?? (/^text\/event-stream\b/i.test(answer.headers["content-type"] ?? "") ? answering(eventData(buffered), message["id"]) : answering(answer.body.toString("utf8"), message["id"]));

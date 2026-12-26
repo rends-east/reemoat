@@ -1,3 +1,4 @@
+import { queueRevocations } from "./appdrop.js";
 import type pg from "pg";
 import { transaction } from "./db.js";
 import { enter, FEED_DELETED, type Feed } from "./feed.js";
@@ -127,6 +128,7 @@ export async function deleteWorkspace(feed: Feed, store: Store | null, workspace
     if (held.name !== name) throw new Refusal(400, "name_mismatch", "that is not this workspace's name");
     const running = await unit.db.query("SELECT id, machine_id FROM runs WHERE workspace_id = $1 AND status IN ('claimed', 'waiting_folder', 'running')", [workspaceId]);
     await discard(unit, store, "workspace_id = $1", [workspaceId]);
+    await queueRevocations(unit, workspaceId, "TRUE", []);
     for (const table of [
       ...[...TOLD, "preferences"].map((told) => `${told} WHERE workspace_id = $1`),
       "child_starts WHERE workspace_id = $1",

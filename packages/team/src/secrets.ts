@@ -11,7 +11,7 @@ export class Unopenable extends Error {
   }
 }
 
-export type SecretField = "env" | "args" | "git_token" | "git_hook" | "server_env" | "server_url" | "server_headers" | "bot";
+export type SecretField = "env" | "args" | "git_token" | "git_hook" | "server_env" | "server_url" | "server_headers" | "app_secret" | "app_account" | "app_signin" | "bot";
 
 export class Vault {
   private constructor(private readonly key: Buffer | null) {}

@@ -52,6 +52,8 @@ import { CATEGORIES, changeStatus, createStatus, deleteStatus, listStatuses, typ
 import { viewRoutes } from "./viewroutes.js";
 import { skillBodyBytes, skillRoutes } from "./skillroutes.js";
 import { Gateway } from "./gateway.js";
+import type { Apps } from "./accounts.js";
+import { appRoutes, oauthCallback } from "./approutes.js";
 import { messengerRoutes } from "./messengers/routes.js";
 import type { Messengers } from "./messengers/service.js";
 import type { Outside } from "./outside.js";
@@ -82,6 +84,7 @@ export interface AppOptions {
   store: Store | null;
   vault: Vault;
   outside: Outside;
+  apps: Apps;
   /** How many proxies of the owner's are in front, for the webhook's count by address. */
   trustedProxyHops: number;
   messengers: Messengers;
@@ -333,6 +336,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   const tickets = fileTickets();
   ticketedContent(app, files, "/team/v1/workspaces/:w/files/:f/content", tickets);
 
+  oauthCallback(app, options.apps);
+
   // THE LINE: every route registered below needs a person.
   app.use("/team/v1/*", async (c, next) => {
     const credential = bearerToken(c.req.header("authorization"));
@@ -391,8 +396,9 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   viewRoutes(app, { pool, feed, me, actor, member, body });
   docRoutes(app, { pool, feed, tell, actor, member, body });
   skillRoutes(app, { pool, feed, outside: options.outside, actor, member, body });
-  const gateway = Gateway.create({ pool, vault: options.vault, outside: options.outside });
+  const gateway = Gateway.create({ pool, vault: options.vault, outside: options.outside, apps: options.apps, now: () => feed.now() });
   serverRoutes(app, { pool, feed, vault: options.vault, outside: options.outside, gateway, actor, member, body });
+  appRoutes(app, { apps: options.apps, feed, tell, actor, member, body });
   usageRoutes(app, { pool, feed, actor, member, body });
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);

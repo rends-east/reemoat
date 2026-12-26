@@ -29,6 +29,7 @@ import { DAILY_MESSAGE, dayLeft, freed } from "./limits.js";
 import { systemLine, commentRow } from "./thread.js";
 import { storedUsage, usageRead } from "./usage.js";
 import { claimedServers } from "./servers.js";
+import { connectNote } from "./connects.js";
 import { judgeRole, roleIn, taskSquad, type SquadRole } from "./squads.js";
 import { guest, need, requireSight, seenRun, seesProject, sightOf, taskCondition, type Scope, type Sight } from "./sight.js";
 
@@ -377,8 +378,10 @@ async function session(db: pg.PoolClient, run: pg.QueryResultRow): Promise<strin
       // After `/clear` a chat's earlier sessions are not gone on in.
       "AND NOT EXISTS (SELECT 1 FROM runs k JOIN messages km ON km.id = k.message_id WHERE k.id = s.id AND km.kind = 'project_checkin') " +
       "AND NOT EXISTS (SELECT 1 FROM chats c JOIN messages mine ON mine.chat_id = c.id AND mine.id = $5 AND mine.ord > c.context_from JOIN runs was ON was.id = s.id JOIN messages old ON old.id = was.message_id WHERE old.ord <= c.context_from) " +
+      // A session that read a personal account is gone on in for its initiator alone.
+      "AND NOT EXISTS (SELECT 1 FROM runs p WHERE p.session_id = s.session_id AND p.personal AND p.started_by <> $6) " +
       "ORDER BY (id = $4) DESC NULLS LAST, ord DESC LIMIT 1",
-    [run.task_id ?? run.chat_id ?? run.doc_id ?? run.fire_id, run.agent_id, run.machine_id, run.resume_from, run.message_id],
+    [run.task_id ?? run.chat_id ?? run.doc_id ?? run.fire_id, run.agent_id, run.machine_id, run.resume_from, run.message_id, run.started_by],
   );
   return rows[0]?.session_id ?? null;
 }
@@ -397,8 +400,7 @@ async function promptOf(db: pg.PoolClient, row: pg.QueryResultRow): Promise<stri
   if (row.chat_id !== null) return chatPrompt(db, row);
   if (row.doc_id !== null) return docPrompt(db, row);
   if (row.task_id === null) return firePrompt(db, row);
-  const [own, woken] = [await promptFor(db, row), await wakePrompt(db, row.id)];
-  return woken === "" ? own : `${own}\n\n${woken}`;
+  return [await promptFor(db, row), await wakePrompt(db, row.id), await connectNote(db, row.id)].filter((part) => part !== "").join("\n\n");
 }
 
 /**
@@ -493,7 +495,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       const run: TeamClaimedRun = {
         run: row.id,
         attempt: row.attempt,
-        prompt: row.lead_project === null ? await promptOf(unit.db, row) : await leadPrompt(unit.db, row, unit.now()),
+        prompt: [row.lead_project === null ? await promptOf(unit.db, row) : await leadPrompt(unit.db, row, unit.now()), tools.notes].filter((part) => part !== "").join("\n\n"),
         ...(checking ? { checkin: { project: row.lead_project } } : {}),
         cwd: row.cwd,
         mode: row.mode,
