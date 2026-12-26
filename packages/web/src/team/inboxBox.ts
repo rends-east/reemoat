@@ -195,7 +195,7 @@ export class InboxBox {
 
   async open(row: InboxRow): Promise<void> {
     this.deps.set({ focus: { taskId: row.taskId, ...row.target } });
-    if (row.docId) await this.quietly(async (w) => (await this.deps.client.inboxRow(w, row.taskId, "read"), {}));
+    if (row.docId || row.autopilotId) await this.quietly(async (w) => (await this.deps.client.inboxRow(w, row.taskId, "read"), {}));
     else await this.readTask(row.taskId);
     await this.load();
   }

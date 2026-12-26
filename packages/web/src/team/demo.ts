@@ -1,5 +1,7 @@
 import { ApiError } from "../http";
+import { demoAgents } from "./agents/demo";
 import type { TaskPatch, TeamClient } from "./api";
+import { demoAutomation } from "./automation/demo";
 import { demoBatch } from "./demoBatch";
 import { demoBoard } from "./demoBoard";
 import { demoDocs } from "./demoDocs";
@@ -16,14 +18,14 @@ import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
 import { AGENTS, HISTORY, LIVE_SCRIPT, DEMO_PROJECTS, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
-import { isActive, type Agent, type FeedEvent, type Project, type Run, type RunEvent, type Task } from "./types";
+import { isActive, type AgentDetail, type FeedEvent, type Project, type Run, type RunEvent, type Task } from "./types";
 
 const STEP_MS = 2500;
 const REPLY_MS = 900;
 
 /** The in-memory stand-in behind `?demo=1`: same interface, and nothing leaves the page. */
 export function createDemoClient(bulk = 0): TeamClient {
-  const agents: Agent[] = AGENTS.map((agent) => ({ ...agent }));
+  const agents: AgentDetail[] = AGENTS.map((agent) => ({ ...agent }));
   const tasks: Task[] = seedTasks();
   tasks.push(...demoBulk(tasks, bulk));
   const runs: Run[] = RUNS.map((run) => ({ ...run }));
@@ -103,7 +105,7 @@ export function createDemoClient(bulk = 0): TeamClient {
   }, STEP_MS);
 
   const projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }));
-  const people = demoPeople(agents, (prefix) => {
+  const people = demoPeople((prefix) => {
     for (const task of tasks) task.key = `${prefix}-${task.number}`;
   }, projects);
   const shelves = demoProjects({
@@ -137,6 +139,16 @@ export function createDemoClient(bulk = 0): TeamClient {
     return touch(task);
   };
 
+  const cancelRun = async (runId: string): Promise<Run> => {
+    const run = runs.find((one) => one.id === runId);
+    if (run === undefined) return docs.cancel(runId);
+    if (!isActive(run)) throw new ApiError(409, "run_finished", "That run already finished");
+    run.status = "cancelled";
+    run.finishedAt = Date.now();
+    runChanged(run);
+    return { ...run };
+  };
+
   return {
     ...board.calls,
     ...demoBatch({ tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
@@ -153,6 +165,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     views: demoViews(ME, tasks, publish),
     sessions: demoSessions(),
     docs,
+    automation: demoAutomation({ me: ME, agents, tasks, runs, publish }),
     chat: demoChat({
       me: ME, now: Date.now(), events, script: LIVE_SCRIPT, stepMs: REPLY_MS,
       file: (fileId) => files.calls.file("", fileId),
@@ -167,13 +180,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     logout: async () => {},
     forget: () => {},
     ...demoMachines(),
-    agents: async () => agents.map((agent) => ({ ...agent })),
-    createAgent: async (_w, input) => {
-      const agent: Agent = { ...input, instructions: input.instructions ?? "", id: id("g"), online: true, busy: false };
-      agents.push(agent);
-      publish({ kind: "agent.created", data: agent });
-      return agent;
-    },
+    ...demoAgents({ me: ME, agents, runs, tasks, publish, cancel: cancelRun, id }),
     tasks: async () => ({ tasks: board.all(), seq }),
     task: async (_w, taskId) => ({ ...board.shown(find(taskId)), runs: runs.filter((run) => run.taskId === taskId).reverse().map((run) => ({ ...run })) }),
     createTask: async (_w, input) => {
@@ -200,15 +207,7 @@ export function createDemoClient(bulk = 0): TeamClient {
       const list = events.get(runId) ?? [];
       return { events: list.filter((event) => event.seq > after), last: list.length };
     },
-    cancelRun: async (_w, runId) => {
-      const run = runs.find((one) => one.id === runId);
-      if (run === undefined) return docs.cancel(runId);
-      if (!isActive(run)) throw new ApiError(409, "run_finished", "That run already finished");
-      run.status = "cancelled";
-      run.finishedAt = Date.now();
-      runChanged(run);
-      return { ...run };
-    },
+    cancelRun: (_w, runId) => cancelRun(runId),
     workspaceTicket: async () => "demo",
     machineTicket: async () => "demo",
     subscribe: (_w, _after, listener) => {

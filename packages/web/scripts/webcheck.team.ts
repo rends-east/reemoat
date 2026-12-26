@@ -1228,3 +1228,171 @@ process.stdout.write("\nthe team page: views, their filter, columns, dates, rece
   process.stdout.write(`  the pass over ${many.length + 1} tasks: ${passed.toFixed(1)} ms\n`);
   check("the pass over 5000 tasks is well under a tenth of a second", passed < 100, true);
 }
+
+const auto = await import("../src/team/automation/words.js");
+const forms = await import("../src/team/automation/form.js");
+
+process.stdout.write("\nthe team page: schedules in words and back\n");
+{
+  const lines = ["5 * * * *", "0 9 * * *", "30 18 * * 1-5", "0 8 * * 0"];
+  check("a simple choice writes the line it was read from", lines.map((line) => auto.toCron(auto.fromCron(line))), lines);
+  check("and is one of the simple ones", lines.map((line) => auto.fromCron(line).kind), ["hourly", "daily", "weekdays", "weekly"]);
+  check("Sunday as 7 is Sunday, names of the week are weekdays", [auto.fromCron("0 8 * * 7").day, auto.fromCron("0 8 * * MON-FRI").kind], [0, "weekdays"]);
+  const own = ["*/5 * * * *", "0 9 1 * *", "0 25 * * *", "TZ=UTC 0 9 * * *"];
+  check("anything else stays an own line, as it was", own.map((line) => [auto.fromCron(line).kind, auto.toCron(auto.fromCron(line))]), own.map((line) => ["custom", line]));
+  check(
+    "said in words, the zone only where it is not the reader's",
+    [auto.scheduleWords("5 * * * *", "UTC", "UTC"), auto.scheduleWords("0 9 * * 1", "Europe/London", "UTC"), auto.scheduleWords("0 9 * * 1-5", null, "UTC"), auto.scheduleWords("*/5 * * * *", "UTC", "UTC")],
+    ["Every hour at :05", "Every Monday at 09:00 (Europe/London)", "Weekdays at 09:00", "Cron */5 * * * *"],
+  );
+  check(
+    "a listed autopilot's triggers, before and after its schedules are read",
+    [auto.triggerWords(["schedule", "webhook"], null), auto.triggerWords(["schedule"], [{ cron: "0 9 * * *", timezone: "UTC" }], "UTC"), auto.triggerWords([], null)],
+    ["On a schedule · Webhook", "Every day at 09:00", "By hand only"],
+  );
+  check("spans are said in their largest whole unit", [auto.spanWords(60), auto.spanWords(7200), auto.spanWords(172_800), auto.spanWords(90)], ["minute", "2 hours", "2 days", "90 seconds"]);
+}
+
+process.stdout.write("\nthe team page: what the autopilot form sends\n");
+{
+  const blank = forms.draftOf(null, "UTC");
+  const filled = { ...blank, title: " Triage ", prompt: "Sort it", agentId: "g", subscribers: ["u"] };
+  check("a new one is sent whole, empty choices as null", forms.createBody(filled), {
+    title: "Triage", prompt: "Sort it", assignee: { type: "agent", id: "g" }, mode: "create_task", taskTitle: null, projectId: null, quiet: null, subscribers: ["u"],
+  });
+  check("an edit sends only what changed, over the revision read", forms.patchBody(filled, { ...filled, projectId: "p", quiet: { ...filled.quiet, use: "off" } }, 4), { projectId: "p", quiet: { off: true }, revision: 4 });
+  check("own quiet hours carry their zone", forms.quietBody({ use: "own", start: "22:00", end: "07:00", timezone: "UTC" }), { start: "22:00", end: "07:00", timezone: "UTC" });
+  check(
+    "what is missing is said",
+    [forms.draftProblem(blank), forms.draftProblem({ ...filled, taskTitle: "{{day}}" }), forms.draftProblem({ ...filled, taskTitle: "Triage {{date}}" }), forms.draftProblem({ ...filled, quiet: { use: "own", start: "01:00", end: "01:00", timezone: "UTC" } })],
+    ["Give it a title.", "A title knows no placeholder but {{date}}.", null, "Quiet hours cannot start and end at the same time."],
+  );
+  const theirs = { ...filled, title: "Theirs", projectId: "p" };
+  const merged = forms.mergeDraft(filled, { ...filled, title: "Mine", prompt: "My words" }, theirs);
+  check("after somebody's change: theirs where both wrote, mine elsewhere", [merged.draft.title, merged.draft.prompt, merged.draft.projectId, merged.lost], ["Theirs", "My words", "p", [{ name: "Title", text: "Mine" }]]);
+  check("filters are sent one value a line, and refused when half written", [
+    forms.filterBody([{ event: "push", action: "", conditions: [{ path: "ref", op: "in", values: "a\nb, c\n" }, { path: "head", op: "exists", values: "" }] }]),
+    forms.filterBody([{ event: " ", action: "", conditions: [] }]),
+  ], [
+    [{ event: "push", conditions: [{ path: "ref", op: "in", values: ["a", "b, c"] }, { path: "head", op: "exists", values: [] }] }],
+    "Every filter needs an event name.",
+  ]);
+}
+
+process.stdout.write("\nthe team page: what the wake-up form sends\n");
+{
+  const draft = { ...forms.wakeDraft(null, "g", 0, "UTC"), instruction: "Look again" };
+  const body = (patch: Partial<typeof draft>): unknown => forms.wakeBody({ ...draft, ...patch }, null);
+  const base = { agentId: "g", instruction: "Look again" };
+  check("after a while and every so often are seconds", [body({ amount: "2", unit: "hours" }), body({ how: "every", amount: "1.5", unit: "minutes" })], [{ ...base, inSeconds: 7200 }, { ...base, everySeconds: 90 }]);
+  check("a single time takes no deadline and no limit", body({ amount: "1", unit: "days", deadline: "after", maxFires: "3" }), { ...base, inSeconds: 86_400 });
+  check("an event with a deadline and a limit", body({ how: "event", events: ["run.failed"], by: "g2", repeat: true, deadline: "after", onDeadline: "wake", maxFires: "3" }), {
+    ...base, events: ["run.failed"], filter: { agentId: "g2" }, repeat: true, deadline: { seconds: 86_400 }, onDeadline: "wake", maxFires: 3,
+  });
+  check("conditions of each shape", [body({ how: "condition" }), body({ how: "condition", field: "children", stage: "2" }), body({ how: "condition", field: "task", task: "t", is: "ended" })], [
+    { ...base, condition: { field: "status", equals: "in_review" }, repeat: false },
+    { ...base, condition: { children: "done", stage: 2 }, repeat: false },
+    { ...base, condition: { task: "t", is: "ended" }, repeat: false },
+  ]);
+  check("a schedule with its zone", body({ how: "cron", timezone: "UTC" }), { ...base, cron: "0 9 * * *", timezone: "UTC" });
+  check("too short, and nothing to say, are refused", [body({ amount: "0" }), body({ instruction: " " })], ["Choose a time from one minute to a year.", "Say what the agent should do when it wakes."]);
+  const rule = {
+    id: "w", taskId: "t", agentId: "g", instruction: "x", kind: "event" as const, at: null, seconds: null, cron: null, timezone: null, events: ["run.failed"], filter: { runId: "r" }, condition: null, repeat: true,
+    deadline: 10_000_000, onDeadline: "end" as const, maxFires: 5, fires: 2, threadId: "c", createdBy: "u", byRun: null, enabled: true, pausedReason: null, disabledAt: null, disabledBy: null, disabledReason: null,
+    expiredAt: null, nextAt: null, problem: null, revision: 1, may: { change: true },
+  };
+  check("an edit keeps the filter, thread and deadline the form does not show", forms.wakeBody(forms.wakeDraft(rule, "g", 0, "UTC"), rule), {
+    agentId: "g", instruction: "x", threadId: "c", events: ["run.failed"], filter: { runId: "r" }, repeat: true, deadline: { at: 10_000_000 }, onDeadline: "end", maxFires: 5,
+  });
+  const names = { status: (id: string) => `S:${id}`, agent: (id: string) => `A:${id}`, label: (id: string) => id, task: (id: string) => `T-${id}` };
+  check("a rule said in words", [auto.wakeWhat(rule, names), auto.wakeWhat({ ...rule, kind: "every", seconds: 3600, events: null }, names), auto.timesWords(rule)], [
+    "Each time a run fails, for one run", "Every hour", "3 times left",
+  ]);
+  const off = { ...rule, enabled: false, disabledAt: 1000, disabledBy: "u", disabledReason: "user" };
+  check("turning off is taken back by who did it, for ten minutes", [auto.undoable(off, "u", 2000), auto.undoable(off, "v", 2000), auto.undoable(off, "u", 700_000)], [true, false, false]);
+  check("why it stands", [auto.wakeState(off, () => "Ada").words, auto.wakeState({ ...rule, enabled: false, pausedReason: "loop" }, () => "Ada").state], ["Turned off by Ada", "paused"]);
+}
+
+process.stdout.write("\nthe team page: autopilots grouped, their rows and their feed\n");
+{
+  const listed = (id: string, status: "active" | "paused" | "archived", nextRunAt: number | null) => ({ id, title: id, status, nextRunAt }) as never;
+  const groups = auto.groupAutopilots([listed("b", "active", null), listed("p", "paused", null), listed("a", "active", 5), listed("gone", "archived", null)]);
+  check("active first by the next run, archived not listed", groups.map((group) => [group.title, group.items.map((one) => one.id)]), [["Active", ["a", "b"]], ["Paused", ["p"]]]);
+
+  const { filledRow } = await import("../src/team/api.js");
+  check("an inbox row about an autopilot is taken by its id", filledRow({ taskId: null as never, autopilotId: "ap", key: null as never } as never), { taskId: "ap", autopilotId: "ap", key: "" } as never);
+
+  const { AutoBox } = await import("../src/team/automation/box.js");
+  let reads = 0;
+  const box = AutoBox.create({
+    api: { list: async () => [], get: async () => Promise.reject(new Error("down")), wakeups: async () => ((reads += 1), []) } as never,
+    workspace: () => "w",
+    signedOut: () => {},
+  });
+  box.heard({ seq: 1, kind: "wakeups.changed", data: { taskId: "t" } });
+  check("a hint about a task nobody opened reads nothing", reads, 0);
+  await box.loadWakeups("t");
+  box.heard({ seq: 2, kind: "wakeups.changed", data: { taskId: "t" } });
+  await sleep(0);
+  check("and about an opened one reads it again", reads, 2);
+  await box.open("x");
+  check("a failed read is said, not taken for a missing one", box.get().details.get("x"), "failed");
+  box.reset();
+  check("another workspace starts empty", [box.get().details.size, box.get().wakeups.size], [0, 0]);
+}
+
+process.stdout.write("\nthe team page: an agent's page\n");
+{
+  const m = await import("../src/team/agents/model.js");
+  const { AvatarUrls } = await import("../src/team/agents/avatars.js");
+  const agent = { id: "g", name: "Ada", machineId: "m", harness: "claude", cwd: "/a", instructions: "", online: false, busy: false, model: "opus", effort: null, args: ["--api-key", "hush"] };
+
+  check("a list keeps no arguments", "args" in m.filledAgent(agent), false);
+  const before = m.filledAgent({ ...agent, description: "d" });
+  check("a whole row of the feed keeps what it leaves out, a brief one does not", [
+    m.toldAgent(before, { id: "g", name: "B", cwd: "/a" }).description,
+    m.toldAgent(before, { id: "g", name: "B" }).description,
+  ], ["d", undefined]);
+  check("away is told by how long", [m.presence({ online: false, offlineSince: 1000 }, 2000).word, m.presence({ online: false, offlineSince: 0 }, 3_600_000).word, m.presence({ online: false, offlineSince: 0 }, 7 * 86_400_000).word, m.presence({ online: true, archived: true }, 0).word], [
+    "Connection just lost", "Offline", "Offline for a long time", "Archived",
+  ]);
+  check("nobody picked is no access list, the server reading an empty one as everyone", [m.accessOf("people", []), m.accessOf("me", ["u"]), m.accessChoice({ mode: "public_to", targets: [] }).choice], [null, { mode: "private" }, "everyone"]);
+
+  const saved = m.fieldsOf(agent);
+  check("only what was changed is sent", m.patchOf(saved, { name: "Ada", model: "", emoji: "x", maxRuns: 6 }), { model: null, avatarEmoji: "x" });
+  check("a new agent is private unless changed", m.createInput({ ...m.EMPTY_FIELDS, name: "n", machineId: "m", harness: "h", cwd: "/c" }, { mode: "private" }).access, { mode: "private" });
+
+  const machines = [{ id: "m", harnesses: [{ id: "claude" }] }];
+  const copy = m.copyOf(agent, ["Ada", "Ada copy"], machines);
+  check("a copy on the same machine keeps the model and takes a free name", [copy.fields.name, copy.fields.model, copy.args], ["Ada copy 2", "opus", ["--api-key", "hush"]]);
+  const elsewhere = m.copyOf({ ...agent, args: ["--api-key", "****"] }, [], [{ id: "n", harnesses: [{ id: "codex" }] }]);
+  check("elsewhere it drops the model and the folder, and hidden arguments are never sent", [elsewhere.fields.model, elsewhere.fields.cwd, elsewhere.args, elsewhere.argsLeft], ["", "", [], true]);
+  check("who may not read an argument's secret is not shown it", m.shownArgs(["--api-key", "hush"]).includes("hush"), false);
+
+  const rows = m.envRows({ A: "secret", B: "other" });
+  const edited = [{ ...rows[0]!, value: "typed", typed: true }, rows[1]!, { key: "C", value: "new", kept: false, typed: true }];
+  check("leaving the window masks every value that came by Show", m.leftEnv(edited).map((row) => row.value), ["typed", "****", "new"]);
+  check("after another's change mine lie over theirs", m.envBody(m.mergeEnv({ A: "theirs", D: "d" }, edited, ["B"])), { A: "typed", D: "d", C: "new" });
+  check("a new variable cannot keep a value it never had", [m.envProblem([{ key: "X", value: "****", kept: false, typed: true }]) !== null, m.envProblem(rows), m.envProblem([...rows, rows[0]!]) !== null], [true, null, true]);
+
+  const revoked: string[] = [];
+  let loads = 0;
+  const urls = AvatarUrls.create({ create: () => `blob:${loads}`, revoke: (url) => revoked.push(url) });
+  const load = async (): Promise<Blob> => (loads++, new Blob());
+  const one = urls.take("k", load);
+  const two = urls.take("k", load);
+  await one.url;
+  one.release();
+  one.release();
+  await sleep(0);
+  check("an image drawn twice is read once and kept while one draws it", [loads, revoked], [1, []]);
+  two.release();
+  await sleep(0);
+  check("and released by the last", revoked, ["blob:1"]);
+
+  const { createDemoClient } = await import("../src/team/demo.js");
+  const demo = createDemoClient();
+  const listed = await demo.agents("w_demo");
+  check("the stand-in lists no archived agent and no arguments", [listed.some((one) => one.archived === true), listed.some((one) => "args" in one)], [false, false]);
+  check("another's arguments are read masked", (await demo.agent.get("w_demo", "g_courier")).args, ["--token", "****"]);
+}

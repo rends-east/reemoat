@@ -6,6 +6,8 @@ import { Markdown } from "../../ui/Markdown";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { ago, AgentAvatar, PersonAvatar } from "../parts";
+import { mayStart } from "../agents/model";
+import { AgentName } from "../agents/AgentLink";
 import { actorName, composed, insertMention, mentionAt, MENTION_TYPE_NAME, offered, readDraft, shownText, EMPTY_DRAFT, type Draft, type Mention } from "../talk";
 import { isActive } from "../types";
 import { useDocs } from "./hooks";
@@ -159,7 +161,7 @@ function Said({ docId, comment, onReply }: { docId: string; comment: DocComment;
       {comment.by.type === "agent" ? <AgentAvatar agent={state.agents.find((one) => one.id === comment.by.id)} size={20} /> : <PersonAvatar name={author} size={20} />}
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2 text-xs">
-          <span className="font-semibold">{author}</span>
+          {comment.by.type === "agent" ? <AgentName agent={state.agents.find((one) => one.id === comment.by.id)} fallback={author} className="font-semibold" /> : <span className="font-semibold">{author}</span>}
           <span className="text-2xs text-faint">{ago(comment.createdAt)}</span>
         </p>
         <div className="text-sm wrap-anywhere">
@@ -223,7 +225,7 @@ function Write({
   };
   const people = useMemo<Mention[]>(
     () => [
-      ...state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name })),
+      ...state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name, ...(!mayStart(one) && { note: "You may not start it" }) })),
       ...state.members.filter((one) => one.userId !== state.me?.id).map((one): Mention => ({ type: "member", id: one.userId, name: one.name || one.email || "Somebody" })),
       { type: "all", id: "all", name: "all" },
     ],
@@ -260,7 +262,7 @@ function Write({
             const found = mentionAt(text, caret);
             return found === null ? null : { ...found, sign: "@" };
           }}
-          options={(found) => offered(people, found.query).map((one) => ({ key: `${one.type}:${one.id}`, name: one.name, hint: MENTION_TYPE_NAME[one.type], mention: one }))}
+          options={(found) => offered(people, found.query).map((one) => ({ key: `${one.type}:${one.id}`, name: one.name, hint: one.note ?? MENTION_TYPE_NAME[one.type], mention: one }))}
           onText={(text) => write({ ...draft, text })}
           onPick={(one, found) => {
             const next = insertMention(draft, found, one.mention);

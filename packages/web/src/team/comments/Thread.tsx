@@ -8,6 +8,7 @@ import { FileList } from "../fileUi";
 import { readFiles } from "../files";
 import { rightsOf } from "../roles";
 import type { TeamStore } from "../store";
+import { AgentName } from "../agents/AgentLink";
 import { actorName, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
 import type { Comment, Task } from "../types";
 import { Composer, dropEdit } from "./Composer";
@@ -44,7 +45,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
       {comment.author.type === "agent" ? <AgentAvatar agent={state.agents.find((one) => one.id === comment.author.id)} /> : <PersonAvatar name={author} />}
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span className="font-semibold">{author}</span>
+          {comment.author.type === "agent" ? <AgentName agent={state.agents.find((one) => one.id === comment.author.id)} fallback={author} className="font-semibold" /> : <span className="font-semibold">{author}</span>}
           <span className="text-2xs text-faint">{ago(comment.createdAt)}</span>
           {comment.editedAt !== null && <span className="text-2xs text-faint">edited</span>}
           {comment.kind === "progress_update" && <Badge>Progress</Badge>}

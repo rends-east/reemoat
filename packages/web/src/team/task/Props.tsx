@@ -105,6 +105,9 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
         </Property>
         <Property name="Assignee">
           {writes ? <AssigneeField task={task} onPick={onAssign} /> : <AssigneeLabel agent={state.agents.find((one) => one.id === task.agentId)} person={personName(state.members, task.personId)} />}
+          {writes && task.agentId !== null && (
+            <a href={href.agent(task.agentId)} className="text-2xs text-muted underline underline-offset-2 hover:text-fg">Agent’s page</a>
+          )}
         </Property>
         {writes ? (
           <Property name="Project">

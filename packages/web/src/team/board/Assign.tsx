@@ -2,6 +2,7 @@ import { UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { Dropdown, Icon, type DropdownItem } from "../../ui/bits";
 import { useApp } from "../context";
+import { mayStart } from "../agents/model";
 import { AgentAvatar, PersonAvatar } from "../parts";
 import type { Agent, Member, Task } from "../types";
 
@@ -17,8 +18,8 @@ export function assigneePatch(value: string): { agentId: string | null } | { per
   return value.startsWith(PERSON) ? { personId: value.slice(PERSON.length) } : { agentId: value };
 }
 
-export function assigneeItems(agents: readonly Agent[], members: readonly Member[], canCreate = true): DropdownItem<string>[] {
-  const [none, ...rest] = agentItems(agents, canCreate);
+export function assigneeItems(agents: readonly Agent[], members: readonly Member[], canCreate = true, starting = true): DropdownItem<string>[] {
+  const [none, ...rest] = agentItems(agents, canCreate, starting);
   return [
     none!,
     ...members.map((one) => {
@@ -29,15 +30,22 @@ export function assigneeItems(agents: readonly Agent[], members: readonly Member
   ];
 }
 
-export function agentItems(agents: readonly Agent[], canCreate = true): DropdownItem<string>[] {
+/** `starting`: picking one would start it, so those the person may not start are shown as such. */
+export function agentItems(agents: readonly Agent[], canCreate = true, starting = true): DropdownItem<string>[] {
   return [
     { value: NONE, label: "Unassigned", adornment: <Icon as={UserRound} size={16} className="text-muted" /> },
-    ...agents.map((agent) => ({
-      value: agent.id,
-      label: agent.name,
-      description: agent.online ? null : "Offline: the run waits for its machine",
-      adornment: <AgentAvatar agent={agent} size={20} />,
-    })),
+    ...agents
+      .filter((agent) => agent.archived !== true)
+      .map((agent) => {
+        const barred = starting && !mayStart(agent);
+        return {
+          value: agent.id,
+          label: agent.name,
+          description: barred ? "You may not start it" : agent.online ? null : "Offline: the run waits for its machine",
+          disabled: barred,
+          adornment: <AgentAvatar agent={agent} size={20} />,
+        };
+      }),
     ...(canCreate ? [{ value: NEW, label: "New agent…" }] : []),
   ];
 }

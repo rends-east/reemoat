@@ -1,6 +1,8 @@
+import { useAuto } from "../automation/hooks";
+import { STATUS_WORD } from "../automation/words";
 import { useChats } from "../chat/box";
 import { titleOf } from "../chat/model";
-import { FileText, FolderClosed, LayoutGrid, Link2, MessageSquare, Plus, Search, Settings, Users } from "lucide-react";
+import { FileText, FolderClosed, LayoutGrid, Link2, MessageSquare, Plus, Repeat, Search, Settings, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, SEARCH_FIELD, Icon, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
@@ -85,6 +87,8 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
   }, [store, w, searched, offset]);
 
   const writes = rightsOf(state.workspace?.role).write;
+  const auto = useAuto();
+  useEffect(() => void store.automation.load(), [store]);
   const [papers, setPapers] = useState<{ query: string; docs: FoundDoc[] } | null>(null);
   useEffect(() => {
     if (needle === "" || mode !== "all" || !writes) return;
@@ -141,6 +145,12 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     command("projects", "Go to projects", FolderClosed, () => go(href.page("work", "projects"))),
     command("team", "Go to the team", Users, () => go(href.section("team"))),
     ...(writes ? [command("docs", "Go to documents", FileText, () => go(href.section("docs")))] : []),
+    ...(writes
+      ? [
+          command("automation", "Go to automation", Repeat, () => go(href.section("automations"))),
+          command("autopilot", "New autopilot", Plus, () => go(href.page("automations", "new"))),
+        ]
+      : []),
     command("settings", "Go to settings", Settings, () => go(href.section("settings"))),
     ...(writes ? [command("agent", "New agent", Plus, () => ui.newAgent()), command("workspace", "New workspace", Plus, () => ui.newWorkspace())] : []),
   ];
@@ -150,7 +160,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       return { id: one.userId, group: "People", name, lead: <PersonAvatar name={name} size={20} />, label: name, hint: "Person", run: () => go(href.section("team")) };
     }),
     ...state.agents.filter((one) => !one.archived).map((one) => ({
-      id: one.id, group: "Agents", name: one.name, lead: <AgentAvatar agent={one} size={20} />, label: one.name, hint: "Agent", run: () => go(href.section("team")),
+      id: one.id, group: "Agents", name: one.name, lead: <AgentAvatar agent={one} size={20} />, label: one.name, hint: "Agent", run: () => go(writes ? href.agent(one.id) : href.section("team")),
     })),
   ];
 
@@ -205,6 +215,11 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     if (mode === "all") {
       const projects = rankProjects(state.projects, needle).slice(0, 10);
       add(projects.map((one) => project(one.project, "Projects")), projects[0]?.rank ?? 9);
+      const pilots = byRank(auto.list ?? [], (one) => one.title, needle).slice(0, 6);
+      add(
+        pilots.map(({ one }) => ({ id: one.id, group: "Autopilots", lead: <Icon as={Repeat} size={14} />, label: one.title, hint: STATUS_WORD[one.status], run: () => go(href.autopilot(one.id)) })),
+        pilots[0]?.rank ?? 9,
+      );
       const found = byRank(people, (one) => one.name, needle).slice(0, 6);
       add(found.map((one) => one.one), found[0]?.rank ?? 9);
       const docs = papers?.query === needle ? papers.docs : [];

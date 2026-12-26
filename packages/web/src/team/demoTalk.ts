@@ -5,7 +5,7 @@ import { COMMENTS, HISTORY, ME } from "./demoData";
 import { decomposed } from "./talk";
 import type { Agent, Comment, Outcome, Run, Start, Task, TimelineEntry } from "./types";
 
-type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "setMaxRuns">;
+type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts">;
 
 interface World {
   agents: Agent[];
@@ -118,11 +118,5 @@ export function demoTalk({ agents, runs, files, find, queue, publish, runChanged
         if (agentId !== task?.agentId) return [{ index, agentId, reason: "assign" }];
         return task.status === "backlog" ? [{ index, agentId, reason: "status" }] : [];
       }),
-    setMaxRuns: async (_w, agentId, maxRuns) => {
-      const agent = agents.find((one) => one.id === agentId);
-      if (agent === undefined) throw missing();
-      agent.maxRuns = maxRuns;
-      return { ...agent };
-    },
   };
 }

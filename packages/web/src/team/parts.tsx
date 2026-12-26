@@ -3,8 +3,6 @@ import {
 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { isBuiltinAgentId } from "../wire";
-import { AgentGlyph } from "../ui/AgentIcons";
 import { Icon, IconButton, Monogram, SHEET_FOOT, SHEET_HEAD } from "../ui/bits";
 import { copyText } from "../ui/clipboard";
 import { CHECKBOX } from "../ui/kit/Field";
@@ -13,7 +11,8 @@ import { LAYER, useDismissible } from "../ui/overlay";
 import { X } from "lucide-react";
 import { href } from "./route";
 import { dayWords, overdue } from "./ties";
-import type { Agent, Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
+export { AgentAvatar } from "./agents/Avatar";
+import type { Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
 
 export const STATUS_NAME: Record<TaskStatus, string> = {
   backlog: "Backlog",
@@ -102,20 +101,6 @@ export function ProjectChecks({ projects, chosen, onChange }: { projects: readon
         </label>
       ))}
     </fieldset>
-  );
-}
-
-export function AgentAvatar({ agent, size = 24, dim = false }: { agent: Agent | undefined; size?: number; dim?: boolean }): ReactNode {
-  const glyph = Math.round(size * 0.62);
-  return (
-    <span
-      title={agent?.name ?? "Unknown agent"}
-      style={{ width: size, height: size }}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-raised text-2xs font-semibold text-fg ${dim ? "opacity-50" : ""}`}
-    >
-      {agent !== undefined && isBuiltinAgentId(agent.harness) ? <AgentGlyph agent={agent.harness} size={glyph} /> : (agent?.name[0]?.toUpperCase() ?? "?")}
-      <span className="sr-only">{agent?.name ?? "Unknown agent"}</span>
-    </span>
   );
 }
 

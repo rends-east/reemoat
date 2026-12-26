@@ -1,0 +1,49 @@
+import { useState, type ReactNode } from "react";
+import { ApiError, errorText } from "../../http";
+import { Button } from "../../ui/bits";
+import { toast } from "../../ui/Toast";
+import { useApp } from "../context";
+import { Section } from "../people/TeamPage";
+import { rightsOf } from "../roles";
+import type { Workspace } from "../types";
+import { QuietFields } from "./Fields";
+import { quietBody, quietDraft, quietProblem, type QuietDraft } from "./form";
+import { quietWords } from "./words";
+
+export function QuietSection({ workspace }: { workspace: Workspace }): ReactNode {
+  const { store } = useApp();
+  const [draft, setDraft] = useState<QuietDraft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const saved = quietDraft(workspace.quiet);
+  const shown = draft ?? saved;
+  const problem = quietProblem(shown);
+  const changed = draft !== null && JSON.stringify(quietBody(draft)) !== JSON.stringify(quietBody(saved));
+
+  const save = async (): Promise<void> => {
+    setError(null);
+    try {
+      await store.client.patchWorkspace(workspace.id, { quiet: quietBody(shown) });
+      await store.enter(workspace.slug);
+      toast("ok", "Saved");
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+      else setError(errorText(cause));
+    }
+  };
+
+  return (
+    <Section title="Quiet hours">
+      <p className="mb-2 text-xs text-muted">No schedule fires in these hours; one firing follows when they end. An autopilot may have its own.</p>
+      {rightsOf(workspace.role).settings ? (
+        <>
+          <QuietFields value={shown} onChange={setDraft} inherit={null} />
+          {problem !== null && <p role="alert" className="mt-1 text-xs text-danger">{problem}</p>}
+          {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
+          <Button className="mt-2" tone="primary" disabled={!changed || problem !== null} onClick={() => void save()}>Save quiet hours</Button>
+        </>
+      ) : (
+        <p className="text-sm">{quietWords(workspace.quiet)}</p>
+      )}
+    </Section>
+  );
+}

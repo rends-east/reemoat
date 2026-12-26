@@ -1,6 +1,10 @@
+import { realAgents, type AgentApi } from "./agents/api";
+import { filledAgent } from "./agents/model";
 import { realChat, type ChatApi } from "./chat/api";
 import { realViews, type ViewsApi } from "./views/api";
 import { realDocs, type DocsApi } from "./docs/api";
+import { realAutomation, type AutoApi } from "./automation/api";
+import type { Quiet } from "./automation/types";
 import { authHeader, changePassword, clearSession, createMachine, currentCredential, login, logout, machines as ownedAndShared, me, mintEnrollment, mintToken, onPasswordOwed, renameMachine, revokeMachine } from "../cp";
 import { fileRefusal, readFile, readFiles } from "./files";
 import { filledTask, sortedLabels } from "./ties";
@@ -8,7 +12,7 @@ import { browserSessionDeps, type SessionDeps } from "./session/connection";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Role, RowAction, Run, RunEvent, Start, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 
 export interface NewTaskInput {
@@ -112,6 +116,14 @@ export interface NewAgentInput {
   instructions?: string;
   mode?: FolderMode;
   maxRuns?: number;
+  description?: string;
+  avatarEmoji?: string | null;
+  starters?: Starter[];
+  model?: string | null;
+  effort?: string | null;
+  args?: string[];
+  access?: AgentAccess;
+  toolDetails?: "everyone" | "restricted";
 }
 
 /** Set by the demo alone, for what the contract has no API for yet. */
@@ -131,7 +143,7 @@ export interface NewWorkspaceInput {
   prefix?: string;
 }
 
-export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number; childDone: boolean }>;
+export type WorkspacePatch = Partial<{ name: string; description: string; context: string; prefix: string; chainLimit: number; childDone: boolean; quiet: Quiet | null }>;
 export type ProjectFields = Partial<{
   description: string;
   status: ProjectStatus;
@@ -156,6 +168,8 @@ export interface TeamClient {
   chat: ChatApi;
   views: ViewsApi;
   docs: DocsApi;
+  automation: AutoApi;
+  agent: AgentApi;
   /** What a page at an agent's session reaches its machine through. */
   sessions: SessionDeps;
   me(): Promise<Person>;
@@ -201,7 +215,6 @@ export interface TeamClient {
   joinProject(w: string, id: string): Promise<Project>;
   archivedAgents(w: string): Promise<Agent[]>;
   restoreAgent(w: string, id: string, machineId: string): Promise<Agent>;
-  setMaxRuns(w: string, agentId: string, maxRuns: number): Promise<Agent>;
   timeline(w: string, taskId: string): Promise<{ entries: TimelineEntry[]; truncated: { comments: boolean; events: boolean } }>;
   /** `key` makes a repeat answer the first comment and start nothing. */
   comment(w: string, taskId: string, input: NewComment, key: string): Promise<{ comment: Comment; outcomes: Outcome[] }>;
@@ -353,13 +366,13 @@ function feedDeps(client: TeamClient, w: string): FeedDeps {
   };
 }
 
-/** A guest is told an agent's name and id alone. */
-export const filledAgent = (agent: Partial<Agent> & { id: string; name: string }): Agent => ({
-  machineId: "", harness: "", cwd: "", instructions: "", online: true, busy: false, ...agent,
-});
+/** A row about a document or an autopilot is told with no task; the inbox routes take its id in the task's place. */
+export const filledRow = (row: InboxRow): InboxRow => {
+  const about = row.docId ?? row.autopilotId;
+  return about ? { ...row, taskId: about, key: "" } : row;
+};
 
-/** A row about a document is told with no task; the inbox routes take the document's id in its place. */
-export const filledRow = (row: InboxRow): InboxRow => (row.docId ? { ...row, taskId: row.docId, key: "" } : row);
+export { filledAgent };
 
 export function createRealClient(): TeamClient {
   const ws = (w: string): string => `/workspaces/${enc(w)}`;
@@ -368,6 +381,8 @@ export function createRealClient(): TeamClient {
     chat: realChat(),
     views: realViews(),
     docs: realDocs(() => authHeader(currentCredential()) ?? {}),
+    automation: realAutomation(),
+    agent: realAgents(() => authHeader(currentCredential()) ?? {}),
     sessions: browserSessionDeps(() => authHeader(currentCredential()) ?? {}),
     me: () => me(),
     signedIn: () => currentCredential() !== null,
@@ -414,7 +429,6 @@ export function createRealClient(): TeamClient {
     joinProject: (w, id) => call("POST", `${ws(w)}/projects/${enc(id)}/join`),
     archivedAgents: async (w) => (await call<{ agents: Agent[] }>("GET", `${ws(w)}/agents?archived=1`)).agents.filter((one) => one.archived).map(filledAgent),
     restoreAgent: (w, id, machineId) => call("POST", `${ws(w)}/agents/${enc(id)}/restore`, { machineId }),
-    setMaxRuns: (w, id, maxRuns) => call("PATCH", `${ws(w)}/agents/${enc(id)}`, { maxRuns }),
     timeline: (w, t) => call("GET", `${ws(w)}/tasks/${enc(t)}/timeline`),
     comment: (w, t, input, key) => call("POST", `${ws(w)}/tasks/${enc(t)}/comments`, input, { "idempotency-key": key }),
     previewComment: (w, t, input) => call("POST", `${ws(w)}/tasks/${enc(t)}/comments/preview`, input),

@@ -83,11 +83,11 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
             <div className="flex flex-col items-center gap-3 py-10 text-center">
               <AgentAvatar agent={agent} size={48} />
               <h2 className="text-lg font-semibold">Hi, this is {agent?.name ?? "your agent"}</h2>
-              <p className="max-w-sm text-sm text-muted">{agent?.instructions || "Ask about the work, or hand over something small."}</p>
+              <p className="max-w-sm text-sm text-muted">{agent?.description || "Ask about the work, or hand over something small."}</p>
               {!archived && (
                 <div className="flex flex-col items-center gap-2">
-                  {SUGGESTIONS.map((one) => (
-                    <Button key={one} size="sm" onClick={() => input.current?.say(one)}>{one}</Button>
+                  {(agent?.starters?.length ? agent.starters : SUGGESTIONS.map((one) => ({ label: one, text: one }))).map((one, at) => (
+                    <Button key={at} size="sm" onClick={() => input.current?.say(one.text)}>{one.label}</Button>
                   ))}
                 </div>
               )}

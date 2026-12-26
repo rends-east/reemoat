@@ -6,6 +6,7 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
+import { mayStart } from "../agents/model";
 import type { Agent, Run } from "../types";
 import { useChats } from "./box";
 import { EMPTY_INPUT, keyedSend, readInput, returned, type Chat, type Input } from "./model";
@@ -33,6 +34,7 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
   const uploads = useUploads(slot);
   const files = sendable(uploads);
   const archived = chat.status === "archived";
+  const barred = agent !== undefined && (agent.archived === true || !mayStart(agent));
 
   const write = (next: Input): void => {
     setInput(next);
@@ -56,11 +58,11 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
 
   const attached = input.files.length + files.ids.length;
   const empty = input.text.trim() === "" && attached === 0;
-  const held = archived || empty || busy || files.waiting || files.failed;
+  const held = archived || barred || empty || busy || files.waiting || files.failed;
 
   const send = async (from: Input): Promise<void> => {
     const fileIds = [...from.files.map((one) => one.id), ...files.ids];
-    if (archived || busy || files.waiting || files.failed || (from.text.trim() === "" && fileIds.length === 0)) return;
+    if (archived || barred || busy || files.waiting || files.failed || (from.text.trim() === "" && fileIds.length === 0)) return;
     const next = keyedSend(from, fileIds, newKey);
     write(next);
     setBusy(true);
@@ -88,6 +90,7 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
         </p>
       )}
       {archived && <p className="mb-1.5 text-xs text-muted">This chat is archived. Restore it to write.</p>}
+      {barred && <p className="mb-1.5 text-xs text-muted">{agent?.archived === true ? "This agent is archived, so the chat is read only." : "You may no longer start this agent, so the chat is read only."}</p>}
       {drafts.some((one) => one.chatId === chat.id) && !busy && back === null && <p className="mb-1.5 text-xs text-muted">A returned message is waiting. It comes here once the input is empty.</p>}
       {error !== null && <p role="alert" className="mb-1.5 text-xs text-danger">{error}</p>}
       <div className={`${target.over ? "bg-raised" : "bg-surface"} rounded-2xl border border-edge-strong p-2 shadow-sm`}>

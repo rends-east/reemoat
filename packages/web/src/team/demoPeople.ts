@@ -1,7 +1,7 @@
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
 import { blankProject, DEMO_PROJECTS, ME, T0 } from "./demoData";
-import type { Agent, Invitation, Link, Member, OwnInvitation, PrivateProject, Project, Workspace } from "./types";
+import type { Invitation, Link, Member, OwnInvitation, PrivateProject, Project, Workspace } from "./types";
 
 const DAY = 86_400_000;
 
@@ -10,7 +10,6 @@ type PeopleCalls = Pick<
   | "workspaces" | "createWorkspace" | "patchWorkspace" | "pinWorkspace" | "leaveWorkspace" | "deleteWorkspace" | "members" | "changeMember" | "setGuestProjects" | "removeMember"
   | "invitations" | "invite" | "withdrawInvitation" | "myInvitations" | "myInvitation" | "acceptInvitation" | "declineInvitation" | "links" | "createLink" | "revokeShareLink"
   | "showLink" | "joinByLink" | "projects" | "createProject" | "patchProject" | "projectPeople" | "addPeople" | "removePerson" | "privateProjects" | "joinProject"
-  | "archivedAgents" | "restoreAgent"
 >;
 
 const person = (userId: string, name: string, role: Member["role"], projects?: string[]): Member => ({
@@ -18,7 +17,7 @@ const person = (userId: string, name: string, role: Member["role"], projects?: s
 });
 
 /** People, projects and settings of the stand-in, kept for the life of the page. */
-export function demoPeople(agents: Agent[], rekey: (prefix: string) => void, projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }))): PeopleCalls {
+export function demoPeople(rekey: (prefix: string) => void, projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }))): PeopleCalls {
   const workspaces: Workspace[] = [
     { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, chainLimit: 10, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done." },
   ];
@@ -30,7 +29,6 @@ export function demoPeople(agents: Agent[], rekey: (prefix: string) => void, pro
     { id: "i_demo", email: "rin@example.com", role: "member", invitedBy: "u_kim", createdAt: T0 - DAY, expiresAt: T0 + 6 * DAY, workspace: { id: "w_hill", name: "Hillside", slug: "hillside" }, state: "pending", inviter: { name: "Kim" } },
   ];
   let link: Link | null = { code: "demo", role: "member", expiresAt: T0 + 5 * DAY, usesLeft: 8, createdBy: ME };
-  let archived: Agent[] = [{ id: "g_old", name: "Nightly", machineId: "m_attic", harness: "codex", cwd: "/srv/nightly", instructions: "", online: false, busy: false, archived: true }];
   let serial = 0;
   const fresh = (prefix: string): string => `${prefix}_new${(serial += 1)}`;
   const missing = (): ApiError => new ApiError(404, "not_found", "not found");
@@ -150,15 +148,6 @@ export function demoPeople(agents: Agent[], rekey: (prefix: string) => void, pro
       projects.push(project);
       listed.set(id, [...(listed.get(id) ?? []), ME]);
       return project;
-    },
-    archivedAgents: async () => [...archived],
-    restoreAgent: async (_w, id, machineId) => {
-      const found = archived.find((one) => one.id === id);
-      if (found === undefined) throw missing();
-      archived = archived.filter((one) => one.id !== id);
-      const agent = { ...found, machineId, archived: false, online: true };
-      agents.push(agent);
-      return agent;
     },
   };
 }

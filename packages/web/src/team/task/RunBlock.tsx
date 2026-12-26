@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, DangerButton, Icon, IconButton, Spinner, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { WorkingMark } from "../../ui/Mark";
+import { AgentName } from "../agents/AgentLink";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
 import { ago, AgentAvatar, copy, duration, Modal } from "../parts";
@@ -24,13 +25,15 @@ export const RUN_WORD: Record<Run["status"], string> = {
 
 const TAIL = 4;
 
-const CAUSE_WORD: Record<string, string> = {
+export const CAUSE_WORD: Record<string, string> = {
   assign: "assigned",
   status: "moved out of the backlog",
   comment: "a comment",
   retry: "retried",
   blockers_done: "what it waited for is done",
   child_done: "subtasks are done",
+  wakeup: "a wake-up",
+  autopilot: "an autopilot",
 };
 
 export function RunBlock({ run, answered = false }: { run: Run; answered?: boolean }): ReactNode {
@@ -67,10 +70,12 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
   return (
     <div id={run.id} className="rounded-lg border border-edge bg-surface">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <AgentAvatar agent={agent} size={22} />
+          <AgentName agent={rights.write ? agent : undefined} fallback={agent?.name ?? "Agent"} className="truncate text-sm font-medium" />
+        </span>
         <button type="button" aria-expanded={rights.runDetails ? open : undefined} disabled={!rights.runDetails} onClick={() => setOpen(!open)} className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left">
           {rights.runDetails && <Icon as={ChevronRight} size={14} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />}
-          <AgentAvatar agent={agent} size={22} />
-          <span className="truncate text-sm font-medium">{agent?.name ?? "Agent"}</span>
           {run.status === "running" ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand">
               <WorkingMark />
@@ -144,7 +149,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
               <Icon as={ScrollText} size={13} />
               Full log
             </Button>
-            {!active && rights.write && (
+            {!active && rights.write && run.taskId && (
               <>
                 <Button size="sm" tone="ghost" onClick={() => retry(false)}>
                   <Icon as={RotateCcw} size={13} />

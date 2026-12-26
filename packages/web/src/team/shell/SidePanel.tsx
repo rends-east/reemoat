@@ -1,12 +1,14 @@
-import { AlertCircle, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Plus, Search, SlidersHorizontal, UserRound } from "lucide-react";
-import { useState, type ComponentType, type ReactNode } from "react";
+import { AlertCircle, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Plus, Repeat, Search, SlidersHorizontal, UserRound } from "lucide-react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useAuto } from "../automation/hooks";
+import { groupAutopilots } from "../automation/words";
 import { Icon, IconButton } from "../../ui/bits";
 import { useApp } from "../context";
 import { DocTree } from "../docs/DocTree";
 import { InboxList } from "../inbox/InboxList";
 import { AgentAvatar, StatusMark } from "../parts";
 import { rightsOf } from "../roles";
-import { go, href, type Route, type Section } from "../route";
+import { go, href, type Route } from "../route";
 import { isActive, type Task } from "../types";
 import { arranged } from "../views/arrange";
 import { useViews } from "../views/box";
@@ -59,16 +61,29 @@ const soon = href.page;
 export function SidePanel({ route }: { route: Route }): ReactNode {
   if (route.section === "work") return <WorkPanel route={route} />;
   if (route.section === "team") return <TeamPanel />;
+  if (route.section === "automations") return <AutomationPanel route={route} />;
   if (route.section === "docs") return <DocTree openId={route.page === "d" ? route.id : null} />;
-  const rows: Partial<Record<Section, [string, string][]>> = {
-    automations: [["All", "all"], ["List", "list"], ["Templates", "templates"]],
-  };
+  return (
+    <Row to={soon(route.section, "")} active={route.page === ""}>
+      Overview
+    </Row>
+  );
+}
+
+function AutomationPanel({ route }: { route: Route }): ReactNode {
+  const { store } = useApp();
+  const auto = useAuto();
+  useEffect(() => void store.automation.load(), [store]);
   return (
     <>
-      {(rows[route.section] ?? [["Overview", ""]]).map(([name, page]) => (
-        <Row key={name} to={soon(route.section, page)} active={route.page === page}>
-          {name}
-        </Row>
+      <Row icon={Repeat} to={href.section("automations")} active={route.page === ""}>All autopilots</Row>
+      {groupAutopilots(auto.list ?? []).map((group) => (
+        <div key={group.title}>
+          <Title>{group.title}</Title>
+          {group.items.map((one) => (
+            <Row key={one.id} to={href.autopilot(one.id)} active={route.id === one.id}>{one.title}</Row>
+          ))}
+        </div>
       ))}
     </>
   );
@@ -166,10 +181,10 @@ function TeamPanel(): ReactNode {
       ))}
       {working.length === 0 && <p className="px-2 py-1 text-xs text-faint">Nobody is working.</p>}
       <Title action={rightsOf(state.workspace?.role).write && <IconButton icon={Plus} label="New agent" size="sm" onClick={ui.newAgent} />}>Agents</Title>
-      {state.agents.map((agent) => (
+      {state.agents.filter((one) => one.archived !== true).map((agent) => (
         <Row
           key={agent.id}
-          to={href.section("team")}
+          to={rightsOf(state.workspace?.role).write ? href.agent(agent.id) : href.section("team")}
           lead={<AgentAvatar agent={agent} size={20} dim={!agent.online} />}
           trailing={!agent.online && <span className="text-2xs text-faint">offline</span>}
         >

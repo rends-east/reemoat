@@ -4,6 +4,7 @@ import { ApiError } from "../../http";
 import { Icon, IconButton, MENU_BOX, menuRow } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
+import { mayStart } from "../agents/model";
 import { AgentAvatar, PersonAvatar } from "../parts";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
@@ -93,7 +94,7 @@ export function Composer({
   // A guest calls no agent and not everybody.
   const people = useMemo<Mention[]>(
     () => [
-      ...(rights.write ? state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name })) : []),
+      ...(rights.write ? state.agents.filter((one) => !one.archived).map((one): Mention => ({ type: "agent", id: one.id, name: one.name, ...(!mayStart(one) && { note: "may not start" }) })) : []),
       ...state.members.filter((one) => one.userId !== state.me?.id).map((one): Mention => ({ type: "member", id: one.userId, name: one.name || one.email || "Somebody" })),
       ...(rights.write ? [{ type: "all", id: "all", name: "all" } satisfies Mention] : []),
     ],
@@ -209,7 +210,7 @@ export function Composer({
               >
                 {one.type === "agent" ? <AgentAvatar agent={state.agents.find((agent) => agent.id === one.id)} size={20} /> : <PersonAvatar name={one.name} size={20} />}
                 <span className="min-w-0 flex-1 truncate">{one.name}</span>
-                <span className="text-2xs text-faint">{MENTION_TYPE_NAME[one.type]}</span>
+                <span className="text-2xs text-faint">{one.note ?? MENTION_TYPE_NAME[one.type]}</span>
               </button>
             ))}
           </div>

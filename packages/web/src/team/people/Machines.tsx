@@ -1,16 +1,17 @@
 import { Copy, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { controlPlaneOrigin } from "../../native";
 import { ApiError, errorText } from "../../http";
 import { Button, DangerButton, FIELD, Icon, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Field } from "../../ui/kit/Field";
+import { AgentName } from "../agents/AgentLink";
 import { NewAgent } from "../board/NewAgent";
 import { useApp } from "../context";
-import { copy, Modal } from "../parts";
+import { copy, day, Modal } from "../parts";
 import { rightsOf } from "../roles";
-import type { Enrollment, OwnMachine } from "../types";
+import type { Enrollment, Machine, OwnMachine } from "../types";
 import { linkStep, removalWords } from "./machineWords";
 import { Section } from "./TeamPage";
 
@@ -82,7 +83,8 @@ export function Machines(): ReactNode {
                   <>
                     <span className="min-w-0 flex-1 basis-40">
                       <span className="block truncate text-sm font-medium">{machine.name}</span>
-                      <span className="block truncate text-xs text-muted">{[standing, seen?.harnesses.map((one) => one.name).join(", ")].filter(Boolean).join(" · ")}</span>
+                      <span className="block truncate text-xs text-muted">{[standing, seen?.harnesses.map((one) => one.name).join(", "), since(seen)].filter(Boolean).join(" · ")}</span>
+                      <Living machineId={machine.id} />
                     </span>
                     <span className="ml-auto flex flex-wrap items-center gap-1">
                       <Button size="sm" ariaLabel={`Set up ${machine.name} again`} onClick={() => void again(machine)}>Set up again</Button>
@@ -94,6 +96,21 @@ export function Machines(): ReactNode {
               </li>
             );
           })}
+        </ul>
+      )}
+      {state.machines.some((one) => !one.mine) && (
+        <ul aria-label="Machines of others" className="mt-2 divide-y divide-edge rounded-lg border border-edge">
+          {state.machines
+            .filter((one) => !one.mine)
+            .map((one) => (
+              <li key={one.id} className="px-3 py-2">
+                <span className="block truncate text-sm font-medium">{one.name}</span>
+                <span className="block truncate text-xs text-muted">
+                  {[one.ownerName && `${one.ownerName}’s`, one.online ? "Online" : "Offline", one.harnesses.map((each) => each.name).join(", "), since(one)].filter(Boolean).join(" · ")}
+                </span>
+                <Living machineId={one.id} />
+              </li>
+            ))}
         </ul>
       )}
       {unheard && (
@@ -127,6 +144,25 @@ export function Machines(): ReactNode {
         />
       )}
     </Section>
+  );
+}
+
+const since = (machine: Machine | undefined): string | null => (machine?.online === false && machine.offlineSince != null ? `offline since ${day(machine.offlineSince)}` : null);
+
+function Living({ machineId }: { machineId: string }): ReactNode {
+  const { state } = useApp();
+  const here = state.agents.filter((one) => one.machineId === machineId && one.archived !== true);
+  if (here.length === 0) return null;
+  return (
+    <span className="block text-xs text-muted">
+      Agents:{" "}
+      {here.map((one, at) => (
+        <Fragment key={one.id}>
+          {at > 0 && ", "}
+          <AgentName agent={one} />
+        </Fragment>
+      ))}
+    </span>
   );
 }
 
@@ -315,7 +351,7 @@ function Remove({ machine, onClose, onDone }: { machine: OwnMachine; onClose: ()
         </>
       }
     >
-      <p className="text-sm">{removalWords(state.agents.filter((agent) => agent.machineId === machine.id))}</p>
+      <p className="text-sm">{removalWords(state.agents.filter((agent) => agent.machineId === machine.id && agent.archived !== true))}</p>
       <p className="mt-2 text-xs text-muted">It is taken off your account, in every workspace, and would have to be added again.</p>
     </Modal>
   );

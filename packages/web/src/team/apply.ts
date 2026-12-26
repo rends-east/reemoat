@@ -1,3 +1,4 @@
+import { toldAgent } from "./agents/model";
 import { upsertComment } from "./talk";
 import { filledTask, sortedLabels } from "./ties";
 import type { Agent, FeedEvent, Label, Member, Project, Run, Task, TimelineEntry, Workspace } from "./types";
@@ -65,7 +66,9 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
     case "workspace.changed": {
       const before = held.workspace;
       if (before === null || before.id !== event.data.id) return { patch: {} };
-      const workspace = { ...before, ...event.data, role: before.role, pinned: before.pinned };
+      // Cleared quiet hours are told by their absence from a whole row.
+      const cleared = event.data.chainLimit !== undefined && event.data.quiet === undefined;
+      const workspace = { ...before, ...event.data, ...(cleared && { quiet: null }), role: before.role, pinned: before.pinned };
       const patch = { workspace, workspaces: upsert(held.workspaces, workspace) };
       // Every task's key carries the prefix.
       return workspace.prefix === before.prefix ? { patch } : { patch, reread: true };
@@ -114,7 +117,7 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
       };
     }
     case "agent.created":
-      return { patch: { agents: upsert(held.agents, event.data) } };
+      return { patch: { agents: upsert(held.agents, toldAgent(held.agents.find((one) => one.id === event.data.id), event.data)) } };
     case "task.created":
     case "task.changed":
       return { patch: { tasks: upsert(held.tasks, filledTask(event.data)) } };

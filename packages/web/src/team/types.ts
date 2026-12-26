@@ -1,3 +1,5 @@
+import type { Quiet } from "./automation/types";
+
 export const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
 export type TaskStatus = (typeof STATUSES)[number];
 
@@ -85,6 +87,23 @@ export interface Task {
   duplicateOf: string | null;
 }
 
+export interface AgentMay {
+  start: boolean;
+  edit: boolean;
+  access: boolean;
+  secrets: boolean;
+}
+
+export type AgentAvatarValue = { emoji: string } | { image: string } | null;
+
+export interface Starter {
+  label: string;
+  text: string;
+}
+
+export type AgentAccess = { mode: "private" } | { mode: "public_to"; targets: ({ type: "workspace" } | { type: "member"; id: string })[] };
+
+/** All past `online` is told only to who may read the agent in full. */
 export interface Agent {
   id: string;
   name: string;
@@ -97,7 +116,25 @@ export interface Agent {
   archived?: boolean;
   mode?: FolderMode;
   maxRuns?: number;
+  description?: string;
+  avatar?: AgentAvatarValue;
+  may?: AgentMay;
+  starters?: Starter[];
+  /** Null is the runtime's own default. */
+  model?: string | null;
+  effort?: string | null;
+  envKeys?: number;
+  access?: AgentAccess;
+  toolDetails?: "everyone" | "restricted";
+  owner?: { id: string; name: string };
+  offlineSince?: number | null;
+  load?: "working" | "queued" | "idle";
+  ready?: { state: "ok" | "wait" | "no"; reason: string | null };
+  updatedAt?: number;
 }
+
+/** As one agent is read by itself: the list in the store keeps no arguments, which may hold secrets. */
+export type AgentDetail = Agent & { args?: string[] };
 
 export type FolderMode = "in_place" | "worktree";
 
@@ -107,6 +144,9 @@ export interface Machine {
   online: boolean;
   harnesses: { id: string; name: string }[];
   mine: boolean;
+  ownerName?: string;
+  offlineSince?: number | null;
+  takesSettings?: boolean;
 }
 
 /** A machine of the person's own, as the identity server names it. */
@@ -142,6 +182,8 @@ export interface Workspace {
   chainLimit?: number;
   /** Whether closing subtasks starts the parent's agent. */
   childDone?: boolean;
+  /** Hours in which no schedule fires, for every autopilot without its own. */
+  quiet?: Quiet | null;
 }
 
 export interface Member {
@@ -244,7 +286,10 @@ export type FeedEvent =
   | { seq: number; kind: "doc.changed"; data: { id: string; revision: number } }
   | { seq: number; kind: "doc.deleted"; data: { id: string } }
   | { seq: number; kind: "docs.tree"; data: Record<string, never> }
-  | { seq: number; kind: "doc.comments"; data: { docId: string } };
+  | { seq: number; kind: "doc.comments"; data: { docId: string } }
+  | { seq: number; kind: "autopilot.changed" | "autopilot.deleted"; data: { id: string } }
+  | { seq: number; kind: "autopilot.firing"; data: { autopilotId: string; fireId: string; status: string } }
+  | { seq: number; kind: "wakeups.changed"; data: { taskId: string } };
 
 export type MentionType = "agent" | "member" | "all";
 
@@ -310,6 +355,7 @@ export interface InboxRow {
   /** The document's id where the row is about one, as the inbox routes take it. */
   taskId: string;
   docId?: string | null;
+  autopilotId?: string | null;
   key: string;
   title: string;
   unread: boolean;

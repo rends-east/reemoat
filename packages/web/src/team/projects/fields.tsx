@@ -67,7 +67,7 @@ export function LeadName({ leadType, leadId }: Lead): ReactNode {
 export function LeadPick({ lead, writes, onChange }: { lead: Lead; writes: boolean; onChange: (next: Lead) => void }): ReactNode {
   const { state } = useApp();
   if (!writes) return <LeadName {...lead} />;
-  const [none, ...rest] = assigneeItems(state.agents, state.members, false);
+  const [none, ...rest] = assigneeItems(state.agents, state.members, false, false);
   const items: DropdownItem<string>[] = [{ ...none!, label: "No lead" }, ...rest.map((one) => ({ ...one, description: null }))];
   const value = lead.leadId === null ? "" : lead.leadType === "person" ? `person:${lead.leadId}` : lead.leadId;
   return (

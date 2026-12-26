@@ -10,7 +10,7 @@ import { go, href, type Section } from "../route";
 import { Switcher } from "./Switcher";
 
 export const SECTION_NAME: Record<Section, string> = {
-  work: "Work", docs: "Documents", team: "Team", chat: "Chat", automations: "Automations", settings: "Settings", help: "Help",
+  work: "Work", docs: "Documents", team: "Team", chat: "Chat", automations: "Automation", settings: "Settings", help: "Help",
 };
 
 const MAIN: readonly [Section, ComponentType<{ size?: number | string; className?: string }>][] = [
@@ -79,7 +79,7 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
           item("New task", Plus, () => ui.newTask(), false, hasDraft() ? <span className="absolute -top-0.5 -right-1 h-1.5 w-1.5 rounded-full bg-brand" /> : null)}
         {item("Search", Search, ui.search)}
         <span className="my-1 h-px w-6 shrink-0 bg-edge" />
-        {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && (one !== "docs" || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one)))}
+        {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one)))}
         <span className="flex-1" />
         {item("Limits", Gauge, () => go(href.section("settings")))}
         {item("Help", CircleHelp, () => go(href.section("help")), section === "help")}

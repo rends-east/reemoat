@@ -174,7 +174,8 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
 
   // A blob: URL inherits this origin, which holds reemoat.credential: it may reach an anchor only as a save (Q5.71).
   const objectUrls = files.filter((f) => /URL\.createObjectURL\(/.test(stripComments(src(f)))).sort();
-  check("object URLs are made in two files", objectUrls, ["ui/ImagePreview.tsx", "ui/download.ts"]);
+  // An agent's avatar is read with the credential and drawn by an <img> alone, never an anchor.
+  check("object URLs are made in three files", objectUrls, ["team/agents/Avatar.tsx", "ui/ImagePreview.tsx", "ui/download.ts"]);
   check("and neither names a target", objectUrls.filter((f) => /\btarget\b/.test(stripComments(src(f)))), []);
   check(
     "the one anchor built in script is download.ts's",

@@ -3,8 +3,10 @@ import { ApiError, errorText } from "../http";
 import { ChatBox } from "./chat/box";
 import { ViewsBox } from "./views/box";
 import { DocsBox } from "./docs/box";
+import { AutoBox } from "./automation/box";
 import { openTabs, tabName } from "./docs/tab";
 import type { NewAgentInput, NewTaskInput, NewWorkspaceInput, Person, ProjectPatch, ProjectTasks, TaskMove, TaskPatch, TeamClient, BatchAnswer, BatchInput, WrittenTask } from "./api";
+import { AGENT_REFUSALS, filledAgent } from "./agents/model";
 import { applyEvent, deletedTasks, upsert } from "./apply";
 import { wholeRefusal } from "./board/select";
 import { Tickets, Uploads } from "./files";
@@ -28,6 +30,8 @@ export interface TeamState extends InboxState {
   workspace: Workspace | null;
   tasks: Task[];
   agents: Agent[];
+  /** Moved by every word of an agent or one of its runs, so that its page reads again. */
+  agentTicks: ReadonlyMap<string, number>;
   machines: Machine[];
   members: Member[];
   projects: Project[];
@@ -49,7 +53,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], agentTicks: new Map(), machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -67,6 +71,7 @@ export class TeamStore {
   readonly chat: ChatBox;
   readonly views: ViewsBox;
   readonly docs: DocsBox;
+  readonly automation: AutoBox;
 
   private constructor(
     readonly client: TeamClient,
@@ -97,6 +102,11 @@ export class TeamStore {
       refused: onFailure,
       signedOut: () => this.signedOut(),
       storage: typeof window === "undefined" ? null : window.localStorage,
+    });
+    this.automation = AutoBox.create({
+      api: client.automation,
+      workspace: () => (rightsOf(this.value.workspace?.role).write ? (this.value.workspace?.id ?? null) : null),
+      signedOut: () => this.signedOut(),
     });
     this.docs = DocsBox.create({
       api: client.docs,
@@ -206,6 +216,7 @@ export class TeamStore {
     this.chat.reset();
     this.views.reset();
     this.docs.drop();
+    this.automation.reset();
     this.client.forget();
     this.set({ ...EMPTY, phase: "signedout" });
   }
@@ -233,6 +244,7 @@ export class TeamStore {
     this.chat.reset();
     this.views.reset();
     this.docs.reset();
+    this.automation.reset();
     nameAddresses(workspace.slug);
     this.set({ ...EMPTY, me: this.state.me, workspaces: this.state.workspaces, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspace });
     try {
@@ -291,6 +303,7 @@ export class TeamStore {
     this.chat.reset();
     this.views.reset();
     this.docs.reset();
+    this.automation.reset();
     nameAddresses(null);
     this.set({ ...EMPTY, me: this.state.me, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
     const next = workspaces[0];
@@ -451,12 +464,24 @@ export class TeamStore {
     this.chat.heard(event);
     this.views.heard(event);
     this.docs.heard(event);
+    this.automation.heard(event);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
+    if (event.kind === "run.changed") this.agentMoved(event.data.agentId);
+    else if (event.kind === "agent.created") this.agentMoved(event.data.id);
     // Read once after a group, however many of its events ask for it.
     if (reread && this.grouping) this.stale = true;
     else if (reread) void this.refreshTasks();
     if (event.kind === "task.changed" && this.state.files.has(event.data.id)) void this.loadFiles(event.data.id);
+  }
+
+  private agentMoved(id: string): void {
+    this.set({ agentTicks: new Map(this.state.agentTicks).set(id, (this.state.agentTicks.get(id) ?? 0) + 1) });
+  }
+
+  /** What a change to an agent answered, without waiting for the feed. */
+  agentSaid(agent: Agent): void {
+    this.apply({ seq: 0, kind: "agent.created", data: agent });
   }
 
   async loadTask(id: string): Promise<void> {
@@ -630,7 +655,7 @@ export class TeamStore {
     let made: Agent | null = null;
     await this.guard(async () => {
       made = await this.client.createAgent(w, input);
-      this.set({ agents: upsert(this.state.agents, made) });
+      this.set({ agents: upsert(this.state.agents, filledAgent(made)) });
     });
     return made;
   }
@@ -654,7 +679,7 @@ export class TeamStore {
 
   private refusal(cause: unknown): void {
     if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
-    else this.onFailure(projectRefusal(cause) ?? (ApiError.isApiError(cause) ? REFUSALS[cause.code] : undefined) ?? errorText(cause));
+    else this.onFailure(projectRefusal(cause) ?? (ApiError.isApiError(cause) ? (REFUSALS[cause.code] ?? AGENT_REFUSALS[cause.code]) : undefined) ?? errorText(cause));
   }
 }
 

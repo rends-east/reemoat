@@ -17,6 +17,7 @@ import { closed, hiddenWords } from "../ties";
 import { isActive, type Task } from "../types";
 import { Composer } from "../comments/Composer";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
+import { Wakeups } from "../automation/Wakeups";
 import { Activity } from "./Activity";
 import { Editable } from "./Editable";
 import { Props, StatusField } from "./Props";
@@ -188,6 +189,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
               )}
               <Description key={task.id} task={task} writes={writes} />
               <Subtasks task={task} writes={writes} />
+              {writes && <Wakeups task={task} />}
               <Activity task={task} runs={own} />
             </div>
           </div>

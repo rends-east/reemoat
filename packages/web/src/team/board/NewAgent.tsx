@@ -1,38 +1,39 @@
 import { useState, type ReactNode } from "react";
-import { Button, Dropdown, Empty, FIELD } from "../../ui/bits";
+import { Button, Empty } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Field } from "../../ui/kit/Field";
+import { AccessPick, AREA, ModelFields, WhereFields, WhoFields } from "../agents/AgentFields";
+import { accessOf, createInput, EMPTY_FIELDS, fieldsProblem, type AccessChoice, type Copy, type Fields } from "../agents/model";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { go, href } from "../route";
-import type { FolderMode } from "../types";
+import type { Agent } from "../types";
 
-const FOLDER_MODES: { value: FolderMode; name: string; about: string }[] = [
-  { value: "in_place", name: "In the folder itself", about: "One run at a time, on your files as they are; nothing is committed or switched for you." },
-  { value: "worktree", name: "In a copy of it", about: "Your folder is left as it is, and the work comes back as a branch." },
-];
-
-export function NewAgent({ onClose, on }: { onClose: () => void; on?: string }): ReactNode {
+/** A new agent, or a copy of one: an ordinary create either way. */
+export function NewAgent({ onClose, on, from, image, onMade }: { onClose: () => void; on?: string; from?: Copy; image?: () => Promise<Blob>; onMade?: (made: Agent) => void }): ReactNode {
   const { store, state } = useApp();
   const mine = state.machines.filter((machine) => machine.mine);
-  const [name, setName] = useState("");
   const first = mine.find((one) => one.id === on) ?? mine[0];
-  const [machineId, setMachineId] = useState(first?.id ?? "");
-  const [harness, setHarness] = useState(first?.harnesses[0]?.id ?? "");
-  const [cwd, setCwd] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [mode, setMode] = useState<FolderMode>("in_place");
-  const machine = mine.find((one) => one.id === machineId);
-  const ready = name.trim() !== "" && machine !== undefined && harness !== "" && cwd.trim() !== "";
+  const [fields, setFields] = useState<Fields>(() => from?.fields ?? { ...EMPTY_FIELDS, machineId: first?.id ?? "", harness: first?.harnesses[0]?.id ?? "" });
+  const [who, setWho] = useState<{ choice: AccessChoice; people: string[] }>({ choice: "me", people: [] });
+  const [busy, setBusy] = useState(false);
+  const change = (patch: Partial<Fields>): void => setFields((held) => ({ ...held, ...patch }));
+  const access = accessOf(who.choice, who.people);
+  const problem = fieldsProblem(fields);
+  const ready = problem === null && access !== null && !busy;
 
   const create = async (): Promise<void> => {
-    if (!ready) return;
-    const made = await store.createAgent({ name: name.trim(), machineId, harness, cwd: cwd.trim(), ...(instructions !== "" && { instructions }), mode });
-    if (made !== null) onClose();
+    if (!ready || access === null) return;
+    setBusy(true);
+    const made = await store.createAgent(createInput(fields, access, from?.args));
+    if (made === null) return setBusy(false);
+    if (image !== undefined && fields.emoji === "") await store.act(async (w) => store.client.agent.putAvatar(w, made.id, await image()));
+    onClose();
+    onMade?.(made);
   };
 
   return (
-    <Modal title="New agent" onClose={onClose} footer={<Button tone="primary" disabled={!ready} onClick={() => void create()}>Create agent</Button>}>
+    <Modal title={from === undefined ? "New agent" : "Duplicate agent"} onClose={onClose} footer={<Button tone="primary" disabled={!ready} onClick={() => void create()}>Create agent</Button>}>
       {mine.length === 0 ? (
         <Empty
           action={
@@ -50,60 +51,17 @@ export function NewAgent({ onClose, on }: { onClose: () => void; on?: string }):
         </Empty>
       ) : (
         <div className="flex flex-col gap-3">
-          <Field label="Name">{({ id }) => <input id={id} autoFocus value={name} onChange={(event) => setName(event.target.value)} className={`${FIELD} w-full`} />}</Field>
-          <Field label="Machine">
-            {({ id, labelledBy }) => (
-              <Dropdown
-                id={id}
-                labelledBy={labelledBy}
-                items={mine.map((one) => ({ value: one.id, label: one.name, description: one.online ? null : "Offline" }))}
-                value={machineId}
-                onChange={(next) => {
-                  setMachineId(next);
-                  setHarness(mine.find((one) => one.id === next)?.harnesses[0]?.id ?? "");
-                }}
-                trigger={machine?.name ?? "Choose"}
-              />
-            )}
-          </Field>
-          <Field label="Runtime">
-            {({ id, labelledBy }) => (
-              <Dropdown
-                id={id}
-                labelledBy={labelledBy}
-                items={(machine?.harnesses ?? []).map((one) => ({ value: one.id, label: one.name }))}
-                value={harness}
-                onChange={setHarness}
-                trigger={machine?.harnesses.find((one) => one.id === harness)?.name ?? "Choose"}
-              />
-            )}
-          </Field>
-          <Field label="Folder on that machine">
-            {({ id }) => <input id={id} {...VERBATIM_FIELD} value={cwd} onChange={(event) => setCwd(event.target.value)} className={`${FIELD} w-full font-mono`} />}
-          </Field>
-          <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 text-xs font-medium">Where it works</legend>
-            {FOLDER_MODES.map((one) => (
-              <label key={one.value} className="flex min-h-9 items-start gap-2 text-sm">
-                <input type="radio" name="folder-mode" className="mt-1 accent-brand" checked={mode === one.value} onChange={() => setMode(one.value)} />
-                <span>
-                  {one.name}
-                  <span className="block text-xs text-muted">{one.about}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          {from !== undefined && (
+            <p className="text-xs text-muted">The environment is not copied.{from.argsLeft && " Arguments with hidden values are left out."}</p>
+          )}
+          <WhoFields fields={fields} may onChange={change} autoFocus />
+          <WhereFields fields={fields} may onChange={change} />
           <Field label="Instructions">
-            {({ id }) => (
-              <textarea
-                {...VERBATIM_FIELD}
-                id={id}
-                value={instructions}
-                onChange={(event) => setInstructions(event.target.value)}
-                className="h-24 w-full resize-none rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none"
-              />
-            )}
+            {({ id }) => <textarea {...VERBATIM_FIELD} id={id} maxLength={16_000} rows={4} value={fields.instructions} onChange={(event) => change({ instructions: event.target.value })} className={AREA} />}
           </Field>
+          <ModelFields fields={fields} may onChange={change} />
+          <AccessPick choice={who.choice} people={who.people} onChange={(choice, people) => setWho({ choice, people })} />
+          {problem !== null && fields.name !== "" && <p className="text-xs text-muted">{problem}</p>}
         </div>
       )}
     </Modal>

@@ -5,6 +5,8 @@ export interface Mention {
   type: MentionType;
   id: string;
   name: string;
+  /** Said beside the name where it is offered. */
+  note?: string;
 }
 
 export interface Draft {
@@ -142,7 +144,7 @@ export function debounced<Q, A>(ask: (question: Q) => Promise<A>, answer: (value
 }
 
 const REASONS: Record<string, string> = {
-  invocation_not_allowed: "it cannot be called",
+  invocation_not_allowed: "you may not start it",
   target_unavailable: "it is not available",
   project_access_blocked: "no access to this project",
   self_trigger_suppressed: "an agent cannot call itself",
@@ -207,6 +209,22 @@ export function eventWords(event: HistoryEvent, names: Names): string {
   const from = read("from");
   const to = read("to");
   switch (event.kind) {
+    case "wakeup_created":
+      return `${who} set a wake-up`;
+    case "wakeup_enabled":
+      return `${who} turned a wake-up on`;
+    case "wakeup_disabled":
+      return `${who} turned a wake-up off`;
+    case "wakeup_deleted":
+      return `${who} deleted a wake-up`;
+    case "wakeup_triggered":
+      return event.actor.type === "system" ? "A wake-up fired" : `${who} woke an agent by hand`;
+    case "wakeup_paused":
+      return "A wake-up was paused";
+    case "wakeup_timed_out":
+      return "A wake-up gave up at its deadline";
+    case "wakeup_checkin":
+      return `${who} checked in${typeof data["note"] === "string" ? `: ${data["note"]}` : ""}`;
     case "created":
       return `${who} created the task`;
     case "status":

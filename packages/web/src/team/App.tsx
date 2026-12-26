@@ -19,6 +19,8 @@ import { NewAgent } from "./board/NewAgent";
 import { NewTask } from "./board/NewTask";
 import { InboxPage } from "./inbox/InboxPage";
 import { ChatPage } from "./chat/ChatPage";
+import { AgentPage } from "./agents/AgentPage";
+import { AutomationPage } from "./automation/AutomationPage";
 import { DocsPage } from "./docs/DocsPage";
 import { JoinPage } from "./join/JoinPage";
 import { TeamPage } from "./people/TeamPage";
@@ -111,8 +113,8 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     };
   }, [store]);
 
-  // A guest has no chats or documents, so the address of one leads to the board.
-  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || (route.section === "docs" && !rightsOf(here?.role).write));
+  // A guest has no chats, documents or automation, so the address of one leads to the board.
+  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations") && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
     window.history.replaceState(null, "", href.board);
@@ -181,9 +183,11 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "work" && page === "session" && id !== null && route.sub !== undefined) return <SessionPage machineId={id} sessionId={route.sub} />;
   if (section === "work" && page === "projects") return id === null ? <ProjectsPage /> : <ProjectPage key={id} id={id} />;
   if (section === "team" && page === "") return <TeamPage />;
+  if (section === "team" && page === "agents" && id !== null) return <AgentPage key={id} id={id} />;
   if (section === "settings" && page === "") return <SettingsPage />;
   if (section === "chat") return <ChatPage id={id} />;
   if (section === "docs") return <DocsPage id={page === "d" ? id : null} />;
+  if (section === "automations") return <AutomationPage page={page} id={id} />;
   const title = section === "work" || page !== "" ? pageName(section, page) : SECTION_NAME[section];
   return (
     <>

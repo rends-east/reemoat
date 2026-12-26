@@ -2,6 +2,8 @@ import { Archive, ChevronLeft, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pl
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, DangerButton, Empty, Icon, IconButton, Menu, menuRow, Spinner } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
+import { AgentName } from "../agents/AgentLink";
+import { mayStart } from "../agents/model";
 import { useApp } from "../context";
 import { useStored } from "../hooks";
 import { ago, AgentAvatar, Modal } from "../parts";
@@ -58,6 +60,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
                     <>
                       <AgentAvatar agent={agent} size={24} />
                       <span className="truncate">{title}</span>
+                      <AgentName agent={agent} className="truncate text-xs font-normal text-muted" />
                     </>
                   )}
                 </>
@@ -142,10 +145,10 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
             <Empty action={<Button onClick={ui.newAgent}>Create an agent</Button>}>There is no agent to talk to yet.</Empty>
           ) : (
             state.agents.filter((one) => !one.archived).map((one) => (
-              <button key={one.id} type="button" onClick={() => void start(one.id)} className={`${menuRow("center")} hover:bg-raised`}>
+              <button key={one.id} type="button" disabled={!mayStart(one)} onClick={() => void start(one.id)} className={`${menuRow("center")} hover:bg-raised disabled:text-muted`}>
                 <AgentAvatar agent={one} size={28} />
                 <span className="min-w-0 flex-1 truncate">{one.name}</span>
-                {!one.online && <span className="text-2xs text-faint">offline</span>}
+                {!mayStart(one) ? <span className="text-2xs text-faint">you may not start it</span> : !one.online && <span className="text-2xs text-faint">offline</span>}
               </button>
             ))
           )}

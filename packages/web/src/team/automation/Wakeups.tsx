@@ -1,0 +1,161 @@
+import { AlarmClock, Pencil, Plus, Trash2, Zap } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ApiError, errorText } from "../../http";
+import { Button, Icon, IconButton, Spinner, TwoStep } from "../../ui/bits";
+import { toast } from "../../ui/Toast";
+import { useNames } from "../comments/names";
+import { useApp } from "../context";
+import { wakeWords } from "../inbox";
+import { AgentAvatar } from "../parts";
+import { OpenSession } from "../session/OpenSession";
+import { RUN_WORD } from "../task/RunBlock";
+import { closed } from "../ties";
+import type { Task } from "../types";
+import type { WakeRun } from "./api";
+import { Retry } from "./Fields";
+import { useAuto } from "./hooks";
+import type { Wakeup } from "./types";
+import { timesWords, undoable, untilWords, wakeState, wakeWhat } from "./words";
+import { WakeForm } from "./WakeForm";
+
+export function Wakeups({ task }: { task: Task }): ReactNode {
+  const { store } = useApp();
+  const auto = useAuto();
+  const [form, setForm] = useState<{ old: Wakeup | null } | null>(null);
+  useEffect(() => void store.automation.loadWakeups(task.id), [store, task.id, task.status]);
+  const rules = auto.wakeups.get(task.id);
+  const open = !closed(task.status);
+  const reload = (): Promise<void> => store.automation.loadWakeups(task.id);
+
+  return (
+    <section aria-label="Wake-ups" className="mt-4">
+      <div className="flex items-center gap-2">
+        <Icon as={AlarmClock} size={14} className="text-muted" />
+        <h2 className="min-w-0 flex-1 text-sm font-semibold">Wake-ups</h2>
+        {open && (
+          <Button size="sm" tone="ghost" onClick={() => setForm({ old: null })}>
+            <Icon as={Plus} size={13} />
+            Add
+          </Button>
+        )}
+      </div>
+      {rules === "failed" ? (
+        <Retry onRetry={() => void reload()}>The wake-ups did not load.</Retry>
+      ) : rules !== undefined && rules.length > 0 ? (
+        <ul className="mt-1 divide-y divide-edge rounded-lg border border-edge">
+          {rules.map((rule) => (
+            <Rule key={rule.id} task={task} rule={rule} onEdit={() => setForm({ old: rule })} />
+          ))}
+        </ul>
+      ) : null}
+      {form !== null && <WakeForm task={task} old={form.old} onClose={() => setForm(null)} />}
+    </section>
+  );
+}
+
+function Rule({ task, rule, onEdit }: { task: Task; rule: Wakeup; onEdit: () => void }): ReactNode {
+  const { store, state } = useApp();
+  const names = useNames();
+  const [deleting, setDeleting] = useState(false);
+  const [runs, setRuns] = useState(false);
+  const agent = state.agents.find((one) => one.id === rule.agentId);
+  const label = (id: string): string => state.labels.find((one) => one.id === id)?.name ?? "a label";
+  const { state: kind, words } = wakeState(rule, names.person);
+  const mine = state.me?.id;
+  const open = !closed(task.status);
+  const api = store.client.automation;
+  const act = (work: (w: string) => Promise<unknown>): Promise<void> =>
+    store.act(work).then(() => store.automation.loadWakeups(task.id));
+  const turnOn = (): void => {
+    // A single time that has passed needs a new one.
+    if (rule.kind === "at" && (rule.at ?? 0) <= Date.now()) return onEdit();
+    void act((w) => api.enableWakeup(w, rule.id, { revision: rule.revision, ...(!rule.repeat && rule.fires > 0 && { rearm: true }) }));
+  };
+  const may = rule.may.change;
+  const times = timesWords(rule);
+
+  return (
+    <li className="px-3 py-2">
+      <div className="flex min-w-0 items-start gap-2">
+        <AgentAvatar agent={agent} size={20} dim={kind !== "on"} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium wrap-anywhere">{wakeWhat(rule, { ...names, label })}</p>
+          <p className="line-clamp-2 text-xs text-muted wrap-anywhere">{rule.instruction}</p>
+          <p className={`text-2xs wrap-anywhere ${kind === "paused" ? "text-danger" : "text-faint"}`}>
+            {words}
+            {times !== "" && ` · ${times}`}
+            {rule.enabled && rule.deadline !== null && ` · ${untilWords(rule.deadline)}`}
+            {` · ${rule.byRun === null ? "by" : "by an agent for"} ${names.person(rule.createdBy)}`}
+          </p>
+          {rule.problem !== null && <p role="alert" className="text-2xs text-danger wrap-anywhere">{rule.problem}</p>}
+        </div>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        {may && rule.enabled && <Button size="sm" tone="ghost" onClick={() => void act((w) => api.disableWakeup(w, rule.id))}>Turn off</Button>}
+        {may && open && undoable(rule, mine, Date.now()) && <Button size="sm" onClick={() => void act((w) => api.restoreWakeup(w, rule.id))}>Undo</Button>}
+        {may && open && !rule.enabled && <Button size="sm" tone="ghost" onClick={turnOn}>Turn on</Button>}
+        {may && open && rule.disabledAt === null && rule.pausedReason !== "loop" && (
+          <Button
+            size="sm"
+            tone="ghost"
+            onClick={() => void act((w) => api.wakeNow(w, rule.id).then(() => toast("ok", "Woken")))}
+          >
+            <Icon as={Zap} size={13} />
+            Wake now
+          </Button>
+        )}
+        <Button size="sm" tone="ghost" onClick={() => setRuns(!runs)}>{runs ? "Hide runs" : "Last runs"}</Button>
+        <span className="flex-1" />
+        {may && (
+          <>
+            {open && <IconButton icon={Pencil} label="Edit this wake-up" size="sm" onClick={onEdit} />}
+            <TwoStep
+              armed={deleting}
+              onArm={setDeleting}
+              question="Delete this wake-up?"
+              act={{ label: "Delete", danger: true, icon: Trash2 }}
+              onAct={() => act((w) => api.deleteWakeup(w, rule.id))}
+              rest={<IconButton icon={Trash2} label="Delete this wake-up" size="sm" onClick={() => setDeleting(true)} />}
+            />
+          </>
+        )}
+      </div>
+      {runs && <Runs rule={rule} />}
+    </li>
+  );
+}
+
+function Runs({ rule }: { rule: Wakeup }): ReactNode {
+  const { store, state } = useApp();
+  const auto = useAuto();
+  const w = state.workspace?.id ?? "";
+  const [runs, setRuns] = useState<WakeRun[] | { error: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    store.client.automation.wakeRuns(w, rule.id).then(
+      (read) => live && setRuns(read),
+      (cause) => {
+        if (ApiError.isApiError(cause) && cause.status === 401) return store.signedOut();
+        if (live) setRuns({ error: errorText(cause) });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [store, w, rule.id, auto.ticks.get(rule.taskId)]);
+  if (runs === null) return <Spinner />;
+  if (!Array.isArray(runs)) return <p role="alert" className="text-xs text-danger">{runs.error}</p>;
+  if (runs.length === 0) return <p className="text-xs text-faint">It has not woken anybody yet.</p>;
+  return (
+    <ul aria-label="Last runs" className="mt-1 flex flex-col gap-1 border-l border-edge pl-2">
+      {runs.slice(0, 10).map((run) => (
+        <li key={run.id} className="flex flex-wrap items-center gap-x-2 text-xs">
+          <span className={run.status === "failed" ? "text-danger" : ""}>{RUN_WORD[run.status]}</span>
+          <span className="text-faint">{wakeWords(run.queuedAt)}</span>
+          {run.note !== null && <span className="min-w-0 text-muted wrap-anywhere">{run.note}</span>}
+          {run.sessionId !== null && <OpenSession machineId={run.machineId} sessionId={run.sessionId} />}
+        </li>
+      ))}
+    </ul>
+  );
+}

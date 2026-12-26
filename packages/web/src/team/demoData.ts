@@ -5,16 +5,35 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 export const T0 = Date.now();
 export const ME = "Rin";
+const ME_NAME = ME;
 
 export const MACHINES: Machine[] = [
-  { id: "m_studio", name: "studio", online: true, mine: true, harnesses: [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }] },
-  { id: "m_attic", name: "attic-box", online: false, mine: true, harnesses: [{ id: "kimi", name: "Kimi" }] },
+  { id: "m_studio", name: "studio", online: true, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude Code" }, { id: "codex", name: "Codex" }] },
+  { id: "m_attic", name: "attic-box", online: false, mine: true, ownerName: ME_NAME, takesSettings: true, offlineSince: T0 - 9 * DAY, harnesses: [{ id: "kimi", name: "Kimi" }] },
+  { id: "m_mira", name: "mira-laptop", online: true, mine: false, ownerName: "Mira", takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude Code" }] },
 ];
 
+const mine = { may: { start: true, edit: true, access: true, secrets: true }, owner: { id: ME, name: ME }, access: { mode: "public_to" as const, targets: [{ type: "workspace" as const }] }, toolDetails: "everyone" as const };
+
 export const AGENTS: Agent[] = [
-  { id: "g_builder", name: "Builder", machineId: "m_studio", harness: "claude", cwd: "/srv/reemoat", instructions: "Small commits, run the checks.", online: true, busy: true, mode: "worktree", maxRuns: 6 },
-  { id: "g_reviewer", name: "Reviewer", machineId: "m_studio", harness: "codex", cwd: "/srv/reemoat", instructions: "Read the diff and say what breaks.", online: true, busy: false },
-  { id: "g_scout", name: "Scout", machineId: "m_attic", harness: "kimi", cwd: "/home/rin/notes", instructions: "Investigate and report. Change nothing.", online: false, busy: false },
+  {
+    id: "g_builder", name: "Builder", machineId: "m_studio", harness: "claude", cwd: "/srv/reemoat", instructions: "Small commits, run the checks.", online: true, busy: true, mode: "worktree", maxRuns: 6,
+    ...mine, description: "Writes the changes and runs the checks.", avatar: { emoji: "🛠️" }, model: null, effort: "high", envKeys: 2, load: "working", ready: { state: "ok", reason: null },
+    starters: [{ label: "What is open?", text: "What is open and what waits on me?" }],
+  },
+  {
+    id: "g_reviewer", name: "Reviewer", machineId: "m_studio", harness: "codex", cwd: "/srv/reemoat", instructions: "Read the diff and say what breaks.", online: true, busy: false,
+    ...mine, description: "Reads diffs.", envKeys: 0, load: "idle", ready: { state: "ok", reason: null },
+  },
+  {
+    id: "g_scout", name: "Scout", machineId: "m_attic", harness: "kimi", cwd: "/home/rin/notes", instructions: "Investigate and report. Change nothing.", online: false, busy: false,
+    ...mine, access: { mode: "private" }, envKeys: 0, load: "queued", offlineSince: T0 - 9 * DAY, ready: { state: "wait", reason: "runtime_offline" },
+  },
+  {
+    id: "g_courier", name: "Courier", machineId: "m_mira", harness: "claude", cwd: "/home/mira/mail", instructions: "Draft the replies.", online: true, busy: false, mode: "in_place", maxRuns: 2,
+    description: "Mira's mail helper.", may: { start: false, edit: true, access: false, secrets: false }, owner: { id: "u_mira", name: "Mira" }, access: { mode: "private" }, toolDetails: "restricted",
+    envKeys: 1, load: "idle", ready: { state: "ok", reason: null },
+  },
 ];
 
 interface Seed {

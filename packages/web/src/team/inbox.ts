@@ -41,6 +41,8 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
       return dated("due date");
     case "task_failed":
       return who === null ? "A run failed" : `${who}'s run failed`;
+    case "autopilot_paused":
+      return "Autopilot paused: nearly every run failed";
     case "snoozed":
       return "Back from snooze";
     default:
