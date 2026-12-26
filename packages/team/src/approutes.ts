@@ -38,7 +38,8 @@ export function appRoutes(hono: Hono<any>, options: AppRoutes): void {
   hono.get(`${W}/accounts`, async (c) => c.json({ accounts: await apps.list(await member(c), actor(c)) }));
   hono.post(`${W}/servers/:v/signins`, async (c) => {
     const workspaceId = await member(c);
-    return c.json(await apps.begin(workspaceId, actor(c), id(c.req.param("v")), (await body(c))["scope"]));
+    const { scope, requestId } = await body(c);
+    return c.json(await apps.begin(workspaceId, actor(c), id(c.req.param("v")), scope, requestId));
   });
   hono.post(`${W}/signins/:i/finish`, async (c) => {
     const workspaceId = await member(c);

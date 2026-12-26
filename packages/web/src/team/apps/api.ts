@@ -7,7 +7,8 @@ export interface AppsApi {
   patch(w: string, id: string, body: AppBody): Promise<App>;
   remove(w: string, id: string): Promise<void>;
   accounts(w: string): Promise<Account[]>;
-  begin(w: string, serverId: string, scope: AccountScope): Promise<{ signinId: string; url: string }>;
+  /** With `requestId`, finishing also lets the agent of that wish use the account. */
+  begin(w: string, serverId: string, scope: AccountScope, requestId?: string): Promise<{ signinId: string; url: string }>;
   finish(w: string, signinId: string, answer: { state: string; code: string }): Promise<Account>;
   disconnect(w: string, accountId: string): Promise<void>;
   rules(w: string, accountId: string, rules: Partial<AppRules>): Promise<Account>;
@@ -31,7 +32,7 @@ export function realApps(): AppsApi {
     patch: (w, id, body) => call("PATCH", `${ws(w)}/servers/${enc(id)}`, body),
     remove: (w, id) => call("DELETE", `${ws(w)}/servers/${enc(id)}`),
     accounts: async (w) => (await call<{ accounts: Account[] }>("GET", `${ws(w)}/accounts`)).accounts,
-    begin: (w, s, scope) => call("POST", `${ws(w)}/servers/${enc(s)}/signins`, { scope }),
+    begin: (w, s, scope, requestId) => call("POST", `${ws(w)}/servers/${enc(s)}/signins`, { scope, requestId }),
     finish: (w, i, answer) => call("POST", `${ws(w)}/signins/${enc(i)}/finish`, answer),
     disconnect: (w, c) => call("DELETE", account(w, c)),
     rules: (w, c, rules) => call("PATCH", account(w, c), { rules }),

@@ -183,8 +183,8 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
 
   // Signing in.
   check("a guest signs in to nothing, a member not for the team", [code(await api(dan, "POST", `/servers/${id}/signins`, { scope: "personal" })), code(await api(bob, "POST", `/servers/${id}/signins`, { scope: "team" }))], [[403, "forbidden"], [403, "forbidden"]]);
-  const begin = async (who: Person, scope = "personal", server = id): Promise<{ id: string; url: string }> => {
-    const got = await api(who, "POST", `/servers/${server}/signins`, { scope });
+  const begin = async (who: Person, scope = "personal", server = id, requestId?: string): Promise<{ id: string; url: string }> => {
+    const got = await api(who, "POST", `/servers/${server}/signins`, { scope, requestId });
     return { id: got.body.signinId, url: got.body.url };
   };
   const back = async (query: URLSearchParams): Promise<{ status: number; state: string | null; code: string | null; to: string }> => {
@@ -240,14 +240,24 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   const rows = async (who: Person): Promise<any[]> => (await api(who, "GET", "/inbox")).body.rows.filter((row: any) => row.kind === "app_request" || row.type === "app_request" || JSON.stringify(row).includes("app_request"));
   check("only she is asked", [(await until(async () => ((await rows(eve)).length > 0 ? rows(eve) : null)))?.length, (await rows(bob)).length], [1, 0]);
   await finish(hers);
+  const woke = async (): Promise<string | undefined> => (await db.query("SELECT id FROM runs WHERE agent_id = $1 AND status = 'queued'", [ada])).rows[0]?.id as string | undefined;
+  const wished = async (): Promise<string> => (await db.query("SELECT state FROM app_requests WHERE id = $1", [wish.body.id])).rows[0]!.state as string;
   const second = await begin(eve);
   const evesAccount = (await finishBy(eve, second.id, up.approve(second.url))).body.id as string;
-  const woken = await until(async () => (await db.query("SELECT id FROM runs WHERE agent_id = $1 AND status = 'queued'", [ada])).rows[0]?.id as string | undefined);
-  check("signed in, the agent goes on by itself, for her", woken !== null && woken !== undefined, true);
-  const goes = await claim(woken!);
-  check("on another's machine her account stays shut until she says so", (await use(goes, "search_issues")).ok, false);
+  check("signed in from the app's page, an agent on another's machine still waits for her leave", [await wished(), await woke()], ["pending", undefined]);
   check("nobody says so for her", [403, 404].includes((await api(bob, "PUT", `/accounts/${evesAccount}/agents/${ada}`, {})).status), true);
-  check("then it opens", [(await api(eve, "PUT", `/accounts/${evesAccount}/agents/${ada}`, {})).status, (await use(goes, "search_issues")).ok, new Set(up.calls.map((one) => one.token)).size], [204, true, 2]);
+  check("another's wish is not one's own to answer, nor is it one for the team's account", [(await api(bob, "POST", `/servers/${id}/signins`, { scope: "personal", requestId: wish.body.id })).status, (await api(ann, "POST", `/servers/${id}/signins`, { scope: "team", requestId: wish.body.id })).status], [404, 400]);
+  const answers = await begin(eve, "personal", id, wish.body.id);
+  await finishBy(eve, answers.id, up.approve(answers.url));
+  const woken = await until(woke);
+  check("signed in from the wish, the agent goes on by itself, for her", [woken !== null && woken !== undefined, await wished()], [true, "approved"]);
+  check("a wish answered is not answered twice", (await api(eve, "POST", `/servers/${id}/signins`, { scope: "personal", requestId: wish.body.id })).status, 409);
+  const goes = await claim(woken!);
+  check("and may use her account at once", [(await use(goes, "search_issues")).ok, new Set(up.calls.map((one) => one.token)).size], [true, 2]);
+  await api(eve, "DELETE", `/accounts/${evesAccount}/agents/${ada}`);
+  check("her leave taken back, it is shut", (await use(goes, "search_issues")).ok, false);
+  await api(eve, "PUT", `/accounts/${evesAccount}/agents/${ada}`, {});
+  check("and given again, open", (await use(goes, "search_issues")).ok, true);
   await finish(goes);
 
   // An answer a whole group reads.

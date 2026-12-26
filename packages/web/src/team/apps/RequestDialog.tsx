@@ -51,7 +51,7 @@ export function RequestDialog({ row, onClose }: { row: InboxRow; onClose: () => 
                 ? "It wants the team's account, which only the workspace's owner or an admin connects."
                 : asked.scope === "team"
                   ? "Connect the team's account and the agent carries on."
-                  : `Connect your account and the agent carries on.${others ? ` It runs on ${agent!.owner!.name}'s machine, so after connecting you are asked once more to let it use the account.` : ""}`}
+                  : `Connect your account and the agent carries on.${others ? ` It runs on ${agent!.owner!.name}'s machine, and connecting lets it use the account there.` : ""}`}
           </p>
           {no ? (
             <>
@@ -67,7 +67,7 @@ export function RequestDialog({ row, onClose }: { row: InboxRow; onClose: () => 
                 <Button tone="primary" disabled={busy} onClick={() => done(() => store.client.apps.allow(w, mine!.id, agentId, true))}>Let it use my account</Button>
               )}
               {way === "connect" && (
-                <Button tone="primary" disabled={busy} onClick={() => void act(() => connect(store.client.apps, w, asked.serverId, asked.scope))}>
+                <Button tone="primary" disabled={busy} onClick={() => void act(() => connect(store.client.apps, w, asked.serverId, asked.scope, asked.scope === "personal" ? asked.requestId : undefined))}>
                   {asked.scope === "team" ? "Connect for the team" : "Connect my account"}
                 </Button>
               )}

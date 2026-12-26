@@ -132,15 +132,21 @@ export class Apps {
     return row;
   }
 
-  async begin(workspaceId: string, actor: Actor, serverId: string, scope: unknown): Promise<{ signinId: string; url: string }> {
+  async begin(workspaceId: string, actor: Actor, serverId: string, scope: unknown, requestId?: unknown): Promise<{ signinId: string; url: string }> {
     this.requireKey();
     if (scope !== "personal" && scope !== "team") throw badRequest("scope must be personal or team");
+    if (requestId !== undefined && (typeof requestId !== "string" || scope !== "personal")) throw badRequest("requestId is a wish for your own account");
     const redirectUri = this.redirectUri();
     const { vault, outside, pool, feed } = this.options;
     const server = await read(pool, async (db) => {
       const sight = await person(db, workspaceId, actor.userId);
       const row = await this.app(db, workspaceId, serverId);
       if (scope === "team" && !staff(sight)) throw forbidden("only the workspace's owner or an admin connects an account for all");
+      if (requestId !== undefined) {
+        const wish = (await db.query("SELECT state, expires_at FROM app_requests WHERE id = $1 AND workspace_id = $2 AND server_id = $3 AND scope = 'personal' AND initiator = $4", [requestId, workspaceId, serverId, actor.userId])).rows[0];
+        if (wish === undefined) throw notFound();
+        if (wish.state !== "pending" || Number(wish.expires_at) <= feed.now()) throw new Refusal(409, "request_over", "that wish is already answered or over");
+      }
       return row;
     });
     let url: string;
@@ -176,7 +182,7 @@ export class Apps {
       await enter(unit, workspaceId, actor.userId);
       await this.app(unit.db, workspaceId, serverId);
       await unit.db.query("DELETE FROM app_signins WHERE expires_at <= $1", [unit.now() - SIGNIN_MS]);
-      await unit.db.query("INSERT INTO app_signins (id, workspace_id, server_id, user_id, scope, state_hash, sealed, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [
+      await unit.db.query("INSERT INTO app_signins (id, workspace_id, server_id, user_id, scope, state_hash, sealed, expires_at, request_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)", [
         id,
         workspaceId,
         serverId,
@@ -185,6 +191,7 @@ export class Apps {
         stateHash(proof.state),
         vault.seal(workspaceId, id, "app_signin", pending),
         unit.now() + SIGNIN_MS,
+        requestId ?? null,
       ]);
     });
     const to = new URL(provider.authorizationEndpoint);
@@ -265,9 +272,18 @@ export class Apps {
         [id, workspaceId, serverId, signin.scope, owner, vault.seal(workspaceId, id, "app_account", held), unit.now()],
       );
       await accountChanged(unit, workspaceId, serverId, owner);
+      if (signin.request_id !== null) {
+        await unit.db.query(
+          "INSERT INTO app_account_agents (account_id, agent_id, owner_id) SELECT $1, a.id, h.owner_id FROM app_requests q JOIN agents a ON a.id = q.agent_id JOIN machines h ON h.id = a.machine_id " +
+            "WHERE q.id = $2 AND q.workspace_id = $3 AND q.initiator = $4 AND q.state = 'pending' AND q.expires_at > $5 AND h.owner_id <> $4 ON CONFLICT (account_id, agent_id) DO UPDATE SET owner_id = EXCLUDED.owner_id",
+          [id, signin.request_id, workspaceId, actor.userId, unit.now()],
+        );
+      }
+      // A wish of an agent that still may not use the account waits for its person's leave.
       const asked = await unit.db.query(
-        "SELECT * FROM app_requests WHERE workspace_id = $1 AND server_id = $2 AND scope = $3 AND state = 'pending' AND expires_at > $4 AND ($5::text IS NULL OR initiator = $5) ORDER BY created_at, id",
-        [workspaceId, serverId, signin.scope, unit.now(), owner],
+        "SELECT q.* FROM app_requests q JOIN agents a ON a.id = q.agent_id JOIN machines h ON h.id = a.machine_id WHERE q.workspace_id = $1 AND q.server_id = $2 AND q.scope = $3 AND q.state = 'pending' AND q.expires_at > $4 " +
+          "AND ($5::text IS NULL OR (q.initiator = $5 AND (h.owner_id = $5 OR EXISTS (SELECT 1 FROM app_account_agents g WHERE g.account_id = $6 AND g.agent_id = a.id AND g.owner_id = h.owner_id)))) ORDER BY q.created_at, q.id",
+        [workspaceId, serverId, signin.scope, unit.now(), owner, id],
       );
       await resolveRequests(unit, asked.rows, true, "", tell);
     });
