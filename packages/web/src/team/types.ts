@@ -315,6 +315,7 @@ export type FeedEvent =
   | { seq: number; kind: "skill.changed" | "skill.deleted"; data: { id: string } }
   | { seq: number; kind: "extensions.changed"; data: { agentId: string } }
   | { seq: number; kind: "server.changed" | "server.deleted"; data: { id: string } }
+  | { seq: number; kind: "account.changed"; data: { serverId: string } }
   | { seq: number; kind: "git.changed"; data: Record<string, never> }
   | { seq: number; kind: "status.changed"; data: Record<string, never> }
   | { seq: number; kind: "checkin.changed"; data: { projectId: string } }

@@ -1,0 +1,93 @@
+import { check, storage } from "./webcheck.env.js";
+import { closure, srcFile, stripComments } from "./webcheck.source.js";
+
+const { endsSession, sessionName, sessionPlace, findPeople, personActs, personBadge, mailPatch } = await import("../src/team/account/words.js");
+const { appearance, chooseAppearance, followSystem } = await import("../src/team/account/appearance.js");
+const { demoAccount } = await import("../src/team/demoAccount.js");
+const { parseRoute, href, nameAddresses } = await import("../src/team/route.js");
+const { ApiError } = await import("../src/http.js");
+
+process.stdout.write("\nthe team page: your account and this server\n");
+{
+  nameAddresses(null);
+  check("both pages have an address under settings", [href.account, href.server].map((one) => [parseRoute(one).section, parseRoute(one).page]), [["settings", "account"], ["settings", "server"]]);
+
+  const app = stripComments(srcFile("team/App.tsx"));
+  check("neither page is in the first bundle", /^import .*account\/(AccountPage|ServerPage)/m.test(app), false);
+  check("both are asked for on demand", ["AccountPage", "ServerPage"].map((one) => app.includes(`lazy(() => import("./account/${one}")`)), [true, true]);
+  const own = [...closure("team/account/AccountPage.tsx", true), ...closure("team/account/ServerPage.tsx", true)].filter((file) => file.startsWith("team/account/"));
+  check("nothing of the old store is pulled in", own.filter((file) => /from "(\.\.\/)+(store|router)(\.js)?"/.test(srcFile(file))), []);
+
+  const rail = stripComments(srcFile("team/shell/Rail.tsx"));
+  check("the menu names both, the server's for its admin alone", [rail.includes('"Your account"'), /admin && link\(href\.server/.test(rail)], [true, true]);
+}
+
+process.stdout.write("\nthe team page: a refusal that ends the sign-in, and one that does not\n");
+{
+  const ends = (status: number, code: string): boolean => endsSession(new ApiError(status, code, "x"));
+  check("a session ended elsewhere, expired or switched off goes to the form", [ends(401, "invalid_session"), ends(401, "session_expired"), ends(403, "user_disabled")], [true, true, true]);
+  check("a wrong password, the last admin and a lost connection do not", [ends(401, "invalid_password"), ends(409, "last_admin"), endsSession(new TypeError("net"))], [false, false, false]);
+}
+
+process.stdout.write("\nthe team page: sessions and people in words\n");
+{
+  const row = { id: "s", createdAt: 0, expiresAt: 0, lastSeenAt: 0, current: false };
+  check("a named device is called by its name", sessionName({ ...row, deviceName: "Pocket", userAgent: "Firefox" }), "Pocket");
+  check("an address never learned is no place", [sessionPlace({ ...row, ip: "unknown" }), sessionPlace(row), sessionPlace({ ...row, ip: "10.0.0.1" })], [null, null, "10.0.0.1"]);
+
+  const api = demoAccount();
+  const users = await api.users();
+  const of = (name: string) => users.find((one) => one.name === name)!;
+  const self = users[0]!.id;
+  check("found by name or address, whatever the case", [findPeople(users, " MIR ").map((one) => one.name), findPeople(users, "tom@").map((one) => one.name), findPeople(users, "").length], [["Mira"], ["Tom"], users.length]);
+  check("your own row offers no way to lock yourself out", personActs(of(users[0]!.name), self, true), ["limit", "reset"]);
+  check("somebody invited is invited again, not reset", personActs(of("Tom"), self, true), ["limit", "invite", "disable", "delete"]);
+  check("without mail nothing is mailed", personActs(of("Mira"), self, false), ["limit", "disable", "delete"]);
+  check("somebody switched off is switched on", personActs(of("Ana"), self, true), ["limit", "enable", "delete"]);
+  check("one badge, the account's state before admin", [personBadge(of("Ana"), true), personBadge(users[0]!, true), personBadge(of("Mira"), true)], ["disabled", "admin", null]);
+
+  const patch = mailPatch({ host: " mail.x ", port: "", security: "starttls", username: "", from: "a@x", publicUrl: "" }, "");
+  check("an emptied mail field is cleared, an untouched password kept", patch, { set: { "smtp.host": "mail.x", "smtp.security": "starttls", "mail.from": "a@x" }, clear: ["smtp.port", "smtp.username", "mail.public_url"] });
+  check("a typed password is sent", mailPatch({ host: "", port: "", security: "starttls", username: "", from: "", publicUrl: "" }, "p").set["smtp.password"], "p");
+}
+
+process.stdout.write("\nthe team page: the demo's identity\n");
+{
+  const api = demoAccount();
+  const refused = await api.revokeOtherSessions("wrong").then(() => null, (cause: unknown) => endsSession(cause));
+  check("a wrong password ends nothing and signs nobody out", [refused, (await api.sessions()).length], [false, 3]);
+  check("all others go and this one stays", [await api.revokeOtherSessions("right"), (await api.sessions()).map((one) => one.current)], [2, [true]]);
+  const made = await api.mintKey("right");
+  check("a new key's secret is answered once and only its prefix is listed", [made.apiKey.startsWith("rk_"), JSON.stringify(await api.keys()).includes(made.apiKey)], [true, false]);
+  check("the mail password is never read back", (await api.settings()).settings.find((one) => one.key === "smtp.password")?.value, null);
+}
+
+process.stdout.write("\nthe team page: appearance\n");
+{
+  const host = globalThis as unknown as { window: Record<string, unknown>; document: Record<string, unknown> };
+  const held = { ...host.document };
+  const listeners: (() => void)[] = [];
+  let dark = true;
+  host.window["matchMedia"] = () => ({ get matches() { return dark; }, addEventListener: (_: string, heard: () => void) => listeners.push(heard), removeEventListener: () => {} });
+  Object.assign(host.document, { body: {}, visibilityState: "hidden", querySelector: () => null });
+  const real = { style: globalThis.getComputedStyle, frame: globalThis.requestAnimationFrame };
+  Object.assign(globalThis, { getComputedStyle: () => ({ getPropertyValue: () => "", backgroundColor: "" }), requestAnimationFrame: () => 0 });
+  const before = new Map(storage);
+
+  chooseAppearance("system");
+  check("as the system takes what the system shows, where the first paint reads it", [appearance(), storage.get("reemoat.theme")], ["system", "dark"]);
+  followSystem();
+  dark = false;
+  for (const heard of listeners) heard();
+  check("and follows it when it changes", storage.get("reemoat.theme"), "light");
+  chooseAppearance("dark");
+  for (const heard of listeners) heard();
+  check("a choice of one stops following", [appearance(), storage.get("reemoat.theme")], ["dark", "dark"]);
+
+  chooseAppearance("light");
+  storage.clear();
+  for (const [key, value] of before) storage.set(key, value);
+  delete host.window["matchMedia"];
+  for (const key of Object.keys(host.document)) if (!(key in held)) delete host.document[key];
+  Object.assign(globalThis, { getComputedStyle: real.style, requestAnimationFrame: real.frame });
+}

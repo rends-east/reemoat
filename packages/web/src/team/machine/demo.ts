@@ -5,6 +5,28 @@ const SLOTS: Record<string, string> = { claude: "ANTHROPIC_API_KEY", codex: "OPE
 const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const INSTALL_MS = 4000;
 
+/** One machine's own board, for bringing its tasks. */
+function demoBoardOf(path: string): SessionResponse | null {
+  const answer = (body: unknown): SessionResponse => ({ status: 200, ok: true, json: async () => body, blob: async () => new Blob(["notes"]) });
+  const task = (id: string, title: string, status: string, column: string, extra: object = {}): object => ({
+    id, title, brief: `${title}. Written on the machine.`, status, column, labels: [], summary: null, summaryAt: null, files: [], ...extra,
+  });
+  if (path === "/tasks") {
+    return answer({
+      tasks: [
+        task("task_1", "Tidy the release notes", "ready", "backlog", { labels: ["docs"] }),
+        task("task_2", "Flaky upload test", "review", "review", { summary: "Fixed the race; please look.", summaryAt: Date.now() - 86_400_000, files: [{ id: "file_1", name: "log.txt", mime: "text/plain", bytes: 5 }] }),
+        task("task_3", "Rename the settings page", "done", "done"),
+      ],
+      now: Date.now(),
+      instanceId: "demo",
+    });
+  }
+  if (/^\/tasks\/[^/]+\/comments$/.test(path)) return answer({ comments: [{ at: Date.now() - 80_000_000, author: "you", text: "Run it a hundred times." }], events: [] });
+  if (/^\/tasks\/[^/]+\/files\//.test(path)) return answer({});
+  return null;
+}
+
 /** The stand-in's daemons: a machine added here starts bare, the others have one runtime signed in and one not. */
 export function demoRuntimes(): (url: string, init: { method: string; body?: string }) => SessionResponse | null {
   const machines = new Map<string, AgentAuthInfo[]>();
@@ -20,6 +42,8 @@ export function demoRuntimes(): (url: string, init: { method: string; body?: str
         id: id as AgentAuthInfo["id"], displayName: NAMES[id]!, available: !bare && at < 2, hint: null, loggedIn: !bare && at === 0, installable: bare || at >= 2,
         login: { supported: true, needsInput: true, canSignOut: true }, credentials: [{ envName: SLOTS[id]!, set: false, updatedAt: null }],
       }));
+      // One past the built-in ones, which this build has only read about.
+      if (!bare) held.push({ id: "pi" as AgentAuthInfo["id"], displayName: "Pi", label: "Pi", proven: "none", available: true, hint: null, loggedIn: null, installable: false, credentials: [] });
       machines.set(machine, held);
     }
     return held;
@@ -45,6 +69,8 @@ export function demoRuntimes(): (url: string, init: { method: string; body?: str
     const machine = decodeURIComponent(match[1]!);
     const path = match[2]!;
     const [, head = "", second = "", third = ""] = path.split("/");
+    const board = demoBoardOf(path);
+    if (board !== null) return board;
     if (path === "/health") return ok({ version: "0.9.0", startedAt });
     if (path === "/agents") return ok({ agents: agentsOf(machine) });
     if (path === "/agents/capabilities") {

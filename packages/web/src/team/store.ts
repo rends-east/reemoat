@@ -47,6 +47,8 @@ export interface TeamState extends InboxState {
   skillTick: number;
   extensionTick: number;
   serverTick: number;
+  /** Moved by every word of an app's account. */
+  appTick: number;
   /** Moved by every word of an agent or one of its runs, so that its page reads again. */
   agentTicks: ReadonlyMap<string, number>;
   /** Moved by every word of a run, and of the workspace's limits. */
@@ -81,7 +83,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -517,6 +519,7 @@ export class TeamStore {
     if (event.kind === "skill.changed" || event.kind === "skill.deleted") void this.loadSkills();
     if (event.kind === "extensions.changed") this.set({ extensionTick: this.state.extensionTick + 1 });
     if (event.kind === "server.changed" || event.kind === "server.deleted") this.set({ serverTick: this.state.serverTick + 1 });
+    if (event.kind === "account.changed") this.set({ appTick: this.state.appTick + 1 });
     if (event.kind === "run.changed") this.set({ runTick: this.state.runTick + 1 });
     if (event.kind === "limits.changed") this.limitsMoved();
     if (event.kind === "messenger.changed" || event.kind === "messenger.linked") this.set({ messengerTick: this.state.messengerTick + 1 });

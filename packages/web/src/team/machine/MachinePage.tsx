@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, Empty, SETTINGS_HEADING, SETTINGS_SECTION } from "../../ui/bits";
 import { AgentName } from "../agents/AgentLink";
 import { useApp } from "../context";
@@ -9,6 +9,8 @@ import { MachineUsage } from "../usage/MachineUsage";
 import type { Machine, OwnMachine } from "../types";
 import { machineDaemon, type Health, type MachineDaemon } from "./daemon";
 import { Runtimes } from "./Runtimes";
+
+const ImportBoard = lazy(() => import("./ImportBoard").then((module) => ({ default: module.ImportBoard })));
 
 const LOOK_MS = 15_000;
 
@@ -96,6 +98,11 @@ function Mine({ id, name, machine, enrolled }: { id: string; name: string; machi
             </p>
           )}
         </section>
+        {online && machine !== undefined && (
+          <Suspense fallback={null}>
+            <ImportBoard machineId={id} daemon={daemon} />
+          </Suspense>
+        )}
         {machine !== undefined && <MachineUsage machineId={id} />}
       </PageBody>
     </>

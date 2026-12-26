@@ -50,6 +50,14 @@ export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaem
     }
   };
 
-  // The client's calls used here go through `request` alone.
-  return { client: new DaemonClient({ request } as unknown as MachineConnection), health: () => request<Health>("/health") };
+  // A whole file at once: Live streams it, so no pieces are asked for.
+  const download = async (path: string): Promise<Blob> => {
+    const value = await bearer();
+    const response = await deps.fetch(`${base}${path}`, { method: "GET", headers: { ...deps.auth(), "x-reemoat-machine-token": value } });
+    if (!response.ok || response.blob === undefined) throw new ApiError(response.status, `http_${response.status}`, `HTTP ${response.status}`);
+    return response.blob();
+  };
+
+  // The client's calls used here go through `request` and `download` alone.
+  return { client: new DaemonClient({ request, download } as unknown as MachineConnection), health: () => request<Health>("/health") };
 }

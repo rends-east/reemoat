@@ -25,6 +25,9 @@ export interface ServerLink {
   state: LinkState;
   content: number;
   accepted: number | null;
+  /** Of an app alone. */
+  scope?: "personal" | "team";
+  level?: "read" | "write";
 }
 
 export interface ServerBody {

@@ -1,5 +1,5 @@
 import { ChevronRight, Copy, GitBranch, RotateCcw, ScrollText, Square } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, DangerButton, Icon, IconButton, Spinner, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { WorkingMark } from "../../ui/Mark";
@@ -18,6 +18,8 @@ import { isActive, type Run } from "../types";
 import { Steps } from "./Steps";
 import { WaitingPlace } from "../usage/WaitingPlace";
 import { runErrorWords } from "../usage/model";
+
+const TaskAppCalls = lazy(() => import("../apps/TaskAppCalls").then((module) => ({ default: module.TaskAppCalls })));
 
 export const RUN_WORD: Record<Run["status"], string> = {
   queued: "Queued",
@@ -158,6 +160,11 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
               </div>
             )}
             {run.given != null && <GivenList given={run.given} />}
+            {run.taskId && (
+              <Suspense fallback={null}>
+                <TaskAppCalls taskId={run.taskId} runId={run.id} seen={run.lastEvent} />
+              </Suspense>
+            )}
             <div className="mt-2 flex flex-wrap gap-1">
               {run.sessionId !== null && <OpenSession machineId={run.machineId} sessionId={run.sessionId} />}
               <Button size="sm" tone="ghost" onClick={() => setLog(true)}>

@@ -52,12 +52,20 @@ export const href = {
   machine: (id: string): string => at(`team/machines/${id}`),
   analytics: (machineId?: string): string => at(machineId === undefined ? "team/analytics" : `team/analytics/${machineId}`),
   squad: (id: string): string => at(`team/squads/${id}`),
+  get account(): string {
+    return at("settings/account");
+  },
+  get server(): string {
+    return at("settings/server");
+  },
   get processes(): string {
     return at("team/processes");
   },
   process: (id: string): string => at(`team/processes/${id}`),
   skill: (id: string): string => at(`team/skills/${id}`),
   tool: (id: string): string => at(`team/tools/${id}`),
+  app: (id: string): string => at(`team/apps/${id}`),
+  appAccount: (serverId: string, accountId: string): string => at(`team/apps/${serverId}/${accountId}`),
   /** The tab of an agent where something waits to be accepted. */
   agentWaiting: (id: string): string => at(`team/agents/${id}/waiting`),
   projectTasks: (id: string): string => at(`work/of/${id}`),

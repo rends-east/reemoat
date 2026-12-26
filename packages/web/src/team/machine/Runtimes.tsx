@@ -11,7 +11,7 @@ import { useApp } from "../context";
 import { rightsOf } from "../roles";
 import type { Machine } from "../types";
 import type { MachineDaemon } from "./daemon";
-import { readyRuntimes, runtimeWords, unlisted } from "./model";
+import { readyRuntimes, runtimeWords, unlisted, untried } from "./model";
 
 const INSTALL_LOOK_MS = 4000;
 
@@ -91,7 +91,7 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
               <button type="button" aria-expanded={shown} onClick={() => toggle(agent.id)} className="tap flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-raised">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{harnessName(agent)}</span>
-                  <span className="block text-xs wrap-anywhere text-muted">{[runtimeWords(agent, installing === agent.id), version].filter(Boolean).join(" · ")}</span>
+                  <span className="block text-xs wrap-anywhere text-muted">{[runtimeWords(agent, installing === agent.id), version, untried(agent)].filter(Boolean).join(" · ")}</span>
                 </span>
                 {ready.some((one) => one.id === agent.id) && <span className="shrink-0 text-xs font-medium">Ready</span>}
                 <Icon as={shown ? ChevronDown : ChevronRight} size={14} className="shrink-0 text-muted" />

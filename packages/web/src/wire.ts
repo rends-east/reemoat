@@ -1136,6 +1136,8 @@ export interface AgentAvailability {
   installable?: boolean;
   label?: string;
   contributedBy?: { pluginId: string; pluginName: string };
+  /** Table harnesses only: whether the real program has answered this build. */
+  proven?: "handshake" | "none";
 }
 
 export interface ClaudeSettingsMode {

@@ -11,6 +11,7 @@ export interface SessionResponse {
   status: number;
   ok: boolean;
   json(): Promise<unknown>;
+  blob?(): Promise<Blob>;
 }
 
 export interface SessionSocket {

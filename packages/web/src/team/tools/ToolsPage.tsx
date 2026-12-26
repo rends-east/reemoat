@@ -1,5 +1,5 @@
 import { ChevronLeft, Plus, Terminal, Globe, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Button, DangerButton, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
 import { useApp } from "../context";
@@ -11,6 +11,8 @@ import { KIND_WORDS, refusalWords, usedWords } from "./model";
 import { ServerForm } from "./ServerForm";
 import { ServerShown } from "./ServerShown";
 import type { Server } from "./types";
+
+const AppsPart = lazy(() => import("../apps/AppsPart").then((module) => ({ default: module.AppsPart })));
 
 const writes = (role: string | undefined): boolean => role === "owner" || role === "admin";
 const all = (): void => go(href.page("team", "tools"));
@@ -71,6 +73,9 @@ export function ToolsPage(): ReactNode {
             ))}
           </ul>
         )}
+        <Suspense fallback={<Skeleton rows={2} />}>
+          <AppsPart />
+        </Suspense>
       </PageBody>
     </>
   );

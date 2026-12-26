@@ -5,6 +5,9 @@ import type { AgentAvailability } from "../../wire";
 export const NO_RUNTIME = "No agent is set up on it";
 
 /** The rule by which the app offers to start a chat. */
+/** A harness this build has only read about. */
+export const untried = (agent: AgentAvailability): string | null => (agent.proven === "none" ? "not tried with the real program" : null);
+
 export const readyRuntimes = (agents: readonly AgentAvailability[]): AgentAvailability[] => agents.filter(offersStripTile);
 
 /** What a runtime's row says before it is opened. */

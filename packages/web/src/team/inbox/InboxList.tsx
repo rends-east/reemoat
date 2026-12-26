@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, BellOff, CheckCheck, Clock, Mail, MailOpen, MoreHorizontal, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button, Empty, FIELD, Icon, IconButton, Menu, menuRow, MENU_HEADING, Skeleton, tabPill } from "../../ui/bits";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
@@ -7,6 +7,8 @@ import { noticeWords, ownTime, sleepUntil, SLEEP_NAME, wakeWords, type Sleep } f
 import { ago, Modal } from "../parts";
 import { go, href } from "../route";
 import type { InboxRow } from "../types";
+
+const RequestDialog = lazy(() => import("../apps/RequestDialog").then((module) => ({ default: module.RequestDialog })));
 
 const TABS = ["Inbox", "Snoozed", "Archive"] as const;
 type Tab = (typeof TABS)[number];
@@ -16,6 +18,7 @@ export function InboxList({ limit }: { limit?: number }): ReactNode {
   const { store, state } = useApp();
   const [tab, setTab] = useState<Tab>("Inbox");
   const [asked, setAsked] = useState<InboxRow | null>(null);
+  const [wished, setWished] = useState<InboxRow | null>(null);
   const missing = tab === "Archive" && state.archived === null;
   useEffect(() => {
     if (missing) void store.box.loadArchive();
@@ -62,7 +65,7 @@ export function InboxList({ limit }: { limit?: number }): ReactNode {
       ) : (
         <>
           {rows.map((row) => (
-            <Row key={row.taskId} row={row} tab={tab} onOwnTime={() => setAsked(row)} />
+            <Row key={row.taskId} row={row} tab={tab} onOwnTime={() => setAsked(row)} onWish={() => setWished(row)} />
           ))}
           {rows.length === 0 && <p className="px-2 py-2 text-xs text-faint">Nothing here.</p>}
           {limit !== undefined && all !== null && all.length > limit && (
@@ -76,6 +79,11 @@ export function InboxList({ limit }: { limit?: number }): ReactNode {
         </>
       )}
       {asked !== null && <OwnTime row={asked} onClose={() => setAsked(null)} />}
+      {wished !== null && (
+        <Suspense fallback={null}>
+          <RequestDialog row={wished} onClose={() => setWished(null)} />
+        </Suspense>
+      )}
     </section>
   );
 }
@@ -89,13 +97,14 @@ function Act({ icon, onClick, disabled = false, children }: { icon: typeof Archi
   );
 }
 
-function Row({ row, tab, onOwnTime }: { row: InboxRow; tab: Tab; onOwnTime: () => void }): ReactNode {
+function Row({ row, tab, onOwnTime, onWish }: { row: InboxRow; tab: Tab; onOwnTime: () => void; onWish: () => void }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const title = state.tasks.find((task) => task.id === row.taskId)?.title ?? row.title;
   const fresh = row.unread && tab !== "Snoozed";
   const open = (): void => {
-    go(row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentWaiting(row.agentId) : href.task(row.taskId));
+    if (row.kind === "app_request") onWish();
+    else go(row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentWaiting(row.agentId) : href.task(row.taskId));
     void store.box.open(row);
   };
   return (

@@ -1,0 +1,131 @@
+import { ApiError } from "../http.js";
+import type { AdminUserRow, ApiKeyRecord, SettingsAnswer } from "../cp.js";
+import type { ConfigField } from "../instance.js";
+import type { Me, SessionRecord } from "../wire.js";
+import type { AccountApi } from "./account/api.js";
+import { ME } from "./demoData.js";
+
+const DAY = 86_400_000;
+const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
+const PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile Safari/604.1";
+
+/** Identity's answers behind `?demo=1`; the password it takes is any but "wrong". */
+export function demoAccount(): AccountApi {
+  const now = Date.now();
+  const me: Me = { id: ME, name: ME, isAdmin: true, hasPassword: true, passwordChangedAt: now - 40 * DAY, email: `${ME.toLowerCase()}@example.com`, emailVerified: true, via: "session" };
+  let sessions: SessionRecord[] = [
+    { id: "s_here", createdAt: now - 3 * DAY, expiresAt: now + 27 * DAY, lastSeenAt: now, ip: "192.168.1.20", userAgent: MAC, current: true },
+    { id: "s_phone", createdAt: now - 9 * DAY, expiresAt: now + 21 * DAY, lastSeenAt: now - 2 * 3_600_000, ip: "10.0.0.7", userAgent: PHONE, deviceName: "Pocket phone", current: false },
+    { id: "s_old", createdAt: now - 25 * DAY, expiresAt: now + 5 * DAY, lastSeenAt: now - 12 * DAY, ip: "unknown", userAgent: null, current: false },
+  ];
+  const keys: ApiKeyRecord[] = [{ id: "k_1", prefix: "7f3a91c2", createdAt: now - 60 * DAY, revokedAt: null, lastUsedAt: now - DAY }];
+  const person = (id: string, name: string, more: Partial<AdminUserRow> = {}): AdminUserRow => ({
+    id, name, isAdmin: false, createdAt: now - 30 * DAY, disabled: false, hasPassword: true, sessions: 1, email: `${name.toLowerCase()}@example.com`, emailVerified: true,
+    machines: 1, machineLimit: 5, machineLimitSource: "default", machineLimitDefault: 5, machinesOverLimit: 0, ...more,
+  });
+  let users: AdminUserRow[] = [
+    person(ME, ME, { isAdmin: true, machines: 3 }),
+    person("u_mira", "Mira", { machines: 2 }),
+    person("u_tom", "Tom", { hasPassword: false, emailVerified: false, sessions: 0, machines: 0 }),
+    person("u_ana", "Ana", { disabled: true, email: null, emailVerified: false }),
+  ];
+  const stored = new Map<string, string>([
+    ["registration.enabled", "false"], ["machines.per_user", "5"], ["smtp.host", "smtp.example.com"], ["smtp.port", "587"],
+    ["smtp.security", "starttls"], ["smtp.username", "post@example.com"], ["smtp.password", "secret"], ["mail.from", "post@example.com"], ["mail.public_url", "https://team.example.com"],
+  ]);
+  const KEYS = ["machines.per_user", "registration.enabled", "registration.email_domains", "mail.from", "mail.public_url", "smtp.host", "smtp.port", "smtp.security", "smtp.username", "smtp.password"];
+  const settings = (): SettingsAnswer => ({
+    settings: KEYS.map((key): ConfigField => {
+      const secret = key === "smtp.password";
+      const value = stored.get(key);
+      return { key, secret, value: secret ? null : (value ?? null), ...(secret && { set: value !== undefined }), source: value === undefined ? "unset" : "database", envName: key.toUpperCase().replace(".", "_"), envSet: false };
+    }),
+    mail: { configured: stored.has("smtp.host"), problems: stored.has("smtp.host") ? [] : ["smtp.host is not set"] },
+    registration: { enabled: stored.get("registration.enabled") === "true", requiresEmail: stored.has("smtp.host") },
+  });
+  let minted = false;
+  let serial = 0;
+  const prove = (current: string | undefined): void => {
+    if (current === "wrong") throw new ApiError(401, "invalid_password", "that is not your current password");
+  };
+  const userOf = (id: string): AdminUserRow => {
+    const found = users.find((one) => one.id === id);
+    if (found === undefined) throw new ApiError(404, "user_not_found", "no such user");
+    return found;
+  };
+  const limited = (user: AdminUserRow, max: number, source: "default" | "user") => {
+    Object.assign(user, { machineLimit: max, machineLimitSource: source === "user" ? "override" : "default", machinesOverLimit: Math.max(0, (user.machines ?? 0) - max) });
+    return { userId: user.id, maxMachines: max, source, instanceDefault: 5, owned: user.machines ?? 0, suspended: [] };
+  };
+
+  return {
+    me: async () => ({ ...me }),
+    config: async () => ({ registration: stored.get("registration.enabled") === "true" ? "open" : "off", email: stored.has("smtp.host"), source: null, catalogue: null, appDownload: null, legal: false }),
+    sessions: async () => sessions.map((one) => ({ ...one })),
+    revokeSession: async (id, current) => {
+      prove(current);
+      sessions = sessions.filter((one) => one.id !== id);
+    },
+    revokeOtherSessions: async (current) => {
+      prove(current);
+      const ended = sessions.filter((one) => !one.current).length;
+      sessions = sessions.filter((one) => one.current);
+      return ended;
+    },
+    keys: async () => keys.map((one) => ({ ...one })),
+    mintKey: async (current) => {
+      prove(current);
+      const prefix = `d3m0${String((serial += 1)).padStart(4, "0")}`;
+      keys.push({ id: `k_new${serial}`, prefix, createdAt: Date.now(), revokedAt: null, lastUsedAt: null });
+      return { apiKey: `rk_${prefix}_demo-secret-shown-once` };
+    },
+    revokeKey: async (id) => {
+      const key = keys.find((one) => one.id === id);
+      if (key !== undefined) key.revokedAt = Date.now();
+    },
+    changePassword: async (current) => {
+      prove(current);
+      me.passwordChangedAt = Date.now();
+      sessions = sessions.filter((one) => one.current);
+    },
+    setEmail: async (email, current) => {
+      prove(current);
+      Object.assign(me, { email, emailVerified: false });
+    },
+    deleteAccount: async (current) => prove(current),
+    users: async () => users.map((one) => ({ ...one })),
+    createUser: async (name, isAdmin, email, current) => {
+      if (isAdmin) prove(current);
+      if (users.some((one) => one.name === name)) throw new ApiError(409, "user_exists", "a user with that name already exists");
+      const invited = (email ?? "") !== "";
+      const id = `u_new${(serial += 1)}`;
+      users.push(person(id, name, { isAdmin, hasPassword: !invited, mustChangePassword: !invited, email: invited ? (email ?? null) : null, emailVerified: false, sessions: 0, machines: 0 }));
+      return { id, name, isAdmin, invited, ...(invited ? { email: email ?? "" } : { password: "demo-password-shown-once" }) };
+    },
+    invite: async (id) => ({ email: userOf(id).email ?? "", mailQueued: true, expiresAt: Date.now() + 7 * DAY }),
+    sendReset: async () => {},
+    setDisabled: async (id, disabled) => {
+      userOf(id).disabled = disabled;
+      return { disabled };
+    },
+    deleteUser: async (id) => {
+      const { name } = userOf(id);
+      users = users.filter((one) => one.id !== id);
+      return { name };
+    },
+    setMachineLimit: async (id, max) => limited(userOf(id), max, "user"),
+    clearMachineLimit: async (id) => limited(userOf(id), 5, "default"),
+    settings: async () => settings(),
+    saveSettings: async (patch) => {
+      for (const [key, value] of Object.entries(patch.set ?? {})) stored.set(key, value);
+      for (const key of patch.clear ?? []) stored.delete(key);
+      return settings();
+    },
+    testMail: async (to) => ({ to: to ?? me.email ?? "" }),
+    hasProvisioningKey: async () => minted,
+    mintProvisioningKey: async () => {
+      minted = true;
+      return { key: "rpk_demo-provisioning-key" };
+    },
+  };
+}

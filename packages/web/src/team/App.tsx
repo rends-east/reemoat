@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { provideSignInAuth } from "../signInAuth";
 import { SignIn } from "../ui/SignIn";
 import { isTypingInto, isBareKey } from "../keys";
@@ -10,6 +10,7 @@ import { StatusContext } from "./parts";
 import { NotBuilt } from "./parts";
 import { PasswordWall } from "./PasswordWall";
 import { rightsOf } from "./roles";
+import { useOauthReturn } from "./apps/oauth";
 import { at, go, href, parseRoute, useRoute, type Route, type Section } from "./route";
 import { useTeam, type TeamStore } from "./store";
 import { SavedViews } from "./views/SavedViews";
@@ -38,6 +39,7 @@ import { SkillPage } from "./skills/SkillPage";
 import { NewSkill, SkillsPage } from "./skills/SkillsPage";
 import { NewTool, ToolPage, ToolsPage } from "./tools/ToolsPage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { followSystem } from "./account/appearance";
 import { NewWorkspace, WorkspaceForm } from "./shell/NewWorkspace";
 import { Palette } from "./shell/Palette";
 import { PageHeader } from "./shell/PageHeader";
@@ -46,6 +48,13 @@ import { Shell } from "./shell/Shell";
 import { TaskPage } from "./task/TaskPage";
 import { AnalyticsPage } from "./usage/AnalyticsPage";
 import { RuntimesPage } from "./usage/RuntimesPage";
+
+const OauthPage = lazy(() => import("./apps/OauthPage").then((module) => ({ default: module.OauthPage })));
+const AppPage = lazy(() => import("./apps/AppPage").then((module) => ({ default: module.AppPage })));
+const NewAppPage = lazy(() => import("./apps/AppPage").then((module) => ({ default: module.NewAppPage })));
+const AppAccountPage = lazy(() => import("./apps/AppAccount").then((module) => ({ default: module.AppAccountPage })));
+const AccountPage = lazy(() => import("./account/AccountPage").then((module) => ({ default: module.AccountPage })));
+const ServerPage = lazy(() => import("./account/ServerPage").then((module) => ({ default: module.ServerPage })));
 
 const JUMPS: Record<string, string> = { d: "docs", i: "work/inbox", c: "chat", m: "work/mine", t: "work", p: "work/projects", a: "team" };
 
@@ -68,6 +77,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const [agent, setAgent] = useState(false);
   const starts = useStartAsk(store);
   const returned = useSetupReturn();
+  const signedInto = useOauthReturn();
   const ui = useMemo<Ui>(
     () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
     [starts.change],
@@ -94,6 +104,8 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     window.history.replaceState(null, "", at(rest, here.slug));
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, [state.phase, here?.slug, route]);
+
+  useEffect(followSystem, []);
 
   // Asked when the page opens, when its tab is shown again, and every minute while shown.
   useEffect(() => {
@@ -127,7 +139,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   }, [store]);
 
   // A guest has no chats, documents, automation, squads, skills, tools or usage, so the address of one leads to the board.
-  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && (route.page === "squads" || route.page === "skills" || route.page === "tools" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
+  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && (route.page === "squads" || route.page === "skills" || route.page === "tools" || route.page === "apps" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
     window.history.replaceState(null, "", href.board);
@@ -165,6 +177,10 @@ export function App({ store }: { store: TeamStore }): ReactNode {
           <PasswordWall store={store} />
         ) : returned !== null && (state.phase === "ready" || state.phase === "noworkspace" || state.phase === "signedout") ? (
           <SetupPage returned={returned} />
+        ) : signedInto !== null && (state.phase === "ready" || state.phase === "noworkspace") ? (
+          <Suspense fallback={<Loading />}>
+            <OauthPage arrival={signedInto} />
+          </Suspense>
         ) : route.outside !== null ? (
           <JoinPage key={route.outside.code} outside={route.outside} />
         ) : elsewhere && state.phase === "ready" ? (
@@ -205,10 +221,17 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;
   if (section === "team" && page === "skills") return id === null ? <SkillsPage /> : id === "new" ? <NewSkill /> : <SkillPage key={id} id={id} />;
   if (section === "team" && page === "tools") return id === null ? <ToolsPage /> : id === "new" ? <NewTool /> : <ToolPage key={id} id={id} />;
+  if (section === "team" && page === "apps" && id !== null) {
+    const shown = id === "new" ? <NewAppPage /> : route.sub === undefined ? <AppPage key={id} id={id} /> : <AppAccountPage key={route.sub} serverId={id} accountId={route.sub} />;
+    return <Suspense fallback={<Skeleton rows={5} />}>{shown}</Suspense>;
+  }
   if (section === "team" && page === "processes") return <ProcessesPage key={id ?? ""} id={id} />;
   if (section === "team" && page === "runtimes") return <RuntimesPage />;
   if (section === "team" && page === "analytics") return <AnalyticsPage key={id ?? ""} machineId={id} />;
   if (section === "settings" && page === "") return <SettingsPage />;
+  if (section === "settings" && (page === "account" || page === "server")) {
+    return <Suspense fallback={<Skeleton rows={5} />}>{page === "account" ? <AccountPage /> : <ServerPage />}</Suspense>;
+  }
   if (section === "chat") return <ChatPage id={id} />;
   if (section === "docs") return <DocsPage id={page === "d" ? id : null} />;
   if (section === "automations") return <AutomationPage page={page} id={id} />;

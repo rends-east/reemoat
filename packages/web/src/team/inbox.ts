@@ -6,7 +6,7 @@ import type { InboxRow } from "./types";
 export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined): string {
   const who = row.actor === null || row.actor.type === "system" ? null : actorName(row.actor as Parameters<typeof actorName>[0], names);
   const by = (words: string, alone: string): string => (who === null ? alone : `${who} ${words}`);
-  const details = (row.details ?? {}) as { to?: unknown };
+  const details = (row.details ?? {}) as { to?: unknown; server?: unknown };
   const to = typeof details.to === "string" ? details.to : null;
   const whom = (id: string): string => {
     if (id === me) return "you";
@@ -25,6 +25,8 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
       return by("created it in your name", "Created in your name");
     case "mentioned":
       return by("mentioned you", "You were mentioned");
+    case "app_request":
+      return `${who ?? "An agent"} asks for ${typeof details.server === "string" ? details.server : "an app"}`;
     case "agent_approval":
       return "Waits for you to accept what it was given";
     case "doc_mentioned":

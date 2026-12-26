@@ -21,6 +21,7 @@ import { demoBulk } from "./views/demoBulk";
 import { demoSquads } from "./squads/demo";
 import { demoSkills } from "./skills/demo";
 import { demoTools } from "./tools/demo";
+import { demoApps } from "./apps/demo";
 import { demoUsage } from "./usage/demo";
 import { demoMessengers } from "./messengers/demo";
 import type { FeedListener } from "./feed";
@@ -42,6 +43,8 @@ export function createDemoClient(bulk = 0): TeamClient {
   for (const run of runs) run.lastEvent = events.get(run.id)?.length ?? 0;
 
   const listeners = new Set<FeedListener>();
+  // Identity says who is its admin along with who is signed in.
+  const self = { id: ME, name: ME, isAdmin: true };
   let seq = 0;
   let serial = 100;
   const id = (prefix: string): string => `${prefix}_demo${(serial += 1)}`;
@@ -207,6 +210,18 @@ export function createDemoClient(bulk = 0): TeamClient {
     changed: (projectId) => publish({ kind: "checkin.changed", data: { projectId } }),
   });
 
+  const apps = demoApps({
+    me: ME,
+    owns: (agentId) => agents.find((one) => one.id === agentId)?.owner?.id === ME,
+    changed: (serverId) => publish({ kind: "account.changed", data: { serverId } }),
+    inbox: () => publish({ kind: "inbox.changed", data: { taskId: null } }),
+  });
+  const inbox = demoInbox(
+    tasks,
+    (taskId) => publish({ kind: "inbox.changed", data: { taskId } }),
+    (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
+  );
+
   return {
     ...board.calls,
     ...statuses.calls,
@@ -240,11 +255,13 @@ export function createDemoClient(bulk = 0): TeamClient {
     },
     checkins: checkins.api,
     ...demoTalk({ statuses: statuses.list, leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
-    ...demoInbox(
-      tasks,
-      (taskId) => publish({ kind: "inbox.changed", data: { taskId } }),
-      (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
-    ),
+    ...inbox,
+    inbox: async (w) => [...apps.rows(), ...(await inbox.inbox(w))],
+    // An app's row is gone once answered, so reading it changes nothing here.
+    inboxRow: async (w, t, action) => {
+      if (!apps.rows().some((row) => row.taskId === t)) await inbox.inboxRow(w, t, action);
+    },
+    apps: apps.api,
     extras: { me: ME },
     views: demoViews(ME, tasks, publish, () => statuses.list().map((one) => one.key)),
     sessions: demoSessions(),
@@ -261,7 +278,7 @@ export function createDemoClient(bulk = 0): TeamClient {
     }),
     automation: demoAutomation({ me: ME, agents, tasks, runs, publish }),
     chat,
-    me: async () => ({ id: ME, name: ME }),
+    me: async () => self,
     signedIn: () => true,
     login: async () => {},
     changePassword: async () => {},

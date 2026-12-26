@@ -1,5 +1,5 @@
 import { Plus, Trash2, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Button, Dropdown, Empty, Icon, Skeleton, TwoStep } from "../../ui/bits";
 import { useApp } from "../context";
@@ -13,6 +13,8 @@ import type { Server, ServerLink } from "../tools/types";
 import type { AgentDetail } from "../types";
 import { Accept, LinkRow } from "./Links";
 import { mayOf } from "./model";
+
+const AgentApps = lazy(() => import("../apps/AgentApps").then((module) => ({ default: module.AgentApps })));
 
 interface Read {
   links: ServerLink[];
@@ -56,7 +58,8 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
     setBusy(false);
   };
 
-  const links = read?.links ?? null;
+  // An app's link is drawn with its account and level, below.
+  const links = read?.links.filter((link) => link.scope === undefined) ?? null;
   const spare = read === null ? [] : [...read.library, ...read.own].filter((server) => read.links.every((link) => link.serverId !== server.id));
 
   return (
@@ -126,6 +129,9 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
           <a href={href.page("team", "tools")} className="tap text-xs text-muted underline underline-offset-2">The library</a>
         </div>
       )}
+      <Suspense fallback={null}>
+        <AgentApps agent={agent} />
+      </Suspense>
       {writing !== null && (
         <Modal title={writing.server === null ? "A server of its own" : `Edit ${writing.server.name}`} onClose={() => setWriting(null)}>
           {!mine && <p className="mb-3 text-xs text-muted">It waits for the machine's owner to accept it.</p>}

@@ -7,6 +7,7 @@ import { realAutomation, type AutoApi } from "./automation/api";
 import { realSquads, type SquadApi } from "./squads/api";
 import { realSkills, type SkillApi } from "./skills/api";
 import { realTools, type ToolApi } from "./tools/api";
+import { realApps, type AppsApi } from "./apps/api";
 import { realGit, type GitApi } from "./git/api";
 import { realUsage, type UsageApi } from "./usage/api";
 import { realMessengers, type MessengersApi } from "./messengers/api";
@@ -35,6 +36,7 @@ export interface NewTaskInput {
   projectId?: string;
   parentId?: string;
   stage?: number;
+  labelIds?: string[];
   /** The writer's drafts, attached before anything starts. */
   fileIds?: string[];
   /** False makes the change without the run it would start. */
@@ -189,6 +191,7 @@ export interface TeamClient {
   squads: SquadApi;
   skills: SkillApi;
   tools: ToolApi;
+  apps: AppsApi;
   git: GitApi;
   usage: UsageApi;
   messengers: MessengersApi;
@@ -261,7 +264,7 @@ export interface TeamClient {
   createAgent(w: string, input: NewAgentInput): Promise<Agent>;
   tasks(w: string): Promise<{ tasks: Task[]; seq: number }>;
   task(w: string, id: string): Promise<Task & { runs: Run[] }>;
-  createTask(w: string, input: NewTaskInput): Promise<Task>;
+  createTask(w: string, input: NewTaskInput, key?: string): Promise<Task>;
   moveTask(w: string, id: string, move: TaskMove): Promise<WrittenTask>;
   deleteTask(w: string, id: string): Promise<void>;
   processes: ProcessApi;
@@ -414,6 +417,7 @@ export function createRealClient(): TeamClient {
     squads: realSquads(),
     skills: realSkills(() => authHeader(currentCredential()) ?? {}),
     tools: realTools(),
+    apps: realApps(),
     git: realGit(),
     usage: realUsage(),
     messengers: realMessengers(),
@@ -507,7 +511,7 @@ export function createRealClient(): TeamClient {
       return { ...answer, tasks: answer.tasks.map(filledTask) };
     },
     task: async (w, id) => filledTask(await call<Task & { runs: Run[] }>("GET", `${ws(w)}/tasks/${enc(id)}`)),
-    createTask: async (w, input) => filledTask(await call<Task>("POST", `${ws(w)}/tasks`, input)),
+    createTask: async (w, input, key) => filledTask(await call<Task>("POST", `${ws(w)}/tasks`, input, key === undefined ? {} : { "idempotency-key": key })),
     patchTask: async (w, id, patch) => filledTask(await call<WrittenTask>("PATCH", `${ws(w)}/tasks/${enc(id)}`, patch)),
     moveTask: async (w, id, move) => filledTask(await call<WrittenTask>("POST", `${ws(w)}/tasks/${enc(id)}/move`, move)),
     deleteTask: (w, id) => call("DELETE", `${ws(w)}/tasks/${enc(id)}`),

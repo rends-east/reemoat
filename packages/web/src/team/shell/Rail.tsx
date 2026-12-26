@@ -1,7 +1,8 @@
 import { useChats } from "../chat/box";
-import { BookOpen, CircleHelp, FileText, Gauge, Inbox, LogOut, MessageSquare, Moon, Plus, Repeat, Search, Settings, Sun, Users } from "lucide-react";
+import { BookOpen, CircleHelp, FileText, Gauge, Inbox, LogOut, MessageSquare, Monitor, Moon, Plus, Repeat, Search, Server, Settings, Sun, User, Users } from "lucide-react";
 import { useSyncExternalStore, type ComponentType, type ReactNode } from "react";
-import { currentTheme, setTheme, subscribeTheme } from "../../theme";
+import { subscribeTheme } from "../../theme";
+import { appearance, APPEARANCES, chooseAppearance } from "../account/appearance";
 import { Icon, Menu, menuRow, MENU_HEADING, TAP_GROW_Y } from "../../ui/bits";
 import { useApp } from "../context";
 import { PersonAvatar } from "../parts";
@@ -90,13 +91,23 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
   );
 }
 
+const APPEARANCE_ICON = { light: Sun, dark: Moon, system: Monitor } as const;
+
 function AccountMenu(): ReactNode {
   const { store, state, extras } = useApp();
-  const dark = useSyncExternalStore(subscribeTheme, currentTheme) === "dark";
+  const chosen = useSyncExternalStore(subscribeTheme, appearance);
+  // Identity's answer carries more than `Person` names.
+  const admin = (state.me as { isAdmin?: boolean } | null)?.isAdmin === true;
+  const link = (to: string, icon: ComponentType<{ size?: number | string; className?: string }>, label: string, close: () => void): ReactNode => (
+    <a role="menuitem" href={to} onClick={close} className={`${menuRow("center")} hover:bg-raised`}>
+      <Icon as={icon} size={14} />
+      {label}
+    </a>
+  );
   return (
     <Menu
       placement="up"
-      panelClassName="w-52"
+      panelClassName="w-56"
       trigger={(open, toggle) => (
         <button type="button" onClick={toggle} aria-expanded={open} aria-label="Account" className="tap press mt-1 flex rounded-full">
           <PersonAvatar name={state.me?.name ?? "You"} size={28} />
@@ -106,16 +117,29 @@ function AccountMenu(): ReactNode {
       {(close) => (
         <>
           {state.me !== null && <p className={MENU_HEADING}>{state.me.name}</p>}
-          <button type="button" onClick={() => setTheme(dark ? "light" : "dark")} className={`${menuRow("center")} hover:bg-raised`}>
-            <Icon as={dark ? Sun : Moon} size={14} />
-            {dark ? "Light theme" : "Dark theme"}
-          </button>
-          <a href="/" onClick={close} className={`${menuRow("center")} hover:bg-raised`}>
-            <Icon as={BookOpen} size={14} />
-            Open the sessions app
-          </a>
+          {link(href.account, User, "Your account", close)}
+          {admin && link(href.server, Server, "This server", close)}
+          <div role="group" aria-label="Appearance" className="flex items-center gap-1 px-3 py-1">
+            <span className="min-w-0 flex-1 text-sm">Appearance</span>
+            {APPEARANCES.map((one) => (
+              <button
+                key={one.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={chosen === one.value}
+                aria-label={one.label}
+                title={one.label}
+                onClick={() => chooseAppearance(one.value)}
+                className={`tap press flex h-8 w-8 items-center justify-center rounded-md ${chosen === one.value ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"}`}
+              >
+                <Icon as={APPEARANCE_ICON[one.value]} size={14} />
+              </button>
+            ))}
+          </div>
+          <span className="my-1 block h-px bg-edge" />
+          {link("/", BookOpen, "Open the sessions app", close)}
           {extras === null && (
-            <button type="button" onClick={() => void store.signOut()} className={`${menuRow("center")} hover:bg-raised`}>
+            <button type="button" role="menuitem" onClick={() => void store.signOut()} className={`${menuRow("center")} hover:bg-raised`}>
               <Icon as={LogOut} size={14} />
               Sign out
             </button>
