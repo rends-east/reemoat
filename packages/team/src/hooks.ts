@@ -275,10 +275,6 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
     const given = (trigger.source === "github" ? request.headers.get("x-github-delivery") : null) || said || null;
     if (given !== null && given.length > KEY_MAX) return refusal(400, "bad_request", `a delivery key is at most ${KEY_MAX} characters`);
     const deliveryKey = given === null ? null : clean(given);
-    if (deliveryKey !== null) {
-      const first = (await unit.db.query("SELECT id, fire_id FROM deliveries WHERE trigger_id = $1 AND key = $2 AND status IN ('dispatched', 'ignored')", [trigger.id, deliveryKey])).rows[0];
-      if (first !== undefined) return { status: 200, body: { status: "duplicate", deliveryId: first.id, fireId: first.fire_id } };
-    }
     const autopilot = await autopilotRow(unit.db, trigger.autopilot_id);
     const signature = request.headers.get("x-hub-signature-256");
     if (trigger.secret !== null && (signature === null || !signed(trigger.secret, raw, signature))) {
@@ -296,6 +292,10 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
         deliveryKey,
       ]);
       return refusal(401, code, "the signature does not fit");
+    }
+    if (deliveryKey !== null) {
+      const first = (await unit.db.query("SELECT id, fire_id FROM deliveries WHERE trigger_id = $1 AND key = $2 AND status IN ('dispatched', 'ignored')", [trigger.id, deliveryKey])).rows[0];
+      if (first !== undefined) return { status: 200, body: { status: "duplicate", deliveryId: first.id, fireId: first.fire_id } };
     }
     const row = await deliver(unit, trigger, autopilot, { body, headers, key: deliveryKey, replayOf: null }, env);
     if (row.status === "ignored") return { status: 200, body: { status: "ignored", code: row.code, deliveryId: row.id, fireId: null } };

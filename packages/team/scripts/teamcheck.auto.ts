@@ -274,16 +274,17 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   const text = JSON.stringify(opened);
   check("with a secret set, only what is signed by it comes in", [
     [kept.signed, kept.secretLast4, JSON.stringify(kept).includes("SECRETWORD")],
+    await raw(hook.path, text, { ...issue, "x-github-delivery": "d1" }),
     await raw(hook.path, text, issue),
     await raw(hook.path, text, { ...issue, "x-hub-signature-256": sign(text, "another-secret-000") }),
     await raw(hook.path, `${text} `, { ...issue, "x-hub-signature-256": sign(text) }),
     await raw(hook.path, text, { ...issue, "x-hub-signature-256": "sha256=zz" }),
     await raw(hook.path, text, { ...issue, "x-hub-signature-256": sign(text) }),
-  ], [[true, "WORD", false], 401, 401, 401, 401, 200]);
+  ], [[true, "WORD", false], 401, 401, 401, 401, 401, 200]);
   const list = (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries`)).body;
   const rejected = list.deliveries.find((each: any) => each.status === "rejected");
   const accepted = list.deliveries.find((each: any) => each.id === took.body.deliveryId);
-  check("each knock is on record, what was refused without its words", [list.total, rejected?.code, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries/${rejected.id}`)).body.body ?? null, accepted.body ?? null, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries/${accepted.id}`)).body.body?.issue?.title], [9, "invalid_signature", null, null, "it <b>broke</b>"]);
+  check("each knock is on record, what was refused without its words", [list.total, rejected?.code, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries/${rejected.id}`)).body.body ?? null, accepted.body ?? null, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries/${accepted.id}`)).body.body?.issue?.title], [10, "invalid_signature", null, null, "it <b>broke</b>"]);
   const resend = await api(ann, "POST", `/autopilots/${hooked.id}/deliveries/${accepted.id}/replay`, {}, { "idempotency-key": "r1" });
   const twice = await api(ann, "POST", `/autopilots/${hooked.id}/deliveries/${accepted.id}/replay`, {}, { "idempotency-key": "r1" });
   check("one is sent again, once, and by who may", [resend.status, resend.body.replayOf, twice.body.id === resend.body.id, code(await api(bob, "POST", `/autopilots/${hooked.id}/deliveries/${accepted.id}/replay`, {})), (await api(ann, "POST", `/autopilots/${hooked.id}/deliveries/${rejected.id}/replay`, {})).status], [202, accepted.id, true, [403, "autopilot_forbidden"], 400]);
