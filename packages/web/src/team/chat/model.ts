@@ -16,13 +16,19 @@ export interface Chat {
   machineOwner?: string | null;
   /** The messenger this chat lives in. */
   channel?: Channel | null;
+  projectId?: string | null;
+  /** The project this chat is the lead's of. */
+  lead?: string | null;
+  pinnedAt?: number | null;
+  /** Messages in the queue. */
+  waiting?: number;
 }
 
 export interface ChatMessage {
   id: string;
   chatId: string;
   by: "person" | "agent";
-  kind: "message" | "no_response" | "error" | "stopped";
+  kind: "message" | "no_response" | "error" | "stopped" | "wakeup" | "project_notice";
   text: string;
   files: TeamFile[];
   runId: string | null;
@@ -34,6 +40,20 @@ export interface ChatMessage {
   via?: string;
   delivery?: "failed" | "unknown";
   question?: Question;
+  pinnedAt?: number;
+  quote?: Quote;
+  /** Being passed into the running turn. */
+  sending?: true;
+  /** The run that took it in while it worked. */
+  into?: string;
+  wakeup?: { id: string; title: string };
+}
+
+export interface Quote {
+  id: string;
+  by?: "person" | "agent";
+  excerpt?: string;
+  gone?: true;
 }
 
 export interface Queue {
@@ -46,6 +66,7 @@ export interface ChatDraft {
   chatId: string;
   text: string;
   files: TeamFile[];
+  quoteId?: string;
 }
 
 /** Oldest first; `next` asks for what is older. */
@@ -78,6 +99,7 @@ export interface Input {
   content: string | null;
   /** The skills picked, so that each `@Name` still in the text is sent as its link. */
   picked?: Mention[];
+  quote?: Quote;
   /** The server draft the input was filled from, to be removed there. */
   took: string | null;
 }
@@ -96,7 +118,7 @@ export function readInput(stored: string | null): Input {
 
 /** A repeat of the same content goes with the same key. */
 export function keyedSend(input: Input, fileIds: readonly string[], make: () => string): Input & { key: string } {
-  const content = JSON.stringify([input.text.trim(), fileIds]);
+  const content = JSON.stringify([input.text.trim(), fileIds, ...(input.quote === undefined ? [] : [input.quote.id])]);
   return { ...input, content, key: input.content === content && input.key !== null ? input.key : make() };
 }
 
@@ -110,4 +132,101 @@ export function titleOf(chat: Chat, feed?: Feed): string {
   if (chat.title !== "") return chat.title;
   const first = feed?.next === null ? feed.messages[0]?.text : undefined;
   return decomposed(first ?? chat.last?.excerpt ?? "").text.slice(0, 80) || "New chat";
+}
+
+export const quotable = (one: ChatMessage): boolean => one.error == null && (one.kind === "message" || one.kind === "no_response" || one.kind === "stopped");
+
+export const quoteOf = (one: ChatMessage): Quote => ({ id: one.id, by: one.by, excerpt: decomposed(one.text).text.slice(0, 200) });
+
+/** Pinned chats first, the latest pinned on top; then by the latest word. */
+export const sortChats = (chats: readonly Chat[]): Chat[] => [...chats].sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.lastAt - a.lastAt);
+
+/** The order with one moved to a place; null where nothing changes. */
+export function moved(ids: readonly string[], id: string, to: number): string[] | null {
+  const from = ids.indexOf(id);
+  const at = Math.max(0, Math.min(to, ids.length - 1));
+  if (from < 0 || from === at) return null;
+  const next = ids.filter((one) => one !== id);
+  next.splice(at, 0, id);
+  return next;
+}
+
+export interface ChatWakeCondition {
+  task?: string;
+  tasks?: string[];
+  is?: string;
+  children?: "done";
+  stage?: number;
+  run?: string;
+  reply?: string;
+}
+
+export interface ChatWakeup {
+  id: string;
+  chatId: string;
+  agentId: string;
+  createdBy: string;
+  byAgent: boolean;
+  kind: "at" | "check" | "condition";
+  title: string;
+  instruction: string;
+  nextAt: number | null;
+  seconds: number | null;
+  cron: string | null;
+  timezone: string | null;
+  condition: ChatWakeCondition | null;
+  deadline: number | null;
+  state: "active" | "fired" | "cancelled" | "expired" | "failed";
+  reason: string | null;
+  note: string | null;
+  createdAt: number;
+  endedAt: number | null;
+}
+
+/** Of `at`, `inSeconds`, `everySeconds`, `cron` and `condition` exactly one when made. */
+export interface ChatWakeBody {
+  title?: string;
+  instruction: string;
+  at?: number;
+  inSeconds?: number;
+  everySeconds?: number;
+  cron?: string;
+  timezone?: string;
+  condition?: ChatWakeCondition;
+  deadline?: { at?: number; seconds?: number };
+}
+
+export interface ChatHit {
+  chatId: string;
+  title: string;
+  messageId: string | null;
+  at: number;
+  excerpt: string | null;
+}
+
+export interface LeadView {
+  agentId: string | null;
+  ownerId: string | null;
+  chat: Chat | null;
+}
+
+export interface QuickAction {
+  id: string;
+  ownerId: string;
+  visibility: "public" | "private";
+  title: string;
+  description: string;
+  text: string;
+  target: { type: "agent" | "squad"; id: string } | null;
+  status: "active" | "archived";
+  position: number;
+}
+
+export interface QuickBody {
+  title?: string;
+  text?: string;
+  visibility?: "public" | "private";
+  target?: QuickAction["target"];
+  status?: "active" | "archived";
+  position?: number;
 }

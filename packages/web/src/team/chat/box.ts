@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { ApiError, errorText } from "../../http";
+import { ApiError } from "../../http";
+import { chatErrorText } from "./words";
 import type { FeedEvent } from "../types";
 import type { ChatApi } from "./api";
-import { addOlder, mergeNewest, type Chat, type ChatDraft, type Feed, type Queue } from "./model";
+import { addOlder, mergeNewest, sortChats, type Chat, type ChatDraft, type Feed, type Queue } from "./model";
 
 export interface ChatState {
   chats: Chat[] | null;
@@ -56,7 +57,7 @@ export class ChatBox {
 
   private failed(cause: unknown): void {
     if (ApiError.isApiError(cause) && cause.status === 401) this.deps.signedOut();
-    else this.deps.refused(errorText(cause));
+    else this.deps.refused(chatErrorText(cause));
   }
 
   /** One action; a refusal is said in words and answers false. */
@@ -80,7 +81,7 @@ export class ChatBox {
     try {
       const [chats, drafts] = await Promise.all([this.deps.api.list(w), this.deps.api.drafts(w)]);
       if (generation !== this.generation || turn !== this.listTurn) return;
-      this.set({ chats: [...chats].sort((a, b) => b.lastAt - a.lastAt), drafts: drafts.filter((one) => !this.taken.has(one.id)) });
+      this.set({ chats: sortChats(chats), drafts: drafts.filter((one) => !this.taken.has(one.id)) });
     } catch (cause) {
       // A server without chats yet has an empty list.
       if (generation === this.generation && this.state.chats === null) this.set({ chats: [] });
@@ -131,11 +132,12 @@ export class ChatBox {
   }
 
   /** Refusals are thrown, so the input can keep what was written and say why. */
-  async send(c: string, input: { text: string; fileIds?: string[]; key: string }): Promise<void> {
+  async send(c: string, input: { text: string; fileIds?: string[]; key: string; quoteId?: string; now?: boolean }): Promise<{ passed?: boolean; waiting: boolean } | null> {
     const w = this.deps.workspace();
-    if (w === null) return;
-    await this.deps.api.send(w, c, input);
+    if (w === null) return null;
+    const answer = await this.deps.api.send(w, c, input);
     await this.refresh(c);
+    return answer;
   }
 
   async change(c: string, work: (w: string, api: ChatApi) => Promise<unknown>): Promise<boolean> {

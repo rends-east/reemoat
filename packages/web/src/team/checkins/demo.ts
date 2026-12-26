@@ -5,7 +5,7 @@ import type { Checkin, CheckinView } from "./types";
 
 interface World {
   projects: Project[];
-  chat(agentId: string, title: string): Promise<string>;
+  chat(agentId: string, title: string, projectId: string): Promise<string>;
   changed(projectId: string): void;
 }
 
@@ -31,7 +31,7 @@ export function demoCheckins({ projects, chat, changed }: World): { api: Checkin
     changed(id);
     return view;
   };
-  const chatOf = async (id: string): Promise<string> => of(id).checkin.chatId ?? chat(lead(id)!, projects.find((one) => one.id === id)!.name);
+  const chatOf = async (id: string): Promise<string> => of(id).checkin.chatId ?? chat(lead(id)!, projects.find((one) => one.id === id)!.name, id);
 
   return {
     greet: async (id) => {

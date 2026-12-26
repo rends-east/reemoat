@@ -1,7 +1,8 @@
 import { ApiError } from "../../http";
 import type { Run, RunEvent, TeamFile } from "../types";
 import type { ChatApi } from "./api";
-import type { Chat, ChatDraft, ChatMessage } from "./model";
+import { demoExtra } from "./demoExtra";
+import { quotable, quoteOf, type Chat, type ChatDraft, type ChatMessage } from "./model";
 
 export interface DemoChatDeps {
   me: string;
@@ -13,6 +14,9 @@ export interface DemoChatDeps {
   deleted(chatId: string): void;
   ran(runId: string, last: number): void;
   stepMs: number;
+  /** The agent that leads a project, and the project's name. */
+  lead?(projectId: string): { agentId: string; title: string } | null;
+  comment?(taskId: string, text: string): Promise<void>;
 }
 
 interface Held {
@@ -20,7 +24,7 @@ interface Held {
   messages: ChatMessage[];
   head: { run: Run; message: ChatMessage } | null;
   waiting: { message: ChatMessage; run: Run }[];
-  keys: Map<string, { content: string; answer: { message: ChatMessage; run: Run; waiting: boolean } }>;
+  keys: Map<string, { content: string; answer: { message: ChatMessage; run: Run; waiting: boolean; passed?: boolean } }>;
   timer?: ReturnType<typeof setInterval>;
 }
 
@@ -124,8 +128,137 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     drafts.set(draft.id, draft);
   };
   const copy = <T>(value: T): T => structuredClone(value);
+  const newRun = (c: string, one: Held): Run => ({
+    id: id("r"), taskId: c, agentId: one.chat.agentId, machineId: "", status: "queued", attempt: 1, cancelling: false,
+    queuedAt: Date.now(), startedAt: null, finishedAt: null, text: null, error: null, sessionId: null, lastEvent: 0,
+  });
+  const notice = (one: Held, text: string): void => add(one, message(one.chat.id, "agent", text, Date.now(), { kind: "project_notice" }));
+  const front = (one: Held, m: string): number => {
+    const [each] = one.waiting.splice(waitingAt(one, m), 1);
+    return one.waiting.unshift(each!);
+  };
+  /** Into the running turn, or that turn is stopped where its words would not reach it. */
+  const sayNow = (one: Held, m: string): boolean => {
+    front(one, m);
+    const head = one.head;
+    if (head === null) return false;
+    const said = one.waiting[0]!.message;
+    if (said.text.includes("mention://skill/")) {
+      finish(one, "stopped", "");
+      return false;
+    }
+    said.sending = true;
+    setTimeout(() => {
+      const at = one.waiting.findIndex((each) => each.message === said);
+      if (at < 0) return;
+      delete said.sending;
+      if (one.head === head) {
+        one.waiting.splice(at, 1);
+        add(one, { ...said, into: head.run.id });
+      }
+      deps.changed(one.chat.id);
+    }, Math.min(deps.stepMs, 2_500));
+    return true;
+  };
 
-  return {
+  if (deps.lead !== undefined) {
+    seed("h_lead", "g_builder", "Daemon", 0, [["How does the project stand?", "Two tasks wait for your review; the reconnect fix is in progress."]], deps.me);
+    Object.assign(held.get("h_lead")!.chat, { lead: "p_daemon", projectId: "p_daemon" });
+    notice(held.get("h_lead")!, "The history was compacted.");
+  }
+  // Older than the rest, so it stays at the foot of the list.
+  seed("h_flaky", "g_builder", "Why is the browser test flaky?", 0, [], deps.me);
+  {
+    const flaky = held.get("h_flaky")!;
+    const asked = message("h_flaky", "person", "Why does the browser test fail now and then?", deps.now - 9 * 3_600_000, { runId: "r_demo_flaky" });
+    add(flaky, asked);
+    add(flaky, message("h_flaky", "agent", "", asked.at + 30_000, { kind: "error", runId: "r_demo_flaky", error: { code: "agent_failed", message: "The agent's program stopped unexpectedly" } }));
+    const release = held.get("h_release")!;
+    const [question, answer, followUp] = release.messages;
+    followUp!.quote = quoteOf(answer!);
+    answer!.pinnedAt = deps.now - 3_600_000;
+    question!.pinnedAt = deps.now - 7_200_000;
+    release.chat.pinnedAt = deps.now - 3_600_000;
+    release.chat.projectId = "p_web";
+    release.messages.splice(-1, 0, message("h_release", "person", "", deps.now - 120_000, { kind: "wakeup", wakeup: { id: "k_ci", title: "Watch the nightly build" } }));
+  }
+
+  const extra = demoExtra({
+    me: deps.me,
+    now: deps.now,
+    chats: () => [...held.values()],
+    find,
+    changed: deps.changed,
+    id,
+    ...(deps.comment !== undefined && { comment: deps.comment }),
+    send: (c, text) => api.send("", c, { text, key: id("key") }),
+  });
+
+  const api: ChatApi = {
+    ...extra,
+    frontWaiting: async (_w, c, m) => {
+      front(find(c), m);
+      deps.changed(c);
+    },
+    sayNow: async (_w, c, m) => {
+      const passed = sayNow(find(c), m);
+      deps.changed(c);
+      return { passed };
+    },
+    reorder: async (_w, c, ids) => {
+      const one = find(c);
+      const places = ids.map((each) => waitingAt(one, each)).sort((a, b) => a - b);
+      const named = ids.map((each) => one.waiting[waitingAt(one, each)]!);
+      places.forEach((at, index) => (one.waiting[at] = named[index]!));
+      deps.changed(c);
+    },
+    clearQueue: async (_w, c) => {
+      find(c).waiting = [];
+      deps.changed(c);
+    },
+    retry: async (_w, c, m) => {
+      const one = find(c);
+      const failed = one.messages.at(-1);
+      const asked = one.messages.find((each) => each.by === "person" && each.runId === failed?.runId);
+      if (failed?.id !== m || failed.kind !== "error" || asked === undefined || one.head !== null) throw new ApiError(409, "not_retryable", "only the newest failed turn is run again");
+      const run = newRun(c, one);
+      run.status = "running";
+      run.startedAt = Date.now();
+      asked.runId = run.id;
+      one.head = { run, message: asked };
+      one.chat.run = run;
+      deps.events.set(run.id, []);
+      one.timer = setInterval(() => finish(one, "message", "It waits for a fixed time instead of for the list to draw."), deps.stepMs);
+      deps.changed(c);
+    },
+    leadChat: async (_w, projectId) => {
+      const found = [...held.values()].find((one) => one.chat.lead === projectId);
+      return copy({ agentId: deps.lead?.(projectId)?.agentId ?? null, ownerId: found === undefined ? null : deps.me, chat: found?.chat ?? null });
+    },
+    openLeadChat: async (_w, projectId) => {
+      const lead = deps.lead?.(projectId) ?? null;
+      if (lead === null) throw new ApiError(400, "bad_request", "this project has no lead agent");
+      const found = [...held.values()].find((one) => one.chat.lead === projectId);
+      if (found !== undefined) {
+        found.chat.status = "active";
+        deps.changed(found.chat.id);
+        return copy(found.chat);
+      }
+      const chatId = id("h");
+      const chat: Chat = { id: chatId, agentId: lead.agentId, title: lead.title, status: "active", createdAt: Date.now(), lastAt: Date.now(), last: null, unread: 0, run: null, machineOwner: deps.me, lead: projectId, projectId };
+      held.set(chatId, { chat, messages: [], head: null, waiting: [], keys: new Map() });
+      deps.changed(chatId);
+      return copy(chat);
+    },
+    compact: async (_w, projectId) => {
+      const one = [...held.values()].find((each) => each.chat.lead === projectId);
+      if (one === undefined) throw new ApiError(403, "chat_forbidden", "not yours");
+      if (one.head !== null) throw new ApiError(409, "chat_busy", "the agent is busy in this chat");
+      if (one.messages.at(-1)?.kind === "project_notice") return { compacted: false };
+      notice(one, "The history was compacted.");
+      deps.changed(one.chat.id);
+      return { compacted: true };
+    },
     answer: async (_w, c, m, choices) => {
       const said = find(c).messages.find((one) => one.id === m);
       if (said?.question === undefined) throw new ApiError(404, "not_found", "There is no such message");
@@ -133,7 +266,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
       said.question = { ...said.question, answer: { by: deps.me, choices, at: Date.now() } };
       deps.changed(c);
     },
-    list: async () => copy([...held.values()].map((one) => one.chat)),
+    list: async () => copy([...held.values()].map((one) => ({ ...one.chat, waiting: one.waiting.length }))),
     create: async (_w, agentId) => {
       const chatId = id("h");
       const chat: Chat = { id: chatId, agentId, title: "", status: "active", createdAt: Date.now(), lastAt: Date.now(), last: null, unread: 0, run: null, machineOwner: deps.me };
@@ -143,7 +276,10 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     get: async (_w, c) => copy(find(c).chat),
     patch: async (_w, c, patch) => {
       const { chat } = find(c);
-      Object.assign(chat, patch);
+      if (patch.projectId !== undefined && chat.lead != null) throw new ApiError(409, "lead_chat", "a project's lead chat stays with its project");
+      const { pinned, ...rest } = patch;
+      Object.assign(chat, rest);
+      if (pinned !== undefined) chat.pinnedAt = pinned ? (chat.pinnedAt ?? Date.now()) : null;
       if (patch.status === "archived") chat.unread = 0;
       deps.changed(c);
       return copy(chat);
@@ -164,25 +300,25 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
       const one = find(c);
       if (one.chat.channel?.group === true) throw new ApiError(409, "channel_chat", "this chat is written to from its messenger");
       if (one.chat.status === "archived") throw new ApiError(409, "chat_archived", "This chat is archived");
-      const content = JSON.stringify([input.text, input.fileIds ?? []]);
+      const content = JSON.stringify([input.text, input.fileIds ?? [], ...(input.quoteId === undefined ? [] : [input.quoteId])]);
       const before = one.keys.get(input.key);
       if (before !== undefined) {
         if (before.content !== content) throw new ApiError(409, "key_reused", "That message was already sent with other content");
         return copy(before.answer);
       }
       const files = await Promise.all((input.fileIds ?? []).map(deps.file));
-      const run: Run = {
-        id: id("r"), taskId: c, agentId: one.chat.agentId, machineId: "", status: "queued", attempt: 1, cancelling: false,
-        queuedAt: Date.now(), startedAt: null, finishedAt: null, text: null, error: null, sessionId: null, lastEvent: 0,
-      };
-      const said = message(c, "person", input.text, Date.now(), { files, runId: run.id });
+      const quoted = input.quoteId === undefined ? undefined : one.messages.find((each) => each.id === input.quoteId && quotable(each));
+      if (input.quoteId !== undefined && quoted === undefined) throw new ApiError(409, "quoted_message_unavailable", "that message cannot be quoted");
+      const run = newRun(c, one);
+      const said = message(c, "person", input.text, Date.now(), { files, runId: run.id, ...(quoted !== undefined && { quote: quoteOf(quoted) }) });
       const waiting = one.head !== null;
       const answer = { message: said, run, waiting };
       one.keys.set(input.key, { content, answer });
       if (waiting) one.waiting.push({ message: said, run });
       else start(one, said, run);
+      const passed = input.now === true && waiting ? sayNow(one, said.id) : undefined;
       deps.changed(c);
-      return copy(answer);
+      return copy({ ...answer, ...(passed !== undefined && { passed }) });
     },
     queue: async (_w, c) => {
       const { head, waiting } = find(c);
@@ -217,4 +353,5 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     dropDraft: async (_w, d) => void drafts.delete(d),
     read: async (_w, c) => void (find(c).chat.unread = 0),
   };
+  return api;
 }

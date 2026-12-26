@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { Following } from "./feed";
 import { ApiError, errorText } from "../http";
 import { ChatBox } from "./chat/box";
+import { CHAT_WORDS } from "./chat/words";
 import { ViewsBox } from "./views/box";
 import { DocsBox } from "./docs/box";
 import { AutoBox } from "./automation/box";
@@ -924,7 +925,7 @@ export class TeamStore {
 
   private refusal(cause: unknown): void {
     if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
-    else this.onFailure(processRefusal(cause, (key) => statusOf(this.value.statuses, key).name) ?? projectRefusal(cause) ?? (ApiError.isApiError(cause) ? (REFUSALS[cause.code] ?? AGENT_REFUSALS[cause.code]) : undefined) ?? errorText(cause));
+    else this.onFailure(processRefusal(cause, (key) => statusOf(this.value.statuses, key).name) ?? projectRefusal(cause) ?? (ApiError.isApiError(cause) ? (REFUSALS[cause.code] ?? AGENT_REFUSALS[cause.code] ?? CHAT_WORDS[cause.code]) : undefined) ?? errorText(cause));
   }
 }
 

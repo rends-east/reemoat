@@ -216,14 +216,15 @@ export function createDemoClient(bulk = 0): TeamClient {
     changed: (chatId) => publish({ kind: "chat.changed", data: { chatId } }),
     deleted: (chatId) => publish({ kind: "chat.deleted", data: { chatId } }),
     ran: (run, last) => publish({ kind: "run.events", data: { run, last } }),
+    lead: (projectId) => {
+      const found = projects.find((one) => one.id === projectId);
+      return found?.leadType === "agent" && found.leadId !== null ? { agentId: found.leadId, title: found.name } : null;
+    },
+    comment: async (taskId, text) => void (await client.comment("", taskId, { text }, `quick${Date.now()}`)),
   });
   const checkins = demoCheckins({
     projects,
-    chat: async (agentId, title) => {
-      const made = await chat.create("", agentId);
-      await chat.patch("", made.id, { title });
-      return made.id;
-    },
+    chat: async (_agentId, _title, projectId) => (await chat.openLeadChat("", projectId)).id,
     changed: (projectId) => publish({ kind: "checkin.changed", data: { projectId } }),
   });
 
