@@ -109,7 +109,7 @@ process.stdout.write("\nthe team page: where a command can be run from\n");
   const source = (rel: string): string => stripComments(srcFile(rel));
   const users = (pattern: RegExp): string[] => srcFiles().filter((rel) => rel.startsWith("team/") && pattern.test(source(rel))).sort();
   check("only the session page offers ▷", users(/<MessageContext\.Provider|<RunContext\.Provider/), ["team/session/SessionPage.tsx"]);
-  check("a task's run and a chat only lead there", users(/<In(Runs)?Session /), ["team/chat/Conversation.tsx", "team/task/RunBlock.tsx"]);
+  check("a task's run, a comment and a chat only lead there", users(/<In(Runs)?Session /), ["team/chat/Conversation.tsx", "team/comments/Thread.tsx", "team/task/RunBlock.tsx"]);
   check("the link is offered to the machine's owner alone", /if \(!mayOpenSession\(state\.machines, machineId\)\) return null;/.test(source("team/session/RunLink.tsx")), true);
   check("and only in place of ▷, on a block that would run", /link !== null && access === null && runnable\(/.test(source("ui/Markdown.tsx")), true);
   check("the shared run hook reaches no store of the other page", /from "\.\.\/store(\.js)?"/.test(source("ui/runAccessCore.ts")), false);

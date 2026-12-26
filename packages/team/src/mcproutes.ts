@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type pg from "pg";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { bearerToken, boundedInt, jsonError, readJsonObject } from "../../../src/http.js";
+import { bearerToken, boundedInt, readJsonObject } from "../../../src/http.js";
 import { isRunToken, type Actor } from "./actor.js";
 import type { Feed } from "./feed.js";
 import { clientAddress } from "./front.js";
@@ -27,7 +27,7 @@ import {
   type Asked,
   type LogAsked,
 } from "./mcpauth.js";
-import { badRequest, notFound, Refusal } from "./refusal.js";
+import { badRequest, notFound, Refusal, tooLarge } from "./refusal.js";
 import { resolveWorkspace } from "./workspaces.js";
 
 /** The HTTP face of what programs outside are offered. */
@@ -135,7 +135,7 @@ export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
       return c.json({ error: error.error, error_description: error.message }, error.status);
     }
   };
-  const small = bodyLimit({ maxSize: OAUTH_BYTES, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") });
+  const small = bodyLimit({ maxSize: OAUTH_BYTES, onError: tooLarge });
   /** The fields of a form, which is how tokens are asked for, or of JSON. */
   const form = async (c: Context<any>): Promise<Record<string, string>> => {
     const raw = await c.req.text();
@@ -164,7 +164,7 @@ export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
       return c.json(await register(asked.pool, wanted, now()), 201);
     });
   });
-  app.post("/team/v1/oauth/token", small, (c) => oauth(c, async () => c.json(await issueTokens(asked.pool, await form(c), c.req.header("authorization"), now()))));
+  app.post("/team/v1/oauth/token", small, (c) => oauth(c, async () => c.json(await issueTokens(asked.pool, asked.identity, await form(c), c.req.header("authorization"), now()))));
   app.post("/team/v1/oauth/revoke", small, (c) =>
     oauth(c, async () => {
       await revokeToken(asked.pool, await form(c), c.req.header("authorization"), now());
@@ -175,7 +175,7 @@ export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
   const caller = async (credential: string): Promise<Caller> => {
     if (isRunToken(credential)) throw new Refusal(403, "run_forbidden", "an agent may not do this");
     if (isAccessToken(credential)) {
-      const grant = await grantOf(asked.pool, credential, now());
+      const grant = await grantOf(asked.pool, asked.identity, credential, now());
       const row = (await asked.pool.query("SELECT name, email, email_verified FROM people WHERE id = $1", [grant.userId])).rows[0];
       const person = { id: grant.userId, name: row?.name ?? "", email: row?.email ?? null, emailVerified: row?.email_verified === true };
       return { person, client: grant.client, write: grant.write, workspaceId: grant.workspaceId, key: `grant:${grant.id}` };
@@ -218,7 +218,7 @@ export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
       onWarning: asked.onWarning,
     });
   };
-  const large = bodyLimit({ maxSize: BODY_BYTES, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") });
+  const large = bodyLimit({ maxSize: BODY_BYTES, onError: tooLarge });
   app.all("/mcp", large, (c) => served(c, null));
   app.all("/w/:slug/mcp", large, (c) => served(c, c.req.param("slug") ?? ""));
 }

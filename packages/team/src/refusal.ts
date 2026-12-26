@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import type { ErrorStatus } from "../../../src/http.js";
+import type { Context } from "hono";
+import { jsonError, type ErrorStatus } from "../../../src/http.js";
 
 export class Refusal extends Error {
   constructor(
@@ -33,3 +34,17 @@ export function cleanJson(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) return value.map((one) => cleanJson(one, depth + 1));
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [clean(key), cleanJson(one, depth + 1)]));
 }
+
+const DRAINED_BYTES = 16 * 1024 * 1024;
+
+/** What is still coming is let through first, within reason: a caller cut off while sending never reads why. */
+export const tooLarge = async (c: Context): Promise<Response> => {
+  try {
+    let bytes = 0;
+    for await (const chunk of c.req.raw.body ?? []) if ((bytes += chunk.length) > DRAINED_BYTES) break;
+  } catch {
+    // Taken already or cut off: the answer is the same.
+  }
+  c.header("connection", "close");
+  return jsonError(c, 413, "payload_too_large", "that body is too large");
+};

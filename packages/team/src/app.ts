@@ -42,7 +42,7 @@ import { owns, type LiveTicket } from "./live.js";
 import { changeRole, leaveWorkspace, listMembers, removeMember, setGuestProjects, type Tell } from "./members.js";
 import { foldEmail } from "./people.js";
 import { addToProject, archiveProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, LEAD_TYPES, PROJECT_ACCESS, PROJECT_STATUSES, removeFromProject, type ProjectFields } from "./projects.js";
-import { badRequest, clean, notFound, Refusal } from "./refusal.js";
+import { badRequest, clean, notFound, Refusal, tooLarge } from "./refusal.js";
 import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, readEvents, readRun } from "./runs.js";
 import { ROLES, type Role } from "./sight.js";
@@ -366,7 +366,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     c.set("credential", credential ?? "");
     return next();
   });
-  const limit = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => jsonError(c, 413, "payload_too_large", "that body is too large") });
+  const limit = (maxSize: number) => bodyLimit({ maxSize, onError: tooLarge });
   const limited = limit(BODY_BYTES);
   const larger = limit(DOC_BODY_BYTES);
   const skillLimit = (c: Context<Env>): ReturnType<typeof limit> | null => {

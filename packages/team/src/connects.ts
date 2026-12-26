@@ -54,7 +54,7 @@ async function ask(unit: Unit, request: pg.QueryResultRow, server: string): Prom
       ? (await unit.db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND role IN ('owner', 'admin')", [workspaceId])).rows.map((row) => row.user_id as string)
       : [request.initiator as string];
   const now = Date.now();
-  const details = JSON.stringify({ title, requestId: request.id, serverId: request.server_id, server, scope: request.scope });
+  const details = JSON.stringify({ title, requestId: request.id, serverId: request.server_id, server, scope: request.scope, ...(request.note ? { note: request.note } : {}) });
   for (const user of users) {
     await unit.db.query(
       "INSERT INTO inbox AS i (workspace_id, task_id, agent_id, user_id, sort_at) VALUES ($1, $2, $2, $3, $4) " +
