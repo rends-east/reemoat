@@ -1,3 +1,4 @@
+import type { Channel } from "../messengers/types";
 import { decomposed, type Mention } from "../talk";
 import type { Run, TeamFile } from "../types";
 
@@ -13,6 +14,8 @@ export interface Chat {
   run: Run | null;
   /** The person whose machine the agent lives on. */
   machineOwner?: string | null;
+  /** The messenger this chat lives in. */
+  channel?: Channel | null;
 }
 
 export interface ChatMessage {
@@ -26,6 +29,10 @@ export interface ChatMessage {
   at: number;
   editedAt: number | null;
   error?: { code: string; message: string } | null;
+  /** Of a message that came through a messenger, with `via` naming which. */
+  sender?: { id: string; name: string };
+  via?: string;
+  delivery?: "failed" | "unknown";
 }
 
 export interface Queue {

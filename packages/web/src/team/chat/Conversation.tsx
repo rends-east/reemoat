@@ -1,4 +1,4 @@
-import { ArrowDown, ChevronRight, Copy } from "lucide-react";
+import { ArrowDown, ChevronRight, Copy, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, COLUMN, Icon, IconButton } from "../../ui/bits";
 import { UserBubble } from "../../ui/Bubble";
@@ -11,10 +11,14 @@ import { SkillChips } from "../skills/Chips";
 import { decomposed } from "../talk";
 import { FileList } from "../fileUi";
 import { useNow } from "../hooks";
+import { Delivery } from "../messengers/marks";
+import { channelNote, kindName } from "../messengers/model";
 import { AgentAvatar, duration } from "../parts";
 import { foldRun } from "../steps";
 import { Steps } from "../task/Steps";
 import { RUN_WORD } from "../task/RunBlock";
+import { runErrorWords } from "../usage/model";
+import { WaitingPlace } from "../usage/WaitingPlace";
 import type { Agent, Run } from "../types";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { useChats } from "./box";
@@ -35,6 +39,7 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
   const above = useRef<number | null>(null);
   const [away, setAway] = useState(false);
   const archived = chat.status === "archived";
+  const group = chat.channel?.group === true;
 
   useEffect(() => {
     void store.chat.refresh(chat.id);
@@ -86,7 +91,7 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
               <AgentAvatar agent={agent} size={48} />
               <h2 className="text-lg font-semibold">Hi, this is {agent?.name ?? "your agent"}</h2>
               <p className="max-w-sm text-sm text-muted">{agent?.description || "Ask about the work, or hand over something small."}</p>
-              {!archived && (
+              {!archived && !group && (
                 <div className="flex flex-col items-center gap-2">
                   {(agent?.starters?.length ? agent.starters : SUGGESTIONS.map((one) => ({ label: one, text: one }))).map((one, at) => (
                     <Button key={at} size="sm" onClick={() => input.current?.say(one.text)}>{one.label}</Button>
@@ -95,7 +100,7 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
               )}
             </div>
           )}
-          {feed?.messages.map((message) => <Said key={message.id} message={message} />)}
+          {feed?.messages.map((message) => <Said key={message.id} message={message} channel={chat.channel?.kind} />)}
           {queue?.head && <Live run={queue.head.run} agent={agent} />}
         </div>
       </div>
@@ -115,16 +120,41 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
           />
         )}
         <QueueList chat={chat} waiting={queue?.waiting ?? []} />
-        <ChatInput ref={input} chat={chat} agent={agent} running={queue?.head?.run ?? chat.run} onSent={() => (following.current = true)} />
+        {chat.channel != null && <p className="mb-1.5 text-xs text-muted">{channelNote(chat.channel)}</p>}
+        {group ? (
+          <GroupFoot chat={chat} running={queue?.head?.run ?? chat.run} />
+        ) : (
+          <ChatInput ref={input} chat={chat} agent={agent} running={queue?.head?.run ?? chat.run} onSent={() => (following.current = true)} />
+        )}
       </div>
     </>
   );
 }
 
-function Said({ message }: { message: ChatMessage }): ReactNode {
+/** A group's chat is written to in its messenger; a turn under way can still be stopped here. */
+function GroupFoot({ chat, running }: { chat: Chat; running: Run | null }): ReactNode {
+  const { store } = useApp();
+  if (running === null) return <div className="pb-2" />;
+  return (
+    <div className="mb-2 flex justify-end">
+      <Button disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (w, api) => api.stop(w, chat.id))}>
+        <Icon as={Square} size={13} />
+        Stop
+      </Button>
+    </div>
+  );
+}
+
+function Said({ message, channel }: { message: ChatMessage; channel: string | undefined }): ReactNode {
   if (message.by === "person") {
     return (
       <>
+        {message.sender !== undefined && (
+          <p className="mt-4 -mb-5 text-right text-2xs text-muted">
+            {message.sender.name || "Somebody"}
+            {message.via !== undefined && ` · from ${kindName(message.via)}`}
+          </p>
+        )}
         <UserBubble text={decomposed(message.text).text} />
         <SkillChips text={message.text} className="-mt-4 mb-3 justify-end" />
         {message.files.length > 0 && (
@@ -145,7 +175,7 @@ function Said({ message }: { message: ChatMessage }): ReactNode {
       {message.kind === "error" && (
         <p role="alert" className="rounded-md bg-del px-3 py-2 text-sm text-fg wrap-anywhere">
           <strong className="text-del-ink">The agent could not answer</strong>
-          {error ? `: ${error.message} (${error.code.replaceAll("_", " ")})` : ""}
+          {error ? (error.code === "daily_limit" ? `. ${runErrorWords(error)}` : `: ${error.message} (${error.code.replaceAll("_", " ")})`) : ""}
         </p>
       )}
       {message.kind === "message" && message.text !== "" && (
@@ -157,6 +187,7 @@ function Said({ message }: { message: ChatMessage }): ReactNode {
         </>
       )}
       {message.files.length > 0 && <FileList files={message.files} readOnly />}
+      {message.delivery !== undefined && <Delivery delivery={message.delivery} via={channel} />}
     </div>
   );
 }
@@ -205,6 +236,7 @@ function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode
         {run.status === "queued" && agent?.online === false && ", waiting for its machine"}
         {run.status === "waiting_folder" && run.waiting != null && `: ${run.waiting.folder}`}
       </p>
+      {run.status === "queued" && agent?.online !== false && <WaitingPlace className="mb-2 text-xs text-muted" />}
       {rows.length > 0 && (
         <div className="border-l border-edge pl-3">
           {hidden > 0 && (

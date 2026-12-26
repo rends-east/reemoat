@@ -19,7 +19,7 @@ export default defineConfig({
     proxy: {
       "/v1": { target: identityUrl, changeOrigin: false },
       // Anchored so the proxy never takes /team.html with it.
-      ...(teamUrl ? { "^/team/": { target: teamUrl, changeOrigin: false, ws: true } } : {}),
+      ...(teamUrl ? { "^/team/(?!git/setup)": { target: teamUrl, changeOrigin: false, ws: true } } : {}),
       // Host left alone so the installer the control plane serves names the address this page shows.
       "/install.sh": { target: "http://127.0.0.1:7888", changeOrigin: false },
     },

@@ -92,8 +92,8 @@ export function WhereFields({ fields, may, onChange }: { fields: Fields; may: bo
           )
         }
       </Field>
-      <Field label="Folder on that machine">
-        {({ id }) => <input id={id} {...VERBATIM_FIELD} readOnly={!may} value={fields.cwd} onChange={(event) => onChange({ cwd: event.target.value })} className={`${FIELD} w-full font-mono`} />}
+      <Field label="Folder on that machine" hint="A project's folder, not the home folder itself.">
+        {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} {...VERBATIM_FIELD} readOnly={!may} value={fields.cwd} onChange={(event) => onChange({ cwd: event.target.value })} className={`${FIELD} w-full font-mono`} />}
       </Field>
       <fieldset className="flex flex-col gap-1" disabled={!may}>
         <legend className="mb-1 text-xs font-medium">Where it works</legend>

@@ -22,6 +22,8 @@ import { ChatPage } from "./chat/ChatPage";
 import { AgentPage } from "./agents/AgentPage";
 import { AutomationPage } from "./automation/AutomationPage";
 import { DocsPage } from "./docs/DocsPage";
+import { useSetupReturn } from "./git/setup";
+import { SetupPage } from "./git/SetupPage";
 import { JoinPage } from "./join/JoinPage";
 import { TeamPage } from "./people/TeamPage";
 import { MachinePage } from "./machine/MachinePage";
@@ -40,6 +42,8 @@ import { PageHeader } from "./shell/PageHeader";
 import { SECTION_NAME } from "./shell/Rail";
 import { Shell } from "./shell/Shell";
 import { TaskPage } from "./task/TaskPage";
+import { AnalyticsPage } from "./usage/AnalyticsPage";
+import { RuntimesPage } from "./usage/RuntimesPage";
 
 const JUMPS: Record<string, string> = { d: "docs", i: "work/inbox", c: "chat", m: "work/mine", t: "work", p: "work/projects", a: "team" };
 
@@ -61,6 +65,7 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const [searching, setSearching] = useState(false);
   const [agent, setAgent] = useState(false);
   const starts = useStartAsk(store);
+  const returned = useSetupReturn();
   const ui = useMemo<Ui>(
     () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
     [starts.change],
@@ -119,8 +124,8 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     };
   }, [store]);
 
-  // A guest has no chats, documents, automation, squads, skills or tools, so the address of one leads to the board.
-  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && (route.page === "squads" || route.page === "skills" || route.page === "tools"))) && !rightsOf(here?.role).write));
+  // A guest has no chats, documents, automation, squads, skills, tools or usage, so the address of one leads to the board.
+  const barred = state.phase === "ready" && ((route.section === "chat" && !rightsOf(here?.role).chat) || ((route.section === "docs" || route.section === "automations" || (route.section === "team" && (route.page === "squads" || route.page === "skills" || route.page === "tools" || route.page === "runtimes" || route.page === "analytics"))) && !rightsOf(here?.role).write));
   useEffect(() => {
     if (!barred) return;
     window.history.replaceState(null, "", href.board);
@@ -155,6 +160,8 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     <TeamContext.Provider value={value}>
       {state.passwordOwed ? (
         <PasswordWall store={store} />
+      ) : returned !== null && (state.phase === "ready" || state.phase === "noworkspace" || state.phase === "signedout") ? (
+        <SetupPage returned={returned} />
       ) : route.outside !== null ? (
         <JoinPage key={route.outside.code} outside={route.outside} />
       ) : elsewhere && state.phase === "ready" ? (
@@ -194,6 +201,8 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;
   if (section === "team" && page === "skills") return id === null ? <SkillsPage /> : id === "new" ? <NewSkill /> : <SkillPage key={id} id={id} />;
   if (section === "team" && page === "tools") return id === null ? <ToolsPage /> : id === "new" ? <NewTool /> : <ToolPage key={id} id={id} />;
+  if (section === "team" && page === "runtimes") return <RuntimesPage />;
+  if (section === "team" && page === "analytics") return <AnalyticsPage key={id ?? ""} machineId={id} />;
   if (section === "settings" && page === "") return <SettingsPage />;
   if (section === "chat") return <ChatPage id={id} />;
   if (section === "docs") return <DocsPage id={page === "d" ? id : null} />;

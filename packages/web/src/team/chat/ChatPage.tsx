@@ -6,6 +6,7 @@ import { AgentName } from "../agents/AgentLink";
 import { mayStart } from "../agents/model";
 import { useApp } from "../context";
 import { useStored } from "../hooks";
+import { ChannelMark } from "../messengers/marks";
 import { ago, AgentAvatar, Modal } from "../parts";
 import { go, href } from "../route";
 import { OpenChatSession } from "../session/OpenSession";
@@ -61,6 +62,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
                     <>
                       <AgentAvatar agent={agent} size={24} />
                       <span className="truncate">{title}</span>
+                      {chat.channel != null && <ChannelMark channel={chat.channel} short={phone} />}
                       <AgentName agent={agent} className="truncate text-xs font-normal text-muted" />
                     </>
                   )}
@@ -196,6 +198,7 @@ function ChatList({ chats, feeds, open, onNew, onFold }: { chats: Chat[] | null;
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5">
                 <span className={`min-w-0 flex-1 truncate text-sm ${chat.unread > 0 ? "font-semibold" : "font-medium"}`}>{titleOf(chat, feeds.get(chat.id))}</span>
+                {chat.channel != null && <ChannelMark channel={chat.channel} short />}
                 <span className="text-2xs text-faint">{ago(chat.lastAt)}</span>
               </span>
               <span className="flex items-center gap-1.5">

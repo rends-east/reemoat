@@ -5,6 +5,7 @@ import { useApp } from "../context";
 import { day, PageBody } from "../parts";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
+import { MachineUsage } from "../usage/MachineUsage";
 import type { Machine, OwnMachine } from "../types";
 import { machineDaemon, type Health, type MachineDaemon } from "./daemon";
 import { Runtimes } from "./Runtimes";
@@ -95,6 +96,7 @@ function Mine({ id, name, machine, enrolled }: { id: string; name: string; machi
             </p>
           )}
         </section>
+        {machine !== undefined && <MachineUsage machineId={id} />}
       </PageBody>
     </>
   );

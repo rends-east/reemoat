@@ -211,11 +211,10 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
         <>
           <Row to={soon("team", "skills")} active={route.page === "skills"}>Skills</Row>
           <Row to={soon("team", "tools")} active={route.page === "tools"}>Tools</Row>
+          <Row to={soon("team", "runtimes")} active={route.page === "runtimes"}>Runtimes</Row>
+          <Row to={href.analytics()} active={route.page === "analytics"}>Analytics</Row>
         </>
       )}
-      {["Runtimes", "Analytics", "Apps"].map((name) => (
-        <Row key={name} to={soon("team", name.toLowerCase().replaceAll(" ", "-"))}>{name}</Row>
-      ))}
     </>
   );
 }

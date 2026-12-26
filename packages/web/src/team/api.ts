@@ -8,6 +8,8 @@ import { realSquads, type SquadApi } from "./squads/api";
 import { realSkills, type SkillApi } from "./skills/api";
 import { realTools, type ToolApi } from "./tools/api";
 import { realGit, type GitApi } from "./git/api";
+import { realUsage, type UsageApi } from "./usage/api";
+import { realMessengers, type MessengersApi } from "./messengers/api";
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
 import { authHeader, changePassword, clearSession, createMachine, currentCredential, login, logout, machines as ownedAndShared, me, mintEnrollment, mintToken, onPasswordOwed, renameMachine, revokeMachine } from "../cp";
@@ -182,6 +184,8 @@ export interface TeamClient {
   skills: SkillApi;
   tools: ToolApi;
   git: GitApi;
+  usage: UsageApi;
+  messengers: MessengersApi;
   agent: AgentApi;
   /** What a page at an agent's session reaches its machine through. */
   sessions: SessionDeps;
@@ -399,6 +403,8 @@ export function createRealClient(): TeamClient {
     skills: realSkills(() => authHeader(currentCredential()) ?? {}),
     tools: realTools(),
     git: realGit(),
+    usage: realUsage(),
+    messengers: realMessengers(),
     agent: realAgents(() => authHeader(currentCredential()) ?? {}),
     sessions: browserSessionDeps(() => authHeader(currentCredential()) ?? {}),
     me: () => me(),

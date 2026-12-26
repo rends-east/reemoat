@@ -50,6 +50,7 @@ export const href = {
   project: (id: string): string => at(`work/projects/${id}`),
   agent: (id: string): string => at(`team/agents/${id}`),
   machine: (id: string): string => at(`team/machines/${id}`),
+  analytics: (machineId?: string): string => at(machineId === undefined ? "team/analytics" : `team/analytics/${machineId}`),
   squad: (id: string): string => at(`team/squads/${id}`),
   skill: (id: string): string => at(`team/skills/${id}`),
   tool: (id: string): string => at(`team/tools/${id}`),

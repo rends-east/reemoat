@@ -21,10 +21,11 @@ import { InstructionsTab, SettingsTab } from "./SettingsTab";
 import { SkillsTab } from "./SkillsTab";
 import { ToolsTab } from "./ToolsTab";
 import { waitingTab } from "./waiting";
+import { MessengerList } from "../messengers/MessengersSection";
 
-const TABS = ["settings", "instructions", "skills", "tools", "environment", "arguments", "access", "runs"] as const;
+const TABS = ["settings", "instructions", "skills", "tools", "environment", "arguments", "access", "messengers", "runs"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_NAME: Record<Tab, string> = { settings: "Settings", instructions: "Instructions", skills: "Skills", tools: "Tools", environment: "Environment", arguments: "Arguments", access: "Access", runs: "Runs" };
+const TAB_NAME: Record<Tab, string> = { settings: "Settings", instructions: "Instructions", skills: "Skills", tools: "Tools", environment: "Environment", arguments: "Arguments", access: "Access", messengers: "Messengers", runs: "Runs" };
 
 type Read = AgentDetail | "brief" | "gone" | { failed: string } | null;
 
@@ -110,6 +111,7 @@ export function AgentPage({ id }: { id: string }): ReactNode {
                   {tab === "environment" && <EnvTab agent={detail} />}
                   {tab === "arguments" && <ArgsTab agent={detail} onSaved={saved} />}
                   {tab === "access" && <AccessTab agent={detail} onSaved={saved} />}
+                  {tab === "messengers" && <MessengerList agent={detail} />}
                   {tab === "runs" && <RunsTab agent={detail} />}
                 </div>
               </>

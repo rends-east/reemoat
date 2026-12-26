@@ -1454,6 +1454,38 @@ process.stdout.write("\nthe team page: pull requests and the code settings\n");
   const linked = await demo.git.link("w_demo", taskId, "https://github.com/lakeside/app/pull/77/files");
   check("the stand-in links by address and counts it in the summary", [linked.pulls.some((one) => one.number === 77), (await demo.git.summary("w_demo")).length], [true, before.length + 1]);
   check("and a disabled switch is read back", (await demo.git.setAutoComplete("w_demo", taskId, true)).autoComplete.issueDisabled, true);
+
+  const s = await import("../src/team/git/setup.js");
+  const { ApiError } = await import("../src/http.js");
+  check("only the set-up address is the set-up page", [s.readArrival("/team.html", "?state=a"), s.readArrival("/team/git/setup/", "")], [null, { kind: "bare" }]);
+  check("what GitHub sent is read as it goes to the server", s.readArrival("/team/git/setup", "?state=a.b&code=c1&installation_id=42&setup_action=install"), { kind: "send", body: { state: "a.b", code: "c1", installationId: 42 } });
+  check("a request and a refusal send nothing", [s.readArrival("/team/git/setup", "?setup_action=request&state=a")?.kind, s.readArrival("/team/git/setup", "?error=access_denied&state=a")?.kind], ["requested", "declined"]);
+  check("state and code leave the address", s.cleanedAddress("?demo=1&state=a&code=c&installation_id=4"), "/team.html?demo=1");
+  const once = s.SetupReturn.create(s.readArrival("/team/git/setup", "?state=a&code=c")!);
+  let posted = 0;
+  let refuse = true;
+  const post = async () => {
+    posted += 1;
+    if (refuse) throw new ApiError(401, "unauthorized", "no");
+    return { installUrl: "https://github.com/x" };
+  };
+  await once.send(post)!.catch(() => {});
+  refuse = false;
+  await Promise.all([once.send(post), once.send(post)]);
+  check("it is sent once, and again only after a refused sign-in", posted, 2);
+  check("each refusal of the set-up has words", ["invalid_state", "bad_installation_id", "missing_authorization", "installation_not_authorized", "verification_failed", "github_not_configured", "forbidden", "not_found"].filter((code) => s.setupWords(new ApiError(400, code, "raw")) === "raw"), []);
+  check("a state names its workspace, and anything else none", [s.workspaceOf(`${btoa('{"w":"w_1"}')}.mac`), s.workspaceOf("nonsense")], ["w_1", null]);
+
+  check("each server's refusal has words naming it", [g.refusalWords(new ApiError(400, "token_refused", "raw"), "gitea"), g.refusalWords(new ApiError(400, "address_not_allowed", "raw"), "gitlab").includes("REEMOAT_TEAM_GIT_ALLOW"), ["untrusted_certificate", "unreachable", "instance_exists"].filter((code) => g.refusalWords(new ApiError(409, code, "raw"), "forgejo") === "raw")], ["Gitea refused that token.", true, []]);
+  check("a connection's problem may be its address", g.problemWords("address_not_allowed", "gitlab").includes("REEMOAT_TEAM_GIT_ALLOW"), true);
+  check("the events to tick differ", [g.hookOf("gitlab").secretName, g.hookOf("gitlab").events, g.hookOf("forgejo").events], ["Secret token", ["Merge request events", "Pipeline events"], ["Pull request", "Status"]]);
+  check("only GitHub is asked without a hook", [g.deliveryWords({ lastDeliveryAt: null, provider: "gitea" }, 0, String).includes("until Gitea sends"), g.deliveryWords({ lastDeliveryAt: null }, 0, String).includes("every few minutes")], [true, true]);
+  check("a server's address is checked before it is sent", ["https://git.example.com/gitlab", "git.example.com", "https://u:p@x.test", "https://x.test/?a=1"].map((one) => "url" in g.addressOf(one)), [true, false, false, false]);
+  const lab = { url: "https://lab.test/a/b/-/merge_requests/3" };
+  check("GitLab's are merge requests, with their own mark", [g.isMergeRequest(lab), g.pullNumber(true, 3), g.blockTitle([lab]), g.blockTitle([lab, { url: "https://github.com/a/b/pull/1" }])], [true, "!3", "Merge requests", "Pull requests"]);
+  const repo = (name: string) => ({ htmlUrl: `https://github.com/a/${name}`, cloneUrl: "", sshUrl: "", description: "" });
+  check("picked repositories join the list, one listed in another form not twice", g.reposAdded([{ url: "git@github.com:a/One.git" }], [repo("one"), repo("two")]), [{ url: "git@github.com:a/One.git" }, { url: "https://github.com/a/two" }]);
+  check("and not past a hundred", typeof g.reposAdded(Array.from({ length: 100 }, (_, at) => ({ url: `https://x.test/a/${at}` })), [repo("two")]), "string");
 }
 
 process.stdout.write("\nthe team page: squads\n");
@@ -1614,4 +1646,93 @@ process.stdout.write("\nthe team page: tool servers\n");
   const options = { conflict: "fail" as const, visibility: "workspace" as const, people: [] };
   const got = await demo.skills.importUrl("w", url, options);
   check("an address is imported, and again is a conflict", [got.status, got.skill?.source.type, await demo.skills.importUrl("w", url, options).then(() => "", (cause) => (cause as { code: string }).code)], ["created", "github", "conflict"]);
+}
+
+process.stdout.write("\nthe team page: usage, limits and their words\n");
+{
+  const usage = await import("../src/team/usage/model.js");
+  const { fieldsProblem, EMPTY_FIELDS } = await import("../src/team/agents/model.js");
+  const tokens = (n: number): { input: number; output: number; cacheRead: number; cacheWrite: number } => ({ input: n, output: n, cacheRead: n, cacheWrite: n });
+  const day = (date: string, more: object): never => ({ date, runs: 1, succeeded: 1, failed: 0, cancelled: 0, seconds: 10, reported: 0, priced: 0, tokens: null, costUsd: null, ...more }) as never;
+  const known = day("2026-03-02", { reported: 1, priced: 1, tokens: tokens(5), costUsd: 0.1 });
+  const more = day("2026-03-04", { runs: 2, succeeded: 2, reported: 1, priced: 1, tokens: tokens(7), costUsd: 0.2 });
+  const unknown = day("2026-03-09", {});
+  const sum = usage.addNumbers([known, more, unknown]);
+  check("sums add what is known", [sum.runs, sum.reported, sum.costUsd, sum.tokens?.input], [4, 2, 0.3, 12]);
+  check("and leave unknown unknown, never nought", [usage.addNumbers([unknown]).tokens, usage.addNumbers([unknown]).costUsd], [null, null]);
+  check("cost is said in words", [usage.costWords(sum), usage.costWords(usage.addNumbers([unknown])), usage.costWords(usage.addNumbers([known]))], ["at least $0.30 · price known for 2 of 4 runs", "No price", "$0.10"]);
+  check("a small known cost is not nought", usage.money(0.0001), "under $0.01");
+  check("tokens are said short", [usage.tokenWords(null), usage.countWords(999), usage.countWords(1_500), usage.countWords(999_999), usage.countWords(2_000_000)], ["Not reported", "999", "1.5k", "1M", "2M"]);
+  check("a run's usage", [usage.runUsageWords(null), usage.runUsageWords({ models: [], costUsd: 1 }), usage.runUsageWords({ models: [{ model: "", ...tokens(250) }], costUsd: null })], ["Usage not reported", "Tokens not reported · $1.00", "1k tokens · No price"]);
+  check("the days of a period end today", usage.periodDates(3, "2026-03-01"), ["2026-02-27", "2026-02-28", "2026-03-01"]);
+  check("a day is the reader's zone's", [usage.dayIn("Asia/Kolkata", Date.UTC(2026, 2, 1, 20)), usage.dayIn("America/St_Johns", Date.UTC(2026, 2, 1, 1))], ["2026-03-02", "2026-02-28"]);
+  check("weeks start on Monday", [usage.weekOf("2026-03-02"), usage.weekOf("2026-03-08"), usage.weekOf("2026-03-09")], ["2026-03-02", "2026-03-02", "2026-03-09"]);
+  const daily = usage.buckets([known, more, unknown], 30, "2026-03-09");
+  check("by day every day is there, the empty ones without numbers", [daily.length, daily.filter((one) => one.numbers !== null).length], [30, 3]);
+  const weekly = usage.buckets([known, more, unknown], 90, "2026-03-09");
+  check("from 90 days it is by week", weekly.slice(-2).map((one) => [one.key, one.numbers?.runs]), [["2026-03-02", 3], ["2026-03-09", 1]]);
+  check("failure share counts succeeded and failed alone", [usage.failureShare({ succeeded: 3, failed: 1 }), usage.failureShare({ succeeded: 0, failed: 0 })], ["25%", "No finished runs"]);
+  check("reasons in words, an unknown code as it is", [usage.reasonName("daily_limit") === "daily_limit", usage.reasonName("brand_new")], [false, "brand_new"]);
+  check("the limit of a day is said in words", usage.runErrorWords({ code: "daily_limit", message: "raw" }).includes("Settings"), true);
+  const { fileRefusal } = await import("../src/team/files.js");
+  const { ApiError } = await import("../src/http.js");
+  check("and a full storage", fileRefusal(new ApiError(409, "storage_full", "raw")), usage.STORAGE_FULL);
+  const held = { atOnce: null, perDay: 5, storageBytes: 1_234_567_890 };
+  check("limits: an empty field is none and an untouched size keeps its bytes", usage.limitsInput(usage.limitsDraft(held), held), held);
+  check("limits: gigabytes become bytes", usage.limitsInput({ atOnce: "2", perDay: "", storage: "2" }, held), { atOnce: 2, perDay: null, storageBytes: 2 * 1024 ** 3 });
+  check("limits: out of range is refused here", ["error" in usage.limitsInput({ atOnce: "0", perDay: "", storage: "" }, held), "error" in usage.limitsInput({ atOnce: "", perDay: "1.5", storage: "" }, held), "error" in usage.limitsInput({ atOnce: "", perDay: "", storage: "2000" }, held)], [true, true, true]);
+  const full = { atOnce: 2, perDay: null, storageBytes: null, used: { atOnce: 2, perDay: 0, storageBytes: 0 } };
+  check("a queued run waits for a place only when all are taken", [usage.waitsForPlace(full), usage.waitsForPlace({ ...full, atOnce: 3 }), usage.waitsForPlace({ ...full, atOnce: null }), usage.waitsForPlace(null)], [true, false, false, false]);
+  const folder = (cwd: string): boolean => fieldsProblem({ ...EMPTY_FIELDS, name: "a", harness: "claude", cwd }) === null;
+  check("home and system folders are refused before sending", ["~", "~/", "/", "/home/lea", "/Users/lea/", "/root"].map(folder), [false, false, false, false, false, false]);
+  check("a project's folder is not", ["~/work/app", "/home/lea/app", "/srv/app"].map(folder), [true, true, true]);
+
+  const demo = (await import("../src/team/demo.js")).createDemoClient();
+  const read = await demo.usage.analytics("w", { days: 30, tz: "UTC" });
+  check("the stand-in's days add up to its totals", usage.addNumbers(read.series), read.totals);
+  check("and part of its cost is not known", usage.partlyPriced(read.totals), true);
+  const task = await demo.usage.task("w", "t_demo03");
+  check("a task's usage counts its ended runs", [task.finished, task.reported, task.costUsd], [1, 1, 0.19]);
+}
+
+process.stdout.write("\nthe team page: messengers, their words and the QR code\n");
+{
+  const words = await import("../src/team/messengers/model.js");
+  const qr = await import("../src/team/messengers/qr.js");
+  const { ApiError } = await import("../src/http.js");
+  const { createHash } = await import("node:crypto");
+  const print = (text: string): [number, string] => {
+    const modules = qr.qrModules(text);
+    return [modules.length, createHash("sha256").update(modules.map((row) => row.map((dark) => (dark ? 1 : 0)).join("")).join("\n")).digest("hex").slice(0, 16)];
+  };
+  check("QR: the known error correction of the 1-M example", qr.reedSolomon([32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17], 10), [196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
+  check("QR: the known format and version words", [qr.formatBits(0), qr.formatBits(5), qr.versionBits(7)], [0b101010000010010, 0b100000011001110, 0b000111110010010100]);
+  check("QR: byte capacities at level M", [14, 15, 213, 214, 2331].map(qr.versionFor), [1, 2, 10, 11, 40]);
+  // Each of these matrices was read back by a system QR reader before it was written down.
+  check(
+    "QR: the codes themselves",
+    ["a", "https://example.com/reemoat/signin?ticket=abc123", "t".repeat(1000)].map(print),
+    [[21, "e8ab680854e4019c"], [33, "eed693a8cfc50f56"], [121, "4e79195d649db016"]],
+  );
+  check("who connects which", [words.mayConnect("telegram", false, true), words.mayConnect("slack", false, true), words.mayConnect("wecom", true, false), words.mayConnect("weixin", false, false)], [false, true, true, false]);
+  check("a bot's state in words", [words.stateWords({ status: "active", link: "connected", problem: null }).word, words.stateWords({ status: "active", link: "connecting", problem: null }).word, words.stateWords({ status: "revoked", link: "connecting", problem: null }).word], ["Connected", "Connecting", "Disconnected"]);
+  const problems = ["keys_rejected", "unreachable", "conflict", "secret_unreadable", "rate_limited", "unknown", "garbage", "expired", "failed"];
+  check("every problem has words of its own", new Set(problems.map((problem) => words.stateWords({ status: "active", link: "failing", problem }).detail)).size, problems.length);
+  const codes = ["bad_request", "keys_rejected", "webhook_set", "messenger_unreachable", "not_found", "forbidden", "run_forbidden", "agent_archived", "secrets_not_configured", "bot_taken_here", "bot_taken_archived", "bot_taken_elsewhere", "not_active", "other_bot_connected", "too_many", "channel_chat"];
+  check("every refusal has words of its own", codes.filter((code) => words.refusalWords(new ApiError(409, code, "raw")).includes("raw")), []);
+  check("the time a code has left", [words.timeLeft(600_000, 0), words.timeLeft(61_500, 0), words.timeLeft(1000, 1000)], ["10:00", "1:02", null]);
+  check("what to send and where", [words.linkCommand("K7QM4XRD"), words.botAddress({ kind: "telegram", name: "Builder", handle: "b_bot" }), words.botAddress({ kind: "slack", name: "Reviewer", handle: "r" })], ["/link K7QM4XRD", "@b_bot", "Reviewer"]);
+  const link = (id: string, botId: string): { id: string; botId: string; accountName: string; at: number } => ({ id, botId, accountName: "a", at: 1 });
+  check("a code has worked once a link that was not there is", [words.linkedNow(new Set(["l1"]), [link("l1", "b")], "b")?.id, words.linkedNow(new Set(["l1"]), [link("l1", "b"), link("l2", "c"), link("l3", "b")], "b")?.id], [undefined, "l3"]);
+  const group = { kind: "telegram", botId: "b", group: true, current: true };
+  check("a group's chat says why there is no input", words.channelNote(group).includes("nothing to type"), true);
+  check("delivery in words", [words.deliveryWords("failed", "telegram"), words.deliveryWords("unknown", "slack")], ["Not delivered to Telegram", "Not known whether it was delivered to Slack"]);
+
+  const demo = (await import("../src/team/demo.js")).createDemoClient();
+  const chats = await demo.chat.list("w");
+  const inGroup = chats.find((one) => one.channel?.group === true)!;
+  check("the stand-in's group chat takes no writing", await demo.chat.send("w", inGroup.id, { text: "hi", key: "k" }).then(() => "sent", (cause) => (cause as { code: string }).code), "channel_chat");
+  const held = await demo.messengers.list("w");
+  check("and it shows a sign-in by scanning", held.kinds.some((one) => one.connect === "qr"), true);
+  check("keys are not answered back", JSON.stringify([await demo.messengers.connect("w", "g_builder", "telegram", { bot_token: "s3cret" }), await demo.messengers.list("w")]).includes("s3cret"), false);
 }

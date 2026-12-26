@@ -76,7 +76,7 @@ export function demoAgents(deps: {
         const task = deps.tasks.find((one) => one.id === run.taskId);
         return {
           id: run.id, status: run.status, agentId: run.agentId, machineId: run.machineId, queuedAt: run.queuedAt, startedAt: run.startedAt, finishedAt: run.finishedAt,
-          about: task === undefined ? null : { type: "task", id: task.id, title: task.title }, error: task === undefined ? null : run.error, cause: task === undefined ? null : (run.cause ?? "assign"),
+          about: task === undefined ? null : { type: "task", id: task.id, title: task.title }, error: task === undefined ? null : run.error, cause: task === undefined ? null : (run.cause ?? "assign"), usage: task === undefined ? null : (run.usage ?? null),
         };
       });
       return { runs: page, next: from + limit < all.length ? (page.at(-1)?.id ?? null) : null };

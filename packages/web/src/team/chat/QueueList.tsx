@@ -43,7 +43,7 @@ export function QueueList({ chat, waiting }: { chat: Chat; waiting: Queue["waiti
             <div className="flex items-center gap-1">
               <span className="shrink-0 text-2xs text-faint">Waiting</span>
               <span className="min-w-0 flex-1 truncate text-xs">{decomposed(message.text).text || message.files.map((one) => one.name).join(", ")}</span>
-              {!archived && (
+              {!archived && chat.channel?.group !== true && (
                 <>
                   <IconButton icon={Pencil} label="Edit waiting message" size="sm" onClick={() => setEditing({ id: message.id, ...decomposed(message.text) })} />
                   <IconButton icon={CornerUpLeft} label="Return to the input" size="sm" onClick={() => drop(message.id, true)} />

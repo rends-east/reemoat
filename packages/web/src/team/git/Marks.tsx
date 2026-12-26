@@ -1,7 +1,7 @@
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Icon, LINK } from "../../ui/bits";
-import { webUrl } from "./model";
+import { blockTitle, isMergeRequest, pullNoun, pullNumber, webUrl } from "./model";
 import type { PullPair, PullState } from "./types";
 
 const STATE: Record<PullState, { icon: typeof GitPullRequest; tone: string; name: string }> = {
@@ -11,12 +11,13 @@ const STATE: Record<PullState, { icon: typeof GitPullRequest; tone: string; name
   merged: { icon: GitMerge, tone: "text-muted", name: "Merged" },
 };
 
-export function PullMark({ state, size = 14 }: { state: PullState; size?: number }): ReactNode {
+export function PullMark({ state, size = 14, merge = false }: { state: PullState; size?: number; merge?: boolean }): ReactNode {
   const look = STATE[state] ?? STATE.open;
+  const name = `${look.name} ${pullNoun(merge)}`;
   return (
-    <span className={`inline-flex shrink-0 ${look.tone}`} title={look.name}>
+    <span className={`inline-flex shrink-0 ${look.tone}`} title={name}>
       <Icon as={look.icon} size={size} />
-      <span className="sr-only">{look.name}</span>
+      <span className="sr-only">{name}</span>
     </span>
   );
 }
@@ -33,14 +34,26 @@ export function Outside({ url, className = "", children }: { url: string; classN
   );
 }
 
+/** In the same tab, and pressed by the person: GitHub sends them back to the set-up page. */
+export function GoOutside({ url, children }: { url: string; children: ReactNode }): ReactNode {
+  const href = webUrl(url);
+  if (href === null) return null;
+  return (
+    <a href={href} className="tap press inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-sm font-medium text-on-brand hover:bg-brand/90">
+      {children}
+    </a>
+  );
+}
+
 const ON_CARD = 3;
 
 export function CardPulls({ pulls }: { pulls: readonly PullPair[] }): ReactNode {
   return (
-    <ul aria-label="Pull requests" className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+    <ul aria-label={blockTitle(pulls)} className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
       {pulls.slice(0, ON_CARD).map((pull) => (
         <li key={pull.id} title={pull.title} className="inline-flex items-center gap-1 text-2xs text-muted tabular-nums">
-          <PullMark state={pull.state} size={11} />#{pull.number}
+          <PullMark state={pull.state} size={11} merge={isMergeRequest(pull)} />
+          {pullNumber(isMergeRequest(pull), pull.number)}
         </li>
       ))}
       {pulls.length > ON_CARD && <li className="text-2xs text-faint">+{pulls.length - ON_CARD}</li>}

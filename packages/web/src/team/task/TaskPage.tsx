@@ -24,6 +24,7 @@ import { Activity } from "./Activity";
 import { Editable } from "./Editable";
 import { Props, StatusField } from "./Props";
 import { Subtasks } from "./Subtasks";
+import { TaskUsageBlock } from "../usage/TaskUsage";
 
 export function TaskPage({ id }: { id: string }): ReactNode {
   const { store, ui, state } = useApp();
@@ -207,6 +208,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
               <Subtasks task={task} writes={writes} />
               <PullsBlock key={`pulls:${task.id}`} task={task} />
               {writes && <Wakeups task={task} />}
+              <TaskUsageBlock key={`usage:${task.id}`} taskId={task.id} runs={own} />
               <Activity task={task} runs={own} />
             </div>
           </div>

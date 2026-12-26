@@ -60,6 +60,25 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     ["Where would an idle channel be closed?", "Most likely the proxy in front of the relay: its read timeout is one hour and no ping is sent in between."],
   ], "u_other");
 
+  const channel = (chatId: string, group: boolean, asked: [string, string][], delivery?: "failed" | "unknown"): void => {
+    const one = held.get(chatId)!;
+    one.chat.channel = { kind: "telegram", botId: "b_demo_telegram", group, current: true };
+    let turn = 0;
+    for (const said of one.messages) {
+      if (said.by !== "person") continue;
+      const [userId, name] = asked[turn++ % asked.length]!;
+      Object.assign(said, { sender: { id: userId, name }, via: "telegram" });
+    }
+    if (delivery !== undefined) one.messages.at(-1)!.delivery = delivery;
+  };
+  seed("h_ops", "g_builder", "Is the nightly build green?", 0, [
+    ["Is the nightly build green?", "Yes. All checks passed at 03:10."],
+    ["And the one before it?", "It failed once on a flaky browser test and passed when run again."],
+  ], deps.me);
+  channel("h_ops", true, [[deps.me, "Rin"], ["u_other", "Sam"]], "failed");
+  seed("h_phone", "g_builder", "Anything waiting for me?", 0, [["Anything waiting for me?", "Two tasks wait for your review."]], deps.me);
+  channel("h_phone", false, [[deps.me, "Rin"]], "unknown");
+
   const start = (one: Held, said: ChatMessage, run: Run): void => {
     add(one, said);
     run.status = "running";
@@ -132,6 +151,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     },
     send: async (_w, c, input) => {
       const one = find(c);
+      if (one.chat.channel?.group === true) throw new ApiError(409, "channel_chat", "this chat is written to from its messenger");
       if (one.chat.status === "archived") throw new ApiError(409, "chat_archived", "This chat is archived");
       const content = JSON.stringify([input.text, input.fileIds ?? []]);
       const before = one.keys.get(input.key);

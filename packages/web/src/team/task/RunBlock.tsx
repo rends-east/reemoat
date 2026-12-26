@@ -13,6 +13,8 @@ import { GivenList } from "../skills/Given";
 import { foldRun } from "../steps";
 import { isActive, type Run } from "../types";
 import { Steps } from "./Steps";
+import { WaitingPlace } from "../usage/WaitingPlace";
+import { runErrorWords } from "../usage/model";
 
 export const RUN_WORD: Record<Run["status"], string> = {
   queued: "Queued",
@@ -116,6 +118,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
           {run.waiting.by === null ? "" : `, held by ${run.waiting.by}`}
         </p>
       )}
+      {run.status === "queued" && !offline && <WaitingPlace className="border-t border-edge px-3 py-2 text-xs" />}
       {run.handover != null && <Handover handover={run.handover} />}
       {open && rights.runDetails && (
         <div className="border-t border-edge px-3 py-2.5">
@@ -136,7 +139,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
           )}
           {run.error !== null && (
             <p className="mt-2 rounded-md bg-del px-3 py-2 text-xs text-fg">
-              <strong className="text-del-ink">{run.error.code.replaceAll("_", " ")}</strong>: {run.error.message}
+              <strong className="text-del-ink">{run.error.code.replaceAll("_", " ")}</strong>: {runErrorWords(run.error)}
             </p>
           )}
           {answer !== "" && (

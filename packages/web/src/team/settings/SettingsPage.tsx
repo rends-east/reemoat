@@ -15,6 +15,8 @@ import { CodeSettings } from "../git/CodeSettings";
 import { LabelList } from "./LabelsSection";
 import { NotificationsSection } from "./NotificationsSection";
 import type { Workspace } from "../types";
+import { LimitsSection } from "../usage/LimitsSection";
+import { MessengersSection } from "../messengers/MessengersSection";
 
 export function SettingsPage(): ReactNode {
   const { state } = useApp();
@@ -145,7 +147,9 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
         </Section>
       )}
       {rights.write && <QuietSection workspace={workspace} />}
+      {rights.write && <LimitsSection />}
       <CodeSettings workspace={workspace} />
+      {rights.write && <MessengersSection />}
       <NotificationsSection />
       <Section title="Leave">
         {soleOwner ? (

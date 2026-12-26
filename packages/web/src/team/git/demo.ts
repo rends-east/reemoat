@@ -3,7 +3,8 @@ import { ApiError } from "../../http";
 import { HISTORY } from "../demoData";
 import type { Task, Workspace } from "../types";
 import type { GitApi } from "./api";
-import type { AutoComplete, Checks, Connected, Connection, Pull, Resource, TaskPulls } from "./types";
+import { isMergeRequest, PROVIDER_NAME } from "./model";
+import type { AutoComplete, Checks, Connected, Connection, Installation, InstallationRepo, Pull, Resource, TaskPulls } from "./types";
 
 interface Deps {
   me: string;
@@ -35,6 +36,7 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
     made(44, "A first try at the limiter", { state: "closed", additions: 0, deletions: 0, changedFiles: 0, source: "manual" }),
     made(45, "Dark palette for settings", { source: "auto" }),
     made(39, "Old colours removed", { state: "merged", source: "title" }),
+    made(12, "Publish the release notes", { provider: "gitlab", repo: "lakeside/site", url: "https://gitlab.lakeside.dev/lakeside/site/-/merge_requests/12", mergeState: null, mergeable: null }),
   ];
   const links = new Map<string, string[]>();
   const off = new Set<string>();
@@ -45,12 +47,26 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
   };
   link(7, "pr_44", "pr_43", "pr_42", "pr_41");
   link(10, "pr_45", "pr_39");
+  link(12, "pr_12");
   const first = byNumber(7);
   if (first !== undefined) HISTORY.push({ type: "event", id: "h_pr", taskId: first.id, at: now - 3_600_000, kind: "pr_linked", actor: { type: "person", id: me }, data: { pullId: "pr_44", repo: "lakeside/app", number: 44 } });
 
   let connections: Connection[] = [
     { id: "gc_demo", provider: "github", instanceUrl: "https://github.com", account: "lakeside-bot", webhookPath: "/team/v1/git/hooks/gc_demo", createdAt: now - 86_400_000, lastDeliveryAt: null, lastPolledAt: now - 60_000, problem: null },
+    { id: "gc_demo_lab", provider: "gitlab", instanceUrl: "https://gitlab.lakeside.dev", account: "release-bot", webhookPath: "/team/v1/git/hooks/gc_demo_lab", createdAt: now - 3_600_000, lastDeliveryAt: now - 600_000, lastPolledAt: null, problem: null },
   ];
+  const installation = (account: string, accountType: string, more: Partial<Installation> = {}): Installation => ({ id: id("ghi"), installationId: (serial += 1), account, accountType, avatarUrl: "", createdAt: now - 7_200_000, connectedBy: me, ...more });
+  let installations: Installation[] = [installation("lakeside", "Organization", { missingPermissions: ["checks"], permissionsUrl: "https://github.com/organizations/lakeside/settings/installations/1" })];
+  const seen: InstallationRepo[] = ["app", "daemon", "site", "docs", "infra"].map((name, at) => ({
+    fullName: `lakeside/${name}`, htmlUrl: `https://github.com/lakeside/${name}`, cloneUrl: `https://github.com/lakeside/${name}.git`, sshUrl: `git@github.com:lakeside/${name}.git`,
+    description: name === "docs" ? "What is written for people." : "", private: at > 1, archived: name === "infra", defaultBranch: "main",
+  }));
+  const bound = (account: string, accountType: string): Installation => {
+    const next = installation(account, accountType);
+    installations = [...installations, next];
+    publish({ kind: "git.changed", data: {} });
+    return next;
+  };
   const resources = new Map<string, Resource[]>([["p_daemon", [{ id: "res_demo", url: "git@github.com:lakeside/daemon.git", ref: null, defaultBranch: "main", sparsePaths: null, label: "The daemon" }]]]);
 
   const answer = async (taskId: string): Promise<TaskPulls> => {
@@ -89,12 +105,31 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
 
   return {
     connections: async () => ({ connections: connections.map((one) => ({ ...one })), configured: true, canManage: true }),
-    connect: async (_w, token) => {
+    connect: async (_w, { provider, instanceUrl = "https://github.com", token }) => {
       if (token === "bad") throw new ApiError(400, "token_refused", "the server refused that token");
-      const next: Connection = { id: connections[0]?.id ?? id("gc"), provider: "github", instanceUrl: "https://github.com", account: "lakeside-bot", webhookPath: "", createdAt: Date.now(), lastDeliveryAt: null, lastPolledAt: null, problem: null };
+      if (/\/\/(10|127|192\.168)\./.test(instanceUrl)) throw new ApiError(400, "address_not_allowed", "that address is not one this server may reach");
+      const old = connections.find((one) => one.instanceUrl === instanceUrl);
+      const next: Connection = { id: old?.id ?? id("gc"), provider, instanceUrl, account: provider === "github" ? "lakeside-bot" : `${PROVIDER_NAME[provider].toLowerCase()}-bot`, webhookPath: "", createdAt: Date.now(), lastDeliveryAt: null, lastPolledAt: null, problem: null };
       next.webhookPath = `/team/v1/git/hooks/${next.id}`;
-      connections = [next];
+      connections = [...connections.filter((one) => one.instanceUrl !== instanceUrl), next];
       return told(next);
+    },
+    startApp: async (_w, mode) => {
+      bound(mode === "install" ? "mira" : "lakeside-labs", mode === "install" ? "User" : "Organization");
+      return { configured: true, url: null };
+    },
+    setupApp: async ({ state }) => {
+      if (state === "stale") throw new ApiError(400, "invalid_state", "that link is not yours or is out of date");
+      if (state === "install") return { installUrl: "https://github.com/apps/reemoat-demo/installations/new" };
+      if (state !== "choose") return { connected: bound("mira", "User") };
+      return { proof: "demo-proof", choices: [{ installationId: 901, account: "mira", accountType: "User", avatarUrl: "" }, { installationId: 902, account: "lakeside-labs", accountType: "Organization", avatarUrl: "" }] };
+    },
+    bindApp: async (_proof, installationId) => ({ connected: bound(installationId === 901 ? "mira" : "lakeside-labs", installationId === 901 ? "User" : "Organization") }),
+    installations: async () => ({ installations: installations.map((one) => ({ ...one })), configured: true, browse: true, canManage: true }),
+    installationRepos: async (_w, _i, page) => ({ repositories: seen.slice((page - 1) * 3, page * 3), repositorySelection: "selected", total: seen.length, nextPage: page * 3 < seen.length ? page + 1 : null }),
+    removeInstallation: async (_w, i) => {
+      installations = installations.filter((one) => one.id !== i);
+      publish({ kind: "git.changed", data: {} });
     },
     rotateWebhook: async (_w, c) => told(connections.find((one) => one.id === c)!),
     disconnect: async (_w, c) => {
@@ -104,6 +139,11 @@ export function demoGit({ me, tasks, workspaces, publish }: Deps): GitApi {
     taskPulls: async (_w, taskId) => answer(taskId),
     link: async (_w, taskId, url) => {
       task(taskId);
+      const known = pulls.find((one) => isMergeRequest(one) && one.url === url.trim());
+      if (known !== undefined) {
+        if (!(links.get(taskId) ?? []).includes(known.id)) links.set(taskId, [known.id, ...(links.get(taskId) ?? [])]);
+        return changed(taskId);
+      }
       const match = /^(?:https?:\/\/)?github\.com\/([^/]+\/[^/]+)\/pull\/(\d{1,9})(\/.*)?$/.exec(url);
       if (match === null) throw new ApiError(400, "bad_request", "that is not a pull request's address");
       const number = Number(match[2]);

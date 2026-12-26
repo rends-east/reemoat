@@ -110,3 +110,64 @@ export interface ResourceBody {
   sparsePaths: string[] | null;
   label: string | null;
 }
+
+export type Provider = "github" | "gitlab" | "gitea" | "forgejo";
+
+export interface ConnectInput {
+  provider: Provider;
+  instanceUrl?: string;
+  token: string;
+}
+
+export interface Installation {
+  id: string;
+  /** Told to an owner or an admin only, as are the missing permissions. */
+  installationId?: number;
+  account: string;
+  accountType: string;
+  avatarUrl: string;
+  createdAt: number;
+  connectedBy: string | null;
+  missingPermissions?: string[];
+  permissionsUrl?: string;
+}
+
+export interface Installations {
+  installations: Installation[];
+  configured: boolean;
+  browse: boolean;
+  canManage: boolean;
+}
+
+export interface InstallationRepo {
+  fullName: string;
+  htmlUrl: string;
+  cloneUrl: string;
+  sshUrl: string;
+  description: string;
+  private: boolean;
+  archived: boolean;
+  defaultBranch: string;
+}
+
+export interface InstallationRepos {
+  repositories: InstallationRepo[];
+  repositorySelection: "all" | "selected";
+  total: number;
+  nextPage: number | null;
+}
+
+export interface SetupBody {
+  state: string;
+  code?: string;
+  installationId?: number | string;
+}
+
+export interface InstallationChoice {
+  installationId: number;
+  account: string;
+  accountType: string;
+  avatarUrl: string;
+}
+
+export type SetupAnswer = { connected: Installation } | { installUrl: string } | { authorizeUrl: string } | { choices: InstallationChoice[]; proof: string };

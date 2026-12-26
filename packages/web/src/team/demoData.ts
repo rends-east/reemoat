@@ -131,20 +131,22 @@ export const RUNS: Run[] = [
   makeRun("r_fail3", 3, "g_builder", "failed", 28 * HOUR, 6 * 60_000, {
     text: "partial",
     error: { code: "agent_exited", message: "The agent's process exited before the turn finished." },
+    usage: { models: [{ model: "claude-opus-5-1", input: 6_100, output: 1_900, cacheRead: 74_000, cacheWrite: 12_000 }], costUsd: 0.19 },
   }),
   makeRun("r_live3", 3, "g_builder", "running", 4 * 60_000, null),
   makeRun("r_done7", 7, "g_reviewer", "succeeded", 5 * HOUR, 11 * 60_000, {
+    usage: { models: [{ model: "", input: 4_200, output: 3_100, cacheRead: 88_000, cacheWrite: 6_400 }], costUsd: null },
     text: "Limit is in place: 10 attempts a minute per address, with a test for the 429.",
     given: { instructions: true, skills: [{ id: "sk_review", revision: 2 }], not: [{ name: "Deploy checklist", why: "not_accepted" }] },
   }),
-  makeRun("r_done4", 4, "g_builder", "succeeded", 2 * DAY, 9 * 60_000, { text: "Stored the last acknowledged sequence beside the session." }),
+  makeRun("r_done4", 4, "g_builder", "succeeded", 2 * DAY, 9 * 60_000, { text: "Stored the last acknowledged sequence beside the session.", usage: { models: [{ model: "claude-opus-5-1", input: 18_400, output: 9_600, cacheRead: 412_000, cacheWrite: 31_000 }], costUsd: 0.84 } }),
   makeRun("r_wait5", 5, "g_builder", "waiting_folder", 3 * 60_000, null, { startedAt: null, waiting: { folder: "reemoat", by: "Reviewer" }, sessionId: null }),
   makeRun("r_branch6", 6, "g_reviewer", "succeeded", 2 * HOUR, 14 * 60_000, {
     text: "The divider is drawn where the turn was cut.", try: 2, retryOf: "r_first6", handover: { branch: "agent/reviewer/6", commits: 3, leftovers: null, kept: null },
   }),
   makeRun("r_q14", 14, "g_reviewer", "queued", 90_000, null),
   makeRun("r_q9", 9, "g_scout", "queued", 2 * HOUR, null),
-  makeRun("r_done10", 10, "g_builder", "succeeded", 9 * HOUR, 23 * 60_000, { text: "Twelve screens checked in both palettes; two contrast fixes." }),
+  makeRun("r_done10", 10, "g_builder", "succeeded", 9 * HOUR, 23 * 60_000, { text: "Twelve screens checked in both palettes; two contrast fixes.", usage: { models: [{ model: "claude-opus-5-1", input: 52_000, output: 21_000, cacheRead: 1_340_000, cacheWrite: 96_000 }], costUsd: 2.31 } }),
 ];
 
 const LABEL_COLOR: LabelColor[] = ["blue", "green", "orange", "purple", "red", "teal", "pink"];

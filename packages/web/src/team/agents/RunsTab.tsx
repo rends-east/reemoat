@@ -10,6 +10,7 @@ import { href } from "../route";
 import { CAUSE_WORD, RUN_WORD } from "../task/RunBlock";
 import type { AgentDetail } from "../types";
 import type { AgentRun } from "./api";
+import { runErrorWords, runUsageWords } from "../usage/model";
 import { mayOf } from "./model";
 
 const PAGE = 50;
@@ -93,7 +94,8 @@ export function RunsTab({ agent }: { agent: AgentDetail }): ReactNode {
                   {run.startedAt !== null && run.finishedAt !== null && ` · took ${duration(run.finishedAt - run.startedAt)}`}
                   {run.cause !== null && run.cause !== "retry" && ` · ${CAUSE_WORD[run.cause] ?? run.cause.replaceAll("_", " ")}`}
                 </span>
-                {run.error !== null && <span className="block text-2xs text-danger wrap-anywhere">{run.error.message}</span>}
+                {run.about !== null && run.startedAt !== null && run.finishedAt !== null && <span className="block text-2xs text-faint tabular-nums">{runUsageWords(run.usage)}</span>}
+                {run.error !== null && <span className="block text-2xs text-danger wrap-anywhere">{runErrorWords(run.error)}</span>}
               </span>
               {write && run.about !== null && open(run) && (
                 <Button size="sm" tone="ghost" onClick={() => void store.cancelRun(run.id).then(again)}>Cancel</Button>

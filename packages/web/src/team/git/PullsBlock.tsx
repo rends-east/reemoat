@@ -11,7 +11,7 @@ import type { Task, TaskStatus } from "../types";
 import { useGit } from "./hooks";
 import { LinkPull } from "./LinkPull";
 import { Outside, PullMark } from "./Marks";
-import { autoLine, refusalWords, sizeWords, staleWords, switchShown, verdict, type Tone } from "./model";
+import { autoLine, blockTitle, isMergeRequest, pullNumber, refusalWords, sizeWords, staleWords, switchShown, verdict, type Tone } from "./model";
 import type { Pull, TaskPulls } from "./types";
 
 const FIRST = 3;
@@ -46,12 +46,13 @@ export function PullsBlock({ task }: { task: Task }): ReactNode {
   const unlink = (pull: Pull): Promise<void> => change((w) => store.client.git.unlink(w, task.id, pull.id));
   const said = held.autoComplete;
   const line = autoLine(said, held.pulls, statusName);
+  const title = blockTitle(held.pulls);
   const shown = all ? held.pulls : held.pulls.slice(0, FIRST);
 
   return (
-    <section aria-label="Pull requests" className="mt-6">
+    <section aria-label={title} className="mt-6">
       <div className="mb-2 flex items-center gap-2">
-        <h2 className="min-w-0 flex-1 text-base font-semibold">Pull requests</h2>
+        <h2 className="min-w-0 flex-1 text-base font-semibold">{title}</h2>
         {writes && <Button size="sm" tone="ghost" onClick={() => setLinking(true)}>Link by address</Button>}
       </div>
       <ul className="divide-y divide-edge rounded-lg border border-edge">
@@ -67,7 +68,7 @@ export function PullsBlock({ task }: { task: Task }): ReactNode {
           {line.words !== null && (
             <p className="flex flex-wrap items-center gap-2">
               <span>{line.words}</span>
-              {writes && line.unlink !== null && <Button size="sm" onClick={() => void unlink(line.unlink!)}>Unlink #{line.unlink.number}</Button>}
+              {writes && line.unlink !== null && <Button size="sm" onClick={() => void unlink(line.unlink!)}>Unlink {pullNumber(isMergeRequest(line.unlink), line.unlink.number)}</Button>}
             </p>
           )}
           {switchShown(said) && (
@@ -87,27 +88,29 @@ export function PullsBlock({ task }: { task: Task }): ReactNode {
           )}
         </div>
       )}
-      {linking && <LinkPull taskId={task.id} onClose={() => setLinking(false)} />}
+      {linking && <LinkPull taskId={task.id} merge={title === "Merge requests"} onClose={() => setLinking(false)} />}
     </section>
   );
 }
 
 function Row({ pull, writes, onUnlink }: { pull: Pull; writes: boolean; onUnlink: () => Promise<void> }): ReactNode {
   const [armed, setArmed] = useState(false);
+  const merge = isMergeRequest(pull);
+  const name = `${pull.repo}${pullNumber(merge, pull.number)}`;
   const said = verdict(pull);
   const stale = staleWords(pull);
   const size = sizeWords(pull);
   return (
     <li className="flex flex-wrap items-start gap-x-2 px-3 py-2">
       <span className="mt-0.5 flex">
-        <PullMark state={pull.state} />
+        <PullMark state={pull.state} merge={merge} />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-sm wrap-anywhere">
           <Outside url={pull.url}>{pull.title}</Outside>
         </p>
         <p className="text-xs text-faint wrap-anywhere">
-          {pull.repo}#{pull.number}
+          {name}
           {pull.author !== "" && ` by ${pull.author}`}
           {size !== null && <span className="tabular-nums"> · {size}</span>}
         </p>
@@ -125,7 +128,7 @@ function Row({ pull, writes, onUnlink }: { pull: Pull; writes: boolean; onUnlink
           question="Unlink it? It will not link itself again."
           act={{ label: "Unlink" }}
           onAct={onUnlink}
-          rest={<IconButton icon={Unlink} label={`Unlink ${pull.repo}#${pull.number}`} size="sm" onClick={() => setArmed(true)} />}
+          rest={<IconButton icon={Unlink} label={`Unlink ${name}`} size="sm" onClick={() => setArmed(true)} />}
           className={armed ? "basis-full" : ""}
         />
       )}

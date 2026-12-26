@@ -46,6 +46,11 @@ export interface TeamState extends InboxState {
   serverTick: number;
   /** Moved by every word of an agent or one of its runs, so that its page reads again. */
   agentTicks: ReadonlyMap<string, number>;
+  /** Moved by every word of a run, and of the workspace's limits. */
+  runTick: number;
+  limitsTick: number;
+  /** Moved by a bot or a link of one's own changing. */
+  messengerTick: number;
   machines: Machine[];
   members: Member[];
   projects: Project[];
@@ -67,7 +72,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -498,6 +503,9 @@ export class TeamStore {
     if (event.kind === "skill.changed" || event.kind === "skill.deleted") void this.loadSkills();
     if (event.kind === "extensions.changed") this.set({ extensionTick: this.state.extensionTick + 1 });
     if (event.kind === "server.changed" || event.kind === "server.deleted") this.set({ serverTick: this.state.serverTick + 1 });
+    if (event.kind === "run.changed") this.set({ runTick: this.state.runTick + 1 });
+    if (event.kind === "limits.changed") this.limitsMoved();
+    if (event.kind === "messenger.changed" || event.kind === "messenger.linked") this.set({ messengerTick: this.state.messengerTick + 1 });
     if (event.kind === "wakeups.changed") void this.refreshTask(event.data.taskId);
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
@@ -554,6 +562,10 @@ export class TeamStore {
       return { ...change, agentId: this.state.squads.find((one) => one.id === change.squadId)?.leaderId ?? null, personId: null };
     }
     return change.agentId !== undefined || change.personId != null ? { ...change, squadId: null } : change;
+  }
+
+  limitsMoved(): void {
+    this.set({ limitsTick: this.state.limitsTick + 1 });
   }
 
   private agentMoved(id: string): void {

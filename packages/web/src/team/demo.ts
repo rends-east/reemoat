@@ -18,6 +18,8 @@ import { demoBulk } from "./views/demoBulk";
 import { demoSquads } from "./squads/demo";
 import { demoSkills } from "./skills/demo";
 import { demoTools } from "./tools/demo";
+import { demoUsage } from "./usage/demo";
+import { demoMessengers } from "./messengers/demo";
 import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
@@ -190,6 +192,12 @@ export function createDemoClient(bulk = 0): TeamClient {
     skills: demoSkills({ me: ME, owns: (agentId) => agents.find((one) => one.id === agentId)?.owner?.id === ME, publish }),
     tools: demoTools({ owns: (agentId) => agents.find((one) => one.id === agentId)?.owner?.id === ME, publish }),
     git: demoGit({ me: ME, tasks, workspaces: people.workspaces, publish }),
+    usage: demoUsage({ agents, tasks, runs, publish }),
+    messengers: demoMessengers({
+      me: ME,
+      linked: (botId) => publish({ kind: "messenger.linked", data: { botId } }),
+      changed: (botId, agentId) => publish({ kind: "messenger.changed", data: { botId, agentId } }),
+    }),
     automation: demoAutomation({ me: ME, agents, tasks, runs, publish }),
     chat: demoChat({
       me: ME, now: Date.now(), events, script: LIVE_SCRIPT, stepMs: REPLY_MS,

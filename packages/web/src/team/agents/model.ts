@@ -136,10 +136,13 @@ export function patchOf(saved: Fields, edits: Partial<Fields>): Record<string, u
   return patch;
 }
 
+const homeLike = (cwd: string): boolean => /^(~\/*|\/+|\/root\/*|\/(home|Users)\/[^/]+\/*)$/.test(cwd.trim());
+
 export function fieldsProblem(fields: Fields): string | null {
   if (fields.name.trim() === "") return "Give it a name.";
   if (fields.harness === "") return "Choose a runtime.";
   if (fields.cwd.trim() === "") return "Name the folder on that machine.";
+  if (homeLike(fields.cwd)) return "That is a home or system folder. Name a project's folder.";
   if (filledStarters(fields.starters).some((one) => one.label.trim() === "" || one.text.trim() === "")) return "A starter needs both a label and a message.";
   return null;
 }

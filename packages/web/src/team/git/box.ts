@@ -2,13 +2,14 @@
 import { ApiError } from "../../http";
 import type { FeedEvent } from "../types";
 import type { GitApi } from "./api";
-import type { Connections, PullPair, Resource, TaskPulls } from "./types";
+import type { Connections, Installations, PullPair, Resource, TaskPulls } from "./types";
 
 export interface GitState {
   /** Moved by a reset, so that a page on screen reads again. */
   epoch: number;
   /** Null until a page asks. */
   connections: Connections | "failed" | null;
+  installations: Installations | "failed" | null;
   /** By task; only the ones a page has asked for. */
   pulls: ReadonlyMap<string, TaskPulls | "failed">;
   summary: PullPair[] | null;
@@ -21,7 +22,7 @@ export interface GitDeps {
   signedOut(): void;
 }
 
-const EMPTY: GitState = { epoch: 0, connections: null, pulls: new Map(), summary: null, resources: new Map() };
+const EMPTY: GitState = { epoch: 0, connections: null, installations: null, pulls: new Map(), summary: null, resources: new Map() };
 
 export class GitBox {
   private state: GitState = EMPTY;
@@ -86,6 +87,19 @@ export class GitBox {
     );
   }
 
+  loadInstallations(): Promise<void> {
+    return this.once(
+      "installations",
+      async (w) => {
+        const installations = await this.deps.api.installations(w);
+        return () => this.set({ installations });
+      },
+      () => {
+        if (this.state.installations === null) this.set({ installations: "failed" });
+      },
+    );
+  }
+
   loadPulls(taskId: string): Promise<void> {
     return this.once(
       `t:${taskId}`,
@@ -138,6 +152,7 @@ export class GitBox {
   heard(event: FeedEvent): void {
     if (event.kind === "git.changed") {
       if (this.state.connections !== null) void this.loadConnections();
+      if (this.state.installations !== null) void this.loadInstallations();
       for (const projectId of this.state.resources.keys()) void this.loadResources(projectId);
       this.allPulls();
     } else if (event.kind === "pulls.changed") {

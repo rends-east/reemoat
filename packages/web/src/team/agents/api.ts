@@ -1,3 +1,4 @@
+import type { RunUsage } from "../usage/model";
 import { call } from "../api";
 import { ApiError } from "../../http";
 import type { SessionDeps } from "../session/connection";
@@ -15,6 +16,7 @@ export interface AgentRun {
   about: { type: "task" | "chat" | "doc"; id: string; title: string } | null;
   error: { code: string; message: string } | null;
   cause: string | null;
+  usage?: RunUsage | null;
 }
 
 export interface ModelChoice {

@@ -10,7 +10,7 @@ import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi"
 import { Modal, STATUS_NAME, StatusMark, taskKey } from "../parts";
 import { DRAFT_KEY } from "../shell/Rail";
 import { STATUSES, type TaskStatus } from "../types";
-import { squadOfValue, startWords } from "../squads/words";
+import { squadOfValue } from "../squads/words";
 import { AssigneeLabel, runnerItems } from "./Assign";
 
 interface Draft {
@@ -166,7 +166,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           )}
           {agent !== undefined && (
             <p role="status" className="rounded-md bg-raised px-3 py-2 text-xs">
-              A run will start: {squad === undefined ? `${agent.name} begins as soon as the task is created.` : startWords(agent.name, squad.name)}
+              {agent.name} starts as soon as the task is created{squad === undefined ? "." : `, as the leader of ${squad.name}.`}
             </p>
           )}
         </form>

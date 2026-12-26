@@ -75,6 +75,10 @@
   --color-label-blue: #3b74c4;
   --color-label-purple: #7d5bc0;
   --color-label-pink: #c2528c;
+  --color-series-1: #257de0;
+  --color-series-2: #f47230;
+  --color-series-3: #00b894;
+  --color-series-4: #f2a600;
   --color-on-brand: #ffffff;
 
   /* A code block's inks, one per kind highlight.js names; each is a text tone on raised, where a block is drawn. Comments stay faint (Q3.693). */
@@ -315,6 +319,10 @@
   --color-label-blue: #7fb0ee;
   --color-label-purple: #b39bea;
   --color-label-pink: #ec8cbd;
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-series-3: #00a888;
+  --color-series-4: #d28e05;
   --color-on-brand: #11100e;
   --color-syn-keyword: #ff8f8f;
   --color-syn-title: #c8a8ff;

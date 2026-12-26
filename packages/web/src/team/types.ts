@@ -1,6 +1,7 @@
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
 import type { Given } from "./skills/types";
+import type { TeamRunUsage as RunUsage } from "@reemoat/protocol";
 
 export const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
 export type TaskStatus = (typeof STATUSES)[number];
@@ -24,6 +25,8 @@ export interface Run {
   error: { code: string; message: string } | null;
   sessionId: string | null;
   lastEvent: number;
+  /** Once it has ended; null or absent where nothing was reported. */
+  usage?: RunUsage | null;
   startedBy?: string;
   /** Why it was started: `assign`, `status`, `comment`, `retry`, `blockers_done` or `child_done`. */
   cause?: string;
@@ -287,6 +290,8 @@ export type FeedEvent =
   | { seq: number; kind: "task.created" | "task.changed"; data: Task }
   | { seq: number; kind: "run.changed"; data: Run }
   | { seq: number; kind: "chat.changed" | "chat.deleted"; data: { chatId: string } }
+  | { seq: number; kind: "messenger.changed"; data: { botId: string; agentId: string } }
+  | { seq: number; kind: "messenger.linked"; data: { botId: string } }
   | { seq: number; kind: "run.events"; data: { run: string; last: number } }
   | { seq: number; kind: "inbox.changed" | "unread.changed" | "subscribers.changed"; data: { taskId: string | null } }
   | { seq: number; kind: "preferences.changed"; data: Record<string, never> }
@@ -304,6 +309,7 @@ export type FeedEvent =
   | { seq: number; kind: "extensions.changed"; data: { agentId: string } }
   | { seq: number; kind: "server.changed" | "server.deleted"; data: { id: string } }
   | { seq: number; kind: "git.changed"; data: Record<string, never> }
+  | { seq: number; kind: "limits.changed"; data: Record<string, never> }
   | { seq: number; kind: "pulls.changed"; data: { taskId: string } };
 
 export type MentionType = "agent" | "member" | "squad" | "all" | "skill";

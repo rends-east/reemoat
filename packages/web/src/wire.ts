@@ -1,4 +1,4 @@
-import type { Vouch } from "@reemoat/protocol";
+import type { TeamModelUse, Vouch } from "@reemoat/protocol";
 
 // Hand mirror of the daemon's wire types: importing src/ would pull node dependencies into the browser bundle.
 // It can drift, so every narrowing fails open, and a field added after the first release is optional.
@@ -291,6 +291,7 @@ export interface TurnEndEvent {
   type: "turn_end";
   stopReason: string;
   usage: unknown;
+  models?: TeamModelUse[];
 }
 
 export interface ContextClearedEvent {

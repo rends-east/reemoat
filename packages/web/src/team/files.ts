@@ -4,6 +4,7 @@ import { ApiError, errorText } from "../http";
 import { formatBytes } from "../paths";
 import { PREVIEWABLE_TYPES } from "../preview";
 import type { Role, TeamFile } from "./types";
+import { STORAGE_FULL } from "./usage/model.js";
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 export const MAX_COMMENT_FILES = 20;
@@ -55,6 +56,7 @@ export function admit(held: number, incoming: readonly File[], limit: number, at
 const WORDS: Record<string, string> = {
   file_too_large: `The file is larger than ${formatBytes(MAX_FILE_BYTES)}.`,
   files_not_configured: "This server keeps no files.",
+  storage_full: STORAGE_FULL,
   file_taken: "One of the files cannot be attached any more. Remove it and add it again.",
 };
 

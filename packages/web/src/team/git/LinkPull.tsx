@@ -6,9 +6,9 @@ import { toast } from "../../ui/Toast";
 import { Labelled } from "../automation/Fields";
 import { useApp } from "../context";
 import { Modal } from "../parts";
-import { linkRefusal } from "./model";
+import { linkRefusal, pullNoun } from "./model";
 
-export function LinkPull({ taskId, onClose }: { taskId: string; onClose: () => void }): ReactNode {
+export function LinkPull({ taskId, merge = false, onClose }: { taskId: string; merge?: boolean; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +20,7 @@ export function LinkPull({ taskId, onClose }: { taskId: string; onClose: () => v
     setError(null);
     try {
       store.git.said(taskId, await store.client.git.link(w, taskId, url.trim()));
-      toast("ok", "Pull request linked");
+      toast("ok", merge ? "Merge request linked" : "Pull request linked");
       onClose();
     } catch (cause) {
       setBusy(false);
@@ -30,7 +30,7 @@ export function LinkPull({ taskId, onClose }: { taskId: string; onClose: () => v
   };
   return (
     <Modal
-      title="Link a pull request"
+      title={`Link a ${pullNoun(merge)}`}
       onClose={onClose}
       footer={
         <>
@@ -45,7 +45,7 @@ export function LinkPull({ taskId, onClose }: { taskId: string; onClose: () => v
           void save();
         }}
       >
-        <Labelled label="Address" hint="Like https://github.com/owner/repository/pull/12">
+        <Labelled label="Address" hint={merge ? "The address of a merge request GitLab has told of." : "Like https://github.com/owner/repository/pull/12"}>
           {(id) => <input {...VERBATIM_FIELD} autoFocus id={id} inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}
         </Labelled>
       </form>
