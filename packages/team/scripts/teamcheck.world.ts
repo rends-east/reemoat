@@ -18,6 +18,7 @@ import { TeamRunner } from "../../../src/team/runner.js";
 import { TeamDesk } from "../../../src/team/tools.js";
 import { fakeRuntime } from "../../../scripts/fakecli.runtime.js";
 import { tmp } from "../../../scripts/tmp.js";
+import type { OutsideHooks } from "../src/outside.js";
 import { startTeam } from "../src/index.js";
 import { testDatabase } from "./teamcheck.db.js";
 
@@ -148,6 +149,7 @@ export interface Clock {
   now: () => number;
   tickMs: number;
   githubApiUrl: string;
+  outside: OutsideHooks;
 }
 
 export async function world(clock: Partial<Clock> = {}, secretKey: string | null = null): Promise<World> {
