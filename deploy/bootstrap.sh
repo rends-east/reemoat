@@ -326,11 +326,11 @@ resolve_control_plane() {
   or set REEMOAT_CONTROL_PLANE.
 
   A control plane is the server you run yourself; deploy/team.sh up
-  sets one up. The author runs one at https://app.reemoat.com."
+  sets one up. The author runs one at https://team.reemoat.com."
     say ""
     # The hosted one is second: Enter takes the first row, and joining the author's fleet is never the default.
-    if [ "$(menu "Which control plane?" "My own" "app.reemoat.com  (run by the author)")" = 2 ]; then
-      CP="https://app.reemoat.com"
+    if [ "$(menu "Which control plane?" "My own" "team.reemoat.com  (run by the author)")" = 2 ]; then
+      CP="https://team.reemoat.com"
     else
       while [ -z "$CP" ]; do CP=$(tty_ask "  address"); done
     fi

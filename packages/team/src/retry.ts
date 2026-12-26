@@ -7,7 +7,7 @@ import type { Tell } from "./members.js";
 import { isMember, taskSquad } from "./squads.js";
 import { autoArchive } from "./notify.js";
 import { notFound, Refusal } from "./refusal.js";
-import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
+import { announceRun, needStop, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { need, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { announceTask, commentRow, systemLine } from "./thread.js";
@@ -131,6 +131,7 @@ async function retry(unit: Unit, sight: Sight, task: pg.QueryResultRow, source: 
     "SELECT * FROM runs WHERE task_id = $1 AND agent_id = $2 AND thread IS NOT DISTINCT FROM $3 AND status IN ('queued', 'claimed') AND NOT cancelling ORDER BY ord",
     [task.id, agentId, thread],
   );
+  await needStop(unit.db, sight, slot.rows);
   const wanted = [...((source?.plan ?? []) as string[])];
   for (const run of slot.rows) {
     const queued = run.status === "queued";

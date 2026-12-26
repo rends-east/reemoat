@@ -28,11 +28,12 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- The terms, privacy and acceptable use pages describe the team server: what it stores, who sees it and how long it is kept. A draft for the operator to approve.
 - The `deploy-team` workflow updates a team server by hand. `deploy.yml` refuses a ref with no control plane before it reaches the host.
 - Releases are not marked latest and the image is `team-identity`, so installs of the older system go on following their own.
 - The installer stops, changing nothing, on a computer whose daemon is joined to another server.
 - A machine updates its own daemon to the team server's release once nothing runs on it, and goes back if the new one does not answer. Its page shows the state and a switch; `REEMOAT_SELF_UPDATE=off` turns it off.
-- A run is stopped by the agent's owner, whoever started it, or an owner or admin, not by every member who sees it.
+- A run is stopped by the agent's owner, whoever started it, or an owner or admin, not by every member who sees it. A retry replaces a waiting run only for them.
 - Projects can be grouped in nested folders, which open and close in the list and give no access.
 
 ## [0.16.0] - 2026-12-26

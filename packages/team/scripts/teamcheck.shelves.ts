@@ -50,11 +50,22 @@ async function stops(w: World): Promise<void> {
   check("and the workspace's owner", await stop(own, (await started(cat)).run), [200, null]);
   check("and who started it", await stop(cat, (await started(cat)).run), [200, null]);
 
+  const theirsOver = await started(own);
+  await stop(own, theirsOver.run);
   const way = await started(own);
   const round = await api(cat, "PATCH", `/tasks/${way.task}`, { status: "in_review", stopPrevious: true });
   const after = (await api(own, "GET", `/tasks/${way.task}`)).body;
   check("a move that stops the run before it is no way round", [code(round), after.status === "in_review", after.runs[0].status], [[403, "run_stop_forbidden"], false, "queued"]);
   check("a plain move is still anybody's", (await api(cat, "PATCH", `/tasks/${way.task}`, { priority: "high" })).status, 200);
+
+  const again = await api(cat, "POST", `/tasks/${way.task}/retry`, {});
+  const row = (await api(own, "GET", `/tasks/${way.task}`)).body.runs;
+  check("nor is starting over what waits", [code(again), row.length, row[0].status], [[403, "run_stop_forbidden"], 1, "queued"]);
+  check("nor through the run itself", code(await api(cat, "POST", `/runs/${way.run}/retry`, {})), [403, "run_stop_forbidden"]);
+  const mine = await started(cat);
+  const redone = await api(cat, "POST", `/runs/${mine.run}/retry`, {});
+  check("his own he starts over", [redone.status, (await api(own, "GET", `/runs/${mine.run}`)).body.status], [202, "cancelled"]);
+  check("where another's is over, anybody starts it again", (await api(cat, "POST", `/tasks/${theirsOver.task}/retry`, {})).status, 202);
 
   tape.send({ type: "claim", id: "c1", max: 9 });
   const given = ((await tape.wait((message) => message.id === "c1")) as any).runs.find((run: any) => run.run === way.run);

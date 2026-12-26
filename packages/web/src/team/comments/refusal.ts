@@ -14,6 +14,7 @@ const WORDS: Record<string, string> = {
   invocation_not_allowed: "You may not start that agent.",
   agent_archived: "That agent is archived.",
   no_agent: "The task has no agent.",
+  run_stop_forbidden: "A run waiting here is not yours to replace. Whoever started it, the agent's owner or an admin can.",
 };
 
 /** A refusal of a comment or a retry, in words. */

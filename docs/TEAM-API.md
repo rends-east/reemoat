@@ -150,12 +150,12 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 
 - `GET W/runs/:r` [run] reader. One run; a guest sees no text.
 - `GET W/runs/:r/events` member. `?after`; `{events, last}`, tool details masked for some.
-- `POST W/runs/:r/retry` member. `{fresh?}`; 202.
+- `POST W/runs/:r/retry` member. `{fresh?}`; 202. It takes the place of what still waits there; where that is not yours to stop, 403 `run_stop_forbidden`.
 - `POST W/runs/:r/cancel`. Stops it. A task's, a document's or an autopilot's run: the agent's owner, who started it, owners and admins; anybody else who sees it 403 `run_stop_forbidden`. A chat's run is stopped by whoever has the chat. A run in an answer says `canStop`; the feed does not. `stopPrevious` on a move is refused the same way, and the move with it.
 - `POST W/runs/:r/reassign` member. `{agentId}`; a waiting run handed over, 201 the new one. The old one is cancelled with error `reassigned` and `movedTo`. 409 `run_not_queued`, `target_already_pending`.
 - `DELETE W/runs/:r/events` who reads the run whole, or staff. Clears its log; the run has `logCleared: {at, by}`. 409 `run_not_finished`.
 - `POST W/quick-tasks` member. `{text, agentId, projectId?, fileIds?}`; 202 `{run}`. The agent files the task; inbox kind `quick_task_done` or `quick_task_failed`.
-- `POST W/tasks/:t/retry` member. `{fresh?}`; 202.
+- `POST W/tasks/:t/retry` member. `{fresh?}`; 202. Refused as a run's is.
 - `GET W/runs/:r/skills/:s` [run] that run only. A skill's files.
 - `POST W/gateway/:v` [run] a run only. One message to a remote tool server or app; 202 when there is no answer.
 

@@ -5,7 +5,7 @@ import { OPERATOR } from "./operator";
 export const ACCEPTABLE_USE_EN: LegalDocument = {
   doc: "acceptable-use",
   lang: "en",
-  effective: "2026-09-10",
+  effective: "2026-12-26",
   lead: "While you use Reemoat you must comply with this policy. It sets out the restrictions that apply to your conduct and to what you store, generate or transmit through the Service: unauthorised access to systems that are not yours, malware and attack infrastructure, spam, prohibited content, interference with the Service, and limits on how much of it you may consume. Breaking any of them is grounds for us to suspend or end your account.",
   sections: [
     {
@@ -113,7 +113,7 @@ export const ACCEPTABLE_USE_EN: LegalDocument = {
           kind: "list",
           items: [
             "Do not circumvent, disable or interfere with security or authentication features, or with the limits your account is subject to.",
-            "Do not interfere with the relay, or attempt to read, alter or inject traffic belonging to anybody else.",
+            "Do not interfere with the server or with the connections machines make to it, or attempt to read, alter or inject traffic or content belonging to anybody else.",
             "Do not collect or extract information or data from accounts that are not yours.",
             "Do not mislead us or other users, including by making false reports.",
             "Do not place an undue burden on our infrastructure by automated means.",

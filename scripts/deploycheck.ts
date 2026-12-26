@@ -2887,10 +2887,10 @@ process.stdout.write("\nthe one-line installer\n");
     bootstrapLines.filter(namesHost).filter((l) => !resolveBody.includes(l)),
     [],
   );
-  const menuLine = resolveBody.find((l) => /\bmenu\b/.test(l) && /app\.reemoat\.com/.test(l)) ?? "";
+  const menuLine = resolveBody.find((l) => /\bmenu\b/.test(l) && /team\.reemoat\.com/.test(l)) ?? "";
   const optionsAfter = menuLine.slice(menuLine.indexOf("menu "));
   // Enter takes the first row, so the hosted instance must never be first.
-  check("the hosted instance is offered, and never first", /"My own"[\s\S]*app\.reemoat\.com/.test(optionsAfter), true);
+  check("the hosted instance is offered, and never first", /"My own"[\s\S]*team\.reemoat\.com/.test(optionsAfter), true);
   check(
     "and it is assigned only behind that menu's answer",
     /= 2 \]; then\s*$/.test(menuLine.trim()) &&
@@ -2904,7 +2904,7 @@ process.stdout.write("\nthe one-line installer\n");
   );
   check(
     "and the hosted one is named to the reader, in prose",
-    bootstrapLines.some((l) => !/^\s*#/.test(l) && /app\.reemoat\.com/.test(l)),
+    bootstrapLines.some((l) => !/^\s*#/.test(l) && /team\.reemoat\.com/.test(l)),
     true,
   );
 

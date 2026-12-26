@@ -12,9 +12,9 @@ paths:
 ## Commands
 
 ```bash
-curl -fsSL https://github.com/rends-east/reemoat/releases/latest/download/install.sh | sh
-                                     # a machine, nothing to enrolled; ASKS which control plane
-  … | sh -s -- --url https://cp.example  # or names it (REEMOAT_CONTROL_PLANE too)
+curl -fsSL https://team.example/install.sh | sh
+                                     # a machine, nothing to enrolled; the release's copy ASKS which server
+  … | sh -s -- --url https://team.example  # or names it (REEMOAT_CONTROL_PLANE too)
   … | sh -s -- --enroll-code ec_…    # a minted code: no sign-in, no new machine
   … | sh -s -- --uninstall [--purge] # remove the unit, delete nothing; --purge deletes DB, checkout,
                                      #   worktrees and ~/.reemoat/servers, naming them first (Q7.148)

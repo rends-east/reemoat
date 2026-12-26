@@ -353,13 +353,15 @@ if (readmeRoutes) {
   const asset = workFiles.at(-1) ?? "";
   check("ci-release.sh uploads a named installer asset", asset.length > 0, true);
 
-  const expected = `${sourceUrl}/releases/latest/download/${asset}`;
-  check("README.md's one-liner downloads that asset from that repository", readme.includes(expected), true);
+  const expected = `curl -fsSL https://team.example/${asset} | sh`;
+  check("README.md's one-liner takes that file from the reader's own server", readme.includes(expected), true);
   check("and so does deploy/README.md", read("deploy/README.md").includes(expected), true);
+  // `latest` is the older system's release until its owner turns it off.
+  check("neither pipes the repository's latest one into a shell", /releases\/latest\/download[^\n]*\| sh/.test(readme + read("deploy/README.md")), false);
   check("with no second copy beside it", (readme.match(/curl -fsSL/g) ?? []).length, 1);
   check(
     "and the hosted instance is never what the README tells you to download from",
-    /curl[^\n]*app\.reemoat\.com/.test(readme),
+    /curl[^\n]*\breemoat\.com/.test(readme),
     false,
   );
 }

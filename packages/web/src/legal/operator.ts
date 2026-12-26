@@ -10,7 +10,7 @@ export const OPERATOR = {
   email: "info@reemoat.com",
   // A processor outside Georgia: the transfer paragraph in privacy.ts depends on it and must not be shortened without the paperwork.
   mailProvider: "Namecheap, Inc. (Private Email), in the United States",
-  instance: "app.reemoat.com",
+  instance: "team.reemoat.com",
   ordering: "get.reemoat.com",
 } as const;
 

@@ -91,11 +91,12 @@ refuses to start without the same value, so a backup must hold both, and it does
 On a machine that has nothing on it yet:
 
 ```
-curl -fsSL https://github.com/rends-east/reemoat/releases/latest/download/install.sh | sh
+curl -fsSL https://team.example/install.sh | sh
 ```
 
-While the older system is still live, releases of this one are not marked `latest`, so that link fetches the **older**
-installer. Use your server's own, which the page prints: `curl -fsSL https://team.example/install.sh | sh`.
+with your server's address: the page prints it whole. Each release carries the same file as `install.sh`. Take it from the
+release's own page: while the older system is still live, releases of this one are not marked `latest`, and
+`releases/latest` gives the **older** installer.
 
 A computer holds one Reemoat daemon: both systems use the same service name, `~/.reemoat`, port `7887` and
 `~/srv/reemoat`. The installer stops, before it changes anything, where a daemon is joined to another server. To move it:
@@ -105,7 +106,7 @@ A computer holds one Reemoat daemon: both systems use the same service name, `~/
 them.** `--url` (or `REEMOAT_CONTROL_PLANE`) wins outright. Failing that, a copy
 **served by the server** carries its own origin, which is
 what the page's **Add a machine** prints and why there is nothing to type there. Failing
-both — which is this command, fetched from the repository — it **asks**, with no
+both — which is the release's copy — it **asks**, with no
 default: a download URL says where the software is, and letting it also mean
 "and join the author's fleet" is how a self-hoster's laptop ends up somewhere
 they did not choose by pressing Enter.

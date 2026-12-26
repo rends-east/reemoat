@@ -63,13 +63,13 @@ because tokens and machines carry it. [deploy/README.md](deploy/README.md) cover
 ## Connect a machine
 
 The page gives a command with your server's address and a one-time setup code in it: run it on the computer. It installs
-the daemon as a user service and links it. The same installer, from this repository, asks for the address:
+the daemon as a user service and links it. Without a code, with your server's address in place of `team.example`:
 
 ```sh
-curl -fsSL https://github.com/rends-east/reemoat/releases/latest/download/install.sh | sh
+curl -fsSL https://team.example/install.sh | sh
 ```
 
-`--url https://team.example` answers that question in advance. The machine needs git, and Node 24 or newer (the installer
+The same file is attached to every release; that copy asks which server, or takes `--url https://team.example`. The machine needs git, and Node 24 or newer (the installer
 puts one under `~/.reemoat` if there is none). The installer checks out the tag matching the server's version; `--ref`
 picks another commit, which a server built from an unreleased checkout needs. No agent is installed with the daemon:
 set one up from the machine's settings on the page, or pass `--install-agents claude,codex`.
