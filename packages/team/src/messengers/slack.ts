@@ -407,7 +407,6 @@ export const slack: Adapter = {
     closing: false,
     keepsLinksOnNewBot: false,
     sharedAccounts: true,
-    linkBy: "code",
   },
 
   async identify(keys, api) {

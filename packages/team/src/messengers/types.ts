@@ -30,7 +30,6 @@ export interface Caps {
   keepsLinksOnNewBot: boolean;
   /** `team:user` linked at one bot of a workspace is linked at its others. */
   sharedAccounts: boolean;
-  linkBy: "code" | "scan";
   /** The sign has to be shown again this often. */
   signEveryMs?: number;
 }
@@ -140,7 +139,7 @@ export interface Identity {
 }
 
 export interface SigninState {
-  status: "waiting" | "scanned" | "need_code" | "done" | "error";
+  status: "waiting" | "scanned" | "done" | "error";
   keys?: Record<string, string>;
   /** Who scanned, where the messenger says: they are linked to whoever began. */
   account?: { account: string; address: string; name: string };
@@ -151,7 +150,6 @@ export interface Signin {
   qr: string;
   expiresAt: number;
   poll(signal: AbortSignal): Promise<SigninState>;
-  verify?(code: string): Promise<void>;
 }
 
 export interface Past {

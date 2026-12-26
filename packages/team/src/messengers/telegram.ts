@@ -327,7 +327,6 @@ export const telegram: Adapter = {
     closing: false,
     keepsLinksOnNewBot: true,
     sharedAccounts: false,
-    linkBy: "code",
   },
 
   async identify(keys, api) {

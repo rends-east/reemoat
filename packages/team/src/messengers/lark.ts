@@ -703,7 +703,6 @@ export const lark: Adapter = {
     closing: false,
     keepsLinksOnNewBot: false,
     sharedAccounts: false,
-    linkBy: "code",
   },
 
   async identify(keys, api) {

@@ -471,7 +471,6 @@ export const wecom: Adapter = {
     closing: true,
     keepsLinksOnNewBot: false,
     sharedAccounts: false,
-    linkBy: "code",
     signEveryMs: 5_000,
   },
 

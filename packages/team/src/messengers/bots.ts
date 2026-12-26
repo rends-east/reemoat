@@ -327,13 +327,6 @@ export class Signins {
     }
   }
 
-  async verify(ctx: Context, workspaceId: string, userId: string, id: string, code: string): Promise<void> {
-    const session = this.held(ctx, workspaceId, userId, id);
-    await within(session.signin.verify?.(code) ?? Promise.resolve(), 25_000).catch(() => {
-      throw new Refusal(502, "messenger_unreachable", "the messenger could not be reached");
-    });
-  }
-
   cancel(ctx: Context, workspaceId: string, userId: string, id: string): void {
     this.held(ctx, workspaceId, userId, id).stop.abort();
     this.sessions.delete(id);

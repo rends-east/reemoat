@@ -73,13 +73,6 @@ export function messengerRoutes<E extends Env>(app: Hono<E>, asked: MessengerRou
     return c.json(await signins.begin(ctx, workspaceId, me(c), text(wanted["agentId"], "agentId"), text(wanted["kind"], "kind"), region), 201);
   });
   app.get(`${M}/signins/:s`, async (c) => c.json(await signins.read(ctx, await member(c), me(c), part(c, "s"))));
-  app.post(`${M}/signins/:s/verify`, async (c) => {
-    const workspaceId = await member(c);
-    const code = text((await body(c))["code"], "code");
-    if (!/^\d{1,12}$/.test(code)) throw badRequest("code is up to 12 digits");
-    await signins.verify(ctx, workspaceId, me(c), part(c, "s"), code);
-    return c.body(null, 204);
-  });
   app.delete(`${M}/signins/:s`, async (c) => {
     signins.cancel(ctx, await member(c), me(c), part(c, "s"));
     return c.body(null, 204);

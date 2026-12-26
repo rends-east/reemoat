@@ -45,7 +45,7 @@ export async function channelBarred(db: pg.PoolClient, run: pg.QueryResultRow, n
   return { code: "invocation_not_allowed", message: "whoever asked this from a messenger may no longer" };
 }
 
-const label = (kind: string): string => ({ telegram: "Telegram", slack: "Slack", lark: "Lark", dingtalk: "DingTalk", wecom: "WeCom", weixin: "WeChat" })[kind] ?? kind;
+const label = (kind: string): string => ({ telegram: "Telegram", slack: "Slack", lark: "Lark", dingtalk: "DingTalk", wecom: "WeCom" })[kind] ?? kind;
 
 /** What the agent is told of where a message came from; null for one written in reemoat. */
 export async function channelPrompt(db: pg.PoolClient, messageId: string): Promise<string | null> {

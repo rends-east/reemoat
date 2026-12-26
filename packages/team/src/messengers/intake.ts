@@ -216,7 +216,6 @@ async function judge(ctx: Context, unit: Unit, at: Where): Promise<void> {
     return;
   }
   if (found?.name === "link") {
-    if (adapter.caps.linkBy !== "code") return;
     if (!m.group) return link(ctx, unit, at, found.title);
     await mark(unit, seq, "link_in_group");
     if (seldom(ctx, `group ${bot.id} ${m.conversation}`, 10 * MINUTE)) reply(ctx, unit, at, "Write to me in private.");
@@ -225,7 +224,6 @@ async function judge(ctx: Context, unit: Unit, at: Where): Promise<void> {
   held ??= await shared(unit, at);
   if (held === undefined) {
     await mark(unit, seq, "unbound_user");
-    if (adapter.caps.linkBy === "scan") return;
     const where = ctx.publicUrl === null ? "in reemoat" : `at ${ctx.publicUrl}`;
     return tellAlone(ctx, unit, at, `I do not know you yet. Take a code ${where} (Settings, Messengers) and send me here, in private: /link CODE`);
   }
