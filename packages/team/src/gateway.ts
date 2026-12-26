@@ -239,11 +239,15 @@ export class Gateway {
     const run = actor.run!;
     this.apps.requireKey();
     const scope = (row.scope as string | null) ?? "personal";
+    let open = false;
     const account = await transaction(this.pool, async (db) => {
       const project = (await db.query(RUN_PROJECT, [run.id])).rows[0]?.project_id ?? null;
       if ("reason" in (await mayStart(db, run.workspaceId, run.agentId, actor.userId, project))) {
         throw new Refusal(401, "invocation_not_allowed", "whoever this run is for may no longer start the agent");
       }
+      // What a personal account shows would be read by everyone in the group the answer goes to.
+      open = scope === "personal" && (await db.query("SELECT 1 FROM runs r JOIN bot_turns t ON t.message_id = r.message_id WHERE r.id = $1 AND t.grp", [run.id])).rowCount !== 0;
+      if (open) return null;
       return usableAccount(db, { serverId: row.id, scope, initiator: actor.userId, agentId: run.agentId, ownerId: run.ownerId });
     });
     return {
@@ -251,7 +255,7 @@ export class Gateway {
       personal: scope === "personal",
       level: (row.level as string | null) ?? "write",
       rules: account?.rules ?? {},
-      missing: `not_connected: the app "${row.name}" is not connected. Ask for it with team_connect_request, serverId ${row.id}, then end your turn.`,
+      missing: open ? `blocked: the app "${row.name}" is used by a personal account, and this conversation is a group's. Say that it can be asked for in a private chat.` : `not_connected: the app "${row.name}" is not connected. Ask for it with team_connect_request, serverId ${row.id}, then end your turn.`,
     };
   }
 

@@ -136,7 +136,7 @@ export async function apps(_: World): Promise<void> {
 }
 
 async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: pg.Client): Promise<void> {
-  const [ann, bob, dan, eve] = ["ann-ap", "bob-ap", "dan-ap", "eve-ap"].map((name) => w.person(name)) as [Person, Person, Person, Person];
+  const [ann, bob, dan, eve, fay] = ["ann-ap", "bob-ap", "dan-ap", "eve-ap", "fay-ap"].map((name) => w.person(name)) as [Person, Person, Person, Person, Person];
   const mac = w.machine(bob, "bobs");
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
   tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [], chats: true, docs: true, settings: true, automations: true, extensions: true });
@@ -149,7 +149,7 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
     if (!path.startsWith("/signins") && !path.endsWith("/signins")) said.push(got.body);
     return got;
   };
-  for (const who of [bob, dan, eve]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
+  for (const who of [bob, dan, eve, fay]) await w.call(who, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});
   const shown = (await api(ann, "POST", "/projects", { name: "shown" })).body.id as string;
   await api(ann, "PATCH", `/members/${dan.id}`, { role: "guest", projects: [shown] });
   const ada = (await api(bob, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", cwd: "/tmp/x", access: { mode: "public_to", targets: [{ type: "workspace" }] }, maxRuns: 40 })).body.id as string;
@@ -250,6 +250,20 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   check("then it opens", [(await api(eve, "PUT", `/accounts/${evesAccount}/agents/${ada}`, {})).status, (await use(goes, "search_issues")).ok, new Set(up.calls.map((one) => one.token)).size], [204, true, 2]);
   await finish(goes);
 
+  // An answer a whole group reads.
+  const chat = (await api(bob, "POST", "/chats", { agentId: ada })).body;
+  await w.call(bob, "POST", `${at}/chats/${chat.id as string}/messages`, { text: "what is new?" }, { "idempotency-key": "c1" });
+  const chatRun = await until(async () => (await db.query("SELECT id, message_id FROM runs WHERE agent_id = $1 AND chat_id IS NOT NULL AND status = 'queued'", [ada])).rows[0] as { id: string; message_id: string } | undefined);
+  const talks = await claim(chatRun!.id);
+  check("in a chat of his own he is served", [chat.id !== undefined, (await use(talks, "search_issues")).ok], [true, true]);
+  await db.query("SET session_replication_role = replica");
+  await db.query("INSERT INTO bot_turns (message_id, bot_id, chat_id, conversation, thread, grp, account, user_id, ext_id, at) VALUES ($1, 'b', 'c', 'g', '', true, 'a', $2, 'e', 0)", [chatRun!.message_id, bob.id]);
+  const loud = await use(talks, "search_issues");
+  check("in a group his own account stays shut, and it says why", [loud.ok, /private chat/.test(loud.text), await names(talks)], [false, true, []]);
+  await db.query("DELETE FROM bot_turns");
+  await db.query("SET session_replication_role = DEFAULT");
+  await finish(talks);
+
   // What is known of the calls.
   const log = (await api(bob, "GET", `/accounts/${acct}/calls`)).body.calls;
   check("each call is on record with its kind and end, without its words", [log.some((one: any) => one.tool === "search_issues" && one.class === "read" && one.outcome === "ok"), log.some((one: any) => one.tool === "delete_issue" && one.class === "delete" && one.outcome === "blocked"), /ARGWORD|RESULTWORD/.test(JSON.stringify(log)), (await api(eve, "GET", `/accounts/${acct}/calls`)).status >= 403], [true, true, false, true]);
@@ -280,15 +294,24 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   await api(ann, "DELETE", `/members/${eve.id}`);
   check("who leaves takes their accounts along", (await db.query("SELECT count(*)::int AS n FROM app_accounts WHERE user_id = $1 AND state = 'active'", [eve.id]).catch(() => ({ rows: [{ n: "no table" }] }))).rows[0].n, 0);
 
+  // An agent put away and a workspace deleted.
+  const later = await run(fay);
+  const waits = await request(later);
+  await api(bob, "POST", `/agents/${ada}/archive`, {});
+  check("its agent put away, a wish is over", [waits.status, (await db.query("SELECT state FROM app_requests WHERE id = $1", [waits.body.id])).rows[0]?.state], [201, "cancelled"]);
+
   // Nothing leaks.
   await sleep(200);
   const tables = (await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")).rows.map((row) => row.tablename as string);
-  const dump = (await Promise.all(tables.map(async (table) => JSON.stringify((await db.query(`SELECT * FROM "${table}"`)).rows)))).join("\n");
+  let dump = "";
+  for (const table of tables) dump += JSON.stringify((await db.query(`SELECT * FROM "${table}"`)).rows);
   const secrets = [CLIENTWORD, ...up.words.filter((word) => !word.startsWith("CODE"))];
   const everywhere = { rows: dump, answers: JSON.stringify(said), feeds: JSON.stringify(feeds.map((one) => one.got)), warnings: JSON.stringify(w.warnings) };
   check("no key is in a row, an answer, a feed or a warning", Object.entries(everywhere).filter(([, text]) => secrets.some((word) => text.includes(word))).map(([where]) => where), []);
   check("a guest's feed has not a word of it", JSON.stringify(feeds[2]!.got).includes("account"), false);
   check("nobody outside was asked but the two", [...new Set(up.hits.map((one) => one.split(" ")[1]!.split("/")[0]))].sort(), ["apps.test", "login.test"]);
+  await w.call(ann, "DELETE", at, { name: "apps" });
+  check("the workspace gone, no account, wish or call of it is left", (await db.query("SELECT (SELECT count(*) FROM app_accounts)::int + (SELECT count(*) FROM app_requests)::int + (SELECT count(*) FROM app_signins)::int AS n")).rows[0].n, 0);
   for (const one of feeds) one.close();
   tape.close();
 }

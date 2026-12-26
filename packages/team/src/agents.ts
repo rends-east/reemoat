@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cancelRequests } from "./appdrop.js";
 import type pg from "pg";
 import { maskArgs, unmaskArgs, type TeamAgentMode, type TeamHarness } from "@reemoat/protocol";
 import { admits, type Access, type AccessTarget } from "./access.js";
@@ -306,6 +307,7 @@ export async function archiveAgent(context: AgentsContext, workspaceId: string, 
     await unit.db.query("UPDATE agents SET archived = true, updated_at = $2 WHERE id = $1", [agentId, Date.now()]);
     await cancelAgentRuns(unit, agentId, userId, context.tell);
     await settleApprovals(unit, workspaceId, agentId, { type: "person", id: userId }, false);
+    await cancelRequests(unit, workspaceId, "agent_id = $2", [agentId]);
     const now = await rowOf(unit.db, workspaceId, agentId);
     await announce(context, unit, workspaceId, now);
     return agentFor(context, now, sight, false);
