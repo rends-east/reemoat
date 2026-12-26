@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { Reemoat, ReemoatError, isUnreachable, pick, type Filter, type RunEvent, type Task, type TaskChange, type Workspace } from "./index.js";
+import { bridge } from "./mcp.js";
 
 // The one file in this package that prints. Exit codes are stable, so a script can branch on them.
 const EXIT = { ok: 0, refused: 1, usage: 2, unreachable: 5, waitTimeout: 6 } as const;
@@ -22,6 +23,7 @@ const USAGE = `usage: reemoat <command>
   chat <agent> <text> [--chat <id>] [--wait] [--timeout <seconds>]
   doc list | get <doc> | put <file|-> [--doc <doc>] [--title <t>] [--revision <n>]
   file put <task> <path> | get <id> [-o <path|->]
+  mcp [--workspace <slug|id>]   the server's tools for a program that starts local tool servers: JSON-RPC on stdin and stdout
 
   --workspace <slug|id>  (or REEMOAT_WORKSPACE) needed only where you are in several     --json  answers and errors as JSON on stdout
 
@@ -110,11 +112,16 @@ const rows = <T>(list: readonly T[], line: (row: T) => string[], none: string): 
 const taskLine = (task: Task): string[] => [task.key, task.status, task.priority, task.title];
 const shownTask = (task: Task): (() => string) => () => taskLine(task).map(plain).join("  ");
 
-function connect(parsed: Parsed): Reemoat {
+function credentials(): { server: string; apiKey: string } {
   const server = process.env["REEMOAT_SERVER"];
   const apiKey = process.env["REEMOAT_API_KEY"];
   if (!server) throw new Usage("set REEMOAT_SERVER to the address you sign in at");
   if (!apiKey) throw new Usage("set REEMOAT_API_KEY to a key made in the Reemoat app's settings");
+  return { server, apiKey };
+}
+
+function connect(parsed: Parsed): Reemoat {
+  const { server, apiKey } = credentials();
   const workspace = one(parsed, "workspace") ?? process.env["REEMOAT_WORKSPACE"];
   return Reemoat.create({ server, apiKey, ...(workspace ? { workspace } : {}) });
 }
@@ -128,6 +135,12 @@ async function run(argv: readonly string[]): Promise<number> {
     return has(parsed, "help") ? EXIT.ok : EXIT.usage;
   }
   const commands: Record<string, (w: Workspace, parsed: Parsed) => Promise<void>> = { machines, agents, projects, members, task, run: runs, chat, doc, file };
+  if (command === "mcp") {
+    const { server, apiKey } = credentials();
+    const workspace = one(parsed, "workspace") ?? process.env["REEMOAT_WORKSPACE"];
+    await bridge({ server, apiKey, ...(workspace ? { workspace } : {}), input: process.stdin, output: process.stdout });
+    return EXIT.ok;
+  }
   if (command === "workspaces") {
     const list = await connect(parsed).workspaces();
     out({ workspaces: list }, rows(list, (row) => [row.slug, row.id, row.role, row.name], "(no workspaces)"));

@@ -7,6 +7,8 @@ export interface Person {
   name: string;
   email: string | null;
   emailVerified: boolean;
+  /** How this credential signs in: a session of the person's, or a key they made. */
+  via?: string;
 }
 
 export interface MachineIdentity {
@@ -47,7 +49,7 @@ export class Identity {
     const answer = this.ask("/v1/me", credential).then(async (body) => {
       if (typeof body["id"] !== "string") throw unreachable();
       const email = typeof body["email"] === "string" ? body["email"] : null;
-      const person = { id: body["id"], name: String(body["name"] ?? ""), email, emailVerified: email !== null && body["emailVerified"] === true };
+      const person = { id: body["id"], name: String(body["name"] ?? ""), email, emailVerified: email !== null && body["emailVerified"] === true, via: String(body["via"] ?? "") };
       await this.remember(person);
       return person;
     });

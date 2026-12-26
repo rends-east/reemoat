@@ -1,6 +1,7 @@
 import type pg from "pg";
 import { causeOf, happened } from "./wakeevents.js";
 import type { Unit } from "./feed.js";
+import { viaOf } from "./actor.js";
 import { attach, fileOf, type TeamFile } from "./files.js";
 import type { Mention } from "./mentions.js";
 import { commented } from "./notify.js";
@@ -33,6 +34,8 @@ export interface Comment {
   deleted: boolean;
   system: SystemLine | null;
   files: TeamFile[];
+  /** Said only of one made through a program outside. */
+  via?: { client: string };
 }
 
 function commentOf(row: pg.QueryResultRow, files: TeamFile[]): Comment {
@@ -53,6 +56,7 @@ function commentOf(row: pg.QueryResultRow, files: TeamFile[]): Comment {
     deleted: row.deleted,
     system: row.system,
     files,
+    ...(row.via == null ? {} : { via: { client: row.via as string } }),
   };
 }
 
@@ -100,8 +104,8 @@ export async function writeComment(unit: Unit, workspaceId: string, wanted: NewC
   const now = Date.now();
   const top = wanted.parent === null ? id : (wanted.parent.top_id as string);
   const { rows } = await unit.db.query(
-    "INSERT INTO comments (id, workspace_id, task_id, parent_id, top_id, author_type, author_id, kind, text, mentions, run_id, created_at, system) " +
-      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *",
+    "INSERT INTO comments (id, workspace_id, task_id, parent_id, top_id, author_type, author_id, kind, text, mentions, run_id, created_at, system, via) " +
+      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *",
     [
       id,
       workspaceId,
@@ -116,6 +120,7 @@ export async function writeComment(unit: Unit, workspaceId: string, wanted: NewC
       wanted.runId ?? null,
       now,
       wanted.system === undefined || wanted.system === null ? null : JSON.stringify(wanted.system),
+      viaOf(unit, wanted.author),
     ],
   );
   const row = rows[0] as pg.QueryResultRow;

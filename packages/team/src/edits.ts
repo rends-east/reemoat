@@ -20,7 +20,7 @@ import { need, seesProject, sightOf, taskCondition, type Sight } from "./sight.j
 import { blockersDone, childDone, childrenState, type Mover } from "./starts.js";
 import type { Store } from "./store.js";
 import { emitTask, heldTask, loadTask, viewedTask, type Task } from "./tasks.js";
-import { longText } from "./text.js";
+import { applyEdits, longText, TEXT_MAX, type TextEdit } from "./text.js";
 import { announceTask, projectOf } from "./thread.js";
 import { isFinal, requireStatus } from "./statuses.js";
 import { around, linksOf, requireNoCircle, waitingOf, type Links } from "./ties.js";
@@ -31,6 +31,8 @@ import { dropProjectViews } from "./views.js";
 export interface TaskChange {
   title?: string;
   description?: string;
+  /** Of a change only, in place of `description`. */
+  descriptionEdits?: TextEdit[];
   status?: string;
   priority?: string;
   agentId?: string | null;
@@ -304,7 +306,17 @@ async function apply(
   const taskId = before.id as string;
   const or = <T>(value: T | undefined, otherwise: T): T => (value === undefined ? otherwise : value);
   const title = change.title ?? before.title;
-  const description = change.description === undefined ? before.description : longText(change.description, "description", before.description);
+  const wanted =
+    change.descriptionEdits === undefined
+      ? change.description
+      : applyEdits(
+          before.description,
+          change.descriptionEdits,
+          8 * TEXT_MAX,
+          (failure) => new Refusal(409, "description_edit_failed", "an edit does not fit the task's description", { failure }),
+          () => new Refusal(413, "field_too_long", `description is at most ${TEXT_MAX} characters`),
+        );
+  const description = wanted === undefined ? before.description : longText(wanted, "description", before.description);
   const duplicate = change.duplicateOf;
   if (duplicate !== undefined) await requireOriginal(unit, sight, taskId, duplicate);
   const status = duplicate !== undefined ? "cancelled" : (change.status ?? before.status);

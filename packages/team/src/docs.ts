@@ -7,7 +7,7 @@ import type { Feed, Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, newId, Refusal } from "./refusal.js";
 import { taskSeer, visibleProjects } from "./sight.js";
-import { longerThan } from "./text.js";
+import { applyEdits, editsOf, longerThan } from "./text.js";
 
 /** Documents, their folders and their versions. */
 
@@ -15,7 +15,6 @@ export const CONTENT_MAX = 262_144;
 const TITLE_MAX = 300;
 const NAME_MAX = 200;
 const MESSAGE_MAX = 500;
-const EDITS_MAX = 100;
 const REORDER_MAX = 2_000;
 const VERSIONS_MAX = 500;
 const JOIN_MS = 30 * 60_000;
@@ -244,41 +243,18 @@ export async function updateDoc(feed: Feed, workspaceId: string, actor: Actor, d
   });
 }
 
-interface Edit {
-  old: string;
-  new: string;
-  all: boolean;
-}
-
-function editsOf(value: unknown): Edit[] {
-  const bad = badRequest(`edits must be 1 to ${EDITS_MAX} of {old, new, all?}`);
-  if (!Array.isArray(value) || value.length < 1 || value.length > EDITS_MAX) throw bad;
-  return value.map((one: unknown) => {
-    const read = (typeof one === "object" && one !== null ? one : {}) as Record<string, unknown>;
-    if (typeof read["old"] !== "string" || typeof read["new"] !== "string" || (read["all"] !== undefined && typeof read["all"] !== "boolean")) throw bad;
-    return { old: clean(read["old"]), new: clean(read["new"]), all: read["all"] === true };
-  });
-}
-
 export async function editDoc(feed: Feed, workspaceId: string, actor: Actor, docId: string, wanted: Record<string, unknown>): Promise<Record<string, unknown>> {
   return writing(feed, workspaceId, actor, async (unit, view) => {
     const row = await heldDoc(unit.db, view, docId);
     const edits = editsOf(wanted["edits"]);
     const message = messageOf(wanted["message"]);
-    let content = row.content as string;
-    for (const [index, edit] of edits.entries()) {
-      const pieces = edit.old === "" ? [] : content.split(edit.old);
-      const matches = Math.max(0, pieces.length - 1);
-      const reason = edit.old === "" ? "empty" : matches === 0 ? "not_found" : matches > 1 && !edit.all ? "ambiguous" : null;
-      if (reason !== null) {
-        const failure = { reason, index, ...(reason === "empty" ? {} : { matches }) };
-        throw new Refusal(409, "doc_edit_failed", "an edit does not fit the document's text", { failure, current: current(row) });
-      }
-      // Judged before it is made: one "replace all" could ask for more than there is memory for.
-      const units = content.length + matches * (edit.new.length - edit.old.length);
-      if (units > 8 * CONTENT_MAX) throw tooLong(CONTENT_MAX, units);
-      content = pieces.join(edit.new);
-    }
+    const content = applyEdits(
+      row.content as string,
+      edits,
+      8 * CONTENT_MAX,
+      (failure) => new Refusal(409, "doc_edit_failed", "an edit does not fit the document's text", { failure, current: current(row) }),
+      (units) => tooLong(CONTENT_MAX, units),
+    );
     return save(unit, view, row, { title: row.title, content: fitting(content, row.content) }, { action: "edit", message });
   });
 }

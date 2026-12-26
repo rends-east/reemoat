@@ -9,6 +9,16 @@ import { guest, requireSight, ROLES, sightOf, type Sight } from "./sight.js";
 export interface Actor {
   userId: string;
   run: { id: string; agentId: string; taskId: string | null; chatId: string | null; docId: string | null; workspaceId: string; ownerId: string; hash: string; /** A run a messenger's group asked for. */ group?: boolean; /** A lead's own run: it only advises. */ advisory?: boolean } | null;
+  /** A person acting through a program outside, under the name it goes by. */
+  via?: { client: string };
+}
+
+const through = new WeakMap<Unit, { userId: string; client: string }>();
+
+/** What a comment or a history line of `by` made in this write says it came through; null for anything else. */
+export function viaOf(unit: Unit, by: { type: string; id: string }): string | null {
+  const mark = through.get(unit);
+  return mark !== undefined && by.type === "person" && by.id === mark.userId ? mark.client : null;
 }
 
 export const personActor = (userId: string): Actor => ({ userId, run: null });
@@ -51,7 +61,10 @@ export async function actorSight(db: pg.PoolClient, workspaceId: string, actor: 
 
 /** `enter` for either kind: an agent's token is asked about again under the lock. */
 export async function enterActor(unit: Unit, workspaceId: string, actor: Actor): Promise<Sight> {
-  if (actor.run === null) return enter(unit, workspaceId, actor.userId);
+  if (actor.run === null) {
+    if (actor.via !== undefined) through.set(unit, { userId: actor.userId, client: actor.via.client });
+    return enter(unit, workspaceId, actor.userId);
+  }
   if ((await lockWorkspaces(unit.db, [workspaceId])).length === 0) throw notFound();
   const live = await unit.db.query(`SELECT 1 FROM runs r WHERE r.id = $1 AND r.token_hash = $2 AND ${LIVE}`, [actor.run.id, actor.run.hash]);
   if (live.rowCount === 0) throw expired();

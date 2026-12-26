@@ -12,3 +12,45 @@ export function longText(value: unknown, what: string, before = ""): string {
   if (longerThan(read, Math.max(TEXT_MAX, [...before].length))) throw new Refusal(413, "field_too_long", `${what} is at most ${TEXT_MAX} characters`);
   return read;
 }
+
+/** One replacement of a text by exact match; `all` for every place it is found. */
+export interface TextEdit {
+  old: string;
+  new: string;
+  all: boolean;
+}
+
+export const EDITS_MAX = 100;
+
+export const notEdits = (): Refusal => new Refusal(400, "bad_request", `edits must be 1 to ${EDITS_MAX} of {old, new, all?}`);
+
+export function editsOf(value: unknown): TextEdit[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > EDITS_MAX) throw notEdits();
+  return value.map((one: unknown) => {
+    const read = (typeof one === "object" && one !== null ? one : {}) as Record<string, unknown>;
+    if (typeof read["old"] !== "string" || typeof read["new"] !== "string" || (read["all"] !== undefined && typeof read["all"] !== "boolean")) throw notEdits();
+    return { old: clean(read["old"]), new: clean(read["new"]), all: read["all"] === true };
+  });
+}
+
+/** The edits in turn, all or none. `refused` and `grown` make what is thrown; `limit` bounds what is built on the way. */
+export function applyEdits(
+  before: string,
+  edits: TextEdit[],
+  limit: number,
+  refused: (failure: { reason: string; index: number; matches?: number }) => Error,
+  grown: (units: number) => Error,
+): string {
+  let content = before;
+  for (const [index, edit] of edits.entries()) {
+    const pieces = edit.old === "" ? [] : content.split(edit.old);
+    const matches = Math.max(0, pieces.length - 1);
+    const reason = edit.old === "" ? "empty" : matches === 0 ? "not_found" : matches > 1 && !edit.all ? "ambiguous" : null;
+    if (reason !== null) throw refused({ reason, index, ...(reason === "empty" ? {} : { matches }) });
+    // Judged before it is made: one "replace all" could ask for more than there is memory for.
+    const units = content.length + matches * (edit.new.length - edit.old.length);
+    if (units > limit) throw grown(units);
+    content = pieces.join(edit.new);
+  }
+  return content;
+}

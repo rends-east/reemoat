@@ -10,7 +10,8 @@ import { createTeamApp, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
 import { Feed } from "./feed.js";
 import { sweep } from "./files.js";
-import { Front, SETUP_PATH } from "./front.js";
+import { Front, OUTSIDE_PATHS, SETUP_PATH } from "./front.js";
+import { sweepOutside } from "./mcpauth.js";
 import { GitApp, type AppSettings } from "./gitapp.js";
 import { gitAddresses } from "./gitconnections.js";
 import { GitOutside } from "./gitoutside.js";
@@ -126,7 +127,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     options.databaseUrl,
   );
   const apps = Apps.create({ pool, feed, vault, outside, publicUrl: options.publicUrl || null, onWarning });
-  const app = createTeamApp({ apps, pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, messengers, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, gitApp, gitOutside, onGit: (git) => (gitSync = GitSync.create(git)) });
+  const app = createTeamApp({ publicUrl: options.publicUrl || null, apps, pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, messengers, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, gitApp, gitOutside, onGit: (git) => (gitSync = GitSync.create(git)) });
   const answer = getRequestListener(app.fetch);
   const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
 
@@ -172,6 +173,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const server = createServer({ requestTimeout: 0 }, (request, response) => {
     const target = request.url ?? "/";
     const cut = target.indexOf("?");
+    if (OUTSIDE_PATHS.test(cut === -1 ? target : target.slice(0, cut))) return void answer(request, response);
     if (!target.startsWith("/team/") || (cut === -1 ? target : target.slice(0, cut)) === SETUP_PATH) return front.handle(request, response);
     const path = cut === -1 ? target : target.slice(0, cut);
     if (path === TEAM_PEERS_PATH || path.startsWith(`${TEAM_PEERS_PATH}/`)) return void peers.handle(request, response, path);
@@ -212,6 +214,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
 
   let sweeping: Promise<void> = Promise.resolve();
   const clear = (): void => {
+    sweeping = sweeping.then(() => sweepOutside(pool, feed.now())).catch((error: unknown) => onWarning(`connections: ${String(error)}`));
     if (store !== null) sweeping = sweeping.then(() => sweep(pool, store)).catch((error: unknown) => onWarning(`files: ${String(error)}`));
   };
   clear();

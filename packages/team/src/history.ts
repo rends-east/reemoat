@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { historyHappened } from "./wakeevents.js";
-import { actorSight, type Actor } from "./actor.js";
+import { actorSight, viaOf, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import type { Unit } from "./feed.js";
 import { newId } from "./refusal.js";
@@ -15,14 +15,16 @@ export interface Entry {
   kind: string;
   actor: { type: "person" | "agent" | "system"; id: string };
   data: Record<string, unknown>;
+  via?: { client: string };
 }
 
 const PAGE = 2_000;
 
 /** `quiet` is for the server's own housekeeping, which no wake-up hears of. */
 export async function record(unit: Unit, workspaceId: string, taskId: string, actor: Entry["actor"], kind: string, data: Record<string, unknown> = {}, quiet = false): Promise<void> {
-  const entry: Entry = { type: "event", id: newId("h"), at: Date.now(), kind, actor, data };
-  await unit.db.query("INSERT INTO history (id, workspace_id, task_id, at, kind, actor_type, actor_id, data) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [
+  const via = viaOf(unit, actor);
+  const entry: Entry = { type: "event", id: newId("h"), at: Date.now(), kind, actor, data, ...(via === null ? {} : { via: { client: via } }) };
+  await unit.db.query("INSERT INTO history (id, workspace_id, task_id, at, kind, actor_type, actor_id, data, via) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)", [
     entry.id,
     workspaceId,
     taskId,
@@ -31,6 +33,7 @@ export async function record(unit: Unit, workspaceId: string, taskId: string, ac
     actor.type,
     actor.id,
     JSON.stringify(data),
+    via,
   ]);
   if (!quiet) historyHappened(unit, workspaceId, taskId, actor, kind, data);
   // `task.created` already says a task is new.
@@ -65,7 +68,7 @@ export async function timeline(pool: pg.Pool, workspaceId: string, actor: Actor,
       const events = await newest("history");
       const shownEvents = events.slice(0, PAGE).filter((row) => !(guest(sight) && /^(wakeup_|squad)/.test(String(row.kind))));
       const said = shownEvents.reverse().map(
-        (row) => ({ type: "event", id: row.id, at: Number(row.at), kind: row.kind, actor: { type: row.actor_type, id: row.actor_id }, data: row.data }) as Entry,
+        (row) => ({ type: "event", id: row.id, at: Number(row.at), kind: row.kind, actor: { type: row.actor_type, id: row.actor_id }, data: row.data, ...(row.via === null ? {} : { via: { client: row.via } }) }) as Entry,
       );
       const projects = await projectsOf(db, namedIn(said));
       const sees = taskSeer(sight, visible);

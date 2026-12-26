@@ -6,6 +6,7 @@ import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { release } from "./dispatch.js";
 import { dropPersonApps } from "./appdrop.js";
+import { dropConsents } from "./mcpauth.js";
 import { erasePrivate } from "./docruns.js";
 import { unassign } from "./edits.js";
 import { forget } from "./inbox.js";
@@ -129,6 +130,7 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
   await erasePrivate(unit, workspaceId, userId, tell);
   await unit.db.query("UPDATE skills SET people = array_remove(people, $2) WHERE workspace_id = $1", [workspaceId, userId]);
   await dropPersonApps(unit, workspaceId, userId);
+  await dropConsents(unit.db, workspaceId, userId);
   await pauseAutopilots(unit, workspaceId, { creator: userId });
   await dropCreator(unit, workspaceId, userId);
   await leaveSquads(unit, workspaceId, userId);

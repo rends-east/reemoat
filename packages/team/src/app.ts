@@ -59,7 +59,9 @@ import type { Messengers } from "./messengers/service.js";
 import type { Outside } from "./outside.js";
 import { serverRoutes } from "./serverroutes.js";
 import { usageRoutes } from "./usageroutes.js";
-import { longText } from "./text.js";
+import { editsOf, longText } from "./text.js";
+import { isOutsideCredential } from "./mcpauth.js";
+import { insideOf, mcpRoutes, openMcpRoutes } from "./mcproutes.js";
 import type { Vault } from "./secrets.js";
 import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
@@ -89,6 +91,8 @@ export interface AppOptions {
   trustedProxyHops: number;
   messengers: Messengers;
   gitAddresses: GitAddresses;
+  /** The one address as the world reaches it; null offers nothing to programs outside. */
+  publicUrl: string | null;
   gitApp: GitApp;
   gitOutside: GitOutside;
   /** Told the one context every Git part shares. */
@@ -301,7 +305,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.notFound((c) => jsonError(c, 404, "not_found", "not found"));
 
-  app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type", "idempotency-key", "range", "if-none-match", "if-range"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], exposeHeaders: ["content-disposition", "content-range", "etag"], maxAge: 600 }));
+  app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type", "idempotency-key", "range", "if-none-match", "if-range", "mcp-protocol-version", "mcp-session-id"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], exposeHeaders: ["content-disposition", "content-range", "etag", "retry-after", "www-authenticate"], maxAge: 600 }));
 
   app.get("/team/v1/health", (c) => c.json({ ok: true, version }));
   app.get("/team/v1/links/:code", async (c) => c.json(await showLink(pool, linkCode(c))));
@@ -338,10 +342,19 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   oauthCallback(app, options.apps);
 
+  const outsiders = { pool, feed, identity, publicUrl: options.publicUrl?.replace(/\/+$/, "") ?? null, trustedProxyHops: options.trustedProxyHops, onWarning: options.onWarning };
+  openMcpRoutes(app, outsiders);
+
   // THE LINE: every route registered below needs a person.
   app.use("/team/v1/*", async (c, next) => {
     const credential = bearerToken(c.req.header("authorization"));
-    if (credential !== null && credential !== undefined && isRunToken(credential)) c.set("actor", await runActor(pool, credential));
+    // Set only by the tool server's own request within this process; nothing from the network can.
+    const inside = insideOf(c.env);
+    if (inside !== null) {
+      c.set("person", inside.person);
+      c.set("actor", inside.actor);
+    } else if (credential !== null && credential !== undefined && isOutsideCredential(credential)) throw new Refusal(401, "invalid_api_key", "that credential is not valid here");
+    else if (credential !== null && credential !== undefined && isRunToken(credential)) c.set("actor", await runActor(pool, credential));
     else {
       const person = await identity.person(credential);
       c.set("person", person);
@@ -383,6 +396,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   };
   const W = "/team/v1/workspaces/:w";
 
+  mcpRoutes(app, { ...outsiders, me, member, body });
   gitRoutes(app, { git, me, actor, member, body });
   autopilotRoutes(app, { pool, feed, env: fired, actor, member, body });
   wakeupRoutes(app, { pool, feed, tell, actor, member, body });
@@ -621,6 +635,10 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     if (wanted["title"] !== undefined) change.title = title(wanted["title"]);
     // Its length is judged against what is there.
     if (wanted["description"] !== undefined) change.description = string(wanted["description"], "description");
+    if (wanted["descriptionEdits"] !== undefined && actor(c).via !== undefined) {
+      if (change.description !== undefined) throw badRequest("description or its edits, not both");
+      change.descriptionEdits = editsOf(wanted["descriptionEdits"]);
+    }
     if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
     if (wanted["enterStep"] !== undefined) change.enterStep = flag(wanted["enterStep"], "enterStep", false);
     if (wanted["stopPrevious"] !== undefined) change.stopPrevious = flag(wanted["stopPrevious"], "stopPrevious", false);
