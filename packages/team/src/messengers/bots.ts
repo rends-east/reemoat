@@ -161,6 +161,7 @@ export async function connectBot(ctx: Context, workspaceId: string, userId: stri
   const keys: Record<string, string> = {};
   for (const name of adapter.keys) {
     const value = given[name];
+    if (adapter.optional?.includes(name) === true && (value === undefined || value === "")) continue;
     if (typeof value !== "string" || value.trim() === "" || value.length > 4_000) throw badRequest(`keys.${name} is required`);
     keys[name] = value.trim();
   }

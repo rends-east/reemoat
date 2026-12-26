@@ -128,6 +128,8 @@ export function seenWorkspace<T extends { description: string; context: string }
 export interface Scope {
   /** The project of the task it speaks of. */
   project?: string | null;
+  /** The projects that use a process, which is all a guest hears of. */
+  using?: string[];
   /** Where a moved task came from. */
   from?: string | null;
   /** Who could see a project before the change. */
@@ -262,6 +264,9 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       const project = scope.project ?? null;
       return scope.view?.shared === true && !outsider && (project === null || projects.has(project) || sawBefore()) ? { kind, data } : HIDDEN;
     }
+    case "process.changed":
+    case "process.deleted":
+      return !outsider || (scope.using ?? []).some((id) => projects.has(id)) ? { kind, data } : HIDDEN;
     case "status.changed":
     case "label.created":
     case "label.changed":

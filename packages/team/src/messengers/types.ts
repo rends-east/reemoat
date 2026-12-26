@@ -166,6 +166,8 @@ export interface Adapter {
   kind: string;
   connect: "keys" | "qr" | "both";
   keys: string[];
+  /** Pasted keys that may be left out. */
+  optional?: string[];
   /** Keys whose values are never to be seen again. */
   secret: string[];
   /** Who may connect and revoke besides the workspace's owner and admins: the agent's owner too. */
@@ -180,7 +182,8 @@ export interface Adapter {
   sign?(bot: Bot, to: Address, on: boolean, ref: string | null, done: boolean): Promise<string | null>;
   progress?(bot: Bot, to: Address, view: Progress, ref: string | null): Promise<string>;
   remove?(bot: Bot, to: Address, ref: string): Promise<void>;
-  fetchFile(bot: Bot, ref: string, max: number): Promise<Buffer>;
+  /** A name beside the bytes, where only the download tells it. */
+  fetchFile(bot: Bot, ref: string, max: number): Promise<Buffer | { bytes: Buffer; name: string }>;
   signin?: (region: string | null, api: string | null) => Promise<Signin>;
   /** Where the messenger keeps a talk's past and the bot may read it. */
   history?(bot: Bot, at: { conversation: string; thread: string | null }, limit: number): Promise<Past[]>;

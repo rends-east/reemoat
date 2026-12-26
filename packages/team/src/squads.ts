@@ -4,6 +4,7 @@ import { announceAutopilot } from "./autopilots.js";
 import { transaction } from "./db.js";
 import { mayStart } from "./dispatch.js";
 import type { Feed, Unit } from "./feed.js";
+import { squadGone } from "./processes.js";
 import { record } from "./history.js";
 import type { Mention } from "./mentions.js";
 import type { Online } from "./agents.js";
@@ -139,8 +140,8 @@ async function roster(db: pg.PoolClient, squad: pg.QueryResultRow, agentId: stri
     });
 }
 
-/** What a run of a squad is told on top of its own instructions. `task` false is an autopilot's run with none. */
-export async function squadBlock(db: pg.PoolClient, squadId: string, agentId: string, role: SquadRole, own: boolean, task = true): Promise<string> {
+/** What a run of a squad is told on top of its own instructions. `task` false has none; `statuses` false leaves the status to the process. */
+export async function squadBlock(db: pg.PoolClient, squadId: string, agentId: string, role: SquadRole, own: boolean, task = true, statuses = true): Promise<string> {
   const squad = (await db.query("SELECT * FROM squads WHERE id = $1", [squadId])).rows[0];
   if (squad === undefined) return "";
   const parts: string[] = [];
@@ -150,7 +151,7 @@ export async function squadBlock(db: pg.PoolClient, squadId: string, agentId: st
       parts.push(
         "Choose a member for the work and hand it over with one short comment that mentions them (team_comment). Then record your decision with team_squad_decide " +
           "(action, no_action when nothing has to be done, or failed) and stop. Do not do the work yourself.",
-        statusLine(own ? "leader_own" : "leader_other"),
+        ...(statuses ? [statusLine(own ? "leader_own" : "leader_other")] : []),
       );
     }
   } else {
@@ -164,7 +165,7 @@ export async function squadBlock(db: pg.PoolClient, squadId: string, agentId: st
       squad.routing === "direct"
         ? "When your part is done, mention whoever is next in your comment. If you are stuck, mention nobody."
         : "When your part is done, leave one comment with the result. The leader decides what comes next.",
-      statusLine("member"),
+      ...(statuses ? [statusLine("member")] : []),
     );
   }
   return parts.join("\n\n");
@@ -369,6 +370,7 @@ export const deleteSquad = (feed: Feed, workspaceId: string, actor: Actor, id: s
     if (row.archived_at !== null) throw new Refusal(400, "bad_request", "this squad is already archived");
     await unit.db.query("UPDATE squads SET archived_at = $2 WHERE id = $1", [id, Date.now()]);
     await handOver(unit, workspaceId, id, row.leader_id, true);
+    await squadGone(unit, workspaceId, id, row.leader_id);
     await announce(unit, workspaceId, id, "squad.deleted");
   });
 

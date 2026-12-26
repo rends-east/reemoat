@@ -275,9 +275,10 @@ export class Messengers {
         else if (index >= (limits.count ?? 20)) found = { state: "failed", why: "too many files" };
         else if ((file.size ?? 0) > max) found = { state: "failed", why: "too large" };
         else {
-          const bytes = await within(adapter.fetchFile(bot, file.ref, max), FETCH_MS);
+          const got = await within(adapter.fetchFile(bot, file.ref, max), FETCH_MS);
+          const { bytes, name } = Buffer.isBuffer(got) ? { bytes: got, name: file.name } : got;
           if (bytes.length === 0 || bytes.length > max) throw new Fault(bytes.length === 0 ? "garbage" : "too_large");
-          found = { state: "done", fileId: await this.keep(row, one.user_id, file.name, bytes) };
+          found = { state: "done", fileId: await this.keep(row, one.user_id, name, bytes) };
         }
       } catch (error) {
         found = { state: "failed", why: codeOf(error) === "too_large" ? "too large" : "it could not be fetched" };

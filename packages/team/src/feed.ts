@@ -24,6 +24,8 @@ export type FeedKind =
   | "history.added"
   | "task.deleted"
   | "status.changed"
+  | "process.changed"
+  | "process.deleted"
   | "label.created"
   | "label.changed"
   | "label.deleted"

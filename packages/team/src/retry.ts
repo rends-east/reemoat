@@ -44,6 +44,8 @@ async function again(unit: Unit, run: pg.QueryResultRow, tell: Tell): Promise<bo
     cause: "retry",
     resumeFrom: run.id,
     rules: run.rules,
+    step: run.step,
+    setBy: run.set_by,
     ...(run.fire_id === null ? {} : { fireId: run.fire_id }),
     ...(run.wakeup_id === null ? {} : { wakeupId: run.wakeup_id }),
     ...(run.squad_id === null ? {} : { squadId: run.squad_id, squadRole: run.squad_role }),

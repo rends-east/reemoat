@@ -19,7 +19,8 @@ export interface Entry {
 
 const PAGE = 2_000;
 
-export async function record(unit: Unit, workspaceId: string, taskId: string, actor: Entry["actor"], kind: string, data: Record<string, unknown> = {}): Promise<void> {
+/** `quiet` is for the server's own housekeeping, which no wake-up hears of. */
+export async function record(unit: Unit, workspaceId: string, taskId: string, actor: Entry["actor"], kind: string, data: Record<string, unknown> = {}, quiet = false): Promise<void> {
   const entry: Entry = { type: "event", id: newId("h"), at: Date.now(), kind, actor, data };
   await unit.db.query("INSERT INTO history (id, workspace_id, task_id, at, kind, actor_type, actor_id, data) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [
     entry.id,
@@ -31,7 +32,7 @@ export async function record(unit: Unit, workspaceId: string, taskId: string, ac
     actor.id,
     JSON.stringify(data),
   ]);
-  historyHappened(unit, workspaceId, taskId, actor, kind, data);
+  if (!quiet) historyHappened(unit, workspaceId, taskId, actor, kind, data);
   // `task.created` already says a task is new.
   if (kind === "created") return;
   const named = await projectsOf(unit.db, namedIn([entry]));

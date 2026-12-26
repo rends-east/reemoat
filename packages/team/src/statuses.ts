@@ -191,12 +191,26 @@ export interface StatusChange {
   position?: number;
 }
 
+/** The processes holding that status: every named one, or every one that hands on there. */
+async function holding(db: pg.PoolClient, workspaceId: string, key: string, handoff: boolean): Promise<string[]> {
+  const { rows } = await db.query(
+    "SELECT p.name FROM processes p WHERE p.workspace_id = $1 AND ($3 OR p.id <> 'default') AND EXISTS " +
+      "(SELECT 1 FROM jsonb_array_elements(p.steps) s WHERE s->>'status' = $2 AND (NOT $3 OR s->'handler'->>'type' <> 'none')) ORDER BY p.ord",
+    [workspaceId, key, handoff],
+  );
+  return rows.map((row) => row.name as string);
+}
+
 export async function changeStatus(feed: Feed, workspaceId: string, userId: string, key: string, change: StatusChange): Promise<Status> {
   return managing(feed, workspaceId, userId, async (unit, all) => {
     const before = own(all, key);
     if (before.archived) throw new Refusal(409, "status_archived", "that status is archived");
     if (change.parking === true) noParking(before.category);
     if (change.name !== undefined) requireName(all, change.name, key);
+    if (change.parking === true && !before.parking) {
+      const processes = await holding(unit.db, workspaceId, key, true);
+      if (processes.length > 0) throw new Refusal(409, "status_has_handoff", "a process hands tasks on in that status", { processes });
+    }
     const after = {
       ...before,
       name: change.name ?? before.name,
@@ -226,6 +240,8 @@ export async function deleteStatus(feed: Feed, workspaceId: string, userId: stri
     if (own(all, key).archived) return;
     const { rows } = await unit.db.query("SELECT count(*)::int AS n FROM tasks WHERE workspace_id = $1 AND status = $2", [workspaceId, key]);
     if (rows[0].n > 0) throw new Refusal(409, "status_in_use", "tasks are in that status", { count: rows[0].n });
+    const processes = await holding(unit.db, workspaceId, key, false);
+    if (processes.length > 0) throw new Refusal(409, "status_in_process", "processes hold that status", { processes });
     await unit.db.query("UPDATE statuses SET archived = true WHERE workspace_id = $1 AND key = $2", [workspaceId, key]);
     await unit.emit(workspaceId, "status.changed", {});
   });

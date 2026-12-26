@@ -568,3 +568,48 @@ export function readDefinition(value: unknown, statuses: readonly string[] = VIE
     throw error;
   }
 }
+
+export type TeamHandlerType = "none" | "agent" | "squad" | "member" | "project_lead";
+
+export interface TeamStep {
+  status: string;
+  handler: { type: TeamHandlerType; id?: string };
+  instructions: string;
+  next?: string;
+  back?: string;
+  byInstructions?: boolean;
+  problem: null | "handler_gone" | "author_cannot_start";
+}
+
+export interface TeamProcess {
+  /** `default` for the workspace's own. */
+  id: string;
+  name: string;
+  description: string;
+  isDefault: boolean;
+  ownerId: string | null;
+  steps: TeamStep[];
+  projectIds: string[];
+  revision: number;
+  may: { change: boolean };
+}
+
+export interface TeamProcessPlan {
+  required: { status: string; count: number; suggested: string }[];
+  unchanged: { status: string; count: number }[];
+  total: number;
+  affected: number;
+}
+
+export type TeamStepHandoff =
+  | { handoff: false }
+  | {
+      handoff: true;
+      processName: string;
+      from: string;
+      to: string;
+      handler: { type: "agent" | "squad" | "member"; id: string };
+      previous: { type: "none" | "agent" | "squad" | "member"; id?: string };
+      previousRuns: { id: string; agentId: string; status: string; startedAt: number | null }[];
+      brief: string;
+    };

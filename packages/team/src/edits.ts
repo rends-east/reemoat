@@ -4,7 +4,10 @@ import { authorOf, enterActor, type Actor } from "./actor.js";
 import { follow, stateOf } from "./assign.js";
 import { announceAutopilot } from "./autopilots.js";
 import { taskSettled } from "./firings.js";
-import { personActed, type Outcome } from "./dispatch.js";
+import { personActed, release, type Outcome } from "./dispatch.js";
+import { boardOf, processOf, requireInProcess } from "./boards.js";
+import { judge, type Judged } from "./handoff.js";
+import { announceRun, runOf } from "./runs.js";
 import type { Feed, Unit } from "./feed.js";
 import { attach, discard } from "./files.js";
 import { record } from "./history.js";
@@ -44,6 +47,10 @@ export interface TaskChange {
   /** Of a change only; it cancels the task. */
   duplicateOf?: string;
   prAutoCompleteDisabled?: boolean;
+  /** Of a change only, by a person: runs the current step's handoff again. */
+  enterStep?: boolean;
+  /** Of a change only, by a person: the previous assignee's live runs are cancelled. */
+  stopPrevious?: boolean;
 }
 
 export type NewTask = TaskChange & { title: string; description: string; status: string; fileIds?: string[] };
@@ -163,12 +170,16 @@ export async function createTaskIn(
   const inherited = parent !== null ? (parent.project_id as string | null) : actor.run?.taskId != null ? await projectOf(unit.db, actor.run.taskId) : null;
   const projectId = wanted.projectId === undefined ? inherited : wanted.projectId;
   await requireProject(unit, sight, projectId);
-  const squadId = wanted.squadId ?? null;
-  const agentId = squadId === null ? (wanted.agentId ?? null) : await requireSquad(unit, sight, squadId);
-  const personId = wanted.personId ?? null;
-  if (agentId !== null) await requireAgent(unit, sight, agentId, projectId);
-  if (personId !== null) await requirePerson(unit, sight, personId, projectId);
   await requireStatus(unit.db, workspaceId, wanted.status);
+  await requireInProcess(unit.db, workspaceId, projectId, wanted.status);
+  const named = wanted.agentId != null || wanted.squadId != null || wanted.personId != null;
+  const judged = named ? null : await judge(unit.db, workspaceId, projectId, wanted.status, actor.userId);
+  const handoff = judged !== null && !("skipped" in judged) ? judged : null;
+  const squadId = handoff !== null ? handoff.squadId : (wanted.squadId ?? null);
+  const agentId = handoff !== null ? handoff.agentId : squadId === null ? (wanted.agentId ?? null) : await requireSquad(unit, sight, squadId);
+  const personId = handoff !== null ? handoff.personId : (wanted.personId ?? null);
+  if (handoff === null && agentId !== null) await requireAgent(unit, sight, agentId, projectId);
+  if (handoff === null && personId !== null) await requirePerson(unit, sight, personId, projectId);
   const stage = parentId === null ? null : (wanted.stage ?? null);
   const number = (await unit.db.query("UPDATE workspaces SET task_seq = task_seq + 1 WHERE id = $1 RETURNING task_seq", [workspaceId])).rows[0].task_seq;
   const id = newId("t");
@@ -206,15 +217,58 @@ export async function createTaskIn(
   await attach(unit.db, workspaceId, author, wanted.fileIds ?? [], id, null);
   await emitTask(unit, workspaceId, "task.created", await loadTask(unit.db, id));
   await record(unit, workspaceId, id, author, "created");
+  if (judged !== null) await recordStep(unit, workspaceId, id, author, wanted.status, judged);
   progressed(unit, workspaceId, projectId);
   const made = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
   await created(unit, made, author, by?.runFor ?? (actor.run === null ? null : actor.userId));
   const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
   const row = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [id])).rows[0];
-  const outcome = await follow(unit, workspaceId, null, row, mover, start, tell);
+  const outcome = await follow(unit, workspaceId, null, row, mover, start, tell, handoff);
   if (watched !== null) await ripple(unit, workspaceId, watched, id, mover, start, tell);
   if (outcome?.status === "queued") await announceTask(unit, workspaceId, id);
   return { ...(await viewedTask(unit.db, sight, id)), outcome };
+}
+
+async function recordStep(unit: Unit, workspaceId: string, taskId: string, who: ReturnType<typeof authorOf> | { type: "system"; id: string }, status: string, judged: NonNullable<Judged>): Promise<void> {
+  if ("skipped" in judged) return record(unit, workspaceId, taskId, who, "step_skipped", { status, reason: judged.skipped });
+  await record(unit, workspaceId, taskId, who, "step_handoff", { status, handler: { type: judged.type, id: judged.id } });
+}
+
+/** An agent no longer moves a task that has left the step its run was queued for; a squad's leader may. */
+async function requireSameStep(unit: Unit, runId: string, task: pg.QueryResultRow): Promise<void> {
+  const run = (await unit.db.query("SELECT step, squad_role FROM runs WHERE id = $1", [runId])).rows[0];
+  if (run === undefined || run.step === null || run.step === task.status || run.squad_role === "leader") return;
+  if ((await boardOf(unit.db, task.workspace_id, task.project_id)) === null) return;
+  const last = (await unit.db.query("SELECT actor_type, actor_id FROM history WHERE task_id = $1 AND kind = 'status' ORDER BY ord DESC LIMIT 1", [task.id])).rows[0];
+  const by = last === undefined ? null : { type: last.actor_type, id: last.actor_id };
+  throw new Refusal(409, "step_moved", "the task has moved on since this run was started", { step: run.step, status: task.status, by });
+}
+
+/** The assignee's queued run goes with the task, and so does the run that moved it. */
+async function repin(unit: Unit, taskId: string, status: string, agentId: string | null, actor: Actor): Promise<void> {
+  await unit.db.query(
+    "UPDATE runs SET step = $2 WHERE task_id = $1 AND (id = $4 OR (agent_id = $3 AND status = 'queued' AND thread IS NULL))",
+    [taskId, status, agentId, actor.run?.id ?? null],
+  );
+}
+
+/** Every live run of whoever had the task, a squad's included. */
+async function stopRuns(unit: Unit, workspaceId: string, before: pg.QueryResultRow, tell: Tell): Promise<void> {
+  if (before.agent_id === null) return;
+  const { rows } = await unit.db.query(
+    "SELECT * FROM runs WHERE task_id = $1 AND (agent_id = $2 OR squad_id = $3) AND status IN ('queued', 'claimed', 'waiting_folder', 'running') AND NOT cancelling ORDER BY ord",
+    [before.id, before.agent_id, before.squad_id],
+  );
+  for (const run of rows) {
+    const queued = run.status === "queued";
+    const changed = await unit.db.query(
+      queued ? "UPDATE runs SET status = 'cancelled', finished_at = $2 WHERE id = $1 RETURNING *" : "UPDATE runs SET cancelling = true WHERE id = $1 AND $2::bigint > 0 RETURNING *",
+      [run.id, Date.now()],
+    );
+    await announceRun(unit, workspaceId, runOf(changed.rows[0]));
+    if (!queued) unit.after(() => tell.cancel(run.machine_id, run.id));
+  }
+  for (const run of rows) await release(unit, workspaceId, run.id, tell);
 }
 
 /** Applies a change to a task held by the writer; `position` is where it is put, if a place was given. */
@@ -242,12 +296,24 @@ async function apply(
   const category: string = status === before.status ? before.category : (await requireStatus(unit.db, workspaceId, status)).category;
   // Any status not closed takes the mark off.
   const original: string | null = duplicate ?? (category === "closed" ? before.duplicate_of : null);
+  const projectId = or(change.projectId, before.project_id);
+  const moved = projectId !== before.project_id;
+  if (moved) await requireProject(unit, sight, projectId);
+  if (system === undefined && (status !== before.status || moved)) await requireInProcess(unit.db, workspaceId, projectId, status);
+  if (actor.run !== null && actor.run.taskId === taskId && status !== before.status) await requireSameStep(unit, actor.run.id, before);
+  const named = change.agentId !== undefined || change.squadId !== undefined || change.personId !== undefined;
+  const entering = system === undefined && !named && (change.enterStep === true || status !== before.status);
+  const judged = entering ? await judge(unit.db, workspaceId, projectId, status, actor.userId) : null;
+  const handoff = judged !== null && !("skipped" in judged) ? judged : null;
   const priority = change.priority ?? before.priority;
   // A task has an agent, a squad or a person; naming one takes the others off.
-  const squadId: string | null = change.squadId !== undefined ? change.squadId : change.agentId === undefined && change.personId == null ? before.squad_id : null;
+  const kept: string | null = change.squadId !== undefined ? change.squadId : change.agentId === undefined && change.personId == null ? before.squad_id : null;
+  const squadId = handoff !== null ? handoff.squadId : kept;
   const newSquad = squadId !== null && squadId !== before.squad_id;
   const unsquadded = change.squadId === null && before.squad_id !== null && change.agentId === undefined;
-  const agentId: string | null = newSquad
+  const agentId: string | null = handoff !== null
+    ? handoff.agentId
+    : newSquad
     ? await requireSquad(unit, sight, squadId)
     : squadId !== null
       ? before.agent_id
@@ -256,16 +322,13 @@ async function apply(
           ? before.agent_id
           : null
         : change.agentId;
-  const personId = change.personId === undefined ? (change.agentId == null ? before.person_id : null) : change.personId;
-  const projectId = or(change.projectId, before.project_id);
+  const personId = handoff !== null ? handoff.personId : change.personId === undefined ? (change.agentId == null ? before.person_id : null) : change.personId;
   const parentId = or(change.parentId, before.parent_id);
   const stage = parentId === null ? null : or(change.stage, before.stage);
   const startOn = or(change.startOn, before.start_on);
   const dueOn = or(change.dueOn, before.due_on);
-  const moved = projectId !== before.project_id;
-  if (moved) await requireProject(unit, sight, projectId);
-  if ((agentId !== before.agent_id || newSquad) && agentId !== null) await requireAgent(unit, sight, agentId, projectId);
-  if (personId !== null && (personId !== before.person_id || moved)) await requirePerson(unit, sight, personId, projectId);
+  if (handoff === null && (agentId !== before.agent_id || newSquad) && agentId !== null) await requireAgent(unit, sight, agentId, projectId);
+  if (handoff === null && personId !== null && (personId !== before.person_id || moved)) await requirePerson(unit, sight, personId, projectId);
   if (parentId !== null && parentId !== before.parent_id) await heldTask(unit.db, sight, parentId);
   if (parentId === taskId) throw new Refusal(400, "task_cycle", "that would make tasks wait on or contain themselves");
 
@@ -312,6 +375,12 @@ async function apply(
     pullsChanged(unit, workspaceId, taskId);
   }
   await said(unwanted, "pr_auto_complete_changed", { disabled: change.prAutoCompleteDisabled });
+  if (judged !== null) {
+    changes += 1;
+    await recordStep(unit, workspaceId, taskId, who, status, judged);
+  }
+  if (status !== before.status) await repin(unit, taskId, status, agentId, actor);
+  if (change.stopPrevious === true && actor.run === null) await stopRuns(unit, workspaceId, before, tell);
   if (status !== before.status) {
     if (category === "closed") await taskSettled(unit, taskId, "failed", "task_cancelled");
     else if (actor.run === null && (status === "in_review" || category === "done")) await taskSettled(unit, taskId, "completed");
@@ -328,10 +397,10 @@ async function apply(
     return { ...(await viewedTask(unit.db, sight, taskId)), outcome: null };
   }
   await unit.db.query("UPDATE tasks SET updated_at = $2 WHERE id = $1", [taskId, Date.now()]);
-  if (system === undefined && actor.run === null && (status !== before.status || agentId !== before.agent_id || squadId !== before.squad_id)) await personActed(unit.db, taskId);
+  if (system === undefined && actor.run === null && (status !== before.status || agentId !== before.agent_id || squadId !== before.squad_id || handoff !== null)) await personActed(unit.db, taskId);
   const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
   const after = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [taskId])).rows[0];
-  const outcome = await follow(unit, workspaceId, stateOf(before), after, mover, system === undefined && start, tell);
+  const outcome = await follow(unit, workspaceId, stateOf(before), after, mover, system === undefined && start, tell, handoff);
   // Its own change may be what freed it.
   await changed(unit, before, after, who);
   if (system === undefined && actor.run === null) {
@@ -368,6 +437,11 @@ export async function moveByPulls(unit: Unit, workspaceId: string, taskId: strin
   const { prefix } = (await unit.db.query("SELECT prefix FROM workspaces WHERE id = $1", [workspaceId])).rows[0];
   const sight: Sight = { workspaceId, userId: before.created_by, role: "owner", prefix, listed: new Set() };
   const actor: Actor = { userId: before.created_by, run: null };
+  const skipped = await processOf(unit.db, workspaceId, before.project_id);
+  if (status !== before.status && !skipped.steps.some((step) => step.status === status)) {
+    await record(unit, workspaceId, taskId, { type: "system", id: "system" }, "move_skipped", { status, source: "pr_automation", pulls: numbers });
+    return;
+  }
   // `follow` is told not to start; what this frees still starts.
   await apply(unit, sight, actor, before, { status }, null, true, tell, undefined, { status: { source: "pr_automation", pulls: numbers } });
 }

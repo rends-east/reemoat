@@ -149,6 +149,7 @@ export async function deleteWorkspace(feed: Feed, store: Store | null, workspace
       "chats WHERE workspace_id = $1",
       "tasks WHERE workspace_id = $1",
       "statuses WHERE workspace_id = $1",
+      "processes WHERE workspace_id = $1",
       "agent_skills WHERE workspace_id = $1",
       "skills WHERE workspace_id = $1",
       "agent_servers WHERE workspace_id = $1",

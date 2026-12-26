@@ -24,6 +24,8 @@ export interface Project {
   dueOn: string | null;
   archived: boolean;
   createdBy: string;
+  /** Null for the workspace's default. */
+  processId: string | null;
   progress: { total: number; done: number; cancelled: number };
 }
 
@@ -52,12 +54,12 @@ const PROGRESS =
   "(SELECT json_build_object('total', count(*), 'done', count(*) FILTER (WHERE k.category = 'done'), 'cancelled', count(*) FILTER (WHERE k.category = 'closed')) " +
   "FROM tasks k WHERE k.project_id = p.id) AS progress";
 const FIELDS =
-  'p.description, p.status, p.priority, p.lead_type AS "leadType", p.lead_id AS "leadId", p.start_on AS "startOn", p.due_on AS "dueOn", p.archived, p.created_by AS "createdBy"';
+  'p.description, p.status, p.priority, p.lead_type AS "leadType", p.lead_id AS "leadId", p.start_on AS "startOn", p.due_on AS "dueOn", p.archived, p.created_by AS "createdBy", p.process_id AS "processId"';
 const SELECT = `SELECT p.id, p.name, p.access, ${MANAGER}, ${PEOPLE}, ${FIELDS}, ${PROGRESS} FROM projects p`;
 
 type Held = Required<Omit<Project, "mine">> & { people: string[] };
 
-function projectOf(sight: Sight, row: Held): Project {
+export function shownProject(sight: Sight, row: Held): Project {
   const { people: _people, description, ...shown } = row;
   return { ...shown, mine: sight.listed.has(row.id), ...(guest(sight) ? {} : { description }) };
 }
@@ -93,6 +95,7 @@ export async function announceProject(unit: Unit, workspaceId: string, projectId
 }
 
 export const heldProject = held;
+export const seenHeldProject = seen;
 
 /** Its numbers may have changed: said once, at the end of the write. */
 export function progressed(unit: Unit, workspaceId: string, projectId: string | null): void {
@@ -140,7 +143,7 @@ export async function archiveProject(feed: Feed, workspaceId: string, userId: st
     await unit.db.query("UPDATE projects SET archived = $2 WHERE id = $1", [projectId, archived]);
     await announceProject(unit, workspaceId, projectId, "project.changed");
     if (archived) await pauseAutopilots(unit, workspaceId, { project: projectId });
-    return projectOf(sight, await held(unit.db, workspaceId, projectId));
+    return shownProject(sight, await held(unit.db, workspaceId, projectId));
   });
 }
 
@@ -163,7 +166,7 @@ export async function listProjects(pool: pg.Pool, workspaceId: string, userId: s
       const sight = await requireSight(db, workspaceId, userId);
       const params: unknown[] = [workspaceId];
       const { rows } = await db.query(`${SELECT} WHERE p.workspace_id = $1 AND ${projectCondition(sight, params, "p")} ORDER BY p.created_at, p.id`, params);
-      return (rows as Held[]).map((row) => projectOf(sight, row));
+      return (rows as Held[]).map((row) => shownProject(sight, row));
     },
     reading,
   );
@@ -179,7 +182,7 @@ export async function createProject(feed: Feed, workspaceId: string, userId: str
     await setFields(unit, made, await held(unit.db, workspaceId, id), { access }, fields);
     await announceProject(unit, workspaceId, id, "project.created");
     const sight = await requireSight(unit.db, workspaceId, userId);
-    return projectOf(sight, await held(unit.db, workspaceId, id));
+    return shownProject(sight, await held(unit.db, workspaceId, id));
   });
 }
 
@@ -211,7 +214,7 @@ export async function changeProject(
     await setFields(unit, await requireSight(unit.db, workspaceId, userId), await held(unit.db, workspaceId, projectId), { access }, change);
     await announceProject(unit, workspaceId, projectId, "project.changed", before);
     const mine = await requireSight(unit.db, workspaceId, userId);
-    return projectOf(mine, await held(unit.db, workspaceId, projectId));
+    return shownProject(mine, await held(unit.db, workspaceId, projectId));
   });
 }
 
@@ -288,6 +291,6 @@ export async function joinProject(feed: Feed, workspaceId: string, userId: strin
       await announceProject(unit, workspaceId, projectId, "project.people", before);
     }
     const sight = await requireSight(unit.db, workspaceId, userId);
-    return projectOf(sight, await held(unit.db, workspaceId, projectId));
+    return shownProject(sight, await held(unit.db, workspaceId, projectId));
   });
 }

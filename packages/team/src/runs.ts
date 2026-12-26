@@ -3,10 +3,10 @@ import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamH
 import { admits } from "./access.js";
 import { actorSight, newRunToken, type Actor } from "./actor.js";
 import { claimedSkills } from "./agentskills.js";
-import { ownStatuses } from "./statuses.js";
+import { boardHasOwn } from "./boards.js";
 import { answer } from "./answer.js";
 import { transaction } from "./db.js";
-import { release } from "./dispatch.js";
+import { mayStart, release } from "./dispatch.js";
 import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { cancelChatRun, chatClaimed, chatEnded, chatPrompt } from "./chats.js";
 import { channelBarred } from "./messengers/hooks.js";
@@ -64,6 +64,8 @@ export interface Run {
   retryOf: string | null;
   chain: number;
   cause: string;
+  /** The status a task's run was queued for. */
+  step: string | null;
   usage: TeamRunUsage | null;
 }
 
@@ -110,6 +112,7 @@ export function runOf(row: pg.QueryResultRow): Run {
     retryOf: row.retry_of,
     chain: row.chain,
     cause: row.cause,
+    step: row.step,
     usage: usageRead(row.usage),
     given: row.given ?? null,
   };
@@ -137,6 +140,10 @@ export interface Queued {
   /** Left out, the task's own squad when the agent is in it. */
   squadId?: string | null;
   squadRole?: SquadRole | null;
+  /** Left out, the status the task is in. */
+  step?: string | null;
+  /** Who wrote the step that hands this on, asked again at the claim. */
+  setBy?: string | null;
 }
 
 export async function queueRun(
@@ -155,8 +162,8 @@ export async function queueRun(
   }
   const squadRole = squadId === null ? null : more.squadRole !== undefined ? more.squadRole : await roleIn(unit.db, squadId, agent.id);
   const { rows } = await unit.db.query(
-    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role) " +
-      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27) RETURNING *",
+    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by) " +
+      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29) RETURNING *",
     [
       newId("r"),
       workspaceId,
@@ -185,6 +192,8 @@ export async function queueRun(
       more.rules ?? [],
       squadId,
       squadRole,
+      more.step ?? null,
+      more.setBy ?? null,
     ],
   );
   if (taskId !== null) await stampHead(unit.db, rows[0].id, taskId);
@@ -319,6 +328,11 @@ async function barred(unit: Unit, row: pg.QueryResultRow): Promise<{ code: strin
   if (!admits({ ownerId: row.owner_id, mode: row.access_mode, targets: row.access_targets }, row.started_by)) {
     return { code: "invocation_not_allowed", message: "whoever started this may no longer start the agent" };
   }
+  if (row.set_by !== null) {
+    const mover = await mayStart(unit.db, row.workspace_id, row.agent_id, row.started_by, row.project_id);
+    const writer = await mayStart(unit.db, row.workspace_id, row.agent_id, row.set_by, null, false);
+    if ("reason" in mover || "reason" in writer) return { code: "invocation_not_allowed", message: "whoever handed this on may no longer start the agent" };
+  }
   if (row.chat_id !== null) {
     const asked = await channelBarred(unit.db, row, unit.now());
     if (asked !== null) return asked;
@@ -409,7 +423,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       [machineId, workspaces, max, now, Date.now()],
     );
     const { rows } = await unit.db.query(
-      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, h.settings AS takes_settings, h.extensions, h.processes, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, " +
+      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, h.settings AS takes_settings, h.extensions, h.processes, t.status AS task_status, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, " +
         "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner " +
         "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id " +
         "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) WHERE r.id = ANY($1) ORDER BY r.ord",
@@ -443,7 +457,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       const extensions = "code" in own ? own : await claimedSkills(unit.db, row);
       const tools = "code" in extensions ? extensions : await claimedServers(unit.db, row, vault);
       const outdated = "skills" in extensions && "servers" in tools && extensions.skills.length + tools.servers.length > 0 && !row.extensions;
-      const unread = row.task_id !== null && !row.processes && (await ownStatuses(unit.db, row.workspace_id)).length > 0;
+      const unread = row.task_id !== null && !row.processes && (await boardHasOwn(unit.db, row.workspace_id, row.project_id, row.task_status));
       const lacking = unread
         ? { code: "machine_outdated", message: "that machine has to be updated before it can work on a board with statuses of its own" }
         : outdated

@@ -86,6 +86,7 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/search$/ },
   { method: "GET", path: /^\/labels$/ },
   { method: "GET", path: /^\/statuses$/ },
+  { method: "GET", path: /^\/processes(\/\w+)?$/ },
   { method: "GET", path: /^\/views(\/\w+(\/tasks)?)?$/ },
   { method: "GET", path: /^\/pins$/ },
   { method: "POST", path: /^\/pins$/, fields: ["type", "id"] },

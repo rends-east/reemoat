@@ -4,6 +4,7 @@ import { transaction } from "../db.js";
 import { lockWorkspaces } from "../feed.js";
 import { botOf, redact, talkKey, within, type Context } from "./context.js";
 import { linkTasks, plainMentions, split } from "./format.js";
+import { noticeText } from "./notices.js";
 import { standing } from "./hooks.js";
 import { Fault, type Address, type Adapter, type Bot, type Progress } from "./types.js";
 
@@ -119,7 +120,7 @@ async function view(ctx: Context, runId: string, startedAt: number, detail: bool
   for (const row of rows.reverse()) {
     if (row.kind === "tool_call") {
       const work = WORKS[row.data?.kind] ?? "Working";
-      steps.push(detail && typeof row.data?.title === "string" ? `${work}: ${row.data.title.replace(/\s+/g, " ").slice(0, 80)}` : work);
+      steps.push(detail && typeof row.data?.title === "string" ? `${work}: ${row.data.title.replace(/^mcp__\w+?__/, "").replace(/\s+/g, " ").slice(0, 80)}` : work);
     } else if (row.data?.role === "agent" && row.data.thought !== true && typeof row.data.text === "string") {
       if (text !== "" && row.data.messageId !== message) text += "\n\n";
       message = row.data.messageId;
@@ -153,13 +154,37 @@ async function deliver(ctx: Context, s: Sending): Promise<string | null> {
     return within(adapter.sendFile(handle, to, { name: file.name, type: file.type, bytes: Buffer.concat(chunks) }), FILE_SEND_MS);
   }
   const into = row.piece === 0 && row.answer !== null ? (progress ?? (adapter.caps.closing && turn.sign !== "-" ? turn.sign : null)) : null;
-  const asked = turn.grp
+  // Quoted above the first piece alone.
+  const asked = turn.grp && row.piece === 0
     ? (await ctx.pool.query("SELECT m.text, l.account_name FROM messages m LEFT JOIN bot_links l ON l.bot_id = $2 AND l.account = $3 WHERE m.id = $1", [turn.message_id, turn.bot_id, turn.account])).rows[0]
     : undefined;
   return within(adapter.send(handle, to, { text: row.body, into, ...(asked === undefined ? {} : { asked: { name: asked.account_name ?? "", text: asked.text } }) }), SEND_MS);
 }
 
+/** A notice has no turn: it goes to one linked person in private, if they are still linked and still see it. */
+async function tellNotice(ctx: Context, row: pg.QueryResultRow): Promise<void> {
+  const bot = (await ctx.pool.query("SELECT * FROM bots WHERE id = $1 AND status = 'active'", [row.bot_id])).rows[0];
+  const opened = bot === undefined ? null : botOf(ctx, bot);
+  const found = opened === null || ctx.feed.now() - Number(row.at) > STALE_MS ? null : await noticeText(ctx, row.body, opened.adapter, opened.bot.keys);
+  const link = found === null ? 0 : (await ctx.pool.query("SELECT 1 FROM bot_links WHERE bot_id = $1 AND address = $2 AND user_id = $3", [row.bot_id, row.conversation, found.userId])).rowCount;
+  if (opened === null || found === null || link === 0) return void (await ctx.pool.query("DELETE FROM bot_outbox WHERE id = $1", [row.id]));
+  if ((await ctx.pool.query("UPDATE bot_outbox SET state = 'sending', tries = tries + 1 WHERE id = $1 AND state = 'queued'", [row.id])).rowCount === 0) return;
+  try {
+    await within(opened.adapter.send(opened.bot, { conversation: row.conversation, thread: null, replyTo: null, group: false }, { text: found.text }), SEND_MS);
+    await ctx.pool.query("UPDATE bot_outbox SET state = 'sent', body = NULL WHERE id = $1", [row.id]);
+  } catch (error) {
+    const fault = error instanceof Fault ? error : null;
+    if (fault?.code === "rate_limited" && row.tries < opened.adapter.caps.retryLimited) {
+      return void (await ctx.pool.query("UPDATE bot_outbox SET state = 'queued', not_before = $2 WHERE id = $1", [row.id, ctx.feed.now() + Math.min(fault.retryAfterMs, RETRY_MAX_MS)]));
+    }
+    // The notice stays in the inbox; there is nothing more to say of it.
+    ctx.onWarning(`messenger ${bot.kind} ${bot.id}: not sent: ${fault?.code ?? "unknown"}`);
+    await undelivered(ctx, row, fault?.code === "refused" ? "failed" : "unknown");
+  }
+}
+
 async function send(ctx: Context, row: pg.QueryResultRow): Promise<void> {
+  if (row.what === "notice") return tellNotice(ctx, row);
   const turn = (await ctx.pool.query("SELECT * FROM bot_turns WHERE message_id = $1", [row.turn])).rows[0];
   if (turn === undefined) return void (await ctx.pool.query("DELETE FROM bot_outbox WHERE id = $1", [row.id]));
   if (ctx.feed.now() - Number(row.at) > STALE_MS) return undelivered(ctx, row, "failed");
@@ -175,7 +200,7 @@ async function send(ctx: Context, row: pg.QueryResultRow): Promise<void> {
     const ref = await deliver(ctx, s);
     await ctx.pool.query("UPDATE bot_outbox SET state = 'sent', body = NULL WHERE id = $1", [row.id]);
     // The bot's own words are part of what was just said in a group.
-    if (turn.grp && row.what === "text") {
+    if (turn.grp && row.what === "text" && opened.adapter.caps.recent === "seen") {
       const key = talkKey(bot.id, turn.conversation, turn.thread);
       const seen = ctx.recent.get(key) ?? [];
       ctx.recent.set(key, [...seen, { id: ref ?? "", account: bot.bot_key, name: bot.name, text: String(row.body).slice(0, 1_000), own: true, at: ctx.feed.now() }].slice(-15));

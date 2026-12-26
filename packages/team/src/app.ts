@@ -20,6 +20,7 @@ import { gitRoutes } from "./gitroutes.js";
 import { clientAddress } from "./front.js";
 import { listMachines, renameMachine } from "./agents.js";
 import { previewStarts } from "./assign.js";
+import { processRoutes } from "./processroutes.js";
 import { chatRoutes } from "./chatroutes.js";
 import { docRoutes, isDocWrite } from "./docroutes.js";
 import { inboxRoutes } from "./inboxroutes.js";
@@ -379,6 +380,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   autopilotRoutes(app, { pool, feed, env: fired, actor, member, body });
   wakeupRoutes(app, { pool, feed, tell, actor, member, body });
   squadRoutes(app, { pool, feed, online, actor, member, body });
+  processRoutes(app, { pool, feed, me, actor, member, body });
   agentRoutes(app, { pool, feed, vault: options.vault, online, tell, me, actor, member, body });
   chatRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   messengerRoutes(app, { ctx: options.messengers.context, me, actor, member, body });
@@ -553,6 +555,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
         taskId: each["taskId"] === undefined ? null : id(each["taskId"]),
         status: each["status"] === undefined ? null : status(each["status"]),
         agentId: each["agentId"] === undefined ? undefined : optionalId(each["agentId"]),
+        ...(each["projectId"] === undefined ? {} : { projectId: optionalId(each["projectId"]) }),
         ...(each["squadId"] === undefined ? {} : { squadId: optionalId(each["squadId"]) }),
       };
     });
@@ -592,6 +595,8 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     // Its length is judged against what is there.
     if (wanted["description"] !== undefined) change.description = string(wanted["description"], "description");
     if (wanted["status"] !== undefined) change.status = status(wanted["status"]);
+    if (wanted["enterStep"] !== undefined) change.enterStep = flag(wanted["enterStep"], "enterStep", false);
+    if (wanted["stopPrevious"] !== undefined) change.stopPrevious = flag(wanted["stopPrevious"], "stopPrevious", false);
     if (wanted["duplicateOf"] !== undefined) {
       if (Object.keys(wanted).some((key) => key !== "duplicateOf" && key !== "start")) throw badRequest("duplicateOf is sent alone");
       if (typeof wanted["duplicateOf"] !== "string") throw badRequest("duplicateOf must be a task");
