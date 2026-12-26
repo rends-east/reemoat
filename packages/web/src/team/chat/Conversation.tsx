@@ -12,6 +12,7 @@ import { decomposed } from "../talk";
 import { FileList } from "../fileUi";
 import { useNow } from "../hooks";
 import { Delivery } from "../messengers/marks";
+import { InRunsSession, InSession } from "../session/RunLink";
 import { channelNote, kindName } from "../messengers/model";
 import { AgentAvatar, duration } from "../parts";
 import { foldRun } from "../steps";
@@ -181,7 +182,9 @@ function Said({ message, channel }: { message: ChatMessage; channel: string | un
       {message.kind === "message" && message.text !== "" && (
         <>
           <div className="text-base wrap-anywhere">
-            <Markdown text={message.text} finished />
+            <InRunsSession runId={message.runId}>
+              <Markdown text={message.text} finished />
+            </InRunsSession>
           </div>
           <IconButton icon={Copy} label="Copy answer" size="chip" className="mt-1 -ml-2" onClick={() => void copyText(message.text).then((done) => toast(done ? "ok" : "error", done ? "Copied" : "Copying failed"))} />
         </>
@@ -244,7 +247,9 @@ function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode
               Show {hidden} more
             </button>
           )}
-          <Steps rows={rows.slice(hidden)} />
+          <InSession machineId={run.machineId} sessionId={run.sessionId}>
+            <Steps rows={rows.slice(hidden)} />
+          </InSession>
         </div>
       )}
     </div>

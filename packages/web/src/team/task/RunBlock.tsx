@@ -11,6 +11,7 @@ import { statusName } from "../statuses";
 import { ago, AgentAvatar, copy, duration, Modal, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
 import { OpenSession } from "../session/OpenSession";
+import { InSession } from "../session/RunLink";
 import { GivenList } from "../skills/Given";
 import { foldRun } from "../steps";
 import { isActive, type Run } from "../types";
@@ -77,113 +78,115 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
     });
 
   return (
-    <div id={run.id} className="rounded-lg border border-edge bg-surface">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
-        <span className="flex min-w-0 items-center gap-2">
-          <AgentAvatar agent={agent} size={22} />
-          <AgentName agent={rights.write ? agent : undefined} fallback={agent?.name ?? "Agent"} className="truncate text-sm font-medium" />
-        </span>
-        <button type="button" aria-expanded={rights.runDetails ? open : undefined} disabled={!rights.runDetails} onClick={() => setOpen(!open)} className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left">
-          {rights.runDetails && <Icon as={ChevronRight} size={14} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />}
-          {run.status === "running" ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand">
-              <WorkingMark />
-              {run.cancelling ? "Stopping" : "Working"}
-            </span>
-          ) : (
-            <span className={`text-xs ${run.status === "failed" ? "font-medium text-danger" : "text-muted"}`}>{RUN_WORD[run.status]}</span>
-          )}
-          <span className="truncate text-xs text-faint tabular-nums">
-            {steps > 0 && `${steps} ${steps === 1 ? "step" : "steps"} · `}
-            {took === null ? ago(run.queuedAt) : duration(took)}
-            {run.cause !== undefined && run.cause !== "retry" && ` · ${CAUSE_WORD[run.cause] ?? run.cause.replaceAll("_", " ")}`}
-            {nth > 1 && ` · try ${nth}`}
-            {run.retryOf != null && " · a retry"}
-            {(run.chain ?? 1) > 1 && ` · step ${run.chain} of a chain`}
+    <InSession machineId={run.machineId} sessionId={run.sessionId}>
+      <div id={run.id} className="rounded-lg border border-edge bg-surface">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
+          <span className="flex min-w-0 items-center gap-2">
+            <AgentAvatar agent={agent} size={22} />
+            <AgentName agent={rights.write ? agent : undefined} fallback={agent?.name ?? "Agent"} className="truncate text-sm font-medium" />
           </span>
-        </button>
-        {active && rights.write && (
-          <TwoStep
-            armed={armed}
-            onArm={setArmed}
-            question="Stop this run? It cannot be resumed."
-            act={{ label: "Stop", danger: true, icon: Square }}
-            onAct={() => store.cancelRun(run.id)}
-            disabled={run.cancelling}
-            rest={
-              <DangerButton icon={Square} size="sm" disabled={run.cancelling} onClick={() => setArmed(true)}>
-                Stop
-              </DangerButton>
-            }
-          />
+          <button type="button" aria-expanded={rights.runDetails ? open : undefined} disabled={!rights.runDetails} onClick={() => setOpen(!open)} className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left">
+            {rights.runDetails && <Icon as={ChevronRight} size={14} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />}
+            {run.status === "running" ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand">
+                <WorkingMark />
+                {run.cancelling ? "Stopping" : "Working"}
+              </span>
+            ) : (
+              <span className={`text-xs ${run.status === "failed" ? "font-medium text-danger" : "text-muted"}`}>{RUN_WORD[run.status]}</span>
+            )}
+            <span className="truncate text-xs text-faint tabular-nums">
+              {steps > 0 && `${steps} ${steps === 1 ? "step" : "steps"} · `}
+              {took === null ? ago(run.queuedAt) : duration(took)}
+              {run.cause !== undefined && run.cause !== "retry" && ` · ${CAUSE_WORD[run.cause] ?? run.cause.replaceAll("_", " ")}`}
+              {nth > 1 && ` · try ${nth}`}
+              {run.retryOf != null && " · a retry"}
+              {(run.chain ?? 1) > 1 && ` · step ${run.chain} of a chain`}
+            </span>
+          </button>
+          {active && rights.write && (
+            <TwoStep
+              armed={armed}
+              onArm={setArmed}
+              question="Stop this run? It cannot be resumed."
+              act={{ label: "Stop", danger: true, icon: Square }}
+              onAct={() => store.cancelRun(run.id)}
+              disabled={run.cancelling}
+              rest={
+                <DangerButton icon={Square} size="sm" disabled={run.cancelling} onClick={() => setArmed(true)}>
+                  Stop
+                </DangerButton>
+              }
+            />
+          )}
+        </div>
+        {run.status === "waiting_folder" && run.waiting != null && (
+          <p role="status" className="border-t border-edge px-3 py-2 text-xs">
+            Waiting for <strong>{run.waiting.folder}</strong>
+            {run.waiting.by === null ? "" : `, held by ${run.waiting.by}`}
+          </p>
         )}
-      </div>
-      {run.status === "waiting_folder" && run.waiting != null && (
-        <p role="status" className="border-t border-edge px-3 py-2 text-xs">
-          Waiting for <strong>{run.waiting.folder}</strong>
-          {run.waiting.by === null ? "" : `, held by ${run.waiting.by}`}
-        </p>
-      )}
-      {run.status === "queued" && !offline && <WaitingPlace className="border-t border-edge px-3 py-2 text-xs" />}
-      {left !== null && <p role="status" className="border-t border-edge px-3 py-2 text-xs text-muted">{movedOnWords(statusName(statuses, left))}</p>}
-      {run.status === "cancelled" && run.cause === "step" && run.error !== null && !open && <p className="border-t border-edge px-3 py-2 text-xs text-muted">{runErrorWords(run.error)}</p>}
-      {run.handover != null && <Handover handover={run.handover} />}
-      {open && rights.runDetails && (
-        <div className="border-t border-edge px-3 py-2.5">
-          {offline && <p className="mb-2 text-xs text-muted">Waiting for its machine to come back online.</p>}
-          {events === undefined ? (
-            <Spinner />
-          ) : rows.length === 0 && answer === "" ? (
-            <p className="text-xs text-faint">{active ? "Nothing yet." : "No steps were recorded."}</p>
-          ) : (
-            <>
-              {hidden > 0 && (
-                <button type="button" onClick={() => setAll(true)} className="tap mb-1.5 text-xs text-muted underline underline-offset-2 hover:text-fg">
-                  Show {hidden} more
-                </button>
-              )}
-              <Steps rows={rows.slice(hidden)} />
-            </>
-          )}
-          {run.error !== null && (
-            <p className="mt-2 rounded-md bg-del px-3 py-2 text-xs text-fg">
-              <strong className="text-del-ink">{run.error.code.replaceAll("_", " ")}</strong>: {runErrorWords(run.error)}
-            </p>
-          )}
-          {answer !== "" && (
-            <div className="mt-2 text-sm wrap-anywhere">
-              <Markdown text={answer} finished />
-            </div>
-          )}
-          {run.given != null && <GivenList given={run.given} />}
-          <div className="mt-2 flex flex-wrap gap-1">
-            {run.sessionId !== null && <OpenSession machineId={run.machineId} sessionId={run.sessionId} />}
-            <Button size="sm" tone="ghost" onClick={() => setLog(true)}>
-              <Icon as={ScrollText} size={13} />
-              Full log
-            </Button>
-            {!active && rights.write && run.taskId && (
+        {run.status === "queued" && !offline && <WaitingPlace className="border-t border-edge px-3 py-2 text-xs" />}
+        {left !== null && <p role="status" className="border-t border-edge px-3 py-2 text-xs text-muted">{movedOnWords(statusName(statuses, left))}</p>}
+        {run.status === "cancelled" && run.cause === "step" && run.error !== null && !open && <p className="border-t border-edge px-3 py-2 text-xs text-muted">{runErrorWords(run.error)}</p>}
+        {run.handover != null && <Handover handover={run.handover} />}
+        {open && rights.runDetails && (
+          <div className="border-t border-edge px-3 py-2.5">
+            {offline && <p className="mb-2 text-xs text-muted">Waiting for its machine to come back online.</p>}
+            {events === undefined ? (
+              <Spinner />
+            ) : rows.length === 0 && answer === "" ? (
+              <p className="text-xs text-faint">{active ? "Nothing yet." : "No steps were recorded."}</p>
+            ) : (
               <>
-                <Button size="sm" tone="ghost" onClick={() => retry(false)}>
-                  <Icon as={RotateCcw} size={13} />
-                  Retry
-                </Button>
-                {run.sessionId !== null && (
-                  <Button size="sm" tone="ghost" title="Retry without the earlier conversation" onClick={() => retry(true)}>
-                    Start over
-                  </Button>
+                {hidden > 0 && (
+                  <button type="button" onClick={() => setAll(true)} className="tap mb-1.5 text-xs text-muted underline underline-offset-2 hover:text-fg">
+                    Show {hidden} more
+                  </button>
                 )}
+                <Steps rows={rows.slice(hidden)} />
               </>
             )}
+            {run.error !== null && (
+              <p className="mt-2 rounded-md bg-del px-3 py-2 text-xs text-fg">
+                <strong className="text-del-ink">{run.error.code.replaceAll("_", " ")}</strong>: {runErrorWords(run.error)}
+              </p>
+            )}
+            {answer !== "" && (
+              <div className="mt-2 text-sm wrap-anywhere">
+                <Markdown text={answer} finished />
+              </div>
+            )}
+            {run.given != null && <GivenList given={run.given} />}
+            <div className="mt-2 flex flex-wrap gap-1">
+              {run.sessionId !== null && <OpenSession machineId={run.machineId} sessionId={run.sessionId} />}
+              <Button size="sm" tone="ghost" onClick={() => setLog(true)}>
+                <Icon as={ScrollText} size={13} />
+                Full log
+              </Button>
+              {!active && rights.write && run.taskId && (
+                <>
+                  <Button size="sm" tone="ghost" onClick={() => retry(false)}>
+                    <Icon as={RotateCcw} size={13} />
+                    Retry
+                  </Button>
+                  {run.sessionId !== null && (
+                    <Button size="sm" tone="ghost" title="Retry without the earlier conversation" onClick={() => retry(true)}>
+                      Start over
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      )}
-      {log && (
-        <Modal title={`${agent?.name ?? "Agent"}, attempt ${run.attempt}`} wide onClose={() => setLog(false)}>
-          <Steps rows={foldRun(events ?? [], false).rows} />
-        </Modal>
-      )}
-    </div>
+        )}
+        {log && (
+          <Modal title={`${agent?.name ?? "Agent"}, attempt ${run.attempt}`} wide onClose={() => setLog(false)}>
+            <Steps rows={foldRun(events ?? [], false).rows} />
+          </Modal>
+        )}
+      </div>
+    </InSession>
   );
 }
 

@@ -1,5 +1,5 @@
 import { CLOSE_REDIAL, closeQuietly, fromBase64Url, type StreamSocket } from "./e2ee";
-import { SOCKET_ROTATE_MARGIN_MS, type MachineConnection, type Route } from "./machine";
+import { SOCKET_ROTATE_MARGIN_MS, type MachineConnection } from "./machine";
 import { freshBytes, readRunFrame } from "./runs";
 import type { RunView } from "./wire";
 
@@ -23,6 +23,13 @@ export interface RunSink {
 
 export type RunInput = { t: "in"; data: string } | { t: "resize"; cols: number; rows: number };
 
+/** The machine as this socket needs it; a route is whatever its `openRunSocket` takes back. */
+export type RunDialer = Pick<MachineConnection, "ensureToken" | "tokenExpiresAt"> & {
+  resolveRoute(): Promise<unknown>;
+  currentRoute(): unknown;
+  openRunSocket(runId: string, since: number, token: string, route: unknown): StreamSocket;
+};
+
 export class RunAttach {
   private socket: StreamSocket | null = null;
   private successor: StreamSocket | null = null;
@@ -36,7 +43,7 @@ export class RunAttach {
   private rotateTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
-    private readonly machine: MachineConnection,
+    private readonly machine: RunDialer,
     private readonly runId: string,
     since: number,
     private readonly sink: RunSink,
@@ -77,7 +84,7 @@ export class RunAttach {
   private async connect(): Promise<void> {
     if (this.stopped) return;
     let token: string;
-    let route: Route | null;
+    let route: unknown;
     try {
       token = await this.machine.ensureToken();
       route = await this.machine.resolveRoute();
@@ -92,7 +99,7 @@ export class RunAttach {
     this.socket = this.open(token, route, generation, false);
   }
 
-  private open(token: string, route: Route, generation: number, isSuccessor: boolean): StreamSocket {
+  private open(token: string, route: unknown, generation: number, isSuccessor: boolean): StreamSocket {
     const socket = this.machine.openRunSocket(this.runId, this.received, token, route);
     socket.onmessage = (message): void => {
       if (generation !== this.generation) return;
@@ -199,7 +206,7 @@ export class RunAttach {
   private async rotate(): Promise<void> {
     if (this.stopped || this.exited || this.socket === null || this.successor !== null) return;
     let token: string;
-    let route: Route | null;
+    let route: unknown;
     try {
       token = await this.machine.ensureToken();
       route = this.machine.currentRoute() ?? (await this.machine.resolveRoute());

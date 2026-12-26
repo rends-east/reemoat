@@ -1,11 +1,17 @@
-import { ArrowUp, ChevronLeft, Square } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ArrowUp, ChevronLeft, Square, Terminal } from "lucide-react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { errorText } from "../../http";
-import { Button, COLUMN, Empty, IconButton, Spinner } from "../../ui/bits";
+import { sessionId as asSessionId } from "../../ids";
+import { exitSays } from "../../runs";
+import { Button, COLUMN, Empty, Icon, IconButton, Spinner } from "../../ui/bits";
 import { UserBubble } from "../../ui/Bubble";
 import { VERBATIM_FIELD, sentText } from "../../ui/composing";
 import { WorkingMark } from "../../ui/Mark";
-import { buildTail, permissionDecisions, type TailNode } from "../../ui/tail";
+import { Markdown } from "../../ui/Markdown";
+import { useRunAccessOver } from "../../ui/runAccessCore";
+import { MessageContext, RunContext, type MessageRun } from "../../ui/runContext";
+import { buildTail, permissionDecisions, type TailNode, type TextNode } from "../../ui/tail";
+import { TERMINAL_PANEL_GUTTER, TerminalPanel } from "../../ui/TerminalPanel";
 import { toast } from "../../ui/Toast";
 import { canCancelTurn, cancelInFlight, isTerminal, showsWorking, type SessionSnapshot, type StoredEvent } from "../../wire";
 import { useChats } from "../chat/box";
@@ -13,15 +19,21 @@ import { useApp } from "../context";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { Steps } from "../task/Steps";
+import { aimedAt, splitAim } from "./aim";
 import { PermissionAsk, QuestionAsk } from "./Asks";
 import { SessionConnection, type SayResult } from "./connection";
 import { holdingRun } from "./open";
+import { runsOffWords } from "./runs";
 
-export function SessionPage({ machineId, sessionId }: { machineId: string; sessionId: string }): ReactNode {
+const AIM_PAGES = 10;
+const SHELL_FENCE = /(```|~~~)[ \t]*(bash|sh|zsh|shell|console)\b/i;
+
+export function SessionPage({ machineId, sessionId: part }: { machineId: string; sessionId: string }): ReactNode {
+  const { sessionId, at } = splitAim(part);
   const { state } = useApp();
   const machine = state.machines.find((one) => one.id === machineId);
   if (machine?.mine !== true) return <NotHere />;
-  return <Session key={`${machineId}/${sessionId}`} machineId={machineId} sessionId={sessionId} />;
+  return <Session key={`${machineId}/${part}`} machineId={machineId} sessionId={sessionId} at={at} />;
 }
 
 function NotHere(): ReactNode {
@@ -58,20 +70,20 @@ function useConnection(machineId: string, sessionId: string): SessionConnection 
   return connection;
 }
 
-function Session({ machineId, sessionId }: { machineId: string; sessionId: string }): ReactNode {
+function Session({ machineId, sessionId, at }: { machineId: string; sessionId: string; at: string | null }): ReactNode {
   const connection = useConnection(machineId, sessionId);
-  return connection === null ? <Spinner /> : <Transcript connection={connection} machineId={machineId} sessionId={sessionId} />;
+  return connection === null ? <Spinner /> : <Transcript connection={connection} machineId={machineId} sessionId={sessionId} at={at} />;
 }
 
 const STATUS_WORD: Record<SessionSnapshot["status"], string> = {
   starting: "Starting", idle: "Ready", running: "Working", blocked: "Waiting for you", stopping: "Stopping", exited: "Ended", failed: "Failed", interrupted: "Interrupted", parked: "Asleep",
 };
 
-function Transcript({ connection, machineId, sessionId }: { connection: SessionConnection; machineId: string; sessionId: string }): ReactNode {
+function Transcript({ connection, machineId, sessionId, at }: { connection: SessionConnection; machineId: string; sessionId: string; at: string | null }): ReactNode {
   const { state } = useApp();
   const view = useSyncExternalStore(connection.subscribe, connection.get);
   const scroller = useRef<HTMLDivElement | null>(null);
-  const following = useRef(true);
+  const following = useRef(at === null);
   const above = useRef<number | null>(null);
   const [paging, setPaging] = useState(false);
   const first = view.events[0]?.seq;
@@ -85,8 +97,55 @@ function Transcript({ connection, machineId, sessionId }: { connection: SessionC
     if (following.current && box !== null) box.scrollTop = box.scrollHeight;
   });
 
-  if (view.phase === "gone") return <NotHere />;
   const session = view.session;
+  const working = session?.status === "running" || session?.status === "blocked";
+
+  const [terminal, setTerminal] = useState<string | null>(null);
+  const daemon = useMemo(() => connection.runDaemon(), [connection]);
+  const daemonFor = useCallback(() => daemon, [daemon]);
+  const access = useRunAccessOver({
+    machineId,
+    sessionId: asSessionId(sessionId),
+    daemonFor,
+    available: view.runs?.available === true,
+    events: view.events,
+    admin: true,
+    terminal,
+    onOpenTerminal: setTerminal,
+  });
+  const live = view.phase === "live";
+  // Asked again after a minute, as the switch can move under a page left open.
+  useEffect(() => {
+    if (!live) return;
+    void connection.askRuns();
+    const timer = window.setInterval(() => void connection.askRuns(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [connection, live]);
+
+  const parts = useParts(view.events);
+  const [aimed, setAimed] = useState<string | null>(null);
+  const [missed, setMissed] = useState(false);
+  const pages = useRef(0);
+  useEffect(() => {
+    if (at === null || aimed !== null || missed || !live || view.events.length === 0) return;
+    const key = aimedAt(parts.flatMap((one) => ("text" in one ? [{ key: one.key, text: one.text.text }] : [])), at);
+    if (key !== null) return setAimed(key);
+    if (view.older && pages.current < AIM_PAGES) {
+      pages.current += 1;
+      // A page that does not come is asked for again on the next look.
+      void connection.older().catch(() => {});
+      return;
+    }
+    // Events still on their way are not a miss.
+    if (view.events.at(-1)!.seq < (view.session?.lastSeq ?? 0)) return;
+    following.current = true;
+    setMissed(true);
+  }, [at, aimed, missed, live, parts, view, connection]);
+  useLayoutEffect(() => {
+    if (aimed !== null) scroller.current?.querySelector(`[data-row="${aimed}"]`)?.scrollIntoView({ block: "start" });
+  }, [aimed, view.runs !== null]);
+
+  if (view.phase === "gone") return <NotHere />;
   const machine = state.machines.find((one) => one.id === machineId);
   const agent = machine?.harnesses.find((one) => one.id === session?.agent)?.name ?? session?.agent ?? "the agent";
   const older = (): void => {
@@ -99,9 +158,11 @@ function Transcript({ connection, machineId, sessionId }: { connection: SessionC
       .finally(() => setPaging(false));
   };
   const down = view.phase !== "live" || view.offline;
+  const off = view.runs !== null && parts.some((one) => "text" in one && SHELL_FENCE.test(one.text.text)) ? runsOffWords(view.runs) : null;
 
   return (
-    <>
+    <RunContext.Provider value={access}>
+    <div className={`flex min-h-0 flex-1 flex-col ${terminal === null ? "" : TERMINAL_PANEL_GUTTER}`}>
       <PageHeader
         back={<IconButton icon={ChevronLeft} label="Back" size="bar" onClick={() => (window.history.length > 1 ? window.history.back() : go(href.board))} />}
         title={<h1 className="truncate text-sm">{session?.title || (session?.nickname ? `@${session.nickname}` : "Session")}</h1>}
@@ -139,21 +200,28 @@ function Transcript({ connection, machineId, sessionId }: { connection: SessionC
             </div>
           )}
           {view.lost && <p className="mb-3 text-center text-xs text-faint">The machine no longer holds some of the earlier part.</p>}
-          {session === null ? <Spinner /> : <Rows events={view.events} />}
+          {off !== null && <p role="status" className="mb-3 text-center text-xs text-muted">{off}</p>}
+          {missed && <p role="status" className="mb-3 text-center text-xs text-faint">That message is not in what could be read of this session.</p>}
+          {session === null ? <Spinner /> : <Rows parts={parts} working={working} aimed={aimed} />}
           {session !== null && view.events.length === 0 && view.phase === "live" && <p className="py-8 text-center text-sm text-muted">Nothing has been said yet.</p>}
         </div>
       </div>
       {session !== null && <Foot connection={connection} session={session} events={view.events} agent={agent} sessionId={sessionId} down={down} />}
-    </>
+    </div>
+    <TerminalPanel runId={terminal} onClose={() => setTerminal(null)} />
+    </RunContext.Provider>
   );
 }
 
-function Rows({ events }: { events: readonly StoredEvent[] }): ReactNode {
-  const parts = useMemo(() => {
-    const rows = buildTail(events, [], 0, permissionDecisions(events)).rows;
-    const out: ({ key: string; said: StoredEvent } | { key: string; steps: TailNode[] })[] = [];
-    for (const row of rows) {
+type Part = { key: string; said: StoredEvent } | { key: string; text: TextNode } | { key: string; steps: TailNode[] };
+
+/** What was said to the agent, what it said, and the steps between. */
+function useParts(events: readonly StoredEvent[]): Part[] {
+  return useMemo(() => {
+    const out: Part[] = [];
+    for (const row of buildTail(events, [], 0, permissionDecisions(events)).rows) {
       if (row.kind === "event" && row.stored.event.type === "prompt") out.push({ key: row.key, said: row.stored });
+      else if (row.kind === "text" && row.role === "agent") out.push({ key: row.key, text: row });
       else {
         const last = out.at(-1);
         if (last !== undefined && "steps" in last) last.steps.push(row);
@@ -162,10 +230,16 @@ function Rows({ events }: { events: readonly StoredEvent[] }): ReactNode {
     }
     return out;
   }, [events]);
-  return parts.map((part) => {
+}
+
+function Rows({ parts, working, aimed }: { parts: readonly Part[]; working: boolean; aimed: string | null }): ReactNode {
+  return parts.map((part, index) => {
     if ("steps" in part) return <Steps key={part.key} rows={part.steps} />;
+    // Only the last row of a working turn can still grow, as the daemon sees it too.
+    if ("text" in part) return <AgentText key={part.key} row={part.key} node={part.text} finished={!working || index < parts.length - 1} aimed={aimed === part.key} />;
     const event = part.said.event;
     if (event.type !== "prompt") return null;
+    if (event.run !== undefined) return <OutputSent key={part.key} runId={event.run} />;
     return (
       <div key={part.key} className="mt-3">
         {event.from != null && <p className="mb-1 text-right text-2xs text-faint">from another agent</p>}
@@ -173,6 +247,37 @@ function Rows({ events }: { events: readonly StoredEvent[] }): ReactNode {
       </div>
     );
   });
+}
+
+function AgentText({ row, node, finished, aimed }: { row: string; node: TextNode; finished: boolean; aimed: boolean }): ReactNode {
+  const message = useMemo<MessageRun>(() => ({ fromSeq: node.seq, finished }), [node.seq, finished]);
+  return (
+    <div data-row={row} className={`py-1 text-sm wrap-anywhere ${aimed ? "-mx-2 rounded-lg px-2 ring-1 ring-edge-strong" : ""}`}>
+      <MessageContext.Provider value={message}>
+        <Markdown text={node.text} finished={finished} />
+      </MessageContext.Provider>
+    </div>
+  );
+}
+
+/** The daemon hands the agent a finished run's output itself; its words are one line here, never the person's. */
+function OutputSent({ runId }: { runId: string }): ReactNode {
+  const record = useContext(RunContext)?.record(runId) ?? null;
+  const end = record?.exit ?? null;
+  return (
+    <p className="my-2 flex min-w-0 items-center justify-end gap-1.5 text-2xs text-faint">
+      <Icon as={Terminal} size={11} />
+      {record === null ? (
+        <span>A command's output went to the agent</span>
+      ) : (
+        <>
+          <span className="shrink-0">Sent the agent the output of</span>
+          <code className="min-w-0 truncate font-mono">{record.command.split("\n")[0]}</code>
+          {end !== null && <span className="shrink-0">· {exitSays(end)}</span>}
+        </>
+      )}
+    </p>
+  );
 }
 
 function Foot({ connection, session, events, agent, sessionId, down }: {

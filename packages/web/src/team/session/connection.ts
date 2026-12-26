@@ -1,6 +1,11 @@
 import { ApiError, answerAlreadyLanded } from "../../http";
+import type { StreamSocket } from "../../e2ee";
+import { runAttachPath } from "../../runs";
+import { RunAttach, type RunDialer, type RunSink } from "../../runSocket";
+import type { RunDaemon } from "../../ui/runAccessCore";
+import { runRefusal } from "./runs";
 import type { ContentValue } from "../../elicitation";
-import { isTerminal, type ElicitationField, type EventsPage, type SessionSnapshot, type StoredEvent, type StreamFrame } from "../../wire";
+import { isTerminal, type ElicitationField, type EventsPage, type RunsAvailable, type RunView, type SessionSnapshot, type StoredEvent, type StreamFrame } from "../../wire";
 
 export interface SessionResponse {
   status: number;
@@ -34,6 +39,8 @@ export interface SessionState {
   older: boolean;
   /** The machine no longer holds some of what came before. */
   lost: boolean;
+  /** Whether the machine runs commands; null until it has been asked. */
+  runs: RunsAvailable | null;
 }
 
 /** `unsure`: the answer was lost, so the machine may have taken it. */
@@ -46,7 +53,7 @@ const RETRY_MAX_MS = 8_000;
 const NEVER_SENT = ["machine_offline", "machine_silent"];
 
 export class SessionConnection {
-  private state: SessionState = { phase: "opening", offline: false, trouble: null, session: null, events: [], older: false, lost: false };
+  private state: SessionState = { phase: "opening", offline: false, trouble: null, session: null, events: [], older: false, lost: false, runs: null };
   private readonly listeners = new Set<() => void>();
   private readonly base: string;
   private token: { value: string; until: number } | null = null;
@@ -374,6 +381,49 @@ export class SessionConnection {
       if (ApiError.isApiError(error) && (error.status < 500 || NEVER_SENT.includes(error.code) || error.code === "shutting_down")) return { kind: "refused", message: error.message };
       return { kind: "unsure", message: "The answer was lost, so it may or may not have arrived. Check the conversation before sending again." };
     }
+  }
+
+  async askRuns(): Promise<void> {
+    try {
+      this.set({ runs: await this.live<RunsAvailable>("GET", "/runs/available") });
+    } catch (error) {
+      // An older daemon has no such route; anything else is asked again with the next look.
+      if (ApiError.isApiError(error) && error.status === 404) this.set({ runs: { available: false, reason: null } });
+    }
+  }
+
+  /** The command runs of this session, reached the way the rest of the page reaches the machine. */
+  runDaemon(): RunDaemon {
+    return {
+      listRuns: () => this.live<{ runs: RunView[] }>("GET", `${this.path}/runs`),
+      startRun: async (_session, body) => {
+        try {
+          return await this.live<{ run: RunView }>("POST", `${this.path}/runs`, body);
+        } catch (error) {
+          void this.askRuns();
+          throw runRefusal(error, body.command);
+        }
+      },
+      stopRun: (runId) => this.live<{ run: RunView }>("DELETE", `/runs/${encodeURIComponent(runId)}`),
+      attachRun: (runId: string, since: number, sink: RunSink) => new RunAttach(this.dialer(runId), runId, since, sink),
+    };
+  }
+
+  /** A run's socket takes a ticket of its own for every dial, made out to that run alone. */
+  private dialer(runId: string): RunDialer {
+    const attach = `/runs/${encodeURIComponent(runId)}/attach`;
+    return {
+      ensureToken: (force) => {
+        if (force === true) this.token = null;
+        return this.machineToken();
+      },
+      resolveRoute: async () =>
+        (await this.request<{ ticket: string }>("POST", `${this.base}/tickets`, {}, { machineToken: await this.machineToken(), path: attach })).ticket,
+      currentRoute: () => null,
+      openRunSocket: (_run, since, _token, ticket) =>
+        this.deps.socket(`${this.base}/live${runAttachPath(runId, since)}&ticket=${encodeURIComponent(String(ticket))}`) as unknown as StreamSocket,
+      tokenExpiresAt: () => (this.token === null ? null : this.token.until + TOKEN_MARGIN_MS),
+    };
   }
 
   async stop(): Promise<void> {

@@ -17,7 +17,7 @@ export function OpenSession({ machineId, sessionId }: { machineId: string; sessi
 }
 
 /** A chat names its session only on its runs: the current one, else the run behind its latest answer. */
-export function OpenChatSession({ runId }: { runId: string }): ReactNode {
+export function useRunSession(runId: string): { machineId: string; sessionId: string } | null {
   const { store, state } = useApp();
   const [at, setAt] = useState<{ machineId: string; sessionId: string } | null>(null);
   const w = state.workspace?.id;
@@ -36,5 +36,10 @@ export function OpenChatSession({ runId }: { runId: string }): ReactNode {
       live = false;
     };
   }, [store, w, runId, known]);
+  return at;
+}
+
+export function OpenChatSession({ runId }: { runId: string }): ReactNode {
+  const at = useRunSession(runId);
   return at === null ? null : <OpenSession {...at} />;
 }

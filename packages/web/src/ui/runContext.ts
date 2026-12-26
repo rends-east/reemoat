@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, type ReactNode } from "react";
 import type { RunPhase, RunRecord } from "../runs";
 import type { RunAttach, RunSink } from "../runSocket";
 
@@ -29,3 +29,6 @@ export interface RunAccess {
 
 /** Provided by SessionView beside FileAccessContext. */
 export const RunContext = createContext<RunAccess | null>(null);
+
+/** What stands in for ▷ where a block can only lead to where it runs; absent in the conversation itself. */
+export const RunLinkContext = createContext<((command: string) => ReactNode) | null>(null);

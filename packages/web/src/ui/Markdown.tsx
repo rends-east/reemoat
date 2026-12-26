@@ -17,7 +17,7 @@ import { remarkShortColumns, SHORT_COLUMN } from "./mdtable";
 import { errorText } from "../http";
 import { withoutPrompt } from "@reemoat/protocol";
 import { runnable } from "../runs";
-import { MessageContext, RunContext } from "./runContext";
+import { MessageContext, RunContext, RunLinkContext } from "./runContext";
 import { RunOutput } from "./RunOutput";
 import { toast } from "./Toast";
 
@@ -304,6 +304,11 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
           available: access.available,
           text: command,
         });
+  const link = useContext(RunLinkContext);
+  const elsewhere =
+    link !== null && access === null && runnable({ language, role: "agent", finished: true, admin: true, available: true, text: command }).kind === "ready"
+      ? link(command)
+      : null;
   const record = access === null || message === null ? null : access.latest(message.fromSeq, command);
 
   const run = (): void => {
@@ -321,6 +326,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
         <div className="flex items-center justify-between border-b border-edge bg-raised px-2.5 py-1.5">
           <span className="text-2xs text-faint">{language ?? "text"}</span>
           <span className="flex items-center gap-1">
+            {elsewhere}
             {verdict !== null && verdict.kind !== "hidden" && (
               // aria-disabled rather than disabled, so the refusal's sentence still shows on a hover and is read out.
               <button
