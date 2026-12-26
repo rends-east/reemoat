@@ -657,7 +657,7 @@ process.stdout.write("\ndeleting your own account\n");
   };
   check(
     "every call the server asks the password for carries it (Q1.667)",
-    ["mintMyKey", "setMyEmail", "revokeDevice", "revokeSession", "revokeOtherSessions"].filter((name) => !/body: JSON\.stringify\(\{[^}]*currentPassword: current \}\)/.test(bodyOf(name))),
+    ["mintMyKey", "setMyEmail", "revokeSession", "revokeOtherSessions"].filter((name) => !/body: JSON\.stringify\(\{[^}]*currentPassword: current \}\)/.test(bodyOf(name))),
     [],
   );
   check("and signing out of this one asks for nothing", /currentPassword/.test(bodyOf("logout")), false);

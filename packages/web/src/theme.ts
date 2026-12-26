@@ -11,7 +11,6 @@ export const THEME_KEY = "reemoat.theme";
 let held: Theme = "light";
 let shown: Theme = "light";
 const listeners = new Set<() => void>();
-let tellHost: ((theme: Theme) => void) | null = null;
 
 /** Light until the switch says dark; the system's appearance is not asked (Q3.670). */
 export function chosenTheme(): Theme {
@@ -43,16 +42,13 @@ export function setTheme(theme: Theme): void {
   apply();
 }
 
-/** Once, from the app's entry point. `host` is the shell's window, told the theme so its title bar follows. */
-export function installTheme(host?: (theme: Theme) => void): void {
-  tellHost = host ?? null;
+/** Once, from the app's entry point. */
+export function installTheme(): void {
   apply();
-  // Another account's webview flipped the switch: they share one store, and each draws its own document.
+  // Another tab flipped the switch: they share one store, and each draws its own document.
   window.addEventListener("storage", (event) => {
     if (event.key === THEME_KEY || event.key === null) apply();
   });
-  // A hidden seat is refused by the host, so the one that comes on screen says it again.
-  document.addEventListener("visibilitychange", syncHost);
 }
 
 function apply(): void {
@@ -64,7 +60,6 @@ function apply(): void {
   const ink = getComputedStyle(root).getPropertyValue("--color-ink").trim();
   if (meta !== null && ink !== "") meta.setAttribute("content", ink);
   document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", next);
-  syncHost();
   for (const listener of listeners) listener();
 }
 
@@ -78,8 +73,4 @@ function swap(root: HTMLElement, next: Theme): void {
       delete root.dataset["themeSwap"];
     }),
   );
-}
-
-function syncHost(): void {
-  if (tellHost !== null && document.visibilityState === "visible") tellHost(chosenTheme());
 }

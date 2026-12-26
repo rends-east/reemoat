@@ -1,6 +1,6 @@
 {
   "name": "@reemoat/team",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "The reemoat team server: workspaces, tasks, the queue of runs, and the machines' links.",
   "license": "AGPL-3.0-only",
   "author": "rends-east",

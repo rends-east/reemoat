@@ -301,11 +301,12 @@ async function requireSameStep(unit: Unit, runId: string, task: pg.QueryResultRo
 }
 
 /** The assignee's queued run goes with the task, and so does the run that moved it. */
-async function repin(unit: Unit, taskId: string, status: string, agentId: string | null, actor: Actor): Promise<void> {
-  await unit.db.query(
-    "UPDATE runs SET step = $2 WHERE task_id = $1 AND (id = $4 OR (agent_id = $3 AND status = 'queued' AND thread IS NULL))",
+async function repin(unit: Unit, workspaceId: string, taskId: string, status: string, agentId: string | null, actor: Actor): Promise<void> {
+  const { rows } = await unit.db.query(
+    "UPDATE runs SET step = $2 WHERE task_id = $1 AND (id = $4 OR (agent_id = $3 AND status = 'queued' AND thread IS NULL)) RETURNING *",
     [taskId, status, agentId, actor.run?.id ?? null],
   );
+  for (const run of rows) await announceRun(unit, workspaceId, runOf(run));
 }
 
 /** Every live run of whoever had the task, a squad's included. */
@@ -448,7 +449,7 @@ async function apply(
     changes += 1;
     await recordStep(unit, workspaceId, taskId, who, status, judged);
   }
-  if (status !== before.status) await repin(unit, taskId, status, agentId, actor);
+  if (status !== before.status) await repin(unit, workspaceId, taskId, status, agentId, actor);
   if (change.stopPrevious === true && actor.run === null) await stopRuns(unit, workspaceId, before, tell);
   if (status !== before.status) {
     if (category === "closed") await taskSettled(unit, taskId, "failed", "task_cancelled");

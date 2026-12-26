@@ -18,60 +18,6 @@ process.stdout.write("\nwhich settings screen a URL names\n");
     .filter((name) => /<SkeletonRow[^>]*\/>\s*<SkeletonRow[^>]*\/>|\.map\([^)]*<SkeletonRow/.test(stripComments(readFileSync(new URL(name, settingsDir), "utf8"))));
   check("no settings list draws two placeholder rows", twoInARow, []);
 
-  {
-    const { unspokenFor, anyKeySet } = await import("../src/agents.js");
-    const sys = (id: string, loginVia: string | null): unknown => ({ id, displayName: id, loginVia });
-    const harness = (id: string, slots: { envName: string; set: boolean }[]): unknown => ({
-      id,
-      displayName: id,
-      available: true,
-      loggedIn: null,
-      credentials: slots,
-    });
-    const built = [
-      sys("anthropic", "claude"),
-      sys("openai", "codex"),
-      sys("moonshot", "kimi"),
-      sys("openrouter", "opencode"),
-      sys("byo:deepseek", null),
-    ] as never;
-    const machine = [
-      harness("claude", [{ envName: "ANTHROPIC_API_KEY", set: true }]),
-      harness("opencode", [{ envName: "OPENROUTER_API_KEY", set: false }]),
-      harness("byo:gemini", [{ envName: "GEMINI_API_KEY", set: false }]),
-    ] as never;
-    check(
-      "only a harness no provider speaks for gets a row of its own",
-      unspokenFor(machine, built).map((one: { id: string }) => one.id),
-      ["byo:gemini"],
-    );
-    check(
-      "and a plugin that named its own harness gets no second row",
-      unspokenFor(machine, [...(built as unknown as unknown[]), sys("byo:native", "byo:gemini")] as never).map(
-        (one: { id: string }) => one.id,
-      ),
-      [],
-    );
-    check(
-      "nor one with nowhere to put a key",
-      unspokenFor([harness("byo:keyless", [])] as never, built).map((one: { id: string }) => one.id),
-      [],
-    );
-    check(
-      "and an unread listing offers nothing",
-      [unspokenFor(machine, null).length, unspokenFor(null, built).length],
-      [0, 0],
-    );
-    check(
-      "a row says whether a key is saved, never whether anybody signed in",
-      [
-        anyKeySet(harness("a", [{ envName: "X", set: false }, { envName: "Y", set: true }]) as never),
-        anyKeySet(harness("b", [{ envName: "X", set: false }]) as never),
-      ],
-      [true, false],
-    );
-  }
-
 }
 
 // TwoStep's rule is pinned here once, over the primitive; each site's own pin covers only what it still decides (Q3.552).

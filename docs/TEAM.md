@@ -176,6 +176,9 @@ for one workspace. It signs in through a consent screen (read, or read and write
 you can do, within the consent, and never members, keys, secrets or deletion. You see your connections and their log and
 can end them. This needs `REEMOAT_TEAM_PUBLIC_URL`.
 
+A personal key has a name and, if chosen, an end (the page offers 90 days), a scope (everything, or the tools to read, or to read
+and write) and one workspace it is held to. `docs/TEAM-API.md` says what each closes.
+
 ## Command line
 
 `pnpm reemoat <command>` (or `tsx packages/cli/src/bin.ts`), with `REEMOAT_SERVER` set to the address you sign in at and

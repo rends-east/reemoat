@@ -112,10 +112,10 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
 
   // No predicate below may read `source` or `legal`, so a URL or a true here would hide one that started to.
   // `catalogue` is written out on all four: a missing field reads as `undefined`, which `?? null` would let pass.
-  const off = { registration: "off", email: false, source: null, catalogue: null, appDownload: null, legal: false } as const;
-  const offMail = { registration: "off", email: true, source: null, catalogue: null, appDownload: null, legal: false } as const;
-  const openLocal = { registration: "open", email: false, source: null, catalogue: null, appDownload: null, legal: false } as const;
-  const openMail = { registration: "open", email: true, source: null, catalogue: null, appDownload: null, legal: false } as const;
+  const off = { registration: "off", email: false, source: null, catalogue: null, legal: false } as const;
+  const offMail = { registration: "off", email: true, source: null, catalogue: null, legal: false } as const;
+  const openLocal = { registration: "open", email: false, source: null, catalogue: null, legal: false } as const;
+  const openMail = { registration: "open", email: true, source: null, catalogue: null, legal: false } as const;
 
   // The fixtures are not trusted to match the wire: the server's own handler from `app.ts` is run through the client's parser.
   const appSource = readFileSync(new URL("../../control-plane/src/app.ts", import.meta.url), "utf8");
@@ -147,7 +147,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
       "SOURCE_URL",
       "VERSION",
       "pluginCatalogueUrl",
-      "appDownloadUrl",
       "legalDocuments",
       "db",
       "c",
@@ -159,8 +158,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
       SOURCE_URL,
       VERSION,
       catalogue,
-      // Always null here: the download address's parser is driven in `webcheck.devices.ts`.
-      null,
       legal,
       {},
       { json: (value: unknown) => value },
@@ -302,7 +299,7 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   check(
     "and the gate bundle still draws all four",
     [...gateClosure].filter((f) => f.startsWith("ui/gate/")).sort(),
-    ["ui/gate/Gate.tsx", "ui/gate/GateApp.tsx", "ui/gate/GateCard.tsx", "ui/gate/Handoff.tsx"],
+    ["ui/gate/Done.tsx", "ui/gate/Gate.tsx", "ui/gate/GateApp.tsx", "ui/gate/GateCard.tsx"],
   );
 
   const gateValues = closure("gate-main.tsx", true);
@@ -568,47 +565,11 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   // Both doors are underlined links on separate lines: with no accent colour the underline is the only cue.
   check("both doors wear the shared link look", signIn.split("${LINK}").length - 1, 2);
 
-  // The doors are absolute anchors to the control plane opened in a new target, built from `controlPlaneOrigin` because the shell's own origin is not the server.
   // Comment-stripped: the docblocks beside these quote the shapes searched for; the `LINK` count above counts a constant and stays raw.
   const signInBody = signIn.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  check(
-    "the two doors are absolute addresses at the control plane",
-    (signInBody.match(/href=\{`\$\{authority\}\/(register|forgot)`\}/g) ?? []).length,
-    2,
-  );
+  check("the two doors are addresses at the control plane", (signInBody.match(/href="\/(register|forgot)"/g) ?? []).length, 2);
   check("and each opens outside this document", (signInBody.match(/target="_blank"/g) ?? []).length, 2);
   check("the sign-in screen navigates nowhere itself", /navigate\(/.test(signInBody), false);
-  check("and never builds an address out of this page's origin", /location\.origin/.test(signInBody), false);
-  check("it asks the host where the control plane is", /controlPlaneOrigin\(\)/.test(signInBody), true);
-  check("the sign-in screen names no server", /nativeBoot\(\)\?\.server/.test(signInBody), false);
-  // Without a way back, a reachable but wrong address would strand somebody: Settings needs a session.
-  check("but it offers a way back to the screen that sets one", /pickServer\(\)/.test(signInBody), true);
-  check("and that control names a destination rather than an address", /https?:\/\//.test(signInBody), false);
-  // Shell only, and only on a window nobody has signed in to: `signInExits` in `slot.ts` is the table.
-  check("and it is drawn only where there is somewhere to go", /\{exits\.server && \(/.test(signInBody), true);
-  check("and it asks the table rather than the shell", /inNativeShell\(\)/.test(signInBody), false);
-
-  // Remove account is an act, not a link, so the `LINK` look stays on the two doors.
-  check(
-    "the way back and Remove account act through the seam, never the store",
-    [
-      /signInAuth\(\)\s*\.switchBack\(\)/.test(signInBody),
-      /signInAuth\(\)\s*\.forgetAccount\(\)/.test(signInBody),
-      /from "\.\.\/store"|\bstore\.\w+\(/.test(signInBody),
-    ],
-    [true, true, false],
-  );
-  check(
-    "and are drawn from the table, with the live answer",
-    [
-      /const back = useBackAccount\(\);/.test(signInBody),
-      /signInExits\(nativeBoot\(\), back === undefined \? undefined : \(back\?\.key \?\? null\)\)/.test(signInBody),
-      /\{exits\.back && back != null && \(/.test(signInBody),
-      /\{exits\.remove && \(/.test(signInBody),
-    ],
-    [true, true, true, true],
-  );
-  check("the way back names the account it returns to", /<span className="truncate">\{back\.label\}<\/span>/.test(signInBody), true);
   check("and there is no Cancel beside Sign in", />\s*Cancel\s*</.test(signInBody), false);
   // A bare negated class would stop at the arrow inside an onClick handler, so the tag reader steps over arrows; the report is its positive control.
   const OPENING = /<(?:button|Button)\b(?:=>|[^>])*?>/g;

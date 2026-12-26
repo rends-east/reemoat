@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { check } from "./daemoncheck.env.js";
 import { app as bareApp, boundToken, now, registry, tokenFor, tokenWith, verifier } from "./daemoncheck.fixtures.js";
 import { LocalOnly } from "../src/localonly.js";
-import { SHELL_ORIGINS, bindIsLoopback, hostIsLoopback, pageOriginAllowed } from "../src/origin.js";
+import { bindIsLoopback, hostIsLoopback, pageOriginAllowed } from "../src/origin.js";
 import { createApp } from "../src/server.js";
 import { SqliteLocalOnlyStore, SqliteMachineSettingsStore } from "../src/store/sqlite.js";
 import { jwkThumbprint, x25519Jwk } from "../src/token.js";
@@ -127,17 +127,13 @@ const refusal = (answer: Answer): unknown[] => [answer.status, answer.body?.erro
 // Loopback has no channel and so no key to hold a caller to: what it is held to is being this computer's own (Q1.655).
 {
   process.stdout.write("\nwho may speak to the listener at all\n");
+  check("a program may, which sends no Origin", pageOriginAllowed(undefined), true);
   check(
-    "the app's own document may, wherever the shell serves it from, and so may a program, which sends no Origin",
-    [...SHELL_ORIGINS, undefined].map(pageOriginAllowed),
-    [true, true, true, true],
-  );
-  check(
-    "so may a page served from this computer, which is the shell in development",
+    "so may a page served from this computer, such as one in development",
     ["http://localhost:5173", "http://127.0.0.1:5173", "http://[::1]:5173"].map(pageOriginAllowed),
     [true, true, true],
   );
-  const foreign = ["https://evil.example", "null", "", "tauri://evil", "http://localhost.evil.example", "http://tauri.localhost.evil.example", "http://127.0.0.1:5173/"];
+  const foreign = ["https://evil.example", "null", "", "tauri://localhost", "http://tauri.localhost", "http://localhost.evil.example", "http://127.0.0.1:5173/"];
   check("no page from elsewhere may: not a sandboxed one, not one whose name only begins like ours", foreign.filter(pageOriginAllowed), []);
   check(
     "a request is this computer's by the name it was addressed to",
@@ -160,7 +156,7 @@ const refusal = (answer: Answer): unknown[] => [answer.status, answer.body?.erro
   const here = { host: "127.0.0.1:7887" };
   const elsewhere = { ...here, origin: "https://evil.example" };
 
-  check("this computer's own app is answered, and may read the answer", await ask({ ...here, origin: "tauri://localhost" }), [200, null, "*"]);
+  check("this computer's own page is answered, and may read the answer", await ask({ ...here, origin: "http://localhost:5173" }), [200, null, "*"]);
   check("so is a program on it", (await ask(here)).slice(0, 2), [200, null]);
   check("a page from elsewhere is refused before anything else, with nothing it could read", await ask(elsewhere), [403, "foreign_origin", null]);
   check("its preflight too, so the request it guards is never sent", await ask({ ...elsewhere, "access-control-request-method": "PUT" }, "OPTIONS", "/local-only"), [403, "foreign_origin", null]);

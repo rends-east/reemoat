@@ -79,42 +79,6 @@ process.stdout.write("\nwhich tile the new-session strip may draw as chosen\n");
   );
 
   {
-    const { harnessSubline } = await import("../src/agents.js");
-    const { MAX_HARNESS_NAME_CHARS } = await import("../src/ui/agentCard.js");
-    const systems = [
-      { id: "anthropic", displayName: "Anthropic", nativeHarness: "claude" },
-      { id: "openai", displayName: "OpenAI", nativeHarness: "codex" },
-      { id: "openrouter", displayName: "OpenRouter", nativeHarness: "opencode" },
-      { id: "zen", displayName: "OpenCode Zen", nativeHarness: "opencode" },
-    ] as never;
-    check(
-      "a harness's line is the system that serves it",
-      ["claude", "codex", "kimi"].map((one) => harnessSubline(one, systems)),
-      ["Anthropic", "OpenAI", ""],
-    );
-    check(
-      "and a harness with two of them takes the daemon's own order, every time",
-      [harnessSubline("opencode", systems), harnessSubline("opencode", systems)],
-      ["OpenRouter", "OpenRouter"],
-    );
-    check("and nothing is invented for a harness no system claims", harnessSubline("claude", [] as never), "");
-    check(
-      "while a harness a plugin added says where it came from",
-      harnessSubline("acme:gemini", systems, { pluginName: "Acme Tools" }),
-      "from Acme Tools",
-    );
-    check(
-      "and a vendor still wins over that, where there is one",
-      harnessSubline("claude", systems, { pluginName: "Acme Tools" }),
-      "Anthropic",
-    );
-    check(
-      "and the plugin's name is bounded the same way a harness's is",
-      harnessSubline("acme:gemini", [] as never, { pluginName: "P".repeat(200) }).length,
-      "from ".length + MAX_HARNESS_NAME_CHARS,
-    );
-  }
-  {
     const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
     const edge = css.slice(css.indexOf(".edge-fade {"), css.indexOf(".edge-fade.is-cut"));
     const cut = css.slice(css.indexOf(".edge-fade.is-cut"));

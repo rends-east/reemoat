@@ -2,6 +2,8 @@ import { boundedInt } from "../../../src/http.js";
 import type { Context, Hono } from "hono";
 import type pg from "pg";
 import type { Feed } from "./feed.js";
+import type { Person } from "./identity.js";
+import { within } from "./keyscope.js";
 import {
   actOnAll,
   actOnRow,
@@ -45,7 +47,10 @@ export function inboxRoutes<E extends import("hono").Env>(app: Hono<E>, { pool, 
     return value;
   };
 
-  app.get("/team/v1/inbox/summary", async (c) => c.json(await summary(pool, me(c))));
+  app.get("/team/v1/inbox/summary", async (c) => {
+    const person = (c as unknown as Context<{ Variables: { person: Person } }>).get("person");
+    return c.json({ workspaces: within(person.key, (await summary(pool, me(c))).workspaces) });
+  });
   app.get(I, async (c) => c.json(await activeRows(pool, await member(c), me(c))));
   app.get(`${I}/snoozed`, async (c) => c.json(await snoozedRows(pool, await member(c), me(c))));
   app.get(`${I}/count`, async (c) => c.json(await count(pool, await member(c), me(c))));

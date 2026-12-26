@@ -19,6 +19,8 @@ import { ConnectionsSection } from "../connections/ConnectionsSection.js";
 import { appearance, APPEARANCES, chooseAppearance } from "./appearance.js";
 import { Ask, Pending, ROW, Secret, TextField, useAccountApi, useLoad, useRefusal, type Loaded } from "./bits.js";
 import { Profile } from "./Profile.js";
+import { KEY_ENDS, KEY_OPENS, keyOpens, keyScopes } from "./words.js";
+import { Pick } from "../automation/Fields.js";
 import { PasswordByLetter, SecuritySections } from "./Security.js";
 import { sessionName, sessionPlace } from "./words.js";
 
@@ -237,6 +239,8 @@ function SessionRow({ row, onEnd }: { row: SessionRecord; onEnd: () => void }): 
   );
 }
 
+const choices = (names: Record<string, string>): { value: string; label: string }[] => Object.entries(names).map(([value, label]) => ({ value, label }));
+
 /** Mirrors the control plane's `MAX_KEYS_PER_USER`. */
 const MAX_KEYS = 10;
 
@@ -245,9 +249,22 @@ function Keys({ me }: { me: Me }): ReactNode {
   const { store } = useApp();
   const refusal = useRefusal();
   const keys = useLoad(async () => orderKeys(await api.keys()));
+  const { state } = useApp();
   const [asking, setAsking] = useState(false);
+  const [name, setName] = useState("");
+  const [ends, setEnds] = useState<keyof typeof KEY_ENDS>("90");
+  const [opens, setOpens] = useState<keyof typeof KEY_OPENS>("full");
+  const [workspace, setWorkspace] = useState("");
+  const workspaces: Record<string, string> = { "": "All", ...Object.fromEntries(state.workspaces.map((one) => [one.id, one.name])) };
+  const open = (): void => {
+    setName("");
+    setEnds("90");
+    setOpens("full");
+    setWorkspace("");
+    setAsking(true);
+  };
   const [minted, setMinted] = useState<string | null>(null);
-  const live = keys.data?.filter((key) => key.revokedAt === null).length ?? 0;
+  const live = keys.data?.filter((key) => key.revokedAt === null && !key.expired).length ?? 0;
   const mine = (key: ApiKeyRecord): boolean => thisBrowsersKey(currentCredential(), key.prefix);
   const revoke = (key: ApiKeyRecord): void => {
     const own = mine(key);
@@ -275,34 +292,46 @@ function Keys({ me }: { me: Me }): ReactNode {
           {keys.data.map((key) => (
             <li key={key.id} className={ROW}>
               <span className="min-w-0 flex-1">
-                <span className={`block truncate font-mono text-sm ${key.revokedAt === null ? "" : "text-faint line-through"}`}>rk_{key.prefix}…</span>
+                <span className={`block truncate text-sm ${key.revokedAt === null ? "" : "text-faint line-through"}`}>{key.name}</span>
                 <span className="block text-2xs text-faint">
-                  made {day(key.createdAt)}
+                  {keyOpens(key.scopes)} · {key.workspaceId === null ? "all workspaces" : (workspaces[key.workspaceId] ?? "another workspace")}
+                  {key.expiresAt === null ? " · no end" : !key.expired && ` · ends ${day(key.expiresAt)}`}
+                </span>
+                <span className="block text-2xs text-faint">
+                  <span className="font-mono">rk_{key.prefix}…</span> · made {day(key.createdAt)}
                   {typeof key.lastUsedAt === "number" && ` · last used ${day(key.lastUsedAt)}`}
                   {mine(key) && " · this browser"}
                 </span>
               </span>
+              {key.expired && <span className="text-xs font-medium text-danger">Ended</span>}
               {key.revokedAt === null ? <Button size="sm" onClick={() => revoke(key)}>Revoke</Button> : <Badge>revoked</Badge>}
             </li>
           ))}
         </ul>
       )}
       <div className="mt-2 flex items-center justify-between gap-2">
-        <p className="text-xs text-muted">{live >= MAX_KEYS ? `${MAX_KEYS} of ${MAX_KEYS}; revoke one first.` : "Keys never expire."}</p>
-        <Button size="sm" disabled={keys.data === null || live >= MAX_KEYS} onClick={() => setAsking(true)}>New key</Button>
+        <p className="text-xs text-muted">{live >= MAX_KEYS ? `${MAX_KEYS} of ${MAX_KEYS}; revoke one first.` : "A key opens your account: give it no more than it needs."}</p>
+        <Button size="sm" disabled={keys.data === null || live >= MAX_KEYS} onClick={open}>New key</Button>
       </div>
       {asking && (
         <Ask
           title="New API key"
           label="Create key"
           me={me}
+          ready={name.trim() !== ""}
           onClose={() => setAsking(false)}
           run={async (current) => {
-            setMinted((await api.mintKey(current)).apiKey);
+            const wanted = { name: name.trim(), days: Number(ends), scopes: keyScopes(opens), workspaceId: workspace === "" ? null : workspace };
+            setMinted((await api.mintKey(current, wanted)).apiKey);
             setAsking(false);
             keys.reload();
           }}
-        />
+        >
+          <TextField label="Name" value={name} onChange={(next) => setName(next.slice(0, 64))} autoFocus />
+          <Pick label="Ends after" items={choices(KEY_ENDS)} value={ends} onChange={(next) => setEnds(next as keyof typeof KEY_ENDS)} />
+          <Pick label="What it opens" items={choices(KEY_OPENS)} value={opens} onChange={(next) => setOpens(next as keyof typeof KEY_OPENS)} />
+          <Pick label="Workspace" items={choices(workspaces)} value={workspace} onChange={setWorkspace} />
+        </Ask>
       )}
       {minted !== null && <Secret title="Your new API key" value={minted} note="Shown once. cpctl reads it from REEMOAT_CP_KEY." onClose={() => setMinted(null)} />}
     </Section>

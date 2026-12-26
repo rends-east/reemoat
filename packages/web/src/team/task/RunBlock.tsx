@@ -7,7 +7,7 @@ import { AgentName } from "../agents/AgentLink";
 import { agentItems } from "../board/Assign";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
-import { movedOnWords } from "../processes/model";
+import { movedOnWords, passesOn } from "../processes/model";
 import { statusName } from "../statuses";
 import { ago, AgentAvatar, copy, duration, Modal, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
@@ -63,8 +63,9 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
   const steps = folded.steps;
   const took = run.startedAt === null ? null : (run.finishedAt ?? now) - run.startedAt;
   const offline = agent?.online === false && run.status === "queued";
-  const at = state.tasks.find((one) => one.id === run.taskId)?.status;
-  const left = active && run.step != null && at !== undefined && at !== run.step ? run.step : null;
+  const task = state.tasks.find((one) => one.id === run.taskId);
+  const at = task?.status;
+  const left = active && passesOn(state.processes, state.projects, task?.projectId) && run.step != null && at !== undefined && at !== run.step ? run.step : null;
 
   useEffect(() => {
     void store.loadEvents(run.id);

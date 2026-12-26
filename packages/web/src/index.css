@@ -355,24 +355,12 @@ html {
   overscroll-behavior: none;
 }
 
-/* Under the shell the document never scrolls: a WKWebView still moved the whole app past a scroller's end (Q3.739). */
-html:has([data-shell]),
-html:has([data-shell]) body {
-  overflow: hidden;
-}
-
 body {
   margin: 0;
   background: var(--color-ink);
   color: var(--color-fg);
   font-family: var(--font-sans);
   -webkit-text-size-adjust: 100%;
-}
-
-/* Only the conversation and a text field take a selection; on body because every portal mounts there (Q3.717). */
-body[data-app] {
-  -webkit-user-select: none;
-  user-select: none;
 }
 
 /* Needs viewport-fit=cover in index.html too. */

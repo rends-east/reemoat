@@ -12,15 +12,14 @@ import {
   signupScreen,
   type GateScreen,
 } from "../../gate";
-import type { InstanceConfig } from "../../instance";
 import { LEGAL_DOCS, legalPath, legalTitle, legalPublishable } from "../../legal";
 import { navigate } from "../../history";
 import { store, type GateState } from "../../gateStore";
 import { Button, FIELD, LINK, Spinner } from "../bits";
 import { CHECKBOX, FIELD_LABEL } from "../kit/Field";
 import { SignIn } from "../SignIn";
-import { GateCard, HANDOFF_LABEL, HANDOFF_PATH, ToHandoff } from "./GateCard";
-import { Handoff } from "./Handoff";
+import { Done } from "./Done";
+import { GateCard, HOME_LABEL, openReemoat, ToHome } from "./GateCard";
 
 // The pre-credential screens. Nothing submits on mount, because mail scanners GET every link in a message;
 // /verify is the one exception, and only on an account already signed in (see gateNeedsSession).
@@ -96,7 +95,7 @@ export function Gate({ screen, state }: { screen: GateScreen; state: GateState }
       <GateCard
         title="This link is incomplete"
         lead="Some mail apps cut the end off a link. Paste the whole one from your email, or ask for a new one."
-        footer={<ToHandoff />}
+        footer={<ToHome />}
       >
         <PasteLink onToken={setPasted} />
         {remedy === null ? (
@@ -125,9 +124,8 @@ export function Gate({ screen, state }: { screen: GateScreen; state: GateState }
   if (!gateOutranksSession(screen) && state.phase === "ready" && state.me !== null) {
     return (
       <GateCard title={`You are signed in as ${state.me.name}.`}>
-        {/* The handoff rather than the root, which this surface does not serve. */}
-        <Button tone="plain" className="mt-4 w-full" onClick={() => navigate(HANDOFF_PATH, true)}>
-          {HANDOFF_LABEL}
+        <Button tone="plain" className="mt-4 w-full" onClick={openReemoat}>
+          {HOME_LABEL}
         </Button>
         <Button tone="ghost" className="mt-2 w-full" onClick={() => void store.signOut()}>
           Sign out and use another account
@@ -142,11 +140,11 @@ export function Gate({ screen, state }: { screen: GateScreen; state: GateState }
     case "forgot":
       return <Forgot />;
     case "reset":
-      return <ResetPassword token={token ?? ""} config={state.config} />;
+      return <ResetPassword token={token ?? ""} />;
     case "confirm":
-      return <Confirm token={token ?? ""} config={state.config} />;
+      return <Confirm token={token ?? ""} />;
     case "verify":
-      return <VerifyEmail token={token ?? ""} config={state.config} />;
+      return <VerifyEmail token={token ?? ""} />;
   }
 }
 
@@ -180,7 +178,7 @@ function Register({ state }: { state: GateState }): ReactNode {
   // Waits rather than guessing whether an address is wanted: either wrong guess breaks sign-up.
   if (screen === "waiting") {
     return (
-      <GateCard title="Create an account" footer={<ToHandoff />}>
+      <GateCard title="Create an account" footer={<ToHome />}>
         <div className="mt-6 flex justify-center">
           <Spinner />
         </div>
@@ -193,7 +191,7 @@ function Register({ state }: { state: GateState }): ReactNode {
       <GateCard
         title="Cannot tell whether sign-up is open"
         lead="This control plane did not say what it allows, so this form cannot know what to ask for. It may be down, or it may be older than this screen."
-        footer={<ToHandoff />}
+        footer={<ToHome />}
       >
         <Button
           tone="primary"
@@ -214,7 +212,7 @@ function Register({ state }: { state: GateState }): ReactNode {
       <GateCard
         title="Registration is closed"
         lead="Ask whoever runs this control plane for an account."
-        footer={<ToHandoff />}
+        footer={<ToHome />}
       >
         <></>
       </GateCard>
@@ -226,7 +224,7 @@ function Register({ state }: { state: GateState }): ReactNode {
       <GateCard
         title="Check your mail"
         lead={`We sent a confirmation link to ${sentTo}. Open it to finish signing up.`}
-        footer={<ToHandoff />}
+        footer={<ToHome />}
       >
         <p className="mt-3 text-sm text-muted">
           The link is good for 24 hours. If it does not arrive, check your spam folder.
@@ -265,7 +263,7 @@ function Register({ state }: { state: GateState }): ReactNode {
           return;
         }
         await store.adoptSession(answer.session);
-        navigate(HANDOFF_PATH, true);
+        openReemoat();
       })
       .catch((cause: unknown) => setError(registerError(cause)))
       .finally(() => setBusy(false));
@@ -275,7 +273,7 @@ function Register({ state }: { state: GateState }): ReactNode {
   // are finished, so the mismatch is drawn here rather than submitted into a 400 (Q1.638).
   if (state.config?.legal === true && !legalPublishable()) {
     return (
-      <GateCard title="Sign-up is unavailable" footer={<ToHandoff />}>
+      <GateCard title="Sign-up is unavailable" footer={<ToHome />}>
         <p className="text-sm text-muted">
           This instance requires agreement to its legal documents, but it does not publish them
           yet — so there is nothing to agree to and no account can be created.
@@ -290,7 +288,7 @@ function Register({ state }: { state: GateState }): ReactNode {
   }
 
   return (
-    <GateCard title="Create an account" footer={<ToHandoff />}>
+    <GateCard title="Create an account" footer={<ToHome />}>
       <form onSubmit={submit}>
         <FieldLabel htmlFor="reg-name">Username</FieldLabel>
         <input
@@ -406,7 +404,7 @@ function Forgot(): ReactNode {
       <GateCard
         title="Check your mail"
         lead="If that address has an account here, a reset link is on its way. It works once and expires in an hour."
-        footer={<ToHandoff />}
+        footer={<ToHome />}
       >
         <p className="mt-3 text-sm text-muted">If it does not arrive, check your spam folder.</p>
       </GateCard>
@@ -429,7 +427,7 @@ function Forgot(): ReactNode {
     <GateCard
       title="Reset your password"
       lead="We send a link to the address on your account."
-      footer={<ToHandoff />}
+      footer={<ToHome />}
     >
       <form onSubmit={submit}>
         <label htmlFor="forgot-email" className={label}>
@@ -457,7 +455,7 @@ function Forgot(): ReactNode {
   );
 }
 
-function ResetPassword({ token, config }: { token: string; config: InstanceConfig | null }): ReactNode {
+function ResetPassword({ token }: { token: string }): ReactNode {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -470,14 +468,14 @@ function ResetPassword({ token, config }: { token: string; config: InstanceConfi
   if (keysLeft !== null) {
     // A reset leaves API keys alone, so the survivors are named where they can be retired.
     return (
-      <Handoff config={config} title="Password set" lead="You are signed in, and every other device was signed out.">
+      <Done title="Password set" lead="You are signed in, and every other device was signed out.">
         {keysLeft > 0 && (
           <p className="mt-3 text-sm text-muted">
             This account still has {keysLeft} API key{keysLeft === 1 ? "" : "s"}. They were left alone — retire them
-            under Settings → API keys in the app if you think somebody else has one.
+            under Settings → API keys if you think somebody else has one.
           </p>
         )}
-      </Handoff>
+      </Done>
     );
   }
 
@@ -500,7 +498,7 @@ function ResetPassword({ token, config }: { token: string; config: InstanceConfi
     <GateCard
       title="Choose a password"
       lead="Setting it signs you in and signs out every other device."
-      footer={<ToHandoff />}
+      footer={<ToHome />}
     >
       <form onSubmit={submit}>
         {/* A password manager updating a saved entry has to know which entry. */}
@@ -538,7 +536,7 @@ function ResetPassword({ token, config }: { token: string; config: InstanceConfi
   );
 }
 
-function Confirm({ token, config }: { token: string; config: InstanceConfig | null }): ReactNode {
+function Confirm({ token }: { token: string }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<string | null>(null);
@@ -558,8 +556,7 @@ function Confirm({ token, config }: { token: string; config: InstanceConfig | nu
   // Confirming signs nobody in: control of a mailbox does not prove who chose the password.
   if (confirmed !== null) {
     return (
-      <Handoff
-        config={config}
+      <Done
         title="Account confirmed"
         lead={`The account ${confirmed} is ready. You sign in with the password you chose when you signed up.`}
       />
@@ -570,7 +567,7 @@ function Confirm({ token, config }: { token: string; config: InstanceConfig | nu
     <GateCard
       title="Confirm your account"
       lead="This finishes your sign-up. You then sign in with the password you chose."
-      footer={<ToHandoff />}
+      footer={<ToHome />}
     >
       {error !== null && <p className="mt-3 text-sm text-danger">{error}</p>}
       <Button tone="primary" className="mt-4 w-full" disabled={busy} onClick={finish}>
@@ -580,7 +577,7 @@ function Confirm({ token, config }: { token: string; config: InstanceConfig | nu
   );
 }
 
-function VerifyEmail({ token, config }: { token: string; config: InstanceConfig | null }): ReactNode {
+function VerifyEmail({ token }: { token: string }): ReactNode {
   const [state, setState] = useState<"working" | "done" | "failed">("working");
   const [error, setError] = useState<string | null>(null);
   const [address, setAddress] = useState("");
@@ -608,7 +605,7 @@ function VerifyEmail({ token, config }: { token: string; config: InstanceConfig 
 
   if (state === "working") {
     return (
-      <GateCard title="Confirming your address" footer={<ToHandoff />}>
+      <GateCard title="Confirming your address" footer={<ToHome />}>
         <div className="mt-6 flex justify-center">
           <Spinner />
         </div>
@@ -618,7 +615,7 @@ function VerifyEmail({ token, config }: { token: string; config: InstanceConfig 
 
   if (state === "failed") {
     return (
-      <GateCard title="That link did not work" footer={<ToHandoff />}>
+      <GateCard title="That link did not work" footer={<ToHome />}>
         <p className="mt-3 text-sm text-danger">{error}</p>
         <p className="mt-3 text-xs text-muted">
           If you are signed in on another device, ask for a new link under Settings → Account.
@@ -627,5 +624,5 @@ function VerifyEmail({ token, config }: { token: string; config: InstanceConfig 
     );
   }
 
-  return <Handoff config={config} title="Address confirmed" lead={`${address} can now reset this account's password.`} />;
+  return <Done title="Address confirmed" lead={`${address} can now reset this account's password.`} />;
 }

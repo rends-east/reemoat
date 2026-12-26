@@ -125,6 +125,13 @@ type Projects = readonly { id: string; processId?: string | null }[];
 export const processFor = (processes: readonly TeamProcess[] | null, projects: Projects, projectId: string | null | undefined): TeamProcess | undefined =>
   processOf(processes, projects.find((one) => one.id === projectId)?.processId);
 
+/** Whether moves in this project hand work on: only there may a run no longer move a task that left its step. */
+export function passesOn(processes: readonly TeamProcess[] | null, projects: Projects, projectId: string | null | undefined): boolean {
+  if (projectId == null) return false;
+  const process = processFor(processes, projects, projectId);
+  return process !== undefined && (process.id !== DEFAULT || process.steps.some((step) => step.handler.type !== "none"));
+}
+
 /** What a task there may be moved to, in the process's order; every live status until the processes are read. */
 export function allowedStatuses(all: readonly Status[], processes: readonly TeamProcess[] | null, projects: Projects, projectId: string | null | undefined): Status[] {
   const process = processFor(processes, projects, projectId);

@@ -27741,7 +27741,7 @@ every mount. Accounts are added and removed from other webviews while this one
 lives, and a list kept from launch would offer a switch to one that is gone. The
 panel unmounts on every close, so the fold is shut on every open (`TaskPanel`'s
 finished band is the precedent) and is **not persisted**: `localStorage` stays empty
-after a sign-in, which `docs/NATIVE.md` step 3 checks by hand. [⚠ reversed the next
+after a sign-in, which `legacy/native/NATIVE.md` step 3 checks by hand. [⚠ reversed the next
 day, the owner's call on the first build (2026-09-24): the fold stays open until it
 is closed, as Telegram's does — `reemoat.accountsOpen`, read on every mount (every
 account's window is a page of its own on one data store, so no module copy), kept
@@ -35919,7 +35919,7 @@ settings screen of every instance, forks included.
 
 ⚠ **Publishing builds is separate work and has an ordering constraint.** The
 updater keypair must be generated **before** the first public build, or that build
-can never be updated in place by a later one that has it — `docs/NATIVE.md`
+can never be updated in place by a later one that has it — `legacy/native/NATIVE.md`
 carries it. Signing and notarization are the rest.
 
 **Status.** Current. The page draws the download where an address is configured
@@ -36006,7 +36006,7 @@ A build can change what is confirmed; it cannot change what is skipped.
 every other assertion in that file.
 
 **Rejected: a literal in the source.** It is one deployment's address in every
-fork's binary, which `docs/NATIVE.md` already refuses for the update endpoint on
+fork's binary, which `legacy/native/NATIVE.md` already refuses for the update endpoint on
 the same grounds — *where the software comes from* and *which fleet it joins* are
 two questions.
 
@@ -36083,7 +36083,7 @@ declared at the root so npm installs them flat.
 
 **Question.** The app is a **client** and a **daemon host** in one binary — a Node
 runtime and a copy of `src/`, about 200 MB unpacked. Windows cannot stop a bundled
-daemon cleanly (Q4.116's neighbours; `docs/NATIVE.md`'s *What runs where*), a phone
+daemon cleanly (Q4.116's neighbours; `legacy/native/NATIVE.md`'s *What runs where*), a phone
 cannot run one at all, and on Linux `deploy/install.sh` already puts one under
 systemd. So: which builds carry it, how is that written down, and what does a tag
 do with the result?
@@ -36114,7 +36114,7 @@ Linux still reaches a daemon `install.sh` put there. What a client gives up is
 there is refused — a daemon runs on Linux and most of the fleet is Linux. What is
 not in the *bundle* is a second copy of one, on the platform where the ordinary
 way to get a daemon is the shell installer. It also sidesteps the bundle-layout
-measurement `docs/NATIVE.md` still carries, and saying so is better than letting
+measurement `legacy/native/NATIVE.md` still carries, and saying so is better than letting
 that read as a coincidence.
 
 **What a tag does: a fifth verb, `app`.** One matrix leg per target; it stages the
@@ -36616,7 +36616,7 @@ small steps and worked as a target.
 between rules that load together were kept in the most specific one. `packages/native`'s
 comments went from 367K characters (62%) to 55K (19%), the code proven identical by
 stripping comments from both versions. Measurements that had lived only in
-`native-packaging.md` moved to `docs/NATIVE.md`.
+`native-packaging.md` moved to `legacy/native/NATIVE.md`.
 
 **The rest of the cost is not in the repository.** The same transcripts put 28–51% of a
 task in the model's own retained reasoning (about 1.6× per step after the move from Opus 5
@@ -47022,7 +47022,7 @@ reach `reemoat.db`. Q1.648 and `.claude/rules/e2ee.md` carry the rest.
 
 **Status.** Amended 2026-09-15 — the "no device id" half is superseded by Q1.643;
 the device-key seam is spent (Q7.37). The `SecretStore` interface refusals are
-current. `docs/NATIVE.md` carries what turning on signed updates would take,
+current. `legacy/native/NATIVE.md` carries what turning on signed updates would take,
 including the one step that has to happen before a first public build.
 
 
@@ -47119,7 +47119,7 @@ seam this repository refuses everywhere else.
 measurement no driver here can make. macOS is settled — App Transport Security
 exempts loopback, the entitlement is `com.apple.security.network.client`, the App
 Sandbox is off. Windows (WebView2, Chromium's Private Network Access) and Linux
-(WebKitGTK) are open, and `docs/NATIVE.md` carries them. A platform that refuses
+(WebKitGTK) are open, and `legacy/native/NATIVE.md` carries them. A platform that refuses
 costs nothing visible: `proveLocal` fails and the relay answers.
 
 **Status.** Reversed an earlier decision. Q7.135 is superseded. Where the announcement
@@ -47531,11 +47531,11 @@ scheme for *agent* deep links, which is a different feature from account recover
 **Unmeasured.** Nobody has switched servers on a real machine and watched
 `credential#<old origin>` disappear from the OS keyring. [⚠ Q7.148 reversed the
 erase: a switch keeps that entry now, and `nativecheck` asserts its absence at the
-call site. The hand check is `docs/NATIVE.md`'s step 16, rewritten to match.] The
+call site. The hand check is `legacy/native/NATIVE.md`'s step 16, rewritten to match.] The
 Rust key *shape* is unit-tested and the erase was asserted at the call site, but writing and reading a
 real entry needs an unlocked login keychain, which a non-interactive shell does
 not have — the same limit every other keychain item in `credential.rs` has.
-`docs/NATIVE.md`'s hand checklist is where it happens.
+`legacy/native/NATIVE.md`'s hand checklist is where it happens.
 
 ### Q7.144 — Can Android's user-CA trust be scoped to the control plane?
 
@@ -47698,7 +47698,7 @@ cannot know what a crate offers on a target without asking the compiler.
 aarch64-linux-android` in the drivers. Not built now, and the reason is a cost
 rather than a doubt: it needs the NDK on whatever runs it, and this development
 machine has a Homebrew Rust toolchain with **no `rustup`** — the same fact that
-makes desktop builds arm64-only (`docs/NATIVE.md`). So it would be a check that
+makes desktop builds arm64-only (`legacy/native/NATIVE.md`). So it would be a check that
 is green on one machine and absent on another, which is worse than a stated gap.
 
 ⚠ **And one trap about what counts as evidence, found while checking the fix.**
@@ -48010,7 +48010,7 @@ is a fraction of the agents it runs, and those are per session, not per server.
   `foreign` where its machine is in the list.
 - **`REEMOAT_DAEMON_PAYLOAD` pointing at a checkout older than this** ignores
   `REEMOAT_HOME`, so with the legacy daemon stopped it would enroll
-  `~/.reemoat/reemoat.db` with another server's code. `docs/NATIVE.md` says so.
+  `~/.reemoat/reemoat.db` with another server's code. `legacy/native/NATIVE.md` says so.
 - **A purge with the app running** deletes databases live daemons are using, and
   Windows still has no graceful stop, now once per daemon. Both pre-date this; what
   is new is how ordinary the first is, with an `install.sh` service and the app's
@@ -48188,7 +48188,7 @@ not been measured.
 **The multi-webview arm was measured before it shipped**, against `tauri` 2.11.5,
 `tauri-runtime-wry` 2.11.4 and `wry` 0.55.1 with `unstable` on the macOS target —
 the pair `nativecheck` pins as `MEASURED_TAURI`. The gate was these sixteen checks;
-`docs/NATIVE.md` steps 29–43 walk them by hand:
+`legacy/native/NATIVE.md` steps 29–43 walk them by hand:
 
 1. hide and show are instant, and a hidden page keeps its heap and its sockets;
 2. `visibilitychange` fires and `resume()` runs on show;

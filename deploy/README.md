@@ -29,6 +29,7 @@ deploy/team.sh update                          # build this checkout, back up, r
 deploy/team.sh backup [folder]                 # database, accounts and files together
 deploy/team.sh restore <folder>                # asks first; the stack must be down
 deploy/team.sh admin users                     # cpctl admin, inside the identity container
+deploy/team.sh two-factor-off <name|address>   # somebody lost every second-step method, a sole admin too
 ```
 
 The first `up` writes `~/.reemoat/team.env` with made-up secrets, readable by you alone, and prints the password of the
@@ -64,7 +65,7 @@ refuses it does so before the daemon sees the request.
 ### The pages identity serves
 
 Besides the page itself, the identity server serves the screens whose flows begin in a mail client: `/register`,
-`/confirm`, `/forgot`, `/reset`, `/verify`, the three legal documents and `/app`. **`mail.public_url` must point at the
+`/confirm`, `/forgot`, `/reset`, `/verify` and the three legal documents. **`mail.public_url` must point at the
 address people open**, since every confirmation, reset, verify and invitation link is built from it.
 `REEMOAT_CP_INSTALL=0` turns off `GET /install.sh`, which is how the next machine joins.
 

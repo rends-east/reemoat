@@ -15,6 +15,7 @@ import { QuietSection } from "../automation/QuietSection";
 import { CodeSettings } from "../git/CodeSettings";
 import { LabelList } from "./LabelsSection";
 import { StatusList } from "./StatusesSection";
+import { QuickActions } from "./QuickActionsSection";
 import { NotificationsSection } from "./NotificationsSection";
 import type { Workspace } from "../types";
 import { LimitsSection } from "../usage/LimitsSection";
@@ -168,6 +169,11 @@ function Body({ workspace, toLimits }: { workspace: Workspace; toLimits: boolean
             />
             <span>Start the parent's agent when its subtasks, or a whole stage of them, are done.</span>
           </label>
+        </Section>
+      )}
+      {rights.write && (
+        <Section title="Quick actions">
+          <QuickActions />
         </Section>
       )}
       {rights.write && <QuietSection workspace={workspace} />}

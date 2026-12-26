@@ -51,7 +51,7 @@ export async function passwordProof(ctx: PasswordProofContext): Promise<void> {
       }),
     );
   const ask = async (method: string, path: string, token: string, currentPassword?: string): Promise<[number, string]> => {
-    const response = await send(method, path, token, currentPassword === undefined ? undefined : { currentPassword });
+    const response = await send(method, path, token, currentPassword === undefined ? (path === "/v1/me/keys" ? { name: "proof" } : undefined) : { currentPassword, ...(path === "/v1/me/keys" && { name: "proof" }) });
     const body = (await response.json()) as { error?: { code?: string } };
     return [response.status, body.error?.code ?? "ok"];
   };

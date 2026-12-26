@@ -70,31 +70,6 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
   check("so is the bubble, which hangs in a flex row", /\bsel-root\b/.test(bubbleBox), true);
   check("and the zero-width space it replaced is not still there", /content: "\\200B"/.test(strip(css)), false);
 
-  // Q3.717: the app's body refuses selection; the conversation, what a card shows of the agent's and a field take one. A field needs no rule:
-  // WebKit's own sheet gives it `text` (measured in a WKWebView with real drags, as everything here must be).
-  const appBody = /\nbody\[data-app\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  check(
-    "the app's body takes no selection, under both spellings",
-    [/-webkit-user-select:\s*none/.test(appBody), /(?<!-)user-select:\s*none/.test(appBody)],
-    [true, true],
-  );
-  const askCard = strip(readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8"));
-  check(
-    "and so does what a card shows of the agent's, never the card itself",
-    [(askCard.match(/\bselect-text\b/g) ?? []).length, /px-3 py-2\.5 select-text">\s*\{context\}/.test(askCard)],
-    [1, true],
-  );
-  // The row and tab drags write `none` and take it back; only a value that turns selection on is refused.
-  check(
-    "and no component turns it on by hand",
-    srcFiles().filter((file) => /user-?select["']?\s*[:=]\s*["'](?:text|all|auto|contain)/i.test(stripComments(srcFile(file)))),
-    [],
-  );
-  check(
-    "a sweep that would see one written that way",
-    /user-?select["']?\s*[:=]\s*["'](?:text|all|auto|contain)/i.test('node.style.webkitUserSelect = "text";'),
-    true,
-  );
 
   const { COPY_FAILED } = await import("../src/ui/clipboard.js");
   check("a copy that failed says only that", COPY_FAILED, "Could not copy.");

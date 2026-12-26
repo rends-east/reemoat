@@ -55,6 +55,7 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `POST /team/v1/workspaces` person. `{name, slug?, prefix?}`; 201, you are its owner. 403 `workspace_creation_disabled` where only the server's admins make them; 409 `too_many_workspaces` at the most one person may own.
 - `GET /team/v1/workspaces` person. `{workspaces, mayCreateWorkspace}`; a workspace with a picture has `avatar.image`, its ETag.
 - `GET W` reader. The workspace; a guest gets less.
+- `POST W/keys` a signed-in session, any member. `{name, days?, scopes?, currentPassword}`: an API key held to this workspace, made at identity; identity's status and body.
 - `PATCH W` staff. `{name?, description?, context?, prefix?, chainLimit?, childDone?, quiet?, repos?, github?}`.
 - `DELETE W` owner. `{name}` to confirm; 204.
 - `PUT W/avatar` staff. Raw PNG, JPEG, GIF or WebP up to 256 KiB; 204.
@@ -442,6 +443,11 @@ Each person reads and changes their own.
 - `POST W/tickets` reader. A ticket for the live feed.
 
 ## Programs outside
+
+A personal key may be held to less. Without `full` it opens `/mcp` alone and every `/team/v1` route and the live machine routes answer `403 key_scope`;
+`mcp:read` lists and calls only the tools that change nothing, `mcp:write` reads too. A key held to a workspace opens that workspace's routes, and
+`GET /team/v1/workspaces` and `/inbox/summary` narrowed to it; anything else is `403 key_workspace`, and on `/mcp` naming another workspace
+is that code in the call's answer. An ended key is `401 api_key_expired`. Deleting a workspace deletes its keys (this needs `REEMOAT_CP_TEAM_KEY`).
 
 - `ALL /mcp` a program's token or a personal key. The tool protocol, one POST at a time.
 - `ALL /w/:slug/mcp` the same, held to one workspace.

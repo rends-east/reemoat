@@ -29,7 +29,7 @@ export function parseRoute(hash: string): Route {
   }
   const [first = "", second = "", third = "", fourth = ""] = parts;
   const section = SECTIONS.find((one) => one === first) ?? "work";
-  if (section === "chat") return { slug, section, page: "", id: second || null, outside };
+  if (section === "chat") return { slug, section, page: "", id: second || null, outside, ...(third !== "" && { sub: third }) };
   return { slug, section, page: outside === null ? second : "", id: third || null, outside, ...(fourth !== "" && { sub: fourth }) };
 }
 
@@ -75,7 +75,7 @@ export const href = {
   session: (machineId: string, sessionId: string): string => at(`work/session/${machineId}/${sessionId}`),
   section: (section: Section): string => at(section),
   page: (section: Section, page: string): string => at(page === "" ? section : `${section}/${page}`),
-  chat: (id: string): string => at(`chat/${id}`),
+  chat: (id: string, messageId?: string): string => at(messageId === undefined ? `chat/${id}` : `chat/${id}/${messageId}`),
   autopilot: (id: string): string => at(`automations/a/${id}`),
   doc: (id: string): string => at(`docs/d/${id}`),
   workspace: (slug: string): string => at("work", slug),

@@ -1,6 +1,6 @@
 #!/bin/sh
 # deploy/team.sh up [--url <address>] | down | status | logs [service] | update
-# deploy/team.sh backup [folder] | restore <folder> [--yes] | admin <cpctl admin arguments>
+# deploy/team.sh backup [folder] | restore <folder> [--yes] | admin <cpctl admin arguments> | two-factor-off <name or address>
 set -eu
 
 # shellcheck source=deploy/lib.sh
@@ -390,6 +390,17 @@ cmd_admin() {
   team_compose exec $_tty -e REEMOAT_CP_KEY identity node --import tsx scripts/cpctl.ts admin "$@"
 }
 
+# For somebody who lost every method, a sole admin too: it writes identity's database and asks for no sign-in.
+cmd_two_factor_off() {
+  [ $# -eq 1 ] || die "which account? $SELF two-factor-off <name or address>"
+  require_docker
+  require_env
+  _tty=""
+  [ -t 0 ] || _tty=-T
+  # shellcheck disable=SC2086 # empty or one flag
+  team_compose exec $_tty identity node --import tsx scripts/twofactoroff.ts "$1"
+}
+
 case "$TEAM_ENV" in
   /*) ;;
   *) die "REEMOAT_TEAM_ENV_FILE must be an absolute path, got \"$TEAM_ENV\"" ;;
@@ -426,6 +437,7 @@ case "$VERB" in
   backup) cmd_backup "$@" ;;
   restore) cmd_restore "$@" ;;
   admin) cmd_admin "$@" ;;
+  two-factor-off) cmd_two_factor_off "$@" ;;
   -h | --help | help) usage ;;
   *)
     usage >&2

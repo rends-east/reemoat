@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { navigate } from "../../history";
 
 // No screen draws the source notice: the §13 offer is in LICENSE, README and the OCI label (Q3.440); consent sits in `Register`'s form (Q3.598, Q3.599).
 
@@ -27,20 +26,20 @@ export function GateCard({
   );
 }
 
-/** Mirrors `APP_HANDOFF_PATH` on the control plane, which relaycheck compares; kept here so the app bundle never imports `Handoff.tsx`. */
-export const HANDOFF_PATH = "/app";
+export const HOME_PATH = "/";
 
-export const HANDOFF_LABEL = "Where to get the app";
+export const HOME_LABEL = "Open Reemoat";
 
-/** The one way off a gate screen, formerly `BackToSignIn`; always `replace`, so Back never returns to a spent link. */
-export function ToHandoff(): ReactNode {
+/** A full load: the page at the root is another bundle, and Back must never return to a spent link. */
+export function openReemoat(): void {
+  window.location.replace("/");
+}
+
+/** The one way off a gate screen. */
+export function ToHome(): ReactNode {
   return (
-    <button
-      type="button"
-      onClick={() => navigate(HANDOFF_PATH, true)}
-      className="tap text-xs text-muted hover:text-fg"
-    >
-      {HANDOFF_LABEL}
+    <button type="button" onClick={openReemoat} className="tap text-xs text-muted hover:text-fg">
+      {HOME_LABEL}
     </button>
   );
 }

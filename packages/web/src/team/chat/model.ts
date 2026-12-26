@@ -134,9 +134,12 @@ export function titleOf(chat: Chat, feed?: Feed): string {
   return decomposed(first ?? chat.last?.excerpt ?? "").text.slice(0, 80) || "New chat";
 }
 
+/** A message's words on one line, without the marks of its markdown. */
+export const plain = (text: string): string => decomposed(text).text.replace(/[#*`]/g, "").replace(/\s+/g, " ").trim();
+
 export const quotable = (one: ChatMessage): boolean => one.error == null && (one.kind === "message" || one.kind === "no_response" || one.kind === "stopped");
 
-export const quoteOf = (one: ChatMessage): Quote => ({ id: one.id, by: one.by, excerpt: decomposed(one.text).text.slice(0, 200) });
+export const quoteOf = (one: ChatMessage): Quote => ({ id: one.id, by: one.by, excerpt: plain(one.text).slice(0, 200) });
 
 /** Pinned chats first, the latest pinned on top; then by the latest word. */
 export const sortChats = (chats: readonly Chat[]): Chat[] => [...chats].sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.lastAt - a.lastAt);

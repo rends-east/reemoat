@@ -5,7 +5,6 @@ paths:
   - deploy/launchd/*
   - deploy/systemd/*
   - .github/workflows/*
-  - .github/actions/*/action.yml
   - scripts/deploycheck.ts
   - scripts/imagecheck.ts
 ---
@@ -120,7 +119,7 @@ through seams.**
 - **Deploy** is `workflow_dispatch` only: `.github/workflows/deploy.yml` runs `deploy/ci-deploy.sh`, still written for
   an old installed control plane (`--service control-plane`, which `deploy.sh` now refuses). It refuses missing
   secrets, a non-green `check` and a daemon. Host key pinned from `DEPLOY_KNOWN_HOSTS`, never scanned. Q7.94.
-- **Release** is a tag push: `deploy/ci-release.sh` verbs `plan`, `image`, `manifest`, `app`,
+- **Release** is a tag push: `deploy/ci-release.sh` verbs `plan`, `image`, `manifest`,
   `publish`, **each re-running every gate**. Refused: a tag the **six** version sites
   disagree with (both manifests, the root, `app.ts`'s `VERSION`, `src/version.ts`'s `DAEMON_VERSION`, the
   newest `CHANGELOG` heading), each naming its file; a non-green `check` (including
@@ -131,13 +130,8 @@ through seams.**
 - **`org.opencontainers.image.*` labels are derived from files** (`deploycheck` mutates
   the fixture). `source` is `SOURCE_URL`, not `repository.url`; with `GET /v1/instance`
   it is the only place the URL surfaces, so keep `SOURCE_URL`.
-- **The app jobs are off**: the apps are kept in `legacy/native`, `release.yml` sets
-  `RELEASE_APP_TARGETS: ""` and `check.yml` has `if: false` on their legs. `deploycheck` still
-  drives the script's `app` verb.
-- **Empty skips both app jobs** via three lines `deploycheck` reads: `plan`'s empty
-  matrix, an `if:` on each app job (an empty matrix fails), an `if:` on `publish` (a
-  job needing a skipped one is skipped). **`manifest` waits for every app**, so a
-  failed release pushes no tag; its `if:` counts `skipped` done, `failure` not.
+- **A tag publishes the image, `install.sh` and its checksum.** `manifest` needs `image` and `publish` needs both
+  earlier jobs, with no `if:` overriding either.
 - `plan` appends the §6 offer naming the **tag**, from `SOURCE_URL`. `publish` does not ask image-exists; the
   release build has no `--load`. **`linux/amd64` only** (`RELEASE_PLATFORMS`); arm64
   needs an entry there and in `check.yml`.

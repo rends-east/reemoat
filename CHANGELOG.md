@@ -15,7 +15,10 @@ while reading like stability.
 asserts that the newest released heading is the version in `package.json`, and
 `deploy/ci-release.sh` extracts a release's notes by reading from its heading to
 the next one. So a released heading is exactly `## [x.y.z] - YYYY-MM-DD`,
-`## [Unreleased]` carries no date, and a section ends where the next `##` begins.
+`## [Unreleased]`
+- API keys take a name (now required), an end, a scope (everything, or the tools to read or to write) and one workspace. `cpctl key` takes `--name`.
+- A letter tells an account when its second step changes or a recovery code is used; `cpctl two-factor-off`, or `deploy/team.sh two-factor-off` on the server's host (a sole admin too), lets back in somebody who lost every method.
+ carries no date, and a section ends where the next `##` begins.
 
 One rule that is easy to miss: **no `Q<n>.<m>` citations here.** Everywhere else
 in this repository a decision can be cited by number and `pnpm docscheck` proves
@@ -24,6 +27,8 @@ stale symbol in `docs/DECISIONS.md` "resolve" against prose that merely mentions
 it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
+
+## [0.16.0] - 2026-12-26
 
 Reemoat is now a team server. One server holds workspaces, tasks, chats and documents, and the machines that run agents
 dial it. What that means if you run Reemoat today:
@@ -42,6 +47,9 @@ dial it. What that means if you run Reemoat today:
 - **`deploy/install.sh control-plane` and the relay's compose files are removed.** The server is deployed with
   `deploy/team.sh`.
 - **`pnpm reemoat` talks to the team server**, with `REEMOAT_SERVER` and `REEMOAT_API_KEY`.
+- **The `/app` page and `REEMOAT_CP_APP_DOWNLOAD_URL` are removed**, and `GET /v1/instance` no longer answers `app`. A
+  control plane that still has the setting says so at startup.
+- A release publishes the image and the installer only.
 
 ### Added
 

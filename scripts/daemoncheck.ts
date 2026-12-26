@@ -37,7 +37,6 @@ await import("./daemoncheck.contributions-and-launch.js");
 await import("./daemoncheck.agent-routes-and-capabilities.js");
 await import("./daemoncheck.agent-install.js");
 await import("./daemoncheck.local-only.js");
-await import("./daemoncheck.announce.js");
 await import("./daemoncheck.command-runs.js");
 await import("./daemoncheck.team-link.js");
 await import("./daemoncheck.team-tools.js");

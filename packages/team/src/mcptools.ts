@@ -138,12 +138,13 @@ export class Tools {
     private readonly inner: Inner,
     readonly pinned: string | null,
     readonly userId: string,
+    private readonly bound: boolean,
   ) {
     this.used = pinned;
   }
 
-  static create(inner: Inner, pinned: string | null, userId: string): Tools {
-    return new Tools(inner, pinned, userId);
+  static create(inner: Inner, pinned: string | null, userId: string, bound = false): Tools {
+    return new Tools(inner, pinned, userId, bound);
   }
 
   async ask(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Json> {
@@ -175,7 +176,7 @@ export class Tools {
     if (found === undefined) {
       const list = all.map(({ id, slug, name }) => ({ id, slug, name }));
       if (wanted === undefined) throw new ToolError("workspace_required", "name the workspace", { workspaces: list });
-      throw new ToolError(this.pinned === null ? "not_found" : "wrong_workspace", "there is no such workspace here", { workspaces: list });
+      throw new ToolError(this.pinned === null ? "not_found" : this.bound ? "key_workspace" : "wrong_workspace", "there is no such workspace here", { workspaces: list });
     }
     this.used = found.id;
     return found;

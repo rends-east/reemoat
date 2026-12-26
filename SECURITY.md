@@ -108,6 +108,8 @@ and their signature where one is set, before they act. Messengers are dialled ou
 Passwords, with a login throttle; optionally Google sign-in, an authenticator app and passkeys. Changes that could take an
 account ask for proof again. Identity keeps, per sign-in, an address and a `User-Agent`. There is no access log of who
 opened which machine.
+Whoever can run commands on the server's host can turn an account's second step off (`deploy/team.sh two-factor-off`,
+`pnpm cp:two-factor-off`); it asks for no sign-in, as that host already holds the database.
 
 ## In scope
 

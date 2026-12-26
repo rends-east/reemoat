@@ -6,8 +6,8 @@ import { legalPublishable, legalTitle, type LegalDoc } from "../../legal";
 import { store } from "../../gateStore";
 import { Button, Spinner } from "../bits";
 import { Gate } from "./Gate";
-import { GateCard, HANDOFF_LABEL, HANDOFF_PATH, ToHandoff } from "./GateCard";
-import { Handoff } from "./Handoff";
+import { Done } from "./Done";
+import { GateCard, HOME_LABEL, HOME_PATH, ToHome } from "./GateCard";
 
 // Routes by parseGateRoute, not router.ts's Route: a browser may reach only this closed list.
 
@@ -19,7 +19,7 @@ export function GateApp(): ReactNode {
 
   if (route.name === "legal") return <LegalRoute doc={route.doc} config={state.config} />;
   if (route.name === "gate") return <Gate screen={route.screen} state={state} />;
-  return <Handoff config={state.config} />;
+  return <Done title="Reemoat" />;
 }
 
 /** Waits for the instance config, but latches settled so a failed read offers a retry instead of a spinner for ever. */
@@ -46,7 +46,7 @@ function LegalRoute({ doc, config }: { doc: LegalDoc; config: InstanceConfig | n
         <GateCard
           title="Cannot show this document"
           lead="This control plane did not say which documents it publishes, so this page cannot tell whether this is one of them. It may be down, or it may be older than this screen."
-          footer={<ToHandoff />}
+          footer={<ToHome />}
         >
           <Button
             tone="primary"
@@ -67,14 +67,13 @@ function LegalRoute({ doc, config }: { doc: LegalDoc; config: InstanceConfig | n
   if (config.legal && legalPublishable()) {
     return (
       <Suspense fallback={<Waiting doc={doc} />}>
-        <LegalScreen doc={doc} up={HANDOFF_PATH} signedIn={false} upLabel={HANDOFF_LABEL} />
+        <LegalScreen doc={doc} up={HOME_PATH} signedIn={false} upLabel={HOME_LABEL} />
       </Suspense>
     );
   }
 
   return (
-    <Handoff
-      config={config}
+    <Done
       title="No document at this address"
       lead={
         config.legal
@@ -88,7 +87,7 @@ function LegalRoute({ doc, config }: { doc: LegalDoc; config: InstanceConfig | n
 /** Always carries a footer: a card somebody can only wait on must say how to leave it. */
 function Waiting({ doc }: { doc: LegalDoc }): ReactNode {
   return (
-    <GateCard title={legalTitle(doc)} footer={<ToHandoff />}>
+    <GateCard title={legalTitle(doc)} footer={<ToHome />}>
       <div className="mt-6 flex justify-center">
         <Spinner />
       </div>

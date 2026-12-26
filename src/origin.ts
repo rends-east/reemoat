@@ -1,16 +1,12 @@
-// Which web pages may speak to this listener: the app's own document, and one served from this computer (Q1.655).
+// Which web pages may speak to this listener: only one served from this computer (Q1.655).
 // A browser writes Origin itself and a page cannot forge it; a caller that sends none is a program and not a page.
-
-/** Where the shell serves the app from: its own scheme on macOS and Linux, this host on Windows and Android. */
-export const SHELL_ORIGINS: readonly string[] = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"];
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** `null` is what a sandboxed or file page sends, and is refused with every other foreign one. */
 export function pageOriginAllowed(origin: string | undefined): boolean {
   if (origin === undefined) return true;
-  if (SHELL_ORIGINS.includes(origin)) return true;
-  // The shell in development is Vite's page on this computer; no page from elsewhere can claim a loopback origin.
+  // Such as Vite's page in development; no page from elsewhere can claim a loopback origin.
   try {
     const url = new URL(origin);
     return url.protocol === "http:" && url.origin === origin && LOOPBACK_HOSTS.has(url.hostname);

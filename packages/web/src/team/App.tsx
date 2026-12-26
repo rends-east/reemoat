@@ -61,14 +61,9 @@ const ServerPage = lazy(() => import("./account/ServerPage").then((module) => ({
 
 const JUMPS: Record<string, string> = { d: "docs", i: "work/inbox", c: "chat", m: "work/mine", t: "work", p: "work/projects", a: "team" };
 
-/** The app's own sign-in form, served by this page's store: no device is named and the shell's doors do not exist here. */
+/** The sign-in form, served by this page's store. */
 export function provideSignIn(store: TeamStore): void {
-  provideSignInAuth({
-    login: (name, password) => store.signIn(name, password),
-    pickServer: () => {},
-    switchBack: async () => {},
-    forgetAccount: async () => {},
-  });
+  provideSignInAuth({ login: (name, password) => store.signIn(name, password) });
 }
 
 export function App({ store }: { store: TeamStore }): ReactNode {

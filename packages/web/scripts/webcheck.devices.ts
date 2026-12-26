@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
-import { check, report, storage } from "./webcheck.env.js";
-import { srcFile, stripComments } from "./webcheck.source.js";
-import { ApiError, meansDeviceKeyMissing } from "../src/http.js";
+import { check, report } from "./webcheck.env.js";
 
-process.stdout.write("\nthe gate's two entry points, devices, and a pasted link\n");
+process.stdout.write("\nthe gate's two entry points and a pasted link\n");
 
 {
   // gate.html copies team.html's head by design, with no templating step; titles are excluded since each names itself.
@@ -29,9 +27,6 @@ process.stdout.write("\nthe gate's two entry points, devices, and a pasted link\
   check("and they load different entry points", entry("team.html") !== entry("gate.html"), true);
   check("the gate loads the gate's", entry("gate.html"), "/src/gate-main.tsx");
 }
-
-const SRC = new URL("../src/", import.meta.url);
-const read = (rel: string): string => readFileSync(new URL(rel, SRC), "utf8");
 
 {
   const { isGateToken, readGateToken, readPastedGateToken } = await import("../src/gate.js");
@@ -75,84 +70,15 @@ const read = (rel: string): string => readFileSync(new URL(rel, SRC), "utf8");
   for (const doc of ["terms", "acceptable-use", "privacy"]) {
     check(`/${doc} draws the document`, parseGateRoute(`/${doc}`), { name: "legal", doc });
   }
-  check("/app is the handoff", parseGateRoute("/app"), { name: "handoff" });
-
-  // The fallback is the handoff, never not-found: this page's job is to say where the product is.
-  check("and so is anything else", parseGateRoute("/"), { name: "handoff" });
-  check("including an address belonging to the app", parseGateRoute("/settings"), { name: "handoff" });
-  check("and one that names nothing", parseGateRoute("/nope"), { name: "handoff" });
+  // The fallback is the home card, never not-found.
+  check("and so is anything else", parseGateRoute("/"), { name: "home" });
+  check("including an address belonging to the app", parseGateRoute("/settings"), { name: "home" });
+  check("and one that names nothing", parseGateRoute("/nope"), { name: "home" });
 
   check("a trailing slash changes nothing", parseGateRoute("/reset/"), { name: "gate", screen: "reset" });
   check("nor does a doubled leading one", parseGateRoute("//reset"), { name: "gate", screen: "reset" });
 
   // Nothing decodes: a bare decodeURIComponent over a lone % throws URIError during module evaluation.
-  check("a lone percent does not throw", parseGateRoute("/%"), { name: "handoff" });
-  check("nor does an incomplete escape", parseGateRoute("/re%zzset"), { name: "handoff" });
-}
-
-{
-  const cp = await import("../src/cp.js");
-
-  storage.clear();
-  check("nothing stored is no device", cp.currentDevice(), null);
-
-  cp.rememberDevice("dv_abc123");
-  check("a registered device is remembered", cp.currentDevice(), "dv_abc123");
-
-  // Signing out keeps the device, or every sign-out registers another row for the same computer.
-  cp.setSession("rs_0123456789abcdef0123456789abcdef");
-  cp.clearSession();
-  check("⭐ signing out keeps the device", cp.currentDevice(), "dv_abc123");
-  check("and really did clear the credential", cp.currentCredential(), null);
-
-  cp.forgetDevice();
-  check("⭐ and a retirement gives it up", cp.currentDevice(), null);
-
-  const cpSrc = stripComments(read("cp.ts"));
-  const credentialKey = /const CREDENTIAL_STORAGE = "([^"]+)"/.exec(cpSrc)?.[1] ?? "";
-  const deviceKey = /const DEVICE_STORAGE = "([^"]+)"/.exec(cpSrc)?.[1] ?? "";
-  report("both storage keys were found", credentialKey.length > 0 && deviceKey.length > 0, `${credentialKey} / ${deviceKey}`);
-  check("and they are not the same name", credentialKey === deviceKey, false);
-  // A device key under a LEGACY_STORAGE name would be swept by setSession on every sign-in.
-  const legacy = /const LEGACY_STORAGE = \[([^\]]*)\]/.exec(cpSrc)?.[1] ?? "";
-  report("the legacy list was found", legacy.length > 0, legacy.trim());
-  check("and the device key is not one of them", legacy.includes(deviceKey), false);
-}
-
-// Source reads only: registerDevice answers null outside the shell, and relaycheck drives the server half.
-
-{
-  const cpSrc = stripComments(srcFile("cp.ts"));
-
-  check("the registration carries the shell's device key", /publicKey/.test(cpSrc), true);
-  check("read off the boot payload rather than invented", /nativeBoot\(\)\?\.devicePublicKey/.test(cpSrc), true);
-
-  check("the code is what it keys on", meansDeviceKeyMissing(new ApiError(409, "device_key_required", "no key")), true);
-  check(
-    "and a different 409 is not it",
-    meansDeviceKeyMissing(new ApiError(409, "device_needs_session", "no session")),
-    false,
-  );
-  check("nor is a transport failure", meansDeviceKeyMissing(new TypeError("offline")), false);
-}
-
-// webcheck.plugin-protocol.ts never looks in control-plane files, so DeviceRecord is compared with DeviceRow here, as a census.
-
-{
-  const fieldsOf = (source: string, name: string): string[] => {
-    const body = new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(stripComments(source))?.[1] ?? "";
-    return [...body.matchAll(/^\s*(\w+)\??:/gm)].map((one) => one[1] ?? "");
-  };
-
-  const served = fieldsOf(readFileSync(new URL("../../control-plane/src/devices.ts", import.meta.url), "utf8"), "DeviceRow");
-  const mirrored = fieldsOf(read("wire.ts"), "DeviceRecord");
-
-  report("both sides of the mirror were found", served.length > 0 && mirrored.length > 0, `${String(served.length)} served, ${String(mirrored.length)} mirrored`);
-  check("⭐ every field the control plane serves on a device row is declared here", served.filter((field) => !mirrored.includes(field)), []);
-  check("including the pair the encryption put there", [mirrored.includes("hasKey"), mirrored.includes("keySetAt")], [true, true]);
-
-  // Optional on the mirror: an older control plane sends neither, and undefined means nobody said, not false.
-  const mirrorSource = stripComments(read("wire.ts"));
-  check("the mirror declares them optional", /hasKey\?: boolean;/.test(mirrorSource) && /keySetAt\?: number \| null;/.test(mirrorSource), true);
-
+  check("a lone percent does not throw", parseGateRoute("/%"), { name: "home" });
+  check("nor does an incomplete escape", parseGateRoute("/re%zzset"), { name: "home" });
 }

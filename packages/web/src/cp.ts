@@ -1,31 +1,19 @@
 import type { AuthFailure } from "./account";
-import { authFailure, WrongAccount } from "./account";
+import { authFailure } from "./account";
 import { ApiError, readJson, withTimeout } from "./http";
 import { parseInstanceConfig } from "./instance";
-import type { CpInit } from "./native";
-import {
-  bindNativeCredential,
-  clearNativeCredential,
-  cpSend,
-  deviceLabel,
-  inNativeShell,
-  nativeBoot,
-  setNativeDevice,
-} from "./native";
 import { getPasskey, type CreationOptions, type PasskeyAnswer, type RequestOptions } from "./webauthn";
 import type { ConfigField, InstanceConfig } from "./instance";
 import type {
   AdminUser,
   CreatedMachine,
   CreatedUser,
-  DeviceRecord,
   EnrollmentCode,
   IssuedToken,
   MachineLinkAnswer,
   MachinePermissions,
   HiddenMachine,
   MachineRecord,
-  MachineVisibility,
   Me,
   SessionRecord,
   SessionToken,
@@ -37,12 +25,16 @@ const CREDENTIAL_STORAGE = "reemoat.credential";
 // Never renamed with the product: with one string in both, `setSession` deletes the credential it has just written (Q7.71).
 const LEGACY_STORAGE = ["remoslop.credential", "remoslop.apiKey"];
 
-/** This browser's device on this origin. A key of its own because it outlives a sign-out: the next sign-in re-binds its row. */
-const DEVICE_STORAGE = "reemoat.device";
-
 const CP_TIMEOUT_MS = 10_000;
 
 export type CredentialKind = "session" | "api_key";
+
+interface CpInit {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+}
 
 export interface Credential {
   value: string;
@@ -71,14 +63,7 @@ export function authHeader(credential: Credential | null): Record<string, string
   return { authorization: `Bearer ${credential.value}` };
 }
 
-// Native: the credential lives in the OS keyring keyed by server and account, and arrives async via adoptHydratedCredential (Q1.651).
-let credential: Credential | null = inNativeShell() ? null : readStoredCredential();
-
-/** A credential adopted meanwhile is newer than the keyring's and wins. */
-export function adoptHydratedCredential(value: string | null): void {
-  if (value === null || credential !== null) return;
-  credential = { value, kind: credentialKind(value) };
-}
+let credential: Credential | null = readStoredCredential();
 
 function readStoredCredential(): Credential | null {
   try {
@@ -105,8 +90,6 @@ export function currentCredential(): Credential | null {
 
 export function setSession(token: string): void {
   credential = { value: token.trim(), kind: credentialKind(token.trim()) };
-  // Native: memory only. The host already filed the token against its account, and webview storage must hold no copy.
-  if (inNativeShell()) return;
   try {
     window.localStorage.setItem(CREDENTIAL_STORAGE, credential.value);
     // Sweep the legacy names on every write, or the next load re-adopts a token somebody signed out of.
@@ -118,59 +101,11 @@ export function setSession(token: string): void {
 
 export function clearSession(): void {
   credential = null;
-  // The device is deliberately kept: signing out ends a session, not this computer's registration.
-  if (inNativeShell()) {
-    clearNativeCredential();
-    return;
-  }
   try {
     window.localStorage.removeItem(CREDENTIAL_STORAGE);
     for (const key of LEGACY_STORAGE) window.localStorage.removeItem(key);
   } catch {
     // Nothing to do; the in-memory value is already cleared.
-  }
-}
-
-/** Drops only the in-memory credential, for a server switch; the keyring entry stays so switching back asks nothing (Q7.148). */
-export function detachSession(): void {
-  credential = null;
-}
-
-export function currentDevice(): string | null {
-  if (inNativeShell()) return nativeBoot()?.deviceId ?? null;
-  try {
-    const held = window.localStorage.getItem(DEVICE_STORAGE);
-    return held === null || held.length === 0 ? null : held;
-  } catch {
-    return null;
-  }
-}
-
-export function deviceBound(): boolean {
-  return !inNativeShell() || nativeBoot()?.deviceBound !== false;
-}
-
-export function rememberDevice(id: string): void {
-  if (inNativeShell()) {
-    setNativeDevice(id);
-    return;
-  }
-  try {
-    window.localStorage.setItem(DEVICE_STORAGE, id);
-  } catch {
-    // See `currentDevice`: in-memory-only is a working degraded mode.
-  }
-}
-
-export function forgetDevice(): void {
-  if (inNativeShell()) {
-    setNativeDevice(null);
-    return;
-  }
-  try {
-    window.localStorage.removeItem(DEVICE_STORAGE);
-  } catch {
-    // Nothing to do.
   }
 }
 
@@ -194,7 +129,7 @@ async function cpFetch<T>(path: string, init: CpInit = {}): Promise<T> {
   if (headers === null) throw new ApiError(401, "missing_api_key", "not signed in");
   if (init.body !== undefined) headers["content-type"] = "application/json";
 
-  const response = await cpSend(path, { ...init, headers, signal: withTimeout(CP_TIMEOUT_MS) });
+  const response = await fetch(path, { ...init, headers, signal: withTimeout(CP_TIMEOUT_MS) });
   try {
     return await readJson<T>(response);
   } catch (error) {
@@ -209,7 +144,7 @@ async function cpFetch<T>(path: string, init: CpInit = {}): Promise<T> {
 }
 
 async function publicPost<T>(path: string, body: unknown): Promise<T> {
-  const response = await cpSend(path, {
+  const response = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -220,7 +155,7 @@ async function publicPost<T>(path: string, body: unknown): Promise<T> {
 
 /** Parsed, never cast: the server's shape is not InstanceConfig's, and an unreadable body throws. */
 export async function instanceConfig(): Promise<InstanceConfig> {
-  const response = await cpSend("/v1/instance", { signal: withTimeout(CP_TIMEOUT_MS) });
+  const response = await fetch("/v1/instance", { signal: withTimeout(CP_TIMEOUT_MS) });
   const config = parseInstanceConfig(await readJson<unknown>(response));
   if (config === null) throw new Error("this control plane described itself in a shape this client cannot read");
   return config;
@@ -252,13 +187,6 @@ export async function requestPasswordReset(email: string): Promise<void> {
 
 export function consumePasswordReset(token: string, newPassword: string): Promise<SessionToken & { apiKeysActive: number }> {
   return publicPost<SessionToken & { apiKeysActive: number }>("/v1/reset", { token, newPassword });
-}
-
-export class AccountAlreadyOpen extends Error {
-  constructor(readonly account: string | null) {
-    super("that account is already on this computer");
-    this.name = "AccountAlreadyOpen";
-  }
 }
 
 export interface SecondStep {
@@ -369,7 +297,6 @@ export const pictureVersions = (ids: readonly string[]): Promise<Record<string, 
   cpFetch<{ pictures: Record<string, number> }>(`/v1/pictures?ids=${ids.map(encodeURIComponent).join(",")}`).then((answer) => answer.pictures);
 export const adminDisableSecondFactor = (userId: string): Promise<unknown> => send("DELETE", `/v1/admin/users/${encodeURIComponent(userId)}/two-factor`);
 
-/** Bytes rather than JSON, so from a browser only: the native shell's bridge carries text. */
 function cpBytes(path: string, init: RequestInit): Promise<Response> {
   const headers = authHeader(credential);
   if (headers === null) throw new ApiError(401, "missing_api_key", "not signed in");
@@ -382,14 +309,12 @@ export async function putPicture(picture: Blob): Promise<{ picture: number }> {
 }
 
 export async function pictureBlob(userId: string, version: number): Promise<Blob | null> {
-  if (inNativeShell()) return null;
   const response = await cpBytes(`/v1/users/${encodeURIComponent(userId)}/picture?v=${version}`, {});
   return response.ok ? response.blob() : null;
 }
 
 async function passwordSession(name: string, password: string): Promise<SessionToken> {
-  // Names no device: in the shell the device belongs to the account this request discovers, so registration follows in bootstrap.
-  const response = await cpSend("/v1/login", {
+  const response = await fetch("/v1/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name, password }),
@@ -401,83 +326,8 @@ async function passwordSession(name: string, password: string): Promise<SessionT
 /** `answered` is a session got another way, which is adopted the same. */
 export async function login(name: string, password: string, answered?: SessionToken): Promise<Me> {
   const body = answered ?? (await passwordSession(name, password));
-  if (inNativeShell()) {
-    // Native: adopt only once the host answers bound; any other answer leaves the page holding nothing (Q1.651).
-    const bound = await bindNativeCredential(body.token);
-    if (bound.outcome === "adopted" || bound.outcome === "existing") throw new AccountAlreadyOpen(bound.account);
-    if (bound.outcome === "refused") throw new WrongAccount();
-    if (bound.outcome !== "bound") throw new Error("this computer did not keep that sign-in");
-  }
   setSession(body.token);
   return body.user;
-}
-
-function describeDevice(): { id?: string; name: string; platform: string; publicKey?: string } | null {
-  const label = deviceLabel();
-  if (label === null) return null;
-  const held = currentDevice();
-  const key = nativeBoot()?.devicePublicKey ?? undefined;
-  return {
-    ...(held === null ? {} : { id: held }),
-    ...label,
-    ...(key === undefined ? {} : { publicKey: key }),
-  };
-}
-
-/** Single-flight: a sign-in and a device_key_required mint can both call it, and two calls would register two rows. */
-export function registerDevice(): Promise<string | null> {
-  registering ??= registerOnce().finally(() => {
-    registering = null;
-  });
-  return registering;
-}
-
-let registering: Promise<string | null> | null = null;
-
-async function registerOnce(): Promise<string | null> {
-  const device = describeDevice();
-  if (device === null) return null;
-  const body = await cpFetch<{ id: string; hasKey?: boolean }>("/v1/me/devices", {
-    method: "POST",
-    body: JSON.stringify(device),
-  });
-  rememberDevice(body.id);
-  noteDeviceNamed(body.id, device.name);
-  return body.id;
-}
-
-const DEVICE_NAMED = "reemoat.deviceNamed.";
-
-function noteDeviceNamed(id: string, name: string): void {
-  try {
-    window.localStorage.setItem(DEVICE_NAMED + id, name);
-  } catch {
-    // Unwritten means the next launch says the name again, which changes nothing.
-  }
-}
-
-/** The server was last told another name than this device goes by now: every Android phone was "localhost" to it (Q1.665). */
-export function deviceNameOwed(): boolean {
-  const held = currentDevice();
-  const label = deviceLabel();
-  if (held === null || label === null) return false;
-  try {
-    return window.localStorage.getItem(DEVICE_NAMED + held) !== label.name;
-  } catch {
-    return false;
-  }
-}
-
-export async function devices(): Promise<{ devices: DeviceRecord[]; limit: number }> {
-  return await cpFetch<{ devices: DeviceRecord[]; limit: number }>("/v1/me/devices");
-}
-
-/** `current` is asked for every device but this one, by the server too (Q1.667). */
-export function revokeDevice(id: string, current?: string): Promise<{ revoked: boolean; sessionsRevoked: number }> {
-  return cpFetch<{ revoked: boolean; sessionsRevoked: number }>(`/v1/me/devices/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    body: JSON.stringify({ currentPassword: current }),
-  });
 }
 
 export async function logout(): Promise<void> {
@@ -538,9 +388,22 @@ export interface ApiKeyRecord {
   createdAt: number;
   revokedAt: number | null;
   lastUsedAt?: number | null;
+  name: string;
+  scopes: string[];
+  workspaceId: string | null;
+  expiresAt: number | null;
+  expired: boolean;
   // The key a script reaches machines with; undefined from an older control plane, null while it holds none.
   publicKey?: string | null;
   approved?: boolean;
+}
+
+/** `days` 0 is no end; a null workspace is all of them. */
+export interface NewKey {
+  name: string;
+  days: number;
+  scopes: string[];
+  workspaceId: string | null;
 }
 
 export async function myKeys(): Promise<ApiKeyRecord[]> {
@@ -554,10 +417,10 @@ export function revokeMyKey(keyId: string): Promise<{ revoked: boolean }> {
 }
 
 /** `current` is undefined only for an account that has no password to give (Q1.667). */
-export function mintMyKey(current: string | undefined): Promise<{ apiKey: string }> {
+export function mintMyKey(current: string | undefined, wanted: NewKey): Promise<{ apiKey: string }> {
   return cpFetch<{ apiKey: string }>("/v1/me/keys", {
     method: "POST",
-    body: JSON.stringify({ currentPassword: current }),
+    body: JSON.stringify({ ...wanted, currentPassword: current }),
   });
 }
 
@@ -593,24 +456,6 @@ export interface Approval {
 export async function machines(): Promise<MachineListing> {
   const body = await cpFetch<{ machines: MachineRecord[]; hidden?: HiddenMachine[]; approval?: Approval }>("/v1/machines");
   return { machines: body.machines, hidden: Array.isArray(body.hidden) ? body.hidden : [], approval: body.approval ?? null };
-}
-
-/** Only what is named changes. The asking device is always kept on the list, so this can never hide a machine from itself. */
-export function saveVisibility(
-  id: string,
-  patch: { mode?: MachineVisibility["mode"]; devices?: string[]; agents?: boolean | null },
-): Promise<{ machineId: string; visibility: MachineVisibility }> {
-  return cpFetch<{ machineId: string; visibility: MachineVisibility }>(`/v1/machines/${encodeURIComponent(id)}/visibility`, {
-    method: "PUT",
-    body: JSON.stringify(patch),
-  });
-}
-
-/** For the computer the machine runs on, signed in under a device the list does not hold. */
-export function showMachineHere(id: string): Promise<{ machineId: string; visibility: MachineVisibility }> {
-  return cpFetch<{ machineId: string; visibility: MachineVisibility }>(`/v1/machines/${encodeURIComponent(id)}/visibility/me`, {
-    method: "POST",
-  });
 }
 
 export function renameMachine(id: string, name: string): Promise<{ id: string; name: string; owned: boolean }> {
@@ -652,14 +497,6 @@ export async function linkMachine(id: string): Promise<MachineLinkAnswer> {
     ...(typeof body.isolated === "boolean" ? { isolated: body.isolated } : {}),
     ...(typeof body.policyAt === "number" && Number.isFinite(body.policyAt) ? { policyAt: body.policyAt } : {}),
   };
-}
-
-/** The account's switch for messages between agents, every machine it owns included. Q2.244. */
-export function saveAccountPermissions(agentMessaging: boolean): Promise<{ agentMessaging: boolean; policyAt: number }> {
-  return cpFetch<{ agentMessaging: boolean; policyAt: number }>("/v1/me/permissions", {
-    method: "PUT",
-    body: JSON.stringify({ agentMessaging }),
-  });
 }
 
 /** One machine's own switches, only the ones named; the answer is that machine's, never the account's. */

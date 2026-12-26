@@ -31,7 +31,7 @@ export const sleep = (ms: number): Promise<void> => new Promise((resolve) => set
 
 export const storage = new Map<string, string>();
 (globalThis as Record<string, unknown>)["window"] = {
-  // Read by native.ts's controlPlaneOrigin(); add only fields a real browser answers the same way.
+  // Add only fields a real browser answers the same way.
   location: { href: "http://127.0.0.1/", origin: "http://127.0.0.1", protocol: "http:" },
   localStorage: {
     getItem: (key: string): string | null => storage.get(key) ?? null,

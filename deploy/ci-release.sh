@@ -1,5 +1,5 @@
 #!/bin/sh
-# Release verbs plan|image|manifest|app|publish, each re-running every gate; GH, DOCKER, TAURI, NODE, APKSIGNER and RELEASE_ROOT are seams deploycheck stubs.
+# Release verbs plan|image|manifest|publish, each re-running every gate; GH, DOCKER and RELEASE_ROOT are seams deploycheck stubs.
 set -eu
 
 GH=${GH:-gh}
@@ -16,24 +16,9 @@ RELEASE_PLATFORM=${RELEASE_PLATFORM:-$RELEASE_PLATFORMS}
 
 RELEASE_LATEST=${RELEASE_LATEST:-1}
 
-# Every target needs a check.yml native leg (deploycheck pairs the two); `-` not `:-`, because an empty list means publish no app.
-RELEASE_APP_TARGETS=${RELEASE_APP_TARGETS-macos-arm64 macos-x64 linux-x64 windows-x64 android}
-RELEASE_APP_TARGET=${RELEASE_APP_TARGET:-}
-
-RELEASE_ANDROID_KEYSTORE=${RELEASE_ANDROID_KEYSTORE:-}
-RELEASE_ANDROID_KEYSTORE_PASSWORD=${RELEASE_ANDROID_KEYSTORE_PASSWORD:-}
-RELEASE_ANDROID_KEY_ALIAS=${RELEASE_ANDROID_KEY_ALIAS:-}
-RELEASE_ANDROID_KEY_PASSWORD=${RELEASE_ANDROID_KEY_PASSWORD:-}
-
-TAURI=${TAURI:-tauri}
-NODE=${NODE:-node}
-
-APKSIGNER=${APKSIGNER:-}
-
 RELEASE_WORK=${RELEASE_WORK:-${RUNNER_TEMP:-/tmp}/reemoat-release}
 RELEASE_NOTES_FILE=${RELEASE_NOTES_FILE:-$RELEASE_WORK/notes.md}
 RELEASE_DIGEST_DIR=${RELEASE_DIGEST_DIR:-$RELEASE_WORK/digests}
-RELEASE_APP_DIR=${RELEASE_APP_DIR:-$RELEASE_WORK/apps}
 
 fail() {
   echo "$@" >&2
@@ -42,9 +27,9 @@ fail() {
 
 verb=${1:-}
 case "$verb" in
-  plan | image | manifest | app | publish) ;;
-  "") fail "usage: deploy/ci-release.sh plan|image|manifest|app|publish" ;;
-  *) fail "unknown verb \"$verb\". One of: plan, image, manifest, app, publish" ;;
+  plan | image | manifest | publish) ;;
+  "") fail "usage: deploy/ci-release.sh plan|image|manifest|publish" ;;
+  *) fail "unknown verb \"$verb\". One of: plan, image, manifest, publish" ;;
 esac
 
 R=$RELEASE_ROOT
@@ -230,150 +215,14 @@ emit() {
   return 0
 }
 
-app_product=$(json_field "$R/packages/native/src-tauri/tauri.conf.json" productName)
-require_read "packages/native/src-tauri/tauri.conf.json (productName)" "$app_product"
-
-app_known="macos-arm64 macos-x64 linux-x64 linux-arm64 windows-x64 android"
-
-app_triple() {
-  case "$1" in
-    macos-arm64) echo "aarch64-apple-darwin" ;;
-    macos-x64) echo "x86_64-apple-darwin" ;;
-    linux-x64) echo "x86_64-unknown-linux-gnu" ;;
-    linux-arm64) echo "aarch64-unknown-linux-gnu" ;;
-    windows-x64) echo "x86_64-pc-windows-msvc" ;;
-    android) echo "" ;;
-    *) return 1 ;;
-  esac
-}
-
-# full carries the Node runtime and src/, client neither; decided by whether the platform overlay drops externalBin.
-app_profile() {
-  _overlay=""
-  case "$1" in
-    macos-*) _overlay="" ;;
-    linux-*) _overlay="tauri.linux.conf.json" ;;
-    windows-*) _overlay="tauri.windows.conf.json" ;;
-    android) _overlay="tauri.android.conf.json" ;;
-    *) return 1 ;;
-  esac
-  if [ -z "$_overlay" ]; then
-    echo "full"
-  elif grep -q '"externalBin": *null' "$R/packages/native/src-tauri/$_overlay" 2>/dev/null; then
-    echo "client"
-  else
-    fail "refusing $RELEASE_TAG: $_overlay does not take the daemon payload away.
-
-  Every platform but macOS ships a client build, and the overlay is where that is
-  said. Either it carries \"externalBin\": null and \"resources\": null, or this
-  target is a daemon host and the table in deploy/ci-release.sh is out of date
-  with .claude/rules/native-packaging.md."
-  fi
-}
-
-# No android arm on purpose: android is its own app-android job rather than a matrix leg.
-app_runner() {
-  case "$1" in
-    macos-arm64 | macos-x64) echo "macos-latest" ;;
-    linux-x64) echo "ubuntu-latest" ;;
-    linux-arm64) echo "ubuntu-24.04-arm" ;;
-    windows-x64) echo "windows-latest" ;;
-    *) return 1 ;;
-  esac
-}
-
-# zipdir uses ditto because zip -r flattens the framework symlinks inside a .app.
-app_artifacts() {
-  _t=$(app_triple "$1") || return 1
-  _b="packages/native/src-tauri/target/$_t/release/bundle"
-  case "$1" in
-    macos-*)
-      echo "$_b/macos/*.app|zipdir|$app_product-$VERSION-$1.app.zip" ;;
-    linux-*)
-      echo "$_b/deb/*.deb|copy|$app_product-$VERSION-$1.deb"
-      echo "$_b/appimage/*.AppImage|copy|$app_product-$VERSION-$1.AppImage" ;;
-    windows-*)
-      echo "$_b/nsis/*-setup.exe|copy|$app_product-$VERSION-$1-setup.exe" ;;
-    # Named exactly, never a glob: AGP writes app-universal-release-unsigned.apk when the build saw no signing key.
-    android)
-      echo "packages/native/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk|copy|$app_product-$VERSION-android.apk" ;;
-    *) return 1 ;;
-  esac
-}
-
-# Validates every name first: app_artifacts fails inside a pipeline, where set -e (no pipefail) never sees it.
-app_check_targets() {
-  for _target in $RELEASE_APP_TARGETS; do
-    app_triple "$_target" >/dev/null 2>&1 || fail \
-      "refusing $RELEASE_TAG: RELEASE_APP_TARGETS names \"$_target\", which is not a target this release knows.
-
-  One of: $app_known
-
-  A name the table does not know contributes no artifact and no asset name, so
-  every gate below would pass and the release would be published without it."
-  done
-}
-
-# Must not call app_check_targets: callers run this inside command substitution, where fail exits only the subshell.
-app_asset_names() {
-  for _target in $RELEASE_APP_TARGETS; do
-    app_artifacts "$_target" | while IFS='|' read -r _glob _how _name; do
-      echo "$_name"
-    done
-  done
-}
-
 case "$verb" in
 
   plan)
-    app_check_targets
-    app_seen=""
-    for app_name in $(app_asset_names); do
-      case " $app_seen " in
-        *" $app_name "*) fail "refusing $RELEASE_TAG: two targets both produce $app_name.
-
-  GitHub resolves releases/latest/download/<name> on the asset name, so one would
-  win and the other would be a download nobody can reach. Fix app_artifacts() in
-  deploy/ci-release.sh." ;;
-      esac
-      app_seen="$app_seen $app_name"
-    done
-
-    # The Android secrets are deliberately not checked here: only the app-android job can read them.
-
     mkdir -p "$RELEASE_WORK"
     printf '%s\n' "$notes" > "$RELEASE_NOTES_FILE"
-    # AGPL section 6 source offer naming this tag, since bundle.licenseFile does not reach a .app.
-    printf '\n---\n\nThese builds are AGPL-3.0-only, and conveying a binary is a distribution.\nThe corresponding source for this release is the `Source code` archive on this\npage and %s/tree/%s.\n' \
+    # AGPL section 6 source offer naming this tag.
+    printf '\n---\n\nWhat this release publishes is AGPL-3.0-only.\nThe corresponding source for this release is the `Source code` archive on this\npage and %s/tree/%s.\n' \
       "$source_url" "$RELEASE_TAG" >> "$RELEASE_NOTES_FILE"
-    # An empty GitHub Actions matrix fails rather than skips, so app_desktop and app_android gate the jobs.
-    app_matrix='{"include":['
-    app_desktop=""
-    app_android=""
-    _first=1
-    for app_target in $RELEASE_APP_TARGETS; do
-      if [ "$app_target" = "android" ]; then
-        app_android="1"
-        continue
-      fi
-      app_target_runner=$(app_runner "$app_target") || fail \
-        "refusing $RELEASE_TAG: $app_target has no runner in app_runner().
-
-  It is a known target — app_triple() and app_artifacts() both answer for it — so
-  this is one table extended in three places and not the fourth. A leg with no
-  runner is a matrix entry GitHub cannot schedule, which fails the whole run
-  before a single gate above has been read."
-      [ "$_first" = "1" ] || app_matrix="$app_matrix,"
-      _first=0
-      app_matrix="$app_matrix{\"target\":\"$app_target\",\"triple\":\"$(app_triple "$app_target")\",\"runner\":\"$app_target_runner\"}"
-      app_desktop="${app_desktop:+$app_desktop }$app_target"
-    done
-    app_matrix="$app_matrix]}"
-
-    emit app_targets "$RELEASE_APP_TARGETS"
-    emit app_matrix "$app_matrix"
-    emit app_desktop "$app_desktop"
-    emit app_android "$app_android"
     emit version "$VERSION"
     emit tag "$RELEASE_TAG"
     emit image "$RELEASE_IMAGE"
@@ -461,175 +310,6 @@ case "$verb" in
     emit image "$RELEASE_IMAGE"
     ;;
 
-  app)
-    [ -n "$RELEASE_APP_TARGET" ] || fail "refusing $RELEASE_TAG: \`app\` needs RELEASE_APP_TARGET.
-
-  One of: $app_known
-  release.yml's \`app\` matrix sets it, out of the JSON \`plan\` emits; nothing here
-  guesses a default, because a default would be one platform's build published
-  under every other one's name."
-
-    app_triple "$RELEASE_APP_TARGET" >/dev/null 2>&1 || fail \
-      "refusing $RELEASE_TAG: \"$RELEASE_APP_TARGET\" is not a target this release knows.
-
-  One of: $app_known
-
-  Adding one is a line in app_triple()/app_artifacts() here **and** a matrix entry
-  in check.yml's native job, in that order. Publishing a target no check has ever
-  built would make its first build in this project's history happen on the release
-  path."
-
-    case " $RELEASE_APP_TARGETS " in
-      *" $RELEASE_APP_TARGET "*) ;;
-      *) fail "refusing $RELEASE_TAG: $RELEASE_APP_TARGET is a known target and is not in RELEASE_APP_TARGETS.
-
-  A leg building an artifact this release does not publish is a matrix that has
-  drifted from the list — which release.yml cannot do on its own any more,
-  because plan computes that matrix *from* this list and deploycheck drives the
-  computation. What reaches here is a RELEASE_APP_TARGET set by hand: a re-run
-  with an edited environment, or this verb run from a checkout. Add the name to
-  RELEASE_APP_TARGETS, or do not ask for it." ;;
-    esac
-
-    app_target_triple=$(app_triple "$RELEASE_APP_TARGET")
-    app_target_profile=$(app_profile "$RELEASE_APP_TARGET")
-    mkdir -p "$RELEASE_APP_DIR"
-
-    # A client leg refuses a runtime staged by an earlier run, because tauri-build copies whatever it finds.
-    if [ "$app_target_profile" = "full" ]; then
-      echo "staging the daemon payload for $app_target_triple"
-      "$NODE" "$R/packages/native/scripts/build-daemon.mjs" "$app_target_triple"
-      [ -f "$R/packages/native/src-tauri/target/daemon/scripts/daemon.ts" ] \
-        || fail "refusing $RELEASE_TAG: $RELEASE_APP_TARGET is a daemon-host build and nothing was staged.
-
-  build-daemon.mjs reported success and wrote its payload somewhere this cannot
-  find. \`pnpm native:stage\` from a checkout is the same command."
-    else
-      stale=""
-      [ -d "$R/packages/native/src-tauri/target/daemon" ] && stale="$stale target/daemon"
-      for f in "$R/packages/native/src-tauri/binaries"/node-*; do
-        [ -e "$f" ] && stale="$stale binaries/$(basename "$f")"
-      done
-      [ -z "$stale" ] || fail "refusing $RELEASE_TAG: $RELEASE_APP_TARGET is a client build and a staged runtime is still here:$stale
-
-  A client build carries no Node payload — docs/NATIVE.md's *What runs where* has
-  the reason per platform. The bundler copies what it finds, so this is 130 MB
-  shipped to people it can never run for. Delete it, or build this target on a
-  runner that never staged one."
-    fi
-
-    # No --bundles: the kinds come from bundle.targets in the platform overlay.
-    echo "building $RELEASE_APP_TARGET ($app_target_profile) for $RELEASE_TAG"
-    if [ "$RELEASE_APP_TARGET" = "android" ]; then
-      android_missing=""
-      [ -n "$RELEASE_ANDROID_KEYSTORE" ] || android_missing="$android_missing RELEASE_ANDROID_KEYSTORE"
-      [ -n "$RELEASE_ANDROID_KEYSTORE_PASSWORD" ] || android_missing="$android_missing RELEASE_ANDROID_KEYSTORE_PASSWORD"
-      [ -n "$RELEASE_ANDROID_KEY_ALIAS" ] || android_missing="$android_missing RELEASE_ANDROID_KEY_ALIAS"
-      [ -n "$RELEASE_ANDROID_KEY_PASSWORD" ] || android_missing="$android_missing RELEASE_ANDROID_KEY_PASSWORD"
-      [ -z "$android_missing" ] || fail "refusing $RELEASE_TAG: android is being built and$android_missing is unset.
-
-  All four are repository secrets. An unsigned APK installs on nothing, and one
-  signed with a throwaway key can never be replaced on a device that took it —
-  Android refuses an upgrade whose signer changed."
-      # Key dir from mktemp, outside RELEASE_WORK, with the trap armed before the write and umask 077 around it.
-      android_key_dir=$(mktemp -d "${TMPDIR:-/tmp}/reemoat-android-key.XXXXXX")
-      trap 'rm -rf "$android_key_dir"' EXIT INT TERM
-      ANDROID_KEYSTORE_PATH="$android_key_dir/android-release.jks"
-      (umask 077 && printf '%s' "$RELEASE_ANDROID_KEYSTORE" | base64 -d > "$ANDROID_KEYSTORE_PATH")
-      [ -s "$ANDROID_KEYSTORE_PATH" ] || fail "refusing $RELEASE_TAG: RELEASE_ANDROID_KEYSTORE decoded to nothing.
-
-  The secret is the keystore, base64-encoded. An empty decode means it was pasted
-  truncated or in the wrong encoding. Nothing was signed, and nothing was left on
-  disk."
-      ANDROID_KEYSTORE_PASSWORD=$RELEASE_ANDROID_KEYSTORE_PASSWORD
-      ANDROID_KEY_ALIAS=$RELEASE_ANDROID_KEY_ALIAS
-      ANDROID_KEY_PASSWORD=$RELEASE_ANDROID_KEY_PASSWORD
-      export ANDROID_KEYSTORE_PATH ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
-      (cd "$R/packages/native" && "$TAURI" android build --apk)
-
-      # A reused Gradle daemon can build without the signing env, so the signature is verified rather than assumed.
-      if [ -z "$APKSIGNER" ]; then
-        for _candidate in "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/nonexistent}}"/build-tools/*/apksigner; do
-          if [ -x "$_candidate" ]; then APKSIGNER=$_candidate; fi
-        done
-      fi
-      [ -n "$APKSIGNER" ] || fail "refusing $RELEASE_TAG: no apksigner under \$ANDROID_HOME/build-tools.
-
-  It ships with the Android SDK build-tools, which this build already needed. Set
-  APKSIGNER to it, or install that package. Publishing without it would mean
-  taking \"the APK is signed\" on the strength of four variables having been
-  exported — which is the thing a reused Gradle daemon can silently make untrue."
-      android_apk=$R/packages/native/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
-      [ -f "$android_apk" ] || fail "refusing $RELEASE_TAG: the build produced no app-universal-release.apk.
-
-  AGP appends -unsigned to a release APK when the release build type carries no
-  signingConfig, so look for app-universal-release-unsigned.apk beside it: that is
-  a Gradle daemon started before these secrets existed, which configured the build
-  without them. \`./gradlew --stop\` first, or build with \`--no-daemon\`."
-      "$APKSIGNER" verify "$android_apk" || fail "refusing $RELEASE_TAG: $android_apk is not validly signed.
-
-  The four secrets were exported and the build produced an APK at the signed name,
-  so the signature itself is what failed. An APK published like this installs on
-  nothing, and the name it would carry is the one people fetch from
-  releases/latest/download."
-
-      # Needs v1 and v2 schemes, checked from API 23 because apksigner ignores v1 at minSdk 24; the printed lines are read, not the exit status.
-      android_schemes=$("$APKSIGNER" verify --verbose --min-sdk-version 23 "$android_apk" 2>&1) || true
-      for android_scheme in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)"; do
-        case "$android_schemes" in
-          *"Verified using $android_scheme: true"*) ;;
-          *) fail "refusing $RELEASE_TAG: $android_apk does not verify using the $android_scheme.
-
-  The signature itself verified above, so this is a scheme the build left out
-  rather than one that is broken. A release is signed with v1 and v2 both —
-  enableV1Signing and enableV2Signing in gen/android/app/build.gradle.kts —
-  because 0.10.1, signed with v2 alone, was refused by a OnePlus's own installer
-  while Android itself accepted it. apksigner, asked from API 23, said:
-
-$android_schemes" ;;
-        esac
-      done
-      printf '%s\n' "$android_schemes"
-    else
-      (cd "$R/packages/native" && "$TAURI" build --target "$app_target_triple")
-    fi
-
-    app_plan_file="$RELEASE_WORK/app-$RELEASE_APP_TARGET.plan"
-    app_artifacts "$RELEASE_APP_TARGET" > "$app_plan_file"
-    while IFS='|' read -r glob how name; do
-      [ -n "$glob" ] || continue
-      # shellcheck disable=SC2086 -- a glob is what this is
-      set -- $R/$glob
-      if [ ! -e "$1" ]; then
-        fail "refusing $RELEASE_TAG: nothing at $glob.
-
-  The bundler writes it at the end of a successful build, so its absence means the
-  build did not finish — or that its naming moved, in which case fix the pattern
-  in deploy/ci-release.sh rather than renaming the file."
-      fi
-      [ "$#" -eq 1 ] || fail "refusing $RELEASE_TAG: $glob matched $# files.
-
-  Picking the first of several is how a bundle left by a previous run gets
-  published under this release's name. Clean the build directory."
-      out="$RELEASE_APP_DIR/$name"
-      [ ! -e "$out" ] || fail "refusing $RELEASE_TAG: $name is already in $RELEASE_APP_DIR.
-
-  Two artifacts computed one asset name. GitHub resolves
-  releases/latest/download/<name> on the asset name, so one would silently win and
-  the other would be a download nobody can reach."
-      case "$how" in
-        zipdir) (cd "$(dirname "$1")" && ditto -c -k --keepParent --sequesterRsrc "$(basename "$1")" "$out") ;;
-        copy) cp "$1" "$out" ;;
-        *) fail "refusing $RELEASE_TAG: app_artifacts named \"$how\", which is not a way to package one." ;;
-      esac
-      bytes=$(wc -c < "$out" | tr -d ' ')
-      [ "$bytes" -gt 0 ] || fail "refusing $RELEASE_TAG: $name is empty.
-
-  The bundler exited 0 having written nothing this could package."
-      echo "app: $RELEASE_APP_TARGET $name $bytes bytes"
-    done < "$app_plan_file"
-    ;;
-
   publish)
     [ -f "$RELEASE_NOTES_FILE" ] || fail "refusing $RELEASE_TAG: no notes at $RELEASE_NOTES_FILE.
 
@@ -643,27 +323,10 @@ $android_schemes" ;;
   URL that 404s for everybody who reads it."
     cp "$RELEASE_ROOT/deploy/bootstrap.sh" "$RELEASE_WORK/install.sh"
 
-    # Missing artifacts are refused by name: a re-run of one job can download a subset, and app-android has no fail-fast.
-    app_check_targets
-    set --
-    app_missing=""
-    for app_name in $(app_asset_names); do
-      if [ -f "$RELEASE_APP_DIR/$app_name" ]; then
-        set -- "$@" "$RELEASE_APP_DIR/$app_name"
-      else
-        app_missing="$app_missing $app_name"
-      fi
-    done
-    [ -z "$app_missing" ] || fail "refusing $RELEASE_TAG: RELEASE_APP_TARGETS names artifacts this release does not have:$app_missing
-
-  Every \`app\` job was skipped, failed, or produced something under another name.
-  Re-run the failed leg — the tag and the commit do not move — or take the target
-  out of RELEASE_APP_TARGETS and say in the notes that it is not published."
-
     # What an updater checks a download against (Q4.132): one line per asset, `<sha256>  <name>`.
     sums="$RELEASE_WORK/SHA256SUMS"
     : > "$sums"
-    for asset in "$RELEASE_WORK/install.sh" "$@"; do
+    for asset in "$RELEASE_WORK/install.sh"; do
       if command -v sha256sum > /dev/null 2>&1; then
         digest=$(sha256sum "$asset" | cut -d' ' -f1)
       else
@@ -672,15 +335,14 @@ $android_schemes" ;;
       printf '%s  %s\n' "$digest" "$(basename "$asset")" >> "$sums"
     done
 
-    echo "publishing $RELEASE_TAG with $# app artifact(s), the installer and their checksums"
+    echo "publishing $RELEASE_TAG with the installer and its checksum"
     "$GH" release create "$RELEASE_TAG" \
       --title "$RELEASE_TAG" \
       --notes-file "$RELEASE_NOTES_FILE" \
       --verify-tag \
       --latest \
       "$RELEASE_WORK/install.sh" \
-      "$sums" \
-      "$@"
+      "$sums"
     ;;
 
 esac

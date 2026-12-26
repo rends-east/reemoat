@@ -59,9 +59,12 @@ export async function processes(w: World): Promise<void> {
   check("prompt", [run.prompt.includes("you are here"), run.prompt.includes("Write it."), run.prompt.includes("move the task to qa"), run.prompt.includes("in_review when")], [true, true, true, false]);
   await ask({ type: "run_started", run: run.run, attempt: 1, session: "s" });
   const agentKey = { id: "", key: run.token as string };
+  const feed = await Tape.open(`${w.url}/team/v1${at}/feed?after=0&ticket=${(await api(ann, "POST", "/tickets", {})).body.ticket}`);
+  const stepHeard = (id: string, step: string): Promise<boolean> => feed.wait((one: any) => one.kind === "run.changed" && one.data.id === id && one.data.step === step).then(() => true, () => false);
   check("agent reads processes, writes none", [(await w.call(agentKey, "GET", `${at}/processes`)).status, (await w.call(agentKey, "GET", `${at}/processes/${dev}`)).status, (await w.call(agentKey, "POST", `${at}/processes`, { name: "x", steps: [] })).status], [200, 200, 403]);
   const onward = (await w.call(agentKey, "PATCH", `${at}/tasks/${task.id}`, { status: "qa" })).body;
   check("agent moves on", [onward.status, onward.agentId, onward.outcome?.status], ["qa", tester, "queued"]);
+  check("and the page hears its run went along", await stepHeard(run.run, "qa"), true);
   await api(ann, "PATCH", `/tasks/${task.id}`, { status: "todo" });
   const stale = await w.call(agentKey, "PATCH", `${at}/tasks/${task.id}`, { status: "done" });
   check("step moved", [code(stale), stale.body.error.detail?.status, stale.body.error.detail?.by?.id === ann.id], [[409, "step_moved"], "todo", true]);

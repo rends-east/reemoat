@@ -51,8 +51,8 @@ from it.**
 
 ## It serves the gate, never the app
 
-**Nine addresses** from `packages/web/dist-gate`: the five gate screens, the three legal
-documents, `/app`. **A closed list, not an SPA fallback**: `/` and every app address
+**Eight addresses** from `packages/web/dist-gate`: the five gate screens and the three legal
+documents. **A closed list, not an SPA fallback**: `/` and every app address
 answer the error envelope; the product is not in the image.
 
 - **The gate has no off switch.** `/confirm`, `/reset` and `/verify` are opened by a mail

@@ -71,20 +71,9 @@ class GateStore implements SignInAuth {
     } catch {
       // A finished credential has already set signed_out; an outage leaves loading, which still works.
     }
-    await this.ensureDevice();
-  }
-
-  private async ensureDevice(): Promise<void> {
-    if (cp.currentDevice() !== null) return;
-    try {
-      await cp.registerDevice();
-    } catch {
-      // Bookkeeping, and total on purpose: an older control plane refuses this with a 403.
-    }
   }
 
   handleSignedOut(failure: AuthFailure): void {
-    if (failure === "device_revoked") cp.forgetDevice();
     this.patch({ phase: "signed_out", me: null, authError: signedOutText(failure) });
   }
 
@@ -92,13 +81,6 @@ class GateStore implements SignInAuth {
     await cp.logout();
     window.location.href = "/";
   }
-
-  /** Unreachable without the native shell; empty rather than throwing. */
-  pickServer(): void {}
-
-  async switchBack(): Promise<void> {}
-
-  async forgetAccount(): Promise<void> {}
 }
 
 /** Named store because a webcheck regex expects that name in Gate.tsx. Wired in gate-main.tsx, since both registrations are last-writer-wins. */

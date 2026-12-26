@@ -114,7 +114,7 @@ export function signupScreen(config: InstanceConfig | null, settled: boolean): S
 export type GateRoute =
   | { name: "gate"; screen: GateScreen }
   | { name: "legal"; doc: LegalDoc }
-  | { name: "handoff" };
+  | { name: "home" };
 
 export function parseGateRoute(pathname: string): GateRoute {
   const segment = pathname.replace(/^\/+/, "").replace(/\/+$/, "");
@@ -122,6 +122,6 @@ export function parseGateRoute(pathname: string): GateRoute {
   if (screen !== undefined) return { name: "gate", screen };
   const doc = LEGAL_DOCS.find((d) => d === segment);
   if (doc !== undefined) return { name: "legal", doc };
-  // Anything else is the handoff, never a not-found. Nothing is decoded: every value compared is an ASCII literal.
-  return { name: "handoff" };
+  // Anything else is the home card, never a not-found. Nothing is decoded: every value compared is an ASCII literal.
+  return { name: "home" };
 }

@@ -88,6 +88,7 @@ import { mailAccepts, mailHealth, NOTICE_INTERVAL_MS, sentRecently, type MailSen
 import {
   emailChanged,
   workspaceInvitation,
+  securityNotice,
   emailVerify,
   invitation,
   lifetimeText,
@@ -218,7 +219,7 @@ import {
 
 // AGPL section 13 source offer: change SOURCE_URL if you run a modified copy. identitycheck pins VERSION to package.json.
 const SOURCE_URL = "https://github.com/rends-east/reemoat";
-const VERSION = "0.15.0";
+const VERSION = "0.16.0";
 
 // Work answered before it is done. Every deferred body must stay synchronous: main.ts drains the set on SIGTERM before closing the store.
 const deferred = new Set<() => void>();
@@ -258,8 +259,6 @@ const API_KEY_PREFIX = "rk_";
 const GATE_SCREEN_PATHS = ["register", "confirm", "forgot", "reset", "verify"] as const;
 const LEGAL_DOC_PATHS = ["terms", "acceptable-use", "privacy"] as const;
 
-const APP_HANDOFF_PATH = "app";
-
 const SESSION_PREFIX = "rs_";
 
 // Bounds every body-taking route above THE LINE, where the caller is unauthenticated.
@@ -295,8 +294,7 @@ export interface ControlPlaneOptions {
   tokenTtlSeconds: number;
   // Env only, never a SETTING_KEYS row: the CSP connect-src is built from it once, at construction.
   pluginCatalogueUrl?: string | null;
-  appDownloadUrl?: string | null;
-  // The gate bundle: sign-up and recovery screens, legal documents and the handoff page. Null serves no HTML.
+  // The gate bundle: sign-up and recovery screens and legal documents. Null serves no HTML.
   gateRoot?: string | null;
   legalDocuments?: boolean;
   bootstrapScript?: string | null;
@@ -324,6 +322,33 @@ interface Caller {
   deviceId: string | null;
   /** The key that authenticated this request, so a binding can only ever be the caller's own (Q1.661). */
   apiKeyId: string | null;
+  /** What that key is held to; null for a session. */
+  key: KeyLimit | null;
+}
+
+interface KeyLimit {
+  scopes: string[];
+  workspaceId: string | null;
+  expiresAt: number | null;
+}
+
+const KEY_SCOPES = ["full", "mcp:read", "mcp:write"];
+const KEY_NAME_MAX = 64;
+const KEY_DAYS_MAX = 3650;
+const scopesOf = (stored: unknown): string[] => (typeof stored === "string" && stored !== "" ? stored.split(" ") : ["full"]);
+
+/** What a new key was asked to be, or why it cannot be. */
+function newKeyFields(body: Record<string, unknown> | null): { name: string; days: number | null; scopes: string[]; workspaceId: string | null } | string {
+  const name = typeof body?.["name"] === "string" ? body["name"].trim() : "";
+  if (name.length < 1 || name.length > KEY_NAME_MAX || /[\x00-\x1f\x7f]/.test(name)) return `name is required, 1 to ${KEY_NAME_MAX} characters`;
+  const days = body?.["days"] ?? 0;
+  if (typeof days !== "number" || !Number.isInteger(days) || days < 0 || days > KEY_DAYS_MAX) return `days is 1 to ${KEY_DAYS_MAX}, or 0 for no end`;
+  const asked = body?.["scopes"] ?? [];
+  if (!Array.isArray(asked) || !asked.every((one) => typeof one === "string" && KEY_SCOPES.includes(one))) return `scopes is a list of ${KEY_SCOPES.join(", ")}`;
+  const scopes = asked.length === 0 || asked.includes("full") ? ["full"] : [...new Set(asked as string[])];
+  const workspaceId = body?.["workspaceId"] ?? null;
+  if (workspaceId !== null && (typeof workspaceId !== "string" || !/^\w{1,100}$/.test(workspaceId))) return "workspaceId is a workspace's id";
+  return { name, days: days === 0 ? null : days, scopes, workspaceId };
 }
 
 type AppEnv = { Variables: { caller: Caller; ways: { google?: true; passkeys?: true } } };
@@ -373,7 +398,6 @@ const NO_DEVICE_TO_SHOW = "this sign-in names no device, so the machine would be
 export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv> {
   const { db, issuer, tokenTtlSeconds } = options;
   const pluginCatalogueUrl = options.pluginCatalogueUrl ?? null;
-  const appDownloadUrl = options.appDownloadUrl ?? null;
   const legalDocuments = options.legalDocuments ?? false;
   const trustedProxyHops = options.trustedProxyHops ?? DEFAULT_TRUSTED_PROXY_HOPS;
   const gateRoot = options.gateRoot ?? null;
@@ -501,6 +525,18 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         notAfter,
       }) !== null
     );
+  };
+
+  // A letter about the second step. Queued only: a mail server never fails or delays the change.
+  const tellFactor = (userId: string, what: string): void => {
+    try {
+      const address = emailOf(db, userId);
+      if (address === null || address.verifiedAt === null || !mailConfigured(db).configured) return;
+      const at = (options.now ?? Date.now)();
+      send(address.email, "security_notice", securityNotice({ what, at: new Date(at).toISOString().slice(0, 16).replace("T", " ") }), at + INVITE_TTL_MS);
+    } catch {
+      // The change is made whether or not anybody can be told.
+    }
   };
 
   // Keyed on the recipient and shared by registration, forgot and address change, so three an hour is three in total.
@@ -650,7 +686,11 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       const step = totpMatch(secret, code, clock(), held.lastStep);
       return step !== null && spendTotpStep(db, userId, step);
     }
-    if (method === "recovery") return spendRecoveryCode(db, userId, code, clock());
+    if (method === "recovery") {
+      const spent = spendRecoveryCode(db, userId, code, clock());
+      if (spent) tellFactor(userId, "A recovery code was used");
+      return spent;
+    }
     if (method === "passkey") return assertPasskey(body, kind, userId, binding) === userId;
     return false;
   };
@@ -1100,7 +1140,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({
       registration: { enabled: mode.enabled, requiresEmail: mode.requiresEmail },
       mail: { configured: mailConfigured(db).configured },
-      app: { download: appDownloadUrl },
       legal: { documents: legalDocuments },
       plugins: { catalogue: pluginCatalogueUrl },
       signIn: c.var?.ways,
@@ -1695,8 +1734,34 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({ mailed: send(to, "workspace_invite", workspaceInvitation({ workspace, inviter: inviter ?? "", url }), Date.now() + INVITE_TTL_MS) });
   });
 
+  // The team server's: a deleted workspace takes the keys held to it.
+  app.post("/v1/internal/keys/forget", bodyLimit({ maxSize: PUBLIC_BODY_LIMIT_BYTES, onError: payloadTooLarge }), async (c) => {
+    if (teamKeyHash === null) return jsonError(c, 404, "not_found", "not found");
+    const presented = bearerToken(c.req.header("authorization"));
+    if (presented === null || !credentialMatches(presented, teamKeyHash)) return jsonError(c, 401, "invalid_api_key", "invalid API key");
+    const workspaceId = (await readJsonObject(c))?.["workspaceId"];
+    if (typeof workspaceId !== "string" || workspaceId === "") return jsonError(c, 400, "bad_request", "workspaceId is required");
+    return c.json({ forgotten: Number(db.prepare("DELETE FROM api_keys WHERE workspace_id = ?").run(workspaceId).changes) });
+  });
+
   // THE LINE: every route registered below needs a credential. A new public route goes above it.
-  app.use("/v1/*", callerAuth(db));
+  app.use("/v1/*", callerAuth(db, options.now ?? Date.now));
+
+  // A key held to tools or to a workspace only asks who it is: nothing here knows workspaces or tools.
+  app.use("/v1/*", async (c, next) => {
+    const held = c.get("caller").key;
+    if (held === null || c.req.path === "/v1/me/credential") return next();
+    if (!held.scopes.includes("full")) return jsonError(c, 403, "key_scope", "this API key opens the tools only");
+    if (held.workspaceId !== null && !(c.req.path === "/v1/me" && c.req.method === "GET")) return jsonError(c, 403, "key_workspace", "this API key is held to one workspace");
+    return next();
+  });
+
+  // What the team server asks about a credential.
+  app.get("/v1/me/credential", (c) => {
+    const caller = c.get("caller");
+    const address = emailOf(db, caller.userId);
+    return c.json({ id: caller.userId, name: caller.name, isAdmin: caller.isAdmin && (caller.key === null || caller.key.scopes.includes("full")), via: caller.via, email: address?.email ?? null, emailVerified: address !== null && address.verifiedAt !== null, key: caller.key });
+  });
 
   // After the gate, so an anonymous caller is refused before any body is read.
   const bounded = bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: payloadTooLarge });
@@ -1735,7 +1800,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       canAddMachine: owned < quota.limit,
       permissions: { agentMessaging: accountMessaging(db, caller.userId).on },
       // The key asking, so a script can see whether it is bound without listing every key.
-      apiKey: caller.apiKeyId === null ? null : (apiKeyRows(db, caller.userId).find((row) => row["id"] === caller.apiKeyId) ?? null),
+      apiKey: caller.apiKeyId === null ? null : (apiKeyRows(db, caller.userId, (options.now ?? Date.now)()).find((row) => row["id"] === caller.apiKeyId) ?? null),
     });
   });
 
@@ -2022,6 +2087,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     totpSetups.drop(key);
     const first = !secondFactorOn(db, caller.userId);
     keepTotp(db, caller.userId, seal(sealKey, caller.userId, secret), step, clock());
+    tellFactor(caller.userId, first ? "Two-step sign-in was turned on, with an authenticator app" : "An authenticator app was added");
     return c.json({ enabled: true, ...(first && { recoveryCodes: mintRecoveryCodes(db, caller.userId) }) });
   });
 
@@ -2034,7 +2100,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const unproved = await prove(c, body?.["proof"]);
     if (unproved !== null) return unproved;
     db.prepare("DELETE FROM user_totp WHERE user_id = ?").run(userId);
-    if (!secondFactorOn(db, userId)) removeSecondFactor(db, userId);
+    const off = !secondFactorOn(db, userId);
+    if (off) removeSecondFactor(db, userId);
+    tellFactor(userId, off ? "The authenticator app was removed and two-step sign-in is off" : "The authenticator app was removed");
     return c.json({ removed: true });
   });
 
@@ -2046,7 +2114,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (!secondFactorOn(db, userId)) return jsonError(c, 409, "two_factor_not_enabled", "there is no second factor to recover from");
     const unproved = await prove(c, body?.["proof"]);
     if (unproved !== null) return unproved;
-    return c.json({ recoveryCodes: mintRecoveryCodes(db, userId) });
+    const recoveryCodes = mintRecoveryCodes(db, userId);
+    tellFactor(userId, "New recovery codes were made; the old ones no longer work");
+    return c.json({ recoveryCodes });
   });
 
   app.post("/v1/me/two-factor/disable", async (c) => {
@@ -2060,6 +2130,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const unproved = await prove(c, body?.["proof"]);
     if (unproved !== null) return unproved;
     removeSecondFactor(db, userId);
+    tellFactor(userId, "Two-step sign-in was turned off");
     return c.json({ disabled: true });
   });
 
@@ -2121,6 +2192,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (passkeysOf(db, caller.userId).length >= MAX_PASSKEYS) return jsonError(c, 409, "passkey_limit", `an account holds at most ${MAX_PASSKEYS} passkeys`);
     const first = !secondFactorOn(db, caller.userId);
     const id = addPasskey(db, caller.userId, { ...made, name }, clock());
+    tellFactor(caller.userId, first ? "Two-step sign-in was turned on, with a passkey" : "A passkey was added");
     return c.json({ passkey: { id, name }, ...(first && { recoveryCodes: mintRecoveryCodes(db, caller.userId) }) }, 201);
   });
 
@@ -2145,7 +2217,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const unproved = await prove(c, body?.["proof"]);
     if (unproved !== null) return unproved;
     db.prepare("DELETE FROM user_passkeys WHERE id = ? AND user_id = ?").run(id, userId);
-    if (!secondFactorOn(db, userId)) removeSecondFactor(db, userId);
+    const off = !secondFactorOn(db, userId);
+    if (off) removeSecondFactor(db, userId);
+    tellFactor(userId, off ? "A passkey was removed and two-step sign-in is off" : "A passkey was removed");
     return c.json({ removed: true });
   });
 
@@ -2321,7 +2395,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   // Your own API keys: only the holder lists and revokes them (Q1.631).
 
   app.get("/v1/me/keys", (c) => {
-    return c.json({ keys: apiKeyRows(db, c.get("caller").userId) });
+    return c.json({ keys: apiKeyRows(db, c.get("caller").userId, (options.now ?? Date.now)()) });
   });
 
   app.delete("/v1/me/keys/:keyId", (c) => {
@@ -2340,12 +2414,15 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (writeGuard !== null) return writeGuard;
 
     const caller = c.get("caller");
-    const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
+    const body = await readJsonObject(c);
+    const refused = await provePassword(c, body?.["currentPassword"]);
     if (refused !== null) return refused;
+    const wanted = newKeyFields(body);
+    if (typeof wanted === "string") return jsonError(c, 400, "bad_request", wanted);
 
     // Counted after the wait above, or two requests at once would both find room for the last key.
     const live = Number(
-      db.prepare("SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ? AND revoked_at IS NULL").get(caller.userId)?.[
+      db.prepare("SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)").get(caller.userId, (options.now ?? Date.now)())?.[
         "n"
       ] ?? 0,
     );
@@ -2359,12 +2436,17 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     }
 
     const key = newApiKey();
-    db.prepare("INSERT INTO api_keys (id, user_id, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(
+    const at = (options.now ?? Date.now)();
+    db.prepare("INSERT INTO api_keys (id, user_id, prefix, key_hash, created_at, name, expires_at, scopes, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
       newId("ak"),
       caller.userId,
       key.prefix,
       key.hash,
-      Date.now(),
+      at,
+      wanted.name,
+      wanted.days === null ? null : at + wanted.days * DAY_MS,
+      wanted.scopes.join(" "),
+      wanted.workspaceId,
     );
     return c.json({ apiKey: key.key }, 201);
   });
@@ -3765,6 +3847,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     removeSecondFactor(db, userId);
     const sessionsRevoked = revokeAllSessions(db, userId, null, Date.now());
     console.error(`admin ${caller.userId} turned off the second factor of ${userId}`);
+    tellFactor(userId, "An administrator turned two-step sign-in off and signed you out everywhere");
     return c.json({ disabled: true, sessionsRevoked });
   });
 
@@ -4309,7 +4392,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     // The gate's fallback over a closed list of paths; anything else, including every app address, gets the error envelope.
     const serveGate = serveStatic<AppEnv>({ root: gateRoot, path: "gate.html" });
     const GATE_PATHS = new Set(
-      [...GATE_SCREEN_PATHS, ...LEGAL_DOC_PATHS, APP_HANDOFF_PATH].map((name) => `/${name}`),
+      [...GATE_SCREEN_PATHS, ...LEGAL_DOC_PATHS].map((name) => `/${name}`),
     );
 
     app.get("*", async (c) => {
@@ -4348,10 +4431,10 @@ function adminMachineProjection(
 }
 
 // Resolves an API key or session token to a caller; the prefix picks the table, and a disabled user fails on every request.
-function callerAuth(db: DatabaseSync): MiddlewareHandler<AppEnv> {
+function callerAuth(db: DatabaseSync, clock: () => number): MiddlewareHandler<AppEnv> {
   // Prepared once here: this runs on every authenticated request.
   const keyByPrefix = db.prepare(
-    "SELECT k.id AS key_id, k.key_hash, k.revoked_at, k.last_used_at, u.id, u.name, u.is_admin, u.disabled_at " +
+    "SELECT k.id AS key_id, k.key_hash, k.revoked_at, k.last_used_at, k.expires_at, k.scopes, k.workspace_id, u.id, u.name, u.is_admin, u.disabled_at " +
       "FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.prefix = ?",
   );
   // At most one write a minute per key, and guarded: nothing decides on this column, so a busy database must not fail the request.
@@ -4399,6 +4482,7 @@ function callerAuth(db: DatabaseSync): MiddlewareHandler<AppEnv> {
         sessionId: resolved.session.id,
         deviceId: resolved.session.deviceId,
         apiKeyId: null,
+        key: null,
       });
       return next();
     }
@@ -4419,6 +4503,8 @@ function callerAuth(db: DatabaseSync): MiddlewareHandler<AppEnv> {
       if (row["disabled_at"] !== null) {
         return jsonError(c, 403, "user_disabled", "this user has been disabled");
       }
+      const expiresAt = row["expires_at"] === null ? null : Number(row["expires_at"]);
+      if (expiresAt !== null && expiresAt <= clock()) return jsonError(c, 401, "api_key_expired", "this API key has ended");
       const usedAt = row["last_used_at"] === null ? null : Number(row["last_used_at"]);
       const at = Date.now();
       if (usedAt === null || at - usedAt >= KEY_TOUCH_INTERVAL_MS) {
@@ -4438,6 +4524,7 @@ function callerAuth(db: DatabaseSync): MiddlewareHandler<AppEnv> {
         // type, because it is also why `POST /v1/me/devices` refuses a key.
         deviceId: null,
         apiKeyId: String(row["key_id"]),
+        key: { scopes: scopesOf(row["scopes"]), workspaceId: row["workspace_id"] === null ? null : String(row["workspace_id"]), expiresAt },
       });
       return next();
     }
@@ -4571,13 +4658,18 @@ function readLabel(raw: unknown): { ok: true; label: string } | { ok: false; mes
 }
 
 // Never key_hash, nor the bound key itself; revoked rows are listed rather than filtered, so a leaked key can be seen dead.
-function apiKeyRows(db: DatabaseSync, userId: string): Record<string, unknown>[] {
+function apiKeyRows(db: DatabaseSync, userId: string, now: number): Record<string, unknown>[] {
   return db
-    .prepare("SELECT id, prefix, created_at, revoked_at, last_used_at, public_key, key_set_at FROM api_keys WHERE user_id = ? ORDER BY created_at ASC")
+    .prepare("SELECT id, prefix, created_at, revoked_at, last_used_at, public_key, key_set_at, name, expires_at, scopes, workspace_id FROM api_keys WHERE user_id = ? ORDER BY created_at ASC")
     .all(userId)
     .map((row) => ({
       id: String(row["id"]),
       prefix: String(row["prefix"]),
+      name: row["name"] === null ? String(row["prefix"]) : String(row["name"]),
+      scopes: scopesOf(row["scopes"]),
+      workspaceId: row["workspace_id"] === null ? null : String(row["workspace_id"]),
+      expiresAt: row["expires_at"] === null ? null : Number(row["expires_at"]),
+      expired: row["expires_at"] !== null && Number(row["expires_at"]) <= now,
       createdAt: Number(row["created_at"]),
       revokedAt: row["revoked_at"] === null ? null : Number(row["revoked_at"]),
       lastUsedAt: row["last_used_at"] === null ? null : Number(row["last_used_at"]),

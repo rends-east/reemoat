@@ -1,7 +1,7 @@
 import { check, storage } from "./webcheck.env.js";
 import { closure, srcFile, stripComments } from "./webcheck.source.js";
 
-const { endsSession, sessionName, sessionPlace, findPeople, personActs, personBadge, mailPatch } = await import("../src/team/account/words.js");
+const { endsSession, sessionName, sessionPlace, findPeople, personActs, personBadge, mailPatch, KEY_ENDS, keyScopes, keyOpens } = await import("../src/team/account/words.js");
 const { appearance, chooseAppearance, followSystem } = await import("../src/team/account/appearance.js");
 const { demoAccount } = await import("../src/team/demoAccount.js");
 const { parseRoute, href, nameAddresses } = await import("../src/team/route.js");
@@ -57,7 +57,7 @@ process.stdout.write("\nthe team page: the demo's identity\n");
   const refused = await api.revokeOtherSessions("wrong").then(() => null, (cause: unknown) => endsSession(cause));
   check("a wrong password ends nothing and signs nobody out", [refused, (await api.sessions()).length], [false, 3]);
   check("all others go and this one stays", [await api.revokeOtherSessions("right"), (await api.sessions()).map((one) => one.current)], [2, [true]]);
-  const made = await api.mintKey("right");
+  const made = await api.mintKey("right", { name: "ci", days: 90, scopes: ["mcp:read"], workspaceId: null });
   check("a new key's secret is answered once and only its prefix is listed", [made.apiKey.startsWith("rk_"), JSON.stringify(await api.keys()).includes(made.apiKey)], [true, false]);
   check("the mail password is never read back", (await api.settings()).settings.find((one) => one.key === "smtp.password")?.value, null);
 }
@@ -113,4 +113,20 @@ process.stdout.write("\nthe team page: appearance\n");
   delete host.window["matchMedia"];
   for (const key of Object.keys(host.document)) if (!(key in held)) delete host.document[key];
   Object.assign(globalThis, { getComputedStyle: real.style, requestAnimationFrame: real.frame });
+}
+
+process.stdout.write("\nthe team page: a key's end, scope and workspace\n");
+{
+  check("an end is offered as 30, 90, 365 days or never", Object.keys(KEY_ENDS).sort(), ["0", "30", "365", "90"].sort());
+  check("each scope is sent as identity takes it", (["full", "read", "write"] as const).map((one) => keyScopes(one)), [["full"], ["mcp:read"], ["mcp:write"]]);
+  check("and read back in words", [["full"], ["mcp:read"], ["mcp:read", "mcp:write"]].map(keyOpens), ["Everything", "Tools: read", "Tools: read and write"]);
+  const api = demoAccount();
+  await api.mintKey("right", { name: "ci", days: 30, scopes: ["mcp:read"], workspaceId: "ws_1" });
+  const made = (await api.keys()).find((one) => one.name === "ci");
+  check("a listed key carries what it was made with", [made?.scopes, made?.workspaceId, made?.expired, typeof made?.expiresAt], [["mcp:read"], "ws_1", false, "number"]);
+
+  const page = stripComments(srcFile("team/account/AccountPage.tsx"));
+  check("ninety days is chosen when the form opens", page.includes('setEnds("90")'), true);
+  check("an ended key says so in the danger colour", /key\.expired && <span className="[^"]*text-danger">Ended/.test(page), true);
+  check("a key held to a workspace is made through the team server", /`\/workspaces\/\$\{[^}]+\}\/keys`/.test(srcFile("team/account/api.ts")), true);
 }

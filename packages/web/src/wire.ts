@@ -1498,23 +1498,6 @@ export interface SessionRecord {
   current: boolean;
 }
 
-export interface DeviceRecord {
-  id: string;
-  name: string;
-  platform: string;
-  createdAt: number;
-  revokedAt: number | null;
-  lastSeenAt: number | null;
-  // Whether a key exists, never the key; undefined means nobody said, which is not false.
-  hasKey?: boolean;
-  keySetAt?: number | null;
-  // The public half; undefined from an older control plane, null for a device with none.
-  publicKey?: string | null;
-  // False until somebody says from an approved device that it is theirs; undefined from an older control plane, which asks nobody.
-  approved?: boolean;
-  current: boolean;
-}
-
 export interface EnrollmentCode {
   code: string;
   machineId?: string;

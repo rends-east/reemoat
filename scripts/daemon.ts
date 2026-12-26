@@ -25,7 +25,6 @@ import { AgentLoginRuns } from "../src/agentauth.js";
 import { AgentInstallRuns } from "../src/agentinstall.js";
 import { AgentScriptGate } from "../src/agentscript.js";
 import { AgentUpdates, agentChannelFrom, agentSourceFrom } from "../src/agentupdate.js";
-import { announcedControlPlane, removeAnnounce, writeAnnounce, ANNOUNCE_VERSION } from "../src/announce.js";
 import { IdleParking } from "../src/idlepark.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 import { resolveRoots } from "../src/browse.js";
@@ -228,11 +227,9 @@ interface AuthSetup {
   machineId: string | null;
   /** What enrollment handed over for the team server to know this machine by. */
   machineSecret: string | null;
-  /** The control plane the stored identity enrolled with, for the announcement only; not REEMOAT_CONTROL_PLANE, which only enrollment reads. */
-  controlPlane: string | null;
 }
 
-const { verifier, machineId, machineSecret, controlPlane: enrolledControlPlane } = await buildVerifier();
+const { verifier, machineId, machineSecret } = await buildVerifier();
 
 let workspacePolicy;
 try {
@@ -644,7 +641,6 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
   // Inside the listening callback: the bound address is unknown until the bind completes, which REEMOAT_PORT=0 depends on.
   const local = localAddress(info, host, port);
   startTeamLink(local);
-  announceLocally(local);
 });
 
 /** Hands over the copies of runs a dead daemon cut short, once their agents are confirmed gone. */
@@ -701,29 +697,6 @@ function startTeamLink(local: { host: string; port: number }): void {
   console.log(localOnly.on ? "team: not linking while this machine is kept to this computer" : `team: dialing ${url}`);
 }
 
-function announceLocally(local: { host: string; port: number }): void {
-  if (machineId === null || authMode === "shared_secret") return;
-  if (local.port === 0) {
-    return;
-  }
-  try {
-    writeAnnounce(
-      {
-        v: ANNOUNCE_VERSION,
-        machineId,
-        host: local.host,
-        port: local.port,
-        instanceId,
-        authMode,
-        controlPlane: enrolledControlPlane,
-      },
-      stateHome,
-    );
-    console.log(`local: announced at ${local.host}:${local.port} for apps on this computer`);
-  } catch (error) {
-    console.error(`local: could not announce this daemon (${describe(error)}); clients will reach it through the team server`);
-  }
-}
 server.on("error", (error: NodeJS.ErrnoException) => {
   if (error.code === "EADDRINUSE") {
     console.error(
@@ -824,12 +797,6 @@ async function shutdown(signal: string): Promise<void> {
   }, SHUTDOWN_HARD_LIMIT_MS);
   hard.unref();
 
-  // First: a stale announcement costs the next local probe; keyed on instanceId so it never removes another daemon's file.
-  try {
-    removeAnnounce(instanceId, stateHome);
-  } catch {
-    // A crash leaves it behind anyway, so nothing may depend on this running.
-  }
   // Before the sessions, so the team server stops handing this daemon new work.
   await teamLink?.close();
   // What it started runs on, and is picked up by the next daemon.
@@ -889,7 +856,7 @@ async function buildVerifier(): Promise<AuthSetup> {
       console.error("REEMOAT_TOKEN is required for REEMOAT_AUTH=shared_secret.");
       process.exit(2);
     }
-    return { verifier: shared, machineId: null, machineSecret: null, controlPlane: null };
+    return { verifier: shared, machineId: null, machineSecret: null };
   }
 
   const controlPlane = (process.env["REEMOAT_CONTROL_PLANE"] ?? "").trim();
@@ -987,14 +954,12 @@ async function buildVerifier(): Promise<AuthSetup> {
       verifier: new CompositeVerifier(signed, shared),
       machineId: identity.machineId,
       machineSecret: identity.tunnelKey,
-      controlPlane: announcedControlPlane(identity.controlPlane),
     };
   }
   return {
     verifier: signed,
     machineId: identity.machineId,
     machineSecret: identity.tunnelKey,
-    controlPlane: announcedControlPlane(identity.controlPlane),
   };
 }
 

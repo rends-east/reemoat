@@ -18,7 +18,7 @@ export function demoAccount(): AccountApi {
     { id: "s_phone", createdAt: now - 9 * DAY, expiresAt: now + 21 * DAY, lastSeenAt: now - 2 * 3_600_000, ip: "10.0.0.7", userAgent: PHONE, deviceName: "Pocket phone", current: false },
     { id: "s_old", createdAt: now - 25 * DAY, expiresAt: now + 5 * DAY, lastSeenAt: now - 12 * DAY, ip: "unknown", userAgent: null, current: false },
   ];
-  const keys: ApiKeyRecord[] = [{ id: "k_1", prefix: "7f3a91c2", createdAt: now - 60 * DAY, revokedAt: null, lastUsedAt: now - DAY }];
+  const keys: ApiKeyRecord[] = [{ id: "k_1", prefix: "7f3a91c2", createdAt: now - 60 * DAY, revokedAt: null, lastUsedAt: now - DAY, name: "Laptop script", scopes: ["full"], workspaceId: null, expiresAt: null, expired: false }];
   const person = (id: string, name: string, more: Partial<AdminUserRow> = {}): AdminUserRow => ({
     id, name, isAdmin: false, createdAt: now - 30 * DAY, disabled: false, hasPassword: true, sessions: 1, email: `${name.toLowerCase()}@example.com`, emailVerified: true,
     machines: 1, machineLimit: 5, machineLimitSource: "default", machineLimitDefault: 5, machinesOverLimit: 0, ...more,
@@ -73,7 +73,7 @@ export function demoAccount(): AccountApi {
 
   return {
     me: async () => ({ ...me }),
-    config: async () => ({ registration: stored.get("registration.enabled") === "true" ? "open" : "off", email: stored.has("smtp.host"), source: null, catalogue: null, appDownload: null, legal: false }),
+    config: async () => ({ registration: stored.get("registration.enabled") === "true" ? "open" : "off", email: stored.has("smtp.host"), source: null, catalogue: null, legal: false }),
     sessions: async () => sessions.map((one) => ({ ...one })),
     revokeSession: async (id, current) => {
       prove(current);
@@ -86,10 +86,11 @@ export function demoAccount(): AccountApi {
       return ended;
     },
     keys: async () => keys.map((one) => ({ ...one })),
-    mintKey: async (current) => {
+    mintKey: async (current, wanted) => {
       prove(current);
       const prefix = `d3m0${String((serial += 1)).padStart(4, "0")}`;
-      keys.push({ id: `k_new${serial}`, prefix, createdAt: Date.now(), revokedAt: null, lastUsedAt: null });
+      const expiresAt = wanted.days === 0 ? null : Date.now() + wanted.days * DAY;
+      keys.push({ id: `k_new${serial}`, prefix, createdAt: Date.now(), revokedAt: null, lastUsedAt: null, name: wanted.name, scopes: wanted.scopes, workspaceId: wanted.workspaceId, expiresAt, expired: false });
       return { apiKey: `rk_${prefix}_demo-secret-shown-once` };
     },
     revokeKey: async (id) => {

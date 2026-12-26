@@ -55,18 +55,7 @@ export function signedOutText(failure: AuthFailure): string {
 
 export const CONTROL_PLANE_UNREACHABLE = "Cannot reach the control plane.";
 
-/** A sign-in as somebody else in this account's window: the host refuses it and revokes the session, adopting nothing (Q1.651). */
-export class WrongAccount extends Error {
-  constructor() {
-    super("that sign-in belongs to a different account");
-    this.name = "WrongAccount";
-  }
-}
-
 export function signInError(error: unknown): string {
-  if (error instanceof WrongAccount) {
-    return "That is a different account — add it from Add account, or remove this one.";
-  }
   if (!ApiError.isApiError(error)) {
     return `${CONTROL_PLANE_UNREACHABLE} This is not your password.`;
   }

@@ -1,6 +1,6 @@
 {
   "name": "reemoat",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "A daemon that owns coding-agent sessions and exposes them over HTTP and WebSocket, an identity server and a team server, and a web page that supervises all of it from a phone.",
   "license": "AGPL-3.0-only",
   "author": "rends-east",
@@ -51,6 +51,7 @@
     "webcheck": "tsx packages/web/scripts/webcheck.ts",
     "cp": "pnpm --filter @reemoat/control-plane cp",
     "cpctl": "pnpm --filter @reemoat/control-plane cpctl",
+    "cp:two-factor-off": "pnpm --filter @reemoat/control-plane cp:two-factor-off",
     "web": "pnpm --filter @reemoat/web dev",
     "web:build": "pnpm --filter @reemoat/web build"
   },

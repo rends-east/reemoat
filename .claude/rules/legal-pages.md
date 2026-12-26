@@ -17,8 +17,8 @@ paths:
 
 The URL rules are in `legal.ts`, the screen in `ui/legal/LegalScreen.tsx`, drawn by the gate
 (`ui/gate/GateApp.tsx`). Not a `GateScreen`: `gate.ts` defines those as screens before a
-credential, `GateCard` is a form measure where a document wants `COLUMN`, and `ToHandoff`
-replaces always, on a token a document lacks. Q3.598.
+credential, `GateCard` is a form measure where a document wants `COLUMN`, and its footer
+leaves the gate with a full load, which a document does not want. Q3.598.
 
 - **`parseLegalDoc` and `parseGateScreen` stay disjoint**, or a document named `register` would
   silently lose to the password screen.

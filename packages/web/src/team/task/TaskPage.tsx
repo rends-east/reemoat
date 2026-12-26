@@ -21,6 +21,7 @@ import { Composer } from "../comments/Composer";
 import { Reactions } from "../reactions/Reactions";
 import { AttachButton, FileList, UploadChips, useFileTarget, useUploads } from "../fileUi";
 import { Wakeups } from "../automation/Wakeups";
+import { QuickMenu } from "../chat/QuickMenu";
 import { Activity } from "./Activity";
 import { Editable } from "./Editable";
 import { TaskStep } from "../processes/TaskStep";
@@ -290,7 +291,12 @@ export function TaskPage({ id }: { id: string }): ReactNode {
           </div>
           <div className="pb-safe shrink-0 border-t border-edge bg-surface pt-2">
             <div className="mx-auto w-full max-w-3xl px-4 pb-2 sm:px-8">
-              <Composer key={task.id} task={task} />
+              <div className="flex items-end gap-1">
+                {writes && <QuickMenu onRun={(action) => void store.act((w) => store.client.chat.quickOnTask(w, task.id, action.id))} />}
+                <div className="min-w-0 flex-1">
+                  <Composer key={task.id} task={task} />
+                </div>
+              </div>
             </div>
           </div>
         </div>

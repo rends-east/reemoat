@@ -5,6 +5,7 @@ import type { ProjectPatch } from "../api";
 import { leadChat } from "../checkins/api";
 import { CheckinSection } from "../checkins/CheckinSection";
 import { LeadChat } from "../checkins/LeadChat";
+import { LeadButton } from "../chat/LeadButton";
 import { useApp } from "../context";
 import { ProjectRepos } from "../git/ProjectRepos";
 import { PageBody, PersonAvatar, PriorityMark, StatusMark } from "../parts";
@@ -151,6 +152,7 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
           </Field>
         </section>
         {greeted?.projectId === project.id && <LeadChat chatId={greeted.chatId} project={project.name} onClose={() => setGreeted(null)} />}
+        {writes && !project.archived && project.leadType === "agent" && project.leadId !== null && <LeadButton projectId={project.id} leadId={project.leadId} />}
         {writes && <CheckinSection project={project} onPickLead={can.lead ? pickLead : null} />}
         {writes && <ProjectRepos projectId={project.id} />}
         <Tasks project={project} />

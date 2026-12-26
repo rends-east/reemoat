@@ -96,7 +96,7 @@ pnpm check                                # every check, one after another
 |---|---|
 | `docs/TEAM.md` | The team server: what it is, machines, settings |
 | `docs/TEAM-API.md` | The team server's HTTP API |
-| `docs/API.md` | The HTTP surface of the daemon and the identity server, 202 routes |
+| `docs/API.md` | The HTTP surface of the daemon and the identity server, 204 routes |
 | `docs/PLUGINS.md` | Writing a plugin for a machine |
 | `docs/RELEASING.md` | Versions and what a tag does |
 | `docs/DECISIONS.md` | Why it is built this way: 1289 entries, a record that includes what was since removed |

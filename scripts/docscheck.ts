@@ -126,7 +126,6 @@ const citers: Array<[string, string]> = [
   ["CLAUDE.md", claudeMd],
   // Under /docs/, so outside the corpus: listed so its citations are still checked.
   ["docs/RELEASING.md", read("docs/RELEASING.md")],
-  ["docs/NATIVE.md", read("docs/NATIVE.md")],
   ...ROOT_FILES.filter((f) => existsSync(join(ROOT, f))).map((f) => [f, read(f)] as [string, string]),
   ...ruleFiles.map((f) => [`.claude/rules/${f}`, readFileSync(join(RULES_DIR, f), "utf8")] as [string, string]),
   ...sourceFiles
@@ -230,6 +229,9 @@ const FOREIGN = new Set([
   "selfProof",
 ]);
 
+// Deleted with what only the old client used, so they are in git history and not in legacy/; the record still cites them.
+const DELETED = ["BackToSignIn", "noModelCalled", "pairFailure", "withoutProviderLabel"];
+
 // Cited by DECISIONS.md and greps to nothing. Pinned by equality so the list can only shrink; triage is outstanding.
 const CITED_BUT_UNRESOLVED = [
   "PrefixPattern", "SPINNER_AFTER_MS", "adaptiveLabel", "checkAndFail", "completeCommandExecutionEvent",
@@ -251,7 +253,7 @@ for (const m of decisions.matchAll(/`([^`\n]+)`/g)) {
 
 const unresolved = [...symbols].filter((s) => !FOREIGN.has(s) && !corpus.includes(s)).sort();
 process.stdout.write(`  note  ${symbols.size} symbols cited, ${sourceFiles.length} source files searched\n`);
-check("no symbol cited in DECISIONS.md greps to nothing, beyond the known set", unresolved, [...CITED_BUT_UNRESOLVED].sort());
+check("no symbol cited in DECISIONS.md greps to nothing, beyond the known set", unresolved, [...CITED_BUT_UNRESOLVED, ...DELETED].sort());
 if (unresolved.length > 0) {
   process.stdout.write(`  debt  ${unresolved.length} cited symbols still resolve to nothing; see CITED_BUT_UNRESOLVED\n`);
 }

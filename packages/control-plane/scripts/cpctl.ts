@@ -20,7 +20,9 @@ const USAGE = `cpctl — drive the Reemoat control plane
   logout                                    end this session
   sessions [--all]                          where you are signed in; --all signs them all out
   passwd                                    change your own password
-  key                                       mint yourself an API key
+  key [--name <n>]                          mint yourself an API key
+  two-factor-off <name|address>             for somebody who lost every method (admin): turns their
+                                            second step off and signs them out
   keys [--revoke <keyId>]                   your API keys, and how to retire one
   devices [--revoke <deviceId>]             the apps signed in to this account. Retiring one ends
                                             its sign-ins and touches no other device. There is no
@@ -615,11 +617,27 @@ async function main(): Promise<void> {
       return;
     }
     case "key": {
-      const body = await api<{ apiKey: string }>("/v1/me/keys", { method: "POST", body: await currentPasswordBody() });
+      const body = await api<{ apiKey: string }>("/v1/me/keys", { method: "POST", body: await currentPasswordBody({ name: values.name ?? "cpctl" }) });
       show(body, () => {
         out(`API key: ${body.apiKey}`);
         out("Shown once — only its hash is stored. It never expires; retire it with: cpctl keys");
       });
+      return;
+    }
+    case "two-factor-off": {
+      const wanted = rest[0]?.toLowerCase();
+      if (!wanted) fail("usage: cpctl two-factor-off <name|address>");
+      const { users } = await api<{ users: { id: string; name: string; email: string | null; emailVerified: boolean }[] }>("/v1/admin/users");
+      const user = users.find((one) => one.name.toLowerCase() === wanted) ?? users.find((one) => one.emailVerified && one.email?.toLowerCase() === wanted);
+      if (user === undefined) fail(`no account is named ${rest[0]}, or has confirmed that address`);
+      try {
+        const body = await api<{ disabled: boolean; sessionsRevoked: number }>(`/v1/admin/users/${user.id}/two-factor`, { method: "DELETE" });
+        show(body, () => out(`${user.name}: two-step sign-in is off; ${body.sessionsRevoked} session(s) signed out`));
+      } catch (error) {
+        if (errorCode(error) === "cannot_disable_self") fail("that is your own account: on the server's host run `deploy/team.sh two-factor-off <name>` or `pnpm cp:two-factor-off <name>`");
+        if (errorCode(error) !== "two_factor_not_enabled") throw error;
+        show({ disabled: false }, () => out(`${user.name}: two-step sign-in was already off`));
+      }
       return;
     }
     case "keys": {

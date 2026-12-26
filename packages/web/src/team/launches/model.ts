@@ -41,11 +41,11 @@ export const commandWords = (command: LaunchCommand): string =>
       ? `The machine did not answer when asked to ${DONE[command.action]} ${command.name}.`
       : `Could not ${DONE[command.action]} ${command.name}: ${command.error}`;
 
-/** What is declared and not already running there. */
+/** What is declared and neither running there nor in a row that offers to restart it. */
 export function startable(read: TaskLaunches): (Declared["items"][number] & Pick<Declared, "machineId" | "machineName" | "runId" | "online" | "canControl">)[] {
   return read.declared.flatMap(({ items, ...where }) =>
     items
-      .filter((item) => !read.launches.some((one) => one.source === "config" && live(one) && one.machineId === where.machineId && one.repo === item.repo && one.name === item.name))
+      .filter((item) => !read.launches.some((one) => one.source === "config" && (live(one) || (one.canControl && one.controllable)) && one.machineId === where.machineId && one.repo === item.repo && one.name === item.name))
       .map((item) => ({ ...item, ...where })),
   );
 }

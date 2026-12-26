@@ -11,6 +11,14 @@ export interface Person {
   via?: string;
   /** An admin of this server, as identity says it. */
   isAdmin?: boolean;
+  /** What a key is held to; absent for a sign-in. */
+  key?: KeyLimit | undefined;
+}
+
+export interface KeyLimit {
+  scopes: string[];
+  workspaceId: string | null;
+  expiresAt: number | null;
 }
 
 export interface MachineIdentity {
@@ -36,11 +44,12 @@ export class Identity {
     private readonly ttlMs: number,
     private readonly remember: (person: Person) => Promise<void>,
     private readonly key: string | null,
+    private readonly now: () => number,
   ) {}
 
   /** `remember` is told of a person each time identity answers. */
-  static create(url: string, remember: (person: Person) => Promise<void>, ttlMs = MAX_TTL_MS, key: string | null = null): Identity {
-    return new Identity(url.replace(/\/+$/, ""), Math.min(ttlMs, MAX_TTL_MS), remember, key === "" ? null : key);
+  static create(url: string, remember: (person: Person) => Promise<void>, ttlMs = MAX_TTL_MS, key: string | null = null, now: () => number = Date.now): Identity {
+    return new Identity(url.replace(/\/+$/, ""), Math.min(ttlMs, MAX_TTL_MS), remember, key === "" ? null : key, now);
   }
 
   /** Which of these accounts exist and are switched on. Without the key nothing can be asked, so all are. */
@@ -102,6 +111,39 @@ export class Identity {
     }
   }
 
+  /** Makes a key as the person signed in by `credential`; identity's own answer and status. */
+  async mintKey(credential: string, wanted: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+    try {
+      const response = await fetch(`${this.url}/v1/me/keys`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${credential}`, "content-type": "application/json" },
+        body: JSON.stringify(wanted),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      return { status: response.status, body: await response.json() };
+    } catch {
+      // Refused, timed out, or not JSON.
+      throw unreachable();
+    }
+  }
+
+  /** Drops the keys held to a deleted workspace; where identity cannot be told they stay, and open nothing. */
+  async forgetKeys(workspaceId: string): Promise<boolean> {
+    if (this.key === null) return false;
+    try {
+      const response = await fetch(`${this.url}/v1/internal/keys/forget`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
+        body: JSON.stringify({ workspaceId }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      return response.status === 200;
+    } catch {
+      // Not reached: a key to no workspace opens nothing.
+      return false;
+    }
+  }
+
   /** After that credential's holder changed who they are, so the next request asks again. */
   forget(credential: string): void {
     this.people.delete(createHash("sha256").update(credential).digest("base64"));
@@ -112,14 +154,14 @@ export class Identity {
     const key = createHash("sha256").update(credential).digest("base64");
     const now = Date.now();
     const held = this.people.get(key);
-    if (held !== undefined && held.until > now) return held.answer;
+    if (held !== undefined && held.until > now) return held.answer.then((person) => this.unended(person));
     if (this.people.size >= 1_000) {
       for (const [each, one] of this.people) if (one.until <= now) this.people.delete(each);
     }
-    const answer = this.ask("/v1/me", credential).then(async (body) => {
+    const answer = this.ask("/v1/me/credential", credential).then(async (body) => {
       if (typeof body["id"] !== "string") throw unreachable();
       const email = typeof body["email"] === "string" ? body["email"] : null;
-      const person = { id: body["id"], name: String(body["name"] ?? ""), email, emailVerified: email !== null && body["emailVerified"] === true, via: String(body["via"] ?? ""), isAdmin: body["isAdmin"] === true };
+      const person = { id: body["id"], name: String(body["name"] ?? ""), email, emailVerified: email !== null && body["emailVerified"] === true, via: String(body["via"] ?? ""), isAdmin: body["isAdmin"] === true, key: (body["key"] as KeyLimit | null | undefined) ?? undefined };
       await this.remember(person);
       return person;
     });
@@ -128,7 +170,14 @@ export class Identity {
     answer.catch(() => {
       if (this.people.get(key)?.answer === answer) this.people.delete(key);
     });
-    return answer;
+    return answer.then((person) => this.unended(person));
+  }
+
+  /** The end travels with a held answer, so it is judged on every request. */
+  private unended(person: Person): Person {
+    const end = person.key?.expiresAt;
+    if (end != null && end <= this.now()) throw new Refusal(401, "api_key_expired", "this API key has ended");
+    return person;
   }
 
   async machine(key: string | null): Promise<MachineIdentity> {

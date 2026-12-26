@@ -7,9 +7,8 @@ export interface FileAccess {
   /** Keeps the touched-path set behind a stable function identity, so streaming does not re-render consumers. */
   spanTarget(span: string): string | null;
   download(rel: string, name: string): Promise<void>;
-  /** Saves a sent file, or opens the copy saved earlier this run where the shell can. */
+  /** Saves a sent file. */
   downloadUpload(uploadId: string, name: string): Promise<void>;
-  uploadSaved(uploadId: string): boolean;
   fetchUpload(uploadId: string): Promise<Blob>;
 }
 

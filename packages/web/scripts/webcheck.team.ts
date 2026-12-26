@@ -1807,6 +1807,7 @@ process.stdout.write("\nthe team page: processes\n");
   check("a project offers its process's statuses, in its order", [offered("a"), offered("b"), offered(null)], [["done", "todo", "in_review"], ["todo", "done"], ["todo", "done"]]);
   check("many tasks offer what all have", p.allowedForAll(SYSTEM, processes, projects, ["a", "b"]).map((one) => one.key), ["done", "todo"]);
   check("until read, every live one", p.allowedStatuses(SYSTEM, null, projects, "a").length, 7);
+  check("only where moves hand on may a run lose its say", [p.passesOn(processes, projects, null), p.passesOn(null, projects, "a"), p.passesOn([{ ...processes[0]!, id: "default", steps: [] }], [{ id: "z" }], "z")], [false, false, false]);
   const run = (status: "queued" | "succeeded" | "failed", at: string, queuedAt: number) => ({ status, step: at, queuedAt });
   const handler = { handler: { type: "agent" as const, id: "g" } };
   const task = { status: "todo", agentId: "g" };

@@ -59,7 +59,7 @@ auth gate.
 Runs on your machine. `pnpm client` drives it against a daemon on **this** computer, through `REEMOAT_URL`.
 
 **The listener answers programs on this computer, and no web page from elsewhere.** A request whose `Origin` is not a page served from
-this computer (or one of the three shell origins `src/origin.ts` still lists) is `403 foreign_origin`, its preflight included, with no CORS header, so
+this computer is `403 foreign_origin`, its preflight included, with no CORS header, so
 a page elsewhere can neither send it nor read the refusal. A caller that sends no
 `Origin` is a program and is not asked. A daemon bound to loopback also answers
 `403 foreign_host` to a `Host` that is not `127.0.0.1`, `localhost` or `[::1]`.
@@ -276,7 +276,7 @@ key, and delivered to that machine by its owner's app. `.claude/rules/agent-mess
 |---|---|
 | `PUT /local-only` | `{on}`, `machine:admin`. On, the machine dials no server, calls no other machine and answers `localOnly: true`, here and on `GET /health`; off, it links again. `409 local_only_needs_loopback` from a daemon whose `REEMOAT_HOST` is not loopback. A machine kept local by an earlier version stays so. Q1.666 |
 
-## The control plane — 101 routes
+## The control plane — 103 routes
 
 Holds the accounts, the machines, the grants and the fleet's signing key. In this repository's code it is also called the
 identity server; the team server passes `/v1` and its pages through.
@@ -293,7 +293,7 @@ these, so a new route is private by doing nothing. "Public" is not
 |---|---|
 | `GET /health` · `GET /v1/jwks` | Liveness, and the public keys every daemon verifies tokens against |
 | `GET /v1/machine` | Which machine a tunnel key is, for the team server: `{id, name, owner: {id, name} \| null}`. The key is the credential, as `Authorization: Bearer`. `401 invalid_machine_key` for an unknown or revoked key or a revoked machine, `403 owner_disabled` and `403 machine_over_limit` where the relay refuses the dial |
-| `GET /v1/instance` | What this instance allows, its plugin catalogue address (`plugins.catalogue`, `null` on an instance with no market), where it publishes a build of the app (`app.download`, `null` on one that publishes none), whether it publishes the built-in legal documents as its own (`legal.documents`, `false` on an instance that has not claimed them **and** on one predating the field) and its AGPL §13 source offer |
+| `GET /v1/instance` | What this instance allows, its plugin catalogue address (`plugins.catalogue`, `null` on an instance with no market), whether it publishes the built-in legal documents as its own (`legal.documents`, `false` on an instance that has not claimed them **and** on one predating the field) and its AGPL §13 source offer |
 | `POST /v1/login` | A name **or a confirmed email address**, plus a password, for a bearer session token — not a cookie; nothing here is ambient. Throttled on the submitted identifier and the caller's address |
 | `POST /v1/enroll` | A daemon's one and only control-plane request, ever. Beside the signing keys it answers `root`, the key that vouches for later key sets, and `keyset`, the live root's newest statement: `null` where there is none (no root yet, or a root handed over that has not signed one), and both absent from an instance predating them. `deviceLock` is true for a machine hidden from its owner's devices: the daemon turns its device lock on before it dials |
 | `POST /v1/provision` | Add a daemon for somebody else. Takes a `pk_`, not an account |
@@ -303,6 +303,7 @@ these, so a new route is private by doing nothing. "Public" is not
 | `POST /v1/passkey/begin` · `POST /v1/passkey/finish` | Sign in by passkey alone: `{ceremony, options}`, then `{ceremony, credential, device?}`. Only where the server is at an https name or localhost (`409 passkeys_unavailable`) |
 | `GET /v1/google/start?to=#/…` · `GET /v1/google/callback` · `POST /v1/google/finish` | With `REEMOAT_CP_GOOGLE_CLIENT_ID` and `_SECRET`; `/v1/instance` says `signIn.google`. Start redirects to Google with `state`, `nonce` and PKCE and sets an HttpOnly cookie for that browser; the callback answers `/#google=CODE&to=…` (or `google_error`, `google_linked`, `google_proof`), and `finish {code, device?}` from the same browser turns the code, good for a minute, into a session like `/v1/login`. An account is found by its linked Google identity, else by a **confirmed** address (`email_unconfirmed` otherwise), else made where registration allows (`signup_prohibited`) |
 | `POST /v1/internal/accounts` | For the team server, which holds nobody's credential: `{ids}` (up to 200) answers `{live}`, those that exist and are switched on. `Authorization: Bearer $REEMOAT_CP_TEAM_KEY`; `404` with the variable unset, and the front never forwards it |
+| `POST /v1/internal/keys/forget` | For the team server: `{workspaceId}` deletes the keys held to a deleted workspace, answering `{forgotten}` |
 | `POST /v1/internal/mail/invitation` | For the team server: `{to, workspace, inviter, url}` mails a workspace invitation and answers `{mailed}`, `false` where mail is not set up. The same key and the same `404` as the route above |
 
 ### Your own account
@@ -320,11 +321,16 @@ password is asked for none (Q1.667).
 | `POST /v1/me/delete` | Your own account, irreversibly: `{currentPassword}`, required whenever the account has a password, whichever credential presents. Everything `DELETE /v1/admin/users/:id` removes, with your machines revoked and reported as `machinesRevoked`. `409 last_admin` for a server's only enabled admin, `401 invalid_password` for a wrong password — about the body, not the credential |
 | `GET` · `DELETE /v1/me/sessions` · `DELETE /v1/me/sessions/:id` · `DELETE /v1/me/sessions/current` | Where you are signed in. Ending another sign-in, or the others all at once, takes `{currentPassword}`; ending your own takes nothing. Each row names the **device** it belongs to where there is one, and falls back to what the `User-Agent` says where there is not |
 | `GET` · `POST /v1/me/devices` · `DELETE /v1/me/devices/:id` | The installations registered on this account. A **device** is not a session and not a credential: a session is one bearer token with an expiry, a device is the computer or phone that keeps producing them, and holding its id proves nothing — it is read only after a session token has already resolved. Registering binds the caller's current session, adopts an id it already holds, answers the device a session **already has** whichever id it names (Q1.667), and **ignores one it does not**, or one that holds another key than `publicKey` (Q1.668), rather than refusing (an id that was retired would otherwise close a sign-in loop with no exit); it refuses an API key with `409 device_needs_session`, because a key has no session for a device to hang off, and `409 device_limit` at the cap — a **refusal** rather than an eviction, so that somebody holding one live session cannot sign every device of the owner out. `POST /v1/login` carries the same block optionally and answers `deviceId`. The listing includes **recently retired** rows, because the question it exists to answer is usually asked after something has gone wrong. Retiring one ends every session bound to it and **no other device's**, and takes `{currentPassword}` unless it is the device asking. `404 device_not_found` covers "no such device" and "not yours" alike. Every row carries `hasKey` and `keySetAt`. Devices are **not** an authorization subject — a grant is `(user, machine)`, so every device of one person reaches the same fleet — and no daemon reads a device row, so a revocation stops that installation here on the next request and leaves a machine token already minted alone for its remaining ~300s. `SECURITY.md` carries the windows |
-| `GET` · `POST /v1/me/keys` · `DELETE /v1/me/keys/:keyId` | API keys. Minting takes `{currentPassword}`. A row says whether it is `bound` and since `keySetAt`, never to what |
+| `GET` · `POST /v1/me/keys` · `DELETE /v1/me/keys/:keyId` | API keys. Minting takes `{currentPassword, name, days?, scopes?, workspaceId?}`: `name` 1 to 64 characters, `days` 1 to 3650 (absent, `null` or `0`: no end), `scopes` from `full` (the default), `mcp:read`, `mcp:write`, `workspaceId` an id this server stores and does not read. A row has `name` (its prefix where it predates names), `scopes`, `workspaceId`, `expiresAt`, `expired`, and whether it is `bound` and since `keySetAt`, never to what. An ended key answers `401 api_key_expired` everywhere, stays listed and can be revoked |
+| `GET /v1/me/credential` | Who a credential is and what a key is held to: `{id, name, email, emailVerified, via, isAdmin, key}`, `key` `{scopes, workspaceId, expiresAt}` or `null` for a sign-in. The only route here for a key without `full` (else `403 key_scope`); a key held to a workspace also has `GET /v1/me` (else `403 key_workspace`) |
 | `PUT /v1/me/permissions` | `{agentMessaging?, tasksMove?}` for every machine you own, answering it with `policyAt`. Off revokes every live link either end of which is yours, in the same write, so no later call hands one out. Each machine's own switch is kept under it. Q1.654 |
 | `PUT /v1/me/email` · `POST /v1/me/email/verify` | The address is the recovery channel, so changing it takes `{email, currentPassword}` |
 
 #### How you get in
+
+A letter goes to the account's confirmed address when the second step is turned on or off, an authenticator or passkey is
+added or removed, new recovery codes are made or a recovery code is used. Without mail or an address the change is made all the same.
+`cpctl two-factor-off <name|address>` is the admin route below for somebody who lost every method.
 
 A **session** only: an API key answers `403 session_required`. A change to the ways in takes `proof`:
 `{kind: "password", password}`, `{kind: "totp"\|"recovery", code}`, `{kind: "passkey", ceremony, credential}` or
@@ -385,17 +391,14 @@ password change is refused all of it by a second positional gate.
 | `GET /install.sh` | The one-line installer — `deploy/bootstrap.sh` with **this instance's own origin** substituted in and shell-quoted, so a self-hosted control plane hands out a script that points at itself. Unauthenticated by path rather than by position: `callerAuth` is mounted on `/v1/*` and has never seen anything outside it. `text/plain`, so it can be read in a browser before it is piped into a shell; `no-store`, because the body varies by `Host`. A missing file is a 404, not a 500. `REEMOAT_CP_INSTALL=0` turns it off |
 
 **`GET /register` · `/confirm` · `/forgot` · `/reset` · `/verify` · `/terms` ·
-`/acceptable-use` · `/privacy` · `/app`** serve the **gate** — a page each, from
+`/acceptable-use` · `/privacy`** serve the **gate** — a page each, from
 `packages/web/dist-gate`, which is in the image and served by this same process.
 Not an SPA fallback: the list is closed, and every other path answers the error
-envelope. That is what makes these nine addresses the whole of what a browser can
-reach.
+envelope. These eight addresses are the whole of what a browser is drawn here.
 
 The gate exists because its flows have nowhere else to land: `/confirm`, `/reset`
 and `/verify` are opened by a **mail client**, in a browser, and `POST /v1/forgot`
-is the only remedy this service has for a forgotten password. `/app` is where every
-one of them ends — the page that says the product is an app and, where
-`REEMOAT_CP_APP_DOWNLOAD_URL` names one, offers the build.
+is the only remedy this service has for a forgotten password. Each ends with a button to `/`, the team server's page.
 
 ⚠ **This process serves only the gate.** The page people work in is the team server's. The list above is closed:
 an address outside it answers the error envelope, whatever the method. Q1.649.
@@ -409,11 +412,11 @@ of [TEAM-API.md](TEAM-API.md). `REEMOAT_SERVER` is the address you sign in at, `
 
 | | Serves | Reached by |
 |---|---|---|
-| **The identity server** | its API and the **gate** at nine addresses | the team server, daemons, and a browser for sign-up and recovery |
+| **The identity server** | its API and the **gate** at eight addresses | the team server, daemons, and a browser for sign-up and recovery |
 
 ⚠ **`mail.public_url` must point at whatever serves the gate.** The confirmation,
 reset, verify and invitation links are built from it, and they are opened in a
-browser — so pointed at something that does not serve those nine addresses they
+browser — so pointed at something that does not serve those eight addresses they
 land on the error envelope. `GET /v1/admin/settings` reports it as a problem when
 it points at a control plane serving none, and the gate itself takes a **pasted
 link or code** for the case a mail client rewrites the URL and drops the fragment

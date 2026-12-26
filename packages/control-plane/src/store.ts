@@ -1,10 +1,20 @@
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 export const CP_SCHEMA_VERSION = 1;
 
 const BUSY_TIMEOUT_MS = 250;
+
+/** REEMOAT_CP_DB as every program on the server's host reads it; null for a relative path. */
+export function controlDbPath(value: string | undefined): string | null {
+  const raw = (value ?? "").trim();
+  if (raw.length === 0) return join(homedir(), ".reemoat", "control-plane.db");
+  if (raw === ":memory:") return raw;
+  const expanded = raw === "~" ? homedir() : raw.startsWith(`~${sep}`) ? join(homedir(), raw.slice(2)) : raw;
+  return isAbsolute(expanded) ? expanded : null;
+}
 
 export interface OpenControlStoreOptions {
   path: string;
@@ -112,6 +122,10 @@ function migrate(db: DatabaseSync): void {
   addColumn(db, apiKeys.has("last_used_at"), "ALTER TABLE api_keys ADD COLUMN last_used_at INTEGER");
   addColumn(db, apiKeys.has("public_key"), "ALTER TABLE api_keys ADD COLUMN public_key TEXT");
   addColumn(db, apiKeys.has("key_set_at"), "ALTER TABLE api_keys ADD COLUMN key_set_at INTEGER");
+  addColumn(db, apiKeys.has("name"), "ALTER TABLE api_keys ADD COLUMN name TEXT");
+  addColumn(db, apiKeys.has("expires_at"), "ALTER TABLE api_keys ADD COLUMN expires_at INTEGER");
+  addColumn(db, apiKeys.has("scopes"), "ALTER TABLE api_keys ADD COLUMN scopes TEXT");
+  addColumn(db, apiKeys.has("workspace_id"), "ALTER TABLE api_keys ADD COLUMN workspace_id TEXT");
   addColumn(db, userSessions.has("device_id"), "ALTER TABLE user_sessions ADD COLUMN device_id TEXT");
   addColumn(
     db,

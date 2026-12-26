@@ -183,7 +183,9 @@ export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
     const person = await asked.identity.person(credential);
     // A session is the page's own; a program is given a key or a consent.
     if (person.via !== "api_key") throw new Refusal(401, "invalid_token", "use a personal key or connect through the browser");
-    return { person, client: "personal key", write: true, workspaceId: null, key: `key:${createHash("sha256").update(credential).digest("base64")}` };
+    const held = person.key;
+    const write = held === undefined || held.scopes.includes("full") || held.scopes.includes("mcp:write");
+    return { person, client: "personal key", write, workspaceId: held?.workspaceId ?? null, bound: held?.workspaceId != null, key: `key:${createHash("sha256").update(credential).digest("base64")}` };
   };
 
   const served = async (c: Context<any>, slug: string | null): Promise<Response> => {
@@ -205,7 +207,7 @@ export function openMcpRoutes(app: Hono<any>, asked: Outsiders): void {
     let pinned = who.workspaceId;
     if (slug !== null) {
       const named = await resolveWorkspace(asked.pool, slug, who.person.id);
-      if (pinned !== null && pinned !== named) throw new Refusal(403, "wrong_workspace", "this connection is for another workspace");
+      if (pinned !== null && pinned !== named) throw new Refusal(403, who.bound === true ? "key_workspace" : "wrong_workspace", "this connection is for another workspace");
       pinned = named;
     }
     const inside: Inside = { person: who.person, actor: { userId: who.person.id, run: null, via: { client: who.client } } };

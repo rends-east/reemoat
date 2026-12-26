@@ -3,7 +3,6 @@ import type { SettingsAnswer } from "../../cp.js";
 import {
   canResetField, fieldOrigin, mailTrouble, originText, secretFieldText, seedPublicUrl, senderMismatch, smtpProblem, type ConfigField, type SmtpDraft,
 } from "../../instance.js";
-import { controlPlaneOrigin } from "../../native.js";
 import { fleetMachineLimitNotice, HARD_MACHINE_CEILING, machineLimitProblem, MACHINE_LIMIT_KEY } from "../../quota.js";
 import { Button, Dropdown, Spinner } from "../../ui/bits";
 import { CHECKBOX, Field } from "../../ui/kit/Field";
@@ -187,7 +186,7 @@ function Mail({ answer, save, busy }: Part): ReactNode {
   const [password, setPassword] = useState("");
   const [removing, setRemoving] = useState(false);
   // An unset public address is offered this page's own, and counts as a change to save.
-  const seed = seedPublicUrl(draftOf(answer), fieldOf(answer, "mail.public_url"), controlPlaneOrigin());
+  const seed = seedPublicUrl(draftOf(answer), fieldOf(answer, "mail.public_url"), window.location.origin);
   const draft = edited ?? seed.draft;
   const dirty = edited !== null || password !== "" || (seed.dirty && valueOf(answer, "smtp.host") !== "");
   const problem = smtpProblem(draft);
@@ -253,7 +252,7 @@ function Mail({ answer, save, busy }: Part): ReactNode {
             )}
           </div>
           {field("mail.from", "from", "From address", "post@example.com")}
-          {field("mail.public_url", "publicUrl", "Public address", controlPlaneOrigin(), "Links in mail point here.")}
+          {field("mail.public_url", "publicUrl", "Public address", window.location.origin, "Links in mail point here.")}
         </div>
         {senderMismatch(draft) && <p className="text-xs text-muted">From address differs from the username; many providers refuse that.</p>}
         {problem !== null && <p className="text-sm text-danger">{problem}</p>}

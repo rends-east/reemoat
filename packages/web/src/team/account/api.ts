@@ -1,5 +1,6 @@
 import * as cp from "../../cp.js";
-import type { AdminUserRow, ApiKeyRecord, DisabledAnswer, InviteAnswer, MachineLimitAnswer, Proof, Security, SettingsAnswer } from "../../cp.js";
+import { call } from "../api.js";
+import type { AdminUserRow, ApiKeyRecord, DisabledAnswer, InviteAnswer, MachineLimitAnswer, NewKey, Proof, Security, SettingsAnswer } from "../../cp.js";
 import type { InstanceConfig } from "../../instance.js";
 import type { CreatedUser, Me, SessionRecord } from "../../wire.js";
 import { createPasskey } from "../../webauthn.js";
@@ -18,7 +19,7 @@ export interface AccountApi {
   revokeSession(id: string, current: string | undefined): Promise<unknown>;
   revokeOtherSessions(current: string | undefined): Promise<number>;
   keys(): Promise<ApiKeyRecord[]>;
-  mintKey(current: string | undefined): Promise<{ apiKey: string }>;
+  mintKey(current: string | undefined, wanted: NewKey): Promise<{ apiKey: string }>;
   revokeKey(id: string): Promise<unknown>;
   changePassword(current: string | undefined, next: string): Promise<unknown>;
   setEmail(email: string, current: string | undefined): Promise<unknown>;
@@ -62,7 +63,9 @@ const real: AccountApi = {
   revokeSession: cp.revokeSession,
   revokeOtherSessions: cp.revokeOtherSessions,
   keys: cp.myKeys,
-  mintKey: cp.mintMyKey,
+  // A key held to a workspace is made through the team server, which checks the membership.
+  mintKey: (current, wanted) =>
+    wanted.workspaceId === null ? cp.mintMyKey(current, wanted) : call<{ apiKey: string }>("POST", `/workspaces/${encodeURIComponent(wanted.workspaceId)}/keys`, { ...wanted, currentPassword: current }),
   revokeKey: cp.revokeMyKey,
   changePassword: cp.changePassword,
   setEmail: cp.setMyEmail,

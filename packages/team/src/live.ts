@@ -5,6 +5,7 @@ import { TEAM_PEER_HEADER, TEAM_PEER_SECRET_HEADER } from "@reemoat/protocol";
 import { bearerToken, errorEnvelope } from "../../../src/http.js";
 import type { Hub } from "./hub.js";
 import type { Identity } from "./identity.js";
+import { outsideWorkspace, requireWholeKey } from "./keyscope.js";
 import { badRequest, notFound, Refusal } from "./refusal.js";
 import type { Tickets } from "./tickets.js";
 
@@ -115,6 +116,8 @@ export class Live {
     if (request.method === "OPTIONS" && request.headers["access-control-request-method"] !== undefined) return void response.writeHead(204).end();
     try {
       const person = await this.options.identity.person(bearerToken(request.headers.authorization));
+      requireWholeKey(person.key);
+      if (person.key?.workspaceId != null) throw outsideWorkspace();
       await owns(this.options.pool, machineId, person.id);
       if (!this.options.hub.online(machineId)) throw new Refusal(503, "machine_offline", "the machine is not connected");
       this.forward(request, response, this.agent(person.id, machineId), path, true);

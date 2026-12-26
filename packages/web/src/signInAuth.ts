@@ -2,9 +2,6 @@
 export interface SignInAuth {
   /** Rejects on failure: SignIn draws the error beside the field. */
   login(name: string, password: string): Promise<void>;
-  pickServer(): void;
-  switchBack(): Promise<void>;
-  forgetAccount(): Promise<void>;
 }
 
 let provided: SignInAuth | null = null;

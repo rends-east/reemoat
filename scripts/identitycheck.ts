@@ -13,6 +13,7 @@ import { passwordProof } from "./identitycheck.password-proof.js";
 import { visibility } from "./identitycheck.visibility.js";
 import { signingKeysAndRoot } from "./identitycheck.keys.js";
 import { secondFactor } from "./identitycheck.second-factor.js";
+import { keyScope } from "./identitycheck.keyscope.js";
 import { machineKeyFor, setMachineKey } from "../packages/control-plane/src/machinekeys.js";
 import {
   ensureSigningKey,
@@ -295,7 +296,7 @@ process.stdout.write("\nwhat the Authority may reach\n");
   );
 }
 
-// The served gate paths are hand mirrors of `GATE_SCREENS` and `LEGAL_DOCS`, plus the handoff the other way: a missing path is a dead link in an email.
+// The served gate paths are hand mirrors of `GATE_SCREENS` and `LEGAL_DOCS`, so a missing path is a dead link in an email.
 
 process.stdout.write("\nthe gate's addresses, on both sides\n");
 {
@@ -319,17 +320,6 @@ process.stdout.write("\nthe gate's addresses, on both sides\n");
   const docsServer = serverList("LEGAL_DOC_PATHS");
   report("and both sides of the document list", docsClient.length > 0 && docsServer.length > 0, docsClient.join(","));
   check("every legal document likewise", docsServer, docsClient);
-
-  const handoff = /const APP_HANDOFF_PATH = "([^"]+)"/.exec(appSource)?.[1] ?? "";
-  report("the handoff has an address", handoff.length > 0, `/${handoff}`);
-  check("which is neither a screen nor a document", [...screensClient, ...docsClient].includes(handoff), false);
-
-  // Compared against the slash-prefixed server value so a double miss fails; comment-stripped since `APP_HANDOFF_PATH` contains `HANDOFF_PATH`.
-  const cardSource = readFileSync(new URL("../packages/web/src/ui/gate/GateCard.tsx", import.meta.url), "utf8");
-  const cardCode = cardSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  const clientHandoff = /const HANDOFF_PATH = "([^"]+)"/.exec(cardCode)?.[1] ?? "";
-  report("the client names the handoff too", clientHandoff.length > 0, clientHandoff);
-  check("and it is the server's address with the slash the server adds", clientHandoff, `/${handoff}`);
 
   // Every gate navigation names its destination, never a literal; parsed-against-raw count equality over comment-stripped source is the non-vacuity guard.
   const gateDir = new URL("../packages/web/src/ui/gate/", import.meta.url);
@@ -357,7 +347,6 @@ process.stdout.write("\nthe gate's addresses, on both sides\n");
     destinations.filter((where) => /^["'`]/.test(where)),
     [],
   );
-  check("and the handoff is reached through the constant just compared", destinations.includes("HANDOFF_PATH"), true);
 }
 
 process.stdout.write("\nthe control plane's routes\n");
@@ -995,7 +984,7 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     db.prepare("INSERT INTO machines (id, name, created_at) VALUES ('m_quitter', 'quitters-laptop-quitter', ?)").run(now);
     db.prepare("INSERT INTO machine_owners (machine_id, user_id, label, created_at) VALUES ('m_quitter', ?, 'quitters-laptop', ?)").run(quitter.id, now);
     db.prepare("INSERT INTO grants (user_id, machine_id, scopes, created_at) VALUES (?, 'm_quitter', 'session:read', ?)").run(quitter.id, now);
-    const theirKey = (await (await post("/v1/me/keys", { currentPassword: quitter.password }, quitter.headers)).json()) as { apiKey: string };
+    const theirKey = (await (await post("/v1/me/keys", { currentPassword: quitter.password, name: "script" }, quitter.headers)).json()) as { apiKey: string };
 
     check("deleting an account needs somebody signed in to it", (await send("/v1/me/delete", { method: "POST" })).status, 401);
     check("and their current password", await outcome(await post("/v1/me/delete", {}, quitter.headers)), [400, "password_required"]);
@@ -1123,7 +1112,7 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
   const bobSession = bearer(((await (await login("bob", withKey.password)).json()) as { token: string }).token);
   const bobMinted = (await (await post(
     "/v1/me/keys",
-    { currentPassword: withKey.password },
+    { currentPassword: withKey.password, name: "script" },
     { ...bobSession, "content-type": "application/json" },
   )).json()) as { apiKey: string };
   check("and with it, a key that looks like every other one here", bobMinted.apiKey.slice(0, 3), "rk_");
@@ -1161,7 +1150,7 @@ process.stdout.write("\nsigning in, sessions and passwords\n");
     // On a second key so bobKey survives; a marker no request could write proves nothing moved it.
     const spare = (await (await post(
       "/v1/me/keys",
-      { currentPassword: withKey.password },
+      { currentPassword: withKey.password, name: "script" },
       bobSession,
     )).json()) as { apiKey: string };
     const spareRow = (await bobKeys()).find((key) => key.prefix === spare.apiKey.slice(3, 11));
@@ -3988,7 +3977,7 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
   };
   const bystander = (await (await post("/v1/admin/users", { name: "bystander" }, superAdmin)).json()) as { id: string };
 
-  const second = await post("/v1/me/keys", { currentPassword: hopper.password }, hers);
+  const second = await post("/v1/me/keys", { currentPassword: hopper.password, name: "script" }, hers);
   check("minting yourself a key takes your session and your password", second.status, 201);
   check(
     "an admin cannot reset a stranger's password",
@@ -4022,13 +4011,13 @@ process.stdout.write("\nproving it is your own account, and retiring a key\n");
   };
   db.prepare("DELETE FROM password_obligations WHERE user_id = ?").run(curie.id);
   const curieSession = ((await (await post("/v1/login", { name: "curie", password: curie.password }, { "content-type": "application/json" })).json()) as { token: string }).token;
-  const curieKey = ((await (await post("/v1/me/keys", { currentPassword: curie.password }, { authorization: `Bearer ${curieSession}`, "content-type": "application/json" })).json()) as { apiKey: string }).apiKey;
+  const curieKey = ((await (await post("/v1/me/keys", { currentPassword: curie.password, name: "script" }, { authorization: `Bearer ${curieSession}`, "content-type": "application/json" })).json()) as { apiKey: string }).apiKey;
   const theirs = { authorization: `Bearer ${curieKey}`, "content-type": "application/json" };
   const own = (await (await send("/v1/me/keys", { headers: theirs })).json()) as {
     keys: { id: string; prefix: string; revokedAt: number | null }[];
   };
   check("you can list your own keys", own.keys.length, 1);
-  check("and the row carries nothing secret", Object.keys(own.keys[0] ?? {}).sort(), ["bound", "createdAt", "id", "keySetAt", "lastUsedAt", "prefix", "revokedAt"]);
+  check("and the row carries nothing secret", Object.keys(own.keys[0] ?? {}).sort(), ["bound", "createdAt", "expired", "expiresAt", "id", "keySetAt", "lastUsedAt", "name", "prefix", "revokedAt", "scopes", "workspaceId"]);
 
 
   const meKey = ((await (await send("/v1/me", { headers: theirs })).json()) as { apiKey: { id: string } | null }).apiKey;
@@ -4457,7 +4446,7 @@ process.stdout.write("\nthe gate is served and the app is not\n");
   for (const path of ["/terms", "/acceptable-use", "/privacy"]) {
     check(`${path} is served a page`, await get(path), [200, "text/html"]);
   }
-  check("and so is the handoff", await get("/app"), [200, "text/html"]);
+  check("and the old handoff address is nobody's", (await get("/app"))[0], 404);
   check("the bundle's assets are served", await get("/assets/gate-abc123.js"), [200, "text/javascript"]);
 
   for (const path of ["/", "/settings", "/new", "/m/m_x/s/s_y", "/p/m_x/board"]) {
@@ -5307,6 +5296,7 @@ await visibility({ db, issuer: ISSUER, check });
 await passwordProof({ db, issuer: ISSUER, check });
 await signingKeysAndRoot({ issuer: ISSUER, check, report });
 await secondFactor({ issuer: ISSUER, check });
+await keyScope({ issuer: ISSUER, check });
 
 process.stdout.write("\nthe SMTP client, against a fake server\n");
 {

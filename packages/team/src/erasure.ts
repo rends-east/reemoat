@@ -28,6 +28,7 @@ export interface Erasing {
   feed: Feed;
   store: Store | null;
   tell: Tell;
+  forgetKeys(workspaceId: string): Promise<unknown>;
 }
 
 /** The same value with the person's name and address out of it, wherever an object says it is about them. */
@@ -54,7 +55,7 @@ async function unnameFeed(db: pg.PoolClient, userId: string, email: string | nul
   }
 }
 
-async function erase({ pool, feed, store, tell }: Erasing, userId: string): Promise<void> {
+async function erase({ pool, feed, store, tell, forgetKeys }: Erasing, userId: string): Promise<void> {
   // Named first, so what is told of the leaving already has no name or address in it.
   await transaction(pool, async (db) => {
     const held = (await db.query("SELECT name, email FROM people WHERE id = $1", [userId])).rows[0];
@@ -68,14 +69,20 @@ async function erase({ pool, feed, store, tell }: Erasing, userId: string): Prom
   });
   const mine = await pool.query("SELECT workspace_id FROM members WHERE user_id = $1 ORDER BY 1", [userId]);
   for (const { workspace_id: workspaceId } of mine.rows) {
+    let gone = false;
     await feed.write(async (unit) => {
+      gone = false;
       await lockWorkspaces(unit.db, [workspaceId]);
       const others = (await unit.db.query("SELECT user_id, role FROM members WHERE workspace_id = $1 AND user_id <> $2 ORDER BY array_position(ARRAY['owner', 'admin', 'member', 'guest'], role), created_at, user_id", [workspaceId, userId])).rows;
-      if (others.length === 0) return eraseWorkspace(feed, unit, store, workspaceId, tell.cancel);
+      if (others.length === 0) {
+        gone = true;
+        return eraseWorkspace(feed, unit, store, workspaceId, tell.cancel);
+      }
       // Somebody may have joined, or the other owner left, since it was asked: the eldest admin, else member, takes over.
       if (others[0].role !== "owner" && others[0].role !== "guest") await unit.db.query("UPDATE members SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2 AND EXISTS (SELECT 1 FROM members WHERE workspace_id = $1 AND user_id = $3 AND role = 'owner')", [workspaceId, others[0].user_id, userId]);
       await expelDeleted(feed, unit, workspaceId, userId, tell);
     });
+    if (gone) await forgetKeys(workspaceId);
   }
   await pool.query("DELETE FROM account_erasures WHERE user_id = $1", [userId]);
 }

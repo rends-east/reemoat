@@ -7,7 +7,7 @@ The last commit where everything here worked is `0c55b25`, the tag `relay-last` 
 - `client/`: the web app that reached machines through the relay: `src/` as it sat in `packages/web/src`, its `index.html` and `vite.config.ts`,
   and its checks in `scripts/`. A script there under a name `packages/web/scripts` still has is the whole part as it was; the working one keeps less.
   `src/cpRelay.ts` is what was taken out of `cp.ts`.
-- `native/`: the desktop and Android shell, its `checks/nativecheck.ts` and `checks/pins.ts`, the part of `pincheck` about it.
+- `native/`: the desktop and Android shell, `NATIVE.md` (its document), its `checks/nativecheck.ts` and `checks/pins.ts`, the part of `pincheck` about it.
 - `rules/`: the notes for whoever changes either of them.
 
 Nothing here is installed, typechecked, built or shipped, and `docscheck` fails an import from `legacy/`. The one thing that reads it is

@@ -51,3 +51,11 @@ export function mailPatch(draft: SmtpDraft, password: string): { set: Record<str
   }
   return { set, clear };
 }
+
+export const KEY_ENDS: Record<"30" | "90" | "365" | "0", string> = { "30": "30 days", "90": "90 days", "365": "365 days", "0": "Never" };
+
+export const KEY_OPENS: Record<"full" | "read" | "write", string> = { full: "Everything", read: "Tools: read", write: "Tools: read and write" };
+
+export const keyScopes = (opens: keyof typeof KEY_OPENS): string[] => (opens === "full" ? ["full"] : [opens === "read" ? "mcp:read" : "mcp:write"]);
+
+export const keyOpens = (scopes: readonly string[]): string => KEY_OPENS[scopes.includes("full") ? "full" : scopes.includes("mcp:write") ? "write" : "read"];

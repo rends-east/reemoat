@@ -119,3 +119,70 @@ process.stdout.write("\nthe team page: a greeted socket that goes silent\n");
   check("and a minute of nothing drops it", closed, 1);
   stop();
 }
+
+process.stdout.write("\nthe team page: chats, their queue, quotes, pins and search\n");
+{
+  const { demoChat } = await import("../src/team/chat/demo.js");
+  const { moved, sortChats, quotable } = await import("../src/team/chat/model.js");
+  const { CHAT_WORDS, chatErrorText, quietLine, chatWakeWhen, chatWakeState, restorable } = await import("../src/team/chat/words.js");
+  const { ApiError } = await import("../src/http.js");
+  const { parseRoute, href } = await import("../src/team/route.js");
+
+  check("a chat's address may name a message", [parseRoute(href.chat("h", "m")).id, parseRoute(href.chat("h", "m")).sub, parseRoute(href.chat("h")).sub], ["h", "m", undefined]);
+  check("a waiting message is moved to a place", [moved(["a", "b", "c"], "c", 0), moved(["a", "b"], "a", 0)], [["c", "a", "b"], null]);
+  check("pinned chats stand on top", sortChats([{ id: "new", lastAt: 9 }, { id: "pin", lastAt: 1, pinnedAt: 2 }] as never).map((one) => one.id), ["pin", "new"]);
+  check("a failed answer is not quoted", quotable({ kind: "message", error: { code: "x", message: "" } } as never), false);
+  const codes = ["not_retryable", "lead_chat", "chat_unavailable", "chat_forbidden", "chat_busy", "chat_wakeup_limit", "wakeup_over", "not_restorable", "too_many_pins", "too_many_actions", "target_gone", "quoted_message_unavailable", "search_too_slow"];
+  check("every refusal of chats is in words", codes.filter((code) => CHAT_WORDS[code] === undefined), []);
+  check("and said instead of the server's", chatErrorText(new ApiError(409, "chat_busy", "raw")), CHAT_WORDS["chat_busy"]);
+  check("a wake-up's turn and a notice are quiet lines", [quietLine({ kind: "wakeup", text: "", wakeup: { id: "k", title: "Watch" } }), quietLine({ kind: "project_notice", text: "The history was compacted." }), quietLine({ kind: "message", text: "x" })], ["Woken: Watch", "The history was compacted.", null]);
+  check("a chat's wake-up says when", chatWakeWhen({ kind: "condition", nextAt: 1, seconds: null, cron: null, timezone: null, condition: { task: "t", is: "done" } }, () => "RMT-1"), "When RMT-1 is done");
+  check("one cancelled by a person can be undone for a while", [restorable({ state: "cancelled", reason: "person", endedAt: 100 }, 200), restorable({ state: "cancelled", reason: "agent", endedAt: 100 }, 200), chatWakeState({ state: "active", reason: null })], [true, false, "Waiting"]);
+
+  const chat = demoChat({ me: "u", now: Date.now(), events: new Map(), script: [{ kind: "text", data: {} }], stepMs: 60_000, file: () => Promise.reject(new Error("no file")), changed: () => {}, deleted: () => {}, ran: () => {}, lead: () => ({ agentId: "g_builder", title: "Daemon" }) });
+  const code = (work: Promise<unknown>): Promise<string> => work.then(() => "done", (cause) => (cause as { code: string }).code);
+  const c = (await chat.create("w", "g")).id;
+  await chat.send("w", c, { text: "one", key: "1" });
+  await chat.send("w", c, { text: "two", key: "2" });
+  await chat.send("w", c, { text: "three", key: "3" });
+  const waiting = async (): Promise<{ message: { id: string; text: string; sending?: true } }[]> => (await chat.queue("w", c)).waiting;
+  const texts = async (): Promise<string[]> => (await waiting()).map((each) => each.message.text);
+  const [two, three] = await waiting();
+  await chat.frontWaiting("w", c, three!.message.id);
+  check("one is sent next", await texts(), ["three", "two"]);
+  await chat.reorder("w", c, [two!.message.id, three!.message.id]);
+  check("two named swap their places", await texts(), ["two", "three"]);
+  check("said now, it goes into the running turn", [(await chat.sayNow("w", c, three!.message.id)).passed, (await waiting())[0]?.message.sending], [true, true]);
+  await chat.clearQueue("w", c);
+  check("the queue is cleared", await texts(), []);
+  check("what is not there cannot be quoted", await code(chat.send("w", c, { text: "q", key: "4", quoteId: "nothing" })), "quoted_message_unavailable");
+  const quoted = (await chat.queue("w", c)).head!.message;
+  const answer = await chat.send("w", c, { text: "about that", key: "5", quoteId: quoted.id });
+  check("a message carries what it quotes", answer.message.quote?.excerpt, "one");
+  await chat.pin("w", c, quoted.id, true);
+  check("a pinned message is listed", (await chat.pins("w", c)).map((one) => one.id), [quoted.id]);
+  check("search finds titles first, then messages", (await chat.search("w", "flaky browser", 0)).hits.map((hit) => hit.chatId), ["h_flaky", "h_ops"]);
+  for (const agent of ["a", "b", "c", "d"]) await chat.pinAgent("w", agent, true);
+  check("a sixth pinned agent is refused", await code(chat.pinAgent("w", "e", true)), "too_many_pins");
+  const failed = (await chat.messages("w", "h_flaky", null)).messages[0]!;
+  await chat.retry("w", "h_flaky", failed.id);
+  check("a failed answer is tried again", (await chat.get("w", "h_flaky")).run?.status, "running");
+  check("a lead chat keeps its project", await code(chat.patch("w", "h_lead", { projectId: null })), "lead_chat");
+  check("opening a lead chat twice is the same chat", (await chat.openLeadChat("w", "p_daemon")).id, "h_lead");
+  check("a fresh start says so once", [(await chat.compact("w", "p_daemon")).compacted], [false]);
+  const [rule] = await chat.wakeups("w", "h_release");
+  await chat.wakeupAct("w", "h_release", rule!.id, "cancel");
+  await chat.wakeupAct("w", "h_release", rule!.id, "restore");
+  check("a wake-up cancelled is brought back", (await chat.wakeups("w", "h_release")).find((one) => one.id === rule!.id)?.state, "active");
+  const before = (await chat.quickActions("w")).length;
+  await chat.createQuick("w", { title: "New", text: "Do it", visibility: "private" });
+  check("a quick action is kept", (await chat.quickActions("w")).length, before + 1);
+  for (const one of ["h_flaky", c]) await chat.remove("w", one);
+
+  const drawn = (file: string, ...words: string[]): string[] => words.filter((word) => !source(file).includes(word));
+  check("the queue offers its ways", drawn("chat/QueueList.tsx", "Send now", "Send next", "Move up", "Move down", "Clear all", "draggable", "Sending…"), []);
+  check("the composer sends now by a button and a key, and has quick actions", drawn("chat/ChatInput.tsx", 'label="Send now"', "event.shiftKey", "<QuickMenu"), []);
+  check("a message is quoted, pinned and retried", drawn("chat/Conversation.tsx", 'label="Quote"', "Pin message", "Try again", "quietLine", "data-message"), []);
+  check("the list searches, marks a lead and pins agents", drawn("chat/ChatPage.tsx", "<SearchField", ">lead<", '["Pinned",', "<ChatPanel"), []);
+  check("Settings, a task and a project reach them", [...drawn("settings/SettingsPage.tsx", "<QuickActions"), ...drawn("task/TaskPage.tsx", "quickOnTask"), ...drawn("projects/ProjectPage.tsx", "<LeadButton")], []);
+}

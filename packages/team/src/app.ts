@@ -39,6 +39,7 @@ import { requireStore } from "./files.js";
 import { timeline } from "./history.js";
 import type { Hub } from "./hub.js";
 import type { Identity, Person } from "./identity.js";
+import { requireKeyMay, within } from "./keyscope.js";
 import { acceptInvitation, declineInvitation, invite, listInvitations, ownInvitation, ownInvitations, withdrawInvitation } from "./invitations.js";
 import { createLink, joinByLink, listLinks, revokeLinks, showLink } from "./links.js";
 import { owns, type LiveTicket } from "./live.js";
@@ -383,6 +384,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     else if (credential !== null && credential !== undefined && isRunToken(credential)) c.set("actor", await runActor(pool, credential));
     else {
       const person = await identity.person(credential);
+      await requireKeyMay(pool, c.req.method, c.req.path, person.key);
       c.set("person", person);
       c.set("actor", personActor(person.id));
       // A messenger runs for somebody only while they still come to reemoat; an hour's grain is enough.
@@ -455,9 +457,18 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     );
     return c.json(made, 201);
   });
-  app.get("/team/v1/workspaces", async (c) =>
-    c.json({ workspaces: await listWorkspaces(pool, me(c)), mayCreateWorkspace: await mayCreate(pool, me(c), options.creation, c.get("person").isAdmin === true) }),
-  );
+  app.get("/team/v1/workspaces", async (c) => {
+    const key = c.get("person").key;
+    const workspaces = within(key, (await listWorkspaces(pool, me(c))) as { id: string }[]);
+    return c.json({ workspaces, mayCreateWorkspace: key?.workspaceId == null && (await mayCreate(pool, me(c), options.creation, c.get("person").isAdmin === true)) });
+  });
+  // Here rather than at identity, which knows no workspaces: membership is asked before the key is made.
+  app.post(`${W}/keys`, async (c) => {
+    if (c.get("person").via !== "session") throw new Refusal(403, "session_required", "sign in on the page to make a key");
+    const workspaceId = await member(c);
+    const made = await identity.mintKey(c.get("credential"), { ...(await body(c)), workspaceId });
+    return c.json(made.body as object, made.status as 201);
+  });
   app.get(W, async (c) => c.json(await readWorkspace(pool, await member(c), me(c))));
   app.put(`${W}/avatar`, async (c) => {
     const workspaceId = await member(c);
@@ -494,6 +505,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.delete(W, async (c) => {
     const workspaceId = await member(c);
     await deleteWorkspace(feed, options.store, workspaceId, me(c), (await body(c))["name"], tell.cancel);
+    if (!(await identity.forgetKeys(workspaceId))) options.onWarning(`workspace ${workspaceId}: its API keys were not dropped at identity`);
     return c.body(null, 204);
   });
   app.put(`${W}/pin`, async (c) => {

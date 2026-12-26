@@ -7,8 +7,6 @@ export interface InstanceConfig {
   source: { url: string; version: string | null } | null;
   catalogue: string | null;
 
-  appDownload: string | null;
-
   /** Only a literal true adopts the built-in documents; anything else means no documents and no consent box (Q1.638). */
   legal: boolean;
 
@@ -43,7 +41,6 @@ export function parseInstanceConfig(body: unknown): InstanceConfig | null {
       : null;
 
   const catalogue = read(read(body, "plugins"), "catalogue");
-  const appDownload = read(read(body, "app"), "download");
   // machines.offer from an older control plane is dropped on purpose (Q1.650).
   const legal = read(read(body, "legal"), "documents");
   return {
@@ -51,7 +48,6 @@ export function parseInstanceConfig(body: unknown): InstanceConfig | null {
     email: configured,
     source,
     catalogue: typeof catalogue === "string" && isAbsoluteHttpUrl(catalogue) ? catalogue : null,
-    appDownload: typeof appDownload === "string" && isAbsoluteHttpUrl(appDownload) ? appDownload : null,
     legal: legal === true,
     ...(read(read(body, "signIn"), "google") === true && { google: true }),
     ...(read(read(body, "signIn"), "passkeys") === true && { passkeys: true }),

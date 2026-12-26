@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, sep } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createControlPlaneApp, drainDeferred, DEFAULT_TOKEN_TTL_SECONDS, MIN_TOKEN_TTL_SECONDS } from "./app.js";
@@ -25,7 +24,7 @@ import { pruneRegistrations } from "./registration.js";
 import { mailConfigured, readSetting, registrationMode } from "./settings.js";
 import { pruneSessions } from "./sessions.js";
 import { MIN_SECRET_KEY_CHARS, sealingKey } from "./totp.js";
-import { openControlStore, type ControlStore } from "./store.js";
+import { controlDbPath, openControlStore, type ControlStore } from "./store.js";
 import { ensureTrustRoot, newestStatement, statementIsCurrent } from "./trustroot.js";
 import { describeError } from "../../../src/http.js";
 
@@ -45,7 +44,6 @@ function threadpoolNote(): string {
 const DEFAULT_PORT = 7888;
 /** Loopback by default: this service holds the key that signs every token in the fleet. */
 const DEFAULT_HOST = "127.0.0.1";
-const DEFAULT_DB = join(homedir(), ".reemoat", "control-plane.db");
 const DEFAULT_ISSUER = "reemoat-cp";
 
 const port = Number.parseInt(process.env["REEMOAT_CP_PORT"] ?? String(DEFAULT_PORT), 10);
@@ -251,23 +249,13 @@ if (pluginCatalogueUrl !== null && !isBrowserReachable(pluginCatalogueUrl)) {
 // Warned about, never fatal (Q1.650). Read through process.env[key] so deploycheck can assert no literal read remains.
 const RETIRED_ENV: Readonly<Record<string, string>> = {
   REEMOAT_CP_MACHINES_OFFER_URL: 'The "Rent a machine" link it drew is deleted.',
+  REEMOAT_CP_APP_DOWNLOAD_URL: "No page offers a build any more.",
 };
 for (const [key, what] of Object.entries(RETIRED_ENV)) {
   if ((process.env[key] ?? "").trim().length === 0) continue;
   console.warn(
     `warning: ${key} is set and no longer does anything.\n` +
       `  ${what} Remove the line from this control plane's env file.`,
-  );
-}
-
-/** Env only: it names one deployment's build, while SETTING_KEYS is drawn on every fork's settings screen. */
-const appDownloadUrl = (process.env["REEMOAT_CP_APP_DOWNLOAD_URL"] ?? "").trim() || null;
-if (appDownloadUrl !== null && !isBrowserReachable(appDownloadUrl)) {
-  console.warn(
-    `REEMOAT_CP_APP_DOWNLOAD_URL must be an absolute http:// or https:// URL, got "${appDownloadUrl}".\n` +
-      "  It becomes a link on the page somebody lands on after signing up, so it needs a\n" +
-      "  scheme a browser will follow. Ignoring it: the gate will say this server publishes\n" +
-      "  no build and point at building from source, which is the default.",
   );
 }
 
@@ -291,7 +279,6 @@ const app = createControlPlaneApp({
   trustedProxyHops,
   pluginCatalogueUrl: pluginCatalogueUrl !== null && isBrowserReachable(pluginCatalogueUrl) ? pluginCatalogueUrl : null,
   gateRoot,
-  appDownloadUrl: appDownloadUrl !== null && isBrowserReachable(appDownloadUrl) ? appDownloadUrl : null,
   legalDocuments,
   secretKey,
   google: googleClientId !== "" && googleClientSecret !== "" ? { clientId: googleClientId, clientSecret: googleClientSecret } : null,
@@ -409,13 +396,10 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 function resolveDbPath(value: string | undefined): string {
-  const raw = (value ?? "").trim();
-  if (raw.length === 0) return DEFAULT_DB;
-  if (raw === ":memory:") return raw;
-  const expanded = raw === "~" ? homedir() : raw.startsWith(`~${sep}`) ? join(homedir(), raw.slice(2)) : raw;
-  if (!isAbsolute(expanded)) {
-    console.error(`REEMOAT_CP_DB must be an absolute path or ":memory:", got "${raw}"`);
+  const path = controlDbPath(value);
+  if (path === null) {
+    console.error(`REEMOAT_CP_DB must be an absolute path or ":memory:", got "${(value ?? "").trim()}"`);
     process.exit(2);
   }
-  return expanded;
+  return path;
 }

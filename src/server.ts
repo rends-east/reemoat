@@ -301,10 +301,10 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json(errorEnvelope("internal_error", describeError(error)), 500);
   });
 
-  // First, and with no CORS header: a page that is not this app's own gets no answer it can read, its preflight included (Q1.655).
+  // First, and with no CORS header: a page from elsewhere gets no answer it can read, its preflight included (Q1.655).
   app.use("*", async (c, next) => {
     if (!pageOriginAllowed(c.req.header("origin"))) {
-      return jsonError(c, 403, "foreign_origin", "this daemon answers its own app, not a page from elsewhere");
+      return jsonError(c, 403, "foreign_origin", "this daemon answers pages from this computer, not from elsewhere");
     }
     if (options.listensOn === "loopback" && !hostIsLoopback(c.req.header("host"))) {
       return jsonError(c, 403, "foreign_host", "this daemon is addressed as this computer, not by a name");

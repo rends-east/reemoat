@@ -1,4 +1,4 @@
-import { ArrowDown, ChevronRight, Copy, Square } from "lucide-react";
+import { ArrowDown, ChevronRight, Copy, Pin, PinOff, Reply, RotateCcw, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, COLUMN, Icon, IconButton } from "../../ui/bits";
 import { UserBubble } from "../../ui/Bubble";
@@ -24,12 +24,21 @@ import { QuestionCard } from "../questions/QuestionCard";
 import type { Agent, Run } from "../types";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { useChats } from "./box";
-import type { Chat, ChatMessage } from "./model";
+import { plain, quotable, quoteOf, type Chat, type ChatMessage } from "./model";
 import { QueueList } from "./QueueList";
+import { quietLine } from "./words";
 
 const SUGGESTIONS = ["What is waiting for my review?", "Summarise what changed this week", "Which task should come next?"];
 
-export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undefined }): ReactNode {
+/** A message asked to be shown; `n` moves so that the same one can be asked for again. */
+export interface Target {
+  id: string;
+  n: number;
+}
+
+const LIT_MS = 2_000;
+
+export function Conversation({ chat, agent, target, onJump }: { chat: Chat; agent: Agent | undefined; target: Target | null; onJump: (messageId: string) => void }): ReactNode {
   const { store } = useApp();
   const { feeds, queues } = useChats(store.chat);
   const feed = feeds.get(chat.id);
@@ -52,6 +61,24 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
     if (box !== null) box.scrollTop = box.scrollHeight;
   };
   const first = feed?.messages[0]?.id;
+  const [lit, setLit] = useState<string | null>(null);
+  const reached = useRef(0);
+  useEffect(() => {
+    if (target === null || feed === undefined || reached.current === target.n) return;
+    following.current = false;
+    setAway(true);
+    const found = scroller.current?.querySelector(`[data-message="${CSS.escape(target.id)}"]`);
+    if (found == null) {
+      // Older pages are read until it is met or there are no more.
+      if (feed.next !== null) return void store.chat.older(chat.id);
+      reached.current = target.n;
+      return toast("error", "That message is no longer in this chat.");
+    }
+    reached.current = target.n;
+    found.scrollIntoView({ block: "center" });
+    setLit(target.id);
+    window.setTimeout(() => setLit(null), LIT_MS);
+  }, [store, chat.id, target, feed === undefined, first]);
   useLayoutEffect(() => {
     const box = scroller.current;
     if (above.current !== null && box !== null) box.scrollTop += box.scrollHeight - above.current;
@@ -102,16 +129,23 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
               )}
             </div>
           )}
-          {feed?.messages.map((message) => (
+          {feed?.messages.map((message, at) => (
+            <div key={message.id} data-message={message.id} className={`group rounded-md transition-colors ${lit === message.id ? "bg-raised" : ""}`}>
             <Said
-              key={message.id}
               message={message}
+              onJump={onJump}
+              {...(!archived && !group && quotable(message) && { onQuote: () => input.current?.quote(quoteOf(message)) })}
+              {...(quietLine(message) === null && { onPin: (pinned: boolean) => void store.chat.change(chat.id, (w, api) => api.pin(w, chat.id, message.id, pinned)) })}
+              {...(!archived && !group && message.kind === "error" && at === feed.messages.length - 1 && !queue?.head && {
+                onRetry: () => void store.chat.change(chat.id, (w, api) => api.retry(w, chat.id, message.id)),
+              })}
               channel={chat.channel?.kind}
               onAnswer={async (choices, text) => {
                 await store.chat.change(chat.id, (w, api) => api.answer(w, chat.id, message.id, choices, text));
                 await store.chat.refresh(chat.id);
               }}
             />
+            </div>
           ))}
           {queue?.head && <Live run={queue.head.run} agent={agent} />}
         </div>
@@ -157,7 +191,35 @@ function GroupFoot({ chat, running }: { chat: Chat; running: Run | null }): Reac
   );
 }
 
-function Said({ message, channel, onAnswer }: { message: ChatMessage; channel: string | undefined; onAnswer: (choices: string[], text: string) => Promise<unknown> }): ReactNode {
+interface SaidProps {
+  message: ChatMessage;
+  channel: string | undefined;
+  onAnswer: (choices: string[], text: string) => Promise<unknown>;
+  onJump: (messageId: string) => void;
+  onQuote?: () => void;
+  onPin?: (pinned: boolean) => void;
+  onRetry?: () => void;
+}
+
+function Said({ message, channel, onAnswer, onJump, onQuote, onPin, onRetry }: SaidProps): ReactNode {
+  const line = quietLine(message);
+  if (line !== null) return <p className="my-4 text-center text-2xs text-muted wrap-anywhere">{line}</p>;
+  const quote = message.quote;
+  const quoted = quote === undefined ? null : quote.gone ? (
+    <p className="border-l-2 border-edge pl-2 text-xs text-faint">The quoted message is gone</p>
+  ) : (
+    <button type="button" onClick={() => onJump(quote.id)} className="tap block max-w-full truncate border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg">
+      {plain(quote.excerpt ?? "") || "A quoted message"}
+    </button>
+  );
+  // Shown on hover where there is one; a touch screen has them always.
+  const acts = "flex items-center gap-0.5 opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100";
+  const marks = (
+    <>
+      {onQuote !== undefined && <IconButton icon={Reply} label="Quote" size="chip" onClick={onQuote} />}
+      {onPin !== undefined && <IconButton icon={message.pinnedAt === undefined ? Pin : PinOff} label={message.pinnedAt === undefined ? "Pin message" : "Unpin message"} size="chip" onClick={() => onPin(message.pinnedAt === undefined)} />}
+    </>
+  );
   if (message.by === "person") {
     return (
       <>
@@ -167,6 +229,7 @@ function Said({ message, channel, onAnswer }: { message: ChatMessage; channel: s
             {message.via !== undefined && ` · from ${kindName(message.via)}`}
           </p>
         )}
+        {quoted !== null && <div className="mt-4 -mb-5 flex justify-end">{quoted}</div>}
         <UserBubble text={decomposed(message.text).text} />
         <SkillChips text={message.text} className="-mt-4 mb-3 justify-end" />
         {message.files.length > 0 && (
@@ -174,7 +237,13 @@ function Said({ message, channel, onAnswer }: { message: ChatMessage; channel: s
             <FileList files={message.files} readOnly />
           </div>
         )}
-        {message.editedAt !== null && <p className="-mt-2 mb-3 text-right text-2xs text-faint">edited</p>}
+        <div className="-mt-5 mb-3 flex items-center justify-end gap-1.5 text-2xs text-faint">
+          <span className={acts}>{marks}</span>
+          {message.editedAt !== null && <span>edited</span>}
+          {message.pinnedAt !== undefined && <span>pinned</span>}
+          {message.sending && <span>sending…</span>}
+          {message.into !== undefined && <span>taken into the running turn</span>}
+        </div>
       </>
     );
   }
@@ -184,11 +253,18 @@ function Said({ message, channel, onAnswer }: { message: ChatMessage; channel: s
       {message.runId !== null && <PastSteps runId={message.runId} />}
       {message.kind === "no_response" && <p className="text-sm text-muted">No reply: the agent finished without saying anything.</p>}
       {message.kind === "stopped" && <p className="text-sm text-muted">Stopped before the answer was finished.</p>}
+      {quoted !== null && <div className="mb-1.5">{quoted}</div>}
       {message.kind === "error" && (
         <p role="alert" className="rounded-md bg-del px-3 py-2 text-sm text-fg wrap-anywhere">
           <strong className="text-del-ink">The agent could not answer</strong>
           {error ? (error.code === "daily_limit" ? `. ${runErrorWords(error)}` : `: ${runErrorWords(error)} (${error.code.replaceAll("_", " ")})`) : ""}
         </p>
+      )}
+      {onRetry !== undefined && (
+        <Button size="sm" className="mt-2" onClick={onRetry}>
+          <Icon as={RotateCcw} size={13} />
+          Try again
+        </Button>
       )}
       {message.question !== undefined && <QuestionCard asked={message.question} onAnswer={onAnswer} />}
       {message.kind === "message" && message.question === undefined && message.text !== "" && (
@@ -198,7 +274,11 @@ function Said({ message, channel, onAnswer }: { message: ChatMessage; channel: s
               <Markdown text={message.text} finished />
             </InRunsSession>
           </div>
-          <IconButton icon={Copy} label="Copy answer" size="chip" className="mt-1 -ml-2" onClick={() => void copyText(message.text).then((done) => toast(done ? "ok" : "error", done ? "Copied" : "Copying failed"))} />
+          <div className="mt-1 -ml-2 flex items-center gap-0.5">
+            <IconButton icon={Copy} label="Copy answer" size="chip" onClick={() => void copyText(message.text).then((done) => toast(done ? "ok" : "error", done ? "Copied" : "Copying failed"))} />
+            {message.pinnedAt !== undefined && <span className="mx-1 text-2xs text-faint">pinned</span>}
+            <span className={acts}>{marks}</span>
+          </div>
         </>
       )}
       {message.files.length > 0 && <FileList files={message.files} readOnly />}

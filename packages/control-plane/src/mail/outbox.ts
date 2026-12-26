@@ -16,7 +16,7 @@ import {
 // Delivery is off the request path, one message at a time under hard budgets: DNS shares the libuv pool with scrypt,
 // and a mail outage must never become a sign-in outage.
 
-export type MailKind = "register" | "register_notice" | "reset" | "invite" | "verify" | "email_changed" | "test" | "workspace_invite";
+export type MailKind = "register" | "register_notice" | "reset" | "invite" | "verify" | "email_changed" | "test" | "workspace_invite" | "security_notice";
 
 /** One message at a time, fleet-wide. A hung server costs exactly one socket. */
 const CONCURRENCY = 1;
@@ -42,6 +42,7 @@ const CALLER_DRIVEN: ReadonlySet<MailKind> = new Set<MailKind>([
   "email_changed",
   "test",
   "workspace_invite",
+  "security_notice",
 ]);
 
 /** Caps the caller-driven kinds, so filling the queue with them cannot lock anybody out of a password reset. */

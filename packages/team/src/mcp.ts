@@ -19,6 +19,8 @@ export interface Caller {
   write: boolean;
   /** The one workspace the address or the consent holds it to; null for any of the person's. */
   workspaceId: string | null;
+  /** Held there by a personal key, which names the refusal. */
+  bound?: boolean;
   /** What the limit counts by. */
   key: string;
 }
@@ -86,7 +88,7 @@ const slow = (seconds: number): Response => json({ error: { code: "rate_limited"
 async function run(method: string, params: unknown, caller: Caller, serving: Serving): Promise<unknown> {
   if (params !== undefined && !object(params)) throw new RpcError(-32602, "params must be an object");
   const given = params ?? {};
-  const tools = Tools.create(serving.inner, caller.workspaceId, caller.person.id);
+  const tools = Tools.create(serving.inner, caller.workspaceId, caller.person.id, caller.bound === true);
   const log = async (tool: string, write: boolean, outcome: "ok" | "error" | "denied", target: string | null): Promise<void> => {
     await logCall(serving.pool, { userId: caller.person.id, workspaceId: tools.used, client: caller.client, tool, write, outcome, target }, serving.now());
   };

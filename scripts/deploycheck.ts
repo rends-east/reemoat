@@ -1409,7 +1409,6 @@ const npmPackage = (id: string): string => {
   // Env-only values outside SETTING_KEYS, which the sweep above cannot reach.
   for (const envOnly of [
     "REEMOAT_CP_PLUGIN_CATALOGUE_URL",
-    "REEMOAT_CP_APP_DOWNLOAD_URL",
     "REEMOAT_CP_LEGAL_DOCUMENTS",
     "REEMOAT_CP_INSTALL",
   ]) {
@@ -1456,6 +1455,15 @@ const npmPackage = (id: string): string => {
       "and the example no longer documents it as a setting",
       /^#\s*REEMOAT_CP_MACHINES_OFFER_URL=/m.test(cpExample),
       false,
+    );
+    check(
+      "the app download address likewise: not read, warned about, gone from the example",
+      [
+        /process\.env\["REEMOAT_CP_APP_DOWNLOAD_URL"\]/.test(mainTs),
+        /const RETIRED_ENV[^=]*=\s*\{[^}]*\bREEMOAT_CP_APP_DOWNLOAD_URL:/.test(mainTs),
+        /REEMOAT_CP_APP_DOWNLOAD_URL/.test(cpExample),
+      ],
+      [false, true, false],
     );
   }
 
@@ -2099,9 +2107,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     description?: string;
     notes?: string;
     rootManifest?: string;
-    productName?: string;
-    /** The platform whose overlay keeps the daemon payload, which makes the `app_profile` refusal reachable. */
-    overlayKeepingPayload?: string;
   }
 
   const fixture = (t: Tree = {}): string => {
@@ -2114,26 +2119,6 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     mkdirSync(join(dir, "deploy", "docker"), { recursive: true });
     // `publish` uploads this as the release's install.sh asset, so every releasable tree needs one.
     writeFileSync(join(dir, "deploy", "bootstrap.sh"), "#!/bin/sh\nmain() { :; }\nmain \"$@\"\n");
-    // ci-release.sh reads productName before the verb dispatch, and `app_profile` reads the overlays.
-    mkdirSync(join(dir, "packages", "native", "src-tauri"), { recursive: true });
-    writeFileSync(
-      join(dir, "packages", "native", "src-tauri", "tauri.conf.json"),
-      JSON.stringify({ productName: t.productName ?? "Reemoat" }, null, 2),
-    );
-    for (const platform of ["linux", "windows", "android", "ios"]) {
-      writeFileSync(
-        join(dir, "packages", "native", "src-tauri", `tauri.${platform}.conf.json`),
-        // `resources: null` alone is the half-edit the `app_profile` refusal exists for.
-        JSON.stringify(
-          platform === t.overlayKeepingPayload
-            ? { bundle: { resources: null } }
-            : { bundle: { externalBin: null, resources: null } },
-          null,
-          2,
-        ),
-      );
-    }
-
     writeFileSync(
       join(dir, "package.json"),
       t.rootManifest ??
@@ -2337,11 +2322,9 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
   const publishWork = join(tmp("relpub-"), "w");
   mkdirSync(publishWork, { recursive: true });
   writeFileSync(join(publishWork, "notes.md"), "notes\n");
-  // These publish cases carry no app targets; the missing-artifact gate is driven on its own below.
-  const noApps = { RELEASE_APP_TARGETS: "" };
   check(
     "publish is not blocked by the image manifest just created",
-    release("publish", { DOCKER: dockerPublished, RELEASE_WORK: publishWork, ...noApps }).status,
+    release("publish", { DOCKER: dockerPublished, RELEASE_WORK: publishWork }).status,
     0,
   );
 
@@ -2405,7 +2388,7 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
   mkdirSync(noDigests, { recursive: true });
   check("and it refuses with no digests at all", release("manifest", { RELEASE_DIGEST_DIR: noDigests }).status, 2);
 
-  const published = release("publish", { RELEASE_WORK: publishWork, ...noApps });
+  const published = release("publish", { RELEASE_WORK: publishWork });
   check("the release is created from the section somebody wrote", published.out.includes("publishing v0.1.0"), true);
   check(
     "and the release carries the installer people are told to download",
@@ -2413,387 +2396,24 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     true,
   );
   check("publish refuses when plan never wrote the notes", release("publish").status, 2);
-
-  process.stdout.write("\nthe app verb, and what it refuses\n");
-
-  const tauriEcho = stub('echo "tauri $*"');
-  // Writes the file, never the directory alone: an empty bundle directory is its own refusal.
-  const tauriProduces = (relative: string): string =>
-    stub(`out="$TAURI_FIXTURE_ROOT/${relative}"; mkdir -p "$(dirname "$out")"; printf 'bundle\\n' > "$out"; echo "tauri $*"`);
-  const tauriProducesAll = (relatives: readonly string[]): string =>
-    stub(
-      relatives
-        .map((r) => `out="$TAURI_FIXTURE_ROOT/${r}"; mkdir -p "$(dirname "$out")"; printf 'bundle\\n' > "$out"`)
-        .join("\n") + `\necho "tauri $*"`,
-    );
-  const tauriProducesEmpty = (relative: string): string =>
-    stub(`out="$TAURI_FIXTURE_ROOT/${relative}"; mkdir -p "$(dirname "$out")"; : > "$out"; echo "tauri $*"`);
-  const nodeEcho = stub('echo "node $*"');
-
-  const app = (target: string, env: Record<string, string> = {}, root?: string): Run => {
-    const tree = root ?? fixture();
-    return release(
-      "app",
-      {
-        RELEASE_APP_TARGET: target,
-        RELEASE_APP_TARGETS: target,
-        TAURI: tauriEcho,
-        NODE: nodeEcho,
-        TAURI_FIXTURE_ROOT: tree,
-        ...env,
-      },
-      tree,
-    );
-  };
-
-  check("app with no target is refused", app("").status, 2);
-  const unknown = app("plan9");
-  check("an unknown app target is refused rather than assumed", unknown.status, 2);
-  check("and the refusal names every target this release knows", unknown.err.includes("macos-arm64 macos-x64 linux-x64 linux-arm64 windows-x64 android"), true);
-  check("and says check.yml is the other half of adding one", unknown.err.includes("check.yml"), true);
-  const notAsked = app("windows-x64", { RELEASE_APP_TARGETS: "macos-arm64" });
-  check("a known target that is not in RELEASE_APP_TARGETS is refused", notAsked.status, 2);
-  check("and the refusal says the matrix has drifted from the list", notAsked.err.includes("drifted"), true);
-
-  // Read off a client target: a daemon-host target refuses at staging, before the bundler.
-  const winArgv = app("windows-x64");
-  check("the app build names the triple it was asked for", winArgv.out.includes("--target x86_64-pc-windows-msvc"), true);
-  check("and RELEASE_APP_TARGET is the one variable that decides it", app("linux-x64").out.includes("--target x86_64-unknown-linux-gnu"), true);
-  check("and it passes no --bundles, the overlay being where kinds are written", winArgv.out.includes("--bundles"), false);
-  const androidKey: Record<string, string> = {
-    RELEASE_ANDROID_KEYSTORE: "eA==",
-    RELEASE_ANDROID_KEYSTORE_PASSWORD: "p",
-    RELEASE_ANDROID_KEY_ALIAS: "a",
-    RELEASE_ANDROID_KEY_PASSWORD: "k",
-  };
+  check("and the verb that built apps is gone", release("app").status, 2);
+  const sums = readFileSync(join(publishWork, "SHA256SUMS"), "utf8");
   check(
-    "android is built through the android subcommand rather than the desktop one",
-    app("android", androidKey).out.includes("android build --apk"),
-    true,
-  );
-  // Each key is blanked alone and the missing list compared whole: RELEASE_ANDROID_KEYSTORE prefixes the password's name.
-  for (const blank of [
-    "RELEASE_ANDROID_KEYSTORE",
-    "RELEASE_ANDROID_KEYSTORE_PASSWORD",
-    "RELEASE_ANDROID_KEY_ALIAS",
-    "RELEASE_ANDROID_KEY_PASSWORD",
-  ]) {
-    const oneShort = app("android", { ...androidKey, [blank]: "" });
-    check(`android with ${blank} unset is refused`, oneShort.status, 2);
-    check(`and the bundler is never reached without ${blank}`, oneShort.out.includes("android build --apk"), false);
-    const listed = (/android is being built and([^\n]*) is unset\./.exec(oneShort.err)?.[1] ?? "")
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
-    check(`and the refusal names ${blank} and none of the other three`, listed, [blank]);
-  }
-
-  const APK_REL = "packages/native/src-tauri/gen/android/app/build/outputs/apk/universal/release";
-  const androidSecrets = {
-    RELEASE_ANDROID_KEYSTORE: "eA==",
-    RELEASE_ANDROID_KEYSTORE_PASSWORD: "p",
-    RELEASE_ANDROID_KEY_ALIAS: "a",
-    RELEASE_ANDROID_KEY_PASSWORD: "k",
-  };
-  // Modelled on apksig: v1 is consulted only below min SDK 24 (the manifest floor), and scheme lines print only under --verbose.
-  const apksignerFor = (apk: { jar: boolean; v2: boolean }): string =>
-    stub(
-      [
-        'echo "apksigner $*"',
-        "floor=24; verbose=0; prev=",
-        'for arg in "$@"; do',
-        '  if [ "$prev" = --min-sdk-version ]; then floor=$arg; fi',
-        '  if [ "$arg" = --verbose ]; then verbose=1; fi',
-        "  prev=$arg",
-        "done",
-        "v1=false",
-        'if [ "$floor" -lt 24 ]; then',
-        apk.jar
-          ? "  v1=true"
-          : '  echo "DOES NOT VERIFY" >&2; echo "ERROR: Missing META-INF/MANIFEST.MF" >&2; exit 1',
-        "fi",
-        '[ "$verbose" = 1 ] || exit 0',
-        'echo "Verifies"',
-        'echo "Verified using v1 scheme (JAR signing): $v1"',
-        `echo "Verified using v2 scheme (APK Signature Scheme v2): ${String(apk.v2)}"`,
-        'echo "Verified using v3 scheme (APK Signature Scheme v3): false"',
-      ].join("\n"),
-    );
-  const apksignerOk = apksignerFor({ jar: true, v2: true });
-  const apksignerV2Only = apksignerFor({ jar: false, v2: true });
-  const apksignerNoV2 = apksignerFor({ jar: true, v2: false });
-  const apksignerBad = stub('echo "apksigner $*" >&2; exit 1');
-  // Reports the keystore from inside the run: the trap removes it before spawnSync returns.
-  // `ls -l` rather than stat, whose mode flag differs between GNU and BSD.
-  const tauriAndroid = (apkName: string): string =>
-    stub(
-      `out="$TAURI_FIXTURE_ROOT/${APK_REL}/${apkName}"; mkdir -p "$(dirname "$out")"; printf 'apk\\n' > "$out"\n` +
-        'echo "tauri $*"\n' +
-        'echo "keystore-path $ANDROID_KEYSTORE_PATH"\n' +
-        'echo "keystore-mode $(ls -l "$ANDROID_KEYSTORE_PATH" | cut -c1-10)"\n' +
-        'echo "keystore-bytes $(wc -c < "$ANDROID_KEYSTORE_PATH" | tr -d " ")"',
-    );
-
-  const androidWork = join(tmp("relwork-android-"), "w");
-  const signed = app("android", {
-    ...androidSecrets,
-    RELEASE_WORK: androidWork,
-    TAURI: tauriAndroid("app-universal-release.apk"),
-    APKSIGNER: apksignerOk,
-  });
-  check("and a signed build names its asset", /app: android \S+-android\.apk \d+ bytes/.test(signed.out), true);
-  check(
-    "and its log says both schemes verified, asked from below API 24",
-    [
-      signed.out.includes("--min-sdk-version 23"),
-      signed.out.includes("Verified using v1 scheme (JAR signing): true"),
-      signed.out.includes("Verified using v2 scheme (APK Signature Scheme v2): true"),
-    ],
-    [true, true, true],
-  );
-
-  const keystorePath = /keystore-path (\S+)/.exec(signed.out)?.[1] ?? "";
-  check("the keystore is written with no bits for anybody but this user", /keystore-mode (\S+)/.exec(signed.out)?.[1] ?? null, "-rw-------");
-  check("and it is the decoded secret rather than an empty file", /keystore-bytes (\d+)/.exec(signed.out)?.[1] ?? null, "1");
-  check("and it does not live inside RELEASE_WORK", keystorePath.length > 0 && keystorePath.startsWith(androidWork), false);
-  check("and nothing is left on disk once the verb returns", keystorePath.length > 0 && existsSync(keystorePath), false);
-  const releaseText = readFileSync(join(repoRoot, "deploy", "ci-release.sh"), "utf8");
-  const armedAt = releaseText.indexOf("trap 'rm -rf \"$android_key_dir\"'");
-  const wroteAt = releaseText.indexOf('base64 -d > "$ANDROID_KEYSTORE_PATH"');
-  check("the keystore trap is armed before anything secret is written", [armedAt > 0, wroteAt > 0, armedAt < wroteAt], [true, true, true]);
-
-  const emptyKey = app("android", {
-    ...androidSecrets,
-    RELEASE_ANDROID_KEYSTORE: "\n",
-    TAURI: tauriAndroid("app-universal-release.apk"),
-    APKSIGNER: apksignerOk,
-  });
-  check("a keystore secret that decodes to nothing is refused", emptyKey.status, 2);
-  check("and the refusal says it is the secret rather than the toolchain", emptyKey.err.includes("decoded to nothing"), true);
-
-  const unsigned = app("android", {
-    ...androidSecrets,
-    TAURI: tauriAndroid("app-universal-release-unsigned.apk"),
-    APKSIGNER: apksignerOk,
-  });
-  check("an unsigned APK is refused rather than published under the signed name", unsigned.status, 2);
-  check("and the refusal names the file AGP actually wrote", unsigned.err.includes("app-universal-release-unsigned.apk"), true);
-  check("and names the Gradle daemon, which is how it happens", unsigned.err.includes("--no-daemon"), true);
-
-  const badSig = app("android", {
-    ...androidSecrets,
-    TAURI: tauriAndroid("app-universal-release.apk"),
-    APKSIGNER: apksignerBad,
-  });
-  check("an APK at the signed name whose signature does not verify is refused", badSig.status, 2);
-  check("and the refusal says so rather than blaming the name", badSig.err.includes("not validly signed"), true);
-
-  const v2Only = app("android", {
-    ...androidSecrets,
-    TAURI: tauriAndroid("app-universal-release.apk"),
-    APKSIGNER: apksignerV2Only,
-  });
-  check("an APK signed with v2 alone is refused, which 0.10.1's was not", v2Only.status, 2);
-  check(
-    "and the refusal names the JAR scheme, carries apksigner's reason, and does not call it unsigned",
-    [
-      v2Only.err.includes("does not verify using the v1 scheme (JAR signing)"),
-      v2Only.err.includes("Missing META-INF/MANIFEST.MF"),
-      v2Only.err.includes("not validly signed"),
-    ],
-    [true, true, false],
-  );
-  check("and no asset is named for it", /app: android \S+-android\.apk/.test(v2Only.out), false);
-  const noV2 = app("android", {
-    ...androidSecrets,
-    TAURI: tauriAndroid("app-universal-release.apk"),
-    APKSIGNER: apksignerNoV2,
-  });
-  check(
-    "an APK with the JAR signature and no v2 is refused too, and the refusal names v2",
-    [noV2.status, noV2.err.includes("does not verify using the v2 scheme (APK Signature Scheme v2)")],
-    [2, true],
-  );
-  const askedFrom = (args: readonly string[]): string =>
-    spawnSync(apksignerOk, ["verify", "--verbose", ...args, "app.apk"], { encoding: "utf8" }).stdout ?? "";
-  check(
-    "the model answers v1 false at the manifest's floor and true below it, as apksig does",
-    [
-      askedFrom([]).includes("Verified using v1 scheme (JAR signing): false"),
-      askedFrom(["--min-sdk-version", "23"]).includes("Verified using v1 scheme (JAR signing): true"),
-    ],
-    [true, true],
-  );
-
-  const noSigner = app("android", {
-    ...androidSecrets,
-    TAURI: tauriAndroid("app-universal-release.apk"),
-    APKSIGNER: "",
-    ANDROID_HOME: "",
-    ANDROID_SDK_ROOT: "",
-  });
-  check("a missing apksigner is a refusal rather than a skipped check", noSigner.status, 2);
-  check("and the refusal says where it comes from", noSigner.err.includes("build-tools"), true);
-  const macArgv = app("macos-arm64");
-  check("a daemon-host target stages the runtime first", macArgv.out.includes("build-daemon.mjs aarch64-apple-darwin"), true);
-  check("and refuses when nothing was staged", macArgv.status, 2);
-  check("a client target stages nothing at all", app("windows-x64").out.includes("build-daemon.mjs"), false);
-  check("and still reaches the bundler", app("windows-x64").out.includes("tauri "), true);
-  const staleTree = fixture();
-  mkdirSync(join(staleTree, "packages", "native", "src-tauri", "binaries"), { recursive: true });
-  writeFileSync(join(staleTree, "packages", "native", "src-tauri", "binaries", "node-x86_64-pc-windows-msvc"), "x");
-  const stale = app("windows-x64", {}, staleTree);
-  check("a client target with a staged runtime left behind is refused", stale.status, 2);
-  check("and the refusal names the file rather than the class", stale.err.includes("node-x86_64-pc-windows-msvc"), true);
-
-  const keepsPayload = app("linux-x64", {}, fixture({ overlayKeepingPayload: "linux" }));
-  check("a client target whose overlay stopped taking the payload away is refused", keepsPayload.status, 2);
-  check(
-    "and the refusal names the overlay that has to say it",
-    keepsPayload.err.includes("tauri.linux.conf.json does not take the daemon payload away"),
-    true,
-  );
-  check("and it refuses before the bundler rather than after", keepsPayload.out.includes("tauri "), false);
-  check(
-    "while the overlay every other case writes is not refused for that reason",
-    app("linux-x64").err.includes("does not take the daemon payload away"),
-    false,
-  );
-
-  const noBundle = app("windows-x64");
-  check("a build that produced no bundle is refused", noBundle.status, 2);
-  check("and says the absence means the build did not finish", noBundle.err.includes("did not finish"), true);
-
-  const made = (target: string, relative: string, env: Record<string, string> = {}): Run => {
-    const tree = fixture();
-    return app(target, { TAURI: tauriProduces(relative), ...env }, tree);
-  };
-  const win = made("windows-x64", "packages/native/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/Reemoat_0.1.0_x64-setup.exe");
-  check("a client target that produced a bundle names its asset", win.status, 0);
-  check("the asset name carries the version the tag names", win.out.includes("Reemoat-0.1.0-windows-x64-setup.exe"), true);
-  const forked = fixture({ productName: "Nomeer" });
-  const renamed = app(
-    "windows-x64",
-    { TAURI: tauriProduces("packages/native/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/x-setup.exe") },
-    forked,
-  );
-  check(
-    "and the product name is read from the configuration rather than transcribed",
-    renamed.out.includes("Nomeer-0.1.0-windows-x64-setup.exe"),
-    true,
-  );
-  // Read off the `app:` line: the progress output already names the triple.
-  const winAsset = /^app: \S+ (\S+) /m.exec(win.out)?.[1] ?? "";
-  check("the app: line names an asset at all", winAsset.length > 0, true);
-  check("and the OS token is the one the app reports about itself", winAsset.split("-").includes("windows"), true);
-  check("and it is the OS spelling rather than the triple's", winAsset.includes("msvc"), false);
-  check("and no asset name carries a space, which GitHub would rewrite", winAsset.includes(" "), false);
-
-  const linuxBundle = "packages/native/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle";
-  const winNsis = "packages/native/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis";
-
-  const bothLinux = app("linux-x64", {
-    TAURI: tauriProducesAll([
-      `${linuxBundle}/deb/reemoat_0.1.0_amd64.deb`,
-      `${linuxBundle}/appimage/reemoat_0.1.0_amd64.AppImage`,
-    ]),
-  });
-  check("a leg that produces two artifacts names both", bothLinux.status, 0);
-  check("and it is two app: lines rather than one", (bothLinux.out.match(/^app: /gm) ?? []).length, 2);
-  check("the deb is one of them", bothLinux.out.includes("Reemoat-0.1.0-linux-x64.deb"), true);
-  check("and the AppImage the same build produced is the other", bothLinux.out.includes("Reemoat-0.1.0-linux-x64.AppImage"), true);
-
-  const twoDebs = app("linux-x64", {
-    TAURI: tauriProducesAll([
-      `${linuxBundle}/deb/reemoat_0.1.0_amd64.deb`,
-      `${linuxBundle}/deb/reemoat_0.0.9_amd64.deb`,
-    ]),
-  });
-  check("a glob that matches two files is refused rather than resolved", twoDebs.status, 2);
-  check("and the refusal counts them", twoDebs.err.includes("matched 2 files"), true);
-  check("and says the build directory is what to clean", twoDebs.err.includes("Clean the build directory"), true);
-  check("and nothing was packaged under this release's name", twoDebs.out.includes("app: "), false);
-
-  const seeded = join(tmp("relseed-"), "w");
-  mkdirSync(join(seeded, "apps"), { recursive: true });
-  writeFileSync(join(seeded, "apps", "Reemoat-0.1.0-windows-x64-setup.exe"), "an older one\n");
-  const occupied = app("windows-x64", {
-    TAURI: tauriProduces(`${winNsis}/Reemoat_0.1.0_x64-setup.exe`),
-    RELEASE_WORK: seeded,
-  });
-  check("an asset name already in the output directory is refused", occupied.status, 2);
-  check(
-    "and the refusal names the asset rather than the file it came from",
-    occupied.err.includes("Reemoat-0.1.0-windows-x64-setup.exe is already in"),
-    true,
-  );
-  check(
-    "and what was there is still what is there",
-    readFileSync(join(seeded, "apps", "Reemoat-0.1.0-windows-x64-setup.exe"), "utf8"),
-    "an older one\n",
-  );
-
-  const hollow = app("windows-x64", { TAURI: tauriProducesEmpty(`${winNsis}/Reemoat_0.1.0_x64-setup.exe`) });
-  check("a bundle the bundler wrote nothing into is refused", hollow.status, 2);
-  check("and the refusal names the asset and says it is empty", hollow.err.includes("Reemoat-0.1.0-windows-x64-setup.exe is empty"), true);
-  check("and it never reaches the app: line", hollow.out.includes("app: "), false);
-
-  const collided = release("plan", { RELEASE_APP_TARGETS: "windows-x64 windows-x64" });
-  check("plan refuses two targets that compute one asset name", collided.status, 2);
-  check("and names the asset both of them wanted", collided.err.includes("two targets both produce Reemoat-0.1.0-windows-x64-setup.exe"), true);
-  check("and it refuses before writing anything", collided.out.includes("notes_file="), false);
-
-  const partialWork = join(tmp("relpart-"), "w");
-  mkdirSync(join(partialWork, "apps"), { recursive: true });
-  writeFileSync(join(partialWork, "notes.md"), "notes\n");
-  writeFileSync(join(partialWork, "apps", "Reemoat-0.1.0-windows-x64-setup.exe"), "x");
-  const partial = release("publish", {
-    RELEASE_WORK: partialWork,
-    RELEASE_APP_TARGETS: "windows-x64 macos-arm64",
-  });
-  check("publish refuses a release missing an artifact it said it would carry", partial.status, 2);
-  check("and names the one that is missing", partial.err.includes("Reemoat-0.1.0-macos-arm64.app.zip"), true);
-  check("and not the one that is there", partial.err.includes("windows-x64-setup.exe"), false);
-  const whole = release("publish", { RELEASE_WORK: partialWork, RELEASE_APP_TARGETS: "windows-x64" });
-  check("and publishes when every named artifact is there", whole.status, 0);
-  check("with the app artifact on the same call as the installer", /release create[\s\S]*install\.sh[\s\S]*windows-x64-setup\.exe/.test(whole.out), true);
-  check("and there is no second upload call", whole.out.includes("release upload"), false);
-  const sums = readFileSync(join(partialWork, "SHA256SUMS"), "utf8");
-  check(
-    "and a checksum line for every asset it uploads, the installer included",
+    "a checksum line for every asset it uploads",
     sums.trim().split("\n").map((line) => line.replace(/^[0-9a-f]{64} {2}/, "")),
-    ["install.sh", "Reemoat-0.1.0-windows-x64-setup.exe"],
+    ["install.sh"],
   );
-  check("which is uploaded on that same call", /release create[\s\S]*SHA256SUMS[\s\S]*windows-x64-setup\.exe/.test(whole.out), true);
+  check("which is uploaded on that same call", /release create[\s\S]*install\.sh[\s\S]*SHA256SUMS/.test(published.out), true);
+  check("and there is no second upload call", published.out.includes("release upload"), false);
 
-  // Asserted on status and on the work not happening: `fail` inside a command substitution exits only the subshell.
-  const typoed = "windows-x64 windwos-x64";
-  const typoWork = join(tmp("reltypo-"), "w");
-  const planTypo = release("plan", { RELEASE_APP_TARGETS: typoed, RELEASE_WORK: typoWork });
-  check("plan refuses a name RELEASE_APP_TARGETS has and the table does not", planTypo.status, 2);
-  check("and quotes the one it could not resolve", planTypo.err.includes('names "windwos-x64"'), true);
-  check("and offers the list it does know", planTypo.err.includes("macos-arm64 macos-x64 linux-x64 linux-arm64 windows-x64 android"), true);
-  check("and the notes it would have written are not there", existsSync(join(typoWork, "notes.md")), false);
-  check("nor did it emit a single output", planTypo.out.includes("notes_file="), false);
-  const publishTypo = release("publish", { RELEASE_WORK: partialWork, RELEASE_APP_TARGETS: typoed });
-  check("publish refuses the same name from its own call site", publishTypo.status, 2);
-  check("and quotes it too", publishTypo.err.includes('names "windwos-x64"'), true);
-  check("and no release was created", publishTypo.out.includes("created "), false);
-  check("a list the table knows is not refused", release("plan", { RELEASE_APP_TARGETS: "windows-x64 macos-arm64" }).status, 0);
-  check(
-    "and neither is the empty default, which is what this release publishes today",
-    release("plan").err.includes("not a target this release knows"),
-    false,
-  );
-
-  // AGPL §6: no .app bundler reads licenseFile, so the source offer rides the release notes and names this tag.
+  // AGPL §6: the source offer rides the release notes and names this tag.
   const offerWork = join(tmp("reloffer-"), "w");
-  release("plan", { RELEASE_WORK: offerWork, ...noApps });
+  release("plan", { RELEASE_WORK: offerWork });
   const offerText = readFileSync(join(offerWork, "notes.md"), "utf8");
-  check("the notes carry the source offer a binary distribution needs", offerText.includes("corresponding source"), true);
+  check("the notes carry the source offer a conveyed image needs", offerText.includes("corresponding source"), true);
   check("and it names this tag rather than a branch", offerText.includes("/tree/v0.1.0"), true);
   check("and it follows SOURCE_URL rather than repository.url", 
-    readFileSync(join((() => { const w = join(tmp("relfork-"), "w"); release("plan", { RELEASE_WORK: w, ...noApps }, fixture({ sourceUrl: "https://forge.example/fork/reemoat" })); return w; })(), "notes.md"), "utf8")
+    readFileSync(join((() => { const w = join(tmp("relfork-"), "w"); release("plan", { RELEASE_WORK: w }, fixture({ sourceUrl: "https://forge.example/fork/reemoat" })); return w; })(), "notes.md"), "utf8")
       .includes("https://forge.example/fork/reemoat/tree/v0.1.0"),
     true,
   );
@@ -2861,28 +2481,7 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
     [],
   );
 
-  check(
-    "the app matrix is plan's output rather than a list written in YAML",
-    /matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.app_matrix\) \}\}/.test(releaseYml),
-    true,
-  );
-  check(
-    "and the job reading it is gated on there being a leg at all",
-    releaseYml.includes("if: ${{ needs.plan.outputs.app_desktop != '' }}"),
-    true,
-  );
-  check(
-    "android is gated on its own flag, being a job rather than a leg",
-    releaseYml.includes("if: ${{ needs.plan.outputs.app_android == '1' }}"),
-    true,
-  );
-  check(
-    "publish runs even when no app job did",
-    releaseYml.includes("if: ${{ !cancelled() && needs.manifest.result == 'success' }}"),
-    true,
-  );
-
-  // `manifest` creates the pullable tags, so it waits for every app job and never runs after one failed.
+  // `manifest` creates the pullable tags, so it waits for the image and never runs after a failed one.
   const jobText = (yml: string, job: string): string => {
     const lines = yml.slice(yml.indexOf("\njobs:\n")).split("\n");
     const start = lines.findIndex((line) => line === `  ${job}:`);
@@ -2894,37 +2493,20 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
   const manifestJob = jobText(releaseYml, "manifest");
   check("the manifest job is readable at all", manifestJob !== "", true);
   const manifestNeeds = /^    needs:[ \t]*\[([^\]]*)\]/m.exec(manifestJob)?.[1]?.split(",").map((n) => n.trim()).sort() ?? [];
-  check("manifest names nothing until the image and every app are built", manifestNeeds, ["app", "app-android", "image"]);
-  const manifestIf = /^    if:[ \t]*(.*)$/m.exec(manifestJob)?.[1] ?? "";
+  check("manifest names nothing until the image is built", manifestNeeds, ["image"]);
+  check("and overrides nothing, so a failed image leaves it unrun", /^    if:/m.test(manifestJob), false);
+  const publishJob = jobText(releaseYml, "publish");
   check(
-    "and it runs only when each of them succeeded or was skipped by design",
-    [
-      manifestIf.includes("needs.image.result == 'success'"),
-      manifestIf.includes("needs.app.result == 'success'"),
-      manifestIf.includes("needs['app-android'].result == 'success'"),
-      /needs\.app\.result == 'failure'|needs\['app-android'\]\.result == 'failure'/.test(manifestIf),
-    ],
-    [true, true, true, false],
+    "publish waits for the plan and the manifest, and overrides nothing",
+    [/^    needs:[ \t]*\[plan, manifest\]/m.test(publishJob), /^    if:/m.test(publishJob)],
+    [true, false],
   );
 
   const checkWorkflow = withoutComments(readFileSync(join(repoRoot, ".github", "workflows", "check.yml"), "utf8"));
-  const depsAction = join(repoRoot, ".github", "actions", "linux-app-deps", "action.yml");
-  const usesDeps = /^[ \t]*-[ \t]*uses:[ \t]*\.\/\.github\/actions\/linux-app-deps[ \t]*$/m;
-  check("the Linux app dependencies are one action", existsSync(depsAction), true);
-  check(
-    "and it installs what the build demonstrably cannot do without",
-    existsSync(depsAction) && /^[ \t]+libwebkit2gtk-4\.1-dev\b/m.test(withoutComments(readFileSync(depsAction, "utf8"))),
-    true,
-  );
-  check(
-    "which the release's app job and the check's native job both use",
-    [usesDeps.test(jobText(releaseYml, "app")), usesDeps.test(jobText(checkWorkflow, "native"))],
-    [true, true],
-  );
-  // The floor job builds git and names the one header package that takes; it is no app's dependency and no list.
+  // The floor job builds git and names the one header package that takes; it is no list.
   const gitfloorJob = jobText(checkWorkflow, "gitfloor");
   check(
-    "and neither workflow installs a package list of its own beside it",
+    "neither workflow installs a package list of its own",
     [/apt-get/.test(releaseYml), /apt-get/.test(checkWorkflow.replace(gitfloorJob, ""))],
     [false, false],
   );
@@ -2935,127 +2517,7 @@ process.stdout.write("\nwhat a release does, driven without a registry\n");
   );
   check("and that job runs the driver through the one command", /^\s+run: pnpm gitfloor$/m.test(gitfloorJob), true);
 
-  // Job ids are the only two-space keys with no value under `jobs:`, which makes this split safe.
-  const jobsBody = releaseYml.slice(releaseYml.indexOf("\njobs:\n")).split("\n");
-  const jobOf = (needle: string): string => {
-    let job = "";
-    for (const line of jobsBody) {
-      const head = /^  ([a-z][a-z0-9-]*):[ \t]*$/.exec(line);
-      if (head) job = head[1] as string;
-      if (line.includes(needle)) return job;
-    }
-    return "";
-  };
-  const secretLines = jobsBody.filter((line) => line.includes("secrets."));
-  check(
-    "the workflow reads exactly the four Android secrets",
-    secretLines.map((line) => (/secrets\.(\w+)/.exec(line) ?? [])[1]).sort(),
-    [
-      "RELEASE_ANDROID_KEYSTORE",
-      "RELEASE_ANDROID_KEYSTORE_PASSWORD",
-      "RELEASE_ANDROID_KEY_ALIAS",
-      "RELEASE_ANDROID_KEY_PASSWORD",
-    ],
-  );
-  check(
-    "and every one of them is read by the android job alone",
-    [...new Set(secretLines.map((line) => jobOf(line)))],
-    ["app-android"],
-  );
-
-  const planOutputs = (targets: string): Record<string, string> => {
-    const run = release("plan", {
-      RELEASE_WORK: join(tmp("relmx-"), "w"),
-      RELEASE_APP_TARGETS: targets,
-    });
-    const out: Record<string, string> = {};
-    for (const line of run.out.split("\n")) {
-      const m = /^(app_[a-z_]+)=(.*)$/.exec(line);
-      if (m) out[m[1] as string] = m[2] as string;
-    }
-    return out;
-  };
-  interface Leg {
-    target: string;
-    triple: string;
-    runner: string;
-  }
-  const legs = (matrix: string | undefined): Leg[] =>
-    (JSON.parse(matrix ?? '{"include":[]}') as { include: Leg[] }).include;
-
-  const noTargets = planOutputs("");
-  check("an empty target list plans an empty matrix and empty gates", noTargets, {
-    app_targets: "",
-    app_matrix: '{"include":[]}',
-    app_desktop: "",
-    app_android: "",
-  });
-  const two = planOutputs("linux-x64 windows-x64");
-  check("and a list plans one leg per target, carrying the triple and the runner", legs(two["app_matrix"]), [
-    { target: "linux-x64", triple: "x86_64-unknown-linux-gnu", runner: "ubuntu-latest" },
-    { target: "windows-x64", triple: "x86_64-pc-windows-msvc", runner: "windows-latest" },
-  ]);
-  check("and the desktop gate names them", two["app_desktop"], "linux-x64 windows-x64");
-  check("and announces no android when nothing asked for one", two["app_android"], "");
-  const droidOnly = planOutputs("android");
-  check("android alone plans no matrix leg", legs(droidOnly["app_matrix"]), []);
-  check("and leaves the desktop gate shut while raising its own", [droidOnly["app_desktop"], droidOnly["app_android"]], ["", "1"]);
-  const mixed = planOutputs("android macos-arm64");
-  check("and beside a desktop target it is still not one of them", legs(mixed["app_matrix"]), [
-    { target: "macos-arm64", triple: "aarch64-apple-darwin", runner: "macos-latest" },
-  ]);
-  check(
-    "both macOS targets build on one runner",
-    legs(planOutputs("macos-arm64 macos-x64")["app_matrix"]).map((leg) => leg.runner),
-    ["macos-latest", "macos-latest"],
-  );
-
-  const known = (/^app_known="([^"]*)"$/m.exec(releaseCode)?.[1] ?? "").split(/\s+/).filter(Boolean);
-  check("the table's known targets are readable at all", known.length > 0, true);
-  const runnerBody = /^app_runner\(\) \{\n([\s\S]*?)^\}$/m.exec(releaseCode)?.[1] ?? "";
-  check("the runner table was found to read", runnerBody.length > 0, true);
-  check(
-    "and it answers for every known target but android",
-    known.filter((t) => t !== "android" && !new RegExp(`(^|[ |])${t}(?![\\w-])`, "m").test(runnerBody)),
-    [],
-  );
-  check("and deliberately not for android", /(^|[ |])android(?![\w-])/m.test(runnerBody), false);
-
-  const declaredLine = /^RELEASE_APP_TARGETS=\$\{RELEASE_APP_TARGETS-([^}]*)\}$/m.exec(releaseCode);
-  check("the published target list is readable at all", declaredLine !== null, true);
-  const declared = (declaredLine?.[1] ?? "").split(/\s+/).filter(Boolean);
-  // Comment-stripped and line-anchored, so a comment or a URL fragment naming a target cannot satisfy the gate.
-  const unbuilt = (targets: string[], workflow: string): string[] => {
-    const code = withoutComments(workflow);
-    return targets.filter(
-      (target) => !new RegExp(`^[ \\t]*[-{ \\t]*target:[ \\t]*["']?${target}(?![\\w-])`, "m").test(code),
-    );
-  };
-  const fakeWorkflow = "        include:\n          - target: linux-x64\n            runner: ubuntu-latest\n";
-  check("a target with a check leg passes the comparison", unbuilt(["linux-x64"], fakeWorkflow), []);
-  check("and one without it is named", unbuilt(["linux-x64", "android"], fakeWorkflow), ["android"]);
-  check(
-    "a target named only in a whole-line comment is still unbuilt",
-    unbuilt(["android"], `${fakeWorkflow}          # - target: android\n`),
-    ["android"],
-  );
-  check(
-    "and one named only in a trailing comment is too",
-    unbuilt(["android"], `${fakeWorkflow}          runner: ubuntu-latest  # - target: android\n`),
-    ["android"],
-  );
-  check(
-    "and one named only inside a URL is too",
-    unbuilt(["android"], `${fakeWorkflow}          url: https://example.invalid/x#target:android\n`),
-    ["android"],
-  );
-  const checkYml = readFileSync(join(repoRoot, ".github", "workflows", "check.yml"), "utf8");
-  process.stdout.write(
-    declared.length === 0
-      ? "  note  RELEASE_APP_TARGETS is empty: no app is published until a check leg builds one\n"
-      : `  note  published targets: ${declared.join(" ")}\n`,
-  );
-  check("every target this release publishes is built by a check.yml job", unbuilt(declared, checkYml), []);
+  check("the release reads no repository secret", releaseYml.split("\n").filter((line) => line.includes("secrets.")), []);
 
   const SENTINEL = "ghp_deploycheckSentinelMustNotBePrinted";
   const withToken = release("plan", { GH_TOKEN: SENTINEL, RELEASE_WORK: join(tmp("reltok-"), "w") });
@@ -4211,6 +3673,7 @@ process.stdout.write("\nthe team server on one computer\n");
       '  "exec "*psql*) cat >"$S/psql" ;;',
       '  "exec "*pg_restore*) cat >"$S/database.restored" ;;',
       '  "exec "*cpctl.ts*) echo "cpctl $* key=$REEMOAT_CP_KEY" ;;',
+      '  "exec "*twofactoroff.ts*) echo "off $*"; [ "$last" != nobody ] || exit 1 ;;',
       '  "run "*VACUUM*) printf identity ;;',
       '  "run "*identity*) cat >"$S/identity.restored" ;;',
       '  "run "*"-cf -"*) printf files ;;',
@@ -4257,6 +3720,10 @@ process.stdout.write("\nthe team server on one computer\n");
   check("status says each answers", [team(["status"]).status, team(["status"]).out.split("\n").filter((line) => line.endsWith("running, answers")).length], [0, 3]);
   const admin = team(["admin", "users"]);
   check("admin passes to cpctl with the key, never on the command line", [admin.out.includes("cpctl.ts admin users key=rk_stub_1"), calls().includes("rk_stub_1")], [true, false]);
+
+  const off = team(["two-factor-off", "kim@example.com"]);
+  check("two-factor-off runs identity's own script in its container", [off.status, off.out.includes("identity node --import tsx scripts/twofactoroff.ts kim@example.com")], [0, true]);
+  check("its refusal is the verb's, and it takes one account", [team(["two-factor-off", "nobody"]).status, team(["two-factor-off"]).status !== 0], [1, true]);
 
   const folder = join(root, "backup");
   const backup = team(["backup", folder]);

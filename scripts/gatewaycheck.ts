@@ -1008,6 +1008,7 @@ process.stdout.write("\nwhat may be signed, and from where\n");
     "src/peers/server.ts",
     "src/plugins/api.ts",
     "src/plugins/source.ts",
+    "src/team/launches/launches.ts",
     "src/team/tools.ts",
   ]);
 }

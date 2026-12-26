@@ -72,13 +72,11 @@ count is `SETTING_KEYS.length`, read by `identitycheck`, never a literal. Q1.302
 seeds the table at startup**: `schema.sql` is re-applied on every open and a seed would
 overwrite an admin's change.
 
-**Two browser-facing values are env only**: `REEMOAT_CP_PLUGIN_CATALOGUE_URL`, because
-`createControlPlaneApp` builds the `Content-Security-Policy` from it once; and
-`REEMOAT_CP_APP_DOWNLOAD_URL`, because `SETTING_KEYS` is drawn on every instance's
-Server settings and it names one deployment's build. Both read in `main.ts`, checked
+**One browser-facing value is env only**: `REEMOAT_CP_PLUGIN_CATALOGUE_URL`, because
+`createControlPlaneApp` builds the `Content-Security-Policy` from it once. Read in `main.ts`, checked
 with `isBrowserReachable`, warned-and-ignored, passed as constructor options, published
 on `GET /v1/instance` as **an address, not a boolean**, with no compiled-in default
-(forks run their own); `deploycheck` asserts both are in `.env.example`.
+(forks run their own); `deploycheck` asserts it is in `.env.example`.
 `REEMOAT_CP_MACHINES_OFFER_URL` is deleted (Q1.650): passed to nothing, `main.ts` warns
 once if set, `deploycheck` asserts it is not read by name.
 

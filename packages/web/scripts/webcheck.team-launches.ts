@@ -13,7 +13,7 @@ process.stdout.write("\nthe team page: launches of a task\n");
   const declared = { machineId: "m", machineName: "mac", runId: "r", online: true, canControl: true, items: [{ repo: "", name: "web", label: "Web", start: "npm start" }, { repo: "", name: "api", label: "api", start: "make" }] };
   const read = { launches: [launch], declared: [declared], pending: [], failed: [] };
   check("what runs already is not offered to be started again", startable(read).map((one) => one.name), ["api"]);
-  check("a stopped one is", startable({ ...read, launches: [{ ...launch, state: "stopped" }] }).map((one) => one.name), ["web", "api"]);
+  check("a stopped one is, unless its own row restarts it", [false, true].map((may) => startable({ ...read, launches: [{ ...launch, state: "stopped", canControl: may, controllable: may }] }).map((one) => one.name)), [["web", "api"], ["api"]]);
   check("with nothing there is no section", anything({ launches: [], declared: [], pending: [], failed: [] }), false);
   const command = { id: "c", action: "stop" as const, status: "pending" as const, error: "", machineId: "m", repo: "", name: "web" };
   check("a command is said in words", [commandWords(command), commandWords({ ...command, status: "expired" }), commandWords({ ...command, status: "failed", error: "it is already stopped" })], ["Stopping web…", "The machine did not answer when asked to stop web.", "Could not stop web: it is already stopped"]);
