@@ -1,4 +1,3 @@
-import { VIEW_STATUSES } from "@reemoat/protocol";
 import { ChevronRight } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Icon } from "../../ui/bits";
@@ -10,8 +9,9 @@ import { useCardDrag } from "../board/drag";
 import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
-import { STATUS_NAME, StatusMark } from "../parts";
+import { StatusMark } from "../parts";
 import { go, href } from "../route";
+import { liveKeys, statusName } from "../statuses";
 import { placeAt } from "../ties";
 import type { Task, TaskStatus } from "../types";
 import { useLooks, useStable } from "./context";
@@ -36,7 +36,7 @@ export function Lanes({ groups, definition, selection, writes }: LayoutProps): R
   const [removing, setRemoving] = useState<Task | null>(null);
   const group = definition.group;
   const pulls = useCardPulls(definition.card.includes("pulls"));
-  const columns = VIEW_STATUSES.filter((status) => !definition.hidden.includes(status)) as TaskStatus[];
+  const columns: TaskStatus[] = liveKeys(looks.statuses).filter((status) => !definition.hidden.includes(status));
   const cells = useMemo(() => {
     const found = new Map<string, Task[]>();
     for (const lane of groups) {
@@ -56,7 +56,7 @@ export function Lanes({ groups, definition, selection, writes }: LayoutProps): R
   };
   const named = (cell: string): string => {
     const [lane = "", status = ""] = cell.split(SEP);
-    return `${groupName(group, lane, looks, parentName)}, ${STATUS_NAME[status as TaskStatus]}`;
+    return `${groupName(group, lane, looks, parentName)}, ${statusName(looks.statuses, status)}`;
   };
   const drawnLanes = groups.slice(0, settled ? lanes : 3);
   const limitOf = (cell: string): number => more[cell] ?? CELL;
@@ -167,7 +167,7 @@ export function Lanes({ groups, definition, selection, writes }: LayoutProps): R
     },
     to: (task, status) => {
       ui.change(task, { status });
-      setSaid(`Moved to ${STATUS_NAME[status]}`);
+      setSaid(`Moved to ${statusName(looks.statuses, status)}`);
       refocus(task.id);
     },
     step,
@@ -186,7 +186,7 @@ export function Lanes({ groups, definition, selection, writes }: LayoutProps): R
             {columns.map((status) => (
               <h2 key={status} className="flex h-9 items-center gap-2 text-xs font-semibold">
                 <StatusMark status={status} />
-                {STATUS_NAME[status]}
+                {statusName(looks.statuses, status)}
               </h2>
             ))}
           </div>

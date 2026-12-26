@@ -5,9 +5,10 @@ import { Button, IconButton, TwoStep } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { STATUS_NAME } from "../parts";
+import { useStatuses } from "../parts";
+import { statusName as nameIn } from "../statuses";
 import { rightsOf } from "../roles";
-import type { Task, TaskStatus } from "../types";
+import type { Task } from "../types";
 import { useGit } from "./hooks";
 import { LinkPull } from "./LinkPull";
 import { Outside, PullMark } from "./Marks";
@@ -17,11 +18,11 @@ import type { Pull, TaskPulls } from "./types";
 const FIRST = 3;
 const TONE: Record<Tone, string> = { good: "text-brand", bad: "text-danger", warn: "text-fg", quiet: "text-muted", done: "text-muted" };
 
-const statusName = (id: string): string => STATUS_NAME[id as TaskStatus] ?? id;
-
 export function PullsBlock({ task }: { task: Task }): ReactNode {
   const { store, state } = useApp();
   const git = useGit();
+  const statuses = useStatuses();
+  const statusName = (id: string): string => nameIn(statuses, id);
   const [all, setAll] = useState(false);
   const [linking, setLinking] = useState(false);
   const held = git.pulls.get(task.id);

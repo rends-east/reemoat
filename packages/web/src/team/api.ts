@@ -21,6 +21,7 @@ import { ApiError } from "../http";
 import type {
   Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
+import type { Status, StatusInput, StatusPatch } from "./statuses";
 
 export interface NewTaskInput {
   title: string;
@@ -258,6 +259,10 @@ export interface TeamClient {
   createTask(w: string, input: NewTaskInput): Promise<Task>;
   moveTask(w: string, id: string, move: TaskMove): Promise<WrittenTask>;
   deleteTask(w: string, id: string): Promise<void>;
+  statuses(w: string): Promise<Status[]>;
+  createStatus(w: string, input: StatusInput): Promise<Status>;
+  patchStatus(w: string, key: string, patch: StatusPatch): Promise<Status>;
+  deleteStatus(w: string, key: string): Promise<void>;
   labels(w: string): Promise<Label[]>;
   createLabel(w: string, name: string, color: LabelColor): Promise<Label>;
   patchLabel(w: string, id: string, patch: { name?: string; color?: LabelColor }): Promise<Label>;
@@ -501,6 +506,10 @@ export function createRealClient(): TeamClient {
     deleteTask: (w, id) => call("DELETE", `${ws(w)}/tasks/${enc(id)}`),
     batchTasks: (w, input) => call("POST", `${ws(w)}/tasks/batch`, input),
     batchDelete: (w, ids, dryRun) => call("POST", `${ws(w)}/tasks/batch-delete`, { ids, dryRun }),
+    statuses: async (w) => (await call<{ statuses: Status[] }>("GET", `${ws(w)}/statuses`)).statuses,
+    createStatus: (w, input) => call("POST", `${ws(w)}/statuses`, input),
+    patchStatus: (w, key, patch) => call("PATCH", `${ws(w)}/statuses/${enc(key)}`, patch),
+    deleteStatus: (w, key) => call("DELETE", `${ws(w)}/statuses/${enc(key)}`),
     labels: async (w) => sortedLabels((await call<{ labels: Label[] }>("GET", `${ws(w)}/labels`)).labels),
     createLabel: (w, name, color) => call("POST", `${ws(w)}/labels`, { name, color }),
     patchLabel: (w, id, patch) => call("PATCH", `${ws(w)}/labels/${enc(id)}`, patch),

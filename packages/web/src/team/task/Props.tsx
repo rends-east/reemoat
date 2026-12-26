@@ -4,12 +4,13 @@ import { Button, Disclosure, Dropdown, FIELD, IconButton } from "../../ui/bits";
 import { AssigneeField, AssigneeLabel, personName } from "../board/Assign";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
-import { ago, PRIORITY_NAME, PriorityMark, STATUS_NAME, StatusMark } from "../parts";
+import { ago, PRIORITY_NAME, PriorityMark, StatusMark, useStatuses, useStatusItems } from "../parts";
 import { pickable } from "../projects/words";
 import { rightsOf } from "../roles";
 import { href } from "../route";
 import { dayWords, overdue, under } from "../ties";
-import { STATUSES, type Priority, type Run, type Task, type Subscribing } from "../types";
+import { statusName } from "../statuses";
+import { type Priority, type Run, type Task, type Subscribing } from "../types";
 import { RUN_WORD } from "./RunBlock";
 import { StageField } from "./Subtasks";
 import { Labels, Links, TaskPicker } from "./Ties";
@@ -25,24 +26,26 @@ function Property({ name, children }: { name: string; children: ReactNode }): Re
 
 export function StatusField({ task }: { task: Task }): ReactNode {
   const { ui, state } = useApp();
+  const statuses = useStatuses();
+  const statusItems = useStatusItems();
   if (!rightsOf(state.workspace?.role).write) {
     return (
       <span className="flex items-center gap-2 text-sm">
         <StatusMark status={task.status} />
-        {STATUS_NAME[task.status]}
+        {statusName(statuses, task.status)}
       </span>
     );
   }
   return (
     <Dropdown
-      items={STATUSES.map((value) => ({ value, label: STATUS_NAME[value], adornment: <StatusMark status={value} /> }))}
+      items={statusItems}
       value={task.status}
       onChange={(status) => ui.change(task, { status })}
       title="Status"
       trigger={
         <>
           <StatusMark status={task.status} />
-          <span className="truncate">{STATUS_NAME[task.status]}</span>
+          <span className="truncate">{statusName(statuses, task.status)}</span>
         </>
       }
     />

@@ -22,6 +22,8 @@ export interface ViewsState {
 export interface ViewsDeps {
   api: ViewsApi;
   workspace(): string | null;
+  /** Every status key, archived too. */
+  statuses?(): readonly string[];
   refused(text: string): void;
   signedOut(): void;
   storage: Storage | null;
@@ -109,12 +111,17 @@ export class ViewsBox {
     }
   }
 
+  /** What was read against fewer statuses is read from the device again. */
+  statusesRead(): void {
+    if (this.state.display.size > 0 && this.deps.storage !== null) this.set({ display: new Map() });
+  }
+
   /** How a built-in place is shown: what this device last chose. */
   shownAt(place: string): ViewDefinition {
     let held = this.state.display.get(place);
     if (held === undefined) {
       const w = this.deps.workspace() ?? "";
-      held = readDisplay(this.deps.storage ?? { getItem: () => null, setItem: () => {}, removeItem: () => {} }, w, place);
+      held = readDisplay(this.deps.storage ?? { getItem: () => null, setItem: () => {}, removeItem: () => {} }, w, place, this.deps.statuses?.());
       // Remembered without telling anybody: it is read while the page draws.
       this.state = { ...this.state, display: new Map(this.state.display).set(place, held) };
     }

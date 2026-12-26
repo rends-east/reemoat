@@ -3,6 +3,7 @@ import { applyView, type Applied, type ViewContext, type ViewDefinition, type Vi
 import { createContext, useContext, useMemo, useRef } from "react";
 import { useApp } from "../context";
 import type { Squad } from "../squads/types";
+import { liveKeys, SYSTEM, type Status } from "../statuses";
 import type { Agent, Label, Member, Project, Task } from "../types";
 import { useViews } from "./box";
 
@@ -18,9 +19,10 @@ export function useApplied(definition: ViewDefinition, place: ViewPlace): { appl
   }, [state.agents, state.machines]);
   const me = state.me?.id ?? "";
   const today = localDay(Date.now());
+  const statuses = useMemo(() => liveKeys(state.statuses), [state.statuses]);
   const ctx = useMemo<ViewContext>(
-    () => ({ me, myAgents, projects: state.projects, subscribed, unread: state.marks, today, tz: TZ, place: { scope: place.scope, projectId: place.projectId, qualifier: place.qualifier } }),
-    [me, myAgents, state.projects, subscribed, state.marks, today, place.scope, place.projectId, place.qualifier],
+    () => ({ me, statuses, myAgents, projects: state.projects, subscribed, unread: state.marks, today, tz: TZ, place: { scope: place.scope, projectId: place.projectId, qualifier: place.qualifier } }),
+    [me, statuses, myAgents, state.projects, subscribed, state.marks, today, place.scope, place.projectId, place.qualifier],
   );
   const applied = useMemo(() => applyView(state.tasks, definition, ctx), [state.tasks, definition.filter, definition.sort, definition.group, definition.layout, definition.hidden, ctx]);
   return { applied, ctx };
@@ -36,9 +38,10 @@ export interface Looks {
   labels: readonly Label[];
   squads: ReadonlyMap<string, Squad>;
   squadList: readonly Squad[];
+  statuses: readonly Status[];
 }
 
-export const LooksContext = createContext<Looks>({ agents: new Map(), agentList: [], members: new Map(), memberList: [], projects: new Map(), labels: [], squads: new Map(), squadList: [] });
+export const LooksContext = createContext<Looks>({ agents: new Map(), agentList: [], members: new Map(), memberList: [], projects: new Map(), labels: [], squads: new Map(), squadList: [], statuses: SYSTEM });
 export const useLooks = (): Looks => useContext(LooksContext);
 
 export function useLooksValue(): Looks {
@@ -53,8 +56,9 @@ export function useLooksValue(): Looks {
       labels: state.labels,
       squads: new Map(state.squads.map((one) => [one.id, one])),
       squadList: state.squads,
+      statuses: state.statuses,
     }),
-    [state.agents, state.members, state.projects, state.labels, state.squads],
+    [state.agents, state.members, state.projects, state.labels, state.squads, state.statuses],
   );
 }
 

@@ -20,6 +20,7 @@ import { go, href, nameAddresses, parseRoute } from "./route";
 import { unsaid } from "./people/machineWords";
 import { projectRefusal } from "./projects/words";
 import { outcomeWords } from "./talk";
+import { categorised, statusOf, SYSTEM, type Status } from "./statuses";
 import { marking, positionFor, REFUSALS, sortedLabels } from "./ties";
 import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
 
@@ -55,6 +56,8 @@ export interface TeamState extends InboxState {
   members: Member[];
   projects: Project[];
   labels: Label[];
+  /** All of them, archived too, in column order; the seven until read. */
+  statuses: readonly Status[];
   deleted: ReadonlySet<string>;
   /** Waiting for this person, in any workspace. */
   invitations: OwnInvitation[];
@@ -72,7 +75,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, machines: [], members: [], projects: [], labels: [], deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -119,6 +122,7 @@ export class TeamStore {
     this.views = ViewsBox.create({
       api: client.views,
       workspace: () => this.value.workspace?.id ?? null,
+      statuses: () => this.value.statuses.map((one) => one.key),
       refused: onFailure,
       signedOut: () => this.signedOut(),
       storage: typeof window === "undefined" ? null : window.localStorage,
@@ -277,11 +281,12 @@ export class TeamStore {
     }
     try {
       const w = workspace.id;
-      const [list, agents, machines, members, projects, labels] = await Promise.all([
-        this.client.tasks(w), this.client.agents(w), this.client.machines(w), this.client.members(w), this.client.projects(w), this.client.labels(w),
+      const [list, agents, machines, members, projects, labels, statuses] = await Promise.all([
+        this.client.tasks(w), this.client.agents(w), this.client.machines(w), this.client.members(w), this.client.projects(w), this.client.labels(w), this.client.statuses(w),
       ]);
       if (generation !== this.generation) return;
-      this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels });
+      this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels, statuses });
+      this.views.statusesRead();
       void this.loadSquads();
       void this.loadSkills();
       void this.box.load();
@@ -499,6 +504,7 @@ export class TeamStore {
     this.docs.heard(event);
     this.automation.heard(event);
     this.git.heard(event);
+    if (event.kind === "status.changed") void this.loadStatuses();
     if (event.kind === "squad.changed" || event.kind === "squad.deleted") void this.loadSquads();
     if (event.kind === "skill.changed" || event.kind === "skill.deleted") void this.loadSkills();
     if (event.kind === "extensions.changed") this.set({ extensionTick: this.state.extensionTick + 1 });
@@ -518,6 +524,20 @@ export class TeamStore {
   }
 
   /** Quiet on failure: the pickers then offer none. */
+  async loadStatuses(): Promise<void> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return;
+    try {
+      const statuses = await this.client.statuses(w);
+      if (w !== this.state.workspace?.id) return;
+      this.set({ statuses });
+      this.views.statusesRead();
+    } catch (cause) {
+      // Kept as they were; the next change reads them again.
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
+  }
+
   async loadSquads(): Promise<void> {
     const w = this.state.workspace?.id;
     const generation = this.generation;
@@ -656,7 +676,7 @@ export class TeamStore {
     const w = this.state.workspace?.id;
     const before = this.state.tasks.find((task) => task.id === id);
     if (w === undefined || before === undefined) return;
-    const { start: _start, ...shown } = this.assigned(marking(patch));
+    const { start: _start, ...shown } = this.marked(this.assigned(patch));
     this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, updatedAt: Date.now() }) });
     try {
       await this.written(await this.client.patchTask(w, id, patch));
@@ -673,7 +693,7 @@ export class TeamStore {
     const status = move.status ?? before.status;
     const position = positionFor(this.state.tasks.filter((task) => task.status === status), id, move.above, move.below);
     const { above: _above, below: _below, start: _start, ...shown } = move;
-    this.set({ tasks: upsert(this.state.tasks, { ...before, ...marking(this.assigned(shown)), position }) });
+    this.set({ tasks: upsert(this.state.tasks, { ...before, ...this.marked(this.assigned(shown)), position }) });
     try {
       await this.written(await this.client.moveTask(w, id, move));
     } catch (cause) {
@@ -683,6 +703,11 @@ export class TeamStore {
         await this.refreshTasks();
       } else this.refusal(cause);
     }
+  }
+
+  private marked<T extends { duplicateOf?: string; status?: string }>(change: T) {
+    const closes = change.status !== undefined && statusOf(this.state.statuses, change.status).category === "closed";
+    return categorised(this.state.statuses, marking(change, closes));
   }
 
   private async written(task: WrittenTask): Promise<void> {

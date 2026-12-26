@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, ChevronRight, EyeOff, MoveLeft, MoveRight } from "l
 import { memo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button, Icon, Menu, menuRow } from "../../ui/bits";
 import type { LayoutProps } from "../board/Board";
-import { LabelChip, PRIORITY_NAME, PriorityMark, STATUS_NAME, StatusMark, taskKey, day } from "../parts";
+import { LabelChip, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, day } from "../parts";
+import { statusName } from "../statuses";
 import { href } from "../route";
 import { dayWords, labelsOf, overdue } from "../ties";
 import type { Task } from "../types";
@@ -17,7 +18,7 @@ const SORT_OF: Partial<Record<ColumnId, ViewSort>> = { title: "title", status: "
 function cell(id: ColumnId, task: Task, looks: Looks): ReactNode {
   switch (id) {
     case "key": return <span className="text-2xs text-faint tabular-nums">{taskKey(task)}</span>;
-    case "status": return <span className="flex items-center gap-1.5"><StatusMark status={task.status} />{STATUS_NAME[task.status]}</span>;
+    case "status": return <span className="flex items-center gap-1.5"><StatusMark status={task.status} />{statusName(looks.statuses, task.status)}</span>;
     case "priority": return task.priority === "none" ? null : <span className="flex items-center gap-1.5"><PriorityMark priority={task.priority} />{PRIORITY_NAME[task.priority]}</span>;
     case "assignee": return task.squadId != null && looks.squads.has(task.squadId) ? `${looks.squads.get(task.squadId)!.name} · ${looks.agents.get(task.agentId ?? "")?.name ?? "Unknown agent"}` : task.agentId !== null ? (looks.agents.get(task.agentId)?.name ?? "Unknown agent") : task.personId !== null ? nameOf(looks.members.get(task.personId)) : null;
     case "project": return task.projectId === null ? null : (looks.projects.get(task.projectId)?.name ?? null);

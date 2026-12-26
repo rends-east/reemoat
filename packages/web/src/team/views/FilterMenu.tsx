@@ -58,7 +58,7 @@ export function FilterMenu({ filter, change, reset, onClose }: { filter: ViewFil
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<FilterField | null>(null);
   const [advanced, setAdvanced] = useState(() => filter.match === "any" || filter.rules.some(isGroup));
-  const named: Named = { members: state.members, agents: state.agents, projects: state.projects, labels: state.labels };
+  const named: Named = { members: state.members, agents: state.agents, projects: state.projects, labels: state.labels, statuses: state.statuses };
   const needle = query.trim().toLowerCase();
   const fields = FILTER_FIELDS.filter((field) => needle === "" || FIELD_NAME[field].toLowerCase().includes(needle) || choices(field, named).some((one) => one.label.toLowerCase().includes(needle)));
   const plain = (field: FilterField): number => filter.rules.findIndex((rule) => !isGroup(rule) && rule.field === field);

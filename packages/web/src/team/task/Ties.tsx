@@ -27,7 +27,7 @@ export function TaskPicker({ label, without, onPick }: { label: string; without:
   const needle = query.trim().toLowerCase();
   const found = state.tasks
     .filter((one) => !without.has(one.id) && `${one.key} ${one.title}`.toLowerCase().includes(needle))
-    .sort((a, b) => Number(closed(a.status)) - Number(closed(b.status)) || b.updatedAt - a.updatedAt)
+    .sort((a, b) => Number(closed(a)) - Number(closed(b)) || b.updatedAt - a.updatedAt)
     .slice(0, PICKED);
   const shut = (): void => {
     setOpen(false);
@@ -84,7 +84,7 @@ function TaskRow({ task, onRemove, removeLabel }: { task: Task; onRemove?: () =>
       <a href={href.task(task.id)} className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-xs hover:bg-raised">
         <StatusMark status={task.status} size={13} />
         <span className="shrink-0 text-faint">{taskKey(task)}</span>
-        <span className={`min-w-0 truncate ${closed(task.status) ? "text-muted line-through" : ""}`}>{task.title}</span>
+        <span className={`min-w-0 truncate ${closed(task) ? "text-muted line-through" : ""}`}>{task.title}</span>
       </a>
       {onRemove !== undefined && <IconButton icon={X} label={removeLabel} size="sm" onClick={onRemove} />}
     </li>

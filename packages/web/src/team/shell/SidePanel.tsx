@@ -16,6 +16,7 @@ import { arranged } from "../views/arrange";
 import { useViews } from "../views/box";
 import { Pinned } from "../views/Pinned";
 import { BUILTIN, BUILTIN_NAME, isBuiltin } from "../views/places";
+import { closed as finishedTask } from "../ties";
 
 function Title({ children, action }: { children: ReactNode; action?: ReactNode }): ReactNode {
   return (
@@ -132,7 +133,7 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
       <Title>Projects</Title>
       {projects.map((project) => {
         const open = !closed.includes(project.id);
-        const own = state.tasks.filter((task) => task.projectId === project.id && task.status !== "done" && task.status !== "cancelled");
+        const own = state.tasks.filter((task) => task.projectId === project.id && !finishedTask(task));
         return (
           <div key={project.id}>
             <div className="flex items-center">

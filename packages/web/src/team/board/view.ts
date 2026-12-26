@@ -1,10 +1,10 @@
 /** How a column of the board is drawn in pieces, and where a dropped card will stand in one. */
 import { applyView, type ViewContext, type ViewDefinition } from "@reemoat/protocol";
-import { closed } from "../ties";
-import type { Task, TaskStatus } from "../types";
+import { finished, statusOf, SYSTEM, type Status } from "../statuses";
+import type { Task } from "../types";
 
 /** A closed column only grows, so it is drawn in pieces; a long open one too. */
-export const pageOf = (status: string): number => (closed(status as TaskStatus) ? 30 : 100);
+export const pageOf = (status: string, statuses: readonly Status[] = SYSTEM): number => (finished(statusOf(statuses, status).category) ? 30 : 100);
 
 const NOBODY: ViewContext = { me: "", myAgents: [], projects: [], subscribed: [], unread: [], today: "2000-01-01", tz: "UTC" };
 

@@ -6,8 +6,8 @@ import { LAYER } from "../../ui/overlay";
 import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
 import { DeleteTask, mayDeleteTask } from "../DeleteTask";
-import { STATUS_NAME } from "../parts";
 import { go, href } from "../route";
+import { statusName } from "../statuses";
 import type { Task, TaskStatus } from "../types";
 import { useLooks, useStable } from "../views/context";
 import { FIRST_DRAW, GroupMark, groupName, useSettled } from "../views/groups";
@@ -46,7 +46,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const own = (key: string): Task[] => held.get(key) ?? [];
   const keys = useMemo(() => new Map(state.tasks.map((task) => [task.id, task.key])), [state.tasks]);
   const named = (key: string): string => groupName(group, key, looks);
-  const limitOf = (key: string): number => (settled ? (more[key] ?? pageOf(key)) : FIRST_DRAW);
+  const limitOf = (key: string): number => (settled ? (more[key] ?? pageOf(key, looks.statuses)) : FIRST_DRAW);
   const drawnIds = (): string[] => lanes.flatMap((key) => own(key).slice(0, limitOf(key)).map((task) => task.id));
   selection.order.current = drawnIds;
   const selected = selection.chosen;
@@ -154,7 +154,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     to: (task, status) => {
       if (group === "status") move(task.id, status, null);
       else ui.change(task, { status });
-      setSaid(`Moved to ${STATUS_NAME[status]}`);
+      setSaid(`Moved to ${statusName(looks.statuses, status)}`);
       refocus(task.id);
     },
     step,
@@ -265,7 +265,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                 ))}
                 {slot >= 0 && before === undefined && <Slot />}
                 {settled && all.length > drawn.length && (
-                  <Button size="sm" tone="ghost" onClick={() => setMore({ ...more, [key]: limit + pageOf(key) })}>
+                  <Button size="sm" tone="ghost" onClick={() => setMore({ ...more, [key]: limit + pageOf(key, looks.statuses) })}>
                     Show more ({all.length - drawn.length})
                   </Button>
                 )}

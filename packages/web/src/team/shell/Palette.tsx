@@ -11,7 +11,8 @@ import { SquadMark } from "../board/Assign";
 import { useApp } from "../context";
 import { titled } from "../docs/model";
 import type { FoundDoc } from "../docs/types";
-import { AgentAvatar, copy, Modal, PersonAvatar, STATUS_NAME, StatusMark, taskKey } from "../parts";
+import { AgentAvatar, copy, Modal, PersonAvatar, StatusMark, taskKey } from "../parts";
+import { statusName } from "../statuses";
 import { rightsOf } from "../roles";
 import { go, href, shareable, useRoute } from "../route";
 import { closed, marked } from "../ties";
@@ -109,7 +110,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     group,
     lead: <StatusMark status={one.status} />,
     label: needle !== "" && found?.where !== "comment" ? <Marked text={one.title} query={needle} /> : one.title,
-    hint: `${taskKey(one)} · ${STATUS_NAME[one.status]}`,
+    hint: `${taskKey(one)} · ${statusName(state.statuses, one.status)}`,
     ...(found !== undefined &&
       found.excerpt !== null && {
         excerpt: (
@@ -211,9 +212,9 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
     const score = (one: Task): number => rank(one.key, needle) ?? rank(one.title, needle) ?? 4;
     const hits = [...keyed.map((one) => ({ task: one, found: undefined as Found | undefined })), ...results.map((one) => ({ task: one.task, found: one as Found | undefined }))]
       .map((one) => ({ ...one, rank: score(one.task) }))
-      .sort((a, b) => Number(closed(a.task.status)) - Number(closed(b.task.status)) || a.rank - b.rank);
+      .sort((a, b) => Number(closed(a.task)) - Number(closed(b.task)) || a.rank - b.rank);
     for (const shut of [false, true]) {
-      const some = hits.filter((one) => closed(one.task.status) === shut);
+      const some = hits.filter((one) => closed(one.task) === shut);
       add(some.map((one) => task(one.task, shut ? "Closed" : "Tasks", one.found)), Math.min(...some.map((one) => one.rank)) + (shut ? 10 : 0));
     }
     if (mode === "all") {

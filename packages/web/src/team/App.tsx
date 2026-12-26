@@ -6,6 +6,7 @@ import { Button, Empty, Skeleton } from "../ui/bits";
 import { currentLayers, shortcutsEnabled } from "../ui/overlay";
 import { ToastHost } from "../ui/Toast";
 import { TeamContext, type Ui } from "./context";
+import { StatusContext } from "./parts";
 import { NotBuilt } from "./parts";
 import { PasswordWall } from "./PasswordWall";
 import { rightsOf } from "./roles";
@@ -158,28 +159,30 @@ export function App({ store }: { store: TeamStore }): ReactNode {
 
   return (
     <TeamContext.Provider value={value}>
-      {state.passwordOwed ? (
-        <PasswordWall store={store} />
-      ) : returned !== null && (state.phase === "ready" || state.phase === "noworkspace" || state.phase === "signedout") ? (
-        <SetupPage returned={returned} />
-      ) : route.outside !== null ? (
-        <JoinPage key={route.outside.code} outside={route.outside} />
-      ) : elsewhere && state.phase === "ready" ? (
-        // Nothing is drawn under another workspace's address: its pages would ask the open one for them.
-        named === undefined ? <Unknown own={here.slug} /> : <Loading />
-      ) : state.phase === "ready" ? (
-        <Shell route={route}>
-          {barred ? null : <Page route={route} />}
-        </Shell>
-      ) : (
-        <Gate store={store} />
-      )}
-      {starts.dialog}
-      {founding && <NewWorkspace onClose={() => setFounding(false)} />}
-      {creating !== null && creating !== undefined && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
-      {searching && state.phase === "ready" && <Palette onClose={() => setSearching(false)} />}
-      {agent && state.phase === "ready" && <NewAgent onClose={() => setAgent(false)} />}
-      <ToastHost />
+      <StatusContext.Provider value={state.statuses}>
+        {state.passwordOwed ? (
+          <PasswordWall store={store} />
+        ) : returned !== null && (state.phase === "ready" || state.phase === "noworkspace" || state.phase === "signedout") ? (
+          <SetupPage returned={returned} />
+        ) : route.outside !== null ? (
+          <JoinPage key={route.outside.code} outside={route.outside} />
+        ) : elsewhere && state.phase === "ready" ? (
+          // Nothing is drawn under another workspace's address: its pages would ask the open one for them.
+          named === undefined ? <Unknown own={here.slug} /> : <Loading />
+        ) : state.phase === "ready" ? (
+          <Shell route={route}>
+            {barred ? null : <Page route={route} />}
+          </Shell>
+        ) : (
+          <Gate store={store} />
+        )}
+        {starts.dialog}
+        {founding && <NewWorkspace onClose={() => setFounding(false)} />}
+        {creating !== null && creating !== undefined && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
+        {searching && state.phase === "ready" && <Palette onClose={() => setSearching(false)} />}
+        {agent && state.phase === "ready" && <NewAgent onClose={() => setAgent(false)} />}
+        <ToastHost />
+      </StatusContext.Provider>
     </TeamContext.Provider>
   );
 }

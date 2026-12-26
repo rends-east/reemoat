@@ -2,6 +2,7 @@ import type { DemoFiles } from "./demoFiles";
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
 import { COMMENTS, HISTORY, ME } from "./demoData";
+import { finished, statusOf, type Status } from "./statuses";
 import { decomposed } from "./talk";
 import type { Agent, Comment, Outcome, Run, Start, Task, TimelineEntry } from "./types";
 
@@ -9,6 +10,7 @@ type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "e
 
 interface World {
   leader(squadId: string): string;
+  statuses(): readonly Status[];
   agents: Agent[];
   runs: Run[];
   files: DemoFiles;
@@ -19,7 +21,7 @@ interface World {
 }
 
 /** Comments and what they start, by the simplest of the server's rules: the agents named, or else the task's. */
-export function demoTalk({ leader, agents, runs, files, find, queue, publish, runChanged }: World): TalkCalls {
+export function demoTalk({ statuses, leader, agents, runs, files, find, queue, publish, runChanged }: World): TalkCalls {
   const comments: Comment[] = COMMENTS.map((one) => ({ ...one }));
   files.seed(comments);
   const shown = (comment: Comment): Comment => ({ ...comment, files: files.of(comment.id) });
@@ -115,7 +117,8 @@ export function demoTalk({ leader, agents, runs, files, find, queue, publish, ru
         const task = change.taskId === undefined ? null : find(change.taskId);
         const agentId = change.squadId !== undefined ? leader(change.squadId) : change.agentId === undefined ? (task?.agentId ?? null) : change.agentId;
         const status = change.status ?? task?.status ?? "todo";
-        if (agentId === null || status === "backlog" || status === "done" || status === "cancelled") return [];
+        const held = statusOf(statuses(), status);
+        if (agentId === null || held.parking || finished(held.category)) return [];
         if (agentId !== task?.agentId || (change.squadId !== undefined && change.squadId !== task.squadId)) return [{ index, agentId, reason: "assign" }];
         return task.status === "backlog" ? [{ index, agentId, reason: "status" }] : [];
       }),

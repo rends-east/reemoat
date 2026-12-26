@@ -5,8 +5,9 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
 import { agentItems, AssigneeLabel } from "../board/Assign";
 import { useApp } from "../context";
-import { Modal, STATUS_NAME } from "../parts";
-import { STATUSES, type Task } from "../types";
+import { Modal, useStatuses } from "../parts";
+import { liveStatuses, statusName } from "../statuses";
+import type { Task } from "../types";
 import { AREA, Choice, Labelled, Pick, ScheduleFields } from "./Fields";
 import { HOW_NAME, wakeBody, wakeDraft, type Unit, type WakeDraft } from "./form";
 import type { Wakeup } from "./types";
@@ -20,6 +21,7 @@ const AFTER_NAME = { end: "Stop silently", wake: "Wake once to say so" } as cons
 const units = Object.entries(UNIT_NAME).map(([value, label]) => ({ value, label }));
 
 export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | null; onClose: () => void }): ReactNode {
+  const statuses = useStatuses();
   const { store, state } = useApp();
   const [draft, setDraft] = useState<WakeDraft>(() => wakeDraft(old, task.agentId ?? "", Date.now()));
   const [error, setError] = useState<string | null>(null);
@@ -113,7 +115,7 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
               value={draft.field}
               onChange={(field) => set({ field: field as WakeDraft["field"], equals: field === "status" ? "in_review" : field === "pr" ? "checks_finished" : "" })}
             />
-            {draft.field === "status" && <Pick label="Status" items={STATUSES.map((one) => ({ value: one, label: STATUS_NAME[one] }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
+            {draft.field === "status" && <Pick label="Status" items={[...liveStatuses(statuses).map((one) => ({ value: one.key, label: one.name })), ...(liveStatuses(statuses).some((one) => one.key === draft.equals) ? [] : [{ value: draft.equals, label: statusName(statuses, draft.equals) }])]} value={draft.equals} onChange={(equals) => set({ equals })} />}
             {draft.field === "pr" && <Pick label="Any linked one" items={Object.entries(PR_NAME).map(([value, label]) => ({ value, label }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
             {draft.field === "agent" && <Pick label="Agent" items={state.agents.map((one) => ({ value: one.id, label: one.name }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
             {draft.field === "label" && <Pick label="Label" items={state.labels.map((one) => ({ value: one.id, label: one.name }))} value={draft.equals} onChange={(equals) => set({ equals })} />}

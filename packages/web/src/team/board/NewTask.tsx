@@ -7,9 +7,10 @@ import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
-import { Modal, STATUS_NAME, StatusMark, taskKey } from "../parts";
+import { Modal, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
 import { DRAFT_KEY } from "../shell/Rail";
-import { STATUSES, type TaskStatus } from "../types";
+import { statusName } from "../statuses";
+import type { TaskStatus } from "../types";
 import { squadOfValue } from "../squads/words";
 import { AssigneeLabel, runnerItems } from "./Assign";
 
@@ -40,6 +41,8 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const { store, state } = useApp();
   const [draft, setDraft] = useState(() => (preset.title === undefined ? readDraft() : { title: preset.title, description: "" }));
   const [status, setStatus] = useState<TaskStatus>(preset.status ?? "todo");
+  const statuses = useStatuses();
+  const statusItems = useStatusItems();
   const [agentId, setAgentId] = useState(preset.agentId ?? "");
   const [projectId, setProjectId] = useState(preset.projectId ?? "");
   const [again, setAgain] = useState(false);
@@ -141,14 +144,14 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             <Dropdown
-              items={STATUSES.map((value) => ({ value, label: STATUS_NAME[value], adornment: <StatusMark status={value} /> }))}
+              items={statusItems}
               value={status}
               onChange={setStatus}
               title="Status"
               trigger={
                 <>
                   <StatusMark status={status} />
-                  {STATUS_NAME[status]}
+                  {statusName(statuses, status)}
                 </>
               }
             />

@@ -17,12 +17,12 @@ export function builtinDefinition(id: Builtin | "project"): ViewDefinition {
 export const builtinPlace = (id: Builtin): ViewPlace => (id === "mine" ? { scope: "my", qualifier: "any" } : { scope: "workspace" });
 
 /** `place` is a built-in view's id or `project:<id>`. */
-export function readDisplay(shelf: Shelf, w: string, place: string): ViewDefinition {
+export function readDisplay(shelf: Shelf, w: string, place: string, statuses?: readonly string[]): ViewDefinition {
   const fallback = builtinDefinition(isBuiltin(place) ? place : "project");
   try {
     const stored = shelf.getItem(`${DISPLAY_PREFIX}${w}.${place}`);
     if (stored === null) return fallback;
-    const read = readDefinition(JSON.parse(stored));
+    const read = readDefinition(JSON.parse(stored), statuses);
     return read.ok ? read.definition : fallback;
   } catch {
     return fallback;

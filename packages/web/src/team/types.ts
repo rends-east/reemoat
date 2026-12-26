@@ -1,10 +1,11 @@
 import type { GithubSettings, Repo } from "./git/types";
 import type { Quiet } from "./automation/types";
+import type { Category } from "./statuses";
 import type { Given } from "./skills/types";
 import type { TeamRunUsage as RunUsage } from "@reemoat/protocol";
 
-export const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const;
-export type TaskStatus = (typeof STATUSES)[number];
+/** A key of the workspace's statuses. */
+export type TaskStatus = string;
 
 export type RunStatus = "queued" | "claimed" | "waiting_folder" | "running" | "succeeded" | "failed" | "cancelled";
 
@@ -65,6 +66,7 @@ export interface Task {
   title: string;
   description: string;
   status: TaskStatus;
+  category?: Category;
   agentId: string | null;
   createdBy: string;
   createdAt: number;
@@ -309,6 +311,7 @@ export type FeedEvent =
   | { seq: number; kind: "extensions.changed"; data: { agentId: string } }
   | { seq: number; kind: "server.changed" | "server.deleted"; data: { id: string } }
   | { seq: number; kind: "git.changed"; data: Record<string, never> }
+  | { seq: number; kind: "status.changed"; data: Record<string, never> }
   | { seq: number; kind: "limits.changed"; data: Record<string, never> }
   | { seq: number; kind: "pulls.changed"; data: { taskId: string } };
 

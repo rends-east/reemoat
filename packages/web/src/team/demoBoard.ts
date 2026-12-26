@@ -2,6 +2,7 @@ import { ApiError } from "../http";
 import type { Found, TeamClient, WrittenTask } from "./api";
 import { demoLabels } from "./demoData";
 import { closed, positionFor, sortedLabels } from "./ties";
+import { statusOf, type Status } from "./statuses";
 import type { Label, Task, TaskStatus } from "./types";
 
 type BoardCalls = Pick<TeamClient, "moveTask" | "deleteTask" | "labels" | "createLabel" | "patchLabel" | "deleteLabel" | "search">;
@@ -11,11 +12,12 @@ interface World {
   find(taskId: string): Task;
   touch(task: Task): WrittenTask;
   changed(task: Task): void;
+  statuses(): readonly Status[];
   publish(event: { kind: "task.deleted" | "label.deleted"; data: { id: string } } | { kind: "label.created" | "label.changed"; data: Label }): void;
 }
 
 /** Order, ties, labels and search, by the plainest of the server's rules. */
-export function demoBoard({ tasks, find, touch, changed, publish }: World): {
+export function demoBoard({ tasks, find, touch, changed, publish, statuses }: World): {
   calls: BoardCalls;
   shown(task: Task): Task;
   all(): Task[];
@@ -33,12 +35,13 @@ export function demoBoard({ tasks, find, touch, changed, publish }: World): {
       if (held === undefined) kids.set(one.parentId, [one]);
       else held.push(one);
     }
+    const done = (one: Task | undefined): boolean => one === undefined || closed({ status: one.status, category: statusOf(statuses(), one.status).category });
     return (task) => {
       const children = kids.get(task.id) ?? [];
       const waiting =
-        task.blockedBy.some((id) => !closed(byId.get(id)?.status ?? "done")) ||
-        (task.stage !== null && (kids.get(task.parentId) ?? []).some((one) => one.stage !== null && one.stage < task.stage! && !closed(one.status)));
-      return { ...task, waiting, children: { total: children.length, closed: children.filter((one) => closed(one.status)).length } };
+        task.blockedBy.some((id) => !done(byId.get(id))) ||
+        (task.stage !== null && (kids.get(task.parentId) ?? []).some((one) => one.stage !== null && one.stage < task.stage! && !done(one)));
+      return { ...task, category: statusOf(statuses(), task.status).category, waiting, children: { total: children.length, closed: children.filter(done).length } };
     };
   };
   const shown = (task: Task): Task => indexed()(task);

@@ -1,7 +1,7 @@
 import {
   CalendarDays, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleEllipsis, CircleX, Construction, TriangleAlert,
 } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon, IconButton, Monogram, SHEET_FOOT, SHEET_HEAD } from "../ui/bits";
 import { copyText } from "../ui/clipboard";
@@ -10,19 +10,14 @@ import { toast } from "../ui/Toast";
 import { LAYER, useDismissible } from "../ui/overlay";
 import { X } from "lucide-react";
 import { href } from "./route";
+import { liveStatuses, statusOf, SYSTEM, type Status } from "./statuses";
 import { dayWords, overdue } from "./ties";
 export { AgentAvatar } from "./agents/Avatar";
 import type { Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
 
-export const STATUS_NAME: Record<TaskStatus, string> = {
-  backlog: "Backlog",
-  todo: "To do",
-  in_progress: "In progress",
-  in_review: "In review",
-  blocked: "Blocked",
-  done: "Done",
-  cancelled: "Cancelled",
-};
+/** Its own context, so that a memoised card or row is drawn again only when the statuses change. */
+export const StatusContext = createContext<readonly Status[]>(SYSTEM);
+export const useStatuses = (): readonly Status[] => useContext(StatusContext);
 
 const STATUS_ICON = {
   backlog: [CircleDashed, "text-faint"],
@@ -34,15 +29,26 @@ const STATUS_ICON = {
   cancelled: [CircleX, "text-faint"],
 } as const;
 
+const OWN_ICON = { unstarted: Circle, started: CircleDot, done: CircleCheck, closed: CircleX } as const;
+const OWN_TONE: Record<LabelColor, string> = {
+  gray: "text-label-gray", red: "text-label-red", orange: "text-label-orange", yellow: "text-label-yellow", green: "text-label-green",
+  teal: "text-label-teal", blue: "text-label-blue", purple: "text-label-purple", pink: "text-label-pink",
+};
+
 export function StatusMark({ status, size = 14 }: { status: TaskStatus; size?: number }): ReactNode {
-  const [shape, tone] = STATUS_ICON[status];
+  const held = statusOf(useStatuses(), status);
+  const [shape, tone] = STATUS_ICON[status as keyof typeof STATUS_ICON] ?? [held.parking ? CircleDashed : OWN_ICON[held.category], OWN_TONE[held.color]];
   return (
-    <span className="inline-flex shrink-0" title={STATUS_NAME[status]}>
+    <span className="inline-flex shrink-0" title={held.name}>
       <Icon as={shape} size={size} className={tone} />
-      <span className="sr-only">{STATUS_NAME[status]}</span>
+      <span className="sr-only">{held.name}</span>
     </span>
   );
 }
+
+/** The live ones, as a menu lists them. */
+export const useStatusItems = (): { value: string; label: string; adornment: ReactNode }[] =>
+  liveStatuses(useStatuses()).map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} /> }));
 
 export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
 const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1, none: 0 } as const;
@@ -112,7 +118,7 @@ export function PersonAvatar({ name, size = 24 }: { name: string; size?: number 
   );
 }
 
-export function DueDate({ task, now }: { task: Pick<Task, "dueOn" | "status">; now: number }): ReactNode {
+export function DueDate({ task, now }: { task: Pick<Task, "dueOn" | "status" | "category">; now: number }): ReactNode {
   if (task.dueOn === null) return null;
   const late = overdue(task, now);
   return (

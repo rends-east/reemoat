@@ -24,7 +24,7 @@ export function Wakeups({ task }: { task: Task }): ReactNode {
   const [form, setForm] = useState<{ old: Wakeup | null } | null>(null);
   useEffect(() => void store.automation.loadWakeups(task.id), [store, task.id, task.status]);
   const rules = auto.wakeups.get(task.id);
-  const open = !closed(task.status);
+  const open = !closed(task);
   const reload = (): Promise<void> => store.automation.loadWakeups(task.id);
 
   return (
@@ -62,7 +62,7 @@ function Rule({ task, rule, onEdit }: { task: Task; rule: Wakeup; onEdit: () => 
   const label = (id: string): string => state.labels.find((one) => one.id === id)?.name ?? "a label";
   const { state: kind, words } = wakeState(rule, names.person);
   const mine = state.me?.id;
-  const open = !closed(task.status);
+  const open = !closed(task);
   const api = store.client.automation;
   const act = (work: (w: string) => Promise<unknown>): Promise<void> =>
     store.act(work).then(() => store.automation.loadWakeups(task.id));

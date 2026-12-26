@@ -13,6 +13,7 @@ import { PageHeader } from "../shell/PageHeader";
 import { QuietSection } from "../automation/QuietSection";
 import { CodeSettings } from "../git/CodeSettings";
 import { LabelList } from "./LabelsSection";
+import { StatusList } from "./StatusesSection";
 import { NotificationsSection } from "./NotificationsSection";
 import type { Workspace } from "../types";
 import { LimitsSection } from "../usage/LimitsSection";
@@ -127,6 +128,11 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
       <Section title="Labels">
         <LabelList writes={rights.write} />
       </Section>
+      {rights.write && (
+        <Section title="Statuses">
+          <StatusList writes={rights.settings} />
+        </Section>
+      )}
       {workspace.childDone !== undefined && (
         <Section title="Automation">
           <label className="flex min-h-9 items-start gap-2 text-sm">

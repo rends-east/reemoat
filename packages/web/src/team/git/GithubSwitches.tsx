@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { Pick } from "../automation/Fields";
 import { useApp } from "../context";
-import { STATUS_NAME } from "../parts";
+import { statusName, SYSTEM } from "../statuses";
 import type { Workspace } from "../types";
 import { saveCode } from "./save";
 import type { GithubSettings, MergeStatus } from "./types";
@@ -14,7 +14,7 @@ const SWITCHES = [
 ] as const;
 
 const MOVES: MergeStatus[] = ["in_progress", "in_review", "done", "none"];
-const moveName = (status: MergeStatus): string => (status === "none" ? "Leave it where it is" : STATUS_NAME[status]);
+const moveName = (status: MergeStatus): string => (status === "none" ? "Leave it where it is" : statusName(SYSTEM, status));
 
 export function GithubSwitches({ workspace, writes }: { workspace: Workspace; writes: boolean }): ReactNode {
   const { store } = useApp();

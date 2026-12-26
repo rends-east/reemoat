@@ -6,8 +6,8 @@ import { toast } from "../../ui/Toast";
 import type { BatchChange, BatchInput } from "../api";
 import { useApp } from "../context";
 import { mayDeleteTask } from "../DeleteTask";
-import { LabelDot, Modal, PRIORITY_NAME, PriorityMark, STATUS_NAME, StatusMark, taskKey } from "../parts";
-import { STATUSES, type Priority, type Task } from "../types";
+import { LabelDot, Modal, PRIORITY_NAME, PriorityMark, taskKey, useStatusItems } from "../parts";
+import type { Priority, Task } from "../types";
 import { assigneeItems, assigneePatch } from "./Assign";
 import { BATCH_MAX, count, reasonWords, summaryWords, tally, triedFirst, type Tally } from "./select";
 
@@ -20,6 +20,7 @@ type Dialog =
 
 /** What is done to the tasks chosen on the board. */
 export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; shown: number; onAll: () => void; onDone: () => void }): ReactNode {
+  const statusItems = useStatusItems();
   const { store, state } = useApp();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +84,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
         </div>
         {n > BATCH_MAX && <p role="alert" className="text-xs text-danger">Up to {BATCH_MAX} tasks can be changed at once. Take {n - BATCH_MAX} off the selection.</p>}
         <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
-          {pick("Status", STATUSES.map((value) => ({ value, label: STATUS_NAME[value], adornment: <StatusMark status={value} /> })), (status) => void send({ status }), "left")}
+          {pick("Status", statusItems, (status) => void send({ status }), "left")}
           {pick("Priority", (Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> })), (priority) => void send({ priority }), "right")}
           {pick("Assignee", assigneeItems(state.agents, state.members, false, true, state.squads), (value) => void send(assigneePatch(value)), "left")}
           {pick("Project", [{ value: "", label: "No project" }, ...state.projects.filter((one) => !one.archived).map((one) => ({ value: one.id, label: one.name }))], (id) => void send({ projectId: id === "" ? null : id }), "right")}

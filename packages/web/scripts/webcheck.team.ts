@@ -456,6 +456,7 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
     members: async () => [],
     projects: async () => [],
     labels: async () => [],
+    statuses: async () => [],
     subscribe: () => () => {},
     moveTask: async () => {
       throw new ApiError(409, "order_changed", "no");
@@ -666,7 +667,7 @@ process.stdout.write("\nthe team page: many tasks at once, and duplicates\n");
   const { demoBatch } = await import("../src/team/demoBatch.js");
   const tasks = [filledTask({ id: "a", status: "todo", agentId: null, projectId: "p_cp", title: "" }), filledTask({ id: "b", status: "todo", agentId: null, projectId: null, title: "" })] as Task[];
   const patched: string[] = [];
-  const batch = demoBatch({ tasks, agents: [{ id: "g_scout" } as never], patch: async (id) => (patched.push(id), tasks[0]!), remove: async () => {} });
+  const batch = demoBatch({ tasks, agents: [{ id: "g_scout" } as never], patch: async (id) => (patched.push(id), tasks[0]!), remove: async () => {}, statuses: () => [] });
   const tried = await batch.batchTasks("w", { ids: ["a", "b", "z"], change: { agentId: "g_scout" }, dryRun: true });
   check("a try writes nothing and counts what would start", [tried.results.map((one) => one.result), tried.started, patched], [["skipped", "changed", "skipped"], 1, []]);
 }
@@ -1735,4 +1736,43 @@ process.stdout.write("\nthe team page: messengers, their words and the QR code\n
   const held = await demo.messengers.list("w");
   check("and it shows a sign-in by scanning", held.kinds.some((one) => one.connect === "qr"), true);
   check("keys are not answered back", JSON.stringify([await demo.messengers.connect("w", "g_builder", "telegram", { bot_token: "s3cret" }), await demo.messengers.list("w")]).includes("s3cret"), false);
+}
+
+process.stdout.write("\nthe team page: a workspace's own statuses\n");
+{
+  const s = await import("../src/team/statuses.js");
+  const { closed, marking, overdue } = await import("../src/team/ties.js");
+  const { pageOf } = await import("../src/team/board/view.js");
+  const { choices, conditionWords } = await import("../src/team/views/filter.js");
+  const { applyView, DEFAULT_DEFINITION, readDefinition } = await import("@reemoat/protocol");
+  const shipped = { key: "shipped", name: "Shipped", description: "", category: "done" as const, color: "teal" as const, parking: false, archived: false };
+  const old = { ...shipped, key: "old", name: "Old", archived: true };
+  const all = [...s.SYSTEM, shipped, old];
+  check("an archived or unknown status still has a name", [s.statusName(all, "old"), s.statusName(all, "gone"), s.statusName(s.SYSTEM, "in_review")], ["Old", "gone", "In review"]);
+  check("finished goes by category", [closed({ status: "shipped", category: "done" }), closed({ status: "shipped" }), closed({ status: "cancelled" })], [true, false, true]);
+  check("so a finished one of one's own is never late", overdue({ dueOn: "2020-01-01", status: "shipped", category: "done" }, Date.now()), false);
+  check("and its column is drawn as a finished one", [pageOf("shipped", all), pageOf("todo", all)], [30, 100]);
+  check("a change of status carries the category", s.categorised(all, { status: "shipped" }).category, "done");
+  check("a mark stays on any closed status", "duplicateOf" in marking({ status: "wontfix" }, true), false);
+  const named = { members: [], agents: [], projects: [], labels: [], statuses: all };
+  check("only live ones are offered", choices("status", named).map((one) => one.value).slice(-2), ["cancelled", "shipped"]);
+  check("with the seven alone the choices are as before", choices("status", { members: [], agents: [], projects: [], labels: [] }).map((one) => one.label), ["Backlog", "To do", "In progress", "In review", "Blocked", "Done", "Cancelled"]);
+  check("a filter on an archived one is still said", conditionWords({ field: "status", values: ["old"] }, named), "Status: Old");
+  const columns = applyView([], DEFAULT_DEFINITION, { me: "u", statuses: s.liveKeys(all), myAgents: [], projects: [], subscribed: [], unread: [], today: "2026-01-01", tz: "UTC" }).groups.map((one) => one.key);
+  check("the board has a column for each live one", columns, [...s.SYSTEM.map((one) => one.key), "shipped"]);
+  const definition = { layout: "board", filter: { match: "all", rules: [{ field: "status", values: ["old"] }] } };
+  check("a view naming one is read with every key, and not without", [readDefinition(definition, all.map((one) => one.key)).ok, readDefinition(definition).ok], [true, false]);
+  check("a status in use says how many", [s.inUseWords("Shipped", 1).startsWith("1 task is"), s.inUseWords("Shipped", 3).startsWith("3 tasks are")], [true, true]);
+
+  const { createDemoClient } = await import("../src/team/demo.js");
+  const demo = createDemoClient();
+  const made = await demo.createStatus("w", { name: "Staging", category: "started" });
+  await demo.patchStatus("w", made.key, { position: 0 });
+  const started = async (): Promise<string[]> => (await demo.statuses("w")).filter((one) => one.category === "started").map((one) => one.key);
+  check("the stand-in orders among the category", (await started())[0], made.key);
+  const refused = await demo.deleteStatus("w", "in_testing").then(() => null, (cause) => [(cause as { code: string }).code, (cause as { detail: { count: number } }).detail.count]);
+  check("it will not archive one in use", refused, ["status_in_use", 1]);
+  await demo.deleteStatus("w", made.key);
+  check("and keeps an archived one", (await demo.statuses("w")).find((one) => one.key === made.key)?.archived, true);
+  check("its tasks carry the category", (await demo.tasks("w")).tasks.find((one) => one.status === "in_testing")?.category, "started");
 }

@@ -22,6 +22,7 @@ import { SkillsTab } from "./SkillsTab";
 import { ToolsTab } from "./ToolsTab";
 import { waitingTab } from "./waiting";
 import { MessengerList } from "../messengers/MessengersSection";
+import { closed } from "../ties";
 
 const TABS = ["settings", "instructions", "skills", "tools", "environment", "arguments", "access", "messengers", "runs"] as const;
 type Tab = (typeof TABS)[number];
@@ -134,7 +135,7 @@ function Head({ agent, detail, onSettings, onSaved }: { agent: Agent; detail: Ag
   const why = readyWords(agent.ready);
   const archived = agent.archived === true;
   const mine = state.machines.filter((one) => one.mine);
-  const open = state.tasks.filter((task) => task.status !== "done" && task.status !== "cancelled");
+  const open = state.tasks.filter((task) => !closed(task));
 
   const chat = async (): Promise<void> => {
     const made = await store.chat.create(agent.id);

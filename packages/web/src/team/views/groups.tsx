@@ -2,12 +2,13 @@
 import type { ViewGroup } from "@reemoat/protocol";
 import { useEffect, useState, startTransition, type ReactNode } from "react";
 import type { TaskPatch } from "../api";
-import { AgentAvatar, PersonAvatar, STATUS_NAME, StatusMark } from "../parts";
+import { AgentAvatar, PersonAvatar, StatusMark } from "../parts";
+import { statusName } from "../statuses";
 import type { TaskStatus } from "../types";
 import { nameOf, type Looks } from "./context";
 
 export function groupName(group: ViewGroup, key: string, looks: Looks, parent?: (id: string) => string | undefined): string {
-  if (group === "status") return STATUS_NAME[key as TaskStatus] ?? key;
+  if (group === "status") return statusName(looks.statuses, key);
   if (group === "project") return key === "none" ? "No project" : (looks.projects.get(key)?.name ?? "Unknown project");
   if (group === "parent") return key === "none" ? "No parent task" : (parent?.(key) ?? "A task you cannot see");
   if (group === "assignee") return key === "none" ? "Unassigned" : (looks.agents.get(key)?.name ?? nameOf(looks.members.get(key)));

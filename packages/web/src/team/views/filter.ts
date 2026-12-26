@@ -1,8 +1,9 @@
 /** Changing a view's filter and saying it in words; no React, so the checks can run it. */
 import {
-  FILTER_DUES, FILTER_PROJECT_STATUSES, FILTER_RELATIONS, FILTER_SPANS, VIEW_LIMITS, VIEW_PRIORITIES, VIEW_STATUSES,
+  FILTER_DUES, FILTER_PROJECT_STATUSES, FILTER_RELATIONS, FILTER_SPANS, VIEW_LIMITS, VIEW_PRIORITIES,
   type FilterCondition, type FilterField, type FilterGroup, type FilterValue, type ViewFilter,
 } from "@reemoat/protocol";
+import { liveStatuses, SYSTEM, type Status } from "../statuses";
 
 export const FIELD_NAME: Record<FilterField, string> = {
   status: "Status", priority: "Priority", assignee: "Assignee", project: "Project", label: "Label", creator: "Created by", relation: "Relation to me",
@@ -12,7 +13,7 @@ export const FIELD_NAME: Record<FilterField, string> = {
 export const INVERTIBLE: ReadonlySet<FilterField> = new Set(["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due"]);
 
 const WORD: Record<string, string> = {
-  backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", blocked: "Blocked", done: "Done", cancelled: "Cancelled",
+  in_progress: "In progress", cancelled: "Cancelled",
   urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority",
   planned: "Planned", paused: "Paused", completed: "Completed",
   assigned: "Assigned to me", created: "Created by me", my_agents: "My agents'", subscribed: "Subscribed",
@@ -24,6 +25,8 @@ export interface Named {
   agents: readonly { id: string; name: string }[];
   projects: readonly { id: string; name: string }[];
   labels: readonly { id: string; name: string }[];
+  /** Left out, the seven. */
+  statuses?: readonly Status[];
 }
 
 export interface Choice {
@@ -36,7 +39,7 @@ const person = (one: Named["members"][number]): Choice => ({ value: one.userId, 
 
 export function choices(field: FilterField, named: Named): Choice[] {
   switch (field) {
-    case "status": return fixed(VIEW_STATUSES);
+    case "status": return liveStatuses(named.statuses ?? SYSTEM).map((one) => ({ value: one.key, label: one.name }));
     case "priority": return fixed(VIEW_PRIORITIES);
     case "projectStatus": return fixed(FILTER_PROJECT_STATUSES);
     case "relation": return FILTER_RELATIONS.map((value) => ({ value, label: value === "blocked" ? "Waiting for other tasks" : WORD[value]! }));
@@ -55,7 +58,8 @@ export function choices(field: FilterField, named: Named): Choice[] {
 export const spanValue = (value: FilterValue): value is { from: string; to: string } => typeof value === "object";
 
 export function conditionWords(condition: FilterCondition, named: Named): string {
-  const known = new Map(choices(condition.field, named).map((one) => [one.value, one.label]));
+  const all = condition.field === "status" ? (named.statuses ?? SYSTEM).map((one) => ({ value: one.key, label: one.name })) : choices(condition.field, named);
+  const known = new Map(all.map((one) => [one.value, one.label]));
   const said = condition.values.map((value) => (spanValue(value) ? `${value.from} to ${value.to}` : (known.get(value) ?? "Unknown")));
   const shown = said.length > 3 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} more` : said.join(", ");
   return `${FIELD_NAME[condition.field]}${condition.not === true ? " is not" : ":"} ${shown}`;

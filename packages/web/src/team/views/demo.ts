@@ -6,7 +6,7 @@ import type { ViewsApi } from "./api";
 
 type Told = { kind: "view.changed" | "view.deleted"; data: { id: string } } | { kind: "pins.changed" | "view_preferences.changed"; data: Record<string, never> };
 
-export function demoViews(me: string, tasks: readonly Task[], publish: (event: Told) => void): ViewsApi {
+export function demoViews(me: string, tasks: readonly Task[], publish: (event: Told) => void, statuses?: () => readonly string[]): ViewsApi {
   const now = Date.now();
   const made = (id: string, name: string, visibility: TeamView["visibility"], ownerId: string, definition: Partial<ViewDefinition>): TeamView => ({
     id, name, scope: "workspace", projectId: null, qualifier: null, visibility, ownerId, revision: 1, definition: { ...DEFAULT_DEFINITION, ...definition }, createdAt: now, updatedAt: now,
@@ -26,7 +26,7 @@ export function demoViews(me: string, tasks: readonly Task[], publish: (event: T
   const checked = (name: string | undefined, definition: unknown): void => {
     if (name !== undefined && (name.trim() === "" || name.length > 80)) throw new ApiError(400, "bad_request", "A name is 1 to 80 characters");
     if (definition === undefined) return;
-    const read = readDefinition(definition);
+    const read = readDefinition(definition, statuses?.());
     if (!read.ok) throw new ApiError(400, "bad_request", read.error);
   };
   const pinsChanged = (): void => publish({ kind: "pins.changed", data: {} });

@@ -80,7 +80,7 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
                   <a href={href.task(one.id)} className="tap flex min-h-10 min-w-0 flex-1 items-center gap-2 px-3 hover:bg-raised">
                     <StatusMark status={one.status} />
                     <span className="shrink-0 text-2xs text-faint tabular-nums">{taskKey(one)}</span>
-                    <span className={`min-w-0 flex-1 truncate text-sm ${closed(one.status) ? "text-muted" : ""}`}>{one.title}</span>
+                    <span className={`min-w-0 flex-1 truncate text-sm ${closed(one) ? "text-muted" : ""}`}>{one.title}</span>
                     {isActive(one.run) && <WorkingMark still={one.run?.status !== "running"} />}
                     {person !== null ? <PersonAvatar name={person} size={18} /> : one.agentId !== null && <AgentAvatar agent={state.agents.find((agent) => agent.id === one.agentId)} size={18} />}
                   </a>

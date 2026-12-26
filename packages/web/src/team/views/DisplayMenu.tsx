@@ -1,8 +1,9 @@
-import { LAYOUT_GROUPS, VIEW_LAYOUTS, VIEW_SORTS, VIEW_STATUSES, type ViewDefinition, type ViewGroup, type ViewLayout, type ViewSort } from "@reemoat/protocol";
+import { LAYOUT_GROUPS, VIEW_LAYOUTS, VIEW_SORTS, type ViewDefinition, type ViewGroup, type ViewLayout, type ViewSort } from "@reemoat/protocol";
 import type { ReactNode } from "react";
 import { Button, MENU_HEADING, tabPill } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
-import { Modal, STATUS_NAME } from "../parts";
+import { Modal, useStatuses } from "../parts";
+import { liveStatuses } from "../statuses";
 import { COLUMN_IDS, COLUMN_NAME, columnsOf, DEFAULT_WIDTH } from "./columns";
 
 export const LAYOUT_NAME: Record<ViewLayout, string> = { board: "Board", list: "List", table: "Table", lanes: "Swimlanes", gantt: "Dates" };
@@ -44,6 +45,7 @@ function Toggle({ on, onToggle, children, disabled = false }: { on: boolean; onT
 
 export function DisplayMenu({ definition, change, onClose }: { definition: ViewDefinition; change: (next: ViewDefinition) => void; onClose: () => void }): ReactNode {
   const { layout, group, sort } = definition;
+  const statuses = useStatuses();
   const statused = layout === "board" || layout === "list" ? group === "status" : layout === "lanes" || group === "status";
   const manual = layout === "lanes" || group === "status";
   const columns = columnsOf(definition);
@@ -66,13 +68,13 @@ export function DisplayMenu({ definition, change, onClose }: { definition: ViewD
         <fieldset>
           <legend className={MENU_HEADING}>Statuses shown</legend>
           <div className="grid grid-cols-2">
-            {VIEW_STATUSES.map((status) => (
+            {liveStatuses(statuses).map(({ key: status, name }) => (
               <Toggle
                 key={status}
                 on={!definition.hidden.includes(status)}
                 onToggle={() => change({ ...definition, hidden: definition.hidden.includes(status) ? definition.hidden.filter((one) => one !== status) : [...definition.hidden, status] })}
               >
-                {STATUS_NAME[status]}
+                {name}
               </Toggle>
             ))}
           </div>

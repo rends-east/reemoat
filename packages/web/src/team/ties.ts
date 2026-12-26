@@ -1,7 +1,8 @@
 /** What tasks are to each other and where they stand; no React, so the checks can run it. */
+import { categoryOf, finished, type Category } from "./statuses";
 import type { Label, Task, TaskStatus } from "./types";
 
-export const closed = (status: TaskStatus): boolean => status === "done" || status === "cancelled";
+export const closed = (task: { status: string; category?: Category }): boolean => finished(categoryOf(task));
 
 const BARE = {
   priority: "none", personId: null, parentId: null, stage: null, hiddenBlockers: 0, waiting: false, startOn: null, dueOn: null, position: 0, duplicateOf: null,
@@ -17,9 +18,9 @@ export const REFUSALS: Record<string, string> = {
 };
 
 /** What a change does to the duplicate mark, drawn before the server says. */
-export function marking<T extends { duplicateOf?: string; status?: TaskStatus }>(change: T): T & { duplicateOf?: string | null; status?: TaskStatus } {
+export function marking<T extends { duplicateOf?: string; status?: TaskStatus }>(change: T, closes = change.status === "cancelled"): T & { duplicateOf?: string | null; status?: TaskStatus } {
   if (change.duplicateOf !== undefined) return { ...change, status: "cancelled" };
-  return change.status !== undefined && change.status !== "cancelled" ? { ...change, duplicateOf: null } : change;
+  return change.status !== undefined && !closes ? { ...change, duplicateOf: null } : change;
 }
 
 /** The history entry `duplicate`; a task the reader does not see is left out of it. */
@@ -84,7 +85,7 @@ export function localDay(at: number): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
-export const overdue = (task: Pick<Task, "dueOn" | "status">, now: number): boolean => task.dueOn !== null && !closed(task.status) && task.dueOn < localDay(now);
+export const overdue = (task: Pick<Task, "dueOn" | "status" | "category">, now: number): boolean => task.dueOn !== null && !closed(task) && task.dueOn < localDay(now);
 
 export function dayWords(day: string): string {
   const [year, month, date] = day.split("-").map(Number) as [number, number, number];

@@ -25,7 +25,7 @@ const Bar = memo(function Bar({ task, first, days, label }: { task: Task; first:
       </a>
       <div className="relative shrink-0" style={{ width: days * DAY_WIDTH }}>
         {end >= start && (
-          <span aria-hidden="true" className={`absolute top-2 h-5 rounded-md ${closed(task.status) ? "bg-edge-strong" : "bg-brand"}`} style={{ left: start * DAY_WIDTH + 1, width: (end - start + 1) * DAY_WIDTH - 2 }} />
+          <span aria-hidden="true" className={`absolute top-2 h-5 rounded-md ${closed(task) ? "bg-edge-strong" : "bg-brand"}`} style={{ left: start * DAY_WIDTH + 1, width: (end - start + 1) * DAY_WIDTH - 2 }} />
         )}
       </div>
     </div>

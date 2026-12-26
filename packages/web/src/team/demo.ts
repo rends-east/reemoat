@@ -11,6 +11,7 @@ import { demoInbox } from "./demoInbox";
 import { demoMachines } from "./demoMachines";
 import { demoPeople } from "./demoPeople";
 import { demoProjects } from "./demoProjects";
+import { demoStatuses } from "./demoStatuses";
 import { demoSessions } from "./demoSession";
 import { demoTalk } from "./demoTalk";
 import { demoViews } from "./views/demo";
@@ -67,7 +68,8 @@ export function createDemoClient(bulk = 0): TeamClient {
     touch(find(run.taskId));
   };
 
-  const board = demoBoard({ tasks, find, touch: (task) => touch(task), changed: (task) => publish({ kind: "task.changed", data: task }), publish });
+  const statuses = demoStatuses(tasks, () => publish({ kind: "status.changed", data: {} }));
+  const board = demoBoard({ statuses: statuses.list, tasks, find, touch: (task) => touch(task), changed: (task) => publish({ kind: "task.changed", data: task }), publish });
 
   const queue = (task: Task, agentId: string): void => {
     const agent = agents.find((one) => one.id === agentId);
@@ -174,18 +176,19 @@ export function createDemoClient(bulk = 0): TeamClient {
 
   return {
     ...board.calls,
-    ...demoBatch({ tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
+    ...statuses.calls,
+    ...demoBatch({ statuses: statuses.list, tasks, agents, patch: patchTask, remove: (taskId) => board.calls.deleteTask("", taskId) }),
     ...files.calls,
     ...people,
     ...shelves.calls,
-    ...demoTalk({ leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
+    ...demoTalk({ statuses: statuses.list, leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
     ...demoInbox(
       tasks,
       (taskId) => publish({ kind: "inbox.changed", data: { taskId } }),
       (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
     ),
     extras: { me: ME },
-    views: demoViews(ME, tasks, publish),
+    views: demoViews(ME, tasks, publish, () => statuses.list().map((one) => one.key)),
     sessions: demoSessions(),
     docs,
     squads: squads.api,

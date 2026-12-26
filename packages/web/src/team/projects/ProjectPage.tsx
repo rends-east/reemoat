@@ -144,7 +144,7 @@ const PAGE = 30;
 function Tasks({ project }: { project: Project }): ReactNode {
   const { state } = useApp();
   const [shown, setShown] = useState(PAGE);
-  const own = state.tasks.filter((task) => task.projectId === project.id).sort((a, b) => Number(closed(a.status)) - Number(closed(b.status)) || byPosition(a, b));
+  const own = state.tasks.filter((task) => task.projectId === project.id).sort((a, b) => Number(closed(a)) - Number(closed(b)) || byPosition(a, b));
   return (
     <Section title="Tasks">
       {own.length === 0 ? (

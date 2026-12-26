@@ -84,7 +84,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
   const own = runs ?? (task.run === null ? [] : [task.run]);
   const parent = state.tasks.find((one) => one.id === task.parentId);
   const original = state.tasks.find((one) => one.id === task.duplicateOf);
-  const waits = task.blockedBy.flatMap((one) => state.tasks.find((other) => other.id === one) ?? []).filter((one) => !closed(one.status));
+  const waits = task.blockedBy.flatMap((one) => state.tasks.find((other) => other.id === one) ?? []).filter((one) => !closed(one));
   const agentName = state.agents.find((one) => one.id === task.agentId)?.name;
 
   return (
@@ -191,7 +191,7 @@ export function TaskPage({ id }: { id: string }): ReactNode {
                   <span className="truncate underline decoration-edge-strong underline-offset-2">{original.title}</span>
                 </a>
               )}
-              {task.waiting && !closed(task.status) && (
+              {task.waiting && !closed(task) && (
                 <p role="status" className="mt-2 rounded-md border border-edge-strong px-3 py-2 text-sm">
                   Waiting{waits.length > 0 ? ` for ${waits.map((one) => one.key).join(", ")}` : " for other tasks"}
                   {task.hiddenBlockers > 0 && `, ${hiddenWords(task.hiddenBlockers, waits.length)}`}.

@@ -78,11 +78,12 @@ const SEEDS: Seed[] = [
   { n: 9, title: "Find why the relay drops idle channels after an hour", status: "blocked", agent: "g_scout", priority: "high", project: "Relay", labels: ["network"], age: 6 },
   { n: 10, title: "Dark palette pass over the settings screens", status: "in_review", agent: "g_builder", priority: "low", project: "Web app", labels: ["design"], age: 2 },
   { n: 11, title: "Write the install guide for a home server", status: "todo", priority: "low", project: "Docs", person: "u_mira", due: -2, waits: [8], age: 8 },
-  { n: 12, title: "Voice input in the composer", status: "backlog", project: "Web app", age: 12 },
+  { n: 12, title: "Voice input in the composer", status: "someday", project: "Web app", age: 12 },
   { n: 13, title: "Weekly digest of finished tasks by mail", status: "backlog", priority: "low", age: 14 },
   { n: 14, title: "Trim the cold-start bundle of the board", status: "todo", agent: "g_reviewer", priority: "medium", project: "Web app", labels: ["performance"], age: 1 },
   { n: 15, title: "Support a second relay region", status: "cancelled", project: "Relay", age: 20 },
   { n: 16, title: "Run the relay in a second region", status: "cancelled", project: "Relay", duplicate: 15, age: 19 },
+  { n: 17, title: "Try the new sign-in screen on an old phone", status: "in_testing", project: "Web app", person: "u_mira", age: 2 },
 ];
 
 export const blankProject = (id: string, name: string, access: Project["access"] = "workspace", fields: Partial<Project> = {}): Project => ({

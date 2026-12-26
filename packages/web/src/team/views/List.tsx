@@ -10,10 +10,10 @@ import type { LayoutProps } from "../board/Board";
 import { WakeMark } from "../squads/marks";
 import { pageOf } from "../board/view";
 import { useApp } from "../context";
-import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, STATUS_NAME, StatusMark, taskKey } from "../parts";
+import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, StatusMark, taskKey, useStatusItems } from "../parts";
 import { go, href } from "../route";
 import { labelsOf } from "../ties";
-import { STATUSES, type Task, type TaskStatus } from "../types";
+import type { Task, TaskStatus } from "../types";
 import { nameOf, useLooks, useStable } from "./context";
 import { FIRST_DRAW, GroupMark, groupName, useSettled } from "./groups";
 import { useMove } from "./move";
@@ -32,6 +32,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
   const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
   const labels = labelsOf(task, looks.labels);
   const squad = task.squadId == null ? undefined : looks.squads.get(task.squadId);
+  const statusItems = useStatusItems();
   return (
     <div
       data-card={task.id}
@@ -47,7 +48,7 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
           <Dropdown<TaskStatus>
             variant="chip"
             label={`Status of ${taskKey(task)}`}
-            items={STATUSES.map((status) => ({ value: status, label: STATUS_NAME[status], adornment: <StatusMark status={status} /> }))}
+            items={statusItems}
             value={task.status}
             onChange={(status) => calls.status(task, status)}
             trigger={<StatusMark status={task.status} />}

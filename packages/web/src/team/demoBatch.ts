@@ -1,5 +1,6 @@
 import { ApiError } from "../http";
 import type { BatchInput, BatchResult, TaskPatch, TeamClient } from "./api";
+import { finished, statusOf, type Status } from "./statuses";
 import type { Agent, Task } from "./types";
 
 interface World {
@@ -7,10 +8,11 @@ interface World {
   agents: Agent[];
   patch(taskId: string, patch: TaskPatch): Promise<Task>;
   remove(taskId: string): Promise<void>;
+  statuses(): readonly Status[];
 }
 
 /** Many at once, task by task; one refusal is made up so that a skipped task can be looked at. */
-export function demoBatch({ tasks, agents, patch, remove }: World): Pick<TeamClient, "batchTasks" | "batchDelete"> {
+export function demoBatch({ tasks, agents, patch, remove, statuses }: World): Pick<TeamClient, "batchTasks" | "batchDelete"> {
   const one = async (id: string, input: BatchInput): Promise<{ result: BatchResult; started: boolean }> => {
     const task = tasks.find((other) => other.id === id);
     const skipped = (reason: string): { result: BatchResult; started: boolean } => ({ result: { id, result: "skipped", reason }, started: false });
@@ -22,7 +24,8 @@ export function demoBatch({ tasks, agents, patch, remove }: World): Pick<TeamCli
       Object.entries(change).some(([key, value]) => task[key as keyof Task] !== value) ||
       labelIds.length !== task.labelIds.length || labelIds.some((label) => !task.labelIds.includes(label));
     if (!differs) return { result: { id, result: "same" }, started: false };
-    const idle = ["backlog", "done", "cancelled"].includes(change.status ?? task.status);
+    const status = statusOf(statuses(), change.status ?? task.status);
+    const idle = status.parking || finished(status.category);
     const started = !idle && input.start !== false && change.agentId != null && change.agentId !== task.agentId && agents.some((agent) => agent.id === change.agentId);
     if (input.dryRun !== true) await patch(id, { ...change, labelIds, ...(input.start === false && { start: false }) });
     return { result: { id, result: "changed" }, started };
