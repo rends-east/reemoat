@@ -1,4 +1,5 @@
 /** Comments, mentions and history in words; no React, so the checks can run it. */
+import { dayText, todayOf } from "../ui/kit/days";
 import { failureWords } from "./usage/model";
 import { skippedWords } from "./processes/model";
 import type { Comment, HistoryEvent, MentionType, Outcome, Run, TimelineEntry } from "./types";
@@ -320,8 +321,9 @@ export function eventWords(event: HistoryEvent, names: Names): string {
     case "labels":
       return changed(who, data, names.label, "added", "removed", "changed the labels");
     case "dates": {
+      const today = todayOf(new Date());
       const set = (data["to"] ?? {}) as { startOn?: unknown; dueOn?: unknown };
-      const words = [typeof set.startOn === "string" ? `start ${set.startOn}` : "", typeof set.dueOn === "string" ? `due ${set.dueOn}` : ""].filter((one) => one !== "");
+      const words = [typeof set.startOn === "string" ? `start ${dayText(set.startOn, today)}` : "", typeof set.dueOn === "string" ? `due ${dayText(set.dueOn, today)}` : ""].filter((one) => one !== "");
       return words.length === 0 ? `${who} removed the dates` : `${who} set the dates: ${words.join(", ")}`;
     }
     default:

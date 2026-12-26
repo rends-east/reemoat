@@ -20,6 +20,7 @@ import { InboxBox, NO_INBOX, type InboxState } from "./inboxBox";
 import { FeedQueue } from "./queue";
 import { rightsOf } from "./roles";
 import { go, href, nameAddresses, parseRoute } from "./route";
+import { withProgramNames } from "./machine/model";
 import { unsaid } from "./people/machineWords";
 import { projectRefusal } from "./projects/words";
 import { outcomeWords } from "./talk";
@@ -302,7 +303,7 @@ export class TeamStore {
         this.client.tasks(w), this.client.agents(w), this.client.machines(w), this.client.members(w), this.client.projects(w), this.client.labels(w), this.client.statuses(w),
       ]);
       if (generation !== this.generation) return;
-      this.set({ phase: "ready", tasks: list.tasks, agents, machines, members, projects, labels, statuses });
+      this.set({ phase: "ready", tasks: list.tasks, agents, machines: withProgramNames(machines), members, projects, labels, statuses });
       this.views.statusesRead();
       void this.loadFolders();
       void this.loadSquads();
@@ -489,7 +490,7 @@ export class TeamStore {
     if (w === undefined) return;
     try {
       const machines = await this.client.machines(w);
-      if (generation === this.generation) this.set({ machines });
+      if (generation === this.generation) this.set({ machines: withProgramNames(machines) });
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
     }

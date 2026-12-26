@@ -2,6 +2,13 @@ import { offersStripTile } from "../../agents";
 import { agentStance, harnessName } from "../../ui/agentCard";
 import type { AgentAvailability } from "../../wire";
 
+/** One name for a program on this page: the page's own where it knows the id, else what the machine calls it. */
+export const programName = (one: { id: string; name: string }): string => harnessName({ id: one.id, label: one.name });
+
+export function withProgramNames<M extends { harnesses: { id: string; name: string }[] }>(machines: readonly M[]): M[] {
+  return machines.map((one) => ({ ...one, harnesses: one.harnesses.map((each) => ({ ...each, name: programName(each) })) }));
+}
+
 export const NO_RUNTIME = "No agent is set up on it";
 
 /** A harness this build has only read about. */

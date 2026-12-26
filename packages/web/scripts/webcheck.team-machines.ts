@@ -47,3 +47,16 @@ process.stdout.write("\nthe team page: the machines\n");
   check("no link to adding or managing machines leads to the agents list", links.map((one) => one.includes('href.section("team")')), [false, false, false]);
   check("the first step opens the machines page with the dialog", links[0]!.includes("href.addMachine") && stripComments(srcFile("team/usage/RuntimesPage.tsx")).includes('=== "new"'), true);
 }
+
+{
+  const { programName, withProgramNames } = await import("../src/team/machine/model.js");
+  const { dayText } = await import("../src/ui/kit/days.js");
+  const { eventWords } = await import("../src/team/talk.js");
+  check("a program the page knows by id gets the page's name, an unknown one keeps its machine's", [programName({ id: "claude", name: "Claude (claude-agent-acp)" }), programName({ id: "codex", name: "Codex (codex-acp)" }), programName({ id: "kimi", name: "Kimi Code CLI" }), programName({ id: "qwen", name: "Qwen Code" })], ["Claude Code", "Codex", "Kimi Code", "Qwen Code"]);
+  check("every machine's list is named once", withProgramNames([{ harnesses: [{ id: "grok", name: "Grok Build CLI" }] }])[0]!.harnesses[0]!.name, "Grok");
+  const store = stripComments(srcFile("team/store.ts"));
+  check("the store names programs wherever it takes machines in", store.match(/withProgramNames\(machines\)/g)?.length, 2);
+  check("a day is said as everywhere, the year only when another", [dayText("2026-12-28", "2026-12-27"), dayText("2027-01-02", "2026-12-27")], ["Dec 28", "Jan 2, 2027"]);
+  const said = eventWords({ kind: "dates", actor: "admin", data: { to: { dueOn: `${new Date().getFullYear()}-12-28`, startOn: `${new Date().getFullYear() + 5}-01-02` } } } as never, {} as never);
+  check("an event's dates are said as days", said.includes("due Dec 28") && said.includes(`start Jan 2, ${new Date().getFullYear() + 5}`) && !said.includes("-12-28"), true);
+}
