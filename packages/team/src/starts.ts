@@ -4,7 +4,8 @@ import type { Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { announceRun, queueRun } from "./runs.js";
 import { systemLine } from "./thread.js";
-import { closed, isWaiting } from "./ties.js";
+import { isFinal } from "./statuses.js";
+import { isWaiting } from "./ties.js";
 
 /** Runs the server starts of itself: when nothing is waited for any more, and when subtasks are closed. */
 
@@ -46,7 +47,7 @@ async function begin(unit: Unit, workspaceId: string, task: pg.QueryResultRow, c
 
 /** A task that may have an agent started on it of itself. */
 const startable = (task: pg.QueryResultRow | undefined): task is pg.QueryResultRow =>
-  task !== undefined && task.agent_id !== null && task.status !== "backlog" && !closed(task.status);
+  task !== undefined && task.agent_id !== null && !task.parked && !isFinal(task.category);
 
 const taskRow = async (db: pg.PoolClient, taskId: string): Promise<pg.QueryResultRow | undefined> => (await db.query("SELECT * FROM tasks WHERE id = $1", [taskId])).rows[0];
 
@@ -62,8 +63,8 @@ export async function blockersDone(unit: Unit, workspaceId: string, taskId: stri
 
 /** Whether a parent's subtasks of `stage` are all closed with later stages to come, and whether all of them are. */
 export async function childrenState(db: pg.PoolClient, parentId: string, stage: number | null): Promise<{ stage: boolean; all: boolean }> {
-  const { rows } = await db.query("SELECT stage, status FROM tasks WHERE parent_id = $1", [parentId]);
-  const shut = (some: pg.QueryResultRow[]): boolean => some.every((row) => closed(row.status));
+  const { rows } = await db.query("SELECT stage, category FROM tasks WHERE parent_id = $1", [parentId]);
+  const shut = (some: pg.QueryResultRow[]): boolean => some.every((row) => isFinal(row.category));
   return {
     stage: stage !== null && rows.some((row) => row.stage !== null && row.stage > stage) && shut(rows.filter((row) => row.stage === stage)),
     all: rows.length > 0 && shut(rows),

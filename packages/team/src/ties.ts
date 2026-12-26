@@ -1,10 +1,10 @@
 import type pg from "pg";
 import { Refusal } from "./refusal.js";
+import { isFinal } from "./statuses.js";
 
 /** What tasks are to each other: the links, what each reader is shown of them, and which links may not be. */
 
-export const closed = (status: string): boolean => status === "done" || status === "cancelled";
-const OPEN = "status NOT IN ('done', 'cancelled')";
+const OPEN = "category NOT IN ('done', 'closed')";
 
 /** A task named by another: its id, its project and whether it is closed. */
 export type Ref = [id: string, project: string | null, closed: boolean];
@@ -33,21 +33,21 @@ export function shownLinks(links: Links, sees: (project: string | null) => boole
   };
 }
 
-const ref = (row: pg.QueryResultRow): Ref => [row.id, row.project_id, closed(row.status)];
+const ref = (row: pg.QueryResultRow): Ref => [row.id, row.project_id, isFinal(row.category)];
 
 /** The links of many tasks in a fixed number of queries. */
 export async function linksOf(db: pg.PoolClient, ids: string[]): Promise<Map<string, Links>> {
   const found = new Map<string, Links>(ids.map((id) => [id, { parent: null, original: null, blockers: [], children: [], staged: false }]));
   const blockers = await db.query(
-    "SELECT b.task_id AS of, t.id, t.project_id, t.status FROM task_blockers b JOIN tasks t ON t.id = b.blocker_id WHERE b.task_id = ANY($1) ORDER BY b.ord",
+    "SELECT b.task_id AS of, t.id, t.project_id, t.category FROM task_blockers b JOIN tasks t ON t.id = b.blocker_id WHERE b.task_id = ANY($1) ORDER BY b.ord",
     [ids],
   );
   for (const row of blockers.rows) found.get(row.of)?.blockers.push(ref(row));
-  const parents = await db.query("SELECT c.id AS of, p.id, p.project_id, p.status FROM tasks c JOIN tasks p ON p.id = c.parent_id WHERE c.id = ANY($1)", [ids]);
+  const parents = await db.query("SELECT c.id AS of, p.id, p.project_id, p.category FROM tasks c JOIN tasks p ON p.id = c.parent_id WHERE c.id = ANY($1)", [ids]);
   for (const row of parents.rows) (found.get(row.of) as Links).parent = ref(row);
-  const originals = await db.query("SELECT c.id AS of, p.id, p.project_id, p.status FROM tasks c JOIN tasks p ON p.id = c.duplicate_of WHERE c.id = ANY($1)", [ids]);
+  const originals = await db.query("SELECT c.id AS of, p.id, p.project_id, p.category FROM tasks c JOIN tasks p ON p.id = c.duplicate_of WHERE c.id = ANY($1)", [ids]);
   for (const row of originals.rows) (found.get(row.of) as Links).original = ref(row);
-  const children = await db.query("SELECT parent_id AS of, id, project_id, status FROM tasks WHERE parent_id = ANY($1) ORDER BY number", [ids]);
+  const children = await db.query("SELECT parent_id AS of, id, project_id, category FROM tasks WHERE parent_id = ANY($1) ORDER BY number", [ids]);
   for (const row of children.rows) found.get(row.of)?.children.push(ref(row));
   const staged = await db.query(
     `SELECT c.id FROM tasks c WHERE c.id = ANY($1) AND c.stage IS NOT NULL AND EXISTS (SELECT 1 FROM tasks s WHERE s.parent_id = c.parent_id AND s.stage < c.stage AND s.${OPEN})`,

@@ -124,10 +124,14 @@ export interface ViewTask {
   labelIds: readonly string[];
   waiting: boolean;
   run: { status: string } | null;
+  /** Left out by a server that has only the seven statuses. */
+  category?: string;
 }
 
 export interface ViewContext {
   me: string;
+  /** The workspace's status keys in column order; left out, the seven. */
+  statuses?: readonly string[];
   /** Agents on my own machines. */
   myAgents: Iterable<string>;
   /** In the order their groups are to come. */
@@ -194,6 +198,9 @@ type Test = (task: ViewTask) => boolean;
 
 interface Ready {
   me: string;
+  statuses: readonly string[];
+  /** Whether a filter may name other than the seven. */
+  any: boolean;
   mine: ReadonlySet<string>;
   subscribed: ReadonlySet<string>;
   unread: ReadonlySet<string>;
@@ -202,13 +209,14 @@ interface Ready {
   tz: string;
 }
 
-const closed = (status: string): boolean => status === "done" || status === "cancelled";
+const closed = (task: ViewTask): boolean =>
+  task.category === undefined ? task.status === "done" || task.status === "cancelled" : task.category === "done" || task.category === "closed";
 
 function dueTest(value: string, today: string): Test | null {
   const between = (from: string, to: string): Test => (task) => task.dueOn !== null && task.dueOn >= from && task.dueOn <= to;
   switch (value) {
     case "overdue":
-      return (task) => task.dueOn !== null && task.dueOn < today && !closed(task.status);
+      return (task) => task.dueOn !== null && task.dueOn < today && !closed(task);
     case "today":
       return between(today, today);
     case "week": {
@@ -276,7 +284,7 @@ function conditionTest(condition: FilterCondition, ready: Ready, format: () => I
   let invertible = true;
   switch (condition.field) {
     case "status":
-      test = among(VIEW_STATUSES, (task) => task.status);
+      test = among(ready.any ? null : VIEW_STATUSES, (task) => task.status);
       break;
     case "priority":
       test = among(VIEW_PRIORITIES, (task) => task.priority);
@@ -359,11 +367,11 @@ function placeTest(place: ViewPlace, ready: Ready): Test | null {
 }
 
 const rank = (list: readonly string[]): ReadonlyMap<string, number> => new Map(list.map((one, i) => [one, i]));
-const STATUS_RANK = rank(VIEW_STATUSES);
 const PRIORITY_RANK = rank(VIEW_PRIORITIES);
 let collator: Intl.Collator | null = null;
 
-function order(definition: ViewDefinition): (a: ViewTask, b: ViewTask) => number {
+function order(definition: ViewDefinition, statuses: readonly string[]): (a: ViewTask, b: ViewTask) => number {
+  const STATUS_RANK = rank(statuses);
   let { key, dir } = definition.sort;
   // Manual order exists only where the columns are statuses.
   if (key === "manual" && definition.group !== "status" && definition.layout !== "lanes") [key, dir] = ["updatedAt", "desc"];
@@ -404,7 +412,7 @@ function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, re
   if (group === "none") return [{ key: "", tasks }];
   const found = new Map<string, T[]>();
   // Statuses always come, empty ones too; the other groups come only with tasks in them.
-  if (group === "status") for (const status of VIEW_STATUSES) found.set(status, []);
+  if (group === "status") for (const status of ready.statuses) found.set(status, []);
   else if (group === "project") for (const id of ready.projects.keys()) found.set(id, []);
   else if (group === "assignee") found.set(ready.me, []);
   const read: (task: T) => string =
@@ -433,6 +441,8 @@ function sections<T extends ViewTask>(tasks: T[], definition: ViewDefinition, re
 export function applyView<T extends ViewTask>(tasks: readonly T[], definition: ViewDefinition, ctx: ViewContext): Applied<T> {
   const ready: Ready = {
     me: ctx.me,
+    statuses: ctx.statuses ?? VIEW_STATUSES,
+    any: ctx.statuses !== undefined,
     mine: new Set(ctx.myAgents),
     subscribed: new Set(ctx.subscribed),
     unread: new Set(ctx.unread),
@@ -445,7 +455,7 @@ export function applyView<T extends ViewTask>(tasks: readonly T[], definition: V
   const matches = filterTest(definition.filter, ready);
   const kept: T[] = [];
   for (const task of tasks) if ((within === null || within(task)) && (matches === null || matches(task))) kept.push(task);
-  kept.sort(order(definition));
+  kept.sort(order(definition, ready.statuses));
   return { tasks: kept, groups: sections(kept, definition, ready) };
 }
 
@@ -467,10 +477,10 @@ const one = <T extends string>(value: unknown, allowed: readonly T[], what: stri
 
 const word = (value: unknown, what: string, max: number): string => (typeof value === "string" && value.length > 0 && value.length <= max ? value : bad(`bad ${what}`));
 
-function readValue(field: FilterField, value: unknown): FilterValue {
+function readValue(field: FilterField, value: unknown, statuses: readonly string[]): FilterValue {
   switch (field) {
     case "status":
-      return one(value, VIEW_STATUSES, "status");
+      return one(value, statuses, "status");
     case "priority":
       return one(value, VIEW_PRIORITIES, "priority");
     case "projectStatus":
@@ -497,7 +507,7 @@ function readValue(field: FilterField, value: unknown): FilterValue {
 
 const INVERTIBLE: readonly FilterField[] = FILTER_FIELDS.slice(0, 9);
 
-function readFilter(value: unknown): ViewFilter {
+function readFilter(value: unknown, statuses: readonly string[]): ViewFilter {
   let conditions = 0;
   let values = 0;
   const matching = (held: Record<string, unknown>): "all" | "any" => (held["match"] === undefined ? "all" : one(held["match"], ["all", "any"], "match"));
@@ -513,7 +523,7 @@ function readFilter(value: unknown): ViewFilter {
     const not = held["not"];
     if (not !== undefined && typeof not !== "boolean") bad("not must be true or false");
     if (not === true && !INVERTIBLE.includes(field)) bad(`${field} cannot be inverted`);
-    return { field, values: read.map((each) => readValue(field, each)), ...(not === true ? { not: true } : {}) };
+    return { field, values: read.map((each) => readValue(field, each, statuses)), ...(not === true ? { not: true } : {}) };
   };
   const top = record(value, "filter");
   const rules = list(top["rules"] ?? [], "rules", VIEW_LIMITS.conditions).map((raw): FilterCondition | FilterGroup => {
@@ -525,7 +535,7 @@ function readFilter(value: unknown): ViewFilter {
 }
 
 /** A definition as it may be saved; what is left out takes its default. */
-export function readDefinition(value: unknown): ReadDefinition {
+export function readDefinition(value: unknown, statuses: readonly string[] = VIEW_STATUSES): ReadDefinition {
   try {
     const held = record(value, "definition");
     const layout = one(held["layout"], VIEW_LAYOUTS, "layout");
@@ -546,8 +556,8 @@ export function readDefinition(value: unknown): ReadDefinition {
         layout,
         group,
         sort: { key: one(sort["key"], VIEW_SORTS, "sort key"), dir: sort["dir"] === undefined ? "asc" : one(sort["dir"], ["asc", "desc"], "sort dir") },
-        filter: readFilter(held["filter"] ?? DEFAULT_DEFINITION.filter),
-        hidden: [...new Set(list(held["hidden"] ?? DEFAULT_DEFINITION.hidden, "hidden", VIEW_STATUSES.length).map((each) => one(each, VIEW_STATUSES, "hidden")))],
+        filter: readFilter(held["filter"] ?? DEFAULT_DEFINITION.filter, statuses),
+        hidden: [...new Set(list(held["hidden"] ?? DEFAULT_DEFINITION.hidden, "hidden", statuses.length).map((each) => one(each, statuses, "hidden")))],
         columns,
         card: list(held["card"] ?? [], "card", VIEW_LIMITS.card).map((each) => word(each, "card field", 100)),
         subtasks,

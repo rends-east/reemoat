@@ -23,6 +23,7 @@ export type FeedKind =
   | "comment.deleted"
   | "history.added"
   | "task.deleted"
+  | "status.changed"
   | "label.created"
   | "label.changed"
   | "label.deleted"

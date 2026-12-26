@@ -228,9 +228,9 @@ export class Hub {
     await pool.query("UPDATE agents SET env = NULL, args = NULL WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     const handed = await pool.query("SELECT a.id, a.workspace_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE h.id = $1 AND h.owner_id <> $2", [machine.id, machine.ownerId]);
     await pool.query(
-      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations, extensions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) " +
-        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, removed_at = NULL, lost_at = NULL",
-      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true],
+      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations, extensions, processes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) " +
+        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, processes = $11, removed_at = NULL, lost_at = NULL",
+      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true, hello.processes === true],
     );
     // Nor does its new owner take on what the earlier one accepted.
     for (const agent of handed.rows) {

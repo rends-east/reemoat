@@ -3,6 +3,7 @@ import { TEAM_MAX_MESSAGE_BYTES, type TeamClaimedRun, type TeamEvent, type TeamH
 import { admits } from "./access.js";
 import { actorSight, newRunToken, type Actor } from "./actor.js";
 import { claimedSkills } from "./agentskills.js";
+import { ownStatuses } from "./statuses.js";
 import { answer } from "./answer.js";
 import { transaction } from "./db.js";
 import { release } from "./dispatch.js";
@@ -408,7 +409,7 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       [machineId, workspaces, max, now, Date.now()],
     );
     const { rows } = await unit.db.query(
-      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, h.settings AS takes_settings, h.extensions, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, " +
+      "SELECT r.*, a.name AS agent_name, a.cwd, a.mode, a.harness, a.instructions, a.model, a.effort, a.args, a.env, a.access_mode, a.access_targets, h.settings AS takes_settings, h.extensions, h.processes, t.number, t.title, t.description, COALESCE(t.project_id, p.project_id) AS project_id, j.access, f.number AS fire_number, p.title AS fire_title, h.owner_id, c.number AS chat_number, c.title AS chat_title, " +
         "d.number AS doc_number, d.title AS doc_title, d.visibility AS doc_visibility, d.owner_id AS doc_owner " +
         "FROM runs r LEFT JOIN tasks t ON t.id = r.task_id LEFT JOIN chats c ON c.id = r.chat_id LEFT JOIN docs d ON d.id = r.doc_id LEFT JOIN firings f ON f.id = r.fire_id AND r.task_id IS NULL LEFT JOIN autopilots p ON p.id = f.autopilot_id JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = r.machine_id " +
         "LEFT JOIN projects j ON j.id = COALESCE(t.project_id, p.project_id) WHERE r.id = ANY($1) ORDER BY r.ord",
@@ -442,7 +443,12 @@ export async function claimRuns(feed: Feed, machineId: string, max: number, tell
       const extensions = "code" in own ? own : await claimedSkills(unit.db, row);
       const tools = "code" in extensions ? extensions : await claimedServers(unit.db, row, vault);
       const outdated = "skills" in extensions && "servers" in tools && extensions.skills.length + tools.servers.length > 0 && !row.extensions;
-      const lacking = outdated ? { code: "machine_outdated", message: "that machine has to be updated before it can run an agent with skills or tool servers" } : "code" in tools ? tools : null;
+      const unread = row.task_id !== null && !row.processes && (await ownStatuses(unit.db, row.workspace_id)).length > 0;
+      const lacking = unread
+        ? { code: "machine_outdated", message: "that machine has to be updated before it can work on a board with statuses of its own" }
+        : outdated
+          ? { code: "machine_outdated", message: "that machine has to be updated before it can run an agent with skills or tool servers" }
+          : "code" in tools ? tools : null;
       if ("code" in own || lacking !== null || !("skills" in extensions) || !("servers" in tools)) {
         const why = lacking!;
         const ended = await unit.db.query("UPDATE runs SET status = 'failed', error_code = $2, error_message = $3, finished_at = $4, cancelling = false WHERE id = $1 RETURNING *", [

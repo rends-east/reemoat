@@ -9,7 +9,6 @@ import { linksOf, shownLinks, type Links } from "./ties.js";
 
 /** A task as it is read: its own row, its newest run, and as much of its links as the reader sees. */
 
-export const TASK_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled"];
 export const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
 
 /** What every reader of the task is shown alike. */
@@ -20,6 +19,7 @@ export interface TaskBase {
   title: string;
   description: string;
   status: string;
+  category: string;
   priority: string;
   agentId: string | null;
   personId: string | null;
@@ -71,6 +71,7 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
       title: row.title,
       description: row.description,
       status: row.status,
+      category: row.category,
       priority: row.priority,
       agentId: row.agent_id,
       personId: row.person_id,

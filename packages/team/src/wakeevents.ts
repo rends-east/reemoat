@@ -1,7 +1,6 @@
 import { chainAfter } from "./dispatch.js";
 import type { Unit } from "./feed.js";
 import { closeTask, lapsed } from "./wakeups.js";
-import { closed } from "./ties.js";
 
 /** What happened on a task, written for each rule that waits for it, in the transaction of the cause. */
 
@@ -107,7 +106,7 @@ async function flush(unit: Unit, events: Happened[]): Promise<void> {
   if (held.rowCount === 0) return;
   // A change may have made a condition true.
   unit.due();
-  for (const event of events) if (event.status !== undefined && closed(event.status)) await closeTask(unit, event.workspaceId, event.taskId);
+  for (const event of events) if (event.status !== undefined) await closeTask(unit, event.workspaceId, event.taskId);
   const given = new Map(events.flatMap((one) => (one.givenTo === undefined ? [] : [[one.taskId, one.givenTo] as const])));
   const seen = new Set<string>();
   for (const event of events) {

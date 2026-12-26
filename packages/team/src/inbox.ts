@@ -233,7 +233,7 @@ export async function actOnAll(feed: Feed, workspaceId: string, userId: string, 
       "read-all": `${ACTIVE} AND i.unread`,
       "archive-all": ACTIVE,
       "archive-read": `${ACTIVE} AND NOT i.unread`,
-      "archive-completed": "i.archived_at IS NULL AND t.status IN ('done', 'cancelled')",
+      "archive-completed": "i.archived_at IS NULL AND t.category IN ('done', 'closed')",
     };
     const set = action === "read-all" ? ACTIONS.read.set : ACTIONS.archive.set;
     const done = await unit.db.query(

@@ -33,12 +33,13 @@ const NAMED_MAX = 30;
 const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
 /** A file system takes 255 bytes of a name, and a suffix is still to be added. */
 const NAME_BYTES = 200;
-const STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled"];
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
 
 const text = (description: string): Record<string, unknown> => ({ type: "string", description });
 const TASK = text("A task's id; left out, the task you are working on. In a chat or on a document there is none, so give it.");
 const DOC = text("A document's id; left out, the document you were called on. A run of a task or a chat has none, so give it.");
+/** A workspace's own statuses are keys too, so the server judges. */
+const STATUS = text("A status's key: backlog, todo, in_progress, in_review, done, blocked, cancelled, or one of the workspace's own.");
 const SCOPE = { type: "string", enum: ["all", "workspace", "private"], description: "Left out: the workspace's shared ones." };
 const FOLDER = { type: ["string", "null"], description: "A folder's id, from team_docs; null for the top." };
 
@@ -96,7 +97,7 @@ export const TEAM_TOOLS = [
     squadId: { type: ["string", "null"], description: "A squad's id, from team_squads: its leader takes the task. Null unassigns a squad's task." },
     title: { type: "string" },
     description: { type: "string" },
-    status: { type: "string", enum: STATUSES },
+    status: STATUS,
     ...PLACE,
     prAutoComplete: { type: "boolean", description: "false: merged pull requests do not move this task." },
   }),
@@ -109,7 +110,7 @@ export const TEAM_TOOLS = [
     {
       title: { type: "string" },
       description: { type: "string" },
-      status: { type: "string", enum: STATUSES },
+      status: STATUS,
       agentId: text("An agent's id, from team_people."),
       squadId: text("A squad's id, from team_squads, in place of an agent."),
       projectId: { type: "string" },

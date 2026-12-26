@@ -49,7 +49,7 @@ const MANAGER =
 
 const PEOPLE = "ARRAY(SELECT pp.user_id FROM project_people pp WHERE pp.project_id = p.id ORDER BY pp.added_at, pp.user_id) AS people";
 const PROGRESS =
-  "(SELECT json_build_object('total', count(*), 'done', count(*) FILTER (WHERE k.status = 'done'), 'cancelled', count(*) FILTER (WHERE k.status = 'cancelled')) " +
+  "(SELECT json_build_object('total', count(*), 'done', count(*) FILTER (WHERE k.category = 'done'), 'cancelled', count(*) FILTER (WHERE k.category = 'closed')) " +
   "FROM tasks k WHERE k.project_id = p.id) AS progress";
 const FIELDS =
   'p.description, p.status, p.priority, p.lead_type AS "leadType", p.lead_id AS "leadId", p.start_on AS "startOn", p.due_on AS "dueOn", p.archived, p.created_by AS "createdBy"';

@@ -1,7 +1,7 @@
 import { freed } from "./limits.js";
 import type pg from "pg";
 import { authorOf, enterActor, type Actor } from "./actor.js";
-import { follow } from "./assign.js";
+import { follow, stateOf } from "./assign.js";
 import { announceAutopilot } from "./autopilots.js";
 import { taskSettled } from "./firings.js";
 import { personActed, type Outcome } from "./dispatch.js";
@@ -19,7 +19,8 @@ import type { Store } from "./store.js";
 import { emitTask, heldTask, loadTask, viewedTask, type Task } from "./tasks.js";
 import { longText } from "./text.js";
 import { announceTask, projectOf } from "./thread.js";
-import { around, closed, linksOf, requireNoCircle, waitingOf, type Links } from "./ties.js";
+import { isFinal, requireStatus } from "./statuses.js";
+import { around, linksOf, requireNoCircle, waitingOf, type Links } from "./ties.js";
 import { dropProjectViews } from "./views.js";
 
 /** Making, changing, moving and deleting tasks, with what each does to the tasks around. */
@@ -167,6 +168,7 @@ export async function createTaskIn(
   const personId = wanted.personId ?? null;
   if (agentId !== null) await requireAgent(unit, sight, agentId, projectId);
   if (personId !== null) await requirePerson(unit, sight, personId, projectId);
+  await requireStatus(unit.db, workspaceId, wanted.status);
   const stage = parentId === null ? null : (wanted.stage ?? null);
   const number = (await unit.db.query("UPDATE workspaces SET task_seq = task_seq + 1 WHERE id = $1 RETURNING task_seq", [workspaceId])).rows[0].task_seq;
   const id = newId("t");
@@ -237,8 +239,9 @@ async function apply(
   const duplicate = change.duplicateOf;
   if (duplicate !== undefined) await requireOriginal(unit, sight, taskId, duplicate);
   const status = duplicate !== undefined ? "cancelled" : (change.status ?? before.status);
-  // Any other status takes the mark off.
-  const original: string | null = duplicate ?? (status === "cancelled" ? before.duplicate_of : null);
+  const category: string = status === before.status ? before.category : (await requireStatus(unit.db, workspaceId, status)).category;
+  // Any status not closed takes the mark off.
+  const original: string | null = duplicate ?? (category === "closed" ? before.duplicate_of : null);
   const priority = change.priority ?? before.priority;
   // A task has an agent, a squad or a person; naming one takes the others off.
   const squadId: string | null = change.squadId !== undefined ? change.squadId : change.agentId === undefined && change.personId == null ? before.squad_id : null;
@@ -310,8 +313,8 @@ async function apply(
   }
   await said(unwanted, "pr_auto_complete_changed", { disabled: change.prAutoCompleteDisabled });
   if (status !== before.status) {
-    if (status === "cancelled") await taskSettled(unit, taskId, "failed", "task_cancelled");
-    else if (actor.run === null && (status === "in_review" || status === "done")) await taskSettled(unit, taskId, "completed");
+    if (category === "closed") await taskSettled(unit, taskId, "failed", "task_cancelled");
+    else if (actor.run === null && (status === "in_review" || category === "done")) await taskSettled(unit, taskId, "completed");
   }
 
   if (noted !== undefined) noted.changes = changes;
@@ -328,7 +331,7 @@ async function apply(
   if (system === undefined && actor.run === null && (status !== before.status || agentId !== before.agent_id || squadId !== before.squad_id)) await personActed(unit.db, taskId);
   const mover = { userId: actor.userId, byRun: actor.run?.id ?? null };
   const after = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [taskId])).rows[0];
-  const outcome = await follow(unit, workspaceId, { status: before.status, agentId: before.agent_id, squadId: before.squad_id }, after, mover, system === undefined && start, tell);
+  const outcome = await follow(unit, workspaceId, stateOf(before), after, mover, system === undefined && start, tell);
   // Its own change may be what freed it.
   await changed(unit, before, after, who);
   if (system === undefined && actor.run === null) {
@@ -338,7 +341,7 @@ async function apply(
   const freed = waitingOf(watched.get(taskId) as Links) && !waitingOf((await linksOf(unit.db, [taskId])).get(taskId) as Links);
   if (system === undefined && start && outcome === null && freed) await blockersDone(unit, workspaceId, taskId, mover, tell);
   await ripple(unit, workspaceId, watched, taskId, mover, start, tell);
-  const closing = closed(status) && !closed(before.status);
+  const closing = isFinal(category) && !isFinal(before.category);
   for (const id of parents) {
     const left = id === before.parent_id && (closing || parentId !== before.parent_id || stage !== before.stage);
     if (!start || !(left || (closing && id === parentId))) continue;
@@ -542,6 +545,7 @@ export async function changeTasks(feed: Feed, workspaceId: string, actor: Actor,
     const labels = [...new Set([...add, ...remove])];
     if ((await unit.db.query("SELECT 1 FROM labels WHERE workspace_id = $1 AND id = ANY($2)", [workspaceId, labels])).rowCount !== labels.length) throw notFound();
     if (change.status === undefined) return 0;
+    await requireStatus(unit.db, workspaceId, change.status);
     const { rows } = await unit.db.query("SELECT min(position) AS low FROM tasks WHERE workspace_id = $1 AND status = $2 AND NOT id = ANY($3)", [workspaceId, change.status, batch.ids]);
     return rows[0].low === null ? 0 : (rows[0].low as number);
   });

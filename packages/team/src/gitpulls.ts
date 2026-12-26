@@ -12,7 +12,7 @@ import type { Tell } from "./members.js";
 import { badRequest, newId, notFound } from "./refusal.js";
 import { need, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
-import { closed } from "./ties.js";
+import { isFinal } from "./statuses.js";
 
 /** The copies of pull requests, their links with tasks, and what a task does once all of them are merged. */
 
@@ -91,12 +91,12 @@ export interface AutoComplete {
 }
 
 export async function autoComplete(db: pg.PoolClient, workspaceId: string, taskId: string, settings: GithubSettings): Promise<AutoComplete> {
-  const task = (await db.query("SELECT status, pr_auto_complete_disabled AS off FROM tasks WHERE id = $1 AND workspace_id = $2", [taskId, workspaceId])).rows[0];
+  const task = (await db.query("SELECT status, category, pr_auto_complete_disabled AS off FROM tasks WHERE id = $1 AND workspace_id = $2", [taskId, workspaceId])).rows[0];
   const pulls = (await db.query("SELECT p.id, p.state FROM pull_links l JOIN pulls p ON p.id = l.pull_id WHERE l.task_id = $1 ORDER BY p.created_at, p.id", [taskId])).rows;
   const target = settings.mergeStatus === "none" ? null : settings.mergeStatus;
   const said = (state: AutoComplete["state"]): AutoComplete => ({ state, pullIds: pulls.map((row) => row.id as string), targetStatus: target, enabled: target !== null, issueDisabled: task.off });
   if (pulls.length === 0) return said("none");
-  if (closed(task.status)) return said("terminal");
+  if (isFinal(task.category)) return said("terminal");
   if (target === null) return said("workspace_disabled");
   if (task.off) return said("issue_disabled");
   if (task.status === target) return said("at_target");

@@ -8,15 +8,15 @@ import { announceRun, queueRun, runOf } from "./runs.js";
 import { need, taskCondition } from "./sight.js";
 import { liveSquad } from "./squads.js";
 import { notStarted, type Mover } from "./starts.js";
+import { isFinal, requireStatus } from "./statuses.js";
 import { isWaiting } from "./ties.js";
 
 /** What a task's agent and status start and take back. */
 
-const FINAL = new Set(["done", "cancelled"]);
-const parked = (status: string): boolean => status === "backlog" || FINAL.has(status);
-
 export interface State {
   status: string;
+  category: string;
+  parked: boolean;
   agentId: string | null;
   squadId?: string | null;
 }
@@ -24,11 +24,16 @@ export interface State {
 /** A new squad is a new assignee even when its leader already was the agent. */
 const reassigned = (before: State, after: State): boolean => before.agentId !== after.agentId || (after.squadId != null && before.squadId !== after.squadId);
 
+/** A task there has nobody started on it. */
+const idle = (state: State): boolean => state.parked || isFinal(state.category);
+
+export const stateOf = (row: pg.QueryResultRow): State => ({ status: row.status, category: row.category, parked: row.parked, agentId: row.agent_id, squadId: row.squad_id });
+
 /** Whether going from `before` (null for a new task) to `after` asks for a run, and why. */
 export function decide(before: State | null, after: State): "assign" | "status" | null {
   if (after.agentId === null) return null;
-  if (before === null || reassigned(before, after)) return parked(after.status) ? null : "assign";
-  return before.status === "backlog" && !parked(after.status) ? "status" : null;
+  if (before === null || reassigned(before, after)) return idle(after) ? null : "assign";
+  return before.parked && !idle(after) ? "status" : null;
 }
 
 /** An agent already waiting on the task takes the change in. */
@@ -66,7 +71,7 @@ export async function follow(
   wanted: boolean,
   tell: Tell,
 ): Promise<Outcome | null> {
-  const after: State = { status: task.status, agentId: task.agent_id, squadId: task.squad_id };
+  const after = stateOf(task);
   if (before !== null) {
     if (before.agentId !== null && reassigned(before, after)) await cancelAssigned(unit, workspaceId, task.id, before.agentId);
     if (before.status === "in_review" && after.status !== "in_review" && after.agentId !== null) await cancelAssigned(unit, workspaceId, task.id, after.agentId);
@@ -111,12 +116,18 @@ export async function previewStarts(pool: pg.Pool, workspaceId: string, userId: 
           row = (await db.query(`SELECT * FROM tasks t WHERE t.id = $1 AND t.workspace_id = $2 AND ${taskCondition(sight, params, "t.project_id")}`, params)).rows[0];
           if (row === undefined) continue;
         }
-        const before: State | null = row === undefined ? null : { status: row.status, agentId: row.agent_id, squadId: row.squad_id };
+        const before: State | null = row === undefined ? null : stateOf(row);
         const squad = one.squadId == null ? undefined : await liveSquad(db, workspaceId, one.squadId);
         if (one.squadId != null && squad === undefined) continue;
         const agentId: string | null = squad !== undefined ? squad.leader_id : one.agentId === undefined ? (before?.agentId ?? null) : one.agentId;
         const squadId: string | null = squad !== undefined ? squad.id : one.agentId === undefined && one.squadId === undefined ? (before?.squadId ?? null) : null;
-        const after: State = { status: one.status ?? before?.status ?? "todo", agentId, squadId };
+        const status: string = one.status ?? before?.status ?? "todo";
+        let after: State;
+        if (before !== null && status === before.status) after = { ...before, agentId, squadId };
+        else {
+          const to = await requireStatus(db, workspaceId, status);
+          after = { status, category: to.category, parked: to.parking, agentId, squadId };
+        }
         const reason = decide(before, after);
         if (reason === null || after.agentId === null) continue;
         if (row !== undefined && (await isWaiting(db, row.id))) continue;

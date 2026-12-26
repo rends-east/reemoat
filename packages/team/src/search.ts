@@ -45,7 +45,7 @@ async function ranked(db: pg.PoolClient, sight: Sight, search: Search): Promise<
   const params: unknown[] = [sight.workspaceId];
   const seen = taskCondition(sight, params, "t.project_id");
   const bind = (value: unknown): string => `$${params.push(value)}`;
-  const open = search.closed ? "" : "AND t.status NOT IN ('done', 'cancelled')";
+  const open = search.closed ? "" : "AND t.category NOT IN ('done', 'closed')";
   const project = search.projectId === null ? "" : `AND t.project_id = ${bind(search.projectId)}`;
   const from = `SELECT t.* FROM tasks t WHERE t.workspace_id = $1 AND ${seen} ${open} ${project}`;
   // A full key names one task and nothing is searched for.
@@ -83,7 +83,7 @@ async function ranked(db: pg.PoolClient, sight: Sight, search: Search): Promise<
     "WHEN t_any THEN 'title' WHEN d_any THEN 'description' ELSE 'comment' END";
   const sql =
     `SELECT m.*, ${found} AS found, COALESCE(c_phrase, c_all, c_any) AS comment FROM (${matches}) m ` +
-    `ORDER BY numbered DESC, titled DESC, (status = 'cancelled' AND NOT numbered AND NOT titled), ${tier} + ${fresh} + ${busy} DESC, number DESC ` +
+    `ORDER BY numbered DESC, titled DESC, (category = 'closed' AND NOT numbered AND NOT titled), ${tier} + ${fresh} + ${busy} DESC, number DESC ` +
     `LIMIT ${bind(search.limit + 1)} OFFSET ${bind(search.offset)}`;
   return (await db.query(sql, params)).rows;
 }

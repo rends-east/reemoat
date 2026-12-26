@@ -6,6 +6,7 @@ import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, taskCondition, visibleProjects, type Sight } from "./sight.js";
+import { catalogue, liveStatuses } from "./statuses.js";
 import { loadRows, viewed, type Task } from "./tasks.js";
 
 /** Saved views of tasks and each person's order of them; a view is stored, and run only when its tasks are asked for. */
@@ -68,9 +69,10 @@ function viewName(value: unknown): string {
   return read;
 }
 
-function definitionOf(value: unknown): ViewDefinition {
+/** Archived keys too: a saved view may still name one. */
+async function definitionOf(db: pg.PoolClient, workspaceId: string, value: unknown): Promise<ViewDefinition> {
   if (Buffer.byteLength(JSON.stringify(value ?? null)) > VIEW_LIMITS.bytes) throw new Refusal(413, "payload_too_large", "that definition is too large");
-  const read = readDefinition(value);
+  const read = readDefinition(value, (await catalogue(db, workspaceId)).map((one) => one.key));
   if (!read.ok) throw badRequest(read.error);
   return read.definition;
 }
@@ -92,10 +94,10 @@ export async function createView(feed: Feed, workspaceId: string, userId: string
   const qualifier = asked === null ? null : among<ViewQualifier>(asked, VIEW_QUALIFIERS[scope], "qualifier");
   const project = wanted["projectId"] ?? null;
   if ((scope === "project") !== (project !== null) || (project !== null && typeof project !== "string")) throw badRequest("projectId goes with the scope project, and only with it");
-  const definition = definitionOf(wanted["definition"]);
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin", "member");
+    const definition = await definitionOf(unit.db, workspaceId, wanted["definition"]);
     if (project !== null && !(await visibleProjects(unit.db, sight)).has(project)) throw notFound();
     const held = (await unit.db.query("SELECT count(*)::int AS n FROM task_views WHERE workspace_id = $1 AND owner_id = $2", [workspaceId, userId])).rows[0].n;
     if (held >= VIEW_LIMITS.perPerson) throw new Refusal(409, "too_many_views", `at most ${VIEW_LIMITS.perPerson} views each`);
@@ -120,9 +122,9 @@ export async function changeView(feed: Feed, workspaceId: string, actor: Actor, 
   if (typeof expected !== "number" || !Number.isInteger(expected)) throw badRequest("expectedRevision must be a number");
   const name = wanted["name"] === undefined ? undefined : viewName(wanted["name"]);
   const visibility = wanted["visibility"] === undefined ? undefined : among<ViewVisibility>(wanted["visibility"], VIEW_VISIBILITIES, "visibility");
-  const definition = wanted["definition"] === undefined ? undefined : definitionOf(wanted["definition"]);
   return feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);
+    const definition = wanted["definition"] === undefined ? undefined : await definitionOf(unit.db, workspaceId, wanted["definition"]);
     const before = await heldView(unit.db, sight, actor, viewId);
     needChange(sight, actor.userId, before);
     if (before.scope === "my" && visibility === "workspace") throw notShared();
@@ -212,7 +214,9 @@ export async function viewTasks(pool: pg.Pool, workspaceId: string, actor: Actor
       const shown = await visibleProjects(db, sight);
       const ids = async (sql: string): Promise<string[]> => (await db.query(sql, [workspaceId, actor.userId])).rows.map((row) => row.id as string);
       const projects = (await db.query("SELECT id, status FROM projects WHERE workspace_id = $1 ORDER BY created_at, id", [workspaceId])).rows;
+      const statuses = (await liveStatuses(db, workspaceId)).map((one) => one.key);
       const applied = applyView(tasks, view.definition, {
+        statuses,
         me: actor.userId,
         myAgents: await ids("SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND h.owner_id = $2"),
         projects: projects.filter((one) => shown.has(one.id)) as { id: string; status: string }[],

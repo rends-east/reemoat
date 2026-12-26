@@ -44,7 +44,8 @@ import { retryRun, retryTask } from "./retry.js";
 import { cancelRun, readEvents, readRun } from "./runs.js";
 import { ROLES, type Role } from "./sight.js";
 import { usablePrefix, usableSlug } from "./slugs.js";
-import { listTasks, PRIORITIES, readTask, TASK_STATUSES } from "./tasks.js";
+import { listTasks, PRIORITIES, readTask } from "./tasks.js";
+import { CATEGORIES, changeStatus, createStatus, deleteStatus, listStatuses, type StatusChange } from "./statuses.js";
 import { viewRoutes } from "./viewroutes.js";
 import { skillBodyBytes, skillRoutes } from "./skillroutes.js";
 import { Gateway } from "./gateway.js";
@@ -104,6 +105,9 @@ const PATH_MAX = 4_096;
 const COMMENT_KINDS = ["comment", "progress_update"] as const;
 const KEY_MAX = 255;
 const LABEL_NAME_MAX = 60;
+const STATUS_NAME_MAX = 64;
+const STATUS_TEXT_MAX = 256;
+const STATUS_KEY = /^[a-z0-9_]{1,32}$/;
 const SEARCH_MAX = 200;
 const SEARCH_LIMIT = 50;
 
@@ -131,7 +135,16 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], code: st
   return value as T;
 }
 
-const status = (value: unknown): string => oneOf(value, TASK_STATUSES, "bad_request", "status");
+function newKey(value: unknown): string {
+  if (typeof value !== "string" || !STATUS_KEY.test(value)) throw badRequest("key is 1 to 32 of a-z, 0-9 and _");
+  return value;
+}
+
+/** Whether the workspace has it is judged under its lock. */
+function status(value: unknown): string {
+  if (typeof value !== "string" || !STATUS_KEY.test(value)) throw badRequest("status must be the key of a status");
+  return value;
+}
 
 /** An id that could not be one is one that does not exist. */
 function id(value: unknown): string {
@@ -597,6 +610,40 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   });
   app.delete(`${W}/tasks/:t`, async (c) => {
     await deleteTask(feed, options.store, await member(c), actor(c), param(c, "t"), tell);
+    return c.body(null, 204);
+  });
+
+  app.get(`${W}/statuses`, async (c) => c.json({ statuses: await listStatuses(pool, await member(c), actor(c)) }));
+  app.post(`${W}/statuses`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const made = {
+      name: name(wanted["name"], STATUS_NAME_MAX),
+      category: oneOf(wanted["category"], CATEGORIES, "bad_request", "category"),
+      description: text(trimmed(wanted["description"] ?? ""), "description", STATUS_TEXT_MAX),
+      color: oneOf(wanted["color"] ?? "gray", LABEL_COLORS, "bad_request", "color"),
+      parking: flag(wanted["parking"], "parking", false),
+      ...(wanted["key"] === undefined ? {} : { key: newKey(wanted["key"]) }),
+    };
+    return c.json(await createStatus(feed, workspaceId, me(c), made), 201);
+  });
+  app.patch(`${W}/statuses/:key`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const change: StatusChange = {};
+    if (wanted["name"] !== undefined) change.name = name(wanted["name"], STATUS_NAME_MAX);
+    if (wanted["description"] !== undefined) change.description = text(trimmed(wanted["description"]), "description", STATUS_TEXT_MAX);
+    if (wanted["color"] !== undefined) change.color = oneOf(wanted["color"], LABEL_COLORS, "bad_request", "color");
+    if (wanted["parking"] !== undefined) change.parking = flag(wanted["parking"], "parking", false);
+    if (wanted["position"] !== undefined) {
+      const position = wanted["position"];
+      if (typeof position !== "number" || !Number.isInteger(position) || position < 0) throw badRequest("position is a place in its category, from 0");
+      change.position = position;
+    }
+    return c.json(await changeStatus(feed, workspaceId, me(c), param(c, "key"), change));
+  });
+  app.delete(`${W}/statuses/:key`, async (c) => {
+    await deleteStatus(feed, await member(c), me(c), param(c, "key"));
     return c.body(null, 204);
   });
 

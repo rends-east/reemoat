@@ -262,6 +262,7 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       const project = scope.project ?? null;
       return scope.view?.shared === true && !outsider && (project === null || projects.has(project) || sawBefore()) ? { kind, data } : HIDDEN;
     }
+    case "status.changed":
     case "label.created":
     case "label.changed":
     case "label.deleted":

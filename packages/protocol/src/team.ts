@@ -91,7 +91,7 @@ export interface TeamRunUsage {
 }
 
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean }
   /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
   | { type: "agents"; harnesses: TeamHarness[] }
   | { type: "claim"; id: string; max: number }
@@ -323,6 +323,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       const settings = m["settings"];
       const automations = m["automations"];
       const extensions = m["extensions"] === undefined ? undefined : flag(m["extensions"]);
+      const processes = m["processes"] === undefined ? undefined : flag(m["processes"]);
       if (automations !== undefined && typeof automations !== "boolean") throw new Malformed();
       if (settings !== undefined && typeof settings !== "boolean") throw new Malformed();
       return {
@@ -339,6 +340,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(settings === undefined ? {} : { settings }),
         ...(automations === undefined ? {} : { automations }),
         ...(extensions === undefined ? {} : { extensions }),
+        ...(processes === undefined ? {} : { processes }),
       };
     }
     case "agents":

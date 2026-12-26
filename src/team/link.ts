@@ -205,7 +205,7 @@ export class TeamLink {
     const harnesses = await this.options.runner.harnesses();
     if (this.socket !== socket) return;
     this.told = JSON.stringify(harnesses);
-    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, ...(this.options.runner.takesExtensions ? { extensions: true } : {}) });
+    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, ...(this.options.runner.takesExtensions ? { extensions: true } : {}) });
   }
 
   /** Before the welcome nothing is sent: it looks again then. Only the latest look speaks. */

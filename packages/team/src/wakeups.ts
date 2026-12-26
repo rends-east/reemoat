@@ -9,8 +9,8 @@ import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun, runOf, type Run } from "./runs.js";
 import { guest, need, taskCondition, type Sight } from "./sight.js";
-import { heldTask, TASK_STATUSES } from "./tasks.js";
-import { closed } from "./ties.js";
+import { heldTask } from "./tasks.js";
+import { isFinal, liveStatuses } from "./statuses.js";
 import { EVENTS, keep } from "./wakeevents.js";
 import { PR_CONDITIONS, prHolds, prStarted, prState, type PrCondition } from "./gitwake.js";
 
@@ -142,8 +142,8 @@ async function pause(unit: Unit, rule: pg.QueryResultRow, reason: "max_fires" | 
 
 /** A closed task's rules are disabled, and what they had queued is cancelled. */
 export async function closeTask(unit: Unit, workspaceId: string, taskId: string): Promise<void> {
-  const task = await unit.db.query("SELECT status FROM tasks WHERE id = $1 AND workspace_id = $2", [taskId, workspaceId]);
-  if (task.rows[0] === undefined || !closed(task.rows[0].status)) return;
+  const task = await unit.db.query("SELECT category FROM tasks WHERE id = $1 AND workspace_id = $2", [taskId, workspaceId]);
+  if (task.rows[0] === undefined || !isFinal(task.rows[0].category)) return;
   const { rows } = await unit.db.query("SELECT * FROM wakeups WHERE task_id = $1 AND disabled_at IS NULL ORDER BY ord FOR UPDATE", [taskId]);
   for (const rule of rows) await disable(unit, rule, "task_closed", null);
 }
@@ -185,7 +185,7 @@ async function deliver(unit: Unit, ruleId: string, tell: Tell, pressed: string |
   const special = rows.some((row) => SPECIAL.has(row.kind));
   if (!rule.enabled && !special) return;
   const task = await taskRow(unit.db, rule.task_id);
-  if (closed(task.status)) return disable(unit, rule, "task_closed", null, tell);
+  if (isFinal(task.category)) return disable(unit, rule, "task_closed", null, tell);
   const agent = await allowed(unit, rule, task.project_id);
   if (agent === null) return disable(unit, rule, "no_access", null, tell);
   const live = (
@@ -276,13 +276,15 @@ interface Condition {
 async function holds(db: pg.PoolClient, taskId: string, condition: Condition): Promise<boolean> {
   if (condition.pr !== undefined) return prHolds(db, taskId, condition.pr);
   if (condition.task !== undefined) {
-    const status = (await db.query("SELECT status FROM tasks WHERE id = $1", [condition.task])).rows[0]?.status;
-    return status !== undefined && (condition.is === "ended" ? closed(status) : status === condition.is);
+    const other = (await db.query("SELECT status, category FROM tasks WHERE id = $1", [condition.task])).rows[0];
+    if (other === undefined) return false;
+    if (condition.is === "ended") return isFinal(other.category);
+    return condition.is === "done" ? other.category === "done" : other.status === condition.is;
   }
   if (condition.children !== undefined) {
-    const { rows } = await db.query("SELECT stage, status FROM tasks WHERE parent_id = $1", [taskId]);
+    const { rows } = await db.query("SELECT stage, category FROM tasks WHERE parent_id = $1", [taskId]);
     const some = condition.stage === undefined ? rows : rows.filter((row) => row.stage !== null && row.stage <= (condition.stage as number));
-    return some.length > 0 && some.every((row) => closed(row.status));
+    return some.length > 0 && some.every((row) => isFinal(row.category));
   }
   if (condition.field === "label") return (await db.query("SELECT 1 FROM task_labels WHERE task_id = $1 AND label_id = $2", [taskId, condition.equals])).rowCount !== 0;
   const task = (await db.query("SELECT status, agent_id FROM tasks WHERE id = $1", [taskId])).rows[0];
@@ -532,7 +534,7 @@ async function conditionOf(unit: Unit, sight: Sight, taskId: string, value: unkn
     const field = value["field"];
     const equals = value["equals"];
     if (!only(value, ["field", "equals"]) || typeof equals !== "string" || (field !== "status" && field !== "agent" && field !== "label")) throw bad;
-    if (field === "status" && !TASK_STATUSES.includes(equals)) throw badRequest("there is no such status");
+    if (field === "status" && !(await liveStatuses(unit.db, sight.workspaceId)).some((one) => one.key === equals)) throw badRequest("there is no such status");
     if (field !== "status") {
       const table = field === "agent" ? "agents" : "labels";
       if ((await unit.db.query(`SELECT 1 FROM ${table} WHERE id = $1 AND workspace_id = $2`, [equals, sight.workspaceId])).rowCount === 0) throw badRequest(`there is no such ${field}`);
@@ -673,7 +675,7 @@ async function fieldsOf(unit: Unit, sight: Sight, actor: Actor, task: pg.QueryRe
 }
 
 const openTask = (task: pg.QueryResultRow): void => {
-  if (closed(task.status)) throw new Refusal(400, "task_closed", "this task is closed");
+  if (isFinal(task.category)) throw new Refusal(400, "task_closed", "this task is closed");
 };
 
 async function capacity(db: pg.PoolClient, workspaceId: string, taskId: string, except: string): Promise<void> {

@@ -133,7 +133,7 @@ async function judged(unit: Unit, autopilot: pg.QueryResultRow, occasion: Occasi
     if (!agent.automations) return { code: "machine_outdated" };
   } else if (occasion.source !== "webhook") {
     const open = await db.query(
-      "SELECT t.title FROM firings f JOIN tasks t ON t.id = f.task_id WHERE f.autopilot_id = $1 AND f.started_at > $2 AND t.status NOT IN ('done', 'cancelled') AND t.project_id IS NOT DISTINCT FROM $3",
+      "SELECT t.title FROM firings f JOIN tasks t ON t.id = f.task_id WHERE f.autopilot_id = $1 AND f.started_at > $2 AND t.category NOT IN ('done', 'closed') AND t.project_id IS NOT DISTINCT FROM $3",
       [autopilot.id, unit.now() - DUPLICATE_MS, autopilot.project_id],
     );
     if (open.rows.some((row) => folded(row.title) === folded(title))) return { code: "already_active" };

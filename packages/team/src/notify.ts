@@ -2,7 +2,7 @@ import type pg from "pg";
 import type { Unit } from "./feed.js";
 import { mentionsOf, type Mention } from "./mentions.js";
 import { seenByWhom } from "./sight.js";
-import { closed } from "./ties.js";
+import { isFinal } from "./statuses.js";
 
 /** Who follows a task, and what each of its occasions tells whom, inside the transaction of the cause. */
 
@@ -68,8 +68,8 @@ export const ARCHIVE_AFTER: Record<string, boolean> = {
 export const ACTIVE_MAX = 2_000;
 const NOTICES_MAX = 100;
 
-/** The statuses that hand a task back to people. */
-const RETURNS = ["in_review", "blocked", "done", "cancelled"];
+/** Whether the task's status hands it back to people. */
+const returned = (task: pg.QueryResultRow): boolean => isFinal(task.category) || (task.category === "started" && task.status !== "in_progress");
 
 const said = new WeakMap<Unit, Set<string>>();
 
@@ -133,9 +133,9 @@ export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Pro
 }
 
 /** `replies` are those who wrote in the thread the comment answers. */
-function takes(one: Follower, kind: Kind, to?: string, replies: ReadonlySet<string> = new Set()): boolean {
+function takes(one: Follower, kind: Kind, back = false, replies: ReadonlySet<string> = new Set()): boolean {
   if (one.delivery === "all") return true;
-  const returns = kind === "status_changed" && RETURNS.includes(to as string);
+  const returns = kind === "status_changed" && back;
   if (kind === "mentioned" || returns) return true;
   if (one.delivery === "delegated") return kind === "new_comment" || kind === "task_failed";
   return kind === "new_comment" && replies.has(one.userId);
@@ -326,14 +326,14 @@ export async function changed(unit: Unit, before: pg.QueryResultRow, after: pg.Q
     await subscribers(unit, after, { kind: "assignee_changed", actor, details: { from: before.person_id ?? before.agent_id, to: after.person_id ?? after.agent_id } }, told);
   }
   if (after.status !== before.status) {
-    if (["in_review", "done", "cancelled"].includes(after.status)) await retireFailures(unit, after);
+    if (after.status === "in_review" || isFinal(after.category)) await retireFailures(unit, after);
     const details = { from: before.status, to: after.status };
     const list = await followers(unit.db, after);
-    const users = list.filter((one) => takes(one, "status_changed", after.status)).map((one) => one.userId);
+    const users = list.filter((one) => takes(one, "status_changed", returned(after))).map((one) => one.userId);
     if (after.parent_id !== null) {
       const parent = (await unit.db.query("SELECT * FROM tasks WHERE id = $1", [after.parent_id])).rows[0];
       const here = new Set(list.map((one) => one.userId));
-      users.push(...(await followers(unit.db, parent)).filter((one) => !here.has(one.userId) && takes(one, "status_changed", after.status)).map((one) => one.userId));
+      users.push(...(await followers(unit.db, parent)).filter((one) => !here.has(one.userId) && takes(one, "status_changed", returned(after))).map((one) => one.userId));
     }
     await tell(unit, after, users, { kind: "status_changed", actor, details });
   }
@@ -383,7 +383,7 @@ export async function commented(unit: Unit, comment: pg.QueryResultRow): Promise
     await follow(unit, task, [comment.author_id], "commenter");
     const mentioned = await mention(unit, task, comment.mentions as Mention[], actor, comment.id);
     const replies = await repliers(unit.db, comment);
-    const users = (await followers(unit.db, task)).filter((one) => !mentioned.includes(one.userId) && takes(one, "new_comment", undefined, replies)).map((one) => one.userId);
+    const users = (await followers(unit.db, task)).filter((one) => !mentioned.includes(one.userId) && takes(one, "new_comment", false, replies)).map((one) => one.userId);
     await tell(unit, task, users, { kind: "new_comment", actor, commentId: comment.id });
     return;
   }
@@ -428,7 +428,7 @@ async function mark(unit: Unit, task: pg.QueryResultRow, users: string[]): Promi
 /** The agent's answer reaches the followers, and who asked for the work whatever they follow. */
 async function answered(unit: Unit, task: pg.QueryResultRow, comment: pg.QueryResultRow, asker: string | null): Promise<void> {
   const replies = await repliers(unit.db, comment);
-  const wanted = (await followers(unit.db, task)).filter((one) => takes(one, "new_comment", undefined, replies)).map((one) => one.userId);
+  const wanted = (await followers(unit.db, task)).filter((one) => takes(one, "new_comment", false, replies)).map((one) => one.userId);
   if (asker !== null) wanted.push(asker);
   const had = await unit.db.query("SELECT user_id FROM notices WHERE comment_id = $1", [comment.id]);
   const skip = new Set(had.rows.map((row) => row.user_id as string));
@@ -475,8 +475,8 @@ export async function autoArchive(unit: Unit, task: pg.QueryResultRow, userId: s
 /** What a change of a task did, as the auto-archive switches name it. */
 export function actionsOf(before: pg.QueryResultRow, after: pg.QueryResultRow, labels: boolean, started: boolean): string[] {
   const actions: [string, boolean][] = [
-    ["auto_archive_completed", after.status !== before.status && closed(after.status)],
-    ["auto_archive_on_status", after.status !== before.status && ["in_progress", "in_review", "blocked"].includes(after.status)],
+    ["auto_archive_completed", after.status !== before.status && isFinal(after.category)],
+    ["auto_archive_on_status", after.status !== before.status && after.category === "started"],
     ["auto_archive_on_assignee", after.person_id !== before.person_id || after.agent_id !== before.agent_id],
     ["auto_archive_on_priority", after.priority !== before.priority],
     ["auto_archive_on_project", after.project_id !== before.project_id],

@@ -2,6 +2,7 @@ import type pg from "pg";
 import { repoLines, settingsOf } from "./gitrepos.js";
 import { sightOf, taskCondition } from "./sight.js";
 import { squadBlock } from "./squads.js";
+import { ownStatuses } from "./statuses.js";
 
 /** The first message of a run, from what the claiming transaction reads. */
 
@@ -24,7 +25,7 @@ async function fileLines(db: pg.PoolClient, taskId: string): Promise<string[]> {
 
 const WHY: Record<string, string> = {
   assign: "You were started because this task is assigned to you.",
-  status: "You were started because this task was taken out of the backlog.",
+  status: "You were started because this task was taken out of a parked status.",
   comment: "You were started because a comment on this task called for you.",
   retry: "You were started to try an earlier run again.",
   blockers_done: "You were started because everything this task waited for is closed.",
@@ -73,9 +74,12 @@ export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Prom
     : squad === null
       ? "Set the status with team_task_update: in_progress when you start the work, in_review when a person should look at it."
       : "";
+  const own = await ownStatuses(db, row.workspace_id);
+  const more = own.length === 0 ? "" : `This workspace also has these statuses (key: name, category): ${own.map((one) => `${one.key}: ${one.name}, ${one.category}`).join("; ")}.`;
   const guide = [
     "You work on a shared task board. Tools: team_read (the task and its comments), team_people (who can be mentioned), team_comment, team_task_update and team_task_create.",
     status,
+    more,
     "Your final message is posted on the task if you have not commented yourself. Mention an agent only when you want it to start working.",
   ].filter((line) => line !== "");
   return [...task, guide.join("\n")].filter((part) => part !== "").join("\n\n");
