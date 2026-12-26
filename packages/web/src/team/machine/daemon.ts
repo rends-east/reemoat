@@ -1,6 +1,5 @@
-import { DaemonClient } from "../../daemon";
+import { DaemonClient, type MachineTransport } from "../../daemon";
 import { ApiError } from "../../http";
-import type { MachineConnection } from "../../machine";
 import type { SessionDeps } from "../session/connection";
 
 export interface Health {
@@ -75,5 +74,5 @@ export function machineDaemon(machineId: string, deps: SessionDeps): MachineDaem
   };
 
   // The client's calls used here go through these three alone.
-  return { client: new DaemonClient({ request, download, upload } as unknown as MachineConnection), health: () => request<Health>("/health"), request };
+  return { client: new DaemonClient({ request, download, upload } as unknown as MachineTransport), health: () => request<Health>("/health"), request };
 }

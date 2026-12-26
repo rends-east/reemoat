@@ -33,7 +33,7 @@ let keySecret: string | null = null;
 const wrappingKeys = new Map<string, Buffer>();
 const loadedKeys = new Map<string, KeyObject>();
 
-/** The Authority's entry point alone calls this, once, before any key is read; the relay never holds the secret. */
+/** The server's entry point alone calls this, once, before any key is read. */
 export function configureKeySecret(secret: string | null): void {
   keySecret = secret !== null && secret.length > 0 ? secret : null;
   wrappingKeys.clear();
@@ -127,7 +127,7 @@ export function keySecretProblem(db: DatabaseSync): "missing" | "wrong" | null {
 
 /**
  * A write that takes a private key out of the file (Q1.658): bytes it frees are zeroed, and the log still holding the old
- * pages is truncated when `erased` says something left. IMMEDIATE, since the relay commits on the same file meanwhile.
+ * pages is truncated when `erased` says something left. IMMEDIATE, so no other writer of the same file commits in between.
  */
 export function erasingKeys<T>(db: DatabaseSync, write: () => T, erased: (answer: T) => boolean): T {
   db.exec("PRAGMA secure_delete = ON");
@@ -332,7 +332,7 @@ export function credentialMatches(provided: string, storedHash: string): boolean
   return timingSafeEqual(a, b);
 }
 
-/** The machine id is only ever an output. Checked per dial only; relay/proxy.ts re-checks revocation per request. */
+/** The machine id is only ever an output. Revocation of the key or its machine is read on every call. */
 export function resolveTunnelKey(db: DatabaseSync, presented: string): string | null {
   const key = presented.trim();
   if (key.length === 0) return null;

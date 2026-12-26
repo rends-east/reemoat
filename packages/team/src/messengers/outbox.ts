@@ -78,7 +78,7 @@ async function expand(ctx: Context, s: Sending): Promise<void> {
     const keys = [...String(reply.text).matchAll(new RegExp(`${workspace.prefix}-(\\d{1,9})`, "g"))].map((match) => Number(match[1])).slice(0, 200);
     const tasks = keys.length === 0 ? [] : (await ctx.pool.query("SELECT id, number FROM tasks WHERE workspace_id = $1 AND number = ANY($2)", [bot.workspace_id, keys])).rows;
     const at = ctx.publicUrl === null ? null : `${ctx.publicUrl.replace(/\/+$/, "")}/#/w/${workspace.slug}/work/task/`;
-    const text = plainMentions(linkTasks(redact(masked(reply.text), adapter, handle.keys), workspace.prefix, at, new Map(tasks.map((task) => [task.number, task.id]))));
+    const text = linkTasks(plainMentions(redact(masked(reply.text), adapter, handle.keys)), workspace.prefix, at, new Map(tasks.map((task) => [task.number, task.id])));
     const cut = text.trim() === "" ? [] : split(text, caps.limit, caps.unit);
     cut.forEach((body, i) => pieces.push({ what: "text", body: caps.numbered && cut.length > 1 ? `${body}\n(${i + 1}/${cut.length})` : body }));
     const files = (await ctx.pool.query("SELECT id, name, size FROM files WHERE message_id = $1 ORDER BY ord", [row.message_id])).rows;
@@ -180,7 +180,21 @@ async function tellNotice(ctx: Context, row: pg.QueryResultRow): Promise<void> {
     // The notice stays in the inbox; there is nothing more to say of it.
     ctx.onWarning(`messenger ${bot.kind} ${bot.id}: not sent: ${fault?.code ?? "unknown"}`);
     await undelivered(ctx, row, fault?.code === "refused" ? "failed" : "unknown");
+    if (fault?.code === "refused") await another(ctx, row, found!.userId);
   }
+}
+
+/** A notice one bot certainly did not deliver goes by the bot its person linked last; that one's failure ends it. */
+async function another(ctx: Context, row: pg.QueryResultRow, userId: string): Promise<void> {
+  const last = (
+    await ctx.pool.query(
+      "SELECT b.id, l.address FROM bot_links l JOIN bots b ON b.id = l.bot_id JOIN bots failed ON failed.id = $1 " +
+        "WHERE l.user_id = $2 AND b.workspace_id = failed.workspace_id AND b.kind = failed.kind AND b.status = 'active' ORDER BY l.at DESC, l.id LIMIT 1",
+      [row.bot_id, userId],
+    )
+  ).rows[0];
+  if (last === undefined || last.id === row.bot_id) return;
+  await ctx.pool.query("INSERT INTO bot_outbox (bot_id, conversation, thread, what, body, state, at) VALUES ($1, $2, '', 'notice', $3, 'queued', $4)", [last.id, last.address, row.body, row.at]);
 }
 
 async function send(ctx: Context, row: pg.QueryResultRow): Promise<void> {

@@ -32,24 +32,18 @@ const MAX_RULE_CHARS: number | null = 15_000;
 const SOURCE_DIRS = ["src", "scripts", "deploy", "packages", ".github", "plugins"];
 // rs is safe only because SKIP_DIR skips target; toml is out because Cargo.lock would let stale symbols resolve.
 const SOURCE_EXT = /\.(ts|tsx|js|mjs|rs|sql|sh|yml|yaml|json|in|md)$/;
-// target holds gigabytes of build metadata that would let stale symbols resolve; gen is walked because gen/android is hand-edited source.
+// target holds gigabytes of build metadata that would let stale symbols resolve.
 const SKIP_DIR = /^(node_modules|dist|target|\.git|\.gstack)$/;
-
-/** Generated directories, skipped by position: gen/schemas, gen/apple, and the Gradle build trees gen/android/.gitignore names. */
-const SKIP_PATH =
-  /^packages\/native\/src-tauri\/gen\/(?:schemas|apple)$|^packages\/native\/src-tauri\/gen\/android\/(?:.*\/)?(?:build|\.gradle|\.kotlin)$/;
 
 /** Named one at a time: listing the root would take in pnpm-lock.yaml and let stale symbols resolve to package names. */
 const ROOT_FILES = ["README.md", "SECURITY.md", "THIRD-PARTY.md"];
 
-/** SKIP_PATH is tested only on directories, so a file named build is still source. */
 function walk(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
   for (const e of readdirSync(dir)) {
     if (SKIP_DIR.test(e)) continue;
     const p = join(dir, e);
     if (statSync(p).isDirectory()) {
-      if (SKIP_PATH.test(relative(ROOT, p))) continue;
       walk(p, out);
     } else out.push(p);
   }
@@ -64,7 +58,9 @@ const allFiles = [
   ...ROOT_FILES.map((f) => join(ROOT, f)).filter((p) => existsSync(p)),
 ];
 const sourceFiles = allFiles.filter((p) => SOURCE_EXT.test(p) && !p.includes("/docs/") && p !== SELF);
-const corpus = sourceFiles.map((p) => readFileSync(p, "utf8")).join("\n");
+// The record cites what is kept and not run as well, so a symbol of it still resolves; no other check here reads `legacy/`.
+const kept = walk(join(ROOT, "legacy")).filter((p) => SOURCE_EXT.test(p));
+const corpus = [...sourceFiles, ...kept].map((p) => readFileSync(p, "utf8")).join("\n");
 
 const decisions = read("docs/DECISIONS.md");
 const claudeMd = read("CLAUDE.md");
@@ -411,24 +407,16 @@ for (const f of ruleFiles) {
 process.stdout.write(`  note  ${ruleFiles.length} rules, ${globCount} globs, ${repoFiles.length} files to match against\n`);
 check("every paths: glob matches a real file", deadGlobs, []);
 
-// SKIP_PATH is pinned from both sides: too narrow makes gen/android unscopable, too wide lets a gen/schemas glob load until the next clean.
-// The table is what holds on CI, where gen/schemas is absent from disk.
-const underGen = (d: string): boolean => repoFiles.some((p) => p.startsWith(`packages/native/src-tauri/gen/${d}/`));
-check("gen/android is a place a rule may be scoped to", underGen("android"), true);
-check("gen/schemas is not, so a glob there is still dead", underGen("schemas"), false);
-for (const [p, skipped] of [
-  ["packages/native/src-tauri/gen/schemas", true],
-  ["packages/native/src-tauri/gen/apple", true],
-  ["packages/native/src-tauri/gen/android", false],
-  ["packages/native/src-tauri/gen/android/app/src/main/res/xml", false],
-  ["packages/native/src-tauri/gen/android/buildSrc/src/main", false],
-  ["packages/native/src-tauri/gen/android/build", true],
-  ["packages/native/src-tauri/gen/android/.gradle", true],
-  ["packages/native/src-tauri/gen/android/app/build", true],
-  ["packages/native/src-tauri/gen/android/buildSrc/.kotlin", true],
-] as const) {
-  check(`the walk ${skipped ? "refuses" : "enters"} ${p}`, SKIP_PATH.test(p), skipped);
-}
+process.stdout.write("\nwhat is kept and not run\n");
+
+// `legacy/` is no workspace package and ships nowhere, so an import into it resolves on a laptop and nowhere else.
+const LEGACY_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:[^"'\n]*\blegacy\/|\.[^"'\n]*\brelay\/)/;
+check("an import into legacy/ or a relay folder is seen", ['from "../legacy/a.js"', 'await import("../../legacy/b")', 'from "./relay/a.js"', 'from "./legacy.js"'].map((one) => LEGACY_IMPORT.test(one)), [true, true, true, false]);
+check(
+  "nothing that runs imports from legacy/ or a relay folder",
+  allFiles.filter((p) => /\.(?:tsx?|mts|m?js|cjs)$/.test(p) && p !== SELF && LEGACY_IMPORT.test(readFileSync(p, "utf8"))).map((p) => relative(ROOT, p)),
+  [],
+);
 
 process.stdout.write("\nhow long a comment is\n");
 
@@ -482,9 +470,9 @@ for (const [what, syntax, text, want] of [
 }
 
 const ROOT_CONFIG = [".dockerignore", ".gitattributes", ".gitignore", ".gitleaks.toml", "pnpm-workspace.yaml"];
-// Tauri writes gen/android's `generated`, and a build writes `dist-gate`: both are ignored by git and absent on CI.
+// A build writes `dist-gate`, which git ignores and CI never has.
 const commented = [...allFiles, ...ROOT_CONFIG.map((f) => join(ROOT, f))].filter(
-  (p) => existsSync(p) && !/\/(?:generated|dist-gate)\//.test(p),
+  (p) => existsSync(p) && !/\/dist-gate\//.test(p),
 );
 const tooLong: string[] = [];
 let commentFiles = 0;

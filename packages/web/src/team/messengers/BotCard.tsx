@@ -10,10 +10,10 @@ import { useApp } from "../context";
 import { ago, day } from "../parts";
 import { rightsOf } from "../roles";
 import { LinkDialog } from "./LinkDialog";
-import { botAddress, kindName, refusalWords, stateWords } from "./model";
+import { botAddress, botLink, kindName, refusalWords, stateWords } from "./model";
 import type { AccountLink, Bot, Conversation } from "./types";
 
-export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot; links: readonly AccountLink[]; showAgent: boolean; onKeys: () => void; onChanged: () => void }): ReactNode {
+export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot; links: readonly AccountLink[]; showAgent: boolean; onKeys: (() => void) | null; onChanged: () => void }): ReactNode {
   const { store, state } = useApp();
   const [linking, setLinking] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -21,6 +21,7 @@ export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot
   const words = stateWords(bot);
   const mine = links.filter((one) => one.botId === bot.id);
   const active = bot.status === "active";
+  const open = botLink(bot.kind, bot.handle);
   const ownsMachine = agent?.owner?.id === state.me?.id;
   const name = `${kindName(bot.kind)} bot ${botAddress(bot)}`;
 
@@ -91,13 +92,18 @@ export function BotCard({ bot, links, showAgent, onKeys, onChanged }: { bot: Bot
       {bot.may.remove && active && <Conversations bot={bot} />}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        {active && open !== null && (
+          <a href={open} target="_blank" rel="noreferrer" className="tap inline-flex min-h-8 items-center rounded-md border border-edge-strong px-2.5 text-xs font-medium hover:bg-raised">
+            Open the bot
+          </a>
+        )}
         {active && (
           <Button size="sm" tone={mine.length === 0 ? "primary" : "plain"} onClick={() => setLinking(true)}>
             <Icon as={Link2} size={13} />
             {mine.length === 0 ? "Link my account" : "Link another account"}
           </Button>
         )}
-        {bot.may.remove && agent?.archived !== true && (
+        {bot.may.remove && onKeys !== null && agent?.archived !== true && (
           <Button size="sm" onClick={onKeys}>
             <Icon as={KeyRound} size={13} />
             {active ? "Replace keys" : "Connect again"}

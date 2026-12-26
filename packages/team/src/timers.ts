@@ -5,6 +5,7 @@ import type { Feed } from "./feed.js";
 import type { Env } from "./firings.js";
 import { dueCheckins, runCheckin } from "./checkins.js";
 import { dueWakeups, failWakeup, runWakeup } from "./wakeups.js";
+import { dueChatWakeups, failChatWakeup, runChatWakeup } from "./chatwakeups.js";
 
 export interface TimerOptions {
   pool: pg.Pool;
@@ -79,6 +80,15 @@ export class Timers {
       } catch (error) {
         onWarning(`wake-up ${due.id}: ${String(error)}`);
         await failWakeup(feed, due.id, error);
+      }
+    }
+    for (const due of await dueChatWakeups(pool, feed.now())) {
+      if (this.stopped) return;
+      try {
+        await runChatWakeup(feed, due.id, due.workspaceId, env.tell);
+      } catch (error) {
+        onWarning(`chat wake-up ${due.id}: ${String(error)}`);
+        await failChatWakeup(feed, due.id);
       }
     }
     for (const due of await dueCheckins(pool, feed.now())) {

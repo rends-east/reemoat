@@ -2,7 +2,7 @@ import type pg from "pg";
 import { masked } from "../answer.js";
 import { transaction } from "../db.js";
 import { personSees } from "../docsight.js";
-import { sightOf, taskCondition } from "../sight.js";
+import { seenByWhom, sightOf, taskCondition } from "../sight.js";
 import { redact, type Context } from "./context.js";
 import { plainMentions } from "./format.js";
 import type { Adapter } from "./types.js";
@@ -26,6 +26,7 @@ const SAID: Record<string, string> = {
   doc_comment: "New comment on a document",
   autopilot_paused: "Autopilot paused",
   agent_approval: "An agent asks for approval",
+  project_owner_joined: "An owner joined your private project",
 };
 
 const flat = (text: string): string => text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").trim();
@@ -42,6 +43,7 @@ async function found(db: pg.PoolClient, ord: string, now: number): Promise<{ not
     if (doc === undefined || !(await personSees(db, notice.workspace_id, notice.user_id, doc as { visibility: string; owner_id: string | null }))) return null;
     return { notice, title: doc.title, excerpt, slug };
   }
+  if (notice.project_id !== null) return (await seenByWhom(db, notice.workspace_id, notice.project_id, [notice.user_id])).length === 0 ? null : { notice, title: String(notice.details?.title ?? ""), excerpt, slug };
   if (notice.autopilot_id !== null || notice.agent_id !== null) return sight.role === "guest" ? null : { notice, title: String(notice.details?.title ?? ""), excerpt, slug };
   const params: unknown[] = [notice.workspace_id, notice.user_id, now];
   const seen = taskCondition(sight, params, "t.project_id");

@@ -2,8 +2,9 @@ import type pg from "pg";
 import type { Actor } from "./actor.js";
 import { APP_CLASSES } from "./appclass.js";
 import { accountChanged, cancelRequests, dropRequestNotices, queueRevocations } from "./appdrop.js";
-import { resolveRequests } from "./connects.js";
+import { closedLines, resolveRequests } from "./connects.js";
 import { transaction } from "./db.js";
+import { mayStart } from "./dispatch.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { clientOf, discover, OAuthError, pkce, register, revoke, stateHash, tokens, type Client } from "./oauth.js";
@@ -481,12 +482,14 @@ export class Apps {
       await feed.write(async (unit) => {
         await unit.db.query("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE", [workspaceId]);
         const { rows } = await unit.db.query(
-          `UPDATE app_requests q SET state = CASE WHEN q.expires_at <= $1 THEN 'expired' ELSE 'cancelled' END WHERE q.workspace_id = $2 AND q.state = 'pending' AND ${gone} RETURNING q.id`,
+          `UPDATE app_requests q SET state = CASE WHEN q.expires_at <= $1 THEN 'expired' ELSE 'cancelled' END WHERE q.workspace_id = $2 AND q.state = 'pending' AND ${gone} RETURNING q.id, q.state`,
           [unit.now(), workspaceId],
         );
         await dropRequestNotices(unit, workspaceId, rows.map((row) => row.id as string));
+        await closedLines(unit, rows.filter((row) => row.state === "expired").map((row) => row.id as string), "expired");
       });
     }
+    await this.barred();
     for (;;) {
       if (this.stopped) return;
       // Taken out first: a revocation is tried once, and its tokens are gone either way.
@@ -502,6 +505,24 @@ export class Apps {
           }
         }),
       );
+    }
+  }
+
+  /** A wish whose asker may no longer start the agent can never be answered. */
+  private async barred(): Promise<void> {
+    const { pool, feed } = this.options;
+    const waiting = await pool.query("SELECT q.id, q.workspace_id, q.agent_id, q.initiator, t.project_id FROM app_requests q LEFT JOIN tasks t ON t.id = q.task_id WHERE q.state = 'pending'");
+    const lost = async (db: pg.PoolClient, row: pg.QueryResultRow): Promise<boolean> => {
+      const may = await mayStart(db, row.workspace_id, row.agent_id, row.initiator, row.project_id);
+      return "reason" in may && (may.reason === "invocation_not_allowed" || may.reason === "project_access_blocked");
+    };
+    for (const row of waiting.rows) {
+      if (!(await transaction(pool, (db) => lost(db, row)))) continue;
+      await feed.write(async (unit) => {
+        await unit.db.query("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE", [row.workspace_id]);
+        if (!(await lost(unit.db, row))) return;
+        await closedLines(unit, await cancelRequests(unit, row.workspace_id, "id = $2", [row.id]), "cancelled");
+      });
     }
   }
 

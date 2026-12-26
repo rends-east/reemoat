@@ -1,5 +1,5 @@
 import { ApiError, answerAlreadyLanded } from "../../http";
-import type { StreamSocket } from "../../e2ee";
+import type { StreamSocket } from "../../socket";
 import { runAttachPath } from "../../runs";
 import { RunAttach, type RunDialer, type RunSink } from "../../runSocket";
 import type { RunDaemon } from "../../ui/runAccessCore";

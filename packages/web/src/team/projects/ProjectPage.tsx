@@ -1,6 +1,6 @@
-import { Archive, ArchiveRestore, ArrowLeft, Lock, Plus, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Bell, BellRing, Lock, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Badge, Button, Dropdown, Icon, IconButton } from "../../ui/bits";
+import { Badge, Button, Dropdown, Icon, IconButton, tabPill } from "../../ui/bits";
 import type { ProjectPatch } from "../api";
 import { leadChat } from "../checkins/api";
 import { CheckinSection } from "../checkins/CheckinSection";
@@ -17,6 +17,7 @@ import { byPosition, closed } from "../ties";
 import type { Access, Member, Project } from "../types";
 import { Editable } from "../task/Editable";
 import { DeleteProject } from "./DeleteProject";
+import { ProjectActivity } from "./ProjectActivity";
 import { DayPick, Field, LeadPick, PriorityPick, Progress, StatusPick, type Lead } from "./fields";
 import { late, projectCan } from "./words";
 
@@ -80,6 +81,10 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
           </>
         }
       >
+        <button type="button" aria-pressed={project.following === true} onClick={() => void store.follow(project.id, project.following !== true)} className={tabPill(project.following === true)}>
+          <Icon as={project.following === true ? BellRing : Bell} size={13} />
+          {project.following === true ? "Following" : "Follow"}
+        </button>
         {writes && !project.archived && <IconButton icon={Plus} label={`New task in ${project.name}`} size="nav" onClick={() => ui.newTask({ projectId: project.id })} />}
         {can.edit && (
           <IconButton
@@ -149,6 +154,7 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
         {writes && <CheckinSection project={project} onPickLead={can.lead ? pickLead : null} />}
         {writes && <ProjectRepos projectId={project.id} />}
         <Tasks project={project} />
+        <ProjectActivity key={project.id} projectId={project.id} />
         {writes && (
           <Section title="People">
             <People project={project} editable={rights.people} />

@@ -7,6 +7,7 @@ paths:
   - packages/team/src/peers.ts
   - packages/protocol/src/team.ts
   - scripts/daemoncheck.team-link.ts
+  - scripts/daemoncheck.team-endings.ts
 ---
 
 ## The daemon's link and its peers

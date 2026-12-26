@@ -17,10 +17,12 @@ import {
   removeWaiting,
   sendMessage,
   stopChat,
+  type ChatChange,
 } from "./chats.js";
+import { sayNow } from "./chatqueue.js";
 import type { Feed } from "./feed.js";
 import type { Tell } from "./members.js";
-import { badRequest, clean } from "./refusal.js";
+import { badRequest, clean, Refusal } from "./refusal.js";
 import type { Store } from "./store.js";
 
 export interface ChatRoutes<E extends import("hono").Env> {
@@ -65,13 +67,19 @@ export function chatRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Ch
   app.post(C, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    return c.json(await createChat(feed, workspaceId, me(c), text(wanted["agentId"], "agentId"), title(wanted["title"] ?? "")), 201);
+    const projectId = wanted["projectId"] === undefined || wanted["projectId"] === null ? null : text(wanted["projectId"], "projectId");
+    return c.json(await createChat(feed, workspaceId, me(c), text(wanted["agentId"], "agentId"), title(wanted["title"] ?? ""), projectId), 201);
   });
   app.get(`${C}/:c`, async (c) => c.json(await readChat(pool, await member(c), me(c), part(c, "c"))));
   app.patch(`${C}/:c`, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const change: { title?: string; status?: string } = {};
+    const change: ChatChange = {};
+    if (wanted["pinned"] !== undefined) {
+      if (typeof wanted["pinned"] !== "boolean") throw badRequest("pinned must be true or false");
+      change.pinned = wanted["pinned"];
+    }
+    if (wanted["projectId"] !== undefined) change.projectId = wanted["projectId"] === null ? null : text(wanted["projectId"], "projectId");
     if (wanted["title"] !== undefined) change.title = title(wanted["title"]);
     if (wanted["status"] !== undefined) {
       if (wanted["status"] !== "active" && wanted["status"] !== "archived") throw badRequest("status is active or archived");
@@ -95,8 +103,18 @@ export function chatRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Ch
     if (!Array.isArray(files) || !files.every((one) => typeof one === "string" && /^\w{1,100}$/.test(one))) throw badRequest("fileIds must be a list of ids");
     const key = wanted["key"] === undefined || wanted["key"] === null ? null : clean(text(wanted["key"], "key"));
     if (key !== null && (key.length === 0 || key.length > 255)) throw badRequest("key is 1 to 255 characters");
-    const sent = { text: text(wanted["text"] ?? "", "text"), fileIds: files as string[], key };
-    return c.json(await sendMessage(feed, workspaceId, me(c), part(c, "c"), sent, tell), 201);
+    const quoteId = wanted["quoteId"] === undefined || wanted["quoteId"] === null ? null : text(wanted["quoteId"], "quoteId");
+    if (wanted["now"] !== undefined && typeof wanted["now"] !== "boolean") throw badRequest("now must be true or false");
+    const sent = { text: text(wanted["text"] ?? "", "text"), fileIds: files as string[], key, quoteId };
+    const made = await sendMessage(feed, workspaceId, me(c), part(c, "c"), sent, tell);
+    if (wanted["now"] !== true || !made.waiting) return c.json(made, 201);
+    const chatId = part(c, "c");
+    // Taken before it could be passed on, it is simply the turn under way.
+    const passed = await sayNow(feed, workspaceId, me(c), chatId, made.message.id, tell).then((done) => done.passed, (error: unknown) => {
+      if (error instanceof Refusal && error.code === "not_waiting") return false;
+      throw error;
+    });
+    return c.json({ ...made, passed }, 201);
   });
   app.get(`${C}/:c/queue`, async (c) => c.json(await queueOf(pool, await member(c), me(c), part(c, "c"))));
   app.patch(`${C}/:c/queue/:m`, async (c) => {

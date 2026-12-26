@@ -1,5 +1,5 @@
-import { Check, ChevronDown, Copy, CornerDownRight, Pencil, Pin, PinOff, RotateCcw, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Copy, CornerDownRight, Link2, ListPlus, Pencil, Pin, PinOff, RotateCcw, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
@@ -7,6 +7,7 @@ import { ago, AgentAvatar, copy, PersonAvatar } from "../parts";
 import { FileList } from "../fileUi";
 import { readFiles } from "../files";
 import { rightsOf } from "../roles";
+import { href, shareable } from "../route";
 import type { TeamStore } from "../store";
 import { AgentName } from "../agents/AgentLink";
 import { SkillChips } from "../skills/Chips";
@@ -15,6 +16,9 @@ import type { Comment, Task } from "../types";
 import { Composer, dropEdit } from "./Composer";
 import { InRunsSession } from "../session/RunLink";
 import { useNames } from "./names";
+import { QuestionCard } from "../questions/QuestionCard";
+import { Reactions } from "../reactions/Reactions";
+import { SubtaskFrom } from "./SubtaskFrom";
 
 export function SystemLine({ comment }: { comment: Comment }): ReactNode {
   const { state } = useApp();
@@ -31,17 +35,35 @@ export function SystemLine({ comment }: { comment: Comment }): ReactNode {
   );
 }
 
-function Said({ task, comment, onReply }: { task: Task; comment: Comment; onReply: () => void }): ReactNode {
+/** Past this a comment is shown folded. */
+export const isLong = (text: string): boolean => text.length > 1500 || text.split("\n").length > 20;
+
+/** What is selected inside the element, so that a reply starts by quoting it. */
+function selectedIn(element: HTMLElement | null): string {
+  const selection = window.getSelection();
+  if (element === null || selection === null || selection.anchorNode === null || !element.contains(selection.anchorNode)) return "";
+  return selection.toString().trim();
+}
+
+function Said({ task, comment, onReply }: { task: Task; comment: Comment; onReply: (quote: string) => void }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const [editing, setEditing] = useState(false);
   const [armed, setArmed] = useState(false);
+  const [splitting, setSplitting] = useState(false);
+  const [whole, setWhole] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const focused = state.focus?.commentId === comment.id;
+  useEffect(() => {
+    if (focused) setWhole(true);
+  }, [focused]);
   if (comment.kind === "system") return <SystemLine comment={comment} />;
   if (comment.deleted) return <p id={comment.id} className="text-xs text-faint italic">This comment was deleted.</p>;
   const rights = rightsOf(state.workspace?.role);
   const mine = comment.author.type === "person" && comment.author.id === state.me?.id;
   const author = actorName(comment.author, names);
   const outcomes = state.outcomes.get(comment.id) ?? [];
+  const reactions = <Reactions reactions={comment.reactions ?? []} onReact={(emoji, given) => void store.react(task.id, comment.id, emoji, given)} />;
   return (
     <div id={comment.id} className="flex gap-2.5">
       {comment.author.type === "agent" ? <AgentAvatar agent={state.agents.find((one) => one.id === comment.author.id)} /> : <PersonAvatar name={author} />}
@@ -50,6 +72,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
           {comment.author.type === "agent" ? <AgentName agent={state.agents.find((one) => one.id === comment.author.id)} fallback={author} className="font-semibold" /> : <span className="font-semibold">{author}</span>}
           <span className="text-2xs text-faint">{ago(comment.createdAt)}</span>
           {comment.editedAt !== null && <span className="text-2xs text-faint">edited</span>}
+          {comment.via !== undefined && <span className="text-2xs text-faint">via {comment.via.client}</span>}
           {comment.kind === "progress_update" && <Badge>Progress</Badge>}
         </p>
         {editing ? (
@@ -66,11 +89,20 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
               Cancel edit
             </Button>
           </div>
+        ) : comment.question !== undefined ? (
+          <QuestionCard asked={comment.question} onAnswer={(choices, text) => store.answerQuestion(task.id, comment.id, choices, text)} />
         ) : (
-          <div className="text-sm wrap-anywhere">
-            <InRunsSession runId={comment.runId}>
-              <Markdown text={shownText(comment.text)} finished />
-            </InRunsSession>
+          <div ref={body} className="text-sm wrap-anywhere">
+            <div className={isLong(comment.text) && !whole ? "max-h-60 overflow-hidden" : undefined}>
+              <InRunsSession runId={comment.runId}>
+                <Markdown text={shownText(comment.text)} finished />
+              </InRunsSession>
+            </div>
+            {isLong(comment.text) && (
+              <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className="tap mt-1 text-xs text-muted underline underline-offset-2">
+                {whole ? "Show less" : "Show all"}
+              </button>
+            )}
           </div>
         )}
         {!editing && <SkillChips text={comment.text} className="mt-1" />}
@@ -79,6 +111,21 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
             <FileList files={readFiles(comment.files)} />
           </div>
         )}
+        {(comment.subtaskIds?.length ?? 0) > 0 && (
+          <ul className="mt-1 flex flex-col">
+            {state.tasks
+              .filter((one) => comment.subtaskIds?.includes(one.id))
+              .map((one) => (
+                <li key={one.id} className="text-xs text-muted wrap-anywhere">
+                  Subtask made:{" "}
+                  <a href={href.task(one.id)} className="underline underline-offset-2 hover:text-fg">
+                    {one.key} {one.title}
+                  </a>
+                </li>
+              ))}
+          </ul>
+        )}
+        {!editing && (comment.reactions?.length ?? 0) > 0 && <div className="mt-1">{reactions}</div>}
         {outcomes.length > 0 && (
           <ul className="mt-1 flex flex-col gap-0.5">
             {outcomes.map((one) => (
@@ -90,8 +137,11 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
         )}
         {!editing && (
           <div className="-ml-1.5 flex flex-wrap items-center">
-            <IconButton icon={CornerDownRight} label={`Reply to ${author}`} size="sm" onClick={onReply} />
+            {(comment.reactions?.length ?? 0) === 0 && reactions}
+            <IconButton icon={CornerDownRight} label={`Reply to ${author}`} size="sm" onClick={() => onReply(selectedIn(body.current))} />
             <IconButton icon={Copy} label="Copy text" size="sm" onClick={() => copy(comment.text, "Text")} />
+            <IconButton icon={Link2} label="Copy link" size="sm" onClick={() => copy(shareable(`${href.task(task.id)}/${comment.id}`), "Link")} />
+            {rights.write && <IconButton icon={ListPlus} label="Make a subtask" size="sm" onClick={() => setSplitting(true)} />}
             {rights.write && <IconButton icon={comment.pinned ? PinOff : Pin} label={comment.pinned ? "Unpin comment" : "Pin comment"} size="sm" active={comment.pinned != null} onClick={() => void pin(store, task.id, comment)} />}
             {mine && <IconButton icon={Pencil} label="Edit comment" size="sm" onClick={() => setEditing(true)} />}
             {(mine || rights.people) && (
@@ -110,6 +160,7 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
             )}
           </div>
         )}
+        {splitting && <SubtaskFrom comment={comment} onClose={() => setSplitting(false)} />}
       </div>
     </div>
   );
@@ -152,7 +203,7 @@ export function PinnedComments({ task, comments }: { task: Task; comments: reado
 export function Thread({ task, thread, folded }: { task: Task; thread: Held; folded: boolean }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
-  const [replying, setReplying] = useState<string | null>(null);
+  const [replying, setReplying] = useState<{ id: string; quote: string } | null>(null);
   const [opened, setOpened] = useState(false);
   const { root, replies } = thread;
   const rights = rightsOf(state.workspace?.role);
@@ -184,10 +235,10 @@ export function Thread({ task, thread, folded }: { task: Task; thread: Held; fol
     );
   }
   const shut = folded && !opened && replies.length > 0;
-  const target = all.find((one) => one.id === replying);
+  const target = all.find((one) => one.id === replying?.id);
   return (
     <article className="rounded-lg border border-edge bg-surface p-3">
-      <Said task={task} comment={root} onReply={() => setReplying(root.id)} />
+      <Said task={task} comment={root} onReply={(quote) => setReplying({ id: root.id, quote })} />
       {shut ? (
         <button type="button" onClick={() => setOpened(true)} className="tap ml-8 flex min-h-8 items-center gap-1 text-xs text-muted hover:text-fg">
           <Icon as={ChevronDown} size={13} />
@@ -197,7 +248,7 @@ export function Thread({ task, thread, folded }: { task: Task; thread: Held; fol
         replies.length > 0 && (
           <div className="mt-2 ml-3 flex flex-col gap-3 border-l border-edge pl-4">
             {replies.map((reply) => (
-              <Said key={reply.id} task={task} comment={reply} onReply={() => setReplying(reply.id)} />
+              <Said key={reply.id} task={task} comment={reply} onReply={(quote) => setReplying({ id: reply.id, quote })} />
             ))}
           </div>
         )
@@ -219,7 +270,7 @@ export function Thread({ task, thread, folded }: { task: Task; thread: Held; fol
       )}
       {target !== undefined && (
         <div className="mt-2 ml-8">
-          <Composer key={target.id} task={task} parentId={target.id} placeholder="Write a reply…" onDone={() => setReplying(null)} autoFocus />
+          <Composer key={`${target.id}:${replying!.quote}`} seed={replying!.quote} task={task} parentId={target.id} placeholder="Write a reply…" onDone={() => setReplying(null)} autoFocus />
           <Button size="sm" tone="ghost" onClick={() => setReplying(null)}>Close</Button>
         </div>
       )}

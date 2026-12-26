@@ -36,7 +36,7 @@ paths:
 - **A session keeps its newest files**: budgets roll, dropping the oldest already sent;
   an agent's images roll on their own. A dropped file answers 404 `upload_not_found`,
   drawn as *"… is no longer kept."* An untyped upload takes one read off its first bytes,
-  and the web client sends a file's own type over the relay. Q2.247.
+  and the web client sends a file's own type over the team link. Q2.247.
 - **`send_file`** copies any file the agent can read into the upload store as an `f_` row
   and puts `file_sent` in the transcript (`agent-messaging.md`, Q2.252). `probeRealpath`
   carries the errno, so a closed folder is never "missing"; all of `/proc` is refused, by
@@ -84,8 +84,7 @@ paths:
 - **An oversized upload is refused on the header first, and the body is always
   cancelled** — unlink, rmdir, cancel. `Uploads.receive`'s counter is the only
   request-body bound in the system. Cancelling matters most: a stopped reader parks the
-  sender at 256 KiB, and the 8 MiB socket check then closes the machine's whole tunnel.
-  Q5.72, Q5.73.
+  sender. Q5.72, Q5.73.
 - **A downloaded file is never rendered.** The daemon always sends
   `application/octet-stream` (never sniffed), `attachment`, `nosniff`, `no-store`; the
   client re-types the `Blob` before creating an object URL, which inherits the origin

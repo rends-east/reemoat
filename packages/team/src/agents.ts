@@ -387,7 +387,7 @@ export async function readAgent(context: AgentsContext, workspaceId: string, act
 
 export const AVATAR_BYTES = 256 * 1024;
 
-function imageType(bytes: Buffer): string | null {
+export function imageType(bytes: Buffer): string | null {
   const starts = (at: number, ...wanted: number[]): boolean => wanted.every((byte, i) => bytes[at + i] === byte);
   if (starts(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
   if (starts(0, 0xff, 0xd8, 0xff)) return "image/jpeg";

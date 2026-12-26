@@ -10,6 +10,10 @@ on:
 # Nothing by default: each job takes what it needs, and `plan`, which runs every gate, can write nothing.
 permissions: {}
 
+# The apps are kept in legacy/native and are not built: with no target, both app jobs are skipped.
+env:
+  RELEASE_APP_TARGETS: ""
+
 concurrency:
   # Never cancelled: a superseded release is a half-pushed manifest. Keyed on the ref: two tags may release at once, two runs
   # of one tag may not.

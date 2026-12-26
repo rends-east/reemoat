@@ -121,7 +121,7 @@ async function written(bot: Bot, method: string, fields: Record<string, unknown>
     if (!(error instanceof Refused)) throw error;
     if (/not modified/i.test(error.why)) return null;
     if (!/pars|entit|too long/i.test(error.why)) throw new Fault("refused");
-    return await call(api, token, method, { ...fields, ...preview, text: plain.slice(0, 4096) });
+    return await call(api, token, method, { ...fields, ...preview, text: plain.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)").slice(0, 4096) });
   }
 }
 

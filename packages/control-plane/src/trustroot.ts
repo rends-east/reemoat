@@ -1,6 +1,6 @@
 import { generateKeyPairSync, type KeyObject } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { MAX_KEYSET_ENDORSEMENTS, MAX_ROOT_HANDOVERS } from "../../../src/relay/protocol.js";
+import { MAX_KEYSET_ENDORSEMENTS, MAX_ROOT_HANDOVERS } from "../../../src/token.js";
 import {
   KEYSET_TYP,
   MAX_STATEMENT_KEYS,
@@ -29,7 +29,7 @@ import {
 } from "./keys.js";
 
 // The root that vouches for the signing keys, and the statements it signs. A daemon takes both off its tunnel dial, so a
-// rotation reaches a machine nobody visits. The relay reads only announcedKeyset, which loads no private key.
+// rotation reaches a machine nobody visits. announcedKeyset loads no private key.
 
 export interface TrustRoot {
   kid: string;
@@ -355,7 +355,7 @@ export interface AnnouncedKeyset {
 }
 
 /**
- * What the relay hands a daemon on its dial: the live root's newest statement, the handovers back along the chain, then the live
+ * What a daemon is handed: the live root's newest statement, the handovers back along the chain, then the live
  * root's introductions by the active signing keys, oldest first, and by retired ones while there is room.
  */
 export function announcedKeyset(db: DatabaseSync): AnnouncedKeyset {
@@ -400,15 +400,13 @@ export function announcedKeyset(db: DatabaseSync): AnnouncedKeyset {
   };
 }
 
-/** Machines dialled in that have not been offered this statement: no dial since it was issued, or a daemon too old to say what it holds. */
-export function machinesBehind(db: DatabaseSync, statement: StoredStatement | null, online: (machineId: string) => boolean): number {
+/** Enrolled before this statement and never dialled in since, so never handed it: enrolling is what hands a daemon the keys. */
+export function machinesBehind(db: DatabaseSync, statement: StoredStatement | null): number {
   if (statement === null) return 0;
   const rows = db
-    .prepare("SELECT id, daemon_keyset, daemon_seen_at FROM machines WHERE revoked_at IS NULL AND enrolled_at IS NOT NULL")
+    .prepare("SELECT enrolled_at, daemon_keyset, daemon_seen_at FROM machines WHERE revoked_at IS NULL AND enrolled_at IS NOT NULL")
     .all();
   return rows.filter(
-    (row) =>
-      online(String(row["id"])) &&
-      (row["daemon_keyset"] == null || Number(row["daemon_seen_at"] ?? 0) < statement.createdAt),
+    (row) => Number(row["enrolled_at"]) < statement.createdAt && (row["daemon_keyset"] == null || Number(row["daemon_seen_at"] ?? 0) < statement.createdAt),
   ).length;
 }

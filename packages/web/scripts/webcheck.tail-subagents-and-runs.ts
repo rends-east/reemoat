@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { check, report } from "./webcheck.env.js";
+import { check } from "./webcheck.env.js";
 import { stripComments } from "./webcheck.source.js";
 import { type BuiltRows, drawn } from "./webcheck.rows.js";
 import {
@@ -300,16 +300,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
     const unmarked = [spawn("d", "Survey"), said("d", { status: "completed" }), step("s1", "d")];
     check("a step begun after its call completed reads as detached with no marker at all", states(unmarked), [["Survey", "running", true]]);
 
-    const { agentElapsedMs, agentKindLabel, agentRowId } = await import("../src/tasks.js");
-    const task = (over: Record<string, unknown>): never =>
-      ({ toolCallId: "t1", state: "completed", startedAt: 1000, endedAt: 4000, ...over }) as never;
-    check("a kind it names is that kind of agent, and none is just an agent", [agentKindLabel("Explore"), agentKindLabel(null)], ["Explore agent", "Agent"]);
-    check(
-      "a running one counts on the panel's clock, a finished one its own two stamps, and one with no end says no time",
-      [agentElapsedMs(task({ state: "running" }), 9000), agentElapsedMs(task({}), 9000), agentElapsedMs(task({ state: "stopped", endedAt: null }), 9000)],
-      [8000, 3000, null],
-    );
-    check("and its row in the hidden set cannot be an adapter's task id", agentRowId(task({})), "agent:t1");
   }
 
   {
@@ -329,12 +319,6 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
 
   // Q3.644: what the working line counts, and what counting it costs.
   {
-    const { streamedSays } = await import("../src/ui/EventList.js");
-    check("nothing streamed says nothing", streamedSays(0), null);
-    check("nor does less than half a token", streamedSays(1), null);
-    check("one token is one, in the singular", streamedSays(4), "↓ 1 token");
-    check("Claude Code's estimate, characters over four", streamedSays(400), "↓ 100 tokens");
-    check("in the panel's compact number past a thousand", streamedSays(4_800), "↓ 1.2k tokens");
 
     seq = 0;
     const text = (body: string, over: Record<string, unknown> = {}): never =>
@@ -387,450 +371,17 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
   }
 
   {
-    const { footSays } = await import("../src/ui/EventList.js");
-    check("an idle conversation with nothing outstanding says nothing", footSays(false, 0), null);
-    check("a running turn says so", footSays(true, 0), { line: "working…", spoken: "agent is working" });
-    check("a turn that ended with work outstanding still speaks", footSays(false, 1), {
-      line: "waiting for 1 agent",
-      spoken: "waiting for 1 agent",
-    });
-    check("and it counts in the plural", footSays(false, 3)?.line, "waiting for 3 agents");
-    check("both facts share one line", footSays(true, 2), {
-      line: "working… · waiting for 2 agents",
-      spoken: "agent is working, waiting for 2 agents",
-    });
 
-    check("a turn long enough to say so says it beside the working line", footSays(true, 0, "3m"), {
-      line: "working… · 3m",
-      spoken: "agent is working, 3m",
-    });
-    check("and one that is not says nothing extra", footSays(true, 0, null), { line: "working…", spoken: "agent is working" });
-    check("but never beside work that outlived the turn", footSays(false, 2, "3m"), {
-      line: "waiting for 2 agents",
-      spoken: "waiting for 2 agents",
-    });
-    check("and both facts plus the duration still share one line", footSays(true, 2, "3m"), {
-      line: "working… · 3m · waiting for 2 agents",
-      spoken: "agent is working, 3m, waiting for 2 agents",
-    });
-    check("with nothing streaming it says what was last true, and drops the number", footSays(true, 0, "3m", true), {
-      line: "last seen working",
-      spoken: "last seen working, not connected",
-    });
-    check("and carries the delegations under the same tense", footSays(true, 2, "3m", true), {
-      line: "last seen working · waiting for 2 agents",
-      spoken: "last seen working, not connected, waiting for 2 agents",
-    });
-
-    // Q3.644: Claude Code's `(1m 12s · ↓ 1.2k tokens)`, in this line's own separators.
-    check("what streamed since the last tool call rides beside the time", footSays(true, 0, "3m", false, [], "↓ 1.2k tokens"), {
-      line: "working… · 3m · ↓ 1.2k tokens",
-      spoken: "agent is working, 3m",
-    });
-    check(
-      "and alone while the time is under its floor",
-      footSays(true, 0, null, false, [], "↓ 12 tokens")?.line,
-      "working… · ↓ 12 tokens",
-    );
-    check(
-      "and ahead of what is outstanding, which is a different fact",
-      footSays(true, 2, null, false, [], "↓ 12 tokens")?.line,
-      "working… · ↓ 12 tokens · waiting for 2 agents",
-    );
-
-    const task = (id: string, taskType: string, state: string): unknown => ({
-      id,
-      name: id,
-      taskType,
-      description: "",
-      state,
-      summary: null,
-      lastToolName: null,
-      usage: null,
-      canStop: true,
-      showInTranscript: false,
-      outputFilePath: null,
-      toolCallId: null,
-      startedAt: 0,
-      endedAt: null,
-    });
-    const bg = (...tasks: unknown[]): never[] => tasks as never[];
-
-    check(
-      "one shell of its own is named as one",
-      footSays(false, 0, null, false, bg(task("a", "shell", "running")))?.line,
-      "waiting for 1 shell",
-    );
-    check(
-      "and several of one kind take that kind's plural",
-      footSays(false, 0, null, false, bg(task("a", "shell", "running"), task("b", "shell", "running")))?.line,
-      "waiting for 2 shells",
-    );
-    check(
-      "a monitor is a monitor and a workflow says which kind it is",
-      [
-        footSays(false, 0, null, false, bg(task("a", "monitor", "running")))?.line,
-        footSays(false, 0, null, false, bg(task("a", "workflow", "running")))?.line,
-      ],
-      ["waiting for 1 monitor", "waiting for 1 background dynamic workflow"],
-    );
-    check(
-      "two kinds fall to the canonical noun rather than listing",
-      footSays(false, 0, null, false, bg(task("a", "shell", "running"), task("b", "monitor", "running")))?.line,
-      "waiting for 2 background tasks",
-    );
-    check(
-      "and so does a kind this client has no noun for",
-      footSays(false, 0, null, false, bg(task("a", "cron", "running")))?.line,
-      "waiting for 1 background task",
-    );
-    check(
-      "delegations and background work together take the canonical noun",
-      footSays(false, 1, null, false, bg(task("a", "shell", "running")))?.line,
-      "waiting for 2 background tasks",
-    );
-    check(
-      "a finished task is not counted, and on its own says nothing",
-      [
-        footSays(false, 0, null, false, bg(task("a", "shell", "completed"))),
-        footSays(false, 0, null, false, bg(task("a", "shell", "completed"), task("b", "shell", "running")))?.line,
-      ],
-      [null, "waiting for 1 shell"],
-    );
-    check(
-      "and a paused one is, because paused work is still there",
-      footSays(false, 0, null, false, bg(task("a", "shell", "paused")))?.line,
-      "waiting for 1 shell",
-    );
-
-    // A hand-written copy of the daemon's states: a sixth state added in src/acp/asynctasks.ts is not caught here.
-    const { TASK_CHIPS, TASK_SECTIONS, TASK_NOUNS } = await import("../src/tasks.js");
-    const states = ["running", "paused", "completed", "failed", "stopped"] as const;
-    check(
-      "every state a task can be in has a chip, and each is parenthesised",
-      states.map((state) => TASK_CHIPS[state]?.[0] ?? null),
-      ["(running)", "(paused)", "(done)", "(error)", "(stopped)"],
-    );
-    check(
-      "and the two states that are not over share one tone while the three that are do not",
-      [
-        TASK_CHIPS.running?.[1] === TASK_CHIPS.paused?.[1],
-        new Set([TASK_CHIPS.completed?.[1], TASK_CHIPS.failed?.[1], TASK_CHIPS.stopped?.[1]]).size,
-      ],
-      [true, 3],
-    );
-    const palette = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
-    check(
-      "and every tone names a token the palette declares",
-      Object.values(TASK_CHIPS)
-        .map(([, tone]) => tone.replace(/^text-/, ""))
-        .filter((name) => !new RegExp(`^\\s*--color-${name}:`, "m").test(palette)),
-      [],
-    );
-
-    check(
-      "the sections are the ones Claude Code names, with workflows lifted to the front",
-      TASK_SECTIONS.map(([label]) => label),
-      ["Dynamic workflows", "Shells", "Monitors"],
-    );
-    const placed = (taskType: string): string[] =>
-      TASK_SECTIONS.filter(([, holds]) => holds(task("a", taskType, "running") as never)).map(([label]) => label);
-    check(
-      "every kind lands in exactly one section, an unknown one included",
-      [placed("shell"), placed("monitor"), placed("workflow"), placed("cron")],
-      [["Shells"], ["Monitors"], ["Dynamic workflows"], ["Shells"]],
-    );
-    check(
-      "and the kinds with a noun of their own are the kinds with a section of their own",
-      Object.keys(TASK_NOUNS).length,
-      TASK_SECTIONS.length,
-    );
-
-    const {
-      dotCells,
-      taskDuration,
-      taskElapsedMs,
-      taskKindLabel,
-      taskSections,
-      taskTitle,
-      taskTokens,
-    } = await import("../src/tasks.js");
-
-    check(
-      "a duration is Claude Code's spaced form at every scale",
-      [0, 8_000, 59_999, 87_000, 7_503_000, 102_600_000].map(taskDuration),
-      ["0s", "8s", "59s", "1m 27s", "2h 5m 3s", "1d 4h 30m"],
-    );
-    check(
-      "and a rounded second carries instead of printing sixty",
-      [119_600, 3_599_600, 86_399_600].map(taskDuration),
-      ["2m 0s", "1h 0m 0s", "1d 0h 0m"],
-    );
-    check("and a short duration is never zero-padded", taskDuration(8_000).startsWith("0"), false);
-
-    check(
-      "a token count is compact, lowercase, and drops a trailing .0",
-      [0, 999, 8_000, 429_700, 1_200_000].map(taskTokens),
-      ["0", "999", "8k", "429.7k", "1.2m"],
-    );
-
-    const running = { ...(task("a", "shell", "running") as object), startedAt: 1_000 } as never;
-    const ended = {
-      ...(task("a", "shell", "completed") as object),
-      startedAt: 1_000,
-      endedAt: 61_000,
-    } as never;
-    check(
-      "a running task measures against now and a finished one stops where it stopped",
-      [taskElapsedMs(running, 31_000), taskElapsedMs(ended, 900_000)],
-      [30_000, 60_000],
-    );
-    check("and a clock that went backwards says nothing worse than zero", taskElapsedMs(running, 0), 0);
-
-    check(
-      "the meter is four cells, and an uncounted run still says it is going",
-      [
-        dotCells(0, 0, true).join(" "),
-        dotCells(0, 0, false).join(" "),
-        dotCells(5, 10, true).join(" "),
-        dotCells(10, 10, false).join(" "),
-        dotCells(10, 10, true).join(" "),
-      ],
-      [
-        "live empty empty empty",
-        "empty empty empty empty",
-        "full full live empty",
-        "full full full full",
-        "full full full live",
-      ],
-    );
-
-    const sectioned = taskSections([
-      task("live", "shell", "running") as never,
-      task("mon", "monitor", "running") as never,
-      task("flow", "workflow", "running") as never,
-      task("old", "shell", "completed") as never,
-    ]);
-    check(
-      "the panel's sections are the three live kinds, workflows first",
-      sectioned.map((section) => `${section.label}:${section.tasks.length}`),
-      ["Dynamic workflows:1", "Shells:1", "Monitors:1"],
-    );
-    check(
-      "and a finished task is in none of them, the band being drawn from the snapshot instead",
-      sectioned.flatMap((section) => section.tasks.map((row) => row.id)).filter((id) => id === "old").length,
-      0,
-    );
-    check("and a section with nothing in it is absent rather than empty", taskSections([]), []);
-
-    const titled = (id: string, taskType: string, name: string, description: string): string =>
-      taskTitle({ ...(task(id, taskType, "running") as object), name, description } as never);
-    check(
-      "a workflow is named by its script and everything else by what it ran",
-      [
-        titled("w", "workflow", "spec", "10 agents each wait"),
-        titled("s", "shell", "sleep 900", "sleep 900"),
-        titled("m", "monitor", "", "watching the build"),
-        titled("x", "shell", "", ""),
-      ],
-      ["spec", "sleep 900", "watching the build", "x"],
-    );
-    check(
-      "and a kind names itself as Claude Code's own default does",
-      ["shell", "workflow", "monitor", "cron", ""].map(taskKindLabel),
-      ["Shell", "Workflow", "Monitor", "Cron", "Task"],
-    );
-
-    const panelSrc = stripComments(
-      readFileSync(new URL("../src/ui/TaskPanel.tsx", import.meta.url), "utf8"),
-    );
     const taskCssEarly = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
-    const viewSrc = stripComments(
-      readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8"),
-    );
-    const eventListSrc = stripComments(
-      readFileSync(new URL("../src/ui/EventList.tsx", import.meta.url), "utf8"),
-    );
 
-    check("the panel was found at all", panelSrc.length > 0 && viewSrc.length > 0 && eventListSrc.length > 0, true);
-    check("the panel leaves the layout", /createPortal\(/.test(panelSrc), true);
-    check("and it is not the app's modal pop-up", /\bSheet\b/.test(panelSrc), false);
-    check('and it is "menu" in the overlay stack rather than "sheet"', [
-      /useDismissible\("menu"/.test(panelSrc),
-      /useDismissible\("sheet"/.test(panelSrc),
-    ], [true, false]);
-    check("the panel docks inset rather than flush", [/md:right-3/.test(panelSrc), /(?:xl|md):right-0\b/.test(panelSrc)], [true, false]);
-    check("and it is a card there: round, bordered, lifted", [
-      /md:rounded-2xl/.test(panelSrc),
-      /md:border\b/.test(panelSrc),
-      /md:shadow-lg/.test(panelSrc),
-      /md:rounded-none|md:shadow-none/.test(panelSrc),
-    ], [true, true, true, false]);
-    check("the sheet is the phone's arrangement and stops there", [/md:hidden/.test(panelSrc), /xl:hidden/.test(panelSrc)], [true, false]);
-    check(
-      "the panel leaves under its own keyframes rather than being unmounted",
-      [
-        /leaving \? "animate-sheet-out" : "animate-sheet"/.test(panelSrc),
-        /leaving \? "md:animate-rise-out" : "md:animate-rise"/.test(panelSrc),
-        /md:animate-none/.test(panelSrc),
-        /onAnimationEnd=\{onAnimationEnd\}/.test(panelSrc),
-      ],
-      [true, true, false, true],
-    );
-    check(
-      "and the layer it registers lasts exactly as long as the element does",
-      [/useDismissible\("menu", onClose, shown\)/.test(panelSrc), /if \(!shown\) return null;/.test(panelSrc)],
-      [true, true],
-    );
-    check(
-      "the ground under it arrives and leaves on the same clock",
-      [
-        /leaving \? "animate-scrim-out pointer-events-none" : "animate-scrim"/.test(panelSrc),
-        /onClick=\{leaving \? undefined : onClose\}/.test(panelSrc),
-      ],
-      [true, true],
-    );
     const panelCss = taskCssEarly;
     // The sheet's exit runs on the one sheet clock; sheetMotion.ts's SHEET_MS is pinned to it in webcheck.sheets.ts.
     const sheetOutMs = /--animate-sheet-out:\s*sheet-out\s+var\(--sheet-ms\)[^;]*\bboth\b/.test(panelCss)
       ? Number(/--sheet-ms:\s*(\d+)ms;/.exec(panelCss)?.[1] ?? Number.NaN)
       : Number.NaN;
     const riseOutMs = Number(/--animate-rise-out:\s*rise-out\s+(\d+)ms[^;]*\bboth\b/.exec(panelCss)?.[1] ?? Number.NaN);
-    const { SHEET_MS } = await import("../src/ui/sheetMotion.js");
-    const backstopMs = /useLeaving\(open, SHEET_MS\)/.test(panelSrc) ? SHEET_MS : Number.NaN;
-    report(
-      "both departures were found, and both fill forwards",
-      Number.isFinite(sheetOutMs) && Number.isFinite(riseOutMs) && Number.isFinite(backstopMs),
-      `sheet ${String(sheetOutMs)}ms, card ${String(riseOutMs)}ms, backstop ${String(backstopMs)}ms`,
-    );
-    check("the backstop outlasts both of them", backstopMs, Math.max(sheetOutMs, riseOutMs));
     check("and the card's exit is the shorter, since it travels six pixels", riseOutMs < sheetOutMs, true);
-    const SCALE = ["text-2xs", "text-xs", "text-sm", "text-base", "text-lg"];
-    const panelWord = SCALE.findIndex((size) => new RegExp(`<h2 className="[^"]*\\b${size}\\b`).test(panelSrc));
-    const titleWord = SCALE.findIndex((size) => new RegExp(`tap min-w-0 truncate[^"]*\\b${size}\\b`).test(viewSrc));
-    report("both words were found on the scale", panelWord >= 0 && titleWord >= 0, `panel ${SCALE[panelWord] ?? "?"}, title ${SCALE[titleWord] ?? "?"}`);
-    check("the panel's name is strictly quieter than the conversation's", panelWord >= 0 && titleWord >= 0 && panelWord < titleWord, true);
-    const headClasses = /const PANEL_HEAD = "([^"]*)"/.exec(panelSrc)?.[1] ?? "";
-    const headMin = Number(/\bmin-h-(\d+)\b/.exec(headClasses)?.[1] ?? Number.NaN);
-    report("the panel's own head string was found", headClasses.length > 0, headClasses);
-    check(
-      "the head is spelled out at this panel's height rather than composed from the sheet's",
-      [/<div className=\{PANEL_HEAD\}>/.test(panelSrc), /SHEET_HEAD/.test(panelSrc)],
-      [true, false],
-    );
-    check("and it is shorter than a sheet's head but still reaches the tap floor", [headMin < 14, headMin >= 11], [true, true]);
-    const headPad = (headClasses.match(/\bs?m?:?px-[\w.[\]/-]+/g) ?? []).filter((one) => one.includes("px-"));
-    const scrollerPad = (/<div className="(min-h-0 flex-1 overflow-y-auto[^"]*)"/.exec(panelSrc)?.[1] ?? "")
-      .split(/\s+/)
-      .filter((one) => one.includes("px-"));
-    report("both insets were read to compare", headPad.length > 0 && scrollerPad.length > 0, `head ${headPad.join(" ")}, body ${scrollerPad.join(" ")}`);
-    check("the head and the list it heads share one inset, at every width", headPad, scrollerPad);
 
-    check(
-      "the finished band is drawn as its own folding section",
-      [
-        /function FinishedSection\(/.test(panelSrc),
-        /aria-expanded=\{open\}/.test(panelSrc),
-        /const finished = useMemo\(\(\) => finishedRows\(background, agents\), \[background, agents\]\);/.test(panelSrc),
-      ],
-      [true, true, true],
-    );
-    // Q3.699: a subagent is a card like any background task, in the Agents band while it runs and in the finished band after.
-    const agentCardAt = panelSrc.indexOf("const AgentCard = memo(");
-    const agentCard = agentCardAt < 0 ? "" : panelSrc.slice(agentCardAt, panelSrc.indexOf("\n});\n", agentCardAt));
-    check(
-      "a running subagent is drawn as a card, and a finished one beside the finished tasks",
-      [
-        /running\.map\(\(agent\) => \(\s*<AgentCard agent=\{agent\} key=\{agent\.key\} now=\{now\} \/>/.test(panelSrc),
-        /<AgentCard agent=\{row\.agent\} key=\{row\.id\} now=\{now\} \/>/.test(panelSrc),
-        /if \(agent\.state !== "running"\) rows\.push\(\{ kind: "agent", id: agentRowId\(agent\)/.test(panelSrc),
-      ],
-      [true, true, true],
-    );
-    check(
-      "with no Stop, since nothing on the wire reaches a subagent, and the clock running while one does",
-      [
-        agentCard.length > 0,
-        /IconButton|onStop/.test(agentCard),
-        /const now = useTick\(running\.length > 0 \|\| background\.some/.test(panelSrc),
-      ],
-      [true, false, true],
-    );
-    check(
-      "and its card in the conversation reads the same answer, so the row and the panel agree",
-      [
-        /if \(agent\.detached && !out\.has\(agent\.toolCallId\)\) out\.set\(agent\.toolCallId, agent\.state\);/.test(eventListSrc),
-        /const detached = node\.backgrounded \|\| \(isSubagent && backgroundState !== undefined\);/.test(eventListSrc),
-        /node\.elapsedMs !== null && !detached/.test(eventListSrc),
-      ],
-      [true, true, true],
-    );
-    check(
-      "and it is drawn with nothing in it, but only where an empty list is an answer",
-      [
-        /const showFinished = reporting === "reports" \|\| finished\.length > 0;/.test(panelSrc),
-        /\{showFinished && \(\s*<FinishedSection/.test(panelSrc),
-      ],
-      [true, true],
-    );
-    check(
-      "an empty band is a heading with no fold and no clear",
-      /if \(shown\.length === 0\) \{[\s\S]{0,200}?<PanelHeading count=\{0\}/.test(panelSrc),
-      true,
-    );
-    check(
-      "the headings are gated on how many bands are on screen, not on the partition's length",
-      [/const bands = /.test(panelSrc), /const named = bands > 1;/.test(panelSrc), /sections\.length > 1/.test(panelSrc)],
-      [true, true, false],
-    );
-    const finishedAt = panelSrc.indexOf("function FinishedSection(");
-    const finishedEnd = finishedAt < 0 ? -1 : panelSrc.indexOf("\nfunction ", finishedAt + 1);
-    const finishedBody = finishedAt >= 0 && finishedEnd > finishedAt ? panelSrc.slice(finishedAt, finishedEnd) : "";
-    report("the finished section's own body was isolated", finishedBody.length > 0 && finishedBody.length < 3000, `${String(finishedBody.length)} chars`);
-    check("it seeds itself closed, in the component the panel unmounts", /useState\(false\)/.test(finishedBody), true);
-    check("and it claims no region it does not render", /aria-controls/.test(finishedBody), false);
-    check("the clear names every finished row rather than the visible ones", /onClear\(rows\.map\(\(row\) => row\.id\)\)/.test(finishedBody), true);
-    const tasksSrc = stripComments(readFileSync(new URL("../src/tasks.ts", import.meta.url), "utf8"));
-    check(
-      "and the hidden set never reaches the partition, so the band stands at zero",
-      [/hidden/.test(tasksSrc), /export const FINISHED_LABEL/.test(tasksSrc)],
-      [false, true],
-    );
-    const finishedSrc = stripComments(readFileSync(new URL("../src/finishedTasks.ts", import.meta.url), "utf8"));
-    const storeSrc = stripComments(readFileSync(new URL("../src/store.ts", import.meta.url), "utf8"));
-    check(
-      "the cleared set is held in memory and released with the session",
-      [/localStorage/.test(finishedSrc), /forgetHiddenFinished\(key\)/.test(storeSrc)],
-      [false, true],
-    );
-    // The daemon keeps the rows across an agent swap (Q2.234), so a clear must too: released with the session and nowhere else.
-    const forgetSessionBody = /private forgetSession\(key: SessionKey\): void \{[\s\S]*?\n {2}\}/.exec(storeSrc)?.[0] ?? "";
-    check(
-      "and nothing but forgetting the session releases it, so an agent swap under it keeps hidden what it hid",
-      [(storeSrc.match(/forgetHiddenFinished\(/g) ?? []).length, /forgetHiddenFinished\(key\)/.test(forgetSessionBody)],
-      [1, true],
-    );
-    const { forgetHiddenFinished, hiddenFinished: hiddenFor, hideFinished } = await import("../src/finishedTasks.js");
-    const aKey = "m1 s1" as never;
-    check("nothing is hidden until somebody clears", hiddenFor(aKey).size, 0);
-    hideFinished(aKey, ["t1", "t2"]);
-    check("a clear hides exactly what it was handed", [...hiddenFor(aKey)].sort(), ["t1", "t2"]);
-    hideFinished(aKey, ["t2", "t3"]);
-    check("and a second clear replaces rather than accumulating", [...hiddenFor(aKey)].sort(), ["t2", "t3"]);
-    check("an empty clear is not a clear", (() => { hideFinished(aKey, []); return [...hiddenFor(aKey)].sort(); })(), ["t2", "t3"]);
-    check("another session is untouched", hiddenFor("m1 s2" as never).size, 0);
-    forgetHiddenFinished(aKey);
-    check("and a session that is gone takes its set with it", hiddenFor(aKey).size, 0);
-    check(
-      "the panel's width is a property somebody can drag, and the conversation's gutter is that same property",
-      [
-        /md:w-\[var\(--task-fit\)\]/.test(panelSrc),
-        /md:pr-\[calc\(var\(--task-fit\)\+0\.75rem\)\]/.test(panelSrc),
-        /\w+:w-\[[\d.]+rem\]/.test(panelSrc),
-        /\w+:pr-\[[\d.]+rem\]/.test(panelSrc),
-      ],
-      [true, true, false, false],
-    );
     const paneHandleSrc = stripComments(readFileSync(new URL("../src/ui/PaneHandle.tsx", import.meta.url), "utf8"));
     check(
       "and what it spends is clamped against the room there actually is",
@@ -841,61 +392,9 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       ],
       [true, true, true],
     );
-    const insetSteps = Number(/md:right-(\d+)/.exec(panelSrc)?.[1] ?? Number.NaN);
-    const gutterRem = Number(/md:pr-\[calc\(var\(--task-fit\)\+([\d.]+)rem\)\]/.exec(panelSrc)?.[1] ?? Number.NaN);
-    report(
-      "the inset was found on both sides",
-      Number.isFinite(insetSteps) && Number.isFinite(gutterRem),
-      `right-${String(insetSteps)} against +${String(gutterRem)}rem`,
-    );
-    check(
-      "and the room the conversation leaves is the panel plus exactly the gap beside it",
-      gutterRem,
-      insetSteps * 0.25,
-    );
     const taskCss = taskCssEarly;
-    const { TASK_DEFAULT, TASK_MAX, TASK_MIN, TASK_WIDE, taskPane } = await import("../src/ui/taskWidth.js");
-    const baseAt = taskCss.indexOf(`--task-w: ${String(TASK_DEFAULT)}px`);
-    const wideAt = taskCss.search(/@media \(min-width: 80rem\) \{\s*:root \{\s*--task-w:/);
-    check("both declared widths are the ones the module names", [baseAt >= 0, wideAt >= 0], [true, true]);
-    check(
-      "and the wide one is at the breakpoint, with the value the module names",
-      new RegExp(`@media \\(min-width: 80rem\\) \\{\\s*:root \\{\\s*--task-w: ${String(TASK_WIDE)}px`).test(taskCss),
-      true,
-    );
-    check("and it comes later, which is the only thing that makes it win", baseAt >= 0 && wideAt > baseAt, true);
     check("neither declared width is in a unit that depends on the reader's font size", /--task-w:\s*[\d.]+r?em/.test(taskCss), false);
-    check("and a drag can reach either of them from both directions", [TASK_MIN < TASK_DEFAULT, TASK_WIDE < TASK_MAX], [true, true]);
-    check("and the conversation makes room at the same breakpoint", /TASK_PANEL_GUTTER/.test(viewSrc), true);
-    check(
-      "and no breakpoint is read in JavaScript",
-      /matchMedia|innerWidth|clientWidth/.test(panelSrc),
-      false,
-    );
 
-    const widthClass = /TASK_PANEL_WIDTH = "([^"]+)"/.exec(panelSrc)?.[1] ?? "";
-    const gutterClass = /TASK_PANEL_GUTTER = "([^"]+)"/.exec(panelSrc)?.[1] ?? "";
-    const spentProp = new RegExp(String.raw`(--[a-z-]+):\s*min\(var\(${taskPane.prop}\)`).exec(taskCssEarly)?.[1] ?? "";
-    report(
-      "both class strings and the clamped property were found",
-      widthClass.length > 0 && gutterClass.length > 0 && spentProp.length > 0,
-      `${widthClass} / ${gutterClass} / ${spentProp} from ${taskPane.prop}`,
-    );
-    check(
-      "the separator writes the stored property and the stylesheet clamps a second one from it",
-      [taskPane.prop, spentProp.length > 0, spentProp === taskPane.prop],
-      ["--task-w", true, false],
-    );
-    check(
-      "and the clamped one is what the panel and the gutter spend, never the one a drag writes",
-      [
-        widthClass.includes(`var(${spentProp})`),
-        gutterClass.includes(`var(${spentProp})`),
-        widthClass.includes(`var(${taskPane.prop})`),
-        gutterClass.includes(`var(${taskPane.prop})`),
-      ],
-      [true, true, false, false],
-    );
     check(
       "the separator holds the DOM's answer rather than resolving it once per streamed token",
       [(paneHandleSrc.match(/getComputedStyle\(/g) ?? []).length, /cached\.current \?\?= resolve\(\)/.test(paneHandleSrc)],
@@ -934,20 +433,12 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       /const onLostPointerCapture = \(event: React\.PointerEvent<HTMLDivElement>\): void => \{\s*if \(owns\(event\)\) finish\(false\);/.test(paneHandleSrc),
       true,
     );
-    // AppShell.tsx is read raw: its wrapper's comments may not name the gesture; PaneHandle.tsx read raw is the positive control.
-    const shellRaw = readFileSync(new URL("../src/ui/AppShell.tsx", import.meta.url), "utf8");
     const handleRaw = readFileSync(new URL("../src/ui/PaneHandle.tsx", import.meta.url), "utf8");
     const GESTURE_WORDS = ["setPointerCapture", "releasePointerCapture", "pointerdown", "pointerup", "pointercancel", "aria-valuenow"];
-    report("the shell was read whole, comments and all", shellRaw.includes("function RailHandle"), `${String(shellRaw.length)} bytes`);
     check(
       "the sweep's own predicate finds every one of these words in the file that does implement the gesture",
       GESTURE_WORDS.filter((word) => handleRaw.includes(word)),
       ["setPointerCapture", "releasePointerCapture", "pointerdown", "pointerup", "pointercancel", "aria-valuenow"],
-    );
-    check(
-      "and the shell's wrapper names no part of a gesture it does not implement",
-      GESTURE_WORDS.filter((word) => shellRaw.includes(word)),
-      [],
     );
     // PaneHandle.tsx's own comments are asserted raw: the uncorrected clause must point forward to its correction.
     const leakAt = handleRaw.indexOf("nothing to leak when this unmounts");
@@ -964,197 +455,7 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
       ],
       [true, true, true, false, false, false],
     );
-    const footAt = eventListSrc.indexOf("function WaitingFoot");
-    const footBody = footAt < 0 ? "" : eventListSrc.slice(footAt, eventListSrc.indexOf("\n}\n", footAt));
-    check(
-      "the transcript's own run fold keeps the height those two gave up",
-      /className="tap flex min-h-11 w-full items-center gap-1\.5 rounded-md px-1 py-1 text-left/.test(eventListSrc),
-      true,
-    );
-    check("the foot's own component was found", footAt >= 0 && footBody.length > 0, true);
-    check("the foot opens the panel", /aria-haspopup="dialog"/.test(footBody), true);
-    // Q3.698: finished rows made `working…` a button over nothing running; the session menu is that record's door.
-    check(
-      "and is a button only while something is outstanding, never for rows that have finished",
-      [/if \(outstanding === 0\) \{/.test(footBody), /retained/.test(footBody), /retained=/.test(eventListSrc)],
-      [true, false, false],
-    );
-    const menuSrc = stripComments(readFileSync(new URL("../src/ui/SessionMenu.tsx", import.meta.url), "utf8"));
-    check(
-      "the panel has a second door in the session's own menu",
-      [
-        /label="Background tasks"/.test(menuSrc),
-        /onOpenTasks !== undefined && \(/.test(menuSrc),
-        /<SessionMenu\s+onOpenTasks=\{openTasks\}/.test(viewSrc),
-      ],
-      [true, true, true],
-    );
-    const kebabAt = viewSrc.indexOf("<SessionMenu");
-    const before = kebabAt < 0 ? "" : viewSrc.slice(Math.max(0, kebabAt - 120), kebabAt);
-    report("the header's kebab mount was found", kebabAt >= 0, before.replace(/\s+/g, " ").trim().slice(-60));
-    check("and nothing hides it at the width where it is the only door", /lg:hidden/.test(before), false);
-    check("and the row that opens it says what it opens", /haspopup="dialog"/.test(menuSrc), true);
-    check("and no longer claims a region under it", /aria-expanded/.test(footBody), false);
-    check("and draws no task rows of its own", /function TaskRow\(|function TaskHeading\(/.test(eventListSrc), false);
-    const footer = "Each task&apos;s output reaches the transcript when it finishes";
-    check("the standing sentence about output is on neither surface", [
-      panelSrc.includes(footer),
-      eventListSrc.includes(footer),
-    ], [false, false]);
-    check("and the foot makes no claim about work that is over", [
-      /background task\$\{retained === 1/.test(eventListSrc),
-      /foot\?\.line \?\? null/.test(eventListSrc),
-    ], [false, true]);
-    const { BACKGROUND_EMPTY, backgroundReporting } = await import("../src/tasks.js");
-    const snap = (status: string, reports: boolean | undefined): never =>
-      ({ status, reportsBackgroundTasks: reports }) as never;
-    check("an agent that reports is the only one an empty list is an answer about", backgroundReporting(snap("idle", true)), "reports");
-    check("one that does not is a different fact", backgroundReporting(snap("running", false)), "silent");
-    check("a restarted daemon has no agent to have asked", backgroundReporting(snap("interrupted", false)), "unasked");
-    check("nor does a parked one, whatever the flag says", backgroundReporting(snap("parked", true)), "unasked");
-    check("and an agent being torn down is not one that can be asked", backgroundReporting(snap("stopping", true)), "unasked");
-    check("a row that has not arrived lands in the same arm as no agent", backgroundReporting(null), "unasked");
-    check("and so does the agent a restart is bringing back", backgroundReporting(snap("starting", false)), "unasked");
-    // So an agent swap passes through unasked, and it is the rows the daemon kept that hold the band and its fold (Q2.234).
-    check(
-      "which keeps the finished band only because it is drawn off the rows too",
-      /const showFinished = reporting === "reports" \|\| finished\.length > 0;/.test(panelSrc),
-      true,
-    );
-    const arms = ["reports", "silent", "unasked"] as const;
-    check("every arm has a sentence, and no two share one", new Set(arms.map((arm) => BACKGROUND_EMPTY[arm])).size, arms.length);
-    check("only the answerable arm says nothing is running", arms.filter((arm) => BACKGROUND_EMPTY[arm] === "No tasks currently running"), ["reports"]);
-    check(
-      "the silent arm says what it cannot know rather than that nothing is running",
-      /doesn't report background work/.test(BACKGROUND_EMPTY.silent),
-      true,
-    );
-    check("and the unasked arm makes no claim about any agent", /this agent|the agent/i.test(BACKGROUND_EMPTY.unasked), false);
-    check("while saying where the record went, which is what somebody there is asking", /restart/.test(BACKGROUND_EMPTY.unasked), true);
-    check("and the panel draws the table rather than a shape of its own", /BACKGROUND_EMPTY\[reporting\]/.test(panelSrc), true);
-    check("and it never claims a reconnection it cannot know about", footSays(true, 0, null, true)?.spoken.includes("reconnect"), false);
-    check("a stale session with work outstanding reads exactly as a live one", footSays(false, 2, null, true), {
-      line: "waiting for 2 agents",
-      spoken: "waiting for 2 agents",
-    });
-    check("and one with nothing outstanding still says nothing at all", footSays(false, 0, null, true), null);
 
-    const footCells = [false, true].flatMap((working) =>
-      [0, 2].flatMap((tasks) =>
-        [null, "3m"].flatMap((elapsed) =>
-          [null, "↓ 1.2k tokens"].flatMap((streamed) =>
-            [false, true].map((stale) => ({
-              working,
-              tasks,
-              stale,
-              said: footSays(working, tasks, elapsed, stale, [], streamed),
-            })),
-          ),
-        ),
-      ),
-    );
-    check("the sweep is the whole space", footCells.length, 32);
-    check(
-      "and nothing anywhere in it claims the agent is working now while nothing is streaming",
-      footCells.filter(
-        (one) =>
-          one.stale &&
-          one.said !== null &&
-          (one.said.line.includes("working…") || one.said.spoken.includes("agent is working")),
-      ),
-      [],
-    );
-    check(
-      "nor carries a number beside a claim it cannot check",
-      footCells.filter((one) => one.stale && one.said?.line.includes("3m") === true),
-      [],
-    );
-    check(
-      "and the token count goes with the time, for the same reason",
-      footCells.filter((one) => one.stale && one.said?.line.includes("↓") === true),
-      [],
-    );
-    // The spoken form feeds an aria-live region: a count in it would be announced on every token.
-    check(
-      "the count is drawn and never spoken, anywhere in the space",
-      [
-        footCells.some((one) => one.said?.line.includes("↓ 1.2k tokens") === true),
-        footCells.filter((one) => one.said !== null && /token|↓/.test(one.said.spoken)),
-      ],
-      [true, []],
-    );
-    check(
-      "and only beside a claim that the agent is working",
-      footCells.filter((one) => !one.working && one.said?.line.includes("↓") === true),
-      [],
-    );
-
-    const foot = stripComments(readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8"));
-    // Q3.714: a reconnect shorter than the quiet window freezes nothing, so the line is dated and never read off the phase.
-    check(
-      "the foot is stale once nothing has streamed for the quiet window, dated from the stream's own loss or from the opening",
-      [
-        /const stale = usePast\(stream === null \? opened : stream\.downSince, RECONNECT_QUIET_MS\);/.test(foot),
-        /const opened = useMemo\(\(\) => monotonicNow\(\), \[key\]\);/.test(foot),
-        /stream\.phase/.test(foot),
-        foot.indexOf("const stale = usePast(") < foot.indexOf("if (row === undefined)"),
-      ],
-      [true, true, false, true],
-    );
-    // The reconnecting banner is gone: a stream reattaching is the connection pill's to say (Q3.659).
-    check(
-      "and no banner over the conversation says the socket is down",
-      [/const reconnecting =/.test(foot), (foot.match(/stale=\{stale\}/g) ?? []).length, /reconnecting\{/.test(foot)],
-      [false, 2, false],
-    );
-    const footSrc = stripComments(readFileSync(new URL("../src/ui/EventList.tsx", import.meta.url), "utf8"));
-    const waitingFootAt = footSrc.indexOf("function WaitingFoot");
-    const waitingFoot = waitingFootAt < 0 ? "" : footSrc.slice(waitingFootAt, footSrc.indexOf("\n}\n", waitingFootAt));
-    check("the foot's own component was found", waitingFootAt >= 0, true);
-    check(
-      "the caller threads all six arguments, and both of its arms stop the mark",
-      [
-        /footSays\(working, runningAgents, elapsedSays\(workElapsedMs\), stale, background, streamedSays\(streamed\)\)/.test(
-          footSrc,
-        ),
-        (waitingFoot.match(/WorkingMark still=\{stale\}/g) ?? []).length,
-      ],
-      [true, 2],
-    );
-    // A count threaded into the rows would re-render the whole conversation on every token.
-    const listAt = footSrc.indexOf("export function EventList(");
-    const listBody = listAt < 0 ? "" : footSrc.slice(listAt, footSrc.indexOf("\n}\n", listAt));
-    check(
-      "the count is computed only while working, and nothing but the foot receives it",
-      [
-        /const streamed = working \? streamedSinceTool\(transcript\.events\) : 0;/.test(listBody),
-        (listBody.match(/\bstreamed\b/g) ?? []).length,
-      ],
-      [true, 2],
-    );
-
-    check(
-      "the elapsed time is floored in one place, and the floor is a judgement rather than a unit",
-      [
-        /const ELAPSED_FLOOR_MS = 120_000;/.test(footSrc),
-        /return workElapsedMs < ELAPSED_FLOOR_MS \? null : shortDuration\(workElapsedMs\);/.test(footSrc),
-        /if \(workElapsedMs === null\) return null;/.test(footSrc),
-      ],
-      [true, true, true],
-    );
-    check(
-      "and they are measured against the row's two clocks rather than against ours",
-      [
-        /const workElapsedMs = row === null \|\| startedAt === null \? null : elapsedSince\(row, startedAt\);/.test(foot),
-        /Date\.now\(\) - (turnStartedAt|startedAt|unpromptedSince)/.test(foot + footSrc),
-      ],
-      [true, false],
-    );
-    check(
-      "and the clock starts at the turn, or at the work nobody prompted",
-      /const startedAt = snapshot === null \? null : workStartedAt\(snapshot\);/.test(foot),
-      true,
-    );
   }
 
   {
@@ -1633,14 +934,6 @@ process.stdout.write("\na run of tool calls, folded into one row\n");
     const settled = buildTail([toolCall("a", "grep"), toolCall("b", "ls")], []);
     check("a finished run is neither", [group(settled.rows).live, group(settled.rows).failed], [false, 0]);
 
-    const footSrc = readFileSync(new URL("../src/ui/EventList.tsx", import.meta.url), "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\/\/[^\n]*/g, "");
-    const derived = /const open = override \?\? ([^;]+);/.exec(footSrc)?.[1] ?? "(not found)";
-    check("a folded run starts collapsed, whatever it is doing", derived, "false");
-
-    check("and liveness still inks the row it no longer opens", /node\.live/.test(footSrc), true);
-
     // Q3.702: the call a wedged turn left pending stopped with it; a call after the end is still news.
     const ended = (reason: string, after: unknown[] = []) => {
       seq = 0;
@@ -1668,11 +961,6 @@ process.stdout.write("\na run of tool calls, folded into one row\n");
       "a call after the end is the only one still running",
       later.rows.flatMap((row) => (row.kind === "tool" ? [row.turnEnded] : row.kind === "group" ? row.children.map((c) => c.kind === "tool" && c.turnEnded) : [])),
       [false, true, true, false],
-    );
-    check(
-      "and the row draws the stop rather than a spinner",
-      /stopped\s*\?\s*Minus/.test(footSrc) && /status === "in_progress" && !stopped/.test(footSrc),
-      true,
     );
   }
 

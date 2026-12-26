@@ -77,9 +77,9 @@ jobs:
         if: '!cancelled()'
         run: pnpm gatewaycheck
 
-      - name: relaycheck
+      - name: identitycheck
         if: '!cancelled()'
-        run: pnpm relaycheck
+        run: pnpm identitycheck
 
       - name: teamcheck
         if: '!cancelled()'
@@ -95,11 +95,6 @@ jobs:
       - name: webcheck
         if: '!cancelled()'
         run: pnpm webcheck
-
-      # The native shell's configuration, read as text with no `cargo`; no other check in this job can see it.
-      - name: nativecheck
-        if: '!cancelled()'
-        run: pnpm nativecheck
 
       # Each adapter pin is written three times, and only this compares them with what is installed.
       - name: pincheck
@@ -190,6 +185,8 @@ jobs:
   # Compiled and bundled as a release does it: `deploycheck` reads the `target:` keys to decide what may join
   # `RELEASE_APP_TARGETS`, so a leg must be the release's own build (Q4.135). Nothing here signs or uploads.
   native:
+    # The apps are kept in legacy/native and are not built.
+    if: false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
 
@@ -299,6 +296,8 @@ jobs:
   # The Android arm of the Rust: `native`'s clippy compiles the host only. It proves no artifact, so it has no `target:` key;
   # `android-apk` does. `packages/web/dist` must exist, because `generate_context!` embeds it at compile time.
   native-android:
+    # The apps are kept in legacy/native and are not built.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -356,6 +355,8 @@ jobs:
   # The APK, assembled: R8 runs nowhere else, and it once deleted the TLS verifier from a release build with every other check
   # green (Q4.135). Unsigned: the keystore is `release.yml`'s alone, and R8 does not care.
   android-apk:
+    # The apps are kept in legacy/native and are not built.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # What `deploycheck` reads before android may join `RELEASE_APP_TARGETS`; here because this job proves the artifact.

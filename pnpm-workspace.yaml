@@ -2,9 +2,6 @@ packages:
   - '.'
   # The control plane is one of these: its own service and database, and nothing in the daemon may import it.
   - 'packages/*'
-  # As a member the native shell would put the Tauri CLI on every daemon host, drop every tunnel on each Tauri bump and break
-  # the control plane's image (Q4.116). `nativecheck` holds this line.
-  - '!packages/native'
 
 allowBuilds:
   # esbuild's install script links its prebuilt platform binary; tsx needs it.

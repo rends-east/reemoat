@@ -117,6 +117,7 @@ async function link(ctx: Context, unit: Unit, at: Where, code: string): Promise<
     [`l_${codeHash(bot.id, `${m.account}:${seq}`).slice(0, 24)}`, bot.id, m.account, found.user_id, m.conversation, m.replyTo, m.accountName, unit.now()],
   );
   await unit.db.query("DELETE FROM bot_codes WHERE bot_id = $1 AND user_id = $2", [bot.id, found.user_id]);
+  await unit.db.query("DELETE FROM bot_unlinks WHERE bot_id = $1 AND account = $2", [bot.id, m.account]);
   await unit.emitTo(bot.workspace_id, "messenger.linked", { botId: bot.id }, [found.user_id], {});
   reply(ctx, unit, at, "Linked. Write to me here.");
 }
@@ -127,7 +128,7 @@ async function shared(unit: Unit, at: Where): Promise<pg.QueryResultRow | undefi
   if (!adapter.caps.sharedAccounts) return undefined;
   await unit.db.query(
     "INSERT INTO bot_links (id, bot_id, account, user_id, address, account_name, at) SELECT $1, $2, l.account, l.user_id, l.address, l.account_name, $5 FROM bot_links l JOIN bots b ON b.id = l.bot_id " +
-      "WHERE b.workspace_id = $3 AND b.kind = $4 AND l.account = $6 ORDER BY l.at DESC LIMIT 1 ON CONFLICT DO NOTHING",
+      "WHERE b.workspace_id = $3 AND b.kind = $4 AND l.account = $6 AND NOT EXISTS (SELECT 1 FROM bot_unlinks x WHERE x.bot_id = $2 AND x.account = $6) ORDER BY l.at DESC LIMIT 1 ON CONFLICT DO NOTHING",
     [`l_${codeHash(bot.id, m.account).slice(0, 24)}`, bot.id, bot.workspace_id, bot.kind, unit.now(), m.account],
   );
   return (await unit.db.query("SELECT * FROM bot_links WHERE bot_id = $1 AND account = $2", [bot.id, m.account])).rows[0];
@@ -259,7 +260,7 @@ async function judge(ctx: Context, unit: Unit, at: Where): Promise<void> {
   await flushTalk(ctx, unit, bot, m.conversation, m.thread ?? "", seq);
   const talk = await talkOf(unit, at);
   if (found.name === "new") {
-    await unit.db.query("UPDATE bot_talks SET chat_id = NULL WHERE id = $1", [talk.id]);
+    await unit.db.query("UPDATE bot_talks SET chat_id = NULL, since = $2 WHERE id = $1", [talk.id, unit.now()]);
     unit.after(() => void ctx.recent.delete(talkKey(bot.id, m.conversation, m.thread)));
     // A reply to the bot's own words is only how a group is spoken to.
     const bare = m.quote !== undefined && m.group && m.quote.own && !m.quote.picked;
@@ -267,6 +268,7 @@ async function judge(ctx: Context, unit: Unit, at: Where): Promise<void> {
     return wait(unit, at, userId, { now: true, fresh: true, ...(bare ? { quote: undefined } : {}) }, found.rest);
   }
   if (talk.chat_id !== null) await unit.db.query("UPDATE chats SET context_from = nextval('messages_ord_seq'), context_at = $2 WHERE id = $1", [talk.chat_id, unit.now()]);
+  await unit.db.query("UPDATE bot_talks SET since = $2 WHERE id = $1", [talk.id, unit.now()]);
   unit.after(() => void ctx.recent.delete(talkKey(bot.id, m.conversation, m.thread)));
   if (found.rest === "" && m.files.length === 0) return reply(ctx, unit, at, "The next message starts afresh.");
   return wait(unit, at, userId, {}, found.rest);
@@ -290,6 +292,10 @@ export async function intake(ctx: Context, row: pg.QueryResultRow, adapter: Adap
     await lockWorkspaces(unit.db, [row.workspace_id]);
     const bot = (await unit.db.query("SELECT b.*, h.owner_id FROM bots b JOIN agents a ON a.id = b.agent_id JOIN machines h ON h.id = a.machine_id WHERE b.id = $1 AND b.status = 'active' AND b.generation = $2", [row.id, row.generation])).rows[0];
     if (bot === undefined) return;
+    if (bot.first_message_at === null) {
+      await unit.db.query("UPDATE bots SET first_message_at = $2 WHERE id = $1", [bot.id, unit.now()]);
+      await unit.emit(bot.workspace_id, "messenger.changed", { botId: bot.id, agentId: bot.agent_id }, { staff: true });
+    }
     const made = await unit.db.query(
       "INSERT INTO bot_incoming (bot_id, ext_id, account, conversation, thread, at, state) VALUES ($1, $2, $3, $4, $5, $6, 'done') ON CONFLICT (bot_id, ext_id) DO NOTHING RETURNING seq",
       [bot.id, m.id, m.account, m.conversation, m.thread ?? "", unit.now()],

@@ -1,6 +1,6 @@
 import { Check, Copy, Download, Loader, Play } from "lucide-react";
 import { Component, isValidElement, memo, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { filenameFor } from "../paths";
 import { LANGUAGES, resolveLanguage } from "./fenceLanguage";
@@ -9,15 +9,13 @@ import { useArriving } from "./arriving";
 import { copyText } from "./clipboard";
 import { useFileAccess } from "./files";
 import { openableHref, otherSite } from "./links";
-import { remarkMentions } from "../mentionLinks";
-import { MentionLink } from "./MentionLink";
 import { PAREN_LIST, remarkListDelimiter, remarkListItemBlocks } from "./mdlist";
 import { piledUp, remarkShallow } from "./mdshallow";
 import { remarkShortColumns, SHORT_COLUMN } from "./mdtable";
 import { errorText } from "../http";
 import { withoutPrompt } from "@reemoat/protocol";
 import { runnable } from "../runs";
-import { MessageContext, RunContext, RunLinkContext } from "./runContext";
+import { AppLinkContext, MessageContext, RunContext, RunLinkContext } from "./runContext";
 import { RunOutput } from "./RunOutput";
 import { toast } from "./Toast";
 
@@ -52,7 +50,6 @@ const REMARK_PLUGINS: Parameters<typeof ReactMarkdown>[0]["remarkPlugins"] = [
   remarkShortColumns,
   remarkListDelimiter,
   remarkListItemBlocks,
-  remarkMentions,
 ];
 
 /** Module scope is load-bearing: a fresh object per render would defeat MarkdownBody's memo. */
@@ -78,7 +75,10 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
           ),
           li: ({ children }) => <li className="pl-0.5">{children}</li>,
           // Only an openable href becomes an anchor; a bare path would resolve against this origin.
-          a: ({ href, children }) => {
+          a: function Anchor({ href, children }) {
+            // react-markdown renders this as a component, so it may read a context.
+            const app = useContext(AppLinkContext);
+            if (href !== undefined && app?.takes(href) === true) return <>{app.draw(href, children)}</>;
             const target = openableHref(href);
             if (target === null) return <>{children}</>;
             const site = otherSite(plainText(children), target);
@@ -125,8 +125,6 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
   },
   // The default pre would nest around the one CodeBlock renders.
   pre: ({ children }) => <>{children}</>,
-  // Not an HTML element: `remarkMentions` names it, so an agent's text can only produce one by writing `@name` (Q3.682).
-  ...({ mention: ({ name }: { name?: unknown }) => (typeof name === "string" ? <MentionLink name={name} /> : null) } as object),
 };
 
 export const OutsideLink = COMPONENTS!.a as (props: { href?: string; children?: ReactNode }) => ReactNode;
@@ -158,6 +156,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
 
 /** The parse, memoised on the text as drawn, which is the entire saving. */
 const MarkdownBody = memo(function MarkdownBody({ text, body }: { text: string; body: string }): ReactNode {
+  const app = useContext(AppLinkContext);
   return (
     // sel-root lives here because every markdown passes through this div; a flex container above it brings WebKit's selection fill back.
     <div className={`sel-root text-sm wrap-anywhere ${body}`}>
@@ -165,7 +164,7 @@ const MarkdownBody = memo(function MarkdownBody({ text, body }: { text: string; 
         <div className="whitespace-pre-wrap">{text}</div>
       ) : (
         <PlainOnError text={text}>
-          <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
+          <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS} urlTransform={(url) => (app?.takes(url) === true ? url : defaultUrlTransform(url))}>
             {text}
           </ReactMarkdown>
         </PlainOnError>

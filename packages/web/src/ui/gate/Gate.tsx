@@ -14,7 +14,7 @@ import {
 } from "../../gate";
 import type { InstanceConfig } from "../../instance";
 import { LEGAL_DOCS, legalPath, legalTitle, legalPublishable } from "../../legal";
-import { navigate } from "../../router";
+import { navigate } from "../../history";
 import { store, type GateState } from "../../gateStore";
 import { Button, FIELD, LINK, Spinner } from "../bits";
 import { CHECKBOX, FIELD_LABEL } from "../kit/Field";

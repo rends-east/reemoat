@@ -8,7 +8,7 @@ import { rightsOf } from "../roles";
 import { BotCard } from "./BotCard";
 import { ConnectDialog, type Preset } from "./ConnectDialog";
 import { useMessengers } from "./hooks";
-import { kindName, mayConnect } from "./model";
+import { kindName, mayConnect, takesKeys } from "./model";
 import type { Agent } from "../types";
 
 export function MessengersSection(): ReactNode {
@@ -45,7 +45,7 @@ export function MessengerList({ agent }: { agent?: Agent }): ReactNode {
           {bots
             .filter((one) => one.kind === kind)
             .map((bot) => (
-              <BotCard key={bot.id} bot={bot} links={data.links} showAgent={agent === undefined} onKeys={() => setConnecting({ agentId: bot.agentId, kind: bot.kind })} onChanged={reload} />
+              <BotCard key={bot.id} bot={bot} links={data.links} showAgent={agent === undefined} onKeys={takesKeys(bot.kind, bot.status, data.kinds) ? () => setConnecting({ agentId: bot.agentId, kind: bot.kind }) : null} onChanged={reload} />
             ))}
         </div>
       ))}

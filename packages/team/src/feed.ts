@@ -60,7 +60,8 @@ export type FeedKind =
   | "account.changed"
   | "messenger.changed"
   | "messenger.linked"
-  | "limits.changed";
+  | "limits.changed"
+  | "launch.changed";
 
 /** Close codes of a feed: gone from the workspace, the workspace gone, and a role that changed. */
 export const FEED_LEFT = 4403;
@@ -118,9 +119,12 @@ interface Watcher {
   sent: number;
   busy: boolean;
   dirty: boolean;
+  quiet?: NodeJS.Timeout;
 }
 
 const PAGE = 200;
+/** A page cannot see protocol pings, so silence is broken in words. */
+const ALIVE_MS = 25_000;
 
 export class Feed {
   private readonly watchers = new Map<string, Set<Watcher>>();
@@ -202,7 +206,12 @@ export class Feed {
     let set = this.watchers.get(workspaceId);
     if (set === undefined) this.watchers.set(workspaceId, (set = new Set()));
     set.add(watcher);
+    watcher.quiet = setInterval(() => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "alive" }));
+    }, ALIVE_MS);
+    watcher.quiet.unref();
     socket.on("close", () => {
+      clearInterval(watcher.quiet);
       set.delete(watcher);
       if (set.size === 0 && this.watchers.get(workspaceId) === set) this.watchers.delete(workspaceId);
     });
@@ -265,6 +274,7 @@ export class Feed {
           const message = JSON.stringify({ type: "event", seq: Number(row.seq), ...seen });
           flushed = new Promise((resolve) => watcher.socket.send(message, () => resolve()));
           watcher.sent = Number(row.seq);
+          watcher.quiet?.refresh();
         }
         await flushed;
         if (rows.length < PAGE) break;

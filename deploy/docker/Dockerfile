@@ -1,4 +1,4 @@
-# The control plane, as an image. Built from the repository root (`docker build -f deploy/docker/Dockerfile .`), because it
+# The identity server and the team server, as images. Built from the repository root (`docker build -f deploy/docker/Dockerfile .`), because it
 # imports `../../../src/*`. No procps, util-linux, curl or git: it spawns nothing and touches no repository.
 
 # Not alpine: 24 on glibc is the one combination CI runs this code on.
@@ -128,13 +128,12 @@ COPY --from=deps /app /app
 # Root-owned, so the process cannot rewrite its own code. Every import from the root is named here and in .dockerignore; a
 # missing one passes every driver but `imagecheck`.
 COPY src/token.ts src/auth.ts src/cors.ts src/http.ts ./src/
-COPY src/relay/protocol.ts ./src/relay/
 COPY tsconfig.json ./
 COPY packages/control-plane/src ./packages/control-plane/src
 
 # `schema.sql` comes with packages/control-plane/src: store.ts reads it beside itself, so never copy the .ts files alone.
 
-# cpctl, so `deploy/compose.sh exec` can administer an API published on loopback.
+# cpctl, so `deploy/team.sh admin` can administer it from inside the container.
 COPY packages/control-plane/scripts ./packages/control-plane/scripts
 
 # Served by `GET /install.sh` with this instance's origin in it. Its twin is `!deploy/bootstrap.sh` in .dockerignore.
@@ -151,9 +150,8 @@ RUN install -d -m 0700 -o node -g node /var/lib/reemoat
 ENV REEMOAT_CP_DB=/var/lib/reemoat/control-plane.db
 
 # Wide in here: inside a namespace a loopback bind is reachable by nobody, and the published port decides who reaches it.
-# compose pins it too, against a leftover REEMOAT_CP_HOST.
-ENV REEMOAT_CP_HOST=0.0.0.0 \
-    REEMOAT_CP_RELAY_HOST=0.0.0.0
+# team.yml pins it too, against a leftover REEMOAT_CP_HOST.
+ENV REEMOAT_CP_HOST=0.0.0.0
 
 # REEMOAT_CP_ISSUER is not set: enrolled daemons check `iss` against the value they recorded, so a typo rejects every token.
 
@@ -164,9 +162,9 @@ ENV NODE_ENV=production TMPDIR=/tmp
 ENV UV_THREADPOOL_SIZE=64
 
 USER node
-EXPOSE 7888 7889
+EXPOSE 7888
 
-# The API's listener only; the relay's service overrides this in compose.yml. Exec form, so no /bin/sh in between.
+# Exec form, so no /bin/sh in between.
 HEALTHCHECK --interval=15s --timeout=6s --start-period=10s --retries=3 \
   CMD ["node", "-e", "const p=process.env.REEMOAT_CP_PORT||'7888';fetch('http://127.0.0.1:'+p+'/health',{signal:AbortSignal.timeout(5000)}).then(x=>{if(!x.ok)throw new Error('api '+x.status)}).then(()=>process.exit(0),e=>{console.error(String(e));process.exit(1)})"]
 

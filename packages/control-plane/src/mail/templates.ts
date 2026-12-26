@@ -183,3 +183,14 @@ export function testMessage(a: { instance: string; sentBy: string }): Template {
     html: document({ heading, paragraphs }),
   };
 }
+
+export function workspaceInvitation(a: { workspace: string; inviter: string; url: string }): Template {
+  const who = a.inviter === "" ? "Somebody" : a.inviter;
+  const heading = `You are invited to ${a.workspace}`;
+  const paragraphs = [`${esc(who)} invited you to the workspace <strong>${esc(a.workspace)}</strong> on ${PRODUCT}.`, "If you did not expect this, ignore this message."];
+  return {
+    subject: `${who} invited you to ${a.workspace} on ${PRODUCT}`.replace(/[\r\n]+/g, " "),
+    text: `${who} invited you to the workspace "${a.workspace}" on ${PRODUCT}:\n\n${a.url}\n\nIf you did not expect this, ignore this message.\n`,
+    html: document({ heading, paragraphs, action: { label: "See the invitation", url: a.url } }),
+  };
+}

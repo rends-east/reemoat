@@ -240,7 +240,7 @@ CREATE TABLE IF NOT EXISTS peer_links (
 );
 
 
--- Messages for a linked machine that was offline; this daemon's own, since the relay may queue nothing (Q7.150).
+-- Messages for a linked machine that was offline; this daemon's own, since nothing on the way may queue them (Q7.150).
 CREATE TABLE IF NOT EXISTS peer_outbox (
   id                TEXT PRIMARY KEY,
   sender_session    TEXT    NOT NULL,

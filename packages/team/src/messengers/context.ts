@@ -4,7 +4,7 @@ import type { Tell } from "../members.js";
 import type { Store } from "../store.js";
 import type { Vault } from "../secrets.js";
 import { ADAPTERS } from "./registry.js";
-import type { Adapter, Address, Bot, Past } from "./types.js";
+import { Fault, type Adapter, type Address, type Bot, type Past } from "./types.js";
 
 /** What every part of the messengers works with. */
 
@@ -86,6 +86,14 @@ export async function say(ctx: Context, row: pg.QueryResultRow, to: Address, tex
     // The adapter's error is a code alone, and there is no second try.
     return false;
   }
+}
+
+/** Why a messenger did not give a talk's past. */
+export function unread(error: unknown): string {
+  const code = error instanceof Fault ? error.code : null;
+  if (code === "refused") return "the bot has no right to read them, or they are deleted";
+  if (code === "keys_rejected") return "the messenger rejected the bot's keys";
+  return "a passing failure of the messenger";
 }
 
 /** True once in `ms` for one `key`. */

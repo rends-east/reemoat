@@ -2,12 +2,13 @@ import type { Context, Hono } from "hono";
 import { boundedInt } from "../../../src/http.js";
 import type { Apps } from "./accounts.js";
 import type { Actor } from "./actor.js";
-import { rejectRequest, requestConnection } from "./connects.js";
+import { rejectRequest, requestConnection, taskRequests } from "./connects.js";
 import type { Feed } from "./feed.js";
 import type { Tell } from "./members.js";
 import { notFound } from "./refusal.js";
 
 export interface AppRoutes {
+  pool: import("pg").Pool;
   apps: Apps;
   feed: Feed;
   tell: Tell;
@@ -62,6 +63,8 @@ export function appRoutes(hono: Hono<any>, options: AppRoutes): void {
     return c.json({ calls: await apps.calls(await member(c), actor(c), account(c), limit, boundedInt(c.req.query("offset"), 0, 1_000_000)) });
   });
   hono.get(`${W}/tasks/:t/app-calls`, async (c) => c.json({ calls: await apps.taskCalls(await member(c), actor(c), id(c.req.param("t"))) }));
+
+  hono.get(`${W}/tasks/:t/app-requests`, async (c) => c.json(await taskRequests(options.pool, await member(c), actor(c).userId, id(c.req.param("t")))));
 
   hono.post(`${W}/connect-requests`, async (c) => {
     const workspaceId = await member(c);

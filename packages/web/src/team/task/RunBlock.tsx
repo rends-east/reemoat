@@ -1,9 +1,10 @@
-import { ChevronRight, Copy, GitBranch, RotateCcw, ScrollText, Square } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, Copy, Eraser, GitBranch, RotateCcw, ScrollText, Square } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, DangerButton, Icon, IconButton, Spinner, TwoStep } from "../../ui/bits";
+import { Button, DangerButton, Dropdown, Icon, IconButton, Spinner, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { WorkingMark } from "../../ui/Mark";
 import { AgentName } from "../agents/AgentLink";
+import { agentItems } from "../board/Assign";
 import { useApp } from "../context";
 import { useNow } from "../hooks";
 import { movedOnWords } from "../processes/model";
@@ -54,6 +55,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
   const [all, setAll] = useState(false);
   const [armed, setArmed] = useState(false);
   const [log, setLog] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const now = useNow(run.status === "running");
   const agent = state.agents.find((one) => one.id === run.agentId);
   const events = state.events.get(run.id);
@@ -73,6 +75,11 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
   // The run's own text repeats the words its events carry, so it is drawn only where none arrived.
   const answer = answered ? "" : folded.spoke ? folded.answer : active ? "" : (run.text ?? "");
   const nth = run.try ?? run.attempt;
+  const cleared = run.logCleared ?? null;
+  const clearer = state.members.find((one) => one.userId === cleared?.by)?.name ?? "somebody";
+  const readsWhole = rights.people || agent?.toolDetails !== "restricted" || agent.owner?.id === state.me?.id;
+  const movedTo = run.movedTo ?? null;
+  const taker = state.agents.find((one) => one.id === (state.runs.get(run.taskId) ?? []).find((one) => one.id === movedTo)?.agentId)?.name;
   const retry = (fresh: boolean): void =>
     void store.act(async (w) => {
       await store.client.retryRun(w, run.id, fresh);
@@ -95,7 +102,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
                 {run.cancelling ? "Stopping" : "Working"}
               </span>
             ) : (
-              <span className={`text-xs ${run.status === "failed" ? "font-medium text-danger" : "text-muted"}`}>{RUN_WORD[run.status]}</span>
+              <span className={`text-xs ${run.status === "failed" ? "font-medium text-danger" : "text-muted"}`}>{movedTo === null ? RUN_WORD[run.status] : "Handed over"}</span>
             )}
             <span className="truncate text-xs text-faint tabular-nums">
               {steps > 0 && `${steps} ${steps === 1 ? "step" : "steps"} · `}
@@ -131,6 +138,31 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
         {run.status === "queued" && !offline && <WaitingPlace className="border-t border-edge px-3 py-2 text-xs" />}
         {left !== null && <p role="status" className="border-t border-edge px-3 py-2 text-xs text-muted">{movedOnWords(statusName(statuses, left))}</p>}
         {run.status === "cancelled" && run.cause === "step" && run.error !== null && !open && <p className="border-t border-edge px-3 py-2 text-xs text-muted">{runErrorWords(run.error)}</p>}
+        {run.status === "queued" && rights.write && run.taskId !== "" && (
+          <div className="border-t border-edge px-3 py-1.5">
+            <Dropdown
+              variant="chip"
+              label="Give to another agent"
+              items={agentItems(state.agents, false).slice(1).filter((one) => one.value !== run.agentId)}
+              value=""
+              onChange={(agentId) => void store.reassignRun(run, agentId)}
+              trigger={
+                <span className="inline-flex items-center gap-1.5 text-xs">
+                  <Icon as={ArrowRightLeft} size={13} />
+                  Give to another agent
+                </span>
+              }
+            />
+          </div>
+        )}
+        {movedTo !== null && (
+          <p className="border-t border-edge px-3 py-2 text-xs text-muted">
+            <button type="button" onClick={() => document.getElementById(movedTo)?.scrollIntoView({ block: "center" })} className="tap underline underline-offset-2 hover:text-fg">
+              Handed to {taker ?? "another agent"}
+            </button>
+          </p>
+        )}
+        {cleared !== null && <p className="border-t border-edge px-3 py-2 text-xs text-muted">Log cleared by {clearer}, {ago(cleared.at)}.</p>}
         {run.handover != null && <Handover handover={run.handover} />}
         {open && rights.runDetails && (
           <div className="border-t border-edge px-3 py-2.5">
@@ -138,7 +170,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
             {events === undefined ? (
               <Spinner />
             ) : rows.length === 0 && answer === "" ? (
-              <p className="text-xs text-faint">{active ? "Nothing yet." : "No steps were recorded."}</p>
+              <p className="text-xs text-faint">{active ? "Nothing yet." : cleared !== null ? "The log was cleared." : "No steps were recorded."}</p>
             ) : (
               <>
                 {hidden > 0 && (
@@ -149,7 +181,7 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
                 <Steps rows={rows.slice(hidden)} />
               </>
             )}
-            {run.error !== null && (
+            {run.error !== null && movedTo === null && (
               <p className="mt-2 rounded-md bg-del px-3 py-2 text-xs text-fg">
                 <strong className="text-del-ink">{run.error.code.replaceAll("_", " ")}</strong>: {runErrorWords(run.error)}
               </p>
@@ -167,10 +199,27 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
             )}
             <div className="mt-2 flex flex-wrap gap-1">
               {run.sessionId !== null && <OpenSession machineId={run.machineId} sessionId={run.sessionId} />}
-              <Button size="sm" tone="ghost" onClick={() => setLog(true)}>
-                <Icon as={ScrollText} size={13} />
-                Full log
-              </Button>
+              {cleared === null && (
+                <Button size="sm" tone="ghost" onClick={() => setLog(true)}>
+                  <Icon as={ScrollText} size={13} />
+                  Full log
+                </Button>
+              )}
+              {!active && run.startedAt !== null && cleared === null && rights.write && readsWhole && run.taskId && (
+                <TwoStep
+                  armed={clearing}
+                  onArm={setClearing}
+                  question="Clear the log of this run? Its result stays; the steps are gone for good."
+                  act={{ label: "Clear", danger: true, icon: Eraser }}
+                  onAct={() => void store.clearLog(run.id)}
+                  rest={
+                    <Button size="sm" tone="ghost" onClick={() => setClearing(true)}>
+                      <Icon as={Eraser} size={13} />
+                      Clear the log
+                    </Button>
+                  }
+                />
+              )}
               {!active && rights.write && run.taskId && (
                 <>
                   <Button size="sm" tone="ghost" onClick={() => retry(false)}>

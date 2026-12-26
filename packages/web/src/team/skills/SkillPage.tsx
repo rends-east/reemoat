@@ -5,6 +5,7 @@ import { Button, DangerButton, Empty, FIELD, Icon, IconButton, Skeleton, TwoStep
 import { Field } from "../../ui/kit/Field";
 import { Markdown } from "../../ui/Markdown";
 import { useNames } from "../comments/names";
+import { touchedWords, useTouched } from "../agents/touched";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
@@ -31,6 +32,7 @@ export function SkillPage({ id }: { id: string }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState(false);
   const [armed, setArmed] = useState(false);
+  const touched = useTouched(armed, (of, agentId) => store.client.skills.links(of, agentId).then((links) => links.some((one) => one.skillId === id)));
 
   const skill = read !== null && typeof read === "object" && "id" in read ? read : null;
   const took = (next: SkillFull): void => {
@@ -162,6 +164,7 @@ export function SkillPage({ id }: { id: string }): ReactNode {
                   armed={armed}
                   onArm={setArmed}
                   question={`Delete ${skill.name}? This cannot be undone.`}
+                  consequence={touchedWords(touched)}
                   act={{ label: "Delete", danger: true, icon: Trash2 }}
                   onAct={async () => {
                     await store.client.skills.remove(w, id);

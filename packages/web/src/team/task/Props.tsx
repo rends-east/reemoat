@@ -16,9 +16,9 @@ import { RUN_WORD } from "./RunBlock";
 import { StageField } from "./Subtasks";
 import { Labels, Links, TaskPicker } from "./Ties";
 
-function Property({ name, children }: { name: string; children: ReactNode }): ReactNode {
+function Property({ name, mark, children }: { name: string; mark?: string; children: ReactNode }): ReactNode {
   return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 py-1">
+    <div data-key={mark} className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 py-1">
       <span className="text-xs text-muted">{name}</span>
       <div className="min-w-0 text-sm">{children}</div>
     </div>
@@ -104,10 +104,10 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
   return (
     <div className="flex flex-col gap-3">
       <section aria-label="Properties">
-        <Property name="Status">
+        <Property name="Status" mark="status">
           <StatusField task={task} />
         </Property>
-        <Property name="Assignee">
+        <Property name="Assignee" mark="assignee">
           {writes ? <AssigneeField task={task} onPick={onAssign} /> : <AssigneeLabel agent={state.agents.find((one) => one.id === task.agentId)} person={personName(state.members, task.personId)} squad={state.squads.find((one) => one.id === task.squadId)} />}
           {writes && task.agentId !== null && (
             <span className="flex flex-wrap gap-x-3 text-2xs text-muted">
@@ -131,7 +131,7 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
         ) : (
           project !== undefined && <Property name="Project">{project.name}</Property>
         )}
-        <Property name="Priority">
+        <Property name="Priority" mark="priority">
           {writes ? (
             <Dropdown
               items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
@@ -155,13 +155,13 @@ export function Props({ task, runs, onAssign }: { task: Task; runs: Run[]; onAss
         <Property name="Start">
           <DayField value={task.startOn} label="Start date" writes={writes} onChange={(startOn) => void store.patchTask(task.id, { startOn })} />
         </Property>
-        <Property name="Due">
+        <Property name="Due" mark="due">
           <span className="flex flex-col items-start gap-0.5">
             <DayField value={task.dueOn} label="Due date" writes={writes} onChange={(dueOn) => void store.patchTask(task.id, { dueOn })} />
             {overdue(task, Date.now()) && <span className="text-2xs font-medium text-danger">Overdue</span>}
           </span>
         </Property>
-        <Property name="Labels">
+        <Property name="Labels" mark="labels">
           <Labels task={task} writes={writes} />
         </Property>
         {(writes || parent !== undefined) && (

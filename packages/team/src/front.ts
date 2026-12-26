@@ -5,6 +5,7 @@ import { request as httpsRequest } from "node:https";
 import { extname, join, sep } from "node:path";
 import { pipeline } from "node:stream";
 import { acceptsGzip, errorEnvelope, type ErrorStatus } from "../../../src/http.js";
+import { Refusal } from "./refusal.js";
 
 export interface FrontOptions {
   identityUrl: string;
@@ -15,6 +16,10 @@ export interface FrontOptions {
   onWarning: (message: string) => void;
   /** Somebody renamed themselves through the page, under this credential. */
   onRenamed?: (credential: string) => void;
+  /** Asked before a deletion of an account is passed on: whose it is, null to leave it to identity; a throw refuses it. */
+  beforeDeletion?: (credential: string, target: string | null) => Promise<string | null>;
+  /** Identity has deleted it; the answer goes out once this is done. */
+  onDeleted?: (userId: string, credential: string) => Promise<void>;
 }
 
 /** Where GitHub sends somebody back to: the page itself, at an address it can be told. */
@@ -116,11 +121,13 @@ export class Front {
     private readonly hops: number,
     private readonly onWarning: (message: string) => void,
     private readonly onRenamed: (credential: string) => void,
+    private readonly beforeDeletion: NonNullable<FrontOptions["beforeDeletion"]>,
+    private readonly onDeleted: NonNullable<FrontOptions["onDeleted"]>,
   ) {}
 
   static async create(options: FrontOptions): Promise<Front> {
     const page = options.pageDir === null ? null : await realpath(options.pageDir);
-    return new Front(new URL(options.identityUrl), page, options.trustedProxyHops, options.onWarning, options.onRenamed ?? (() => {}));
+    return new Front(new URL(options.identityUrl), page, options.trustedProxyHops, options.onWarning, options.onRenamed ?? (() => {}), options.beforeDeletion ?? (async () => null), options.onDeleted ?? (async () => {}));
   }
 
   handle(request: IncomingMessage, response: ServerResponse): void {
@@ -134,10 +141,27 @@ export class Front {
     const path = normalPath(request.url ?? "");
     // People, sign-up and mail are the page's to administer; keys, the trust root and other people's machines only `cpctl` reaches, on the server itself.
     if (path === null || /^\/v1\/internal(\/|$)/i.test(path) || (/^\/v1\/admin(\/|$)/i.test(path) && !/^\/v1\/admin\/(users|settings|mail)(\/|$)/.test(path))) return missing(response);
+    const other = request.method === "DELETE" ? /^\/v1\/admin\/users\/([^/]+)$/.exec(path)?.[1] : undefined;
+    if (other !== undefined || (request.method === "POST" && path === "/v1/me/delete")) return this.deletion(request, response, other ?? null);
     if (path.startsWith("/v1/") || path === "/install.sh") return this.proxy(request, response);
     if (request.method !== "GET" && request.method !== "HEAD") return missing(response);
     if (await this.file(path, request, response)) return;
     this.proxy(request, response);
+  }
+
+  private async deletion(request: IncomingMessage, response: ServerResponse, target: string | null): Promise<void> {
+    const credential = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? "")?.[1];
+    if (credential === undefined) return this.proxy(request, response);
+    let userId: string | null;
+    try {
+      userId = await this.beforeDeletion(credential, target);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      request.resume();
+      response.writeHead(error.status, { "content-type": "application/json" }).end(JSON.stringify(errorEnvelope(error.code, error.message, error.detail)));
+      return;
+    }
+    this.proxy(request, response, userId === null ? undefined : () => this.onDeleted(userId, credential));
   }
 
   private async within(file: string): Promise<{ path: string; size: number } | null> {
@@ -176,7 +200,7 @@ export class Front {
     return true;
   }
 
-  private proxy(request: IncomingMessage, response: ServerResponse): void {
+  private proxy(request: IncomingMessage, response: ServerResponse, deleted?: () => Promise<void>): void {
     const host = request.headers.host ?? "";
     // Identity builds its URL from Host, so one carrying a path or a query would move the request elsewhere.
     if (!HOST.test(host)) return answer(response, 400, "bad_request", "that Host header is not valid");
@@ -226,10 +250,11 @@ export class Front {
       this.onWarning(`identity: ${error.message}`);
       answer(response, 503, "identity_unavailable", "the identity server did not answer");
     });
-    upstream.on("response", (incoming) => {
+    upstream.on("response", async (incoming) => {
       upstream.setTimeout(0);
       const bearer = /^Bearer (\S+)$/i.exec(request.headers.authorization ?? "")?.[1];
       if (request.method === "PATCH" && incoming.statusCode === 200 && bearer !== undefined && normalPath(request.url ?? "") === "/v1/me") this.onRenamed(bearer);
+      if (deleted !== undefined && (incoming.statusCode === 200 || incoming.statusCode === 204)) await deleted().catch((error: unknown) => this.onWarning(`front: ${String(error)}`));
       try {
         response.writeHead(incoming.statusCode ?? 502, endToEnd(incoming.rawHeaders).flat());
       } catch (error) {

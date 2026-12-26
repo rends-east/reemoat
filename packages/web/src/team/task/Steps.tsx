@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
 import { ChangeCounts, DiffView } from "../../ui/DiffView";
 import { Markdown } from "../../ui/Markdown";
+import { toolTitle } from "../steps";
 import { elicitationOutcome, runSummary, stopReasonText, stripFence, toolSummary, type EventNode, type GroupNode, type TailNode, type ToolNode } from "../../ui/tail";
 
 const KIND_ICON: Record<string, typeof Wrench> = {
@@ -83,6 +84,7 @@ function Tool({ node }: { node: ToolNode }): ReactNode {
   const { summary, detail } = toolSummary(node.rawInput, node.locations);
   const state = node.status === "failed" ? X : node.turnEnded ? Minus : node.status === "completed" ? Check : Loader;
   const output = node.output?.map(stripFence).join("\n") ?? "";
+  const title = toolTitle(node.title);
   const opens = detail !== null || output !== "" || node.changes.length > 0 || node.children.length > 0;
   return (
     <Fold
@@ -91,7 +93,7 @@ function Tool({ node }: { node: ToolNode }): ReactNode {
       trailing={node.changes.length > 0 ? <ChangeCounts events={node.changes} /> : undefined}
       label={
         <>
-          <span className="min-w-0 truncate">{node.title}</span>
+          <span className="min-w-0 truncate">{title}</span>
           {summary !== null && summary !== node.title && !node.title.includes(summary) && <span className="min-w-0 truncate font-mono text-2xs text-faint">{summary}</span>}
         </>
       }

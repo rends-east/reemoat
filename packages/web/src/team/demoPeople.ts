@@ -7,7 +7,7 @@ const DAY = 86_400_000;
 
 type PeopleCalls = Pick<
   TeamClient,
-  | "workspaces" | "createWorkspace" | "patchWorkspace" | "pinWorkspace" | "leaveWorkspace" | "deleteWorkspace" | "members" | "changeMember" | "setGuestProjects" | "removeMember"
+  | "workspaces" | "createWorkspace" | "patchWorkspace" | "pinWorkspace" | "leaveWorkspace" | "deleteWorkspace" | "workspacePicture" | "putWorkspacePicture" | "removeWorkspacePicture" | "members" | "changeMember" | "setGuestProjects" | "removeMember"
   | "invitations" | "invite" | "withdrawInvitation" | "myInvitations" | "myInvitation" | "acceptInvitation" | "declineInvitation" | "links" | "createLink" | "revokeShareLink"
   | "showLink" | "joinByLink" | "projects" | "createProject" | "patchProject" | "projectPeople" | "addPeople" | "removePerson" | "privateProjects" | "joinProject"
 >;
@@ -18,6 +18,7 @@ const person = (userId: string, name: string, role: Member["role"], projects?: s
 
 /** People, projects and settings of the stand-in, kept for the life of the page. */
 export function demoPeople(rekey: (prefix: string) => void, projects: Project[] = DEMO_PROJECTS.map((one) => ({ ...one }))): PeopleCalls {
+  const pictures = new Map<string, Blob>();
   const workspaces: Workspace[] = [
     { id: "w_demo", name: "Lakeside", slug: "lakeside", prefix: "RMT", role: "owner", pinned: true, chainLimit: 10, description: "Where the daemon and its clients are built.", context: "Run the checks before you say it is done.",
       repos: [{ url: "https://github.com/lakeside/app", description: "The pages and the server." }], github: { enabled: true, autoLink: true, sidebar: true, mergeStatus: "done" } },
@@ -55,6 +56,19 @@ export function demoPeople(rekey: (prefix: string) => void, projects: Project[] 
       if (workspaces.some((one) => one.slug === slug)) throw new ApiError(409, "slug_taken", "that address is taken");
       joined(input.name, slug, "owner");
       return workspaces[workspaces.length - 1]!;
+    },
+    workspacePicture: async (w) => {
+      const held = pictures.get(w);
+      if (held === undefined) throw new ApiError(404, "not_found", "No picture");
+      return held;
+    },
+    putWorkspacePicture: async (w, image) => {
+      pictures.set(w, image);
+      workspaceOf(w).avatar = { image: `demo${image.size}-${Date.now()}` };
+    },
+    removeWorkspacePicture: async (w) => {
+      pictures.delete(w);
+      delete workspaceOf(w).avatar;
     },
     patchWorkspace: async (w, patch) => {
       Object.assign(workspaceOf(w), patch);

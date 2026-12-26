@@ -5,6 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { bearerToken, boundedInt, errorEnvelope, jsonError, readJsonObject, type ErrorStatus } from "../../../src/http.js";
 import { isRunToken, personActor, requireAgentMay, runActor, type Actor } from "./actor.js";
+import { launchRoutes } from "./launchroutes.js";
 import { agentRoutes } from "./agentroutes.js";
 import { autopilotRoutes } from "./autoroutes.js";
 import { quietOf } from "./autopilots.js";
@@ -24,6 +25,8 @@ import { processRoutes } from "./processroutes.js";
 import { checkinRoutes } from "./checkinroutes.js";
 import { introduce } from "./checkins.js";
 import { chatRoutes } from "./chatroutes.js";
+import { chatExtraRoutes } from "./chatextraroutes.js";
+import { followLead } from "./leadchat.js";
 import { docRoutes, isDocWrite } from "./docroutes.js";
 import { inboxRoutes } from "./inboxroutes.js";
 import { changeTask, changeTasks, createTask, deleteProject, deleteTask, deleteTasks, moveTask, type TaskChange } from "./edits.js";
@@ -44,7 +47,13 @@ import { foldEmail } from "./people.js";
 import { addToProject, archiveProject, changeProject, createProject, joinProject, listPeople, listPrivate, listProjects, LEAD_TYPES, PROJECT_ACCESS, PROJECT_STATUSES, removeFromProject, type ProjectFields } from "./projects.js";
 import { badRequest, clean, notFound, Refusal, tooLarge } from "./refusal.js";
 import { retryRun, retryTask } from "./retry.js";
-import { cancelRun, readEvents, readRun } from "./runs.js";
+import { cancelRun, clearEvents, readEvents, readRun } from "./runs.js";
+import { followProject, projectActivity } from "./follows.js";
+import { reassignRun } from "./handover.js";
+import { answerComment, answerMessage, ask, questionOf } from "./questions.js";
+import { quickTask } from "./quick.js";
+import { emojiOf, react } from "./reactions.js";
+import { announceSource, commentSource } from "./subtasks.js";
 import { ROLES, type Role } from "./sight.js";
 import { usablePrefix, usableSlug } from "./slugs.js";
 import { listTasks, PRIORITIES, readTask } from "./tasks.js";
@@ -65,7 +74,7 @@ import { insideOf, mcpRoutes, openMcpRoutes } from "./mcproutes.js";
 import type { Vault } from "./secrets.js";
 import type { Store } from "./store.js";
 import type { Tickets } from "./tickets.js";
-import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange } from "./workspaces.js";
+import { changeWorkspace, createWorkspace, deleteWorkspace, listWorkspaces, pinWorkspace, readWorkspace, resolveWorkspace, type WorkspaceChange, mayCreate, readPicture, setPicture, type CreationPolicy } from "./workspaces.js";
 
 export interface FeedTicket {
   workspaceId: string;
@@ -95,6 +104,7 @@ export interface AppOptions {
   publicUrl: string | null;
   gitApp: GitApp;
   gitOutside: GitOutside;
+  creation: CreationPolicy;
   /** Told the one context every Git part shares. */
   onGit(git: Git): void;
 }
@@ -292,10 +302,23 @@ function taskFields(wanted: Record<string, unknown>): TaskChange {
   return change;
 }
 
+const HEALTH_MS = 2_000;
+
+/** Whether the database answers a question within a short limit; a waiting connection counts against it. */
+async function answers(pool: pg.Pool): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), HEALTH_MS)));
+  const asked = pool.query("SELECT 1").then(
+    () => true,
+    () => false,
+  );
+  return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+}
+
 export function createTeamApp(options: AppOptions): Hono<Env> {
   const { pool, feed, hub, identity } = options;
   const online = (machineId: string): boolean => hub.online(machineId);
-  const tell: Tell = { cancel: (machineId, runId) => hub.cancel(machineId, runId), notify: (machineId) => hub.notify(machineId) };
+  const tell: Tell = { cancel: (machineId, runId) => hub.cancel(machineId, runId), notify: (machineId) => hub.notify(machineId), say: (machineId, message) => hub.say(machineId, message) };
   const app = new Hono<Env>();
 
   app.onError((error, c) => {
@@ -307,7 +330,10 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
 
   app.use("*", cors({ origin: "*", allowHeaders: ["authorization", "content-type", "idempotency-key", "range", "if-none-match", "if-range", "mcp-protocol-version", "mcp-session-id"], allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], exposeHeaders: ["content-disposition", "content-range", "etag", "retry-after", "www-authenticate"], maxAge: 600 }));
 
-  app.get("/team/v1/health", (c) => c.json({ ok: true, version }));
+  app.get("/team/v1/health", async (c) => {
+    const database = await answers(pool);
+    return c.json({ ok: database, version, database }, database ? 200 : 503);
+  });
   app.get("/team/v1/links/:code", async (c) => c.json(await showLink(pool, linkCode(c))));
 
   const fired = { tell, online };
@@ -404,16 +430,18 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   processRoutes(app, { pool, feed, me, actor, member, body });
   checkinRoutes(app, { feed, env: fired, me, actor, member, body });
   agentRoutes(app, { pool, feed, vault: options.vault, online, tell, me, actor, member, body });
+  chatExtraRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   chatRoutes(app, { pool, feed, store: options.store, tell, me, actor, member, body });
   messengerRoutes(app, { ctx: options.messengers.context, me, actor, member, body });
   inboxRoutes(app, { pool, feed, me, member, body });
   viewRoutes(app, { pool, feed, me, actor, member, body });
-  docRoutes(app, { pool, feed, tell, actor, member, body });
+  docRoutes(app, { pool, feed, tell, actor, member, body, keyed: (c) => c.get("person")?.via === "api_key" });
   skillRoutes(app, { pool, feed, outside: options.outside, actor, member, body });
   const gateway = Gateway.create({ pool, vault: options.vault, outside: options.outside, apps: options.apps, now: () => feed.now() });
   serverRoutes(app, { pool, feed, vault: options.vault, outside: options.outside, gateway, actor, member, body });
-  appRoutes(app, { apps: options.apps, feed, tell, actor, member, body });
+  appRoutes(app, { pool, apps: options.apps, feed, tell, actor, member, body });
   usageRoutes(app, { pool, feed, actor, member, body });
+  launchRoutes(app, { pool, feed, links: { online, command: (machineId, message) => hub.command(machineId, message) }, actor, member, body });
   app.post("/team/v1/workspaces", async (c) => {
     const wanted = await body(c);
     const made = await createWorkspace(
@@ -422,11 +450,30 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       name(wanted["name"]),
       wanted["slug"] === undefined ? null : slug(wanted["slug"]),
       prefix(wanted["prefix"]),
+      options.creation,
+      c.get("person").isAdmin === true,
     );
     return c.json(made, 201);
   });
-  app.get("/team/v1/workspaces", async (c) => c.json({ workspaces: await listWorkspaces(pool, me(c)) }));
+  app.get("/team/v1/workspaces", async (c) =>
+    c.json({ workspaces: await listWorkspaces(pool, me(c)), mayCreateWorkspace: await mayCreate(pool, me(c), options.creation, c.get("person").isAdmin === true) }),
+  );
   app.get(W, async (c) => c.json(await readWorkspace(pool, await member(c), me(c))));
+  app.put(`${W}/avatar`, async (c) => {
+    const workspaceId = await member(c);
+    await setPicture(feed, workspaceId, me(c), Buffer.from(await c.req.arrayBuffer()));
+    return c.body(null, 204);
+  });
+  app.delete(`${W}/avatar`, async (c) => {
+    await setPicture(feed, await member(c), me(c), null);
+    return c.body(null, 204);
+  });
+  app.get(`${W}/avatar`, async (c) => {
+    const found = await readPicture(pool, await member(c));
+    const headers = { etag: `"${found.etag}"`, "cache-control": "private, no-cache", "x-content-type-options": "nosniff" };
+    if (c.req.header("if-none-match") === headers.etag) return c.body(null, 304, headers);
+    return c.body(new Uint8Array(found.bytes), 200, { ...headers, "content-type": found.type });
+  });
   app.patch(W, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
@@ -481,7 +528,11 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const wanted = await body(c);
     const asked = wanted["role"] === undefined || wanted["role"] === "" ? "member" : wanted["role"];
     const role = oneOf<Role>(asked, ["admin", "member", "guest"], "bad_role", "role");
-    return c.json(await invite(feed, workspaceId, me(c), emailAddress(wanted["email"]), role, ids(wanted["projects"])), 201);
+    const made = await invite(feed, workspaceId, me(c), emailAddress(wanted["email"]), role, ids(wanted["projects"]));
+    const url = options.publicUrl === null ? null : `${options.publicUrl.replace(/\/+$/, "")}/#/invite/${made.id}`;
+    const workspace = (await pool.query("SELECT name FROM workspaces WHERE id = $1", [workspaceId])).rows[0]?.name ?? "";
+    const mailed = url !== null && (await identity.mailInvitation({ to: made.email, workspace, inviter: c.get("person").name, url }));
+    return c.json({ ...made, mailed }, 201);
   });
   app.get(`${W}/invitations`, async (c) => c.json({ invitations: await listInvitations(pool, await member(c), me(c)) }));
   app.delete(`${W}/invitations/:i`, async (c) => {
@@ -543,6 +594,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
     const open = opening(wanted["openLead"]);
     const led = open && (await pool.query("SELECT 1 FROM projects WHERE id = $1 AND lead_type = 'agent'", [param(c, "p")])).rowCount !== 0;
     const changed = await changeProject(feed, workspaceId, me(c), param(c, "p"), change);
+    await followLead(feed, workspaceId, changed.id, tell);
     if (open && !led) await greet(workspaceId, me(c), changed.id);
     return c.json(changed);
   });
@@ -578,6 +630,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       description: longText(wanted["description"] ?? "", "description"),
       status: status(wanted["status"] ?? "todo"),
       fileIds: someFiles(wanted["fileIds"], "a task") ?? [],
+      allowDuplicate: flag(wanted["allowDuplicate"], "allowDuplicate", false),
     };
     const key = c.req.header("idempotency-key") ?? null;
     if (key !== null && (key.length === 0 || key.length > KEY_MAX)) throw badRequest(`an idempotency key is 1 to ${KEY_MAX} characters`);
@@ -647,6 +700,7 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
       if (typeof wanted["duplicateOf"] !== "string") throw badRequest("duplicateOf must be a task");
       change.duplicateOf = id(wanted["duplicateOf"]);
     }
+    if (wanted["textRevision"] !== undefined) change.textRevision = count(wanted["textRevision"], "textRevision", 1_000_000_000) ?? undefined;
     return c.json(await changeTask(feed, workspaceId, actor(c), taskId, change, flag(wanted["start"], "start", true), tell));
   });
   app.post(`${W}/tasks/:t/move`, async (c) => {
@@ -785,6 +839,64 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.post(`${W}/comments/:c/resolve`, async (c) => c.json(await resolveComment(feed, await member(c), me(c), param(c, "c"), true)));
   app.delete(`${W}/comments/:c/resolve`, async (c) => c.json(await resolveComment(feed, await member(c), me(c), param(c, "c"), false)));
 
+  app.post(`${W}/quick-tasks`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const quick = { text: string(wanted["text"], "text"), projectId: wanted["projectId"] === undefined ? null : optionalId(wanted["projectId"]), fileIds: someFiles(wanted["fileIds"], "a task") ?? [] };
+    return c.json(await quickTask(feed, workspaceId, me(c), id(wanted["agentId"]), quick, tell.notify), 202);
+  });
+  app.post(`${W}/runs/:r/reassign`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await reassignRun(feed, workspaceId, me(c), param(c, "r"), id((await body(c))["agentId"]), tell), 201);
+  });
+  app.delete(`${W}/runs/:r/events`, async (c) => c.json(await clearEvents(feed, await member(c), me(c), param(c, "r"))));
+  app.put(`${W}/projects/:p/follow`, async (c) => {
+    await followProject(feed, await member(c), me(c), param(c, "p"), true);
+    return c.body(null, 204);
+  });
+  app.delete(`${W}/projects/:p/follow`, async (c) => {
+    await followProject(feed, await member(c), me(c), param(c, "p"), false);
+    return c.body(null, 204);
+  });
+  app.get(`${W}/projects/:p/activity`, async (c) => c.json(await projectActivity(pool, await member(c), me(c), param(c, "p"), c.req.query("cursor") ?? null)));
+  for (const [path, about] of [
+    [`${W}/comments/:c/reactions`, (c: Context<Env>) => ({ commentId: param(c, "c") })],
+    [`${W}/tasks/:t/reactions`, (c: Context<Env>) => ({ taskId: param(c, "t") })],
+  ] as const) {
+    app.post(path, async (c) => c.json(await react(feed, await member(c), actor(c), about(c), emojiOf((await body(c))["emoji"]), true)));
+    app.delete(path, async (c) => c.json(await react(feed, await member(c), actor(c), about(c), emojiOf(c.req.query("emoji")), false)));
+  }
+  app.post(`${W}/questions`, async (c) => {
+    const workspaceId = await member(c);
+    return c.json(await ask(feed, workspaceId, actor(c), questionOf(await body(c))), 201);
+  });
+  app.post(`${W}/comments/:c/answer`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    return c.json(await answerComment(feed, workspaceId, me(c), param(c, "c"), wanted["choices"], wanted["text"], tell), 201);
+  });
+  app.post(`${W}/chats/:c/messages/:m/answer`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    return c.json(await answerMessage(feed, workspaceId, me(c), param(c, "c"), param(c, "m"), wanted["choices"], wanted["text"], tell), 202);
+  });
+  app.post(`${W}/comments/:c/task`, async (c) => {
+    const workspaceId = await member(c);
+    const wanted = await body(c);
+    const source = await commentSource(pool, workspaceId, me(c), param(c, "c"));
+    const task = {
+      ...taskFields(wanted),
+      parentId: source.taskId,
+      title: title(wanted["title"] ?? source.title),
+      description: longText([wanted["description"] ?? "", source.quoted].filter((part) => part !== "").join("\n\n"), "description"),
+      status: status(wanted["status"] ?? "todo"),
+      fromCommentId: param(c, "c"),
+      allowDuplicate: flag(wanted["allowDuplicate"], "allowDuplicate", false),
+    };
+    const made = await createTask(feed, workspaceId, actor(c), task, flag(wanted["start"], "start", true), tell);
+    await announceSource(feed, param(c, "c"));
+    return c.json(made, 201);
+  });
   app.get(`${W}/runs/:r`, async (c) => c.json(await readRun(pool, await member(c), actor(c), param(c, "r"))));
   app.get(`${W}/runs/:r/events`, async (c) =>
     c.json(await readEvents(pool, await member(c), me(c), param(c, "r"), boundedInt(c.req.query("after"), 0, 2_147_483_647))),
@@ -810,6 +922,17 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   app.patch("/team/v1/machines/:m", async (c) => {
     const machineId = param(c, "m");
     return c.json(await renameMachine(pool, machineId, me(c), name((await body(c))["name"]), online));
+  });
+
+  app.get("/team/v1/machines/:m/kept", async (c) => {
+    const machineId = param(c, "m");
+    await owns(pool, machineId, me(c));
+    return c.json({ copies: await hub.kept(machineId) });
+  });
+  app.delete("/team/v1/machines/:m/kept/:name", async (c) => {
+    const machineId = param(c, "m");
+    await owns(pool, machineId, me(c));
+    return c.json({ copies: await hub.kept(machineId, param(c, "name")) });
   });
 
   app.post("/team/v1/machines/:m/tickets", async (c) => {

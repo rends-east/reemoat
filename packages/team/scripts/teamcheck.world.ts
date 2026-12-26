@@ -1,3 +1,4 @@
+import { mintSession } from "../../control-plane/src/sessions.js";
 import { createServer, type Server } from "node:http";
 import { connect, createServer as createTcpServer, type AddressInfo, type Server as TcpServer, type Socket } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -5,7 +6,6 @@ import { serve } from "@hono/node-server";
 import { WebSocket } from "ws";
 import { createControlPlaneApp } from "../../control-plane/src/app.js";
 import { activeSigningKeys, ensureSigningKey, issueTunnelKey, newApiKey, newId } from "../../control-plane/src/keys.js";
-import { TunnelRegistry } from "../../control-plane/src/relay/registry.js";
 import { applyControlPlaneSchema } from "../../control-plane/src/store.js";
 import { SignedTokenVerifier } from "../../../src/auth.js";
 import { MemoryEventStore } from "../../../src/events.js";
@@ -136,6 +136,8 @@ export interface World {
   databaseUrl: string;
   db: DatabaseSync;
   person(name: string): Person;
+  /** The same person signed in on the page rather than by a key. */
+  signedIn(who: Person): Person;
   machine(owner: Person, name: string): Machine;
   call(who: Person | null, method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer>;
   daemon(machine: Machine, options?: { slots?: number; localPort?: number }): Promise<Daemon>;
@@ -160,6 +162,8 @@ export interface Clock {
   githubApp: AppSettings;
   messengers: Record<string, MessengerHooks>;
   publicUrl: string;
+  workspaceCreation: "everyone" | "admins";
+  workspacesPerPerson: number;
 }
 
 export async function world(clock: Partial<Clock> = {}, secretKey: string | null = null): Promise<World> {
@@ -167,7 +171,7 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
   const db = new DatabaseSync(":memory:");
   applyControlPlaneSchema(db);
   ensureSigningKey(db);
-  const cp = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, relayUrl: "http://127.0.0.1:1", relay: new TunnelRegistry(), teamKey: TEAM_KEY });
+  const cp = createControlPlaneApp({ db, issuer: ISSUER, tokenTtlSeconds: 300, teamKey: TEAM_KEY });
   const identity = await new Promise<ReturnType<typeof serve>>((resolve) => {
     const started = serve({ fetch: cp.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
   });
@@ -179,7 +183,9 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
   const port = Number(new URL(team.url).port);
   const closers: (() => Promise<void>)[] = [];
 
-  const call: World["call"] = async (who, method, path, body, headers = {}) => {
+  const call: World["call"] = async (who, method, path, given, headers = {}) => {
+    // Most cases name every task "t"; the one about names says `allowDuplicate` itself.
+    const body = method === "POST" && /\/tasks$/.test(path) && typeof given === "object" && given !== null && !Array.isArray(given) ? { allowDuplicate: true, ...given } : given;
     const response = await fetch(`${team.url}/team/v1${path}`, {
       method,
       headers: { ...(who === null ? {} : { authorization: `Bearer ${who.key}` }), ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
@@ -208,6 +214,7 @@ export async function world(clock: Partial<Clock> = {}, secretKey: string | null
       db.prepare("INSERT INTO api_keys (id, user_id, prefix, key_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(newId("ak"), id, minted.prefix, minted.hash, Date.now());
       return { id, key: minted.key };
     },
+    signedIn: (who) => ({ id: who.id, key: mintSession(db, who.id, { ip: null, userAgent: null }, null).token }),
     machine: (owner, name) => {
       const id = newId("m");
       const now = Date.now();

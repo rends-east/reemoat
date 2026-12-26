@@ -66,7 +66,7 @@ export async function timeline(pool: pg.Pool, workspaceId: string, actor: Actor,
         (await db.query(`SELECT * FROM ${table} WHERE task_id = $1 ORDER BY ord DESC LIMIT ${PAGE + 1}`, [taskId])).rows;
       const comments = await newest("comments");
       const events = await newest("history");
-      const shownEvents = events.slice(0, PAGE).filter((row) => !(guest(sight) && /^(wakeup_|squad)/.test(String(row.kind))));
+      const shownEvents = events.slice(0, PAGE).filter((row) => !(guest(sight) && /^(wakeup_|squad|launch$)/.test(String(row.kind))));
       const said = shownEvents.reverse().map(
         (row) => ({ type: "event", id: row.id, at: Number(row.at), kind: row.kind, actor: { type: row.actor_type, id: row.actor_id }, data: row.data, ...(row.via === null ? {} : { via: { client: row.via } }) }) as Entry,
       );

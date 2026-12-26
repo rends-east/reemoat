@@ -363,7 +363,6 @@ check(
   rootVersion,
 );
 
-// The one manifest that leaves the repository: build-daemon.mjs copies it into the app's daemon payload.
 const protocolPkg = read("packages/protocol/package.json");
 check(
   "@reemoat/protocol names the version the workspace is at",
@@ -371,7 +370,7 @@ check(
   rootVersion,
 );
 
-// Copied into the payload beside protocol, so its dependencies must be the root's own, at the root's versions.
+// Consumed as source beside the daemon, so its dependencies must be the root's own, at the root's versions.
 const boardPkg = read("packages/board/package.json");
 check("@reemoat/board names the version the workspace is at", capture(boardPkg, VERSION_IN_MANIFEST), rootVersion);
 const boardDeps = (JSON.parse(boardPkg) as { dependencies?: Record<string, string> }).dependencies ?? {};
@@ -433,75 +432,55 @@ const repoUrl = capture(packageJson, /"url":\s*"git\+([^"]+?)(?:\.git)?"/);
 check("the source offer's URL is readable at all", sourceUrl !== null, true);
 check("the source offer names the repository this workspace says it is", sourceUrl, repoUrl);
 
-// The served version is asserted by relaycheck against the response; this fails only if that check disappears.
-const relaycheckSrc = read("scripts/relaycheck.ts");
+// The served version is asserted by identitycheck against the response; this fails only if that check disappears.
+const identitycheckSrc = read("scripts/identitycheck.ts");
 check(
-  "the served version is still asserted where relaycheck asserts it",
-  relaycheckSrc.includes("naming the version it is actually running"),
+  "the served version is still asserted where identitycheck asserts it",
+  identitycheckSrc.includes("naming the version it is actually running"),
   true,
 );
-process.stdout.write("  note  app.ts's VERSION literal is checked by relaycheck, against the response rather than the file\n");
-
-// The native shell's two version fields are not release sites; nativecheck asserts them, and this fails if it stops.
-const nativecheckSrc = read("scripts/nativecheck.ts");
-check(
-  "the native shell's two version fields are still asserted where nativecheck asserts them",
-  [
-    nativecheckSrc.includes("tauri.conf.json's version is a path rather than a literal"),
-    nativecheckSrc.includes("and it is the inert one"),
-  ],
-  [true, true],
-);
-process.stdout.write("  note  the native shell's version fields are checked by nativecheck; neither is a release site\n");
-
+process.stdout.write("  note  app.ts's VERSION literal is checked by identitycheck, against the response rather than the file\n");
 
 process.stdout.write("\nthe crypto primitives, declared twice so the payload resolves them\n");
 
-// The app's daemon payload gets its @noble packages from the root manifest only, so the root and @reemoat/protocol must declare the same set at the same exact version.
+// The daemon resolves its @noble packages from the root manifest, so the root and @reemoat/board declare the same set at the same exact version.
 const NOBLE_ENTRY = /"(@noble\/[a-z-]+)":\s*"([^"]+)"/g;
 const nobleFrom = (manifest: string): Map<string, string> =>
   new Map([...manifest.matchAll(NOBLE_ENTRY)].map((m) => [m[1] ?? "", m[2] ?? ""]));
 
 const rootNoble = nobleFrom(packageJson);
-const protocolNoble = nobleFrom(protocolPkg);
+const boardNoble = nobleFrom(read("packages/board/package.json"));
 
 report(
   "both manifests were found to declare @noble packages",
-  rootNoble.size > 0 && protocolNoble.size > 0,
-  `${rootNoble.size} on the root manifest, ${protocolNoble.size} on @reemoat/protocol`,
+  rootNoble.size > 0 && boardNoble.size > 0,
+  `${rootNoble.size} on the root manifest, ${boardNoble.size} on @reemoat/board`,
 );
 check(
   "the two manifests name the same @noble packages",
   [...rootNoble.keys()].sort(),
-  [...protocolNoble.keys()].sort(),
+  [...boardNoble.keys()].sort(),
 );
 check(
   "and every one of them is pinned to one version across both",
   [...rootNoble]
-    .filter(([name, version]) => protocolNoble.get(name) !== version)
-    .map(([name, version]) => `${name}: ${version} on the root, ${protocolNoble.get(name) ?? "absent"} on @reemoat/protocol`)
+    .filter(([name, version]) => boardNoble.get(name) !== version)
+    .map(([name, version]) => `${name}: ${version} on the root, ${boardNoble.get(name) ?? "absent"} on @reemoat/board`)
     .sort(),
   [],
 );
 check(
   "and pinned exactly rather than by range",
-  [...rootNoble, ...protocolNoble]
+  [...rootNoble, ...boardNoble]
     .filter(([, version]) => !/^\d+\.\d+\.\d+$/.test(version))
     .map(([name, version]) => `${name} ${version}`)
     .sort(),
   [],
 );
-// build-daemon.mjs states the rule beside the code that depends on it; this fails if that pointer is reworded away.
-check(
-  "and the staging script still says where that rule lives",
-  /`pincheck` holds the two declarations/.test(read("packages/native/scripts/build-daemon.mjs")),
-  true,
-);
-
 process.stdout.write("\nthe API-key ceiling, on both sides of the wire\n");
 
 // MAX_KEYS on the keys screen mirrors MAX_KEYS_PER_USER rather than fetching it, so the two must agree.
-const keysSection = read("packages/web/src/ui/settings/KeysSection.tsx");
+const keysSection = read("packages/web/src/team/account/AccountPage.tsx");
 const keyCeilingServer = capture(appTs, /^const MAX_KEYS_PER_USER = (\d+);$/m);
 const keyCeilingScreen = capture(keysSection, /^const MAX_KEYS = (\d+);$/m);
 check("the control plane's key ceiling is readable at all", keyCeilingServer !== null, true);
@@ -563,22 +542,6 @@ check(
   shipped.filter((name) => !existsSync(new URL(`plugins/${name}/server.js`, root))),
   [],
 );
-
-process.stdout.write("\nthe Node the native shell ships, against the floor this repository sets\n");
-
-// The staged Node is the one the shipped daemon runs, and node:sqlite needs 24, so engines.node is a hard floor here. Major only.
-const stageSrc = read("packages/native/scripts/build-daemon.mjs");
-const stagedNode = capture(stageSrc, /const NODE_VERSION = "v(\d+)\.\d+\.\d+";/);
-check("the staging script pins a Node version", stagedNode !== null, true);
-const enginesFloor = capture(read("package.json"), /"node":\s*">=(\d+)"/);
-check("and package.json states a floor", enginesFloor !== null, true);
-check(
-  "and the runtime that ships is not below it",
-  stagedNode !== null && enginesFloor !== null && Number(stagedNode) >= Number(enginesFloor),
-  true,
-);
-// An even major is LTS: the runtime inside a shipped app cannot be updated by its user.
-check("and it is an LTS line", stagedNode !== null && Number(stagedNode) % 2 === 0, true);
 
 process.stdout.write(failures === 0 ? "\nall green\n\n" : `\n${failures} FAILED\n\n`);
 process.exit(failures === 0 ? 0 : 1);

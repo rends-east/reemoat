@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { currentLayers, shortcutsEnabled } from "../../ui/overlay";
-import { useTouchGesture } from "../../ui/rowDrag";
+import { useTouchGesture } from "../../ui/touch";
 
 const SLOP_PX = 5;
 const HOLD_MS = 350;

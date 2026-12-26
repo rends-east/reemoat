@@ -36,13 +36,13 @@ await import("./daemoncheck.systems-and-harnesses.js");
 await import("./daemoncheck.contributions-and-launch.js");
 await import("./daemoncheck.agent-routes-and-capabilities.js");
 await import("./daemoncheck.agent-install.js");
-await import("./daemoncheck.e2ee.js");
-await import("./daemoncheck.devices.js");
-await import("./daemoncheck.approvals.js");
+await import("./daemoncheck.local-only.js");
 await import("./daemoncheck.announce.js");
 await import("./daemoncheck.command-runs.js");
 await import("./daemoncheck.team-link.js");
 await import("./daemoncheck.team-tools.js");
+await import("./daemoncheck.team-endings.js");
+await import("./daemoncheck.team-launches.js");
 await import("./daemoncheck.other-agents.js");
 
 finish();

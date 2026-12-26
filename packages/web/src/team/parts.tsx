@@ -1,5 +1,5 @@
 import {
-  CalendarDays, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleEllipsis, CircleX, Construction, TriangleAlert,
+  CalendarDays, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleEllipsis, CircleX, TriangleAlert,
 } from "lucide-react";
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +11,6 @@ import { LAYER, useDismissible } from "../ui/overlay";
 import { X } from "lucide-react";
 import { usePicture } from "./account/pictures";
 import { TeamContext } from "./context";
-import { href } from "./route";
 import { liveStatuses, statusOf, SYSTEM, type Status } from "./statuses";
 import { dayWords, overdue } from "./ties";
 export { AgentAvatar } from "./agents/Avatar";
@@ -185,21 +184,6 @@ export function duration(ms: number): string {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-export function NotBuilt({ title }: { title: string }): ReactNode {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-raised text-muted">
-        <Icon as={Construction} size={22} />
-      </span>
-      <h2 className="text-lg font-semibold">{title} is not built yet</h2>
-      <p className="max-w-sm text-sm text-muted">This section is part of the design and arrives in a later step.</p>
-      <a href={href.board} className="text-sm underline decoration-edge-strong underline-offset-2 hover:decoration-fg">
-        Back to the board
-      </a>
-    </div>
-  );
 }
 
 export function Modal({

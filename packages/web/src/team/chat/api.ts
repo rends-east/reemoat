@@ -18,6 +18,7 @@ export interface ChatApi {
   drafts(w: string): Promise<ChatDraft[]>;
   dropDraft(w: string, d: string): Promise<void>;
   read(w: string, c: string): Promise<void>;
+  answer(w: string, c: string, m: string, choices: string[], text: string): Promise<void>;
 }
 
 const filed = <T extends { files?: unknown }>(one: T): T => ({ ...one, files: readFiles(one.files) });
@@ -44,5 +45,6 @@ export function realChat(): ChatApi {
     drafts: async (w) => (await call<{ drafts: ChatDraft[] }>("GET", at(w, "/drafts"))).drafts.map(filed),
     dropDraft: (w, d) => call("DELETE", at(w, `/drafts/${encodeURIComponent(d)}`)),
     read: (w, c) => call("POST", one(w, c, "/read"), {}),
+    answer: async (w, c, m, choices, text) => void (await call("POST", one(w, c, `/messages/${encodeURIComponent(m)}/answer`), { choices, text })),
   };
 }

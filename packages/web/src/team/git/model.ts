@@ -79,7 +79,9 @@ export function autoLine(said: AutoComplete, pulls: readonly Pull[], status: (id
           ? `Every ${noun} is merged.`
           : said.state === "issue_disabled"
             ? "Merging does not move this task."
-            : null;
+            : said.state === "not_in_workflow"
+              ? "No move will happen: this project's process has no such status."
+              : null;
   return { words, unlink };
 }
 

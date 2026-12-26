@@ -149,7 +149,15 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
     const chosen = window.getSelection();
     const text = chosen?.toString().trim() ?? "";
     if (text === "" || read.current?.contains(chosen!.anchorNode) !== true) return null;
-    const found = anchor(content, text);
+    // The words around it say which of a repeated phrase was meant.
+    const range = chosen!.getRangeAt(0);
+    const before = document.createRange();
+    before.selectNodeContents(read.current);
+    before.setEnd(range.startContainer, range.startOffset);
+    const after = document.createRange();
+    after.selectNodeContents(read.current);
+    after.setStart(range.endContainer, range.endOffset);
+    const found = anchor(content, text, before.toString().slice(-64), after.toString().slice(0, 64));
     return { start: found?.start ?? 0, end: found?.end ?? 0, text };
   };
 

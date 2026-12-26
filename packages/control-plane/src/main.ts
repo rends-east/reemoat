@@ -5,7 +5,6 @@ import { isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createControlPlaneApp, drainDeferred, DEFAULT_TOKEN_TTL_SECONDS, MIN_TOKEN_TTL_SECONDS } from "./app.js";
-import { pruneApprovals } from "./approvals.js";
 import { pruneDevices } from "./devices.js";
 import { pruneEmailTokens } from "./emails.js";
 import {
@@ -19,17 +18,13 @@ import {
   wrapStoredKeys,
 } from "./keys.js";
 import { pruneMailOutbox, startMailPump } from "./mail/outbox.js";
-import { DEFAULT_TRUSTED_PROXY_HOPS, forwardingIgnored } from "./net.js";
+import { DEFAULT_TRUSTED_PROXY_HOPS, forwardingIgnored, isBrowserReachable } from "./net.js";
 import { socketDialer } from "./mail/smtp.js";
 import { checkPasswordPolicy, generatePassword, hashPassword } from "./password.js";
 import { pruneRegistrations } from "./registration.js";
 import { mailConfigured, readSetting, registrationMode } from "./settings.js";
 import { pruneSessions } from "./sessions.js";
-import { createRelayListener } from "./relay/listener.js";
 import { MIN_SECRET_KEY_CHARS, sealingKey } from "./totp.js";
-import { isBrowserReachable, parseRelayUrls } from "./relay/routing.js";
-import { DEFAULT_RELAY_ID, dbRelayView } from "./relay/presence.js";
-import { TunnelRegistry, type RelayView } from "./relay/registry.js";
 import { openControlStore, type ControlStore } from "./store.js";
 import { ensureTrustRoot, newestStatement, statementIsCurrent } from "./trustroot.js";
 import { describeError } from "../../../src/http.js";
@@ -48,8 +43,6 @@ function threadpoolNote(): string {
 }
 
 const DEFAULT_PORT = 7888;
-const DEFAULT_RELAY_PORT = 7889;
-const DEFAULT_RELAY_HOST = "0.0.0.0";
 /** Loopback by default: this service holds the key that signs every token in the fleet. */
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_DB = join(homedir(), ".reemoat", "control-plane.db");
@@ -61,42 +54,6 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   process.exit(2);
 }
 const host = process.env["REEMOAT_CP_HOST"] ?? DEFAULT_HOST;
-
-const relayMode = (process.env["REEMOAT_CP_RELAY_MODE"] ?? "embedded").trim() || "embedded";
-if (relayMode !== "embedded" && relayMode !== "external" && relayMode !== "none") {
-  console.error(
-    `REEMOAT_CP_RELAY_MODE must be "embedded", "external" or "none", got "${relayMode}".\n` +
-      "  embedded: this process holds the tunnels (the default, and what `pnpm cp` runs).\n" +
-      "  external: a separate relay process does, and this one reads presence from the database.\n" +
-      "  none: this install has no relay; daemons are given no address to dial.",
-  );
-  process.exit(2);
-}
-const relayEmbedded = relayMode === "embedded";
-
-// Under `none` the address is not read, so one left in the env file cannot reach a daemon.
-const relayUrl = relayMode === "none" ? null : (process.env["REEMOAT_CP_RELAY_URL"] ?? "").trim();
-if (relayUrl !== null && relayUrl.length === 0) {
-  console.error(
-    "REEMOAT_CP_RELAY_URL is required.\n" +
-      "  Every daemon dials it and every request to a machine goes through it, so a\n" +
-      "  control plane without one is a fleet nobody can reach. Set it to the origin\n" +
-      "  daemons and browsers see this service at, e.g. https://relay.example\n" +
-      "  An install that has no relay says REEMOAT_CP_RELAY_MODE=none instead.",
-  );
-  process.exit(2);
-}
-if (relayUrl !== null && !isBrowserReachable(relayUrl)) {
-  console.error(
-    `REEMOAT_CP_RELAY_URL must be an absolute http:// or https:// URL, got "${relayUrl}".\n` +
-      "  Browsers reach machines through this, and they need a scheme fetch() accepts:\n" +
-      "  `machine.ts` probes it with fetch(new URL(\"/health\", base)) and derives the\n" +
-      "  WebSocket URL itself — https becomes wss, and **anything else becomes plain ws**.\n" +
-      "  So a wss:// value here does not merely fail the probe, it downgrades the stream.\n" +
-      "  e.g. https://relay.example",
-  );
-  process.exit(2);
-}
 
 // Refused rather than defaulted: a wrong hop count collapses every caller into one throttle bucket. See net.ts.
 const trustedProxyHops = Number.parseInt(
@@ -115,37 +72,6 @@ if (!Number.isInteger(trustedProxyHops) || trustedProxyHops < 0 || trustedProxyH
   process.exit(2);
 }
 
-// Where a browser reaches each relay (https, never wss); REEMOAT_CP_RELAY_URL stays the one name daemons dial.
-const relayUrls = relayUrl === null ? null : parseRelayUrls(process.env["REEMOAT_CP_RELAY_URLS"]);
-if (relayUrls === "invalid") {
-  console.error(
-    `REEMOAT_CP_RELAY_URLS must be a comma-separated list of <relay-id>=<absolute url>, got ` +
-      `"${process.env["REEMOAT_CP_RELAY_URLS"]}".\n` +
-      "  Each id is a relay's REEMOAT_CP_RELAY_ID and each url is where a *browser*\n" +
-      "  reaches that relay — http:// or https://, never ws:// or wss://, because the\n" +
-      "  client derives the WebSocket scheme itself. e.g.\n" +
-      "  relay-1=https://r1.example,relay-2=https://r2.example\n" +
-      "  Leave it unset while there is one relay; REEMOAT_CP_RELAY_URL is then the answer.",
-  );
-  process.exit(2);
-}
-
-// Must match relay/main.ts's slot name when the relay is external.
-const relayId = (process.env["REEMOAT_CP_RELAY_ID"] ?? DEFAULT_RELAY_ID).trim() || DEFAULT_RELAY_ID;
-
-const relayHost = process.env["REEMOAT_CP_RELAY_HOST"] ?? DEFAULT_RELAY_HOST;
-const relayPort = Number.parseInt(process.env["REEMOAT_CP_RELAY_PORT"] ?? String(DEFAULT_RELAY_PORT), 10);
-if (!Number.isInteger(relayPort) || relayPort < 1 || relayPort > 65535) {
-  console.error(`REEMOAT_CP_RELAY_PORT must be a valid port, got "${process.env["REEMOAT_CP_RELAY_PORT"]}"`);
-  process.exit(2);
-}
-if (relayEmbedded && relayPort === port) {
-  console.error(
-    `REEMOAT_CP_RELAY_PORT (${relayPort}) must differ from REEMOAT_CP_PORT (${port}).\n` +
-      "  They are separate listeners so that publishing the relay does not publish /v1/admin/* with it.",
-  );
-  process.exit(2);
-}
 const issuer = (process.env["REEMOAT_CP_ISSUER"] ?? DEFAULT_ISSUER).trim() || DEFAULT_ISSUER;
 const dbPath = resolveDbPath(process.env["REEMOAT_CP_DB"]);
 
@@ -174,7 +100,6 @@ try {
   process.exit(2);
 }
 
-// This process alone reads it: the relay shares the database file and must hold nothing that opens a private key.
 const keySecret = process.env["REEMOAT_CP_KEY_SECRET"] ?? "";
 configureKeySecret(keySecret.length > 0 ? keySecret : null);
 // Asked before anything signs: a key that will not open is a refusal to start, never a fresh key minted beside it.
@@ -225,7 +150,7 @@ if (userCount === 0) {
   }
   const passwordHash = await hashPassword(password, "authenticated");
 
-  // deploy/install.sh scrapes the `API key:` line into cpctl.env, and imagecheck asserts it is printed once.
+  // deploy/team.sh scrapes the `API key:` line into cpctl.env, and imagecheck asserts it is printed once.
   const userId = newId("u");
   const key = newApiKey();
   const now = Date.now();
@@ -247,7 +172,7 @@ if (userCount === 0) {
   console.log("");
   console.log(`  bootstrapped admin user "${name}" (${userId})`);
   console.log(`  API key: ${key.key}`);
-  // install.sh scrapes /^ *admin password: / and takes the last field: that prefix may appear only on a line carrying the password.
+  // team.sh scrapes /^ *admin password: / and takes the last field: that prefix may appear only on a line carrying the password.
   if (generated) console.log(`  admin password: ${password}`);
   else console.log("  admin password source: REEMOAT_CP_BOOTSTRAP_ADMIN_PASSWORD (not printed here)");
   console.log("  Shown once and only hashes are stored. Save them now.");
@@ -273,7 +198,6 @@ pruneEmailTokens(store.db);
 pruneMailOutbox(store.db);
 pruneEnrollmentCodes(store.db);
 pruneDevices(store.db);
-pruneApprovals(store.db);
 
 const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const sweepTimer = setInterval(() => {
@@ -284,18 +208,11 @@ const sweepTimer = setInterval(() => {
     pruneMailOutbox(store.db);
     pruneEnrollmentCodes(store.db);
     pruneDevices(store.db);
-    pruneApprovals(store.db);
   } catch (error) {
     console.error(`sweep failed: ${describeError(error)}`);
   }
 }, SWEEP_INTERVAL_MS);
 sweepTimer.unref();
-
-const tunnels = relayEmbedded
-  ?
-    new TunnelRegistry((event, detail) => console.error(`relay: ${event} ${detail}`), null, relayId)
-  : null;
-const relayView: RelayView | null = relayUrl === null ? null : (tunnels ?? dbRelayView(store.db));
 
 // Only the gate is served, never the app; a missing build is survivable.
 const gateRoot = fileURLToPath(new URL("../../web/dist-gate", import.meta.url));
@@ -369,12 +286,9 @@ const app = createControlPlaneApp({
   db: store.db,
   issuer,
   tokenTtlSeconds,
-  relayUrl,
-  relay: relayView,
   bootstrapScript,
   mail: mailPump,
   trustedProxyHops,
-  relayUrls,
   pluginCatalogueUrl: pluginCatalogueUrl !== null && isBrowserReachable(pluginCatalogueUrl) ? pluginCatalogueUrl : null,
   gateRoot,
   appDownloadUrl: appDownloadUrl !== null && isBrowserReachable(appDownloadUrl) ? appDownloadUrl : null,
@@ -427,34 +341,12 @@ const server = serve({ fetch: fetchWithProxyWarning, hostname: host, port }, (in
   console.log(threadpoolNote());
   console.log(`state: ${dbPath}`);
   console.log(
-    relayUrl === null
-      ? "relay: none — daemons are given no address to dial"
-      : relayEmbedded
-      ? `relay: ${relayUrl} (listening on ${relayHost}:${relayPort})`
-      : `relay: ${relayUrl} (external — tunnels are held by another process; presence read from ${dbPath})`,
-  );
-  if (relayUrls !== null && relayEmbedded) {
-    console.warn(
-      "REEMOAT_CP_RELAY_URLS is set while REEMOAT_CP_RELAY_MODE is embedded, so it does\n" +
-        "  nothing: this process holds the tunnels itself and can only ever route to\n" +
-        "  itself. A fleet with more than one relay runs the API with\n" +
-        "  REEMOAT_CP_RELAY_MODE=external. See deploy/RELAYS.md.",
-    );
-  }
-  if (relayUrls !== null && !relayEmbedded) {
-    const named = Object.entries(relayUrls)
-      .map(([id, url]) => `${id} → ${url}`)
-      .join(", ");
-    console.log(`browsers are routed per machine: ${named}`);
-    console.log(`  this relay answers as "${relayId}"; a machine on any other id falls back to ${relayUrl}`);
-  }
-  console.log(
     existsSync(gateRoot)
       ? `gate: ${gateRoot}`
       : `gate: NOT BUILT (${gateRoot}) — sign-up and password recovery links will not open.\n` +
         "  Build it with: pnpm --filter @reemoat/web build:gate",
   );
-  console.log("web ui: none — this is the API and the relay; the Reemoat app is the client");
+  console.log("web ui: none here — the team server serves the page");
 
   const registration = readSetting(store.db, "registration.enabled");
   const mode = registrationMode(store.db);
@@ -484,30 +376,11 @@ const server = serve({ fetch: fetchWithProxyWarning, hostname: host, port }, (in
   }
 });
 
-const relay =
-  tunnels === null
-    ? null
-    : createRelayListener({
-        db: store.db,
-        issuer,
-        host: relayHost,
-        port: relayPort,
-        registry: tunnels,
-        onEvent: (event, detail) => console.error(`relay: ${event} ${detail}`),
-        // listen fails asynchronously: without this, EADDRINUSE crashes after the one-time bootstrap key was printed.
-        onListenError: (error) => {
-          const detail = error.code === "EADDRINUSE" ? " — already in use" : "";
-          console.error(`relay: cannot listen on ${relayHost}:${relayPort}${detail}`);
-          console.error("set REEMOAT_CP_RELAY_PORT to a free port, or run the relay as its own service");
-          process.exit(2);
-        },
-      });
-
 process.on("unhandledRejection", (reason) => {
   console.error("unhandled rejection:", reason);
 });
 
-// Logs and continues: one stray socket error must not take every tunnel down.
+// Logs and continues: one stray socket error must not take the server down.
 process.on("uncaughtException", (error) => {
   console.error("uncaught exception (continuing):", error);
 });
@@ -521,7 +394,6 @@ function shutdown(signal: string): void {
   }
   shuttingDown = true;
   console.error(`\n${signal}: stopping`);
-  relay?.close();
   server.close();
   // Before store.close(); an interrupted send is safe because the outbox row is leased.
   mailPump.stop();

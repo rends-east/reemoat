@@ -5,7 +5,8 @@ import * as acp from "@agentclientprotocol/sdk";
 import type { AgentHandle, AgentProcess } from "../runtime/types.js";
 import type { AgentLaunchConfig } from "./agents.js";
 import type { AgentRouting } from "./systems.js";
-import { AIR_CLIENT_CAPABILITY, ASYNC_TASK_MARKER, ASYNC_TASK_UPDATES, agentAdvertisesAsyncTasks } from "./asynctasks.js";
+import { ASYNC_TASK_MARKER, ASYNC_TASK_UPDATES, agentAdvertisesAsyncTasks } from "./asynctasks.js";
+import { airCapability } from "./sessionfailure.js";
 import {
   CURSOR_ASK_QUESTION,
   CURSOR_CREATE_PLAN,
@@ -358,7 +359,7 @@ export class AcpClient {
             // Absence is the only way to decline: there is no form false.
             ...(elicitation ? { elicitation: { form: {} } } : {}),
             // See acp/asynctasks.ts. Declaring it also adds the backgrounded marker that readBackgroundedMarker reads.
-            _meta: { ...AIR_CLIENT_CAPABILITY, ...clientMetaFor(config.id) },
+            _meta: { ...airCapability(config.id), ...clientMetaFor(config.id) },
           },
           clientInfo: { name: "reemoat", version: "0.0.0" },
         }),

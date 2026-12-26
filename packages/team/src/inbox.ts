@@ -19,11 +19,14 @@ export interface Row {
   docId?: string;
   autopilotId?: string;
   agentId?: string;
+  projectId?: string;
   key: string | null;
   title: string;
   unread: boolean;
   kind: string | null;
   level: string | null;
+  /** Of every notice not yet read, the newest one or not. */
+  unreadKinds: string[];
   actor: { type: string; id: string } | null;
   at: number;
   commentId: string | null;
@@ -54,7 +57,7 @@ function query(sight: Sight) {
   const seen = taskCondition(sight, params, "t.project_id");
   const own = "i.workspace_id = $1 AND i.user_id = $2 AND $3::bigint > 0";
   const task = `t.id IS NOT NULL AND ${seen}`;
-  const either = guest(sight) ? `i.doc_id IS NULL AND i.autopilot_id IS NULL AND ${task}` : `(i.doc_id IS NOT NULL OR i.autopilot_id IS NOT NULL OR i.agent_id IS NOT NULL OR (${task}))`;
+  const either = guest(sight) ? `i.doc_id IS NULL AND i.autopilot_id IS NULL AND ${task}` : `(i.doc_id IS NOT NULL OR i.autopilot_id IS NOT NULL OR i.agent_id IS NOT NULL OR (i.project_id IS NOT NULL AND ${seen.replaceAll("t.project_id", "i.project_id")}) OR (${task}))`;
   return {
     params,
     bind: (value: unknown): string => `$${params.push(value)}`,
@@ -77,7 +80,8 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
     "SELECT n.comment_id, n.run_id FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.read_to AND NOT n.retired " +
     "AND (n.comment_id IS NOT NULL OR n.kind = 'task_failed') ORDER BY n.ord LIMIT 1";
   const found = await db.query(
-    `SELECT i.task_id, i.doc_id, i.autopilot_id, i.agent_id, i.unread, i.snoozed_until, i.archived_at, ${SORT} AS at, t.number, t.title, x.kind, x.level, x.actor_type, x.actor_id, x.comment_id, x.run_id, x.details, ` +
+    `SELECT i.task_id, i.doc_id, i.autopilot_id, i.agent_id, i.project_id, i.unread, i.snoozed_until, i.archived_at, ${SORT} AS at, t.number, t.title, x.kind, x.level, x.actor_type, x.actor_id, x.comment_id, x.run_id, x.details, ` +
+      `ARRAY(SELECT DISTINCT n.kind FROM notices n WHERE n.task_id = i.task_id AND n.user_id = i.user_id AND n.ord > i.read_to AND NOT n.retired) AS unread_kinds, ` +
       `c.text, o.comment_id AS old_comment, o.run_id AS old_run ${FROM} ${narrow === "" ? "LEFT JOIN" : "JOIN"} LATERAL (${shown}) x ON true ` +
       `LEFT JOIN LATERAL (${oldest}) o ON true LEFT JOIN comments c ON c.id = x.comment_id AND NOT c.deleted WHERE ${where} ORDER BY ${order} ${limit}`,
     built.params,
@@ -89,11 +93,12 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
       unread: row.unread,
       kind: row.kind,
       level: row.level,
+      unreadKinds: row.unread ? row.unread_kinds : [],
       actor: row.actor_type === null ? null : { type: row.actor_type, id: row.actor_id },
       at: Number(row.at),
       commentId: row.comment_id,
       runId: row.run_id,
-      excerpt: row.doc_id !== null ? excerpt(row.details?.excerpt ?? "") : row.autopilot_id !== null || row.agent_id !== null ? null : row.text === null ? null : excerpt(row.text),
+      excerpt: row.doc_id !== null ? excerpt(row.details?.excerpt ?? "") : row.autopilot_id !== null || row.agent_id !== null || row.project_id !== null ? null : row.text === null ? null : excerpt(row.text),
       details: row.details,
       snoozedUntil: row.snoozed_until === null || Number(row.snoozed_until) <= Number(built.params[2]) ? null : Number(row.snoozed_until),
       archivedAt: row.archived_at === null ? null : Number(row.archived_at),
@@ -103,10 +108,11 @@ async function rows(db: pg.PoolClient, sight: Sight, built: ReturnType<typeof qu
 }
 
 /** A row is of a task, a document or an autopilot; the last two keep their title in the notice. */
-function about(row: pg.QueryResultRow, sight: Sight): Pick<Row, "taskId" | "docId" | "autopilotId" | "agentId" | "key" | "title"> {
+function about(row: pg.QueryResultRow, sight: Sight): Pick<Row, "taskId" | "docId" | "autopilotId" | "agentId" | "projectId" | "key" | "title"> {
   if (row.doc_id !== null) return { docId: row.doc_id, taskId: null, key: null, title: row.details?.title ?? "" };
   if (row.autopilot_id !== null) return { autopilotId: row.autopilot_id, taskId: null, key: null, title: row.details?.title ?? "" };
   if (row.agent_id !== null) return { agentId: row.agent_id, taskId: null, key: null, title: row.details?.title ?? "" };
+  if (row.project_id !== null) return { projectId: row.project_id, taskId: null, key: null, title: row.details?.title ?? "" };
   return { taskId: row.task_id, key: `${sight.prefix}-${row.number}`, title: row.title };
 }
 
@@ -161,8 +167,8 @@ export async function archivedRows(pool: pg.Pool, workspaceId: string, userId: s
     const page = found.slice(0, limit);
     const last = page.at(-1);
     if (found.length <= limit || last === undefined) return { rows: page, next: null };
-    const stood = (await db.query("SELECT sort_at FROM inbox WHERE task_id = $1 AND user_id = $2", [last.docId ?? last.autopilotId ?? last.agentId ?? last.taskId, userId])).rows[0].sort_at;
-    return { rows: page, next: Buffer.from(`${mark} ${stood} ${last.docId ?? last.autopilotId ?? last.agentId ?? last.taskId}`).toString("base64url") };
+    const stood = (await db.query("SELECT sort_at FROM inbox WHERE task_id = $1 AND user_id = $2", [last.docId ?? last.autopilotId ?? last.agentId ?? last.projectId ?? last.taskId, userId])).rows[0].sort_at;
+    return { rows: page, next: Buffer.from(`${mark} ${stood} ${last.docId ?? last.autopilotId ?? last.agentId ?? last.projectId ?? last.taskId}`).toString("base64url") };
   });
 }
 
@@ -196,8 +202,8 @@ async function own<T>(feed: Feed, workspaceId: string, userId: string, work: (un
 async function heldRow(db: pg.PoolClient, sight: Sight, id: string): Promise<{ project: string | null | undefined; taskId: string | null; docId?: string; autopilotId?: string; agentId?: string; task: pg.QueryResultRow | null }> {
   const other = guest(sight)
     ? undefined
-    : (await db.query("SELECT doc_id, autopilot_id, agent_id FROM inbox WHERE task_id = $1 AND user_id = $2 AND workspace_id = $3 AND (doc_id IS NOT NULL OR autopilot_id IS NOT NULL OR agent_id IS NOT NULL)", [id, sight.userId, sight.workspaceId])).rows[0];
-  if (other !== undefined) return { project: undefined, taskId: null, ...(other.doc_id !== null ? { docId: id } : other.agent_id !== null ? { agentId: other.agent_id as string } : { autopilotId: id }), task: null };
+    : (await db.query("SELECT doc_id, autopilot_id, agent_id, project_id FROM inbox WHERE task_id = $1 AND user_id = $2 AND workspace_id = $3 AND (doc_id IS NOT NULL OR autopilot_id IS NOT NULL OR agent_id IS NOT NULL OR project_id IS NOT NULL)", [id, sight.userId, sight.workspaceId])).rows[0];
+  if (other !== undefined) return { project: undefined, taskId: null, ...(other.doc_id !== null ? { docId: id } : other.agent_id !== null ? { agentId: other.agent_id as string } : other.project_id !== null ? {} : { autopilotId: id }), task: null };
   const task = await heldTask(db, sight, id);
   return { project: task.project_id, taskId: id, task };
 }

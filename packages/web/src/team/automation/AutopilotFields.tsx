@@ -5,7 +5,7 @@ import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
 import { AssigneeLabel, runnerItems } from "../board/Assign";
 import { useApp } from "../context";
 import { AREA, Choice, Labelled, Pick, QuietFields } from "./Fields";
-import type { Draft } from "./form";
+import { pickedSubscribers, type Draft } from "./form";
 import { squadOfValue, startWords } from "../squads/words";
 import { quietWords } from "./words";
 
@@ -65,7 +65,7 @@ export function AutopilotFields({ draft, writes, onChange }: { draft: Draft; wri
                     type="checkbox"
                     className={CHECKBOX}
                     checked={draft.subscribers.includes(one.userId)}
-                    onChange={(event) => set({ subscribers: event.target.checked ? [...draft.subscribers, one.userId] : draft.subscribers.filter((other) => other !== one.userId) })}
+                    onChange={(event) => set({ subscribers: pickedSubscribers(draft.subscribers, people.map((other) => other.userId), one.userId, event.target.checked) })}
                   />
                   <span className="min-w-0 truncate">{one.name || one.email}</span>
                 </label>

@@ -3,8 +3,9 @@
 const PIECES = 10;
 export const REST = "The rest is in reemoat.";
 
-/** Nothing the agent wrote may call a whole group. */
-export const plainMentions = (text: string): string => text.replace(/<!(channel|here|everyone)[^>]*>/g, "$1").replace(/@(?=(all|channel|here|everyone)\b)/gi, "@\u200b");
+/** A mention is its name, and nothing the agent wrote may call a whole group. */
+export const plainMentions = (text: string): string =>
+  text.replace(/\[([^\]]*)\]\(mention:\/\/[^)]*\)/g, "$1").replace(/<!(channel|here|everyone)[^>]*>/g, "$1").replace(/@(?=(all|channel|here|everyone)\b)/gi, "@\u200b");
 
 export function linkTasks(text: string, prefix: string, url: string | null, tasks: ReadonlyMap<number, string>): string {
   if (url === null) return text;

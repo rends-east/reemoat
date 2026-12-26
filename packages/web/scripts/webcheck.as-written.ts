@@ -1,6 +1,5 @@
 import { createElement } from "react";
 import { drawnRuns } from "@reemoat/protocol";
-import type { MachineConnection } from "../src/machine.js";
 import { check, report } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 
@@ -21,11 +20,6 @@ process.stdout.write("\nwhat a card being approved may not hide\n");
   check("a CRLF is a line's end, a CR alone hides the line before it", [said("one\r\ntwo\r"), said("rm -rf ~\recho hi")], ["one\r\ntwo\r", "rm -rf ~[U+000D]echo hi"]);
   check("and nothing at all is one empty run", drawnRuns(""), [{ text: "", hidden: false }]);
 
-  const card = stripComments(srcFile("ui/PermissionCard.tsx"));
-  check("no box on the card is a bare <pre>: each says there is more, and names what it hides", /<pre\b/.test(card), false);
-  for (const field of ["context.command", "context.body", "context.target", "context.rawInput"]) {
-    report(`${field} goes through that box`, card.includes(`<Verbatim text={${field}}`), "ui/PermissionCard.tsx");
-  }
   report("a diff's words are named the same way", (stripComments(srcFile("ui/DiffView.tsx")).match(/<Drawn\b/g) ?? []).length >= 4, "ui/DiffView.tsx");
 }
 
@@ -77,10 +71,6 @@ process.stdout.write("\nan Enter that ends a word, and a paste that is words\n")
   check("so it sends nothing", [shouldSend({ ...enter, keyCode: 229 }), shouldSend({ ...enter, keyCode: 13 })], [false, true]);
   const field = (key: string, keyCode: number, isComposing: boolean): boolean => entered({ key, keyCode, nativeEvent: { isComposing } });
   check("and submits no field", [field("Enter", 13, false), field("Enter", 229, false), field("Enter", 13, true), field("a", 65, false)], [true, false, false, false]);
-  for (const file of ["ui/AgentBuilder.tsx", "ui/NewSession.tsx", "ui/SessionMenu.tsx", "ui/settings/AgentsPanel.tsx", "ui/board/TaskScreen.tsx"]) {
-    const source = stripComments(srcFile(file));
-    check(`${file} asks that of every Enter`, [/entered\(/.test(source), /event\.key === "Enter"/.test(source)], [true, false]);
-  }
 
   const picture = [{ type: "image/png" }];
   check("cells copied from a spreadsheet are their text, not the picture beside it", pasteIsText(picture, "1\t2", "<table><tr><td>1</td><td>2</td></tr></table>"), true);
@@ -89,32 +79,3 @@ process.stdout.write("\nan Enter that ends a word, and a paste that is words\n")
   check("a file copied in Finder is the file", [pasteIsText(picture, "photo.png", ""), pasteIsText([{ type: "application/pdf" }], "a", "<p>a</p>")], [false, false]);
 }
 
-process.stdout.write("\na command's output on a link that comes and goes\n");
-{
-  const { RunAttach } = await import("../src/runSocket.js");
-  const real = globalThis.setTimeout;
-  const waits: number[] = [];
-  const states: string[] = [];
-  let dials = 0;
-  // Every wait is taken at once, so a minute of retrying is a few ticks.
-  globalThis.setTimeout = ((run: () => void, ms?: number) => {
-    waits.push(ms ?? 0);
-    return real(run, 0);
-  }) as typeof setTimeout;
-  try {
-    const machine = {
-      ensureToken: async () => {
-        dials += 1;
-        throw new Error("offline");
-      },
-      resolveRoute: async () => null,
-    } as unknown as MachineConnection;
-    const attach = new RunAttach(machine, "r_1", 0, { hello: () => {}, output: () => {}, exit: () => {}, state: (state) => states.push(state) });
-    while (dials < 12) await new Promise((resolve) => real(resolve, 1));
-    attach.close();
-  } finally {
-    globalThis.setTimeout = real;
-  }
-  check("four misses say it cannot be reached", states.slice(0, 5), ["connecting", "connecting", "connecting", "connecting", "gone"]);
-  report("and it goes on asking, never more than eight seconds apart", dials >= 12 && Math.max(...waits) === 8_000, `${dials} dials, longest wait ${Math.max(...waits)} ms`);
-}

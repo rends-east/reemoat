@@ -8,11 +8,10 @@ import { InlineCode, Markdown, OutsideLink } from "../../ui/Markdown";
 import { useApp } from "../context";
 import { FileList } from "../fileUi";
 import type { TeamFile } from "../types";
-import { href } from "../route";
-import { useDocs } from "./hooks";
-import { hasTaskLink, taskBox, titled } from "./model";
+import { APP_LINKS } from "../LinkedChip";
+import { fileLinks, hasTaskLink, taskBox } from "./model";
 
-const MENTION = /^mention:\/\/(agent|member|all|doc|task|project)\/([\w-]+)$/;
+const MENTION = /^mention:\/\/(agent|member|all|doc|task|project)\/[\w-]+$/;
 const ATTACHMENT = /^attachment:\/\/([\w-]+)$/;
 
 /** A file named in the text, fetched by ticket like every other. */
@@ -35,25 +34,14 @@ function Attached({ id, name }: { id: string; name: string }): ReactNode {
   return <FileList files={[file]} readOnly />;
 }
 
-function Chip({ type, id, children }: { type: string; id: string; children: ReactNode }): ReactNode {
-  const { state } = useApp();
-  const docs = useDocs();
-  const doc = type === "doc" ? docs.docs.find((one) => one.id === id) : undefined;
-  const task = type === "task" ? state.tasks.find((one) => one.id === id) : undefined;
-  const to = doc !== undefined ? href.doc(id) : task !== undefined ? href.task(id) : type === "project" && state.projects.some((one) => one.id === id) ? href.project(id) : null;
-  const words = doc !== undefined ? titled(doc.title) : children;
-  if (to === null) return <span className="rounded-full bg-raised px-1.5 font-medium">{words}</span>;
-  return (
-    <a href={to} className="rounded-full bg-raised px-1.5 font-medium underline-offset-2 hover:underline">
-      {words}
-    </a>
-  );
+function Chip({ children }: { children: ReactNode }): ReactNode {
+  return <span className="rounded-full bg-raised px-1.5 font-medium">{children}</span>;
 }
 
 /** A document as read: GFM, task boxes that can be ticked, files, and links to what the workspace holds. */
 export function Rendered({ content, onToggle, onTask }: { content: string; onToggle?: (line: number) => void; onTask?: (line: number, text: string) => void }): ReactNode {
   // Line numbers are the source's still: nothing here adds or takes a line.
-  const shown = content.replace(/^([^`\n]*?)!file\[/gm, "$1[");
+  const shown = fileLinks(content);
   const components = useMemo<Components>(() => {
     const heading = (Tag: "h2" | "h3" | "h4" | "h5", size: string): Components["h1"] =>
       function Heading({ node, children }) {
@@ -100,10 +88,10 @@ export function Rendered({ content, onToggle, onTask }: { content: string; onTog
       },
       code: ({ children }) => <InlineCode text={String(children ?? "")}>{children}</InlineCode>,
       a: ({ href: target, children }) => {
-        const mention = MENTION.exec(target ?? "");
-        if (mention !== null) return <Chip type={mention[1]!} id={mention[2]!}>{children}</Chip>;
         const file = ATTACHMENT.exec(target ?? "");
         if (file !== null) return <Attached id={file[1]!} name={String(children)} />;
+        if (target !== undefined && APP_LINKS.takes(target)) return APP_LINKS.draw(target, children);
+        if (MENTION.test(target ?? "")) return <Chip>{children}</Chip>;
         return <OutsideLink href={target}>{children}</OutsideLink>;
       },
       // A picture from elsewhere is never fetched: its address would tell its owner who reads here.

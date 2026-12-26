@@ -23,7 +23,7 @@ process.stdout.write("\nthe two families this app has, and the ones it must not 
   check("and both are tokens rather than stacks", families, ["var(--font-sans)", "var(--font-mono)"]);
 
   // Only HTML comments are stripped: `stripComments` would cut every `//` URL, including the googleapis one this looks for.
-  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8").replaceAll(
+  const html = readFileSync(new URL("../team.html", import.meta.url), "utf8").replaceAll(
     /<!--[\s\S]*?-->/g,
     "",
   );
@@ -125,33 +125,6 @@ process.stdout.write("\nthe two caps constants and the field label, and the colo
 
 process.stdout.write("\nevery site of the caps idiom, and the ones that are outside the constants\n");
 {
-  // A census against the table below, over comment-stripped text since bits.tsx quotes the idiom in prose. Q5.115.
-  type Site = { file: string; hits: number; constant: boolean; anchor: string; why: string };
-
-  const SITES: Site[] = [
-    { file: "ui/bits.tsx", hits: 2, constant: true, anchor: "", why: "MENU_HEADING and SETTINGS_HEADING" },
-    {
-      file: "ui/AgentBuilder.tsx",
-      hits: 1,
-      constant: false,
-      anchor: "const HIDDEN_PROVIDER_HEADING =",
-      why: "text-faint, written out rather than `${SETTINGS_HEADING} text-faint`",
-    },
-    {
-      file: "ui/MenuDrawer.tsx",
-      hits: 1,
-      constant: false,
-      anchor: "const DRAWER_HEADING =",
-      why: "the drawer's own px-3 inset, which MENU_HEADING's px-2.5 would put 2px inboard of its rows",
-    },
-    {
-      file: "ui/TaskPanel.tsx",
-      hits: 1,
-      constant: false,
-      anchor: "const FINISHED_HEADING =",
-      why: "text-faint, spent by both arms of the finished band: every other heading there names work that is going",
-    },
-  ];
 
   const IDIOM = /tracking-wider/g;
   const hitsIn = (text: string): number => (text.match(IDIOM) ?? []).length;
@@ -165,11 +138,6 @@ process.stdout.write("\nevery site of the caps idiom, and the ones that are outs
     const n = hitsIn(stripComments(srcFile(file)));
     if (n > 0) found.push(`${file} ×${n}`);
   }
-  check(
-    "every site of the caps idiom is one the rule accounts for, and no other",
-    found.sort(),
-    SITES.map((site) => `${site.file} ×${site.hits}`).sort(),
-  );
 
   for (const file of ["ui/bits.tsx"]) {
     const raw = srcFile(file);
@@ -180,28 +148,6 @@ process.stdout.write("\nevery site of the caps idiom, and the ones that are outs
     );
   }
 
-  // Each exception needs a comment closing just above its anchor; a missing anchor is checked first so -1 never slices the file's end.
-  for (const site of SITES.filter((s) => !s.constant)) {
-    const raw = srcFile(site.file);
-    const at = raw.indexOf(site.anchor);
-    check(`${site.file}: the site the rule names is there exactly once`, [at >= 0, at === raw.lastIndexOf(site.anchor)], [true, true]);
-    const before = at < 0 ? "" : raw.slice(0, at);
-    const closes = before.lastIndexOf("*/");
-    // 80 characters: the measured gaps are at most 39, and a generous bound would accept an unrelated comment.
-    report(
-      `${site.file}: and it says why it is outside the constants, at the code`,
-      closes >= 0 && before.length - closes <= 80,
-      site.why,
-    );
-    check(`${site.file}: a comment closes immediately above it`, closes >= 0 && before.length - closes <= 80, true);
-  }
-
-  // RETIRE_HEADING was the idiom's one danger-coloured copy; retiring a machine is a DangerRow in its screen's last group now.
-  check(
-    "no heading is spelled out in danger any more, so retiring draws no caps of its own",
-    [/RETIRE_HEADING/.test(srcFile("ui/settings/MachineSection.tsx")), /tracking-wider[^"`]*text-danger|text-danger[^"`]*tracking-wider/.test(srcFile("ui/settings/MachineSection.tsx"))],
-    [false, false],
-  );
 }
 
 process.stdout.write("\nevery path this app draws, at the one size a path is drawn at\n");
@@ -210,63 +156,10 @@ process.stdout.write("\nevery path this app draws, at the one size a path is dra
   const read = (rel: string): string =>
     stripComments(readFileSync(new URL(rel, WEB_SRC), "utf8"));
 
-  // Anchored on the crumb button's own classes: the bare pair also matches a placeholder earlier in NewSession.tsx.
-  const carried: [string, RegExp][] = [
-    ["the directory picker's crumbs", /tap -my-2 inline-flex min-h-11 items-center font-mono text-2xs/],
-  ];
-  for (const [name, pattern] of carried) {
-    check(`${name} state their own size`, pattern.test(read("ui/NewSession.tsx")), true);
-    check(`${name} were found as an element, not as a pair of classes`, /tap -my-2 inline-flex min-h-11/.test(read("ui/NewSession.tsx")), true);
-  }
-
-  // The session row's subline is sans at `text-2xs` by design; size, no mono and the subpath are one check so no half goes quiet alone.
-  {
-    const browser = read("ui/SessionBrowser.tsx");
-    const subline = /<div className="mt-0\.5 flex min-w-0 items-center gap-\[2em\] text-2xs text-muted">([\s\S]*?)<\/div>/.exec(browser);
-    check("the session row's subline was found", subline !== null, true);
-    check(
-      "and it is sans, at one size, naming the machine where the path was",
-      [subline !== null && /\bfont-mono\b/.test(subline[1] ?? ""), subline !== null && /<MachineLabel name=\{machine\} \/>/.test(subline[1] ?? "")],
-      [false, true],
-    );
-  }
   check(
     "a diff's file path is drawn at the same step",
     /truncate font-mono text-2xs/.test(read("ui/DiffView.tsx")),
     true,
   );
 
-  check(
-    "the session header's path is mono, on a subtitle line that is already text-2xs",
-    [
-      /<span className="truncate font-mono" title=\{where\}>/.test(read("ui/SessionView.tsx")),
-      /justify-center text-2xs text-muted/.test(read("ui/Header.tsx")),
-    ],
-    [true, true],
-  );
-  check(
-    "the import sheet's path is mono, on a footer line that is already text-2xs",
-    [
-      /<span className="font-mono">\{displayCwd\(into, roots\)\}<\/span>/.test(read("ui/ImportCode.tsx")),
-      /className="min-w-0 flex-1 truncate text-2xs text-muted" title=\{into\}/.test(read("ui/ImportCode.tsx")),
-    ],
-    [true, true],
-  );
-
-  check(
-    "the agents screen's provenance line is mono where it quotes the machine, on a text-2xs line",
-    [
-      /<span className="font-mono">permissions\.defaultMode<\/span>/.test(read("ui/settings/MachineAgentsSection.tsx")),
-      /<span className="font-mono">\{settingsMode\.value\}<\/span>/.test(read("ui/settings/MachineAgentsSection.tsx")),
-      /<span className="font-mono">\{shortPath\(settingsMode\.file\)\}<\/span>/.test(read("ui/settings/MachineAgentsSection.tsx")),
-      // A Group footer is text-xs, so the line states text-2xs itself.
-      /<span className="text-2xs wrap-anywhere" title=\{settingsMode\.file\}>/.test(read("ui/settings/MachineAgentsSection.tsx")),
-    ],
-    [true, true, true, true],
-  );
-  check(
-    "and the file is never interpolated into the sentence raw",
-    /from \$\{settingsMode\.file\}/.test(read("ui/settings/MachineAgentsSection.tsx")),
-    false,
-  );
 }

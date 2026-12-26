@@ -326,15 +326,6 @@ process.stdout.write("\nthe question an agent asked\n");
     [true, true, true],
   );
   check("a form with nothing to fill in blocks nothing", stepAnswered(confirm, 0, {}), true);
-  const cardSrc = stripComments(
-    readFileSync(new URL("../src/ui/ElicitationCard.tsx", import.meta.url), "utf8"),
-  );
-  check("Next and Submit are both gated on this step", /!stepAnswered\(form, index, answer\.content\)/.test(cardSrc), true);
-  check(
-    "and only the last one is gated on the whole form",
-    /stepBlocked \|\| \(last && !answer\.canSubmit\)/.test(cardSrc),
-    true,
-  );
 
   // __proto__ is a legal field name; assigning it on a plain object sets the prototype and drops the answer.
   {
@@ -640,30 +631,6 @@ process.stdout.write("\nthe question an agent asked\n");
       0,
     );
     check("and it is never folded into a run of tool calls: it is what the person was waiting for", drawnAs(between.rows), ["group", "file_sent", "group"]);
-    const sentFile = stripComments(readFileSync(new URL("../src/ui/SentFile.tsx", import.meta.url), "utf8"));
-    check(
-      "the card saves through the session's own download, by upload id, and opens nothing in a tab",
-      [/files\.downloadUpload\(file\.uploadId, file\.name\)/.test(sentFile), /<a\b|window\.open|createObjectURL|href=/.test(sentFile)],
-      [true, false],
-    );
-    check(
-      "and an image is previewed only through the allowlist every other image goes through",
-      /previewable\(file\.mime, file\.bytes\) \? \(\s*<ImagePreview/.test(sentFile),
-      true,
-    );
-    // Q3.752: a picture is the picture alone; the file's line comes back only where the picture cannot be drawn.
-    check(
-      "and a picture draws no line beside it, only in its place when it cannot be drawn",
-      [/fallback=\{<SentFileChip file=\{file\} files=\{files\} \/>\}/.test(sentFile), (sentFile.match(/<SentFileChip\b/g) ?? []).length],
-      [true, 2],
-    );
-    check(
-      "the transcript draws it from its own arm, never the unknown-event fallthrough",
-      /case "file_sent":\s*return <SentFileRow file=\{event\.file\} files=\{files\} \/>;/.test(
-        stripComments(readFileSync(new URL("../src/ui/EventList.tsx", import.meta.url), "utf8")),
-      ),
-      true,
-    );
   }
 
   const errorOf = (status: number, body: unknown, code = "http_409"): unknown =>
@@ -715,7 +682,6 @@ process.stdout.write("\nwriting your own answer on a phone lets the other answer
 {
   // Q3.695: as Claude's client does — the rows fade once there are words in the box, under a finger only, and nothing is hidden or disabled.
   const askCard = stripComments(readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8"));
-  const elicitation = stripComments(readFileSync(new URL("../src/ui/ElicitationCard.tsx", import.meta.url), "utf8"));
   const rows = /\{layout === "rows" && options\.length > 0 && \(([\s\S]*?)\)\}\s*\{extra\}/.exec(askCard)?.[1] ?? "";
   report("the card's answer rows were found", rows.length > 100, `${rows.length} chars`);
   check(
@@ -724,58 +690,15 @@ process.stdout.write("\nwriting your own answer on a phone lets the other answer
     [true, false, true],
   );
   check("and the extra fields, where the typing happens, are not faded with them", /opacity-35[\s\S]*\{extra\}/.test(askCard) && !/\{extra\}[^<]*opacity/.test(askCard), true);
-  check(
-    "the question card says it is typing only with the caret in a typed box and words in it",
-    [
-      /const typing = typeof typedValue === "string" && typedValue\.trim\(\)\.length > 0;/.test(elicitation),
-      /onFocusChange=\{\(on\) => setTypingIn\(on \? field\.key : null\)\}/.test(elicitation),
-      (elicitation.match(/onFocus=\{\(\) => onFocusChange\(true\)\}/g) ?? []).length,
-      (elicitation.match(/onBlur=\{\(\) => onFocusChange\(false\)\}/g) ?? []).length,
-      /typing=\{typing\}/.test(elicitation),
-    ],
-    [true, true, 2, 2, true],
-  );
 }
 
 process.stdout.write("\none answer of one is sent as it is tapped\n");
 {
-  // Q3.696: a pick answers the step unless the step has more to fill; several, or your own words, wait for Next or Submit.
-  const elicitation = stripComments(readFileSync(new URL("../src/ui/ElicitationCard.tsx", import.meta.url), "utf8"));
   const askCard = stripComments(readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8"));
-  const pick = elicitation.slice(elicitation.indexOf("const pickOne ="), elicitation.indexOf("const chosenValue ="));
-  report("the single pick was found", pick.length > 200, `${pick.length} chars`);
-  check(
-    "a single-select row goes through it, a multi-select row toggles as before",
-    [/: pickOne\(choice\.field\.key, option\.value\)/.test(elicitation), /multi\s*\?\s*write\(/.test(elicitation)],
-    [true, true],
-  );
-  check(
-    "it advances only when the step has nothing else to fill, and only past a step it answers",
-    [
-      /const pickAnswersStep = choice !== null && rest\.every\(\(field\) => displacedBy\(form, field\.key\)\.includes\(choice\.field\.key\)\);/.test(elicitation),
-      /if \(!pickAnswersStep\) return;/.test(pick),
-      /!stepAnswered\(form, index, fresh\.content\)/.test(pick),
-      /if \(!last\) setStep\(/.test(pick),
-      /else if \(fresh\.canSubmit\) respond\("accept", fresh\.content\);/.test(pick),
-    ],
-    [true, true, true, true, true],
-  );
-  check(
-    "and your own words stay in their box, switched off rather than erased",
-    [/setExcluded\(sessionKey, pending\.elicitationId, field\.key, true\)/.test(pick), /set\(field\.key, ""\)/.test(pick)],
-    [true, false],
-  );
-  check(
-    "the answer is read fresh from the store, never from this render's draft",
-    /elicitationAnswer\(form, draftFor\(sessionKey, pending\.elicitationId\), excludedFor\(sessionKey, pending\.elicitationId\)\)/.test(pick),
-    true,
-  );
   // The owner's word: an answer that shrinks under the finger reads as a press that did not land.
   // OptionRow and OptionButton by their own classes; AskAction (Next, Submit, Skip) keeps its press.
   const rowsAndButtons = [...askCard.matchAll(/className=\{`tap( press)? relative flex min-h-11 (?:w-full items-start gap-2\.5|items-center gap-1\.5)/g)].map((m) => m[1] ?? "");
   check("no answer row or answer button scales when pressed", rowsAndButtons, ["", ""]);
-  // A form's own answers too: a second choice in one step, and yes or no.
-  check("nor an answer inside a form", /\bpress\b/.test(elicitation), false);
 }
 
 process.stdout.write("\na question says how many of its answers you may pick\n");
@@ -783,8 +706,6 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
   // Comment-stripped for absence checks: both files argue in prose about the role they do not claim.
   const askCard = readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8");
   const askCode = stripComments(askCard);
-  const elicitation = readFileSync(new URL("../src/ui/ElicitationCard.tsx", import.meta.url), "utf8");
-  const elicitationCode = stripComments(elicitation);
 
   check("the card knows how many an answer may be", /mark\?: "one" \| "many" \| null;/.test(askCard), true);
   // A square box: any radius makes it read as the circle.
@@ -814,26 +735,7 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
     [/aria-checked=\{option\.mark === "many"/.test(askCard), /aria-pressed=\{option\.mark === "one"/.test(askCard)],
     [true, true],
   );
-  const permissionCard = readFileSync(new URL("../src/ui/PermissionCard.tsx", import.meta.url), "utf8");
-  check("a permission's options carry no mark at all", /\bmark:/.test(permissionCard), false);
-  check("the leader's rows say which kind they are", /mark: multi \? "many" : "one",/.test(elicitation), true);
-  // The typed answer is painted by askRowTone, the option rows' own function, not by a matching class list.
-  check("the typed answer is painted by the rows' own function", /askRowTone\(counted\)/.test(elicitationCode), true);
   check("and the option rows go through it too", /askRowTone\(option\.chosen === true\)/.test(askCode), true);
-  check("it carries the step's own mark", /<ChoiceMark mark=\{mark\} chosen=\{counted\} className=\{MARK_RING\} \/>/.test(elicitationCode), true);
-  // Picked means counted in the body, not text in the box.
-  check("and it reads the body rather than the box", /chosen=\{typeof value === "string"/.test(elicitationCode), false);
-  check("the mark comes from one rule", /mark=\{answerMark\(form, field\)\}/.test(elicitationCode), true);
-  check("and a field on a form still draws as a field", /min-h-11 w-full rounded-md border border-edge bg-raised/.test(elicitationCode), true);
-  // The mark says there is an answer, not which one wins: applyAskElicitationResponse prefers the custom answer, but nothing may key on its name.
-  check("nothing keys on the custom field's name", /_custom|__other/.test(elicitationCode), false);
-  // The mark is a button, so the row must not be a label: a label forwards activation to its field.
-  check("the mark is a button", /<button\n\s+type="button"\n\s+onClick=\{\(\) => onToggle\(!counted\)\}/.test(elicitationCode), true);
-  check("and the row is no longer a label", /<label className=\{`tap flex min-h-11/.test(elicitationCode), false);
-  check("it keeps the roles the option rows use", [
-    /role=\{mark === "many" \? "checkbox" : undefined\}/.test(elicitationCode),
-    /aria-pressed=\{mark === "one" \? counted : undefined\}/.test(elicitationCode),
-  ], [true, true]);
 
   const { elicitationForm, elicitationAnswer, displacedBy, answerMark } = await import("../src/elicitation.js");
   const pendingOf = (message: string, fieldCount: number): any => ({
@@ -915,68 +817,22 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
   const both = { question_0: ["Postgres"], question_0_custom: "мой ответ" };
   check("ticks and a typed answer are all sent", Object.keys(elicitationAnswer(multiPair, both as never).content).sort(), ["question_0", "question_0_custom"]);
   check("until the square switches one off", Object.keys(elicitationAnswer(multiPair, both as never, new Set(["question_0_custom"])).content), ["question_0"]);
-  // Only a value displaces; clearing must not cascade.
-  check("the card writes through the rule", /for \(const other of displacedBy\(form, field\)\) set\(other, ""\);/.test(elicitationCode), true);
-  check("and a cleared value displaces nothing", /if \(empty\) return;/.test(elicitationCode), true);
-  check("and the hand-rolled rows draw the same component", /<ChoiceMark mark=\{multi \? "many" : "one"\}/.test(elicitation), true);
-  check(
-    "with the same roles on the same terms",
-    [/role=\{multi \? "checkbox" : undefined\}/.test(elicitationCode), /role="radio"/.test(elicitationCode)],
-    [true, false],
-  );
 }
 
 process.stdout.write("\na typed answer on the ask card draws no ring, and nothing on its row draws one outside it\n");
 {
-  const code = stripComments(readFileSync(new URL("../src/ui/ElicitationCard.tsx", import.meta.url), "utf8"));
-  const askCode = stripComments(readFileSync(new URL("../src/ui/AskCard.tsx", import.meta.url), "utf8"));
   const css = stripComments(readFileSync(new URL("../src/index.css", import.meta.url), "utf8"));
 
   // The premise: an unlayered rule beats every utility, so outline-none alone drew the ring anyway (Q3.645).
   const ring = /\):not\(:where\(\.no-focus-ring\)\):focus-visible \{\s*outline: (\d+)px solid var\(--color-(\w+)\);\s*outline-offset: (\d+)px;/.exec(css);
   check("the app's ring still declares the opt-out the card spends", ring !== null, true);
-  const noRing = /const NO_RING = "([^"]*)";/.exec(code)?.[1] ?? "";
-  // Measured in WebKit: no-focus-ring alone brings back its own blue ring, outline-none alone the app's.
-  check("the opt-out is both halves", noRing.split(" ").sort(), ["no-focus-ring", "outline-none"]);
-  const classesOf = (tag: string): string[] =>
-    (/className=\{?[`"]([^`"]*)[`"]\}?/.exec(tag)?.[1] ?? "").replace("${NO_RING}", noRing).split(/\s+/);
-  const boxes = [...code.matchAll(/<(?:input|textarea)\b[\s\S]*?\/>/g)].map((match) => match[0]);
-  check("the sweep found every element a typed box is drawn with", boxes.length >= 3, true);
-  check(
-    "and every one of them spends both halves",
-    boxes
-      .map(classesOf)
-      .filter((classes) => !["no-focus-ring", "outline-none"].every((name) => classes.includes(name)))
-      .map((classes) => classes.join(" ")),
-    [],
-  );
-  // The box you type your own answer in shrinks at 390px and the mark beside it does not.
-  const row = code.slice(code.indexOf("askRowTone(counted)"), code.indexOf("onToggle(!counted)"));
-  const typed = (/<TypedAnswer[\s\S]*?className="([^"]*)"/.exec(row)?.[1] ?? "").split(" ");
-  check("the typed answer is the row's shrinking half", ["min-w-0", "flex-1"].every((name) => typed.includes(name)), true);
-  check(
-    "the box looks the same focused and not, on the card and on the frame",
-    [/\bfocus(?:-within|-visible)?:/.test(code), /\bfocus(?:-within|-visible)?:/.test(askCode)],
-    [false, false],
-  );
 
-  // The mark's target is invisible and flush with the row, so the app's ring around it straddled the row's edge.
-  const markButton = /<button\n\s+type="button"\n\s+onClick=\{\(\) => onToggle\(!counted\)\}[\s\S]*?>/.exec(code)?.[0] ?? "";
-  check("the mark's target opts out of the ring", ["no-focus-ring", "outline-none"].every((name) => classesOf(markButton).includes(name)), true);
-  const markRing = (/const MARK_RING =\s*"([^"]*)";/.exec(code)?.[1] ?? "").split(" ").sort();
-  const [, width, colour, offset] = ring ?? [];
-  check(
-    "and the glyph draws the app's own ring, read off index.css",
-    markRing,
-    [`outline-${width}`, `outline-offset-${offset}`, `outline-${colour}`].map((name) => `[button:focus-visible_&]:${name}`).sort(),
-  );
 }
 
 process.stdout.write("\nyour own answer takes a line break, and Enter still moves the card on\n");
 {
   const { answerKey } = await import("../src/keys.js");
   const { elicitationForm, elicitationAnswer } = await import("../src/elicitation.js");
-  const code = stripComments(readFileSync(new URL("../src/ui/ElicitationCard.tsx", import.meta.url), "utf8"));
 
   // The composer's rule, asked with a menu that is never open (Q3.652).
   const enter = { key: "Enter" };
@@ -992,35 +848,6 @@ process.stdout.write("\nyour own answer takes a line break, and Enter still move
     [answerKey({ ...enter, metaKey: true }, true), answerKey({ ...enter, ctrlKey: true }, true), answerKey({ key: "a" }, true)],
     [null, null, null],
   );
-
-  // Every box reads the pointer at the keystroke, as the composer does, and nothing else on the card reads Enter.
-  check(
-    "the card asks the rule with the pointer read at the keystroke",
-    /answerKey\(\s*\{ \.\.\.event, isComposing: event\.nativeEvent\.isComposing \},\s*!window\.matchMedia\("\(pointer: coarse\)"\)\.matches,?\s*\)/.test(code),
-    true,
-  );
-  check("and reads no Enter of its own", /"Enter"/.test(code), false);
-  const keyed = [...code.matchAll(/<(?:input|textarea)\b[\s\S]*?\/>/g)].filter((match) => /onKeyDown=\{\(event\) => advanceOnEnter\(event, onAdvance\)\}/.test(match[0]));
-  check("every box a person types into takes it", keyed.length, [...code.matchAll(/<(?:input|textarea)\b/g)].length);
-  // Enter and the button are one action behind one gate, so Enter can never do what the button would refuse.
-  check(
-    "Enter and Next/Submit share the action and its gate",
-    [/<AskAction tone="primary" onClick=\{advance\} disabled=\{advanceBlocked\}/.test(code), /onAdvance=\{advance\}/.test(code), /if \(advanceBlocked\) return;/.test(code)],
-    [true, true, true],
-  );
-
-  // Grown by the composer's own measure, which holds the row's height while it collapses to measure (Q3.649).
-  check(
-    "the box grows through fitToContent, before paint and on a resize",
-    [/useLayoutEffect\(\(\) => \{\s*if \(areaRef\.current !== null\) fitToContent\(areaRef\.current\);/.test(code), /window\.visualViewport\?\.addEventListener\("resize", refit\)/.test(code)],
-    [true, true],
-  );
-  check("and there is no second autosize", /scrollHeight|style\.height/.test(code), false);
-  // fitToContent writes scrollHeight, which leaves a border out: a bordered box would lose 2px of its last line.
-  const calls = [...code.matchAll(/<TypedAnswer[\s\S]*?className="([^"]*)"/g)].map((match) => match[1] ?? "");
-  check("the sweep found both places a box is drawn", calls.length, 2);
-  check("and neither draws a border of its own", calls.filter((classes) => !classes.split(" ").includes("border-none")), []);
-  check("the one under a question is a line level with its mark", /flex min-h-11 w-full items-start rounded-md border \$\{askRowTone\(counted\)\}/.test(code), true);
 
   // What is sent keeps every line: only the blank lines before it and the whitespace after it go, as a message's do.
   const pendingOf = (message: string, fieldCount: number): any => ({ elicitationId: "e", toolCallId: null, message, fieldCount, raisedAt: 1 });

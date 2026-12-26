@@ -309,9 +309,10 @@ async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, un
     const list = body["subscribers"];
     if (!Array.isArray(list) || list.length > 100 || !list.every(word)) throw badRequest("subscribers must be a list of at most 100 members");
     const wanted = [...new Set(list)];
-    const found = await db.query("SELECT count(*)::int AS n FROM members WHERE workspace_id = $1 AND user_id = ANY($2)", [sight.workspaceId, wanted]);
-    if (found.rows[0].n !== wanted.length) throw badRequest("subscribers must be members");
-    out.subscribers = wanted;
+    const found = await db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND user_id = ANY($2)", [sight.workspaceId, wanted]);
+    // A page sends back whoever it read, so a change drops those who have left since.
+    if (before === null && found.rows.length !== wanted.length) throw badRequest("subscribers must be members");
+    out.subscribers = wanted.filter((one) => found.rows.some((row) => row.user_id === one));
   }
   return out;
 }
@@ -344,6 +345,7 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
       throw new Refusal(409, "autopilot_update_conflict", "the autopilot has changed since it was read");
     }
     const fields = await fieldsOf(unit.db, sight, body, fieldsOfRow(before));
+    await unit.db.query("DELETE FROM autopilot_collaborators c WHERE c.autopilot_id = $1 AND NOT EXISTS (SELECT 1 FROM members m WHERE m.workspace_id = $2 AND m.user_id = c.user_id AND m.role <> 'guest')", [id, workspaceId]);
     let status = before.status as string;
     let reason = before.pause_reason as string | null;
     if (body["status"] !== undefined) {

@@ -6,8 +6,6 @@ paths:
   - packages/control-plane/src/visibility.ts
   - packages/web/src/quota.ts
   - packages/web/src/enrollment.ts
-  - packages/web/src/ui/settings/MachinesSection.tsx
-  - packages/web/src/ui/settings/MachineSection.tsx
 ---
 
 ## Ownership and names
@@ -38,8 +36,7 @@ no route under `/v1/admin` adds or widens a grant on an owned machine. **A share
 exit**, since it is written without asking: `DELETE /v1/machines/:id/grants/me`, own
 grant only, no `userId` parameter, `409 grant_is_owner` on your own machine, one
 `404 grant_not_found` for no grant and no machine. Shares received are unbounded:
-`GET /v1/machines` has **no `LIMIT`** over `grants`, and the client opens a connection and
-mints a token per row, all on the per-account write throttle.
+`GET /v1/machines` has **no `LIMIT`** over `grants`.
 
 **Ownership is releasable and reassignable, never away from a live owner.** Revoking
 drops the `machine_owners` row in the same transaction (`releaseOwner`), returning the
@@ -63,7 +60,7 @@ ask. The owner's own route may re-mint.
 
 **Substitution is made visible, not refused** (every step is a route that must stay):
 `GET /v1/machines` carries **`enrolledBy`**, whoever's code brought the machine online
-when not the reader, drawn on the machine row and printed by `cpctl machines`. Keeping
+when not the reader, printed by `cpctl machines`. Keeping
 the label on revoke or teaching `nameVisibleTo` about revoked rows would each restore a
 fixed bug. **It is read off `machines.enrolled_by`, written at redemption; never derive
 it from `enrollment_codes`** (swept after seven days, `created_by` dangles,
@@ -80,10 +77,10 @@ reversed.
 ## Hidden from its owner's devices
 
 **No row is visible to all.** `visibilityOf` is the one reader, `writeVisibility` the one writer
-(Q1.665). A hidden machine is in `hidden`, never in `machines`, which is what an older app reads.
+(Q1.665). A hidden machine is in `hidden`, never in `machines`, which is what an older client reads.
 **One positional gate**: `app.use("/v1/machines/:id/*")` answers `403 machine_hidden` to its owner's
 unlisted device for everything but `POST …/revoke` and `POST …/visibility/me`, and `POST /v1/tokens`
-asks for itself. Never the unknown machine's 404: the app would create a second machine. It applies
+asks for itself. Never the unknown machine's 404: a client would create a second machine. It applies
 to the **owner** alone; a grantee is listed whatever the owner's devices are shown. The asking
 device is always kept on a list it writes. **`agents` null means on only while not hidden**; off, the
 links targeting it are revoked in the same transaction and none is minted. A revoke, a transfer to
@@ -106,20 +103,17 @@ switches off the newest, raising restores them, `releaseOwner` promotes the next
 connection oscillates. Q1.51.
 
 **Unset means 50**, the deploy-safety property: nothing seeds `instance_settings`, and a
-0 default would take the fleet offline on deploy. Choosing 0 closes an instance; the UI
-then offers no way to add a machine, only a sentence to ask the operator.
+0 default would take the fleet offline on deploy. Choosing 0 closes an instance.
 
 **Enforced on every path creating or reaching a machine** (count not written down,
 Q1.502). `POST /v1/machines`, `POST /v1/provision`, `POST /v1/admin/machines`,
 `PUT /v1/admin/machines/:id/owner` refuse creation with `409 machine_limit`;
-`POST /v1/machines/:id/enrollments`, `POST /v1/tokens`, `relay/authorize.ts` and
-`relay/tunnel-endpoint.ts` refuse an over-limit machine with `403 machine_over_limit`,
-the last two **after** the grant is proved (else a probe for any `aud`). **The tunnel is
-refused at dial**, so the row reads `relayOnline: false` plus `overLimit: true`; the
-daemon's 1s→30s backoff recovers it. Q1.51.
+`POST /v1/machines/:id/enrollments`, `POST /v1/tokens` and
+`GET /v1/machine` refuse an over-limit machine with `403 machine_over_limit`, after the grant is proved
+(else a probe for any `aud`). The row reads `overLimit: true`. Q1.51.
 
-**Banning switches machines off, reversibly**: `quota.ts` carries `ownerDisabled`; the
-relay, the dial and `POST /v1/tokens` refuse `403 owner_disabled` — **not**
+**Banning switches machines off, reversibly**: `quota.ts` carries `ownerDisabled`; `GET /v1/machine`
+and `POST /v1/tokens` refuse `403 owner_disabled` — **not**
 `user_disabled`, which would sign a grantee out. Derived, since `disable` is reversible.
 Two codes because the remedies differ; the badge shows the ban first. Q1.52.
 
@@ -147,34 +141,23 @@ machine into somebody's list. Q1.53.
 survives `URL.origin`) — unquoted, RCE for anyone piping it into `sh`. Not `publicUrl(c)`,
 which answers `http://` behind Traefik (a 301 `bootstrap.sh` will not follow): it reads
 `x-forwarded-proto` gated on `trustedProxyHops`, as `callerAddressOf` does, and the four
-code-minting routes answer `controlPlaneUrl` through it; `relaycheck` pins both and
+code-minting routes answer `controlPlaneUrl` through it; `identitycheck` pins both and
 `imagecheck` sends a hostile `Host` through a real container. Q1.627. None can import another, so **`webcheck` reads all three
 off disk and runs them over one hostile table**; extraction takes `function <name>(` at
 column 0 to the next column-0 `}`, and nesting, renaming or an unstrippable annotation
 makes it **throw**. A fourth copy must join it.
 
 **`installCommand` takes the page's origin, never a constant** (`packages/web/src/cp.ts`
-has no base URL), so a self-hosted instance prints a command joining itself. **It is the
-only way to add a machine from the app** (the by-name form is gone; `cpctl enroll` still
-mints a code). Drawn in three places — the rail's empty state below `lg`,
-`NothingSelected` at `lg`, Settings → Machines — **inside the `mayAddMachine` arm on all
-three**, keeping `machineQuotaNotice` `null`-iff the door is drawn; **not** in
-`NewSession.tsx`'s `MachineLine`. `webcheck` asserts placements and the form's absence.
-`store.ts`'s poll re-lists an empty fleet every tick and re-reads `me` when the first
-machine lands; with machines held it reads the registry every `FLEET_LISTING_MS` (15 s)
-while nothing is wrong, so a second machine appears by itself, and that read's failure
-writes nothing about the server (`reach.md`, Q3.716).
-
-**A machine added and never set up is finished with one command**: the machine's
-**Setup command** row (the leaf is still `setup-code`) mints a code on the tap and shows
-`installCommand(controlPlaneOrigin(), code)`, the installer with `--enroll-code`, which
-signs in to nothing and re-enrolls an install that is already there (`deployment.md`).
-Offered only before enrollment (Q3.428); the three `export` lines are `cpctl`'s alone.
+has no base URL), so a self-hosted instance prints a command joining itself. The team page's
+machine list (`team/people/Machines.tsx`) adds a machine and shows the command with its code;
+for one added and never set up it makes a new code, and the installer's `--enroll-code` signs in
+to nothing and re-enrolls an install that is already there (`deployment.md`). The three `export`
+lines are `cpctl`'s alone.
 
 **No link to rent a machine; a deletion, not an unset default** (Q1.650):
 `webcheck.shell-and-enrollment.ts` asserts its names are gone, `deploycheck` that
 `main.ts` no longer reads `REEMOAT_CP_MACHINES_OFFER_URL`. Bringing it back starts at
-Q1.632: inside the `mayAddMachine` arm, below the command.
+Q1.632.
 
 ## Links between one owner's machines
 
@@ -183,8 +166,7 @@ as `POST /v1/tokens` does, requires ownership (a grantee gets 404), and answers 
 other owned machine that is enrolled, keyed, live, granted and within the limit — finding
 or writing the live `machine_links` row and minting a fresh capability each call: `aud`
 the target, `sub` the owner, `LINK_SCOPE` only, `cnf.jkt` the **source's** key from
-`machineKeyFor`, never the request. It lives `LINK_TOKEN_TTL_SECONDS`; revocation is the
-relay reading the row. No single link is removable: switching a machine off or isolating
+`machineKeyFor`, never the request. It lives `LINK_TOKEN_TTL_SECONDS`; nothing reads the row per request since. No single link is removable: switching a machine off or isolating
 it revokes every link it is on in the same write, and switching back mints new ids
 (Q1.654, Q3.676). No link path writes `grants`; `LINK_SCOPE` never enters `ALL_SCOPES`.
 Q1.652.

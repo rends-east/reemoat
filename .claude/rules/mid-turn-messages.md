@@ -4,21 +4,17 @@ paths:
   - src/session.ts
   - src/acp/client.ts
   - src/server.ts
-  - packages/web/src/ui/Composer.tsx
   - packages/web/src/ui/composing.ts
-  - packages/web/src/ui/EventList.tsx
-  - packages/web/src/ui/SessionView.tsx
   - packages/web/src/attach.ts
-  - packages/web/src/echo.ts
-  - packages/web/src/resend.ts
   - packages/web/src/wire.ts
+  - packages/web/src/team/session/SessionPage.tsx
   - scripts/daemoncheck.mid-turn-messages.ts
 ---
 
 # A message sent while the agent is working
 
 `daemon-sessions.md` holds what a turn is; this file, what happens to a message that
-arrives inside one — half the daemon's, half the composer's. Q2.226, Q2.227, Q3.600,
+arrives inside one — half the daemon's, half the client's. Q2.226, Q2.227, Q3.600,
 Q3.601, Q6.107.
 
 ## Which door the message goes through
@@ -55,7 +51,7 @@ nothing and the route goes to `sendMidTurn`, async because a steer is an RPC. `p
 stays synchronous by contract, its guard an assignment before any await.
 
 **A `prompt` event is written when the daemon accepts a message, never again on
-delivery** — the seq the client settles its echo against. Whether it is still waiting
+delivery**. Whether it is still waiting
 rides the snapshot (`queuedPrompts`), as `cancelRequestedAt` does. Delivery writes only
 `prompt_delivered {seqs}`, before the turn is armed, and never for a steer (Q2.285).
 
@@ -105,71 +101,17 @@ stop is the exit that stands (`stopDuringRestart`), never resumed. Q2.255.
 between a turn's end and the drain `status` is `idle` over a session owing an answer, and
 neither age threshold defends it.
 
-## The composer
+## The client
 
-**The send slot follows the draft, not the turn.** `slotSends` is
-`sendable(text, attachments, sendRefused)`; `stoppable` is
-`(canCancelTurn(session) || echo !== null) && !revising && !slotSends && !draftAnswerable`.
-`canSend` trims, so whitespace leaves Stop where it was. One predicate, `sendable` —
-never a separate "draft present" check, which drew a disabled Send over a live turn and
-removed the only turn-cancel. Send is drawn when it would work; Stop holds the slot
-otherwise. `slotOccupant` is that decision; the swap is `web-composer.md`'s. Q3.654.
-
-- **A message on its way is work from the moment it leaves the box**: the echo counts.
-  A Stop pressed before the daemon answered waits for it (`sendsInFlight`) — until then
-  there is no turn and the daemon says `not_ready`. Q3.700.
-- **One exception, a refusal about the draft**: `draftAnswerable`
-  (`!sessionRefused && !slotSends`, box not empty) hands the slot to a disabled Send with
-  its own sentence — an attachment uploading, one that failed, `/clear` typed mid-turn.
-  `!sessionRefused` keeps Stop against a daemon too old to take a mid-turn message.
-- **`/clear` is refused mid-turn by the daemon, so here too**: the route performs it and
-  `clearContext` refuses while a turn is in flight, the agent works unprompted, or a
-  request waits — so `clearRefused` reads `canCancelTurn`, not `turn` (Q2.232). Its own
-  clause, so the sentence has a control to sit on.
-- **Stop is unreachable while the draft is sendable.** The escalation for a turn that
-  will not stop is the session menu. Where the draft is not sendable, Stop stays.
-- **`sendRefused` is what is left of the old gate**:
-  `session.status === "stopping" || (!acceptsMidTurn(session) && (blocked || working))`;
-  `stopping` stands on every daemon (`stopRequested` answers `409 session_terminal`).
-  `webcheck` pins all four clauses as source text.
-- **`composerPlaceholder`'s `blocked` line is ungated**: a parked request keeps the
-  agent waiting, steered or not. `blocked` implies `!working` (`showsWorking` carries
-  `!needsHuman`), so no fixture may set both. The six placeholders are pinned by value.
-  Q3.602.
-
-**The transcript says which happened.** A `prompt` row whose seq is in `queuedPrompts`
-draws `Waiting for the agent to finish`; a steered one draws nothing. Not the `pending`
-marker `Bubble.tsx` forbids: it is the daemon's fact about the agent, and the bubble is
-untouched. Q3.601. **Where it is drawn**: where the snapshot says `marksDelivery`
-(`waitsBelow`), under the conversation while it waits (`splitWaiting`), then at its
-marker (`buildTail`); a moved prompt ends no text run. An older daemon's stays where it
-was sent, or it would jump back up once delivered. Q3.754.
-
-**One message per `key`** (Q5.123): `sendOnce` answers a repeat as its first was, a repeat
-that overtakes its first waiting for it, a refusal not kept; every 202 goes through
-`accepted`. The box asks again by itself (`askAgain`, Q3.769) only where the snapshot says
-`keyedSends`.
-
-**A message sent after Stop goes after the stop**: `send` waits on `stopsInFlight` (the
-mirror of `sendsInFlight`), then for `cancelInFlight` to clear, at most `STOP_HOLD_MS`; the
-echo draws meanwhile. So it is a new turn logged after `cancelled`, never queued into the
-turn being torn down. Q3.701.
-
-**A pinned conversation moves one way only while sending into talk** (Q3.653):
-
-- `claimEcho` takes the echo in the commit its own event lands in: the first `prompt`
-  past `sendFloor` with the same text and files in order — text is safe only with that
-  floor. One event takes one send, the oldest it could be; a later send displaces none.
-- `deliversQueued` counts a waiting message as work for the transcript only (the pump
-  fans a turnless snapshot before `deliverQueued`); `Composer` still reads
-  `showsWorking`.
-- `keepsFootSlot` keeps the working line's `h-5` inside the column's 48px foot while
-  silent, except under a card (pads its own foot) and a cancel, whose row takes the
-  place (Q3.437).
-
-**`QueuedContext`'s identity is part of the contract**: a fresh `Set` prop defeats
-`TailRow`'s memo, and `queuedSeqs` builds one per call, so `SessionView` memoises it on
-the seqs; empty stays one identity.
+- **Stop is offered where `canCancelTurn` says**, and `cancelInFlight` disables it; the team page's
+  session page (`team/session/SessionPage.tsx`) draws Stop and Send as two buttons and says how many
+  messages wait (`queuedPrompts`). Q2.232.
+- **A queued row in the transcript**: where the snapshot says `marksDelivery` (`waitsBelow`), it is
+  under the conversation while it waits (`splitWaiting`), then at its marker (`buildTail`); a moved
+  prompt ends no text run. An older daemon's stays where it was sent. Q3.754.
+- **One message per `key`** (Q5.123): `sendOnce` answers a repeat as its first was, a repeat
+  that overtakes its first waiting for it, a refusal not kept; every 202 goes through
+  `accepted`.
 
 ## Work nobody prompted (Q2.233)
 
@@ -210,9 +152,8 @@ messages that are not turns.
 
 ## Compatibility
 
-Daemons first, then the control plane carrying the web client (`compatibility.md`).
-`midTurnDelivery` is absent on an older daemon, `acceptsMidTurn` answers `false`, and the
-composer keeps every old gate. It branches on that capability, never a version.
+Daemons first, then the clients (`compatibility.md`). `midTurnDelivery` is absent on an older
+daemon and `acceptsMidTurn` answers `false`. A client branches on that capability, never a version.
 
 ## Layout
 
@@ -221,7 +162,7 @@ composer keeps every old gate. It branches on that capability, never a version.
 | `src/acp/client.ts` | `supportsSteering` |
 | `src/session.ts` | `STEER_METHOD`, `STEER_TIMEOUT_MS`, `SteerOutcome`, `Session.steer` — the one place the extension is spoken |
 | `src/registry.ts` | `MidTurnResult`, `QueuedPrompt`, `MAX_QUEUED_PROMPTS`, `sendMidTurn`, `armTurn`/`recordPrompt`/`runTurn`, `deliverQueued`; a mention note (Q2.246) and codex's `ASK_NOTE` ride as the steer's extra block (`noteFor`), `QueuedEntry.note` |
-| `packages/web/src/attach.ts` | `canSend(…, refused)`, `refused` being `Composer`'s `sendRefused` |
+| `packages/web/src/attach.ts` | `canSend(…, refused)` |
 | `packages/web/src/wire.ts` | `QueuedPrompt` (named as in `registry.ts` for the hand-mirror sweep), `acceptsMidTurn`, `queuedSeqs`, both failing toward the old behaviour |
 | `scripts/daemoncheck.mid-turn-messages.ts` | Stubs that steer, that do not, and that advertise then refuse: never lost, never doubled, one `turn_end` per turn |
 

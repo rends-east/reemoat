@@ -75,6 +75,9 @@ export async function enterActor(unit: Unit, workspaceId: string, actor: Actor):
 /** Everything an agent's token may call, under its workspace, and the fields it may send. */
 const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/tasks\/\w+$/ },
+  { method: "GET", path: /^\/tasks\/\w+\/launches$/ },
+  { method: "POST", path: /^\/tasks\/\w+\/launches\/\w+\/logs$/ },
+  { method: "GET", path: /^\/launch-commands\/\w+$/ },
   { method: "GET", path: /^\/tasks\/\w+\/comments$/ },
   { method: "GET", path: /^\/runs\/\w+$/ },
   { method: "GET", path: /^\/members$/ },
@@ -94,9 +97,15 @@ const AGENT_MAY: { method: string; path: RegExp; fields?: string[] }[] = [
   { method: "GET", path: /^\/files\/\w+\/content$/ },
   { method: "GET", path: /^\/tasks\/\w+\/files$/ },
   { method: "PATCH", path: /^\/tasks\/\w+$/, fields: ["title", "description", "status", "priority", "parentId", "stage", "blockedBy", "labelIds", "squadId"] },
-  { method: "POST", path: /^\/tasks$/, fields: ["title", "description", "status", "agentId", "squadId", "projectId", "priority", "parentId", "stage", "blockedBy", "labelIds", "fileIds", "prAutoCompleteDisabled"] },
+  { method: "POST", path: /^\/tasks$/, fields: ["title", "description", "status", "agentId", "squadId", "projectId", "priority", "parentId", "stage", "blockedBy", "labelIds", "fileIds", "prAutoCompleteDisabled", "allowDuplicate"] },
+  { method: "POST", path: /^\/(tasks|comments)\/\w+\/reactions$/, fields: ["emoji"] },
+  { method: "DELETE", path: /^\/(tasks|comments)\/\w+\/reactions$/ },
+  { method: "POST", path: /^\/questions$/, fields: ["question", "options", "multiple", "note"] },
   { method: "GET", path: /^\/chats\/\w+\/messages$/ },
   { method: "GET", path: /^\/chats\/\w+\/channel-history$/ },
+  { method: "GET", path: /^\/chats\/\w+\/wakeups$/ },
+  { method: "POST", path: /^\/chats\/\w+\/wakeups(\/silent|\/\w+\/cancel)?$/ },
+  { method: "PATCH", path: /^\/chats\/\w+\/wakeups\/\w+$/ },
   { method: "GET", path: /^\/search$/ },
   { method: "GET", path: /^\/labels$/ },
   { method: "GET", path: /^\/statuses$/ },
@@ -152,7 +161,7 @@ const GROUP_MAY = [/^GET \/chats\/\w+\/(messages|channel-history)$/, /^GET \/fil
 const forbidden = (): Refusal => new Refusal(403, "run_forbidden", "an agent may not do this");
 
 /** What a lead running of its own accord may not do: make tasks, or touch what starts or instructs agents. */
-const NOT_ADVICE = [/^POST \/tasks$/, /^(POST|PUT|PATCH|DELETE) \/(autopilots|wakeups|squads|skills)(\/|$)/, /^POST \/tasks\/\w+\/wakeups$/];
+const NOT_ADVICE = [/^POST \/tasks$/, /^(POST|PUT|PATCH|DELETE) \/(autopilots|wakeups|squads|skills)(\/|$)/, /^POST \/tasks\/\w+\/wakeups$/, /^(POST|PATCH) \/chats\/\w+\/wakeups(\/(?!silent)|$)/];
 
 /** `workspaces` are the names the run's own workspace goes by. */
 export async function requireAgentMay(method: string, path: string, workspaces: string[], body: () => Promise<Record<string, unknown>>, group = false, advisory = false): Promise<void> {

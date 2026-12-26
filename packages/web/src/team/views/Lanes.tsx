@@ -173,6 +173,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
       refocus(task.id);
     },
     step,
+    set: (task, patch) => void store.patchTask(task.id, patch),
     remove: setRemoving,
   });
   const description = definition.card.includes("description");

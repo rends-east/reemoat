@@ -5,6 +5,7 @@ import {
   TEAM_CLAIM_MAX,
   TEAM_CLOSE_MALFORMED,
   TEAM_CLOSE_SUPERSEDED,
+  TEAM_KEPT_MAX,
   TEAM_LINK_PATH,
   TEAM_MAX_MESSAGE_BYTES,
   TEAM_PROTOCOL,
@@ -16,6 +17,7 @@ import { createWebSocketStream, WebSocket } from "ws";
 
 import { describeError } from "../http.js";
 import type { ServerPeers } from "../peers/server.js";
+import type { Launches } from "./launches/launches.js";
 import type { TeamRunner } from "./runner.js";
 
 const RECONNECT_MIN_MS = 1_000;
@@ -34,6 +36,8 @@ export interface TeamLinkOptions {
   reconnectMinMs?: number;
   /** While true the machine is its owner's own computer's alone and does not link. */
   localOnly?: () => boolean;
+  /** Absent, nothing is told of servers and no command for one is taken. */
+  launches?: Launches;
   /** Absent, this machine takes nothing from its owner's other machines. */
   peers?: Pick<ServerPeers, "renew" | "up" | "down">;
 }
@@ -56,6 +60,7 @@ export class TeamLink {
   private readonly offAgents: () => void;
   private readonly streams = new Set<() => void>();
   private readonly off: () => void;
+  private readonly offLaunches: () => void;
   private readonly every: NodeJS.Timeout;
 
   private constructor(private readonly options: TeamLinkOptions) {
@@ -64,6 +69,7 @@ export class TeamLink {
       this.stale = true;
       this.retell();
     });
+    this.offLaunches = options.launches?.onChange(() => this.wake()) ?? (() => {});
     this.every = setInterval(() => {
       this.reconsider();
       this.flush();
@@ -118,6 +124,7 @@ export class TeamLink {
     this.closed = true;
     this.off();
     this.offAgents();
+    this.offLaunches();
     clearInterval(this.every);
     if (this.retry !== null) clearTimeout(this.retry);
     for (const end of [...this.streams]) end();
@@ -212,7 +219,7 @@ export class TeamLink {
     const harnesses = await this.options.runner.harnesses();
     if (this.socket !== socket) return;
     this.told = JSON.stringify(harnesses);
-    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }) });
+    this.send(socket, { type: "hello", protocol: TEAM_PROTOCOL, version: this.options.version, harnesses, holding: this.options.runner.holding(), chats: true, docs: true, settings: true, automations: true, processes: true, says: true, ...(this.options.launches === undefined ? {} : { launches: true }), ...(this.options.runner.takesExtensions ? { extensions: true } : {}), ...(this.options.peers === undefined ? {} : { peerSecret: this.options.peers.renew() }) });
   }
 
   /** Before the welcome nothing is sent: it looks again then. Only the latest look speaks. */
@@ -255,6 +262,7 @@ export class TeamLink {
     const socket = this.socket;
     if (socket === null || !this.connected) return;
     for (const message of this.options.runner.outbox()) this.send(socket, message);
+    for (const message of this.options.launches?.outbox() ?? []) this.send(socket, message);
   }
 
   private claim(): void {
@@ -286,6 +294,7 @@ export class TeamLink {
         this.tell("connected", message.machine);
         this.options.peers?.up();
         if (this.stale) this.retell();
+        this.options.launches?.resay();
         this.flush();
         this.claim();
         return;
@@ -306,8 +315,41 @@ export class TeamLink {
       case "cancel":
         runner.cancel(message.run);
         return;
+      case "say":
+        void runner
+          .say(message.run, message.attempt, message.text)
+          .then((outcome) => {
+            if (this.socket !== null) this.send(this.socket, { type: "said", id: message.id, run: message.run, outcome });
+          })
+          .catch((error: unknown) => this.tell("warning", `could not pass a message on: ${describeError(error)}`));
+        return;
       case "stream":
         this.stream(message.id);
+        return;
+      case "launch_command": {
+        const { launches } = this.options;
+        if (launches === undefined) return;
+        // Taken first: one that runs long is not read as never taken.
+        if (this.socket !== null) this.send(this.socket, { type: "launch_taken", id: message.id });
+        void launches.command(message);
+        return;
+      }
+      case "kept_ask":
+        void this.answerKept(message.id, message.remove).catch((error: unknown) => this.tell("warning", `could not answer for the kept folders: ${describeError(error)}`));
+    }
+  }
+
+  private async answerKept(id: string, remove: string | undefined): Promise<void> {
+    const socket = this.socket;
+    if (socket === null) return;
+    const { runner } = this.options;
+    try {
+      const done = remove === undefined ? "removed" : await runner.removeKept(remove);
+      const copies = (await runner.keptCopies()).slice(0, TEAM_KEPT_MAX);
+      this.send(socket, { type: "kept", id, copies, ...(done === "removed" ? {} : { refused: done }) });
+    } catch (error) {
+      this.send(socket, { type: "kept", id, copies: [], refused: "failed" });
+      throw error;
     }
   }
 

@@ -2,11 +2,8 @@
 paths:
   - packages/control-plane/src/devices.ts
   - packages/control-plane/src/sessions.ts
-  - packages/control-plane/src/approvals.ts
-  - packages/web/src/ui/settings/DevicesSection.tsx
   - packages/web/src/device.ts
-  - packages/native/src-tauri/src/config.rs
-  - scripts/relaycheck.ts
+  - scripts/identitycheck.ts
 ---
 
 ## Commands
@@ -28,20 +25,10 @@ unlike everything in `keys.ts`, because every request still carries the session 
 the id is read only after it resolves, only to ask whether the installation is retired.
 Hence ordinary configuration on the client, not a keyring.
 
-**Not an authorization subject**: a grant stays `(user_id, machine_id)`; `relay/authorize.ts`
-reads no device row and must not learn to. What a device may be *shown* is another matter:
-`visibility.ts` keeps, per machine, the devices and API keys it is listed to, and who enters
-is the machine's own lock (Q1.665, `e2ee.md`). `callerRef` is a key's id or a device's, null
-for a sign-in with neither, which no hidden machine is shown to.
-
-**`publicKey` is on every row of `/v1/me/devices` and `/v1/me/keys`** for an approved device, so a
-computer can be told which key to let in. A waiting one reads its own alone: a sign-in is a device only
-under the key it holds (`adoptableAtSignIn`, `adoptable`), and an id by itself would carry its approval.
-
-**`approved` is 0 on a sign-in nobody has said is the owner's** (`approvals.ts`, Q1.668), and it is a
-mark, not a door: it tells the apps whom to ask about, and a waiting device may say nothing for another
-(`device_waiting`), nor hide a machine. The first of an account is approved, a re-keyed one asks again, and with no approved
-one left the next request promotes (`isApproved`). What lets a device in is a vouch the machine checks.
+**Not an authorization subject**: a grant stays `(user_id, machine_id)`. What a device may be
+*shown* is another matter: `visibility.ts` keeps, per machine, the devices and API keys it is listed
+to (Q1.665). `callerRef` is a key's id or a device's, null for a sign-in with neither, which no hidden
+machine is shown to. A sign-in adopts a device only under the key it holds (`adoptableAtSignIn`, `adoptable`).
 
 ## Invariants
 
@@ -75,47 +62,25 @@ key**: joined, `row["revoked_at"]` becomes the device's and **session revocation
 stops for everybody** (sign-out, password change and admin sweeps answer 200 while the
 token authenticates); a join with bare column names throws at the lazy `prepare` and 500s
 every signed-in request. `deviceRevoked` is a **second statement**, run only when the row has a
-`device_id` (one primary-key lookup). `relaycheck` asserts **session revocation still
+`device_id` (one primary-key lookup). `identitycheck` asserts **session revocation still
 bites on a session with a live device**.
 
 ## Where the id is kept on the client
 
-**Not the keyring** (`config.rs`'s header: an identifier, not a secret). A Linux box with
-no unlocked collection silently discards keyring writes (`credential::probe`), so it would
-register a new device every launch and burn the limit; it would also add a keychain read
-to first paint. **`config.rs`'s `Stored.devices`, a `BTreeMap` keyed on the account**
-(`<origin>#<user id>`, the credential's scope), **per account** because of the owner
-clause (shared entries overwrote each other and spent the cap). A map because **nothing
-but `device_revoked` forgets an id** — not a switch, a sign-out, or removing the account:
-the server row still exists. Q1.651.
-
-**In the shell a sign-in offers no device**: the stored id belongs to an account the
-sign-in has not yet identified, and offering it would copy the last person's public key
-onto the next person's fresh row. `login` sends `{name, password}`; the bootstrap then
-registers the account's id and key through `POST /v1/me/devices` (`ensureDevice`), and
-`Boot.deviceBound` (false from the moment a credential is written) retries a failed
-registration. A browser registers none.
-
-`credential.rs` gained a scope and nothing else: `CREDENTIAL` is a set of one,
-`read`/`write` carry a `String`, no `list()` (`server.json` says which accounts exist).
-**Q7.136 is reversed only in its narrowest half** (*"no first-run generated device id"*);
-the keyring seam stays reserved for the device **key**. `webcheck.devices.ts` asserts all
-of it off disk.
+In `localStorage` (`cp.ts`: `currentDevice`, `rememberDevice`, `forgetDevice`).
+`gateStore.ensureDevice` registers one through `POST /v1/me/devices` once signed in, and a failure
+is swallowed: it is bookkeeping.
 
 ## Two things called "device"
 
 `packages/web/src/device.ts` reads a `User-Agent` into "Chrome on macOS": recognition,
 the fallback on a sign-in row. `devices.ts` on the control plane is a registered entity.
-The sign-in list in `AccountSection.tsx` is `SignIns`, headed *"Signed in"* (Decision 1B
-stands; only the name moved); Settings → Devices is the device section.
+The team page's account screen lists sign-ins, not devices; `pnpm cpctl devices` lists and retires
+devices.
 
 ## Limits
 
-Neither is stated on the screen at rest (Q3.686): the second is said in Retire's
-confirmation, the first is the API keys screen's.
-
-1. **An API-key caller has no device**; nothing in the list revokes one. A script's key pair
-   sits on the key's own row and ends with the key (`bindApiKey`, Q1.661), never here.
+1. **An API-key caller has no device**; nothing in the list revokes one.
 2. **A minted machine token keeps working**: nothing on the token-verifying side reads a
    device. Per-device revocation is a grouping key over sessions plus a bind refusal, not
    a new boundary.
@@ -134,7 +99,6 @@ confirmation, the first is the API keys screen's.
 | `packages/control-plane/src/devices.ts` | `adoptDevice`'s ignore-not-refuse, the owner clause, the refusing cap, `deviceRevoked` |
 | `packages/control-plane/src/sessions.ts` | `mintSession`'s required `deviceId`, the device check first, the docblock refusing the join |
 | `packages/web/src/cp.ts` | `currentDevice`/`rememberDevice`/`forgetDevice`; `clearSession` keeps the device, `device_revoked` gives it up |
-| `packages/web/src/ui/settings/DevicesSection.tsx` | The list, retired rows, the open-work delay in Retire's confirmation; the one `TwoStep` offered on your **own** row |
 
 ## Bounds
 

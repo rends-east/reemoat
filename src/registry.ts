@@ -935,6 +935,7 @@ export interface ManagedSessionOptions {
   teamRun?: boolean;
   teamChat?: boolean;
   teamDoc?: boolean;
+  teamChannel?: boolean;
   sessionStore?: SessionStore | null;
   makeRoomForWake?: () => Promise<void>;
   restore?: ManagedSessionInit;
@@ -1085,6 +1086,8 @@ export class ManagedSession {
   /** A team run that is a turn of a chat, which the team tools differ for. */
   readonly teamChat: boolean;
   readonly teamDoc: boolean;
+  /** The chat is held in a messenger; not stored, since each run says it again before its agent starts. */
+  teamChannel: boolean;
   private rankValue: number | null;
 
   private ultracodeChoice: boolean | null;
@@ -1182,6 +1185,7 @@ export class ManagedSession {
     this.teamRun = options.teamRun === true;
     this.teamChat = options.teamChat === true;
     this.teamDoc = options.teamDoc === true;
+    this.teamChannel = options.teamChannel === true;
     this.peerMessagesOffValue = (init.peerMessagesOff ?? false) || this.purposeValue !== null;
     // The one live-agent state restored from disk; the revision moves with it, since a client skips the fetch at revision 0.
     if (init.agentState != null) {
@@ -3587,6 +3591,7 @@ export interface CreateSessionOptions {
   teamRun?: boolean;
   teamChat?: boolean;
   teamDoc?: boolean;
+  teamChannel?: boolean;
   /** A team run's launch settings. Never read from a request body and never stored. */
   runSettings?: TeamRunSettings | null;
   /** A team run's tool servers; as short-lived as its settings. */
@@ -4197,6 +4202,7 @@ export class SessionRegistry {
       teamRun: options.teamRun === true,
       teamChat: options.teamChat === true,
       teamDoc: options.teamDoc === true,
+      teamChannel: options.teamChannel === true,
       customAgent: options.customAgent ?? null,
       // Re-read through `this` at every call, never captured — see the field.
       resolveCustomAgent: (id) => this.resolveCustomAgentBy(id),

@@ -1,7 +1,6 @@
 import { check, report } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
 import type { NativeBoot } from "../src/native.js";
-import type { BackAccount } from "../src/ui/backAccount.js";
 
 // The store's half is read off the source, comment-stripped: it cannot be constructed here with a shell behind it.
 
@@ -94,16 +93,6 @@ const accountAwaitingProof = bootWith({ account: "https://app.example#u_ada", na
     /export function useBackAccount\(\): BackAccount \| null \| undefined \{/.test(stripComments(srcFile("ui/backAccount.ts"))),
     true,
   );
-  const control = stripComments(srcFile("ui/UseAnotherAccount.tsx"));
-  const guard = /const back = useBackAccount\(\);[\s\S]*?if \((.+)\) return null;/.exec(control)?.[1] ?? "";
-  report("UseAnotherAccount's guard was found", guard.length > 0, guard);
-  const hides = new Function("back", `return ${guard};`) as (back: BackAccount | null | undefined) => boolean;
-  const other: BackAccount = { key: "https://other.example#u_bob", label: "bob" };
-  check(
-    "the forced password change offers another account once the host names one, and not before",
-    [hides(undefined), hides(null), hides(other)],
-    [true, true, false],
-  );
 }
 
 {
@@ -135,82 +124,6 @@ const accountAwaitingProof = bootWith({ account: "https://app.example#u_ada", na
       slot.serverLabel("not an address"),
     ],
     ["app.example", "app.example:8443", "http://127.0.0.1:8787", "http://app.example", "not an address"],
-  );
-}
-
-{
-  const store = stripComments(srcFile("store.ts"));
-  report("the store was read", store.length > 10_000, `${store.length} chars`);
-
-  // A document is one account for its whole life, so a switch never detaches its session.
-  const switchBody = /async switchAccount\(account: string \| null\): Promise<void> \{([\s\S]*?)\n  \}/.exec(store)?.[1] ?? "";
-  report("switchAccount's body was found", switchBody.length > 0, switchBody.trim());
-  check(
-    "a switch asks the host, reloads only when told, and detaches nothing",
-    [
-      /switchNativeAccount\(account\)/.test(switchBody),
-      /if \(moved\.reload\) window\.location\.replace\("\/"\);/.test(switchBody),
-      /detachSession/.test(switchBody),
-      /location\.assign/.test(switchBody),
-    ],
-    [true, true, false, false],
-  );
-  check(
-    "and so do adding and forgetting, and Cancel is a switch back",
-    [
-      /async addAccount\(\): Promise<void> \{\s*const moved = await addNativeAccount\(\);\s*if \(moved\.reload\) window\.location\.replace\("\/"\);/.test(store),
-      /async forgetAccount\(\): Promise<void> \{\s*await this\.forgetKept\(\);\s*const moved = await forgetNativeAccount\(\);\s*if \(moved\.reload\) window\.location\.replace\("\/"\);/.test(store),
-      /switchBack\(\): Promise<void> \{\s*return this\.switchAccount\(null\);/.test(store),
-    ],
-    [true, true, true],
-  );
-
-  // Confirming moves the device under the account it turns out to be, so it must precede registration and setup.
-  const boot = /async bootstrap\(\): Promise<void> \{([\s\S]*?)\n  \}\n/.exec(store)?.[1] ?? "";
-  const confirmAt = boot.indexOf("this.confirmAccount()");
-  const deviceAt = boot.indexOf("this.ensureDevice()");
-  const setUpAt = boot.indexOf("this.beginSetUp()");
-  check("bootstrap still does all three", [confirmAt >= 0, deviceAt >= 0, setUpAt >= 0], [true, true, true]);
-  check("and confirms before it registers, and registers before it sets up", confirmAt < deviceAt && deviceAt < setUpAt, true);
-  check("and stops where the confirm says this document is leaving", /if \(await this\.confirmAccount\(\)\) return;/.test(boot), true);
-  check("and patches in the live snapshot, not the first answer", /this\.patch\(\{ host: nativeBoot\(\) \?\? boot \}\);/.test(boot), true);
-
-  // In the shell a device id is known before the sign-in that uses it, so having an id does not mean bound.
-  check("a device is registered unless it is known and bound", /cp\.currentDevice\(\) !== null && cp\.deviceBound\(\)/.test(store), true);
-
-  // A duplicate leaves the remembered controls alone: the same person's other window is still open on them.
-  const confirmBody = /private async confirmAccount\(\): Promise<boolean> \{([\s\S]*?)\n  \}/.exec(store)?.[1] ?? "";
-  report("confirmAccount's body was found", confirmBody.length > 0, `${confirmBody.length} chars`);
-  check(
-    "a window that owes a proof reaches the host's confirm",
-    [/if \(!confirmDue\(nativeBoot\(\), this\.snapshot\.me\)\) return false;/.test(confirmBody), /await confirmNativeAccount\(\)/.test(confirmBody)],
-    [true, true],
-  );
-  check(
-    "and a duplicate only drops the page's copy, since the host kept or revoked the token, then forgets the seat",
-    [
-      /answer\.outcome === "existing"\) \{\s*(?:\/\/[^\n]*\s*)?cp\.detachSession\(\);[\s\S]*?forgetNativeAccount\(\)/.test(confirmBody),
-      /cp\.logout\(|forgetAllConfig/.test(stripComments(confirmBody)),
-    ],
-    [true, false],
-  );
-
-  check(
-    "a sign-in to an account already here moves the window there",
-    /instanceof cp\.AccountAlreadyOpen[\s\S]{0,160}this\.switchAccount\(cause\.account\)/.test(store),
-    true,
-  );
-
-  const signOutBody = /async signOut\(\): Promise<void> \{([\s\S]*?)\n  \}/.exec(store)?.[1] ?? "";
-  report("signOut's body was found", signOutBody.length > 0, `${signOutBody.length} chars`);
-  check(
-    "sign-out revokes first, keeps the browser's navigation, and forgets the account in the shell",
-    [
-      /^\s*await cp\.logout\(\);/.test(signOutBody),
-      /if \(this\.snapshot\.host === null\) \{\s*window\.location\.href = "\/";\s*return;\s*\}/.test(signOutBody),
-      signOutBody.indexOf("cp.logout()") < signOutBody.indexOf("forgetNativeAccount()"),
-    ],
-    [true, true, true],
   );
 }
 

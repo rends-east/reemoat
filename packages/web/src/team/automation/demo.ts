@@ -1,6 +1,6 @@
 import { ApiError } from "../../http";
 import type { Agent, FeedEvent, Run, Task } from "../types";
-import type { AutoApi, AutopilotBody, WakeRun } from "./api";
+import type { AutoApi, WakeQuery, AutopilotBody, WakeRun } from "./api";
 import type { Autopilot, Delivery, Firing, ListedAutopilot, Trigger, Wakeup } from "./types";
 
 const HOUR = 3_600_000;
@@ -105,6 +105,17 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
     if (task !== undefined) task.wakeup = own.some((one) => one.enabled) ? "planned" : own.some((one) => one.pausedReason !== null) ? "paused" : null;
   };
   for (const one of wakeups) mark(one.taskId);
+  const found = (query: WakeQuery): { wakeups: Wakeup[]; total: number } => {
+    const all = wakeups.filter(
+      (one) =>
+        (query.state === "" || (query.state === "active" ? one.enabled : query.state === "paused" ? one.pausedReason !== null : query.state === "disabled" ? one.disabledAt !== null : !one.enabled && one.pausedReason === null && one.disabledAt === null)) &&
+        (query.kind === "" || (query.kind === "recurring" ? one.kind === "every" || one.kind === "cron" : one.kind === query.kind)) &&
+        (query.source === "" || (query.source === "agent") === (one.byRun !== null)) &&
+        (query.agentId === "" || one.agentId === query.agentId) &&
+        one.instruction.toLowerCase().includes(query.q.toLowerCase()),
+    );
+    return { wakeups: all.slice(query.offset, query.offset + query.limit), total: all.length };
+  };
   const held = (a: string): Autopilot => {
     const one = autopilots.find((each) => each.id === a);
     if (one === undefined) throw missing();
@@ -258,6 +269,7 @@ export function demoAutomation({ me, agents, tasks, runs, publish }: Deps): Auto
       fired(made);
       return copy(sent);
     },
+    allWakeups: async (_w, query) => found(query),
     wakeups: async (_w, taskId) => copy(wakeups.filter((one) => one.taskId === taskId)),
     createWakeup: async (_w, taskId, body) => {
       const made = rule({ id: id("wk"), taskId, kind: "at", instruction: "" });

@@ -18,6 +18,9 @@ export interface Bot {
   installedBy: string;
   linked: boolean;
   may: { remove: boolean; groups: boolean };
+  /** Null until a first message came through it. */
+  firstMessageAt?: number | null;
+  waitingFirstMessage?: boolean;
 }
 
 export interface Messengers {

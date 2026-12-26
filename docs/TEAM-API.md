@@ -51,19 +51,22 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 
 ## Server, workspaces and people
 
-- `GET /team/v1/health` anyone. `{ok, version}`.
-- `POST /team/v1/workspaces` person. `{name, slug?, prefix?}`; 201, you are its owner.
-- `GET /team/v1/workspaces` person. `{workspaces}`.
+- `GET /team/v1/health` anyone. `{ok, version, database}`; 503 with both false when the database does not answer within 2 seconds.
+- `POST /team/v1/workspaces` person. `{name, slug?, prefix?}`; 201, you are its owner. 403 `workspace_creation_disabled` where only the server's admins make them; 409 `too_many_workspaces` at the most one person may own.
+- `GET /team/v1/workspaces` person. `{workspaces, mayCreateWorkspace}`; a workspace with a picture has `avatar.image`, its ETag.
 - `GET W` reader. The workspace; a guest gets less.
 - `PATCH W` staff. `{name?, description?, context?, prefix?, chainLimit?, childDone?, quiet?, repos?, github?}`.
 - `DELETE W` owner. `{name}` to confirm; 204.
+- `PUT W/avatar` staff. Raw PNG, JPEG, GIF or WebP up to 256 KiB; 204.
+- `DELETE W/avatar` staff. 204.
+- `GET W/avatar` reader. The image, with an ETag.
 - `PUT W/pin` member. `{pinned}`.
 - `POST W/leave` reader. 204.
 - `GET W/members` [run] reader. `{members}`.
 - `PATCH W/members/:u` staff. `{role, projects?}`; only an owner touches the owner role.
 - `PUT W/members/:u/projects` staff. `{projects}`, a guest's list.
 - `DELETE W/members/:u` staff. Only an owner removes an owner; 204.
-- `POST W/invitations` staff. `{email, role?, projects?}`; 201.
+- `POST W/invitations` staff. `{email, role?, projects?}`; 201. 429 `invitation_rate_limited` past 10 by one person in 10 minutes, 50 in a workspace or 6 to one address in a day.
 - `GET W/invitations` staff. `{invitations}`.
 - `DELETE W/invitations/:i` staff. Withdraws; 204.
 - `GET /team/v1/invitations` person. Those addressed to your verified email.
@@ -89,6 +92,8 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `POST W/projects/:p/people` manager of the project. `{people}`.
 - `DELETE W/projects/:p/people/:u` manager of the project. 204.
 - `POST W/projects/:p/join` owner. Adds yourself to a private project.
+- `PUT W/projects/:p/follow`, `DELETE W/projects/:p/follow` reader. 204. `GET W/projects` says `following`.
+- `GET W/projects/:p/activity` reader. `?cursor`; `{entries, next}`, newest first.
 - `GET W/projects/:p/resources` reader. Repositories and links.
 - `POST W/projects/:p/resources` member. Adds one; 201.
 - `PUT W/projects/:p/resources/:r` member. Changes it.
@@ -139,6 +144,9 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET W/runs/:r/events` member. `?after`; `{events, last}`, tool details masked for some.
 - `POST W/runs/:r/retry` member. `{fresh?}`; 202.
 - `POST W/runs/:r/cancel` member. Stops it.
+- `POST W/runs/:r/reassign` member. `{agentId}`; a waiting run handed over, 201 the new one. The old one is cancelled with error `reassigned` and `movedTo`. 409 `run_not_queued`, `target_already_pending`.
+- `DELETE W/runs/:r/events` who reads the run whole, or staff. Clears its log; the run has `logCleared: {at, by}`. 409 `run_not_finished`.
+- `POST W/quick-tasks` member. `{text, agentId, projectId?, fileIds?}`; 202 `{run}`. The agent files the task; inbox kind `quick_task_done` or `quick_task_failed`.
 - `POST W/tasks/:t/retry` member. `{fresh?}`; 202.
 - `GET W/runs/:r/skills/:s` [run] that run only. A skill's files.
 - `POST W/gateway/:v` [run] a run only. One message to a remote tool server or app; 202 when there is no answer.
@@ -243,18 +251,36 @@ A chat is read and written by its own person only.
 - `GET W/chats/drafts` member. Unsent files.
 - `DELETE W/chats/drafts/:d` member. 204.
 - `GET W/chats` member. `?status=all`.
-- `POST W/chats` member. `{agentId, title?}`; 201.
+- `POST W/chats` member. `{agentId, title?, projectId?}`; 201.
 - `GET W/chats/:c` member. One.
-- `PATCH W/chats/:c` member. `{title?, status?: active|archived}`.
+- `PATCH W/chats/:c` member. `{title?, status?: active|archived, pinned?, projectId?: id|null}`; 409 `lead_chat` for a lead chat's project. A chat has `projectId`, `lead`, `pinnedAt`, `waiting`; pinned ones are listed first.
 - `DELETE W/chats/:c` member. 204.
 - `GET W/chats/:c/messages` [run] member. `?before&limit`.
-- `POST W/chats/:c/messages` member. `{text, fileIds?, key?}`; 201.
+- `POST W/chats/:c/messages` member. `{text, fileIds?, key?, quoteId?, now?}`; 201. With `now` and a turn under way, `passed` says whether it is being handed to that turn. 409 `quoted_message_unavailable`, `chat_unavailable`.
+  A message may have `quote: {id, by?, excerpt?, gone?}`, `pinnedAt`, `sending`, `into` (the run that took it) and `wakeup: {id, title}` (kind `wakeup`, no text). A skill linked in the text is given to that run.
 - `GET W/chats/:c/queue` member. Messages waiting.
 - `PATCH W/chats/:c/queue/:m` member. `{text}`.
 - `DELETE W/chats/:c/queue/:m` member. `?keep=1`; 204.
+- `DELETE W/chats/:c/queue` member. All waiting but the head; 204.
+- `POST W/chats/:c/queue/reorder` member. `{messageIds}`, two or more; 204; 409 `not_waiting`.
+- `POST W/chats/:c/queue/:m/front` member. `{running}`.
+- `POST W/chats/:c/queue/:m/now` member. `{passed}`: into the running turn, else that turn is stopped and this is next.
+- `POST W/chats/:c/messages/:m/retry` member. Of an error answer; 201; 409 `not_retryable`.
+- `GET W/chats/:c/pins`, `PUT|DELETE W/chats/:c/messages/:m/pin` member.
+- `GET W/pinned-agents`, `PUT|DELETE W/pinned-agents/:a` member. `{agentIds}`; at most 5, 400 `too_many_pins`.
+- `GET W/chats/search` member. `?q&limit&offset`; own chats; `{hits: [{chatId, title, messageId, at, excerpt}], more}`; 503 `search_too_slow`.
+- `GET W/chats/wakeups` member. Own, in all chats.
+- `GET|POST W/chats/:c/wakeups` [run] member or the chat's run. `{instruction, title?}` and one of `at|inSeconds|everySeconds|cron|condition`, with `timezone?`, `deadline?: {at|seconds}`. 400 `chat_wakeup_limit`.
+  A condition is `{task|tasks, is}`, `{task, children: "done", stage?}`, `{run}` or `{reply: taskId, from?}`.
+- `PATCH W/chats/:c/wakeups/:k` [run], `POST .../:k/cancel` [run], `POST .../:k/restore|fire|retry` member. 409 `wakeup_over`, `not_restorable`.
+- `POST W/chats/:c/wakeups/silent` [run]. `{note, finish?}`; 204.
+- `GET|POST W/projects/:p/chat` member. The lead chat: `{agentId, ownerId, chat}`, or opened; 403 `chat_forbidden`.
+- `POST W/projects/:p/chat/compact` member. `{compacted, summary}`; 409 `chat_busy`, `chat_unavailable`.
+- `GET|POST W/quick-actions`, `PATCH|DELETE W/quick-actions/:q` member. `{title, description?, text, target?: {type: agent|squad, id}, visibility?: public|private, status?, position?}`; shared ones by owner or admin; 409 `too_many_actions`.
+- `POST W/chats/:c/quick-actions/:q/run`, `POST W/tasks/:t/quick-actions/:q/run` member. Sends the text, or comments it with its target; 201.
 - `POST W/chats/:c/stop` member. Stops the agent.
 - `POST W/chats/:c/read` member. 204.
-- `GET W/chats/:c/channel-history` [run] member or the chat's run. `?limit`; the messenger group's recent messages.
+- `GET W/chats/:c/channel-history` [run] member or the chat's run. `?limit`; the messenger group's recent messages; 502 `history_unavailable` with the reason when they cannot be read.
 
 ## Messengers
 
@@ -326,7 +352,7 @@ Each person reads and changes their own.
 - `POST W/docs/reorder` [run] member. 204.
 - `GET W/docs/:d` [run] member. The document.
 - `PATCH W/docs/:d` [run] member. Title, content, visibility, with `revision`.
-- `DELETE W/docs/:d` its owner if private; else its author or staff. 204.
+- `DELETE W/docs/:d` its owner if private; else its author or staff, signed in (403 `session_required` for an API key). 204.
 - `POST W/docs/:d/edits` [run] member. Partial edits.
 - `POST W/docs/:d/move` [run] member. `{folderId}`.
 - `GET W/docs/:d/versions` [run] member.
@@ -339,7 +365,7 @@ Each person reads and changes their own.
 - `POST W/docs/:d/comments/:c/reopen` member.
 - `POST W/doc-folders` [run] member. 201.
 - `PATCH W/doc-folders/:f` [run] member. Renames.
-- `DELETE W/doc-folders/:f` who may delete it. 204.
+- `DELETE W/doc-folders/:f` who may delete it, signed in (403 `session_required` for an API key). 204.
 - `POST W/doc-folders/:f/move` [run] member. `{parentId}`.
 
 ## Skills
@@ -383,6 +409,7 @@ Each person reads and changes their own.
 - `DELETE W/accounts/:c/agents/:a` likewise. 204.
 - `GET W/accounts/:c/calls` its person; a team account staff. `?limit&offset`.
 - `GET W/tasks/:t/app-calls` member. Calls made for a task.
+- `GET W/tasks/:t/app-requests` member. `{requests}`: what the task's runs asked to have connected, pending and answered.
 - `POST W/connect-requests` [run] member or a run. `{serverId, note?}`; 201.
 - `POST W/connect-requests/:q/reject` member. `{reason}`.
 
@@ -451,3 +478,27 @@ These are answered outside the route table.
 | WebSocket `W/feed` | a feed ticket | The live feed |
 | any `/v1/...`, `/install.sh` | as identity says | Passed to the identity server; not `/v1/internal`, and of `/v1/admin` only users, settings and mail |
 | any other path | anyone | The page's files |
+
+## Accounts deleted at identity
+
+`POST /v1/me/delete` and `DELETE /v1/admin/users/:id`, passed on by this server, are refused first with 409 `sole_owner`
+(`detail.workspaces`) while the account is the only owner of a workspace with other members. Once identity has deleted it, the
+account leaves every workspace, a workspace nobody else is in goes with it, and what it wrote stays under "Deleted account".
+A deletion made at identity itself is not seen here.
+
+## Added to tasks and comments
+
+- A task has `textRevision`, `reactions` and `fromCommentId`. `PATCH W/tasks/:t` takes `textRevision`: with a new title or
+  description over an older one, 409 `text_conflict` with `{title, description, textRevision}` in the detail.
+- `POST W/tasks` answers 409 `active_duplicate` (`detail.task` where you see it) while an open task of the same title stands under
+  the same parent and project, made by the same author; `allowDuplicate: true` makes another.
+- A comment has `reactions: [{emoji, by}]`, `subtaskIds` and, when an agent asks, `question`; so has a chat message.
+- `POST W/comments/:c/reactions`, `POST W/tasks/:t/reactions` [run] `{emoji}`; `DELETE` with `?emoji=`. 409 `too_many_reactions`
+  past 20 kinds. A comment's author gets one inbox notice, kind `reaction`.
+- `POST W/questions` [run] the run itself. `{question, options, multiple?, note?}`; 201 `{commentId}` or `{messageId}`.
+- `POST W/comments/:c/answer` and `POST W/chats/:c/messages/:m/answer`: `{choices, text?}`; who may start the asking agent. 409
+  `already_answered`.
+- `POST W/comments/:c/task` member. A subtask with the thread quoted; the fields of `POST W/tasks`, `title` optional.
+- An inbox row has `unreadKinds`, of all its unread notices.
+- `POST W/invitations` answers `mailed`; false leaves the link to the page.
+- The live feed sends `{type: "alive"}` after 25 seconds of silence.

@@ -112,6 +112,10 @@ async function turn(sessionId: string, prompt: string, client: acp.AgentContext)
     case "vanish":
       await say("partial");
       return leave(word === "crash" ? 1 : 0);
+    case "tooling":
+      await client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "tool_call", toolCallId: "long", title: "build", kind: "execute", status: "in_progress" } });
+      await stopped;
+      break;
     case "silent":
       await stopped;
       return { stopReason: "cancelled" };

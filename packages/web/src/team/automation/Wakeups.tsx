@@ -7,6 +7,7 @@ import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { wakeWords } from "../inbox";
 import { AgentAvatar } from "../parts";
+import { href } from "../route";
 import { OpenSession } from "../session/OpenSession";
 import { RUN_WORD } from "../task/RunBlock";
 import { closed } from "../ties";
@@ -53,7 +54,7 @@ export function Wakeups({ task }: { task: Task }): ReactNode {
   );
 }
 
-function Rule({ task, rule, onEdit }: { task: Task; rule: Wakeup; onEdit: () => void }): ReactNode {
+export function Rule({ task, rule, onEdit, after }: { task: Task; rule: Wakeup; onEdit: () => void; after?: () => void }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const [deleting, setDeleting] = useState(false);
@@ -65,7 +66,7 @@ function Rule({ task, rule, onEdit }: { task: Task; rule: Wakeup; onEdit: () => 
   const open = !closed(task);
   const api = store.client.automation;
   const act = (work: (w: string) => Promise<unknown>): Promise<void> =>
-    store.act(work).then(() => store.automation.loadWakeups(task.id));
+    store.act(work).then(() => store.automation.loadWakeups(task.id)).then(after);
   const turnOn = (): void => {
     // A single time that has passed needs a new one.
     if (rule.kind === "at" && (rule.at ?? 0) <= Date.now()) return onEdit();
@@ -79,6 +80,11 @@ function Rule({ task, rule, onEdit }: { task: Task; rule: Wakeup; onEdit: () => 
       <div className="flex min-w-0 items-start gap-2">
         <AgentAvatar agent={agent} size={20} dim={kind !== "on"} />
         <div className="min-w-0 flex-1">
+          {after !== undefined && (
+            <a href={href.task(task.id)} className="tap block text-xs text-muted underline underline-offset-2 wrap-anywhere">
+              {task.key} {task.title}
+            </a>
+          )}
           <p className="text-sm font-medium wrap-anywhere">{wakeWhat(rule, { ...names, label })}</p>
           <p className="line-clamp-2 text-xs text-muted wrap-anywhere">{rule.instruction}</p>
           <p className={`text-2xs wrap-anywhere ${kind === "paused" ? "text-danger" : "text-faint"}`}>

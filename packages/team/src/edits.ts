@@ -13,8 +13,10 @@ import { attach, discard } from "./files.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { progressed } from "./projects.js";
-import { actionsOf, autoArchive, changed, created, TOLD } from "./notify.js";
+import { forgetProject, actionsOf, autoArchive, changed, created, TOLD } from "./notify.js";
 import { pullsChanged } from "./gitpulls.js";
+import { filed } from "./quick.js";
+import { endLead } from "./leadchat.js";
 import { badRequest, notFound, newId, Refusal } from "./refusal.js";
 import { need, seesProject, sightOf, taskCondition, type Sight } from "./sight.js";
 import { blockersDone, childDone, childrenState, type Mover } from "./starts.js";
@@ -33,6 +35,8 @@ export interface TaskChange {
   description?: string;
   /** Of a change only, in place of `description`. */
   descriptionEdits?: TextEdit[];
+  /** Of a change only: the revision the new title or description was written over. */
+  textRevision?: number;
   status?: string;
   priority?: string;
   agentId?: string | null;
@@ -55,7 +59,7 @@ export interface TaskChange {
   stopPrevious?: boolean;
 }
 
-export type NewTask = TaskChange & { title: string; description: string; status: string; fileIds?: string[] };
+export type NewTask = TaskChange & { title: string; description: string; status: string; fileIds?: string[]; fromCommentId?: string; allowDuplicate?: boolean };
 
 export type Written = Task & { outcome: Outcome | null };
 
@@ -153,7 +157,13 @@ async function ripple(unit: Unit, workspaceId: string, before: Map<string, Links
 export async function createTask(feed: Feed, workspaceId: string, actor: Actor, wanted: NewTask, start: boolean, tell: Tell, key: string | null = null): Promise<Written & { replayed?: true }> {
   return feed.write(async (unit) => {
     const sight = await enterActor(unit, workspaceId, actor);
-    if (key === null) return createTaskIn(unit, sight, actor, wanted, start, tell);
+    const fresh = async (): Promise<Written> => {
+      if (wanted.allowDuplicate !== true) await requireNoDuplicate(unit, sight, actor, wanted);
+      const made = await createTaskIn(unit, sight, actor, wanted, start, tell);
+      if (actor.run !== null) await filed(unit, actor, made.id);
+      return made;
+    };
+    if (key === null) return fresh();
     need(sight, "owner", "admin", "member");
     const who = authorOf(actor);
     const author = `${who.type}:${who.id}`;
@@ -162,10 +172,40 @@ export async function createTask(feed: Feed, workspaceId: string, actor: Actor, 
       await heldTask(unit.db, sight, held.task_id);
       return { ...(await viewedTask(unit.db, sight, held.task_id)), outcome: null, replayed: true as const };
     }
-    const made = await createTaskIn(unit, sight, actor, wanted, start, tell);
+    const made = await fresh();
     await unit.db.query("INSERT INTO task_keys (workspace_id, author, key, task_id) VALUES ($1, $2, $3, $4)", [sight.workspaceId, author, key, made.id]);
     return made;
   });
+}
+
+/** An open task of the same words, under the same parent and by the same author, stands for a new one. */
+async function requireNoDuplicate(unit: Unit, sight: Sight, actor: Actor, wanted: NewTask): Promise<void> {
+  need(sight, "owner", "admin", "member");
+  const parentId = wanted.parentId ?? null;
+  const parent = parentId === null ? null : await heldTask(unit.db, sight, parentId);
+  const projectId = wanted.projectId === undefined ? await inheritedProject(unit, actor, parent) : wanted.projectId;
+  const who = authorOf(actor);
+  const folded = (of: string): string => `lower(btrim(regexp_replace(${of}, '\\s+', ' ', 'g')))`;
+  const { rows } = await unit.db.query(
+    `SELECT t.id, t.number, t.title, t.project_id FROM tasks t WHERE t.workspace_id = $1 AND ${folded("t.title")} = ${folded("$2::text")} AND t.project_id IS NOT DISTINCT FROM $3 ` +
+      "AND t.parent_id IS NOT DISTINCT FROM $4 AND t.category NOT IN ('done', 'closed') " +
+      "AND EXISTS (SELECT 1 FROM history h WHERE h.task_id = t.id AND h.kind = 'created' AND h.actor_type = $5 AND h.actor_id = $6) ORDER BY t.number LIMIT 1",
+    [sight.workspaceId, wanted.title, projectId, parentId, who.type, who.id],
+  );
+  const found = rows[0];
+  if (found === undefined) return;
+  const again = "send allowDuplicate to make another";
+  if (!(await sees(unit, sight, found.project_id))) throw new Refusal(409, "active_duplicate", `an open task of this title stands: ${again}`);
+  const key = `${sight.prefix}-${found.number}`;
+  throw new Refusal(409, "active_duplicate", `an open task of this title stands, ${key} "${found.title}": ${again}`, { task: { id: found.id, key, title: found.title } });
+}
+
+/** Where nothing is said a subtask goes where its parent is, an agent's task where its own is, a filed one where it was asked for. */
+async function inheritedProject(unit: Unit, actor: Actor, parent: pg.QueryResultRow | null): Promise<string | null> {
+  if (parent !== null) return parent.project_id as string | null;
+  if (actor.run === null) return null;
+  if (actor.run.taskId !== null) return projectOf(unit.db, actor.run.taskId);
+  return (await unit.db.query("SELECT quick->>'projectId' AS p FROM runs WHERE id = $1", [actor.run.id])).rows[0]?.p ?? null;
 }
 
 /** `createTask` inside a write already begun; `by` is for a task an autopilot makes, authored by its agent for a person. */
@@ -183,9 +223,7 @@ export async function createTaskIn(
   need(sight, "owner", "admin", "member");
   const parentId = wanted.parentId ?? null;
   const parent = parentId === null ? null : await heldTask(unit.db, sight, parentId);
-  // Where nothing is said a subtask goes where its parent is, and an agent's task where its own is.
-  const inherited = parent !== null ? (parent.project_id as string | null) : actor.run?.taskId != null ? await projectOf(unit.db, actor.run.taskId) : null;
-  const projectId = wanted.projectId === undefined ? inherited : wanted.projectId;
+  const projectId = wanted.projectId === undefined ? await inheritedProject(unit, actor, parent) : wanted.projectId;
   await requireProject(unit, sight, projectId);
   await requireStatus(unit.db, workspaceId, wanted.status);
   await requireInProcess(unit.db, workspaceId, projectId, wanted.status);
@@ -230,6 +268,7 @@ export async function createTaskIn(
   if (wanted.labelIds !== undefined) await labelled(unit, workspaceId, id, wanted.labelIds);
   if (wanted.prAutoCompleteDisabled === true) await unit.db.query("UPDATE tasks SET pr_auto_complete_disabled = true WHERE id = $1", [id]);
   if (parentId !== null || wanted.blockedBy !== undefined) await requireNoCircle(unit.db, id);
+  if (wanted.fromCommentId !== undefined) await unit.db.query("UPDATE tasks SET from_comment = $2 WHERE id = $1", [id, wanted.fromCommentId]);
   // Before anybody is started, so that the run is told of them.
   await attach(unit.db, workspaceId, author, wanted.fileIds ?? [], id, null);
   await emitTask(unit, workspaceId, "task.created", await loadTask(unit.db, id));
@@ -317,6 +356,9 @@ async function apply(
           () => new Refusal(413, "field_too_long", `description is at most ${TEXT_MAX} characters`),
         );
   const description = wanted === undefined ? before.description : longText(wanted, "description", before.description);
+  if (change.textRevision !== undefined && change.textRevision !== before.text_revision && (title !== before.title || description !== before.description)) {
+    throw new Refusal(409, "text_conflict", "the title or the description has changed since it was read", { title: before.title, description: before.description, textRevision: before.text_revision });
+  }
   const duplicate = change.duplicateOf;
   if (duplicate !== undefined) await requireOriginal(unit, sight, taskId, duplicate);
   const status = duplicate !== undefined ? "cancelled" : (change.status ?? before.status);
@@ -367,7 +409,7 @@ async function apply(
 
   const place = position ?? (status === before.status ? before.position : await topOf(unit.db, workspaceId, status, taskId));
   await unit.db.query(
-    "UPDATE tasks SET title = $2, description = $3, status = $4, priority = $5, agent_id = $6, person_id = $7, project_id = $8, parent_id = $9, stage = $10, start_on = $11, due_on = $12, position = $13, duplicate_of = $14, squad_id = $15 WHERE id = $1",
+    "UPDATE tasks SET title = $2, description = $3, status = $4, priority = $5, agent_id = $6, person_id = $7, project_id = $8, parent_id = $9, stage = $10, start_on = $11, due_on = $12, position = $13, duplicate_of = $14, squad_id = $15, text_revision = text_revision + (title IS DISTINCT FROM $2 OR description IS DISTINCT FROM $3)::int WHERE id = $1",
     [taskId, title, description, status, priority, agentId, personId, projectId, parentId, stage, startOn, dueOn, place, original, squadId],
   );
   const blockers = change.blockedBy === undefined ? null : await block(unit, sight, taskId, change.blockedBy);
@@ -610,8 +652,10 @@ export async function deleteProject(feed: Feed, store: Store | null, workspaceId
     }
     const autopilots = (await unit.db.query("SELECT * FROM autopilots WHERE project_id = $1", [projectId])).rows;
     await dropProjectViews(unit, workspaceId, projectId, { access: project.access, people });
+    await endLead(unit, projectId, tell);
     await unit.db.query("DELETE FROM project_people WHERE project_id = $1", [projectId]);
     await unit.db.query("DELETE FROM projects WHERE id = $1", [projectId]);
+    await forgetProject(unit, workspaceId, projectId);
     for (const autopilot of autopilots) await announceAutopilot(unit, { ...autopilot, project_id: null });
     await unit.emit(workspaceId, "project.gone", { id: projectId }, { before: { access: project.access, people } });
   });

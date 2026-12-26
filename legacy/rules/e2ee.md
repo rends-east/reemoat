@@ -2,24 +2,13 @@
 paths:
   - packages/protocol/src/*
   - src/e2ee.ts
-  - packages/web/src/e2ee.ts
   - scripts/protocolcheck.ts
-  - packages/native/src-tauri/src/device.rs
-  - packages/native/src-tauri/src/config.rs
   - src/machinekey.ts
   - packages/control-plane/src/machinekeys.ts
   - src/devices.ts
-  - packages/web/src/approvals.ts
-  - packages/web/src/trust.ts
   - packages/control-plane/src/approvals.ts
-  - packages/web/src/machinePins.ts
-  - packages/web/src/deviceAccess.ts
-  - packages/web/src/ui/settings/MachineDevicesSection.tsx
-  - packages/web/src/ui/settings/VisibleTo.tsx
-  - packages/web/src/ui/settings/PrivacySection.tsx
   - packages/control-plane/src/visibility.ts
   - scripts/daemoncheck.devices.ts
-  - packages/web/scripts/webcheck.device-trust.ts
 ---
 
 ## What is encrypted, and between whom

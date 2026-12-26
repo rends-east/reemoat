@@ -220,6 +220,8 @@ Variables the team server reads, then those of the daemon, the deploy script and
 | `REEMOAT_TEAM_FILES` | none (set in the image) | Folder for uploaded files. Without it no files are kept |
 | `REEMOAT_TEAM_SECRET_KEY` | none | 32 bytes in base64 that stored secrets are sealed under. Without it, agent environment and arguments are stored plain, and features that hold credentials are refused |
 | `REEMOAT_TEAM_TRUSTED_PROXY_HOPS` | `0` | Proxies of yours in front, 0 to 8, for `x-forwarded-*` |
+| `REEMOAT_TEAM_WORKSPACE_CREATION` | `everyone` | Who may create a workspace: `everyone` or `admins` |
+| `REEMOAT_TEAM_WORKSPACES_PER_PERSON` | `0` | How many workspaces one person may create; `0` is no limit |
 | `REEMOAT_TEAM_GIT_ALLOW` | none | `host[:port]` and address ranges, comma separated, that code host connections may reach besides the public internet |
 | `REEMOAT_TEAM_GITHUB_API_URL` | public service | API address, for a self-hosted code host |
 | `REEMOAT_TEAM_GITHUB_WEB_URL` | public service | Web address, likewise |

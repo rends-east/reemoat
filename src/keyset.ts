@@ -1,4 +1,4 @@
-import { MAX_KEYSET_ENDORSEMENTS, MAX_ROOT_HANDOVERS } from "./relay/protocol.js";
+import { MAX_KEYSET_ENDORSEMENTS, MAX_ROOT_HANDOVERS } from "./token.js";
 import {
   KEYSET_TYP,
   ROOT_TYP,
@@ -10,7 +10,7 @@ import {
   type DecodedToken,
 } from "./token.js";
 
-// What a relay announced on a dial, weighed against what this machine already trusts. The weighing is pure: no clock, no store, no network.
+// An announced key set, weighed against what this machine already trusts. The weighing is pure: no clock, no store, no network.
 // Nothing here is asked for: an announcement that is absent or refused changes nothing, and verification goes on with the keys held.
 
 export interface TrustedKey {

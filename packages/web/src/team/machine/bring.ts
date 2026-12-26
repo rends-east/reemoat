@@ -131,6 +131,8 @@ export async function bring(options: {
           status: targetOf(task, board),
           labelIds: await labelIds(task.labels ?? [], title),
           start: false,
+          // A task brought over is brought whole, whatever else bears its name.
+          allowDuplicate: true,
           ...(projectId !== null && { projectId }),
         },
         importKey(machineId, task.id),

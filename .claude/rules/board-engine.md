@@ -6,16 +6,13 @@ paths:
   - scripts/daemoncheck.board.ts
   - scripts/daemoncheck.board-fleet.ts
   - plugins/**
-  - packages/web/src/boardAgent.ts
-  - packages/web/src/ui/board/BoardAgent.tsx
-  - packages/web/src/ui/board/TaskFiles.tsx
 ---
 
 # The configurable board: its YAML, its engine, and tasks between machines
 
-A board is one YAML document per account; the daemons run it, whether or not an app is
+A board is one YAML document per account; the daemons run it, whether or not a client is
 open. Q2.264 to Q2.269 are the argument, Q7.163 what is not built. `task-board.md` keeps
-the tools, the old routes and the client; this file is the engine.
+the tools and the old routes; this file is the engine.
 
 ## One package, two runtimes
 
@@ -24,8 +21,7 @@ the tools, the old routes and the client; this file is the engine.
 `parseVerdict`. No I/O, no clock of its own: the daemon hands in a `World`. A rule that
 moves a task lives here or nowhere; `boardcheck` drives it by table, with no daemon.
 
-- **Consumed as source, like `@reemoat/protocol`**: the native payload copies it
-  (`build-daemon.mjs`, held by `nativecheck`), its `yaml` and `@noble/hashes` are the root
+- **Consumed as source, like `@reemoat/protocol`**: its `yaml` and `@noble/hashes` are the root
   manifest's at the same exact versions (`pincheck`), and the gate image carries it
   (`.dockerignore` and the Dockerfile both name it).
 - **The daemon applies what `step` returns** (`BoardEngine.apply`); `board_simulate` is
@@ -113,9 +109,6 @@ moves a task lives here or nowhere; `boardcheck` drives it by table, with no dae
 - **A comment's go into a working run's conversation, else wait in `pendingFiles`** for the
   next run's message, whichever conversation, its note naming the comment they came with.
 - **A file the machine does not hold is a history note**, and the message goes without it.
-- **The client uploads at the press, never on pick** (`uploadPicked`, Q3.744): New task's
-  machine is the assignee's and may change while the form is open. Its move of a task
-  nobody started carries them itself (`carryFiles`); the board's handoff does not.
 
 ## Judges (Q2.267)
 
@@ -153,12 +146,12 @@ slash command, never under `wake: false`: there it is the conversation's, as eve
 
 ## The config agent (Q2.270, Q3.743)
 
-One session per account that writes the board for its person; Edit board is its conversation (`BoardChat`).
+One session per account that writes the board for its person.
 
 - **A purpose on the row, never a nickname alone**: `purpose: "board"`, set only by
   `BoardAgents.start` (`POST /board/agent`), in `$REEMOAT_HOME/board-agent` with no worktree.
   `replace` retires the one there is (`board_retired`, stopped, its nickname freed) and puts
-  it back if the new one is refused. The app finds the newest by asking every machine.
+  it back if the new one is refused.
 - **`config` is its alone** (`BOARD_AGENT_NICKNAME`): refused to any other create or rename,
   kept by it, taken back at `restore()` from a row that held it before.
 - **Isolated both ways**: messaging is off on any session with a purpose and `/meta` will not

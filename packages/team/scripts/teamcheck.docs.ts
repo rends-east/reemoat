@@ -83,7 +83,7 @@ export async function docs(w: World): Promise<void> {
   const crossed = await Promise.all([api(bob, "POST", `/doc-folders/${left.id}/move`, { parentId: right.id }), api(ann, "POST", `/doc-folders/${right.id}/move`, { parentId: left.id })]);
   check("nor two in each other at once", crossed.map((one) => one.status).toSorted(), [200, 400]);
   await api(bob, "POST", `/docs/${note.id}/move`, { folderId: under.id });
-  check("one with something in it is not deleted", [code(await api(bob, "DELETE", `/doc-folders/${under.id}`)), (await read(bob, note.id)).folderId, (await read(bob, note.id)).revision], [[409, "folder_not_empty"], under.id, 3]);
+  check("one with something in it is not deleted", [code(await api(w.signedIn(bob), "DELETE", `/doc-folders/${under.id}`)), (await read(bob, note.id)).folderId, (await read(bob, note.id)).revision], [[409, "folder_not_empty"], under.id, 3]);
   check("a folder that is not there takes nothing", code(await api(bob, "POST", "/docs", { title: "x", folderId: "fld_none" })), [400, "folder_not_found"]);
 
   // Private.
@@ -152,9 +152,9 @@ export async function docs(w: World): Promise<void> {
   await start(own);
   check("and then reads it", (await api({ id: "", key: own.token }, "GET", `/docs/${mine.id}`)).body.content, "my own");
   check("nobody else sees that run", [(await api(bob, "GET", `/runs/${own.run}`)).status, (await api(ann, "GET", `/runs/${own.run}`)).status], [404, 200]);
-  check("deleted while it is worked on", (await api(ann, "DELETE", `/docs/${mine.id}`)).status, 204);
+  check("a key deletes no page; its person, signed in, does, while it is worked on", [code(await api(ann, "DELETE", `/docs/${mine.id}`)), (await api(w.signedIn(ann), "DELETE", `/docs/${mine.id}`)).status], [[403, "session_required"], 204]);
   check("the machine is told", (await tape.wait((message) => message.type === "cancel" && message.run === own.run)) !== null, true);
-  check("its token is worth nothing after, its last word is answered, a second time is not there", [(await api({ id: "", key: own.token }, "GET", "/docs")).status, typeof (await finish(own, "succeeded", "late"))?.type, (await api(ann, "DELETE", `/docs/${mine.id}`)).status], [401, "string", 404]);
+  check("its token is worth nothing after, its last word is answered, a second time is not there", [(await api({ id: "", key: own.token }, "GET", "/docs")).status, typeof (await finish(own, "succeeded", "late"))?.type, (await api(w.signedIn(ann), "DELETE", `/docs/${mine.id}`)).status], [401, "string", 404]);
 
   // Taken private while another's run is on it.
   const taken = await make(ann, { title: "Taken", content: "t" });

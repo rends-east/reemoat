@@ -9,7 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
-import { MOUSE_SLOP, PRESS_MS, PRESS_SLOP, useTouchGesture, type TouchOps } from "./rowDrag";
+import { MOUSE_SLOP, PRESS_MS, PRESS_SLOP, useTouchGesture, type TouchOps } from "./touch";
 import {
   claimDrag,
   releaseVelocity,

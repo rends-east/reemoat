@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export type Section = "work" | "docs" | "team" | "chat" | "automations" | "settings" | "help";
+export type Section = "work" | "docs" | "team" | "chat" | "automations" | "settings";
 
 export interface Route {
   /** The workspace the address names; null until one is put in it. */
@@ -15,7 +15,7 @@ export interface Route {
   outside: { kind: "invite" | "join"; code: string } | null;
 }
 
-const SECTIONS: readonly Section[] = ["work", "docs", "team", "chat", "automations", "settings", "help"];
+const SECTIONS: readonly Section[] = ["work", "docs", "team", "chat", "automations", "settings"];
 
 export function parseRoute(hash: string): Route {
   let parts = hash.replace(/^#\/?/, "").split("/");
@@ -52,6 +52,7 @@ export const href = {
   machine: (id: string): string => at(`team/machines/${id}`),
   analytics: (machineId?: string): string => at(machineId === undefined ? "team/analytics" : `team/analytics/${machineId}`),
   squad: (id: string): string => at(`team/squads/${id}`),
+  person: (id: string): string => at(`team/people/${id}`),
   get account(): string {
     return at("settings/account");
   },

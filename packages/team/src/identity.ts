@@ -9,6 +9,8 @@ export interface Person {
   emailVerified: boolean;
   /** How this credential signs in: a session of the person's, or a key they made. */
   via?: string;
+  /** An admin of this server, as identity says it. */
+  isAdmin?: boolean;
 }
 
 export interface MachineIdentity {
@@ -82,6 +84,24 @@ export class Identity {
     throw unreachable();
   }
 
+  /** Has identity send an invitation's letter; false where it cannot. The invitation stands either way. */
+  async mailInvitation(letter: { to: string; workspace: string; inviter: string; url: string }): Promise<boolean> {
+    if (this.key === null) return false;
+    try {
+      const response = await fetch(`${this.url}/v1/internal/mail/invitation`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
+        body: JSON.stringify(letter),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      const body = (await response.json()) as { mailed?: unknown } | null;
+      return response.status === 200 && body?.mailed === true;
+    } catch {
+      // Not reached: the page shows the link to copy.
+      return false;
+    }
+  }
+
   /** After that credential's holder changed who they are, so the next request asks again. */
   forget(credential: string): void {
     this.people.delete(createHash("sha256").update(credential).digest("base64"));
@@ -99,7 +119,7 @@ export class Identity {
     const answer = this.ask("/v1/me", credential).then(async (body) => {
       if (typeof body["id"] !== "string") throw unreachable();
       const email = typeof body["email"] === "string" ? body["email"] : null;
-      const person = { id: body["id"], name: String(body["name"] ?? ""), email, emailVerified: email !== null && body["emailVerified"] === true, via: String(body["via"] ?? "") };
+      const person = { id: body["id"], name: String(body["name"] ?? ""), email, emailVerified: email !== null && body["emailVerified"] === true, via: String(body["via"] ?? ""), isAdmin: body["isAdmin"] === true };
       await this.remember(person);
       return person;
     });

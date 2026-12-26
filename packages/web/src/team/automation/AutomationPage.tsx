@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus } from "lucide-react";
+import { AlarmClock, ArrowLeft, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, Empty, Icon, IconButton, Skeleton } from "../../ui/bits";
@@ -16,10 +16,12 @@ import { createBody, draftOf, draftProblem, type Draft } from "./form";
 import { AutopilotFields } from "./AutopilotFields";
 import { useAuto } from "./hooks";
 import type { ListedAutopilot } from "./types";
+import { WakeupList } from "./WakeupList";
 import { blankSchedule, FIRING_WORD, groupAutopilots, ownZone, STATUS_WORD, toCron, triggerWords } from "./words";
 
 export function AutomationPage({ page, id }: { page: string; id: string | null }): ReactNode {
   if (page === "a" && id !== null) return <AutopilotPage key={id} id={id} />;
+  if (page === "wakeups") return <WakeupList />;
   return page === "new" ? <NewAutopilot /> : <Autopilots />;
 }
 
@@ -33,6 +35,7 @@ function Autopilots(): ReactNode {
   return (
     <>
       <PageHeader title="Automation">
+        <IconButton icon={AlarmClock} label="Wake-ups of every task" size="nav" onClick={() => go(href.page("automations", "wakeups"))} />
         <IconButton icon={Plus} label="New autopilot" size="nav" onClick={make} />
       </PageHeader>
       <PageBody>

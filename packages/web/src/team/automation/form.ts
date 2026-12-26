@@ -55,6 +55,10 @@ export function draftOf(one: Autopilot | null, zone: string = ownZone()): Draft 
   };
 }
 
+/** The list after one box was pressed; whoever is no longer a member is not sent back. */
+export const pickedSubscribers = (held: readonly string[], members: readonly string[], id: string, on: boolean): string[] =>
+  (on ? [...held, id] : held.filter((other) => other !== id)).filter((one) => members.includes(one));
+
 const unknownPlaceholder = (text: string): boolean => (text.match(/\{\{[^{}]*\}\}/g) ?? []).some((one) => one !== "{{date}}");
 
 export function draftProblem(draft: Draft): string | null {
@@ -167,7 +171,7 @@ export interface WakeDraft {
   schedule: Schedule;
   timezone: string;
   events: string[];
-  /** "" for anyone, "keep" for a filter this form cannot show. */
+  /** "" for anyone, an agent's id, `actor:<id>` for a person, `run:<id>` for one run. */
   by: string;
   field: "status" | "agent" | "label" | "children" | "task" | "pr";
   equals: string;
@@ -196,7 +200,8 @@ export function wakeDraft(rule: Wakeup | null, agentId: string, now: number, zon
   const span = inUnits(rule?.seconds ?? 3_600);
   const condition = rule?.condition ?? null;
   const relative = rule?.deadline != null && rule.deadlineSeconds != null ? inUnits(rule.deadlineSeconds) : null;
-  const by = rule?.filter?.["agentId"] !== undefined ? rule.filter["agentId"] : rule?.filter === null || rule?.filter === undefined ? "" : "keep";
+  const filter = rule?.filter ?? null;
+  const by = filter?.["agentId"] ?? (filter?.["actor"] !== undefined ? `actor:${filter["actor"]}` : filter?.["runId"] !== undefined ? `run:${filter["runId"]}` : "");
   return {
     agentId: rule?.agentId ?? agentId,
     instruction: rule?.instruction ?? "",
@@ -214,10 +219,10 @@ export function wakeDraft(rule: Wakeup | null, agentId: string, now: number, zon
     task: condition?.task ?? "",
     is: condition?.is ?? "done",
     repeat: rule?.kind === "event" && rule.repeat,
-    deadline: relative !== null ? "after" : rule?.deadline != null && rule.deadline > now ? "keep" : "none",
-    giveUp: relative?.amount ?? "1",
+    deadline: rule === null || relative !== null ? "after" : rule.deadline != null && rule.deadline > now ? "keep" : "none",
+    giveUp: relative?.amount ?? "7",
     giveUpUnit: relative?.unit ?? "days",
-    onDeadline: rule?.onDeadline ?? "end",
+    onDeadline: rule === null ? "wake" : (rule.onDeadline ?? "end"),
     maxFires: rule?.maxFires == null ? "" : String(rule.maxFires),
   };
 }
@@ -251,7 +256,8 @@ export function wakeBody(draft: WakeDraft, old: Wakeup | null): AutopilotBody | 
     if (draft.how === "event") {
       if (draft.events.length === 0) return "Choose what to wait for.";
       body["events"] = draft.events;
-      if (draft.by === "keep") body["filter"] = old?.filter ?? null;
+      if (draft.by.startsWith("actor:")) body["filter"] = { actor: draft.by.slice(6) };
+      else if (draft.by.startsWith("run:")) body["filter"] = { runId: draft.by.slice(4) };
       else if (draft.by !== "") body["filter"] = { agentId: draft.by };
     } else if (draft.field === "pr") {
       body["condition"] = { pr: draft.equals };
@@ -267,6 +273,7 @@ export function wakeBody(draft: WakeDraft, old: Wakeup | null): AutopilotBody | 
     body["repeat"] = draft.repeat;
   }
   const timed = draft.how === "in" || draft.how === "at";
+  if ((draft.how === "every" || draft.how === "cron") && draft.deadline === "none") return "A repeated check needs a time to end.";
   if (!timed && draft.deadline !== "none") {
     if (draft.deadline === "keep" && old?.deadline != null) body["deadline"] = { at: old.deadline };
     else {

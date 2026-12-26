@@ -238,13 +238,15 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
     case "squad.deleted":
       return !outsider && seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "history.added": {
-      if (outsider && /^(wakeup_|squad)/.test(String(data.entry.kind))) return HIDDEN;
+      if (outsider && /^(wakeup_|squad|launch$)/.test(String(data.entry.kind))) return HIDDEN;
       const named = (id: string): boolean => scope.tasks?.[id] !== undefined && seesTask(scope.tasks[id] as string | null);
       return seesTask(scope.project ?? null) ? { kind, data: { ...data, entry: seenEntry(projects, data.entry, named) } } : HIDDEN;
     }
     case "subscribers.changed":
     case "project.gone":
       return sawBefore() ? { kind, data } : HIDDEN;
+    case "launch.changed":
+      return !outsider && seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "pulls.changed":
       return seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;
     case "limits.changed":

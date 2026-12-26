@@ -21,7 +21,7 @@ function statements(db: DatabaseSync): QuotaStatements {
   let held = quotaStatements.get(db);
   if (held === undefined) {
     held = {
-      // The relay's per-request question in one statement: rank, override and the owner's ban. The id tiebreak separates same-millisecond rows.
+      // One statement answers rank, override and the owner's ban. The id tiebreak separates same-millisecond rows.
       standing: db.prepare(
         "SELECT o.user_id AS user_id, " +
           "  (SELECT COUNT(*) FROM machine_owners p " +

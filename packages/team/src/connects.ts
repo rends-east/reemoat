@@ -1,5 +1,6 @@
 import type pg from "pg";
 import type { Actor } from "./actor.js";
+import { transaction } from "./db.js";
 import { dropRequestNotices } from "./appdrop.js";
 import { changed, headRun } from "./chats.js";
 import { linkState } from "./consent.js";
@@ -8,7 +9,9 @@ import { enter, type Feed, type Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun } from "./runs.js";
-import { guest } from "./sight.js";
+import { guest, requireSight } from "./sight.js";
+import { heldTask } from "./tasks.js";
+import { systemLine } from "./thread.js";
 
 /** An agent's request that an app be connected: who is asked, and the run that carries on once it is answered. */
 
@@ -104,6 +107,38 @@ export function requestConnection(feed: Feed, workspaceId: string, actor: Actor,
 function words(request: pg.QueryResultRow, server: string, approved: boolean): string {
   if (approved) return `The app "${server}" is connected now: carry on with what needed it.`;
   return `Connecting the app "${server}" was turned down.${request.reason === "" ? "" : ` The reason given: ${request.reason}`} Carry on without it.`;
+}
+
+const CLOSED = {
+  expired: ["connect_expired", (app: string) => `The request to connect the app "${app}" lapsed unanswered.`],
+  cancelled: ["connect_cancelled", (app: string) => `The request to connect the app "${app}" was closed: whoever asked may no longer start this agent.`],
+} as const;
+
+/** Says on the task that a request ended with nobody answering it. */
+export async function closedLines(unit: Unit, requestIds: string[], why: keyof typeof CLOSED): Promise<void> {
+  if (requestIds.length === 0) return;
+  const { rows } = await unit.db.query(
+    "SELECT q.id, q.workspace_id, q.server_id, q.task_id, s.name FROM app_requests q JOIN servers s ON s.id = q.server_id JOIN tasks t ON t.id = q.task_id WHERE q.id = ANY($1) ORDER BY q.created_at, q.id",
+    [requestIds],
+  );
+  const [code, text] = CLOSED[why];
+  for (const row of rows) await systemLine(unit, row.workspace_id, row.task_id, null, text(row.name), { code, detail: { requestId: row.id, serverId: row.server_id } });
+}
+
+/** A task's requests, answered ones too, for whoever sees the task. */
+export function taskRequests(pool: pg.Pool, workspaceId: string, userId: string, taskId: string): Promise<{ requests: object[] }> {
+  return transaction(
+    pool,
+    async (db) => {
+      await heldTask(db, await requireSight(db, workspaceId, userId), taskId);
+      const { rows } = await db.query(
+        "SELECT q.*, s.name FROM app_requests q JOIN servers s ON s.id = q.server_id WHERE q.workspace_id = $1 AND q.task_id = $2 ORDER BY q.created_at, q.id",
+        [workspaceId, taskId],
+      );
+      return { requests: rows.map((row) => ({ ...requestOf(row), server: row.name, initiator: row.initiator, reason: row.reason })) };
+    },
+    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+  );
 }
 
 /** A new run of the agent on the request's task or chat, in the initiator's name; none for another kind of run. */

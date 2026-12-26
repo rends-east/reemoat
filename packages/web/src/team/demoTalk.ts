@@ -6,7 +6,7 @@ import { finished, statusOf, type Status } from "./statuses";
 import { decomposed } from "./talk";
 import type { Agent, Comment, Outcome, Run, Start, Task, TimelineEntry } from "./types";
 
-type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts">;
+type TalkCalls = Pick<TeamClient, "timeline" | "comment" | "previewComment" | "editComment" | "deleteComment" | "resolveComment" | "pinComment" | "retryRun" | "previewStarts" | "react" | "answerComment" | "subtaskOfComment">;
 
 interface World {
   leader(squadId: string): string;
@@ -16,12 +16,15 @@ interface World {
   files: DemoFiles;
   find(taskId: string): Task;
   queue(task: Task, agentId: string): void;
+  me: string;
+  make(input: { title: string; parentId: string; allowDuplicate?: boolean }): Promise<Task>;
+  marked(task: Task): void;
   publish(comment: Comment): void;
   runChanged(run: Run): void;
 }
 
 /** Comments and what they start, by the simplest of the server's rules: the agents named, or else the task's. */
-export function demoTalk({ statuses, leader, agents, runs, files, find, queue, publish, runChanged }: World): TalkCalls {
+export function demoTalk({ statuses, leader, agents, runs, files, find, queue, publish, runChanged, me, make, marked }: World): TalkCalls {
   const comments: Comment[] = COMMENTS.map((one) => ({ ...one }));
   files.seed(comments);
   const shown = (comment: Comment): Comment => ({ ...comment, files: files.of(comment.id) });
@@ -53,6 +56,36 @@ export function demoTalk({ statuses, leader, agents, runs, files, find, queue, p
   const sent = new Map<string, Comment>();
 
   return {
+    react: async (_w, target, emoji, given) => {
+      const about = "taskId" in target ? find(target.taskId) : held(target.commentId);
+      const all = (about.reactions ?? []).map((one) => ({ ...one, by: one.by.filter((by) => !(one.emoji === emoji && by.type === "person" && by.id === me)) }));
+      if (given) {
+        const one = all.find((each) => each.emoji === emoji);
+        if (one === undefined) all.push({ emoji, by: [{ type: "person", id: me }] });
+        else one.by.push({ type: "person", id: me });
+      }
+      about.reactions = all.filter((one) => one.by.length > 0);
+      if ("taskId" in target) marked(about as Task);
+      else publish(shown(about as Comment));
+      return about.reactions;
+    },
+    answerComment: async (_w, id, choices) => {
+      const comment = held(id);
+      if (comment.question === undefined) throw missing();
+      if (comment.question.answer !== null) throw new ApiError(409, "already_answered", "that question is already answered");
+      comment.question = { ...comment.question, answer: { by: me, choices, at: Date.now() } };
+      publish(shown(comment));
+    },
+    subtaskOfComment: async (_w, id, input) => {
+      const comment = held(id);
+      const words = decomposed(comment.text).text.split("\n")[0]!.slice(0, 120);
+      const made = await make({ title: input.title ?? words, parentId: comment.taskId, ...(input.allowDuplicate === true && { allowDuplicate: true }) });
+      find(made.id).fromCommentId = id;
+      comment.subtaskIds = [...(comment.subtaskIds ?? []), made.id];
+      publish(shown(comment));
+      marked(find(made.id));
+      return { ...find(made.id) };
+    },
     timeline: async (_w, taskId) => {
       const entries: TimelineEntry[] = [
         ...HISTORY.filter((one) => one.taskId === taskId),

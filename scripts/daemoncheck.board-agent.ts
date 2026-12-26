@@ -133,7 +133,7 @@ process.stdout.write("\nthe config agent: one per machine, its nickname held, no
       links: () => [linkTo({ id, name }, other)],
       request: async (link, request) => {
         const target = machines.get(link.targetMachineId);
-        if (target === undefined) return { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+        if (target === undefined) return { ok: false, status: 503, code: "no_tunnel" };
         const response = await target.app.fetch(
           new Request(`http://d${request.path}`, {
             method: request.method,

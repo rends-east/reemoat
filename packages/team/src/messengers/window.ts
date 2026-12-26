@@ -33,6 +33,8 @@ export interface Waiting {
   title?: string;
   /** The talk's last words where the messenger keeps them; null until fetched. */
   past?: (Past & { id?: string })[] | null;
+  /** Why the group's past could not be read. */
+  pastLost?: string;
   now?: boolean;
   fresh?: boolean;
   issue?: { title: string; description: string };
@@ -86,6 +88,7 @@ async function compose(ctx: Context, unit: Unit, bot: pg.QueryResultRow, rows: p
   const lost: string[] = [];
   const first = rows[0] as pg.QueryResultRow;
   const head = first.payload as Waiting;
+  if (head.group && !head.fresh && head.pastLost !== undefined) parts.push(`The group's recent messages could not be read: ${head.pastLost}.`);
   if (head.group && !head.fresh) {
     const taken = new Set(rows.map((row) => row.ext_id as string));
     const seen = (ctx.recent.get(talkKey(bot.id, first.conversation, first.thread || null)) ?? []).filter((one) => (one.own ? one.at <= Number(first.at) : BigInt(one.seq ?? 0) < BigInt(first.seq)));

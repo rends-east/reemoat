@@ -7,7 +7,7 @@ set -eu
 DEPLOY_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 REPO_ROOT=$(CDPATH= cd -- "$DEPLOY_DIR/.." && pwd -P)
 
-SERVICES="daemon control-plane relay"
+SERVICES="daemon"
 # deploycheck holds this to GIT_MIN_VERSION in src/git.ts, the oldest git the daemon is run against.
 GIT_MIN_VERSION=2.31
 # What logind reads at boot, and where it keeps a user's runtime directory; deploycheck points both at fixtures.
@@ -16,27 +16,8 @@ RUNTIME_ROOT=/run/user
 
 valid_service() {
   case "$1" in
-    daemon | control-plane | relay) return 0 ;;
+    daemon) return 0 ;;
     *) return 1 ;;
-  esac
-}
-
-# Every svc_* verb names its compose service through this, so none runs a bare `compose up -d` that recreates the relay too.
-compose_service() {
-  case "$1" in
-    control-plane) printf 'control-plane' ;;
-    relay) printf 'relay' ;;
-    *)
-      echo "compose_service: $1 is not a containerised service" >&2
-      exit 2
-      ;;
-  esac
-}
-
-service_backend() {
-  case "$1" in
-    daemon) printf 'unit' ;;
-    control-plane | relay) printf 'docker' ;;
   esac
 }
 
@@ -47,34 +28,21 @@ unit_label() {
   esac
 }
 
-# Container services exit rather than print empty: a unit with an empty ExecStart renders fine and fails silently.
 service_exec() {
   case "$1" in
     daemon) printf '%s/run-daemon.sh' "$DEPLOY_DIR" ;;
-    control-plane)
-      echo "the control plane has no unit: it runs as a container." >&2
-      echo "  use: $DEPLOY_DIR/compose.sh up -d" >&2
-      exit 2
-      ;;
-    relay)
-      echo "the relay has no unit: it runs as a container beside the control plane." >&2
-      echo "  use: $DEPLOY_DIR/compose.sh up -d" >&2
-      exit 2
-      ;;
   esac
 }
 
 env_file() {
   case "$1" in
     daemon) printf '%s' "${REEMOAT_ENV_FILE:-$HOME/.reemoat/daemon.env}" ;;
-    control-plane | relay) printf '%s' "${REEMOAT_CP_ENV_FILE:-$HOME/.reemoat/control-plane.env}" ;;
   esac
 }
 
 env_example() {
   case "$1" in
     daemon) printf '%s/.env.example' "$REPO_ROOT" ;;
-    control-plane | relay) printf '%s/packages/control-plane/.env.example' "$REPO_ROOT" ;;
   esac
 }
 
@@ -126,42 +94,6 @@ restore_tty() {
   _TTY_STATE=""
 }
 
-# Echo off, asked twice; an apostrophe re-asks rather than letting set_env exit mid-interview.
-ask_secret() {
-  _asp="$1"
-  _asmin="${2:-12}"
-  while :; do
-    _TTY_STATE=$(stty -g 2>/dev/null) || _TTY_STATE=""
-    [ -n "$_TTY_STATE" ] && stty -echo 2>/dev/null
-    printf '  %s: ' "$_asp" >&2
-    IFS= read -r _as1 || _as1=""
-    printf '\n' >&2
-    printf '  %s (again): ' "$_asp" >&2
-    IFS= read -r _as2 || _as2=""
-    printf '\n' >&2
-    restore_tty
-
-    if [ "$_as1" != "$_as2" ]; then
-      echo "  those do not match. Try again." >&2
-      continue
-    fi
-    if [ ${#_as1} -lt "$_asmin" ]; then
-      echo "  at least $_asmin characters, please." >&2
-      continue
-    fi
-    case "$_as1" in
-      *\'*)
-        echo "  an apostrophe cannot go in this file: docker compose's dotenv parser" >&2
-        echo "  rejects the whole file over the POSIX escape, and the stack would not" >&2
-        echo "  start or even be inspectable. Pick another character." >&2
-        continue
-        ;;
-    esac
-    printf '%s' "$_as1"
-    return 0
-  done
-}
-
 confirm() {
   while :; do
     case "$(ask "$1 (y/n)" "$2")" in
@@ -204,18 +136,6 @@ set_env() {
   _key="$1"
   _val="$2"
   _file="$3"
-  # Compose's dotenv parser rejects the whole file over sq's '\'' escape, so no apostrophe goes into the control plane's file under any name.
-  _cpenv=$(env_file control-plane)
-  case "$_file:$_val" in
-    *control-plane.env:*\'* | *control-plane.env.partial:*\'* | \
-      "$_cpenv:"*\'* | "$_cpenv.partial:"*\'*)
-      echo "refusing to write an apostrophe into $_file ($_key)." >&2
-      echo "  that file is also parsed by docker compose, whose dotenv grammar" >&2
-      echo "  does not understand the POSIX escape — it would reject the whole" >&2
-      echo "  file and leave the stack unable to start or be inspected." >&2
-      exit 2
-      ;;
-  esac
   # No newline: the replace arm matches physical lines and would orphan the rest, leaving the file unsourceable.
   _nl='
 '
@@ -251,63 +171,7 @@ set_env() {
   chmod 600 "$_file"
 }
 
-host_addresses() {
-  case "$(uname -s)" in
-    Darwin)
-      ifconfig 2>/dev/null | awk '
-        /^[a-z]/ { iface = substr($1, 1, length($1) - 1) }
-        /^[[:space:]]*inet / && $2 != "127.0.0.1" { print $2, iface }'
-      ;;
-    *)
-      if command -v ip >/dev/null 2>&1; then
-        ip -4 -o addr show 2>/dev/null | awk '
-          { split($4, a, "/"); if (a[1] != "127.0.0.1") print a[1], $2 }'
-      else
-        ifconfig 2>/dev/null | awk '
-          /^[a-z]/ { iface = substr($1, 1, length($1) - 1) }
-          /^[[:space:]]*inet / {
-            addr = $2; sub(/^addr:/, "", addr)
-            if (addr != "127.0.0.1") print addr, iface
-          }'
-      fi
-      ;;
-  esac
-}
-
-lan_address() {
-  case "$(uname -s)" in
-    Darwin)
-      for _if in $(route -n get default 2>/dev/null | awk '/interface:/{print $2}') en0 en1; do
-        _a=$(ipconfig getifaddr "$_if" 2>/dev/null || true)
-        if [ -n "$_a" ]; then
-          printf '%s' "$_a"
-          return 0
-        fi
-      done
-      ;;
-    Linux)
-      # `ip route get` is a routing-table lookup; it sends nothing to 1.1.1.1.
-      _a=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')
-      if [ -n "$_a" ]; then
-        printf '%s' "$_a"
-        return 0
-      fi
-      ;;
-  esac
-  printf ''
-}
-
-# A dotted, non-.local name or empty: it becomes REEMOAT_CP_RELAY_URL, which every daemon keeps for good.
-host_name() {
-  _n=$(hostname -f 2>/dev/null || hostname 2>/dev/null || true)
-  case "$_n" in
-    '' | *.local | *.local.) printf '' ;;
-    *.*) printf '%s' "$_n" ;;
-    *) printf '' ;;
-  esac
-}
-
-# none rather than exiting: a control-plane-only host needs no init system; require_init refuses where one is needed.
+# none rather than exiting: team.sh sources this and needs no init system; require_init refuses where one is needed.
 detect_init() {
   case "$(uname -s)" in
     Darwin) INIT_SYSTEM=launchd ;;
@@ -325,9 +189,7 @@ detect_init() {
 require_init() {
   [ "$INIT_SYSTEM" = none ] || return 0
   echo "no supported init system here (launchd or systemd)." >&2
-  echo "  the control plane does not need one — it runs as a container:" >&2
-  echo "    $DEPLOY_DIR/compose.sh up -d" >&2
-  echo "  the daemon does. Run its wrapper from your own supervisor:" >&2
+  echo "  Run the daemon's wrapper from your own supervisor:" >&2
   echo "    $DEPLOY_DIR/run-daemon.sh" >&2
   exit 2
 }
@@ -472,78 +334,38 @@ log_dir() {
   esac
 }
 
-# Through compose.sh, which pins the project, directory, env file and image an operator's own call would use.
-compose() {
-  "$DEPLOY_DIR/compose.sh" "$@"
-}
-
-# 0 installed, 1 not installed, 2 could not ask: an engine that does not answer must never read as "not installed".
 svc_installed() {
-  case "$(service_backend "$1")" in
-    docker)
-      command -v "${REEMOAT_DOCKER:-docker}" >/dev/null 2>&1 || return 1
-      [ -f "$(env_file "$1")" ] || return 1
-      # The relay is probed through the control plane's container, so a host that predates the split still reads as installed.
-      _probe=$1
-      [ "$_probe" = relay ] && _probe=control-plane
-      _ids=$(compose ps -aq "$(compose_service "$_probe")" 2>/dev/null) || return 2
-      [ -n "$_ids" ]
-      ;;
-    unit)
-      # Return, never exit: this runs inside deploy.sh's discovery `if` on hosts with no init system.
-      [ "$INIT_SYSTEM" = none ] && return 1
-      [ -f "$(unit_target "$1")" ]
-      ;;
-  esac
-}
-
-legacy_unit_present() {
-  [ "$(service_backend "$1")" = docker ] || return 1
+  # Return, never exit: this runs inside deploy.sh's discovery `if` on hosts with no init system.
   [ "$INIT_SYSTEM" = none ] && return 1
   [ -f "$(unit_target "$1")" ]
 }
 
 svc_start() {
-  case "$(service_backend "$1")" in
-    docker) compose up -d --no-deps "$(compose_service "$1")" ;;
-    unit)
-      require_init
-      case "$INIT_SYSTEM" in
-        launchd)
-          # A second bootstrap errors on an already-loaded label, so that is not a failure here.
-          launchctl bootstrap "gui/$(id -u)" \
-            "$HOME/Library/LaunchAgents/$(unit_label "$1").plist" 2>/dev/null || true
-          launchctl kickstart "gui/$(id -u)/$(unit_label "$1")"
-          ;;
-        systemd)
-          systemctl --user enable --now "$(unit_label "$1").service"
-          ;;
-      esac
+  require_init
+  case "$INIT_SYSTEM" in
+    launchd)
+      # A second bootstrap errors on an already-loaded label, so that is not a failure here.
+      launchctl bootstrap "gui/$(id -u)" \
+        "$HOME/Library/LaunchAgents/$(unit_label "$1").plist" 2>/dev/null || true
+      launchctl kickstart "gui/$(id -u)/$(unit_label "$1")"
+      ;;
+    systemd)
+      systemctl --user enable --now "$(unit_label "$1").service"
       ;;
   esac
 }
 
 # `kickstart -k` kills first: the daemon's SQLite lock refuses a second copy, which KeepAlive would retry forever.
 svc_restart() {
-  case "$(service_backend "$1")" in
-    # --force-recreate: `up -d` alone is a no-op when config and image are unchanged.
-    docker) compose up -d --force-recreate --no-deps "$(compose_service "$1")" ;;
-    unit)
-      require_init
-      case "$INIT_SYSTEM" in
-        launchd) launchctl kickstart -k "gui/$(id -u)/$(unit_label "$1")" ;;
-        systemd) systemctl --user restart "$(unit_label "$1").service" ;;
-      esac
-      ;;
+  require_init
+  case "$INIT_SYSTEM" in
+    launchd) launchctl kickstart -k "gui/$(id -u)/$(unit_label "$1")" ;;
+    systemd) systemctl --user restart "$(unit_label "$1").service" ;;
   esac
 }
 
 # launchd never re-reads a loaded plist, hence bootout then bootstrap. bootstrap's status is checked: callers use this as an `if` condition.
 svc_reload() {
-  if [ "$(service_backend "$1")" = docker ]; then
-    compose up -d --no-deps "$(compose_service "$1")"
-    return
-  fi
   require_init
   case "$INIT_SYSTEM" in
     launchd)
@@ -568,57 +390,47 @@ svc_reload() {
   esac
 }
 
-# Idempotent. Refuses a docker-backed service, whose volume holds the fleet's signing key.
+# Idempotent.
 svc_uninstall() {
-  case "$(service_backend "$1")" in
-    docker)
-      echo "$1 runs as a container; there is no unit to remove." >&2
-      echo "  stop it with: $DEPLOY_DIR/compose.sh down" >&2
-      return 1
+  require_init
+  case "$INIT_SYSTEM" in
+    launchd)
+      _svc_label=$(unit_label "$1")
+      # Bootout before removing the plist, or launchd loads the file again at the next login.
+      launchctl bootout "gui/$(id -u)/$_svc_label" 2>/dev/null || true
+      # 30s, and a timeout refuses: the daemon may take 25s to stop, and callers purge worktrees next.
+      _n=0
+      while [ "$_n" -lt 300 ] && launchctl print "gui/$(id -u)/$_svc_label" >/dev/null 2>&1; do
+        _n=$((_n + 1))
+        sleep 0.1
+      done
+      if launchctl print "gui/$(id -u)/$_svc_label" >/dev/null 2>&1; then
+        echo "$_svc_label is still loaded 30s after bootout; not removing its unit." >&2
+        return 1
+      fi
       ;;
-    unit)
-      require_init
-      case "$INIT_SYSTEM" in
-        launchd)
-          _svc_label=$(unit_label "$1")
-          # Bootout before removing the plist, or launchd loads the file again at the next login.
-          launchctl bootout "gui/$(id -u)/$_svc_label" 2>/dev/null || true
-          # 30s, and a timeout refuses: the daemon may take 25s to stop, and callers purge worktrees next.
-          _n=0
-          while [ "$_n" -lt 300 ] && launchctl print "gui/$(id -u)/$_svc_label" >/dev/null 2>&1; do
-            _n=$((_n + 1))
-            sleep 0.1
-          done
-          if launchctl print "gui/$(id -u)/$_svc_label" >/dev/null 2>&1; then
-            echo "$_svc_label is still loaded 30s after bootout; not removing its unit." >&2
-            return 1
-          fi
-          ;;
-        systemd)
-          systemctl --user disable --now "$(unit_label "$1").service" >/dev/null 2>&1 || true
-          _n=0
-          while [ "$_n" -lt 300 ] && systemctl --user is-active --quiet "$(unit_label "$1").service"; do
-            _n=$((_n + 1))
-            sleep 0.1
-          done
-          if systemctl --user is-active --quiet "$(unit_label "$1").service"; then
-            echo "$(unit_label "$1").service is still active 30s after disable --now; not removing its unit." >&2
-            return 1
-          fi
-          ;;
-      esac
-      rm -f "$(unit_target "$1")"
-      rm -f "$(dirname -- "$(env_file "$1")")/$(basename -- "$(unit_target "$1")").pending"
-      case "$INIT_SYSTEM" in systemd) systemctl --user daemon-reload >/dev/null 2>&1 || true ;; esac
-      echo "  removed      $(unit_target "$1")"
+    systemd)
+      systemctl --user disable --now "$(unit_label "$1").service" >/dev/null 2>&1 || true
+      _n=0
+      while [ "$_n" -lt 300 ] && systemctl --user is-active --quiet "$(unit_label "$1").service"; do
+        _n=$((_n + 1))
+        sleep 0.1
+      done
+      if systemctl --user is-active --quiet "$(unit_label "$1").service"; then
+        echo "$(unit_label "$1").service is still active 30s after disable --now; not removing its unit." >&2
+        return 1
+      fi
       ;;
   esac
+  rm -f "$(unit_target "$1")"
+  rm -f "$(dirname -- "$(env_file "$1")")/$(basename -- "$(unit_target "$1")").pending"
+  case "$INIT_SYSTEM" in systemd) systemctl --user daemon-reload >/dev/null 2>&1 || true ;; esac
+  echo "  removed      $(unit_target "$1")"
 }
 
 service_desc() {
   case "$1" in
     daemon) printf 'Reemoat daemon (agent sessions on this host)' ;;
-    control-plane) printf 'Reemoat control plane (identity, relay, web UI)' ;;
   esac
 }
 
@@ -641,11 +453,6 @@ subst_value() {
 # render_unit <service> [target]; install.sh passes a target to stage a unit it will not start.
 render_unit() {
   _svc="$1"
-  if [ "$(service_backend "$_svc")" != unit ]; then
-    echo "render_unit: $_svc has no unit — it runs as a container." >&2
-    echo "  use: $DEPLOY_DIR/compose.sh up -d" >&2
-    exit 2
-  fi
   require_init
   _node=$(resolve_bin node "$_svc")
   _git=$(resolve_bin git "deploy/deploy.sh")
@@ -675,167 +482,43 @@ render_unit() {
 }
 
 svc_log_lines() {
-  case "$(service_backend "$1")" in
-    # --no-log-prefix and --no-color so the admin-key scrape reads a bare key. This log does not outlive its container.
-    docker)
-      compose logs --no-color --no-log-prefix -n "${2:-200}" "$(compose_service "$1")" 2>/dev/null || true
+  require_init
+  case "$INIT_SYSTEM" in
+    launchd)
+      _lf="$(log_dir)/$1.log"
+      if [ -f "$_lf" ]; then tail -n "${2:-200}" "$_lf"; fi
       ;;
-    unit)
-      require_init
-      case "$INIT_SYSTEM" in
-        launchd)
-          _lf="$(log_dir)/$1.log"
-          if [ -f "$_lf" ]; then tail -n "${2:-200}" "$_lf"; fi
-          ;;
-        systemd)
-          _lines=$(journalctl -q --user -u "$(unit_label "$1")" -n "${2:-200}" --no-pager 2>/dev/null || true)
-          # An account below the regular uid range has no journal of its own: its unit's lines are in the system one.
-          [ -n "$_lines" ] || _lines=$(journalctl -q --user-unit "$(unit_label "$1")" -n "${2:-200}" --no-pager 2>/dev/null || true)
-          [ -z "$_lines" ] || printf '%s\n' "$_lines"
-          ;;
-      esac
+    systemd)
+      _lines=$(journalctl -q --user -u "$(unit_label "$1")" -n "${2:-200}" --no-pager 2>/dev/null || true)
+      # An account below the regular uid range has no journal of its own: its unit's lines are in the system one.
+      [ -n "$_lines" ] || _lines=$(journalctl -q --user-unit "$(unit_label "$1")" -n "${2:-200}" --no-pager 2>/dev/null || true)
+      [ -z "$_lines" ] || printf '%s\n' "$_lines"
       ;;
   esac
 }
 
-# Per target, so a host running only the control plane needs no pnpm and a daemon-only host needs no docker.
 require_deploy_tools() {
   NODE_BIN=$(resolve_bin node "deploy/deploy.sh")
   GIT_BIN=$(resolve_bin git "deploy/deploy.sh")
   PNPM_BIN=""
-  DOCKER_BIN=""
   for _t in "$@"; do
-    case "$(service_backend "$_t")" in
-      unit) [ -n "$PNPM_BIN" ] || PNPM_BIN=$(resolve_bin pnpm "deploy/deploy.sh ($_t)") ;;
-      docker) [ -n "$DOCKER_BIN" ] || DOCKER_BIN=$(resolve_bin "${REEMOAT_DOCKER:-docker}" "deploy/deploy.sh ($_t)") ;;
-    esac
+    [ -n "$PNPM_BIN" ] || PNPM_BIN=$(resolve_bin pnpm "deploy/deploy.sh ($_t)")
   done
 }
 
-# Answers present (1) on anything it cannot determine: a wrong "missing" recreates the relay.
-svc_container_missing() {
-  [ "$(service_backend "$1")" = docker ] || return 1
-  command -v "${REEMOAT_DOCKER:-docker}" >/dev/null 2>&1 || return 1
-  _ids=$(compose ps -aq "$(compose_service "$1")" 2>/dev/null) || return 1
-  [ -z "$_ids" ]
-}
-
 svc_pid() {
-  case "$(service_backend "$1")" in
-    docker)
-      _c=$(compose ps -q "$(compose_service "$1")" 2>/dev/null || true)
-      [ -z "$_c" ] || "${REEMOAT_DOCKER:-docker}" inspect -f '{{.State.Pid}}' "$_c" 2>/dev/null || true
+  require_init
+  case "$INIT_SYSTEM" in
+    launchd)
+      # Matched on fields: the indentation of launchctl print is not a documented format.
+      launchctl print "gui/$(id -u)/$(unit_label "$1")" 2>/dev/null |
+        awk '$1 == "pid" && $2 == "=" { print $3; exit }'
       ;;
-    unit)
-      require_init
-      case "$INIT_SYSTEM" in
-        launchd)
-          # Matched on fields: the indentation of launchctl print is not a documented format.
-          launchctl print "gui/$(id -u)/$(unit_label "$1")" 2>/dev/null |
-            awk '$1 == "pid" && $2 == "=" { print $3; exit }'
-          ;;
-        systemd)
-          _v=$(systemctl --user show -p MainPID --value "$(unit_label "$1").service" 2>/dev/null || true)
-          [ "${_v:-0}" = "0" ] || printf '%s' "$_v"
-          ;;
-      esac
+    systemd)
+      _v=$(systemctl --user show -p MainPID --value "$(unit_label "$1").service" 2>/dev/null || true)
+      [ "${_v:-0}" = "0" ] || printf '%s' "$_v"
       ;;
   esac
-}
-
-# Runs cpctl.ts with the fleet admin key sourced into this subshell only, so no other child of install.sh inherits it.
-cpctl() {
-  (
-    set -a
-    # `if`, not `[ -f ] &&`: a failing AND-list under set -e would kill this subshell.
-    if [ -f "$CPCTL_ENV" ]; then
-      # shellcheck disable=SC1090  # written by this script's control-plane run
-      . "$CPCTL_ENV"
-    fi
-    set +a
-    _tsx="$REPO_ROOT/packages/control-plane/node_modules/.bin/tsx"
-    if [ -x "$_tsx" ]; then
-      "$_tsx" "$REPO_ROOT/packages/control-plane/scripts/cpctl.ts" "$@"
-    else
-      # No host tsx on a control-plane-only host, so exec in the container. `-e REEMOAT_CP_KEY` without a value keeps the key out of argv.
-      _cp_port=$(file_value "$(env_file control-plane)" REEMOAT_CP_PORT)
-      REEMOAT_CP_URL="http://127.0.0.1:${_cp_port:-7888}"
-      export REEMOAT_CP_URL
-      compose exec -T -e REEMOAT_CP_KEY -e REEMOAT_CP_URL \
-        control-plane node --import tsx scripts/cpctl.ts "$@"
-    fi
-  )
-}
-
-# For display only; recreate decisions use cp_image_fingerprint.
-cp_image_id() {
-  command -v "${REEMOAT_DOCKER:-docker}" >/dev/null 2>&1 || return 0
-  "${REEMOAT_DOCKER:-docker}" image inspect \
-    --format '{{.Id}}' "$(cp_image_ref)" 2>/dev/null || true
-}
-
-# RootFS and Config rather than .Id: the OCI index id moves on every cached build while the image does not.
-cp_image_fingerprint() {
-  command -v "${REEMOAT_DOCKER:-docker}" >/dev/null 2>&1 || return 0
-  "${REEMOAT_DOCKER:-docker}" image inspect \
-    --format '{{json .RootFS}}{{json .Config}}' \
-    "$(cp_image_ref)" 2>/dev/null || true
-}
-
-# The running container's image in the same shape; empty when none, which reads as moved and recreates.
-cp_running_fingerprint() {
-  command -v "${REEMOAT_DOCKER:-docker}" >/dev/null 2>&1 || return 0
-  _cid=$(compose ps -aq "$(compose_service "$1")" 2>/dev/null | head -1) || return 0
-  [ -n "$_cid" ] || return 0
-  _img=$("${REEMOAT_DOCKER:-docker}" inspect "$_cid" --format '{{.Image}}' 2>/dev/null) || return 0
-  [ -n "$_img" ] || return 0
-  "${REEMOAT_DOCKER:-docker}" image inspect \
-    --format '{{json .RootFS}}{{json .Config}}' "$_img" 2>/dev/null || true
-}
-
-cp_image_ref() {
-  if [ -n "${REEMOAT_CP_IMAGE:-}" ]; then
-    printf '%s' "$REEMOAT_CP_IMAGE"
-    return 0
-  fi
-  # Read, not sourced: this is on every compose.sh verb, and a file sh cannot source must not break `logs` or `down`.
-  _cpi=$(sed -n "s/^[[:space:]]*REEMOAT_CP_IMAGE=//p" "$(env_file control-plane)" 2>/dev/null | tail -1)
-  _cpi=${_cpi#\'}; _cpi=${_cpi%\'}
-  _cpi=${_cpi#\"}; _cpi=${_cpi%\"}
-  printf '%s' "${_cpi:-reemoat/control-plane:current}"
-}
-
-# build or pull, from docker's registry-host rule on the ref; REEMOAT_CP_SOURCE overrides, and an unknown value is refused.
-cp_image_source() {
-  case "${REEMOAT_CP_SOURCE:-}" in
-    build | pull) printf '%s' "$REEMOAT_CP_SOURCE"; return 0 ;;
-    '') : ;;
-    *) echo "REEMOAT_CP_SOURCE must be 'build' or 'pull', not \"$REEMOAT_CP_SOURCE\"" >&2; exit 2 ;;
-  esac
-  _ref=$(cp_image_ref)
-  case "${_ref%%/*}" in
-    "$_ref")     printf 'build' ;;
-    localhost)   printf 'pull' ;;
-    *[.:]*)      printf 'pull' ;;
-    *)           printf 'build' ;;
-  esac
-}
-
-CPCTL_ENV="${REEMOAT_CPCTL_ENV:-$HOME/.reemoat/cpctl.env}"
-
-json_field() {
-  "${NODE_BIN:-node}" -e '
-    let raw = "";
-    process.stdin.on("data", (c) => (raw += c));
-    process.stdin.on("end", () => {
-      try {
-        const v = JSON.parse(raw)[process.argv[1]];
-        process.stdout.write(v === undefined || v === null ? "" : String(v));
-      } catch {
-        process.stdout.write("");
-      }
-    });
-  ' "$1"
 }
 
 # The origin a service answers on from this host, empty for a kernel-assigned port; non-zero only when the env file will not source.
@@ -851,37 +534,15 @@ service_origin() {
     # shellcheck disable=SC1090  # the path is chosen by env_file, not by input
     . "$_env"
     set +a
-    case "$_svc" in
-      daemon)
-        _host=${REEMOAT_HOST:-0.0.0.0}
-        _port=${REEMOAT_PORT:-7887}
-        ;;
-      control-plane)
-        # The host publish address, not the in-container bind; the port is the same number on both sides.
-        _host=${REEMOAT_CP_PUBLISH:-127.0.0.1}
-        _port=${REEMOAT_CP_PORT:-7888}
-        ;;
-      relay)
-        # Relay defaults are wide: a relay no daemon can dial is not a relay.
-        _host=${REEMOAT_CP_RELAY_PUBLISH:-0.0.0.0}
-        _port=${REEMOAT_CP_RELAY_PORT:-7889}
-        ;;
-    esac
+    _host=${REEMOAT_HOST:-0.0.0.0}
+    _port=${REEMOAT_PORT:-7887}
     case "$_host" in
       0.0.0.0 | '' | '*') _host=127.0.0.1 ;;
       '::' | '[::]') _host='[::1]' ;;
     esac
-    # REEMOAT_PORT=0 (relay-only daemon) leaves no port to probe.
+    # REEMOAT_PORT=0 is a kernel-assigned port, which leaves none to probe.
     [ "$_port" = "0" ] || printf 'http://%s:%s' "$_host" "$_port"
   )
-}
-
-# Not /health for the relay: that path is the tunnelled daemon's, and answering it here would show every machine as up.
-health_probe_path() {
-  case "$1" in
-    relay) printf '/__relay/health' ;;
-    *) printf '/health' ;;
-  esac
 }
 
 health_probe_target() {
@@ -895,7 +556,7 @@ health_probe_target() {
   if [ -z "$_origin" ]; then
     printf 'skip %s listens on a kernel-assigned port' "$_svc"
   else
-    printf 'ok %s%s' "$_origin" "$(health_probe_path "$_svc")"
+    printf 'ok %s/health' "$_origin"
   fi
 }
 
@@ -949,24 +610,19 @@ wait_healthy() {
 }
 
 log_hint() {
-  case "$(service_backend "$1")" in
-    docker) printf '%s/compose.sh logs -n 50 %s' "$DEPLOY_DIR" "$(compose_service "$1")" ;;
-    unit)
-      case "$INIT_SYSTEM" in
-        launchd) printf 'tail -n 50 %s/Library/Logs/reemoat/%s.log' "$HOME" "$1" ;;
-        systemd)
-          # The command that has lines to show: see svc_log_lines.
-          if [ -z "$(journalctl -q --user -u "$(unit_label "$1")" -n 1 --no-pager 2>/dev/null || true)" ] \
-            && [ -n "$(journalctl -q --user-unit "$(unit_label "$1")" -n 1 --no-pager 2>/dev/null || true)" ]; then
-            printf 'journalctl --user-unit %s -n 50' "$(unit_label "$1")"
-          else
-            printf 'journalctl --user -u %s -n 50' "$(unit_label "$1")"
-          fi
-          ;;
-        # Not require_init: exiting here would replace the failure being reported.
-        none) printf '(no log location: this host has no supported init system)' ;;
-      esac
+  case "$INIT_SYSTEM" in
+    launchd) printf 'tail -n 50 %s/Library/Logs/reemoat/%s.log' "$HOME" "$1" ;;
+    systemd)
+      # The command that has lines to show: see svc_log_lines.
+      if [ -z "$(journalctl -q --user -u "$(unit_label "$1")" -n 1 --no-pager 2>/dev/null || true)" ] \
+        && [ -n "$(journalctl -q --user-unit "$(unit_label "$1")" -n 1 --no-pager 2>/dev/null || true)" ]; then
+        printf 'journalctl --user-unit %s -n 50' "$(unit_label "$1")"
+      else
+        printf 'journalctl --user -u %s -n 50' "$(unit_label "$1")"
+      fi
       ;;
+    # Not require_init: exiting here would replace the failure being reported.
+    none) printf '(no log location: this host has no supported init system)' ;;
   esac
 }
 

@@ -25,7 +25,7 @@ export async function passwordProof(ctx: PasswordProofContext): Promise<void> {
   const { db, issuer, check } = ctx;
   process.stdout.write("\nwhat a stolen sign-in may not do alone\n");
 
-  const app = createControlPlaneApp({ db, issuer, tokenTtlSeconds: 300, relayUrl: "https://relay.example" });
+  const app = createControlPlaneApp({ db, issuer, tokenTtlSeconds: 300 });
   const hash = await hashPassword(PASSWORD, "authenticated");
   const now = Date.now();
 
@@ -187,6 +187,28 @@ export async function passwordProof(ctx: PasswordProofContext): Promise<void> {
   for (let at = 0; at < 70; at += 1) await ask("DELETE", "/v1/me/sessions/s_none", thief.token);
   check("and it is out of writes", await ask("DELETE", "/v1/me/sessions/s_none", thief.token), [429, "too_many_attempts"]);
   check("neither of which holds the owner out of ending it", await ask("DELETE", `/v1/me/sessions/${thief.id}`, owner.token, PASSWORD), [200, "ok"]);
+
+  // A device id is on every sign-in's list, so naming one must not be enough to become it.
+  process.stdout.write("  a sign-in naming somebody's device\n");
+  {
+    const victim = account("victim-proof");
+    const [own, thief] = ["O".repeat(43), "T".repeat(43)];
+    const first = adoptDevice(db, victim, null, { name: "first", platform: "macos", publicKey: own });
+    signIn(victim, first);
+    const login = async (publicKey?: string): Promise<string> => {
+      const response = await app.request("/v1/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "victim-proof", password: PASSWORD, device: { name: "first", platform: "macos", id: first, ...(publicKey === undefined ? {} : { publicKey }) } }),
+      });
+      return ((await response.json()) as { deviceId: string }).deviceId;
+    };
+    check("one somebody is signed in on is left alone, and the sign-in gets a new device", (await login(thief)) === first, false);
+    check("the owner's own app, its sign-in lost and its key kept, is itself again beside it", await login(own), first);
+    db.prepare("UPDATE user_sessions SET revoked_at = ? WHERE device_id = ?").run(now, first);
+    check("nor is one signed out of taken with another key, or with none", [(await login(thief)) === first, (await login()) === first], [false, false]);
+    check("while the device itself comes back as itself", await login(own), first);
+  }
 
   process.stdout.write("  cpctl\n");
   const wade = account("wade-proof");

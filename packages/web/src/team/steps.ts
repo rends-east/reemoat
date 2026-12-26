@@ -6,6 +6,16 @@ const str = (value: unknown, otherwise: string): string => (typeof value === "st
 const orNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
+const TOOL_WORDS: Record<string, string> = { team_react: "React with an emoji", team_ask: "Ask with choices" };
+
+/** A workspace tool's name, however the agent spells its server, in words. */
+export function toolTitle(title: string): string {
+  const name = /^(?:(?:mcp__|mcp\.)?reemoat(?:__|\.|\/|: ?))?(team_[a-z_]+)$/.exec(title.trim())?.[1];
+  if (name === undefined) return title;
+  const said = name.slice(5).replaceAll("_", " ");
+  return TOOL_WORDS[name] ?? `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+}
+
 /** The session event a run event carries, with what a clipped one lost filled in; null where there is nothing to draw. */
 function sessionEvent(kind: string, data: unknown): SessionEvent | null {
   const d = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;

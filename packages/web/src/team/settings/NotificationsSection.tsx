@@ -58,6 +58,7 @@ export function NotificationsSection(): ReactNode {
           <>
             <p className="mb-2 text-xs text-muted">What reaches your inbox in this workspace.</p>
             {GROUPS.map(([key, label]) => choice(key, label, [["all", "On"], ["muted", "Muted"]]))}
+            {choice("squad_handoffs", "Squad hand-offs", [["muted", "Muted"], ["all", "On"]])}
             {choice("others_issues", "Tasks that are not yours", [["key_updates", "Key updates"], ["all", "Everything"]])}
           </>
         )}

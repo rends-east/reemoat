@@ -1,6 +1,5 @@
 import type { AuthFailure } from "./account";
 import { authFailure, WrongAccount } from "./account";
-import type { Asking, MadeVouch, SentVouch } from "./approvals";
 import { ApiError, readJson, withTimeout } from "./http";
 import { parseInstanceConfig } from "./instance";
 import type { CpInit } from "./native";
@@ -13,7 +12,6 @@ import {
   nativeBoot,
   setNativeDevice,
 } from "./native";
-import { dropTrust, startTrust } from "./trust";
 import { getPasskey, type CreationOptions, type PasskeyAnswer, type RequestOptions } from "./webauthn";
 import type { ConfigField, InstanceConfig } from "./instance";
 import type {
@@ -165,8 +163,6 @@ export function rememberDevice(id: string): void {
 }
 
 export function forgetDevice(): void {
-  const held = currentDevice();
-  if (held !== null) dropTrust(held);
   if (inNativeShell()) {
     setNativeDevice(null);
     return;
@@ -446,8 +442,6 @@ async function registerOnce(): Promise<string | null> {
     body: JSON.stringify(device),
   });
   rememberDevice(body.id);
-  // Named for the first time, it speaks for nobody until somebody presses here; one it already was keeps what it had.
-  if (device.id !== body.id) startTrust(body.id);
   noteDeviceNamed(body.id, device.name);
   return body.id;
 }
@@ -599,21 +593,6 @@ export interface Approval {
 export async function machines(): Promise<MachineListing> {
   const body = await cpFetch<{ machines: MachineRecord[]; hidden?: HiddenMachine[]; approval?: Approval }>("/v1/machines");
   return { machines: body.machines, hidden: Array.isArray(body.hidden) ? body.hidden : [], approval: body.approval ?? null };
-}
-
-export interface ApprovalsAnswer {
-  approved: boolean | null;
-  waiting: Asking[];
-  made: MadeVouch[];
-}
-
-/** Who waits to be said for, and what this device has already said. Empty to a device that is waiting itself (Q1.668). */
-export function approvals(): Promise<ApprovalsAnswer> {
-  return cpFetch<ApprovalsAnswer>("/v1/me/approvals");
-}
-
-export function approve(ref: string, publicKey: string, vouches: readonly SentVouch[]): Promise<{ approved: true; kept: number }> {
-  return cpFetch<{ approved: true; kept: number }>("/v1/me/approvals", { method: "POST", body: JSON.stringify({ ref, publicKey, vouches }) });
 }
 
 /** Only what is named changes. The asking device is always kept on the list, so this can never hide a machine from itself. */

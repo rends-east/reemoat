@@ -1,10 +1,11 @@
 import { LogOut, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, DangerButton, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
+import { WorkspaceMark } from "../shell/WorkspaceMark";
 import { useApp } from "../context";
 import { Modal, PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
@@ -20,18 +21,18 @@ import { LimitsSection } from "../usage/LimitsSection";
 import { MessengersSection } from "../messengers/MessengersSection";
 import { WorkspaceConnections } from "../connections/WorkspaceConnections";
 
-export function SettingsPage(): ReactNode {
+export function SettingsPage({ limits = false }: { limits?: boolean }): ReactNode {
   const { state } = useApp();
   const workspace = state.workspace;
   return (
     <>
       <PageHeader title="Settings" />
-      <PageBody>{workspace !== null && <Body key={workspace.id} workspace={workspace} />}</PageBody>
+      <PageBody>{workspace !== null && <Body key={workspace.id} workspace={workspace} toLimits={limits} />}</PageBody>
     </>
   );
 }
 
-function Body({ workspace }: { workspace: Workspace }): ReactNode {
+function Body({ workspace, toLimits }: { workspace: Workspace; toLimits: boolean }): ReactNode {
   const { store, state } = useApp();
   const rights = rightsOf(workspace.role);
   const [draft, setDraft] = useState<Partial<Record<"name" | "description" | "context" | "prefix", string>>>({});
@@ -39,6 +40,15 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [chain, setChain] = useState<string | null>(null);
+  const limits = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!toLimits) return;
+    const show = (): void => limits.current?.scrollIntoView({ block: "start" });
+    show();
+    // Once more after the sections above have loaded and grown.
+    const later = window.setTimeout(show, 600);
+    return () => window.clearTimeout(later);
+  }, [toLimits]);
   const limit = Number(chain);
   const chainBad = chain !== null && !(Number.isInteger(limit) && limit >= 1 && limit <= 100);
   const changed = (chain !== null && chain !== String(workspace.chainLimit ?? 10)) || Object.entries(draft).some(([key, value]) => value !== (workspace[key as keyof typeof draft] ?? ""));
@@ -68,17 +78,23 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
     );
   };
 
-  const save = async (): Promise<void> => {
+  /** Whether it was taken: what was typed stays until then. */
+  const save = async (): Promise<boolean> => {
     setError(null);
     const name = draft.name?.trim();
-    if (name === "") return setError("A workspace needs a name.");
+    if (name === "") {
+      setError("A workspace needs a name.");
+      return false;
+    }
     try {
       await store.client.patchWorkspace(workspace.id, { ...draft, ...(name !== undefined && { name }), ...(chain !== null && { chainLimit: limit }) });
       await store.enter(workspace.slug);
       toast("ok", "Saved");
+      return true;
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
       else setError(errorText(cause));
+      return false;
     }
   };
 
@@ -93,6 +109,7 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
     <>
       <Section title="Workspace" first>
         {!rights.settings && <p className="mb-3 text-xs text-muted">Only an owner or an admin changes these.</p>}
+        {rights.settings && <Picture workspace={workspace} />}
         {field("name", "Name", "")}
         <p className="mb-3 text-xs text-muted">
           Address: <code>{workspace.slug}</code>
@@ -121,7 +138,7 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
         )}
         {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
         {rights.settings && (
-          <Button tone="primary" disabled={!changed || chainBad} onClick={() => void save().then(() => (setDraft({}), setChain(null)))}>
+          <Button tone="primary" disabled={!changed || chainBad} onClick={() => void save().then((taken) => taken && (setDraft({}), setChain(null)))}>
             Save
           </Button>
         )}
@@ -154,7 +171,11 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
         </Section>
       )}
       {rights.write && <QuietSection workspace={workspace} />}
-      {rights.write && <LimitsSection />}
+      {rights.write && (
+        <div ref={limits}>
+          <LimitsSection />
+        </div>
+      )}
       <CodeSettings workspace={workspace} />
       {rights.write && <MessengersSection />}
       {rights.settings && (
@@ -210,5 +231,43 @@ function Body({ workspace }: { workspace: Workspace }): ReactNode {
         </Modal>
       )}
     </>
+  );
+}
+
+const PICTURE_BYTES = 256 * 1024;
+
+function Picture({ workspace }: { workspace: Workspace }): ReactNode {
+  const { store } = useApp();
+  const [error, setError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const send = async (work: (w: string) => Promise<void>): Promise<void> => {
+    if (await store.act(work)) await store.rereadWorkspaces();
+  };
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <WorkspaceMark workspace={workspace} />
+      <Button onClick={() => picker.current?.click()}>{workspace.avatar ? "Change picture" : "Upload a picture"}</Button>
+      <input
+        ref={picker}
+        type="file"
+        aria-label="Workspace picture"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file === undefined) return;
+          if (file.size > PICTURE_BYTES) return setError("A picture is at most 256 KiB.");
+          setError(null);
+          void send((w) => store.client.putWorkspacePicture(w, file));
+        }}
+      />
+      {workspace.avatar && (
+        <Button tone="ghost" onClick={() => void send((w) => store.client.removeWorkspacePicture(w))}>
+          Remove picture
+        </Button>
+      )}
+      {error !== null && <span role="alert" className="text-xs text-danger">{error}</span>}
+    </div>
   );
 }

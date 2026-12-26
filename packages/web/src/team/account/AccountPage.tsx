@@ -8,6 +8,7 @@ import type { Security } from "../../cp.js";
 import { shortDuration, Badge, Button, DangerButton, Icon } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { subscribeTheme } from "../../theme.js";
+import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
 import type { Me, SessionRecord } from "../../wire.js";
 import { useApp } from "../context.js";
 import { day, PageBody } from "../parts.js";
@@ -312,6 +313,7 @@ function Delete({ me }: { me: Me }): ReactNode {
   const api = useAccountApi();
   const { store } = useApp();
   const [asking, setAsking] = useState(false);
+  const [owned, setOwned] = useState<Owned[]>([]);
   return (
     <Section title="Delete account">
       <p className="mb-2 text-sm text-muted">Your sign-ins and API keys go, and your machines leave this server. This cannot be undone.</p>
@@ -325,7 +327,11 @@ function Delete({ me }: { me: Me }): ReactNode {
           words={deleteAccountError}
           onClose={() => setAsking(false)}
           run={async (current) => {
-            await api.deleteAccount(current);
+            setOwned([]);
+            await api.deleteAccount(current).catch((cause: unknown) => {
+              setOwned(ownedOf(cause) ?? []);
+              throw cause;
+            });
             // The next account to sign in here would be sent to a workspace it may not have.
             go("#/");
             await store.signOut();
@@ -335,6 +341,7 @@ function Delete({ me }: { me: Me }): ReactNode {
             This deletes the account {me.name}, its sign-ins and API keys, and takes its machines off this server. You can no longer open any of its workspaces.
             Conversations and files stay on those machines. It cannot be undone.
           </p>
+          <SoleOwner workspaces={owned} onClose={() => setAsking(false)} />
         </Ask>
       )}
     </Section>

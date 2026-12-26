@@ -1,37 +1,11 @@
-import { readVouches } from "@reemoat/protocol";
-import { announceableMachineKey } from "../machinekey.js";
-import type { PeerLink, SqliteMachineKeyStore, SqlitePeerLinkStore } from "../store/sqlite.js";
-import { peerRequest, type PeerAnswer } from "./channel.js";
-import type { PeerNetwork, PeerPolicyDelivery } from "./hub.js";
+import type { PeerLink } from "../store/sqlite.js";
+import type { PeerPolicyDelivery } from "./hub.js";
 
 export const MAX_PEER_LINKS = 128;
 const MAX_LINK_TOKEN_CHARS = 8_192;
 const MAX_LINK_FIELD_CHARS = 256;
 
 export type LinkInput = Omit<PeerLink, "updatedAt">;
-
-/** The key is read at every request, never captured: a 409 on the dial can promote another one (machineKeyRotation). */
-export function createPeerNetwork(
-  links: Pick<SqlitePeerLinkStore, "list">,
-  machineKeys: Pick<SqliteMachineKeyStore, "active">,
-): PeerNetwork {
-  return {
-    links: () => links.list(),
-    request: async (link, request, timeoutMs) => {
-      const active = machineKeys.active();
-      if (active === null) return { ok: false, status: 0, code: "no_machine_key", relayUrl: null };
-      if (link.relayUrl === null) return { ok: false, status: 0, code: "no_relay_url", relayUrl: null };
-      const staticKey = announceableMachineKey(active).staticKey;
-      const target = { relayUrl: link.relayUrl, machineKey: link.targetKey, token: link.token, ...(link.vouches === undefined ? {} : { vouches: link.vouches }) };
-      let answer: PeerAnswer = await peerRequest(target, staticKey, request, timeoutMs);
-      // Once: a second 421 is a relay pointing in a circle, and the refusal is the honest answer.
-      if (!answer.ok && answer.status === 421 && answer.relayUrl !== null) {
-        answer = await peerRequest({ ...target, relayUrl: answer.relayUrl }, staticKey, request, timeoutMs);
-      }
-      return answer;
-    },
-  };
-}
 
 /** The body of PUT /peers/links, exactly what the control plane's link route answered; a string says what is wrong. */
 export function linksFromBody(body: unknown): LinkInput[] | string {
@@ -67,7 +41,6 @@ export function linksFromBody(body: unknown): LinkInput[] | string {
       relayUrl: relayUrl as string | null,
       token,
       expiresAt,
-      vouches: readVouches(link["vouches"]),
     });
   }
   return out;

@@ -3,7 +3,7 @@ import { boardHash, columnById, formatBoardError, isFlow, parseBoard, type Phase
 import { BoardAgents } from "../board/agent.js";
 import { BoardEngine, type Advanced, type BoardJudges, type FleetMachine, type TaskView } from "../board/engine.js";
 import type { SessionStatus, TaskProposal } from "../events.js";
-import type { PeerAnswer } from "../peers/channel.js";
+import type { PeerAnswer } from "../peers/hub.js";
 import { address, parseAddress } from "../peers/envelope.js";
 import { AgentUnavailableError } from "../acp/agents.js";
 import type { ManagedSession, SessionRegistry, WorktreePolicy } from "../registry.js";

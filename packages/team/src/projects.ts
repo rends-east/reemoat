@@ -5,6 +5,7 @@ import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { longText } from "./text.js";
+import { ownerJoined } from "./notify.js";
 import { guest, need, projectCondition, requireSight, seesProject, type Sight } from "./sight.js";
 
 export interface Project {
@@ -169,7 +170,8 @@ export async function listProjects(pool: pg.Pool, workspaceId: string, userId: s
       const sight = await requireSight(db, workspaceId, userId);
       const params: unknown[] = [workspaceId];
       const { rows } = await db.query(`${SELECT} WHERE p.workspace_id = $1 AND ${projectCondition(sight, params, "p")} ORDER BY p.created_at, p.id`, params);
-      return (rows as Held[]).map((row) => shownProject(sight, row));
+      const followed = new Set((await db.query("SELECT project_id FROM project_followers WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId])).rows.map((row) => row.project_id as string));
+      return (rows as Held[]).map((row) => ({ ...shownProject(sight, row), following: followed.has(row.id) }));
     },
     reading,
   );
@@ -292,6 +294,7 @@ export async function joinProject(feed: Feed, workspaceId: string, userId: strin
     if (!before.people.includes(userId)) {
       await addPeople(unit.db, projectId, [userId]);
       await announceProject(unit, workspaceId, projectId, "project.people", before);
+      await ownerJoined(unit, workspaceId, before, before.people, userId);
     }
     const sight = await requireSight(unit.db, workspaceId, userId);
     return shownProject(sight, await held(unit.db, workspaceId, projectId));

@@ -13,7 +13,6 @@
 !src/auth.ts
 !src/cors.ts
 !src/http.ts
-!src/relay/protocol.ts
 
 !packages/control-plane/package.json
 !packages/control-plane/src

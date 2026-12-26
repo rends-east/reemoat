@@ -33,9 +33,8 @@ import { isAuthRequiredMessage, SystemRoutingError } from "./session.js";
 import { type AgentCredentialStore, type AgentLoginRuns } from "./agentauth.js";
 import type { AgentInstallRuns } from "./agentinstall.js";
 import { AUTH_LEEWAY_MS, hasScope, type Principal, type Scope, type TokenVerifier } from "./auth.js";
-import { decodeDeviceKey, readDeviceDescription, type DeviceGate, type DevicesAnswer } from "./devices.js";
+import type { LocalOnly } from "./localonly.js";
 import { hostIsLoopback, pageOriginAllowed } from "./origin.js";
-import { jwkThumbprint, x25519Jwk } from "./token.js";
 import {
   importArchive,
   MAX_IMPORT_BYTES,
@@ -75,7 +74,6 @@ import {
   type UploadRow,
 } from "./uploads.js";
 import { CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS, CORS_MAX_AGE_SECONDS } from "./cors.js";
-import { RELAY_PROTOCOL_VERSION } from "./relay/protocol.js";
 import { DAEMON_VERSION } from "./version.js";
 import type { PeerHub } from "./peers/hub.js";
 import { linksFromBody, policyFromBody, selfNameFromBody } from "./peers/links.js";
@@ -160,6 +158,9 @@ const MAX_QUEUE_BYTES = 16 * 1024 * 1024;
 // Well under MAX_QUEUE_EVENTS so a replay cannot collapse on count; one past MAX_QUEUE_BYTES still collapses, reported as backlog.
 const ATTACH_REPLAY_MAX = 2_000;
 const BATCH_MAX_EVENTS = 200;
+/** The most one socket message may weigh. */
+export const MAX_SOCKET_MESSAGE_BYTES = 1024 * 1024;
+
 // Largest events frame in UTF-8 bytes actually written, half of MAX_SOCKET_MESSAGE_BYTES.
 const BATCH_MAX_BYTES = 512 * 1024;
 /** Largest control frame in bytes written: past MAX_SOCKET_MESSAGE_BYTES the receiver fails the channel, so fitSnapshotFrame fits hello under it. */
@@ -243,13 +244,13 @@ export interface ServerOptions {
   serverPeers?: Pick<ServerPeers, "principal">;
   // Absent, every /tasks route answers 503.
   tasks?: TaskDesk | null;
-  // Absent, every /devices route answers 503 and no key is ever refused.
-  devices?: DeviceGate;
+  // Absent, PUT /local-only answers 503 and the machine is never said to be kept here.
+  localOnly?: LocalOnly;
   /** The public half this machine answers handshakes with; a thunk, since a refused dial can promote another. */
   machineKey?: () => string | null;
   /** Absent, one is made here; `daemon.ts` passes its own so a shutdown reaches every run. */
   runs?: CommandRuns;
-  /** How the listener is bound. `loopback` holds a request to this computer's own name; `beyond` refuses the lock, which covers the relay alone. */
+  /** How the listener is bound. `loopback` holds a request to this computer's own name; `beyond` refuses keeping the machine to its own computer. */
   listensOn?: "loopback" | "beyond";
 }
 
@@ -272,11 +273,11 @@ export function createApp(options: ServerOptions): AppBundle {
   const plugins = options.plugins ?? null;
   const peers = options.peers ?? null;
   const tasks = options.tasks ?? null;
-  const devices = options.devices ?? null;
+  const localOnly = options.localOnly ?? null;
   const machineKey = options.machineKey ?? ((): string | null => null);
   const keptHere = (): boolean => {
     try {
-      return devices?.localOnly === true;
+      return localOnly?.on === true;
     } catch {
       // A busy database costs an app one switch's state, never this answer.
       return false;
@@ -452,10 +453,9 @@ export function createApp(options: ServerOptions): AppBundle {
       shuttingDown: registry.isShuttingDown,
       time: Date.now(),
       authMode: verifier.mode,
-      // Announced, not negotiated: nothing may branch on version; protocol is the one that carries capability.
+      // Announced, not negotiated: nothing may branch on version.
       version: DAEMON_VERSION,
-      protocol: RELAY_PROTOCOL_VERSION,
-      // Public, and only loopback reads it here unencrypted: an app on this computer learns the key from the machine itself (Q1.657).
+      // Public: the key a message link names this machine by (Q1.657).
       ...(machineKey() === null ? {} : { machineKey: machineKey() }),
       // An app here has no other way in then, so it may not switch its direct connection off (Q1.666).
       ...(keptHere() ? { localOnly: true } : {}),
@@ -850,97 +850,23 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ saved: true, settings: registry.machineSettings() });
   });
 
-  // Who may open an encrypted channel to this machine. machine:admin throughout: the list is who can reach this computer.
-  const devicesAnswer = (c: Context<AppEnv>, gate: DeviceGate): DevicesAnswer => ({
-    lock: gate.locked,
-    lockedByHand: gate.lockedByHand,
-    localOnly: gate.localOnly,
-    fingerprint: gate.fingerprint(),
-    you: c.get("principal").keyThumbprint,
-    devices: gate.list(),
-  });
-  const noDevices = (c: Context<AppEnv>) =>
-    jsonError(c, 503, "devices_unavailable", "this daemon keeps no list of devices");
-
-  app.get("/devices", admin, (c) => {
-    if (devices === null) return noDevices(c);
-    return c.json(devicesAnswer(c, devices));
-  });
-
-  app.put("/devices/lock", admin, async (c) => {
-    if (devices === null) return noDevices(c);
+  // Kept local, a machine dials no server. machine:admin: opening it again decides who can reach this computer.
+  app.put("/local-only", admin, async (c) => {
+    if (localOnly === null) return jsonError(c, 503, "local_only_unavailable", "this daemon has no durable store for that");
     const body = await requireJson(c);
     if (body instanceof Response) return body;
     const on = body["on"];
     if (typeof on !== "boolean") return jsonError(c, 400, "bad_request", "on must be true or false");
-    const localOnly = body["localOnly"];
-    if (localOnly !== undefined && typeof localOnly !== "boolean") {
-      return jsonError(c, 400, "bad_request", "localOnly must be true or false");
-    }
-    if (!on && localOnly === true) return jsonError(c, 400, "bad_request", "localOnly needs the lock on");
-    // The list is of keys that opened a channel; a listener reachable without the relay lets a signed token in with none.
     if (on && options.listensOn === "beyond") {
       return jsonError(
         c,
         409,
-        "lock_needs_loopback",
-        "this daemon listens beyond this computer (REEMOAT_HOST), where the lock does not apply; bind it to 127.0.0.1 first",
+        "local_only_needs_loopback",
+        "this daemon listens beyond this computer (REEMOAT_HOST), so it is not kept to it; bind it to 127.0.0.1 first",
       );
     }
-
-    // Whoever turns the lock on stays in: a caller no channel ever recorded names its own key, checked against its capability.
-    const offered = body["device"];
-    const principal = c.get("principal");
-    if (on && offered !== undefined) {
-      const record = typeof offered === "object" && offered !== null ? (offered as Record<string, unknown>) : {};
-      const key = typeof record["publicKey"] === "string" ? record["publicKey"] : "";
-      const bytes = decodeDeviceKey(key);
-      const kth = bytes === null ? null : jwkThumbprint(x25519Jwk(bytes));
-      const vouched =
-        kth !== null && kth === principal.keyThumbprint && devices.vouch(key, kth, principal, readDeviceDescription(offered));
-      if (!vouched) return jsonError(c, 400, "invalid_device", "that key is not the one this capability was issued to");
-    }
-    devices.setLocked(on, localOnly);
-    return c.json(devicesAnswer(c, devices));
-  });
-
-  // A key named by a device already let in, for one that has not asked yet; the asker compared its code on the other screen (Q1.665).
-  app.post("/devices", admin, async (c) => {
-    if (devices === null) return noDevices(c);
-    const body = await requireJson(c);
-    if (body instanceof Response) return body;
-    const publicKey = typeof body["publicKey"] === "string" ? body["publicKey"] : "";
-    const bytes = decodeDeviceKey(publicKey);
-    const kind = body["kind"] ?? "device";
-    const ref = body["ref"] ?? null;
-    if (bytes === null) return jsonError(c, 400, "invalid_device", "publicKey is an X25519 public key, 43 characters of unpadded base64url");
-    if (kind !== "device" && kind !== "machine") return jsonError(c, 400, "bad_request", "kind is device or machine");
-    if (ref !== null && (typeof ref !== "string" || ref.length === 0 || ref.length > 64)) {
-      return jsonError(c, 400, "bad_request", "ref is an id of at most 64 characters");
-    }
-    const kth = jwkThumbprint(x25519Jwk(bytes));
-    devices.add({ publicKey, kth, kind, ref, subject: c.get("principal").subject }, readDeviceDescription(body));
-    return c.json({ added: true, id: kth, ...devicesAnswer(c, devices) }, 201);
-  });
-
-  // Takes the id or the code somebody read off the waiting screen.
-  app.post("/devices/:id/approve", admin, (c) => {
-    if (devices === null) return noDevices(c);
-    const found = devices.find(c.req.param("id") ?? "");
-    if (found === null) return jsonError(c, 404, "device_not_found", "no such device is waiting or known here");
-    devices.approve(found.kth);
-    return c.json({ approved: true, id: found.kth, ...devicesAnswer(c, devices) });
-  });
-
-  // An unknown id is 200 removed false: the transport replays DELETE. Ends that key's open channels.
-  app.delete("/devices/:id", admin, (c) => {
-    if (devices === null) return noDevices(c);
-    const id = c.req.param("id") ?? "";
-    // Removing the key this request rides on would end the channel carrying its own answer.
-    if (id === c.get("principal").keyThumbprint) {
-      return jsonError(c, 409, "own_device", "this is the device asking; remove it from another one");
-    }
-    return c.json({ removed: devices.remove(id), id, ...devicesAnswer(c, devices) });
+    localOnly.set(on);
+    return c.json({ localOnly: localOnly.on });
   });
 
   app.get("/agent-strip", read, (c) => {
@@ -2180,26 +2106,13 @@ export function createApp(options: ServerOptions): AppBundle {
     return c.json({ task: tasks.snapshot(task) });
   });
 
-  // Rides the poll every app already makes, so a device asking to be let in is noticed without a second request.
-  // Absent for a caller without machine:admin, who could do nothing about it; the count absent at zero.
-  const waitingDevices = (c: Context<AppEnv>): { devicesPending?: number; lockedByHand?: boolean } => {
-    if (devices === null || !hasScope(c.get("principal"), "machine:admin")) return {};
-    try {
-      const waiting = devices.pendingCount();
-      return { lockedByHand: devices.lockedByHand, ...(waiting === 0 ? {} : { devicesPending: waiting }) };
-    } catch {
-      // A device list that cannot be read is no reason to fail the session listing.
-      return {};
-    }
-  };
-
   app.get("/sessions", read, (c) => {
     const all = registry.list().map((session) => session.snapshot({ listing: true }));
     const limitParam = c.req.query("limit");
     const limit = limitParam === undefined ? null : Math.max(0, boundedInt(limitParam, 0));
 
     if (limit === null) {
-      return c.json({ sessions: all, total: all.length, truncated: false, now: Date.now(), instanceId, ...waitingDevices(c) });
+      return c.json({ sessions: all, total: all.length, truncated: false, now: Date.now(), instanceId });
     }
 
     // Ranked, so a cut only drops what nobody waits on; `total` and `truncated` are always present.
@@ -2211,7 +2124,6 @@ export function createApp(options: ServerOptions): AppBundle {
       truncated: sessions.length < all.length,
       now: Date.now(),
       instanceId,
-      ...waitingDevices(c),
     });
   });
 

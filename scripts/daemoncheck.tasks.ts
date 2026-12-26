@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
 import { MemoryEventStore, type SessionEvent, type SessionStatus } from "../src/events.js";
 import { defuse } from "../src/peers/envelope.js";
-import type { PeerAnswer } from "../src/peers/channel.js";
+import type { PeerAnswer } from "../src/peers/hub.js";
 import { PeerHub } from "../src/peers/hub.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { SessionRegistry, type ManagedSession } from "../src/registry.js";
@@ -837,7 +837,7 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
     }
     if (target === "m_old") return { ok: true, status: 404, body: null };
     if (target === "m_quiet") return { ok: true, status: 403, body: { error: { code: "messaging_off" } } };
-    return { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    return { ok: false, status: 503, code: "no_tunnel" };
   };
   let reachable = true;
   const fleet: TaskPeers = {
@@ -911,7 +911,7 @@ process.stdout.write("\ntasks: what somebody wants done, and the sessions doing 
   check("with no link to ask, the board is this machine's alone", [(await fleetDesk.listTasks(dispatch.id)).unreachable, (await fleetDesk.listProjects(dispatch.id)).machines.length], [[], 1]);
 
   const linked = (enabled: boolean, links: PeerLink[] = [link("atlas", "atlas")]): PeerHub =>
-    new PeerHub({ registry, enabled, machineId: "m_self", network: { links: () => links, request: async () => ({ ok: false, status: 503, code: "x", relayUrl: null }) } });
+    new PeerHub({ registry, enabled, machineId: "m_self", network: { links: () => links, request: async () => ({ ok: false, status: 503, code: "x" }) } });
   const isolated = linked(true);
   isolated.setPolicy({ isolated: true, at: 1 });
   const expired = linked(true, [{ ...link("atlas", "atlas"), expiresAt: 1 }]);

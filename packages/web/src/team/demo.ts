@@ -9,6 +9,7 @@ import { demoFiles } from "./demoFiles";
 import { demoGit } from "./git/demo";
 import { demoInbox } from "./demoInbox";
 import { demoMachines } from "./demoMachines";
+import { demoMore } from "./demoMore";
 import { demoPeople } from "./demoPeople";
 import { demoProjects } from "./demoProjects";
 import { demoProcesses } from "./processes/demo";
@@ -29,7 +30,7 @@ import { demoPolicy } from "./machine/policy";
 import type { FeedListener } from "./feed";
 import { filledTask, marking } from "./ties";
 import { demoChat } from "./chat/demo";
-import { AGENTS, HISTORY, LIVE_SCRIPT, DEMO_PROJECTS, ME, RUNS, seedEvents, tasks as seedTasks } from "./demoData";
+import { AGENTS, HISTORY, LIVE_SCRIPT, DEMO_PROJECTS, ME, RUNS, seedEvents, taskId as taskIdOf, tasks as seedTasks } from "./demoData";
 import { isActive, type AgentDetail, type FeedEvent, type Project, type Run, type RunEvent, type Task } from "./types";
 
 const STEP_MS = 2500;
@@ -152,8 +153,21 @@ export function createDemoClient(bulk = 0): TeamClient {
 
   const docs = demoDocs({ me: ME, agents, publish, upload: (file, name) => files.calls.uploadFile("", file, name, () => {}, new AbortController().signal) });
 
+  /** Once, the second task's words are changed under the first save of them, so that the refusal can be seen. */
+  let meddled = false;
   const patchTask = async (taskId: string, patch: TaskPatch): Promise<Task> => {
     const task = find(taskId);
+    const words = (patch.title !== undefined && patch.title !== task.title) || (patch.description !== undefined && patch.description !== task.description);
+    if (words && patch.textRevision !== undefined) {
+      if (!meddled && taskId === taskIdOf(14)) {
+        meddled = true;
+        Object.assign(task, { title: `${task.title} (measured first)`, description: "Mira: measure it on a phone before cutting anything.", textRevision: (task.textRevision ?? 1) + 1 });
+        touch(task);
+      }
+      if (patch.textRevision !== task.textRevision) {
+        throw new ApiError(409, "text_conflict", "the title or the description has changed since it was read", { title: task.title, description: task.description, textRevision: task.textRevision });
+      }
+    }
     const before = task.agentId;
     const crewed = task.squadId ?? null;
     if (patch.projectId !== undefined && patch.projectId !== task.projectId) shelves.requireOpen(patch.projectId);
@@ -164,7 +178,8 @@ export function createDemoClient(bulk = 0): TeamClient {
       if (tasks.some((one) => one.duplicateOf === taskId)) throw new ApiError(409, "task_has_duplicates", "other tasks are duplicates of this one");
       if (task.duplicateOf !== original) HISTORY.push({ type: "event", id: id("h"), taskId, at: Date.now(), kind: "duplicate", actor: { type: "person", id: ME }, data: { to: original } });
     }
-    const { start: _start, enterStep, stopPrevious, ...fields } = marking(patch);
+    const { start: _start, enterStep, stopPrevious, textRevision: _read, ...fields } = marking(patch);
+    if (words) task.textRevision = (task.textRevision ?? 1) + 1;
     if (fields.status !== undefined && fields.status !== task.status) processes.allows(patch.projectId ?? task.projectId, fields.status);
     const named = patch.agentId !== undefined || patch.squadId !== undefined || patch.personId !== undefined;
     const entering = !named && (enterStep === true || (fields.status !== undefined && fields.status !== task.status));
@@ -224,9 +239,11 @@ export function createDemoClient(bulk = 0): TeamClient {
     (taskId) => publish({ kind: "subscribers.changed", data: { taskId } }),
   );
 
+  const { filed: _filed, ...inboxCalls } = inbox;
+
   /** Tasks made under a key, so a repeat answers the first. */
   const keyed = new Map<string, string>();
-  return {
+  const client: TeamClient = {
     ...board.calls,
     ...statuses.calls,
     processes: processes.api,
@@ -258,8 +275,11 @@ export function createDemoClient(bulk = 0): TeamClient {
       return made;
     },
     checkins: checkins.api,
-    ...demoTalk({ statuses: statuses.list, leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged }),
-    ...inbox,
+    ...demoTalk({
+      statuses: statuses.list, leader: squads.leader, agents, runs, files, find, queue, publish: (comment) => publish({ kind: "comment.changed", data: comment }), runChanged,
+      me: ME, make: (input) => client.createTask("", input), marked: (task) => void touch(task),
+    }),
+    ...inboxCalls,
     inbox: async (w) => [...apps.rows(), ...(await inbox.inbox(w))],
     // An app's row is gone once answered, so reading it changes nothing here.
     inboxRow: async (w, t, action) => {
@@ -297,6 +317,10 @@ export function createDemoClient(bulk = 0): TeamClient {
     createTask: async (_w, input, key) => {
       const held = tasks.find((one) => one.id === keyed.get(key ?? ""));
       if (held !== undefined) return { ...board.shown(held), replayed: true as const };
+      const folded = (title: string): string => title.trim().replace(/\s+/g, " ").toLowerCase();
+      const parentId = input.parentId ?? null;
+      const twin = tasks.find((one) => folded(one.title) === folded(input.title) && one.createdBy === ME && one.parentId === parentId && one.projectId === (input.projectId ?? (parentId === null ? null : find(parentId).projectId)) && !["done", "cancelled"].includes(one.status));
+      if (twin !== undefined && input.allowDuplicate !== true) throw new ApiError(409, "active_duplicate", "an open task of this title stands", { task: { id: twin.id, key: twin.key, title: twin.title } });
       const now = Date.now();
       const attach = files.take(input.fileIds ?? []);
       const parent = input.parentId === undefined ? undefined : find(input.parentId);
@@ -306,6 +330,7 @@ export function createDemoClient(bulk = 0): TeamClient {
         status: input.status ?? "todo", agentId: input.squadId === undefined ? (input.agentId ?? null) : squads.leader(input.squadId), squadId: input.squadId ?? null, createdBy: ME, createdAt: now, updatedAt: now, run: null,
         projectId: input.projectId ?? parent?.projectId ?? null, key: "", parentId: input.parentId ?? null, stage: input.stage ?? null,
         position: board.top(input.status ?? "todo"),
+        priority: input.priority ?? "none", startOn: input.startOn ?? null, dueOn: input.dueOn ?? null, labelIds: input.labelIds ?? [], textRevision: 1, reactions: [],
       });
       task.key = `${tasks[0]?.key.split("-")[0] ?? "RMT"}-${task.number}`;
       tasks.push(task);
@@ -316,12 +341,14 @@ export function createDemoClient(bulk = 0): TeamClient {
       return touch(task);
     },
     patchTask: (_w, taskId, patch) => patchTask(taskId, patch),
+    ...demoMore({ me: ME, agents, tasks, runs, events, projects, find, queue, touch, runChanged, createTask: (input) => client.createTask("", input), filed: (task, agentId) => inbox.filed(task, agentId) }),
     run: async (_w, runId) => ({ ...runs.find((run) => run.id === runId)! }),
     runEvents: async (_w, runId, after) => {
       const list = events.get(runId) ?? [];
       return { events: list.filter((event) => event.seq > after), last: list.length };
     },
     cancelRun: (_w, runId) => cancelRun(runId),
+    health: async () => ({ version: "demo" }),
     workspaceTicket: async () => "demo",
     machineTicket: async () => "demo",
     subscribe: (_w, _after, listener) => {
@@ -330,4 +357,5 @@ export function createDemoClient(bulk = 0): TeamClient {
       return () => listeners.delete(listener);
     },
   };
+  return client;
 }

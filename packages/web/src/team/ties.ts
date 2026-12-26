@@ -15,6 +15,12 @@ export const filledTask = <T extends Partial<Task> & { id: string }>(task: T): T
 export const REFUSALS: Record<string, string> = {
   duplicate_target_is_duplicate: "That task is itself a duplicate. Choose the task it is a duplicate of.",
   task_has_duplicates: "Other tasks are duplicates of this one, so it cannot be marked as a duplicate itself.",
+  active_duplicate: "There is an open task of this name.",
+  run_not_queued: "That run is no longer waiting, so it was not handed over.",
+  target_already_pending: "That agent already has a run waiting here.",
+  run_not_finished: "That run has not finished, so its log stays.",
+  already_answered: "That question was already answered.",
+  too_many_reactions: "This already has 20 kinds of reaction.",
 };
 
 /** What a change does to the duplicate mark, drawn before the server says. */

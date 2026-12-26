@@ -19,7 +19,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const [folded, setFolded] = useStored("reemoat.team.panelFolded", "0");
   const [width, setWidth] = useStored("reemoat.team.panelWidth", "248");
   const [drawer, setDrawer] = useState(false);
-  const hasPanel = route.section !== "chat" && route.section !== "settings" && route.section !== "help";
+  const hasPanel = route.section !== "chat" && route.section !== "settings";
   const collapsed = folded === "1";
   const toggle = (): void => setFolded(collapsed ? "0" : "1");
 
@@ -55,7 +55,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   return (
     <ShellContext.Provider value={{ phone, collapsed, hasPanel, expand: toggle, openDrawer: () => setDrawer(true) }}>
       <div className="relative flex h-dvh min-h-0 overflow-clip bg-ink pt-[env(safe-area-inset-top)]">
-        {!phone && <Rail section={route.section} labelled={false} />}
+        {!phone && <Rail section={route.section} page={route.page} labelled={false} />}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className={`flex min-h-0 flex-1 overflow-hidden bg-surface ${phone ? "" : "mt-2 mr-2 rounded-lg border border-edge"}`}>
             {!phone && hasPanel && !collapsed && (
@@ -126,7 +126,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <div className={`fixed inset-0 ${LAYER.overlay} flex`}>
           <div className="animate-drawer flex h-full w-[min(22rem,88vw)] min-w-0 border-r border-edge bg-surface shadow-2xl">
             <div className="pt-safe pb-safe flex shrink-0 bg-ink">
-              <Rail section={route.section} labelled />
+              <Rail section={route.section} page={route.page} labelled />
             </div>
             <div className="pt-safe pb-safe flex min-w-0 flex-1 flex-col">{hasPanel ? panel : <p className="p-4 text-sm text-muted">{SECTION_NAME[route.section]}</p>}</div>
           </div>

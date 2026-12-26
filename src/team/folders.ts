@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, mkdir, readdir, realpath, rmdir, stat } from "node:fs/promises";
+import { access, lstat, mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
@@ -9,7 +9,7 @@ import { CONFLICT_NOTICE, handOver, insideOf, makeCopy, mendable, type Copy, typ
 import { DEFAULT_LIMITS, FolderError, type FolderLimits } from "./folders/errors.js";
 import { Git, type GitRunner } from "./folders/git.js";
 import { Holds, lockRepository } from "./folders/lock.js";
-import { COPY_NAME, copyIn, readRecord, removeRecord } from "./folders/record.js";
+import { COPY_NAME, copyIn, readRecord, recordPath, removeRecord, writeRecord } from "./folders/record.js";
 import { snapshot } from "./folders/snapshot.js";
 
 export { FolderError, type FolderErrorCode, type FolderLimits } from "./folders/errors.js";
@@ -30,6 +30,8 @@ export interface FolderRequest {
 
 export interface FolderStay {
   cwd: string;
+  /** The top of what the run works in: its copy, or the person's folder. */
+  root: string;
   /** What the agent must be told first. */
   notice: string | null;
   /** The repository a copy was made of, `host/owner/name`; null in place and with no `origin`. */
@@ -48,6 +50,31 @@ export interface FolderWait {
 interface EnterOptions {
   signal: AbortSignal;
   onWait: (wait: FolderWait) => void;
+}
+
+/** A copy that stayed because it could not be handed over. */
+export interface KeptCopy {
+  name: string;
+  run: string;
+  /** What its branch belongs to: a task's number, or `doc-3`. */
+  task: string;
+  branch: string;
+  bytes: number;
+  since: number;
+  why: string;
+}
+
+/** Hard links are counted once and symbolic ones are not followed. */
+async function sizeOf(path: string, seen: Set<string>): Promise<number> {
+  const found = await lstat(path).catch(() => null);
+  if (found === null) return 0;
+  const key = `${found.dev}:${found.ino}`;
+  if (seen.has(key)) return 0;
+  if (found.nlink > 1) seen.add(key);
+  if (!found.isDirectory()) return found.size;
+  let sum = 0;
+  for (const one of await readdir(path).catch(() => [])) sum += await sizeOf(join(path, one), seen);
+  return sum;
 }
 
 const NOTHING: Handover = { branch: null, commits: 0, leftovers: null, kept: null, error: null };
@@ -91,10 +118,12 @@ export class Folders {
     private readonly git: Git,
     private readonly warn: (detail: string) => void,
     private readonly limits: FolderLimits,
+    /** A copy something still runs from is handed over and stays. */
+    private readonly busy: (dir: string) => boolean,
   ) {}
 
-  static open(options: { root: string; git?: GitRunner; warn?: (detail: string) => void; limits?: Partial<FolderLimits> }): Folders {
-    return new Folders(resolve(options.root), new Git(options.git), options.warn ?? (() => {}), { ...DEFAULT_LIMITS, ...options.limits });
+  static open(options: { root: string; git?: GitRunner; warn?: (detail: string) => void; limits?: Partial<FolderLimits>; busy?: (dir: string) => boolean }): Folders {
+    return new Folders(resolve(options.root), new Git(options.git), options.warn ?? (() => {}), { ...DEFAULT_LIMITS, ...options.limits }, options.busy ?? (() => false));
   }
 
   /** Resolves once the folder is ours; rejects with a FolderError or the signal's reason. */
@@ -113,6 +142,7 @@ export class Folders {
         let left: Promise<Handover> | null = null;
         return {
           cwd: real,
+          root: real,
           notice: null,
           origin: null,
           leave: () => (left ??= Promise.resolve((release(), { ...NOTHING }))),
@@ -157,6 +187,7 @@ export class Folders {
     return {
       origin: projectIdentity(url),
       cwd: copy.cwd,
+      root: copy.dir,
       notice: copy.conflict ? CONFLICT_NOTICE : null,
       leave: (end) => (left ??= this.leave(copy, common, request.agent, end.clean)),
       mend: async () => {
@@ -196,7 +227,9 @@ export class Folders {
           continue;
         }
         const record = await readRecord(root, name);
-        if (record === null) {
+        if (record?.handed === true && dir !== null && dir !== "gone") {
+          await this.drop(root, name, dir, record.copy.top);
+        } else if (record === null) {
           this.warn(`${holder}: the record beside it cannot be used, so it is left as it is`);
         } else if (dir === "gone") {
           await rmdir(holder).catch(() => undefined);
@@ -213,6 +246,103 @@ export class Folders {
       }
     }
     return { handed, kept };
+  }
+
+  /** Copies on disk that no run here is working in. Never throws. */
+  async kept(): Promise<KeptCopy[]> {
+    const root = await realpath(this.root).catch(() => null);
+    if (root === null) return [];
+    const out: KeptCopy[] = [];
+    for (const entry of await readdir(root).catch(() => [])) {
+      const name = entry.replace(/\.json$/, "");
+      if (name === entry || !COPY_NAME.test(name) || this.active.has(name)) continue;
+      const record = await readRecord(root, name);
+      const holder = join(root, name);
+      const dir = record === null ? null : await copyIn(holder);
+      if (record === null || record.handed === true || dir === null || dir === "gone") continue;
+      const written = await stat(recordPath(root, name)).catch(() => null);
+      out.push({
+        name,
+        run: record.copy.run,
+        task: record.copy.branch.split("/")[2] ?? "",
+        branch: record.copy.branch,
+        bytes: await sizeOf(holder, new Set()),
+        since: record.kept?.at ?? Math.round(written?.mtimeMs ?? 0),
+        why: record.kept?.why ?? "it was not handed over",
+      });
+    }
+    return out;
+  }
+
+  /** Removes a kept copy with whatever was not committed in it; its branch stays. `open` says whether a session is in a folder. */
+  async removeKept(name: string, open: (folder: string) => boolean): Promise<"removed" | "not_found" | "in_use"> {
+    const root = await realpath(this.root).catch(() => null);
+    if (root === null || !COPY_NAME.test(name)) return "not_found";
+    const record = await readRecord(root, name);
+    if (record === null) return "not_found";
+    const holder = join(root, name);
+    if (this.active.has(name) || open(holder) || this.busy(join(holder, basename(record.copy.top)))) return "in_use";
+    this.active.add(name);
+    try {
+      const dir = await copyIn(holder);
+      if (dir !== null && dir !== "gone") {
+        // The repository may be gone, and then only the folder is left to remove.
+        await this.git.text(record.copy.top, ["worktree", "remove", "--force", dir]).catch(() => undefined);
+      }
+      await rm(holder, { recursive: true, force: true });
+      await removeRecord(root, name);
+      return "removed";
+    } finally {
+      this.active.delete(name);
+    }
+  }
+
+  /** Removes the copies that stayed only for what ran from them, once nothing does. Never throws. */
+  async sweep(): Promise<void> {
+    const root = await realpath(this.root).catch(() => null);
+    if (root === null) return;
+    for (const entry of await readdir(root).catch(() => [])) {
+      const name = entry.replace(/\.json$/, "");
+      if (name === entry || !COPY_NAME.test(name) || this.active.has(name)) continue;
+      const record = await readRecord(root, name);
+      const dir = record?.handed === true ? await copyIn(join(root, name)) : null;
+      if (record === null || dir === null) continue;
+      this.active.add(name);
+      try {
+        if (dir === "gone") await removeRecord(root, name);
+        else await this.drop(root, name, dir, record.copy.top);
+      } catch (error) {
+        this.warn(`${join(root, name)}: not removed: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        this.active.delete(name);
+      }
+    }
+  }
+
+  private async drop(root: string, name: string, dir: string, top: string): Promise<void> {
+    if (this.busy(dir)) return;
+    // The repository may be gone, and then only the folder is left to remove.
+    await this.git.text(top, ["worktree", "remove", "--force", dir]).catch(() => undefined);
+    await rm(join(root, name), { recursive: true, force: true });
+    await removeRecord(root, name);
+  }
+
+  private async noteHanded(dir: string): Promise<void> {
+    const holder = dirname(dir);
+    const [root, name] = [dirname(holder), basename(holder)];
+    const record = await readRecord(root, name);
+    if (record !== null) await writeRecord(root, name, { ...record, handed: true });
+  }
+
+  private async noteKept(dir: string, why: string): Promise<void> {
+    const holder = dirname(dir);
+    const [root, name] = [dirname(holder), basename(holder)];
+    try {
+      const record = await readRecord(root, name);
+      if (record !== null) await writeRecord(root, name, { ...record, kept: { why, at: Date.now() } });
+    } catch (error) {
+      this.warn(`${holder}: why it was kept could not be written: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /** A worktree of that very repository, asked of git from both ends. */
@@ -233,28 +363,31 @@ export class Folders {
   }
 
   private async leave(copy: Copy, common: string, by: string, clean: boolean): Promise<Handover> {
-    const kept = (why: string): Handover => ({
-      ...NOTHING,
-      kept: copy.dir,
-      error: { code: "handover_failed", message: `${why}. The work is left in ${copy.dir}` },
-    });
+    const name = basename(dirname(copy.dir));
+    const kept = async (why: string): Promise<Handover> => {
+      await this.noteKept(copy.dir, why);
+      return { ...NOTHING, kept: copy.dir, error: { code: "handover_failed", message: `${why}. The work is left in ${copy.dir}` } };
+    };
     try {
-      if (!clean) return kept("the agent's processes could not be confirmed gone, so the work was not handed over");
+      if (!clean) return await kept("the agent's processes could not be confirmed gone, so the work was not handed over");
       const unlock = await lockRepository(common, by, { holderMs: this.limits.gitWaitMs, totalMs: this.limits.handoverWaitMs });
-      const name = basename(dirname(copy.dir));
       try {
-        const handed = await handOver(this.git, copy, this.warn);
+        const stays = this.busy(copy.dir);
+        const handed = await handOver(this.git, copy, this.warn, stays);
+        if (stays) await this.noteHanded(copy.dir);
         // The record goes when the copy does; one that could not be removed is looked at again.
-        if (handed.kept === null) await removeRecord(dirname(dirname(copy.dir)), name).catch(() => undefined);
+        else if (handed.kept === null) await removeRecord(dirname(dirname(copy.dir)), name).catch(() => undefined);
+        else await this.noteKept(copy.dir, "its work was handed over and the copy could not be removed");
         return handed;
       } finally {
-        this.active.delete(name);
         unlock();
       }
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       this.warn(`${copy.run}: not handed over: ${why}`);
-      return kept(why);
+      return await kept(why);
+    } finally {
+      this.active.delete(name);
     }
   }
 }

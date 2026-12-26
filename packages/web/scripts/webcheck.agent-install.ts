@@ -292,16 +292,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     MAX_INSTALL_OUTPUT_CHARS,
   );
 
-  // Callers, not the declaration: a method nothing calls is the defect, so daemon.ts is excluded.
-  const callers = srcFiles().filter(
-    (rel) => rel !== "daemon.ts" && /liveInstall\(/.test(stripComments(srcFile(rel))),
-  );
-  check(
-    "both screens that draw a run ask the machine what it is already running",
-    callers.sort(),
-    ["ui/settings/AgentsPanel.tsx", "ui/settings/MachineAgentsSection.tsx"],
-  );
-
   const sentences: string[] = [];
   for (const outcome of ["running", "installed", "failed", "locked", "timeout", "cancelled", "spawn_failed"] as const) {
     const line = installFailure(outcome, "Claude Code");
@@ -373,43 +363,4 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     ["forgetInstall", "heldInstall", "installKey", "rememberInstall", "startInstall"],
   );
 
-  // The card is the one surface that starts a run; the list only adopts one, through its kebab (Q3.640).
-  const section = stripComments(
-    readFileSync(new URL("../src/ui/settings/MachineAgentsSection.tsx", import.meta.url), "utf8"),
-  );
-  const menuAt = section.indexOf("<RowMenu");
-  check(
-    "the list starts no run of its own, and its way to the card is inside the row's one menu",
-    [
-      menuAt >= 0,
-      section.indexOf("agentSetupPath(machineId, behind.id)") > menuAt,
-      /\.startInstall\(/.test(section),
-    ],
-    [true, true, false],
-  );
-  check(
-    "and the row's reserved widths did not move",
-    [section.includes('className="inline-flex w-4 shrink-0 justify-center"'), section.includes("w-5")],
-    [true, true],
-  );
-  // The cursor is threaded as the next since; the report stops a renamed call from passing as the property.
-  const reads = [...section.matchAll(/readInstall\(/g)].length;
-  report("the strip screen still polls a run at all", reads > 0, `${reads} reads`);
-  check(
-    "and it threads the cursor rather than re-reading from zero",
-    [/readInstall\([^)]*,\s*0\s*\)/.test(section), section.includes("chunk.cursor")],
-    [false, true],
-  );
-  const newSession = stripComments(
-    readFileSync(new URL("../src/ui/NewSession.tsx", import.meta.url), "utf8"),
-  );
-  // Sliced to the strip's own body, with a report so an empty slice cannot pass.
-  const stripAt = newSession.indexOf("function AgentStrip(");
-  const stripBody = stripAt < 0 ? "" : newSession.slice(stripAt, newSession.indexOf("\nfunction ", stripAt + 1));
-  report("the strip's own body was isolated", stripBody.length > 0, `${String(stripBody.length)} chars`);
-  check(
-    "the tiles carry no install control, and nothing under them opens one",
-    [/installable/.test(stripBody), /doorLabel\(|AgentDetail/.test(newSession)],
-    [false, false],
-  );
 }

@@ -84,6 +84,12 @@ export async function skills(w: World): Promise<void> {
   const came = await send(cat, pack("Packed", "PACKWORDS", [{ name: "deep/ref.txt", data: "ref" }]));
   check("an archive makes one", [came.status < 300, came.body?.status, came.body?.skill?.name, came.body?.skill?.description], [true, "created", "Packed", "from a file"]);
   check("the same name again asks first", [code(await send(cat, pack("Packed"))), (await send(cat, pack("Packed"), "?on_conflict=skip")).body?.status, (await send(cat, pack("Packed", "NEWWORDS"), "?on_conflict=overwrite")).body?.status, (await send(bob, pack("Packed"), "?on_conflict=overwrite")).status], [[409, "conflict"], "skipped", "updated", 403]);
+  const sourceOf = async (id: string): Promise<unknown> => (await api(cat, "GET", `/skills/${id}`)).body.source?.type ?? null;
+  const byHand = await make(cat, { name: "Handmade", text: "mine" });
+  const [atFirst] = [await sourceOf(byHand.id), await send(cat, pack("Handmade", "PACKED"), "?on_conflict=overwrite")];
+  const packed = await sourceOf(byHand.id);
+  await api(cat, "PATCH", `/skills/${byHand.id}`, { text: "touched" });
+  check("written over from an archive it is of the archive, and a hand's change leaves that", [atFirst === packed, packed, await sourceOf(byHand.id)], [false, "archive", "archive"]);
   const evil = [
     zip([{ name: "SKILL.md", data: "---\nname: Evil\n---\nx" }, { name: "../../evil.txt", data: "EVIL" }, { name: "/etc/evil", data: "EVIL" }]),
     zip([{ name: "SKILL.md", data: "---\nname: Link\n---\nx" }, { name: "link", data: "/etc/passwd", mode: 0o120777 }]),

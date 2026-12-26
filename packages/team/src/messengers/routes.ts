@@ -3,7 +3,7 @@ import { actorSight, type Actor } from "../actor.js";
 import { transaction } from "../db.js";
 import { badRequest, clean, notFound, Refusal } from "../refusal.js";
 import { connectBot, forgetConversation, listBots, listConversations, listLinks, revokeBot, setGroups, Signins, takeCode, unlink } from "./bots.js";
-import { botOf, redact, within, type Context } from "./context.js";
+import { botOf, redact, unread, within, type Context } from "./context.js";
 import type { Past } from "./types.js";
 
 export interface MessengerRoutes<E extends Env> {
@@ -39,11 +39,10 @@ async function channelHistory(ctx: Context, workspaceId: string, actor: Actor, c
   let past: Past[];
   try {
     past = await within(opened.adapter.history(opened.bot, { conversation: talk.conversation, thread: talk.thread || null }, limit), 10_000);
-  } catch {
-    // The adapter's error is a code alone.
-    return { messages: [], note: "the messenger did not give its history" };
+  } catch (error) {
+    throw new Refusal(502, "history_unavailable", `the messenger did not give its history: ${unread(error)}`);
   }
-  const since = Math.max(Number(chat.created_at), Number(chat.context_at ?? 0));
+  const since = Math.max(Number(talk.since), Number(chat.context_at ?? 0));
   const shown = past.filter((one) => one.at >= since && (one.own || linked.has(one.account))).slice(-limit);
   return { messages: shown.map((one) => ({ name: one.name, text: redact(one.text, opened.adapter, opened.bot.keys), own: one.own, at: one.at })) };
 }

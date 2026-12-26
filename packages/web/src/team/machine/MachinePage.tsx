@@ -11,6 +11,7 @@ import { machineDaemon, type Health, type MachineDaemon } from "./daemon";
 import { Part } from "./Part";
 import { Runtimes } from "./Runtimes";
 
+const Kept = lazy(() => import("./Kept").then((module) => ({ default: module.Kept })));
 const ImportBoard = lazy(() => import("./ImportBoard").then((module) => ({ default: module.ImportBoard })));
 const Providers = lazy(() => import("./Providers").then((module) => ({ default: module.Providers })));
 const Plugins = lazy(() => import("./Plugins").then((module) => ({ default: module.Plugins })));
@@ -130,6 +131,7 @@ function Mine({ id, name, machine, enrolled, onRenamed }: { id: string; name: st
               </section>
             )
           )}
+          {online && <Kept machineId={id} />}
           <Part title="This machine">
             <ThisMachine machineId={id} name={name} linked={machine !== undefined} health={online ? health : null} onRenamed={onRenamed} />
           </Part>

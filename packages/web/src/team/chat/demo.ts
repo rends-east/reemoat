@@ -79,6 +79,10 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
   seed("h_phone", "g_builder", "Anything waiting for me?", 0, [["Anything waiting for me?", "Two tasks wait for your review."]], deps.me);
   channel("h_phone", false, [[deps.me, "Rin"]], "unknown");
 
+  add(held.get("h_release")!, message("h_release", "agent", "Should the notes go out today?", deps.now - 60_000, {
+    question: { question: "Should the notes go out today?", options: ["Yes, today", "Wait for RMT-7"], multiple: false, note: null, agentId: "g_builder", answer: null },
+  }));
+
   const start = (one: Held, said: ChatMessage, run: Run): void => {
     add(one, said);
     run.status = "running";
@@ -122,6 +126,13 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
   const copy = <T>(value: T): T => structuredClone(value);
 
   return {
+    answer: async (_w, c, m, choices) => {
+      const said = find(c).messages.find((one) => one.id === m);
+      if (said?.question === undefined) throw new ApiError(404, "not_found", "There is no such message");
+      if (said.question.answer !== null) throw new ApiError(409, "already_answered", "That question was already answered.");
+      said.question = { ...said.question, answer: { by: deps.me, choices, at: Date.now() } };
+      deps.changed(c);
+    },
     list: async () => copy([...held.values()].map((one) => one.chat)),
     create: async (_w, agentId) => {
       const chatId = id("h");

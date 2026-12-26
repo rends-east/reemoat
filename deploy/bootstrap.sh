@@ -325,8 +325,8 @@ resolve_control_plane() {
       ... | sh -s -- --url https://<your-control-plane>
   or set REEMOAT_CONTROL_PLANE.
 
-  A control plane is the piece you run yourself; deploy/install.sh
-  control-plane sets one up. The author runs one at https://app.reemoat.com."
+  A control plane is the server you run yourself; deploy/team.sh up
+  sets one up. The author runs one at https://app.reemoat.com."
     say ""
     # The hosted one is second: Enter takes the first row, and joining the author's fleet is never the default.
     if [ "$(menu "Which control plane?" "My own" "app.reemoat.com  (run by the author)")" = 2 ]; then
@@ -984,11 +984,11 @@ verify_running() {
       _enrolled=unread
       echo "  enrolled      not confirmed — this account cannot read the daemon log. The app shows the machine online once it is." >&2
     fi
-    # A note rather than a failure: a machine that enrolled and got no relay is
+    # A note rather than a failure: a machine that enrolled and has not linked is
     # unreachable from a phone, and the daemon redials on its own backoff.
     if [ "$_enrolled" != unread ]; then
-      printf "%s\n" "$_log" | grep -qi "relay" \
-        || echo "  relay         not up yet — it dials with backoff" >&2
+      printf "%s\n" "$_log" | grep -Eq "team: (linked|not linking)" \
+        || echo "  server        not linked yet — it dials with backoff" >&2
     fi
     echo "  logs          $_hint"
     # 0 enrolled and up, 1 enrolled and not up, 3 not enrolled, 4 up and unread, 5 not up and unread.

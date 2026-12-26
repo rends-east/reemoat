@@ -4,7 +4,7 @@ import { Button, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { FIELD_LABEL } from "../../ui/kit/Field";
 import { useApp } from "../context";
-import { workspaceField, type WorkspaceField as Field } from "../join/refusals";
+import { creationWords, workspaceField, type WorkspaceField as Field } from "../join/refusals";
 import { Modal } from "../parts";
 
 const suggested = (name: string): string => name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
@@ -25,7 +25,7 @@ export function WorkspaceForm({ onDone }: { onDone: () => void }): ReactNode {
       await store.createWorkspace({ name: name.trim(), ...(slug.trim() !== "" && { slug: slug.trim() }), ...(prefix.trim() !== "" && { prefix: prefix.trim() }) });
       onDone();
     } catch (cause) {
-      setError({ field: workspaceField(ApiError.isApiError(cause) ? cause.code : ""), text: errorText(cause) });
+      setError({ field: workspaceField(ApiError.isApiError(cause) ? cause.code : ""), text: creationWords(ApiError.isApiError(cause) ? cause.code : "") ?? errorText(cause) });
     } finally {
       setBusy(false);
     }

@@ -28,6 +28,8 @@ export interface Caps {
   /** An open sign has to be closed with words when there is no answer. */
   closing: boolean;
   keepsLinksOnNewBot: boolean;
+  /** Saved keys do not prove events arrive: the bot waits for a first message and says so. */
+  awaitsFirst?: boolean;
   /** `team:user` linked at one bot of a workspace is linked at its others. */
   sharedAccounts: boolean;
   /** The sign has to be shown again this often. */

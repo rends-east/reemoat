@@ -13,7 +13,7 @@ import { AlertTriangle, Check, ChevronDown, ChevronRight, ChevronsUpDown, MoreHo
 import { errorText } from "../http";
 import { listNavKey, nextOptionIndex } from "../keys";
 import { folderLabel, shortPath } from "../paths";
-import type { OfflineReason, Reach } from "../machine";
+import type { OfflineReason, Reach } from "../reachState";
 import {
   isParked,
   isTerminal,

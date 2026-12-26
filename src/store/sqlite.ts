@@ -3,7 +3,6 @@ import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import { readVouches, type Vouch } from "@reemoat/protocol";
 import type { Totals } from "../spend.js";
 import { isBuiltinAgentId } from "../acp/agents.js";
 import { isMoreAgentId } from "../acp/more.js";
@@ -19,7 +18,7 @@ import {
 import type { SignInTokens } from "../gateway/signin/types.js";
 import { isContributedId } from "../plugins/manifest.js";
 import type { UploadIndex, UploadRow } from "../uploads.js";
-import type { KnownDevice, KnownDeviceStore } from "../devices.js";
+import type { LocalOnlyStore } from "../localonly.js";
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_EVENTS,
@@ -177,7 +176,7 @@ export interface StoreBundle {
   sessions: SqliteSessionStore;
   identity: SqliteIdentityStore;
   machineKeys: SqliteMachineKeyStore;
-  knownDevices: SqliteKnownDeviceStore;
+  localOnly: SqliteLocalOnlyStore;
   credentials: SqliteAgentCredentialStore;
   systemCredentials: SqliteSystemCredentialStore;
   systemSignIns: SqliteSystemSignInStore;
@@ -247,7 +246,7 @@ export function openStores(options: OpenStoresOptions): StoreBundle {
 
   const identity = new SqliteIdentityStore(db);
   const machineKeys = new SqliteMachineKeyStore(db);
-  const knownDevices = new SqliteKnownDeviceStore(db);
+  const localOnly = new SqliteLocalOnlyStore(db);
   const credentials = new SqliteAgentCredentialStore(db);
   const systemCredentials = new SqliteSystemCredentialStore(db, options.onDegraded);
   const systemSignIns = new SqliteSystemSignInStore(db);
@@ -270,7 +269,7 @@ export function openStores(options: OpenStoresOptions): StoreBundle {
     sessions,
     identity,
     machineKeys,
-    knownDevices,
+    localOnly,
     credentials,
     systemCredentials,
     systemSignIns,
@@ -1683,7 +1682,7 @@ export interface StoredIdentity {
   codeFp: string;
   enrolledAt: number;
   tunnelKey: string | null;
-  /** Where to dial for a tunnel, or `null` for a control plane running no relay. */
+  /** Kept for existing databases: nothing dials it. */
   relayUrl: string | null;
   /** The key that vouches for `keys`, pinned at enrollment or introduced on a dial; `null` until either (src/keyset.ts). */
   root: { kid: string; jwk: unknown } | null;
@@ -1841,151 +1840,35 @@ export class SqliteMachineKeyStore {
   }
 }
 
-/** The lock rides machine_settings under a key PATCH /settings cannot name, as the peer policy does. */
-const DEVICE_LOCK_KEY = "deviceLock";
+/** Both ride machine_settings under keys PATCH /settings cannot name, as the peer policy does. */
+const LOCK_KEY = "deviceLock";
 const LOCAL_ONLY_KEY = "localOnly";
-const FIRST_DEVICE_KEY = "firstDeviceOpen";
-const LOCK_DEFAULTED_KEY = "deviceLockDefaulted";
 
-/** Past it the oldest is forgotten: it could come back only on an approval its owner made. */
-const MAX_PUT_OUT_DEVICES = 1024;
-
-export class SqliteKnownDeviceStore implements KnownDeviceStore {
-  private readonly getStmt: StatementSync;
-  private readonly listStmt: StatementSync;
-  private readonly saveStmt: StatementSync;
-  private readonly removeStmt: StatementSync;
-  private readonly pendingStmt: StatementSync;
-  private readonly lockStmt: StatementSync;
-  private readonly setLockStmt: StatementSync;
-  private readonly putOutStmt: StatementSync;
-  private readonly addPutOutStmt: StatementSync;
-  private readonly trimPutOutStmt: StatementSync;
-  private readonly dropPutOutStmt: StatementSync;
+export class SqliteLocalOnlyStore implements LocalOnlyStore {
+  private readonly readStmt: StatementSync;
+  private readonly writeStmt: StatementSync;
 
   constructor(db: DatabaseSync) {
-    this.putOutStmt = db.prepare("SELECT 1 FROM put_out_devices WHERE kth = ?");
-    this.addPutOutStmt = db.prepare("INSERT INTO put_out_devices (kth, at) VALUES (?, ?) ON CONFLICT(kth) DO UPDATE SET at = excluded.at");
-    this.trimPutOutStmt = db.prepare(
-      "DELETE FROM put_out_devices WHERE kth NOT IN (SELECT kth FROM put_out_devices ORDER BY at DESC, kth ASC LIMIT ?)",
-    );
-    this.dropPutOutStmt = db.prepare("DELETE FROM put_out_devices WHERE kth = ?");
-    const columns = "kth, public_key, kind, label, platform, subject, ref, state, first_seen, last_seen";
-    this.getStmt = db.prepare(`SELECT ${columns} FROM known_devices WHERE kth = ?`);
-    this.listStmt = db.prepare(`SELECT ${columns} FROM known_devices ORDER BY last_seen DESC, kth ASC`);
-    this.saveStmt = db.prepare(
-      `INSERT INTO known_devices (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ` +
-        "ON CONFLICT(kth) DO UPDATE SET public_key = excluded.public_key, kind = excluded.kind, label = excluded.label, " +
-        "platform = excluded.platform, subject = excluded.subject, ref = excluded.ref, state = excluded.state, " +
-        "last_seen = excluded.last_seen",
-    );
-    this.removeStmt = db.prepare("DELETE FROM known_devices WHERE kth = ?");
-    this.pendingStmt = db.prepare("SELECT COUNT(*) AS waiting FROM known_devices WHERE state <> 'known' AND last_seen > ?");
-    this.lockStmt = db.prepare("SELECT value FROM machine_settings WHERE key = ?");
-    this.setLockStmt = db.prepare(
-      "INSERT INTO machine_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    );
+    this.readStmt = db.prepare("SELECT value FROM machine_settings WHERE key = ?");
+    this.writeStmt = db.prepare("INSERT INTO machine_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   }
 
-  get(kth: string): KnownDevice | null {
-    const row = this.getStmt.get(kth);
-    return row === undefined ? null : rowToKnownDevice(row);
-  }
-
-  list(): KnownDevice[] {
-    return this.listStmt.all().map(rowToKnownDevice);
-  }
-
-  /** first_seen is written once: an update keeps the row's own. */
-  save(device: KnownDevice): void {
-    this.saveStmt.run(
-      device.kth,
-      device.publicKey,
-      device.kind,
-      device.label,
-      device.platform,
-      device.subject,
-      device.ref,
-      device.state,
-      device.firstSeenAt,
-      device.lastSeenAt,
-    );
-  }
-
-  remove(kth: string): boolean {
-    return Number(this.removeStmt.run(kth).changes) > 0;
-  }
-
-  /** Anything but known is waiting, which is how rowToKnownDevice reads a state too. */
-  countPending(seenAfter: number): number {
-    return Number(this.pendingStmt.get(seenAfter)?.["waiting"] ?? 0);
-  }
-
-  /** Anything but the one stored spelling of on is off, so a value this build cannot read never locks a machine. */
+  /** Anything but the one stored spelling of on is off, so a value this build cannot read never cuts a machine off. */
   locked(): boolean {
-    return this.lockStmt.get(DEVICE_LOCK_KEY)?.["value"] === "1";
+    return this.readStmt.get(LOCK_KEY)?.["value"] === "1";
   }
 
   setLocked(on: boolean): void {
-    this.setLockStmt.run(DEVICE_LOCK_KEY, on ? "1" : "0");
-  }
-
-  lockChosen(): boolean {
-    return this.lockStmt.get(DEVICE_LOCK_KEY) !== undefined;
-  }
-
-  lockDefaulted(): boolean {
-    return this.lockStmt.get(LOCK_DEFAULTED_KEY)?.["value"] === "1";
-  }
-
-  setLockDefaulted(on: boolean): void {
-    this.setLockStmt.run(LOCK_DEFAULTED_KEY, on ? "1" : "0");
-  }
-
-  firstOpen(): boolean {
-    return this.lockStmt.get(FIRST_DEVICE_KEY)?.["value"] === "1";
-  }
-
-  setFirstOpen(on: boolean): void {
-    this.setLockStmt.run(FIRST_DEVICE_KEY, on ? "1" : "0");
-  }
-
-  putOut(kth: string): boolean {
-    return this.putOutStmt.get(kth) !== undefined;
-  }
-
-  setPutOut(kth: string, on: boolean, now = Date.now()): void {
-    if (!on) {
-      this.dropPutOutStmt.run(kth);
-      return;
-    }
-    this.addPutOutStmt.run(kth, now);
-    this.trimPutOutStmt.run(MAX_PUT_OUT_DEVICES);
+    this.writeStmt.run(LOCK_KEY, on ? "1" : "0");
   }
 
   localOnly(): boolean {
-    return this.lockStmt.get(LOCAL_ONLY_KEY)?.["value"] === "1";
+    return this.readStmt.get(LOCAL_ONLY_KEY)?.["value"] === "1";
   }
 
   setLocalOnly(on: boolean): void {
-    this.setLockStmt.run(LOCAL_ONLY_KEY, on ? "1" : "0");
+    this.writeStmt.run(LOCAL_ONLY_KEY, on ? "1" : "0");
   }
-}
-
-function rowToKnownDevice(row: Record<string, unknown>): KnownDevice {
-  return {
-    kth: String(row["kth"]),
-    publicKey: String(row["public_key"]),
-    kind: row["kind"] === "machine" ? "machine" : "device",
-    label: row["label"] == null ? null : String(row["label"]),
-    platform: row["platform"] == null ? null : String(row["platform"]),
-    subject: String(row["subject"]),
-    ref: row["ref"] == null ? null : String(row["ref"]),
-    // Unreadable reads as waiting: a row this build cannot place must not be let in.
-    state: row["state"] === "known" ? "known" : "pending",
-    firstSeenAt: Number(row["first_seen"]),
-    lastSeenAt: Number(row["last_seen"]),
-  };
 }
 
 function rowToMachineKey(row: Record<string, unknown>): StoredMachineKey {
@@ -2253,8 +2136,6 @@ export interface PeerLink {
   relayUrl: string | null;
   token: string;
   expiresAt: number;
-  /** What the owner's app says of this machine's key to the target, offered in HELLO; absent from an app that predates it. */
-  vouches?: Vouch[];
   updatedAt: number;
 }
 
@@ -2266,13 +2147,13 @@ export class SqlitePeerLinkStore {
 
   constructor(private readonly db: DatabaseSync) {
     this.listStmt = db.prepare(
-      "SELECT id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at, vouches " +
+      "SELECT id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at " +
         "FROM peer_links ORDER BY target_name ASC, id ASC",
     );
     this.deleteAllStmt = db.prepare("DELETE FROM peer_links");
     this.insertStmt = db.prepare(
-      "INSERT INTO peer_links (id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at, vouches) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO peer_links (id, target_machine_id, target_name, target_key, relay_url, token, expires_at, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
   }
 
@@ -2285,7 +2166,6 @@ export class SqlitePeerLinkStore {
       relayUrl: row["relay_url"] === null ? null : String(row["relay_url"]),
       token: String(row["token"]),
       expiresAt: Number(row["expires_at"]),
-      vouches: readVouches(row["vouches"] == null ? null : parseStored(String(row["vouches"]))),
       updatedAt: Number(row["updated_at"]),
     }));
   }
@@ -2304,7 +2184,6 @@ export class SqlitePeerLinkStore {
           link.token,
           link.expiresAt,
           now,
-          link.vouches === undefined || link.vouches.length === 0 ? null : JSON.stringify(link.vouches),
         );
       }
       this.db.exec("COMMIT");

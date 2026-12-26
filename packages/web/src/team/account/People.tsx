@@ -11,6 +11,7 @@ import { PersonAvatar } from "../parts.js";
 import { Section } from "../people/TeamPage.js";
 import { Ask, Pending, ROW, Secret, TextField, useAccountApi, useLoad, useRefusal } from "./bits.js";
 import { findPeople, personActs, personBadge, type PersonAct } from "./words.js";
+import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
 
 const ACT_LABEL: Record<PersonAct, string> = {
   limit: "Machine limit…", invite: "Resend invitation", reset: "Send a password reset link", twoFactorOff: "Turn off the second step", disable: "Switch off", enable: "Switch on", delete: "Delete",
@@ -25,6 +26,7 @@ export function People({ me }: { me: Me }): ReactNode {
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [asking, setAsking] = useState<{ act: "limit" | "delete" | "disable" | "twoFactorOff"; user: AdminUserRow } | null>(null);
+  const [owned, setOwned] = useState<Owned[]>([]);
   const shown = findPeople(users.data ?? [], query);
 
   const now = (work: Promise<string>): void => {
@@ -138,13 +140,18 @@ export function People({ me }: { me: Me }): ReactNode {
           danger={Trash2}
           onClose={() => setAsking(null)}
           run={async () => {
-            const gone = await api.deleteUser(asking.user.id);
+            setOwned([]);
+            const gone = await api.deleteUser(asking.user.id).catch((cause: unknown) => {
+              setOwned(ownedOf(cause) ?? []);
+              throw cause;
+            });
             toast("ok", `${gone.name} is gone.`);
             setAsking(null);
             users.reload();
           }}
         >
           <p className="text-sm text-muted">Their sign-ins and keys go and their machines leave this server. This cannot be undone.</p>
+          <SoleOwner workspaces={owned} onClose={() => setAsking(null)} />
         </Ask>
       )}
     </Section>

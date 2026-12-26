@@ -14,6 +14,10 @@ try {
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error("REEMOAT_TEAM_PORT must be a port number");
   const hops = Number(process.env["REEMOAT_TEAM_TRUSTED_PROXY_HOPS"] || 0);
   if (!Number.isInteger(hops) || hops < 0 || hops > 8) throw new Error("REEMOAT_TEAM_TRUSTED_PROXY_HOPS must be a number from 0 to 8");
+  const creation = process.env["REEMOAT_TEAM_WORKSPACE_CREATION"] || "everyone";
+  if (creation !== "everyone" && creation !== "admins") throw new Error("REEMOAT_TEAM_WORKSPACE_CREATION must be everyone or admins");
+  const perPerson = Number(process.env["REEMOAT_TEAM_WORKSPACES_PER_PERSON"] || 0);
+  if (!Number.isInteger(perPerson) || perPerson < 0) throw new Error("REEMOAT_TEAM_WORKSPACES_PER_PERSON must be a whole number, 0 for no limit");
   const app = (name: string): string | null => process.env[`REEMOAT_TEAM_GITHUB_${name}`] || null;
   const keyFile = app("APP_PRIVATE_KEY_FILE");
   const team = await startTeam({
@@ -27,6 +31,8 @@ try {
     secretKey: process.env["REEMOAT_TEAM_SECRET_KEY"] || null,
     publicUrl: process.env["REEMOAT_TEAM_PUBLIC_URL"] || null,
     trustedProxyHops: hops,
+    workspaceCreation: creation,
+    workspacesPerPerson: perPerson,
     githubApiUrl: process.env["REEMOAT_TEAM_GITHUB_API_URL"] || null,
     githubWebUrl: process.env["REEMOAT_TEAM_GITHUB_WEB_URL"] || null,
     githubApp: {

@@ -214,7 +214,24 @@ export const reasonName = (code: string): string => REASONS[code] ?? code;
 
 /** A run's error as it is shown: the limit of a day is said with where it is set. */
 export const runErrorWords = (error: { code: string; message: string }): string =>
-  error.code === "daily_limit" ? "Not started: this workspace has started its runs for the last 24 hours. The limit is in Settings." : error.message;
+  error.code === "daily_limit" ? "Not started: this workspace has started its runs for the last 24 hours. The limit is in Settings." : (failureWords(error.code) ?? error.message);
+
+const FAILURES: Record<string, string> = {
+  provider_auth: "The agent's sign-in on the machine was refused. Sign in again there.",
+  provider_quota: "The provider's limit for this account is used up",
+  provider_overloaded: "The provider is overloaded. Try again later.",
+  provider_network: "The provider could not be reached from the machine",
+  context_overflow: "The conversation grew past what the model can hold",
+  model_unavailable: "The chosen model is not available to this account",
+  agent_error: "The agent stopped with an error",
+  idle_watchdog: "It said nothing for too long and was stopped",
+  iteration_limit: "It reached its limit of steps",
+  api_invalid_request: "The provider refused the request as not valid",
+  agent_exited: "The agent's program ended before it finished",
+};
+
+/** Null for a code whose own message says more. */
+export const failureWords = (code: string): string | null => FAILURES[code] ?? null;
 
 export const WAITING_PLACE = "Waiting for a free place";
 export const STORAGE_FULL = "This workspace's file storage is full. Delete files, or ask the owner to raise the limit in Settings.";

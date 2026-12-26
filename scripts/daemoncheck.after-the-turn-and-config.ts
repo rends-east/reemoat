@@ -2,8 +2,9 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { MAX_RUN_COMMAND_BYTES, MAX_SOCKET_MESSAGE_BYTES } from "@reemoat/protocol";
+import { MAX_RUN_COMMAND_BYTES } from "@reemoat/protocol";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
+import { MAX_SOCKET_MESSAGE_BYTES } from "../src/server.js";
 import { DEFAULT_MAX_EVENT_BYTES, MemoryEventStore, endedWithDaemon, truncateEvent } from "../src/events.js";
 import type { AgentConfig, AnswerResolvedBy, SessionEvent } from "../src/events.js";
 import {

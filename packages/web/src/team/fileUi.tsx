@@ -1,12 +1,13 @@
-import { Download, FileIcon, Paperclip, RefreshCw, Trash2, X } from "lucide-react";
+import { Download, FileIcon, Paperclip, Play, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { pasteIsText } from "../attach";
 import { formatBytes } from "../paths";
-import { Icon, IconButton, TwoStep } from "../ui/bits";
+import { Icon, IconButton, Spinner, TwoStep } from "../ui/bits";
 import { saveBlob } from "../ui/download";
 import { ImageViewer } from "../ui/ImageViewer";
 import { toast } from "../ui/Toast";
 import { useApp } from "./context";
+import { Modal } from "./parts";
 import { fileRefusal, isPicture, mayDelete, type Upload } from "./files";
 import type { TeamFile } from "./types";
 
@@ -149,15 +150,35 @@ function DeleteFile({ file }: { file: TeamFile }): ReactNode {
   );
 }
 
+/** What the browser plays by itself from an address. */
+export const playable = (type: string): "video" | "audio" | null => (type.startsWith("video/") ? "video" : type.startsWith("audio/") ? "audio" : null);
+
+function Player({ file, kind, onClose }: { file: TeamFile; kind: "video" | "audio"; onClose: () => void }): ReactNode {
+  const address = useContent(file);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    address().then(setUrl, (cause) => toast("error", fileRefusal(cause)));
+  }, [address]);
+  return (
+    <Modal title={file.name} onClose={onClose}>
+      {url === null ? <Spinner /> : kind === "video" ? <video src={url} controls autoPlay className="max-h-[70dvh] w-full" /> : <audio src={url} controls autoPlay className="w-full" />}
+    </Modal>
+  );
+}
+
 function Chip({ file, remove }: { file: TeamFile; remove: ReactNode }): ReactNode {
   const download = useDownload(file);
+  const kind = playable(file.type);
+  const [playing, setPlaying] = useState(false);
   return (
     <div className={`${CHIP} border-edge/60 bg-surface`}>
       <Icon as={FileIcon} size={11} className="shrink-0 text-faint" />
       <bdi className="min-w-0 truncate font-mono">{file.name}</bdi>
       <span className="shrink-0 text-faint">{formatBytes(file.size)}</span>
+      {kind !== null && <IconButton icon={Play} label={`Play ${file.name}`} size="sm" onClick={() => setPlaying(true)} />}
       <IconButton icon={Download} label={`Download ${file.name}`} size="sm" onClick={() => void download()} />
       {remove}
+      {playing && kind !== null && <Player file={file} kind={kind} onClose={() => setPlaying(false)} />}
     </div>
   );
 }

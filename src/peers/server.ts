@@ -4,8 +4,7 @@ import { TEAM_PEER_ANSWER_HEADER, TEAM_PEERS_PATH } from "@reemoat/protocol";
 import { LINK_SCOPE, type Principal } from "../auth.js";
 import { describeError } from "../http.js";
 import type { PeerLink } from "../store/sqlite.js";
-import { PEER_REQUEST_TIMEOUT_MS, type PeerAnswer } from "./channel.js";
-import type { PeerNetwork } from "./hub.js";
+import { PEER_REQUEST_TIMEOUT_MS, type PeerAnswer, type PeerNetwork } from "./hub.js";
 
 export const SERVER_PEERS_EVERY_MS = 30_000;
 const MAX_ANSWER_BYTES = 1024 * 1024;
@@ -106,7 +105,7 @@ export class ServerPeers implements PeerNetwork {
   }
 
   async request(link: PeerLink, request: { method: "GET" | "POST"; path: string; body?: unknown }, timeoutMs = PEER_REQUEST_TIMEOUT_MS): Promise<PeerAnswer> {
-    const failed = (status: number, code: string): PeerAnswer => ({ ok: false, status, code, relayUrl: null });
+    const failed = (status: number, code: string): PeerAnswer => ({ ok: false, status, code });
     if (this.keptLocal()) return failed(0, "kept_local");
     if (!CARRIED.has(`${request.method} ${request.path}`)) return failed(0, "not_served_by_the_server");
     const path = `${TEAM_PEERS_PATH}/${encodeURIComponent(link.targetMachineId)}${request.path.slice("/peer".length)}`;

@@ -5,7 +5,8 @@ import { moveByPulls } from "./edits.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { ask, pullOf, repoName, type PullData } from "./gitapi.js";
 import { openToken, watched, type Git } from "./gitconnections.js";
-import { settingsOf, type GithubSettings } from "./gitrepos.js";
+import { mayMoveTo, settingsOf, type GithubSettings } from "./gitrepos.js";
+import { processOf } from "./boards.js";
 import { portless } from "./gitservers.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
@@ -83,7 +84,7 @@ export function pullsChanged(unit: Unit, workspaceId: string, taskId: string): v
 }
 
 export interface AutoComplete {
-  state: "none" | "terminal" | "workspace_disabled" | "issue_disabled" | "at_target" | "waiting" | "not_merged" | "all_merged";
+  state: "none" | "terminal" | "workspace_disabled" | "issue_disabled" | "not_in_workflow" | "at_target" | "waiting" | "not_merged" | "all_merged";
   pullIds: string[];
   targetStatus: string | null;
   enabled: boolean;
@@ -91,14 +92,15 @@ export interface AutoComplete {
 }
 
 export async function autoComplete(db: pg.PoolClient, workspaceId: string, taskId: string, settings: GithubSettings): Promise<AutoComplete> {
-  const task = (await db.query("SELECT status, category, pr_auto_complete_disabled AS off FROM tasks WHERE id = $1 AND workspace_id = $2", [taskId, workspaceId])).rows[0];
+  const task = (await db.query("SELECT status, category, project_id, pr_auto_complete_disabled AS off FROM tasks WHERE id = $1 AND workspace_id = $2", [taskId, workspaceId])).rows[0];
   const pulls = (await db.query("SELECT p.id, p.state FROM pull_links l JOIN pulls p ON p.id = l.pull_id WHERE l.task_id = $1 ORDER BY p.created_at, p.id", [taskId])).rows;
-  const target = settings.mergeStatus === "none" ? null : settings.mergeStatus;
+  const target = settings.mergeStatus !== "none" && (await mayMoveTo(db, workspaceId, settings.mergeStatus)) ? settings.mergeStatus : null;
   const said = (state: AutoComplete["state"]): AutoComplete => ({ state, pullIds: pulls.map((row) => row.id as string), targetStatus: target, enabled: target !== null, issueDisabled: task.off });
   if (pulls.length === 0) return said("none");
   if (isFinal(task.category)) return said("terminal");
   if (target === null) return said("workspace_disabled");
   if (task.off) return said("issue_disabled");
+  if (task.status !== target && !(await processOf(db, workspaceId, task.project_id)).steps.some((step) => step.status === target)) return said("not_in_workflow");
   if (task.status === target) return said("at_target");
   if (pulls.some((row) => isOpen(row.state))) return said("waiting");
   return said(pulls.every((row) => row.state === "merged") ? "all_merged" : "not_merged");
@@ -108,7 +110,9 @@ export async function autoComplete(db: pg.PoolClient, workspaceId: string, taskI
 export async function judge(unit: Unit, workspaceId: string, taskId: string, tell: Tell): Promise<void> {
   const { github } = await settingsOf(unit.db, workspaceId);
   const said = await autoComplete(unit.db, workspaceId, taskId, github);
-  if (said.state !== "all_merged") return;
+  // A process without the target is still asked: the move records that it was skipped.
+  const merged = said.state === "not_in_workflow" && (await unit.db.query("SELECT 1 FROM pull_links l JOIN pulls p ON p.id = l.pull_id WHERE l.task_id = $1 AND p.state <> 'merged'", [taskId])).rowCount === 0;
+  if (said.state !== "all_merged" && !merged) return;
   const numbers = (await unit.db.query("SELECT number FROM pulls WHERE id = ANY($1) ORDER BY number", [said.pullIds])).rows.map((row) => row.number as number);
   await moveByPulls(unit, workspaceId, taskId, said.targetStatus as string, numbers, tell);
 }

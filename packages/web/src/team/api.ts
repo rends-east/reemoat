@@ -21,10 +21,11 @@ import { authHeader, changePassword, clearSession, createMachine, currentCredent
 import { fileRefusal, readFile, readFiles } from "./files";
 import { filledTask, sortedLabels } from "./ties";
 import { browserSessionDeps, type SessionDeps } from "./session/connection";
+import { filterQuery, type InboxFilter } from "./inbox";
 import { follow, type FeedDeps, type FeedListener, type FeedSocket } from "./feed";
 import { ApiError } from "../http";
 import type {
-  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
+  Access, Agent, AgentAccess, BulkAction, Comment, Follower, FolderMode, InboxRow, Invitation, KeptFolder, Joined, Label, LabelColor, LeadType, Link, Machine, Member, OwnMachine, Enrollment, Outcome, OwnInvitation, Preferences, Priority, PrivateProject, Project, ProjectStatus, PublicLink, Reaction, Role, RowAction, Run, RunEvent, Start, Starter, Subscribing, Task, TaskStatus, TeamFile, TimelineEntry, Workspace,
 } from "./types";
 import type { Status, StatusInput, StatusPatch } from "./statuses";
 
@@ -39,11 +40,35 @@ export interface NewTaskInput {
   parentId?: string;
   stage?: number;
   labelIds?: string[];
+  priority?: Priority;
+  startOn?: string;
+  dueOn?: string;
   /** The writer's drafts, attached before anything starts. */
   fileIds?: string[];
   /** False makes the change without the run it would start. */
   start?: boolean;
+  /** Makes it though an open task of this title stands. */
+  allowDuplicate?: boolean;
 }
+
+export interface QuickInput {
+  text: string;
+  agentId: string;
+  projectId?: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  taskId: string;
+  key: string;
+  title: string;
+  at: number;
+  kind: string;
+  actor: { type: string; id: string };
+  data: unknown;
+}
+
+export type ReactionTarget = { taskId: string } | { commentId: string };
 
 export type TaskPatch = Partial<{
   title: string;
@@ -63,6 +88,8 @@ export type TaskPatch = Partial<{
   /** Sent alone but for `start`. */
   duplicateOf: string;
   start: boolean;
+  /** As it was when the title or the description was read; an older one is refused. */
+  textRevision: number;
   /** Runs the step the task is in again. */
   enterStep: true;
   stopPrevious: true;
@@ -212,6 +239,11 @@ export interface TeamClient {
   /** Drops a credential a server has refused. */
   forget(): void;
   workspaces(): Promise<Workspace[]>;
+  /** As the last `workspaces()` answered. */
+  mayCreateWorkspace?(): boolean;
+  workspacePicture(w: string): Promise<Blob>;
+  putWorkspacePicture(w: string, image: Blob): Promise<void>;
+  removeWorkspacePicture(w: string): Promise<void>;
   createWorkspace(input: NewWorkspaceInput): Promise<Workspace>;
   patchWorkspace(w: string, patch: WorkspacePatch): Promise<void>;
   pinWorkspace(w: string, pinned: boolean): Promise<void>;
@@ -222,7 +254,7 @@ export interface TeamClient {
   setGuestProjects(w: string, userId: string, projects: string[]): Promise<void>;
   removeMember(w: string, userId: string): Promise<void>;
   invitations(w: string): Promise<Invitation[]>;
-  invite(w: string, email: string, role: Role, projects?: string[]): Promise<Invitation>;
+  invite(w: string, email: string, role: Role, projects?: string[]): Promise<Invitation & { mailed?: boolean }>;
   withdrawInvitation(w: string, id: string): Promise<void>;
   myInvitations(): Promise<OwnInvitation[]>;
   myInvitation(id: string): Promise<OwnInvitation>;
@@ -264,6 +296,8 @@ export interface TeamClient {
   removeMachine(id: string): Promise<void>;
   /** The team server's side of a removal and of a rename, which identity hears first. */
   forgetMachine(id: string): Promise<void>;
+  kept(machineId: string): Promise<KeptFolder[]>;
+  removeKept(machineId: string, name: string): Promise<KeptFolder[]>;
   renameHere(id: string, name: string): Promise<void>;
   agents(w: string): Promise<Agent[]>;
   createAgent(w: string, input: NewAgentInput): Promise<Agent>;
@@ -291,6 +325,7 @@ export interface TeamClient {
   runEvents(w: string, id: string, after: number): Promise<{ events: RunEvent[]; last: number }>;
   cancelRun(w: string, id: string): Promise<Run>;
   workspaceTicket(w: string): Promise<string>;
+  health(): Promise<{ version: string }>;
   /** One use, 30 s, for a live socket to the person's own machine at `path`. */
   machineTicket(machineId: string, path: string): Promise<string>;
   /** Makes a draft: nobody else sees it until it is attached. */
@@ -303,9 +338,11 @@ export interface TeamClient {
   contentUrl(w: string, id: string, ticket: string, download: boolean): string;
   inbox(w: string): Promise<InboxRow[]>;
   snoozedInbox(w: string): Promise<InboxRow[]>;
-  archivedInbox(w: string, limit: number, cursor: string | null): Promise<{ rows: InboxRow[]; next: string | null }>;
+  archivedInbox(w: string, limit: number, cursor: string | null, filter?: InboxFilter): Promise<{ rows: InboxRow[]; next: string | null }>;
   inboxRow(w: string, taskId: string, action: RowAction): Promise<void>;
   inboxAll(w: string, action: BulkAction): Promise<void>;
+  /** Gone for good, from the part it is in. */
+  removeRow(w: string, taskId: string, archived: boolean): Promise<void>;
   snooze(w: string, taskId: string, until: number): Promise<void>;
   /** `read` leaves it read unless something came while it slept. */
   unsnooze(w: string, taskId: string, read: boolean): Promise<void>;
@@ -317,6 +354,14 @@ export interface TeamClient {
   changeSubscription(w: string, taskId: string, what: Subscribing): Promise<void>;
   preferences(w: string): Promise<Preferences>;
   patchPreferences(w: string, patch: Preferences): Promise<Preferences>;
+  quickTask(w: string, input: QuickInput): Promise<void>;
+  reassignRun(w: string, runId: string, agentId: string): Promise<Run>;
+  clearLog(w: string, runId: string): Promise<Run>;
+  followProject(w: string, projectId: string, following: boolean): Promise<void>;
+  projectActivity(w: string, projectId: string, cursor: string | null): Promise<{ entries: ActivityEntry[]; next: string | null }>;
+  react(w: string, target: ReactionTarget, emoji: string, given: boolean): Promise<Reaction[]>;
+  answerComment(w: string, commentId: string, choices: string[], text: string): Promise<void>;
+  subtaskOfComment(w: string, commentId: string, input: { title?: string; allowDuplicate?: boolean }): Promise<Task>;
   /** Stays caught up across breaks; the returned call ends it. */
   subscribe(w: string, after: number, listener: FeedListener): () => void;
 }
@@ -397,16 +442,19 @@ function feedDeps(client: TeamClient, w: string): FeedDeps {
       // The ticket is one use and 30 s; no credential is ever in an address.
       return new WebSocket(`${scheme}//${window.location.host}/team/v1/workspaces/${enc(w)}/feed?ticket=${enc(ticket)}&after=${after}`) as unknown as FeedSocket;
     },
-    later: (run, ms) => {
-      const timer = window.setTimeout(run, ms);
-      return () => window.clearTimeout(timer);
-    },
+    later: after,
+    watch: after,
   };
+}
+
+function after(run: () => void, ms: number): () => void {
+  const timer = window.setTimeout(run, ms);
+  return () => window.clearTimeout(timer);
 }
 
 /** A row about a document or an autopilot is told with no task; the inbox routes take its id in the task's place. */
 export const filledRow = (row: InboxRow): InboxRow => {
-  const about = row.docId ?? row.autopilotId ?? row.agentId;
+  const about = row.docId ?? row.autopilotId ?? row.agentId ?? (row.kind === "project_owner_joined" ? row.projectId : null);
   return about ? { ...row, taskId: about, key: "" } : row;
 };
 
@@ -414,6 +462,13 @@ export { filledAgent };
 
 export function createRealClient(): TeamClient {
   const ws = (w: string): string => `/workspaces/${enc(w)}`;
+  let mayCreate = true;
+  const picture = async (w: string, init: RequestInit): Promise<Response> => {
+    const response = await fetch(`/team/v1${ws(w)}/avatar`, { ...init, headers: { ...authHeader(currentCredential()), ...init.headers } });
+    if (response.ok) return response;
+    const refused = ((await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null)?.error;
+    throw new ApiError(response.status, refused?.code ?? `http_${response.status}`, refused?.message ?? `HTTP ${response.status}`);
+  };
   const client: TeamClient = {
     extras: null,
     chat: realChat(),
@@ -442,7 +497,15 @@ export function createRealClient(): TeamClient {
     },
     logout: () => logout(),
     forget: () => clearSession(),
-    workspaces: async () => (await call<{ workspaces: Workspace[] }>("GET", "/workspaces")).workspaces,
+    workspaces: async () => {
+      const answer = await call<{ workspaces: Workspace[]; mayCreateWorkspace?: boolean }>("GET", "/workspaces");
+      mayCreate = answer.mayCreateWorkspace !== false;
+      return answer.workspaces;
+    },
+    mayCreateWorkspace: () => mayCreate,
+    workspacePicture: async (w) => (await picture(w, { cache: "no-cache" })).blob(),
+    putWorkspacePicture: async (w, image) => void (await picture(w, { method: "PUT", body: image, headers: { "content-type": "application/octet-stream" } })),
+    removeWorkspacePicture: async (w) => void (await picture(w, { method: "DELETE" })),
     createWorkspace: (input) => call("POST", "/workspaces", input),
     patchWorkspace: (w, patch) => call("PATCH", ws(w), patch),
     pinWorkspace: (w, pinned) => call("PUT", `${ws(w)}/pin`, { pinned }),
@@ -508,6 +571,8 @@ export function createRealClient(): TeamClient {
       await revokeMachine(id);
     },
     forgetMachine: (id) => call("DELETE", `/machines/${enc(id)}`),
+    kept: async (m) => (await call<{ copies: KeptFolder[] }>("GET", `/machines/${enc(m)}/kept`)).copies,
+    removeKept: async (m, name) => (await call<{ copies: KeptFolder[] }>("DELETE", `/machines/${enc(m)}/kept/${enc(name)}`)).copies,
     renameHere: (id, name) => call("PATCH", `/machines/${enc(id)}`, { name }),
     agents: async (w) => {
       const answer = await call<{ agents: Agent[] } | Agent[]>("GET", `${ws(w)}/agents`);
@@ -542,6 +607,7 @@ export function createRealClient(): TeamClient {
     run: (w, id) => call("GET", `${ws(w)}/runs/${enc(id)}`),
     runEvents: (w, id, after) => call("GET", `${ws(w)}/runs/${enc(id)}/events?after=${after}`),
     cancelRun: (w, id) => call("POST", `${ws(w)}/runs/${enc(id)}/cancel`),
+    health: () => call("GET", "/health"),
     workspaceTicket: async (w) => (await call<{ ticket: string }>("POST", `${ws(w)}/tickets`, {})).ticket,
     machineTicket: async (machineId, path) => {
       const { token } = await mintToken(machineId);
@@ -560,12 +626,13 @@ export function createRealClient(): TeamClient {
     contentUrl: (w, id, ticket, download) => `/team/v1${ws(w)}/files/${enc(id)}/content?ticket=${enc(ticket)}${download ? "&download=1" : ""}`,
     inbox: async (w) => (await call<{ rows: InboxRow[] }>("GET", `${ws(w)}/inbox`)).rows.map(filledRow),
     snoozedInbox: async (w) => (await call<{ rows: InboxRow[] }>("GET", `${ws(w)}/inbox/snoozed`)).rows.map(filledRow),
-    archivedInbox: async (w, limit, cursor) => {
-      const page = await call<{ rows: InboxRow[]; next: string | null }>("GET", `${ws(w)}/inbox/archived?limit=${limit}${cursor === null ? "" : `&cursor=${enc(cursor)}`}`);
+    archivedInbox: async (w, limit, cursor, filter) => {
+      const page = await call<{ rows: InboxRow[]; next: string | null }>("GET", `${ws(w)}/inbox/archived?limit=${limit}${cursor === null ? "" : `&cursor=${enc(cursor)}`}${filter === undefined ? "" : filterQuery(filter)}`);
       return { ...page, rows: page.rows.map(filledRow) };
     },
     inboxRow: (w, t, action) => call("POST", `${ws(w)}/inbox/${enc(t)}/${action}`, {}),
     inboxAll: (w, action) => call("POST", `${ws(w)}/inbox/${action}`, {}),
+    removeRow: (w, t, archived) => call("DELETE", `${ws(w)}/inbox/${enc(t)}${archived ? "?archived=1" : ""}`),
     snooze: (w, t, until) => call("POST", `${ws(w)}/inbox/${enc(t)}/snooze`, { until }),
     unsnooze: (w, t, read) => call("POST", `${ws(w)}/inbox/${enc(t)}/unsnooze${read ? "?read=1" : ""}`, {}),
     readTask: (w, t) => call("POST", `${ws(w)}/tasks/${enc(t)}/read`, {}),
@@ -575,6 +642,18 @@ export function createRealClient(): TeamClient {
     changeSubscription: (w, t, what) => call("POST", `${ws(w)}/tasks/${enc(t)}/${what}`, {}),
     preferences: (w) => call("GET", `${ws(w)}/preferences`),
     patchPreferences: (w, patch) => call("PATCH", `${ws(w)}/preferences`, patch),
+    quickTask: async (w, input) => void (await call("POST", `${ws(w)}/quick-tasks`, input)),
+    reassignRun: (w, r, agentId) => call("POST", `${ws(w)}/runs/${enc(r)}/reassign`, { agentId }),
+    clearLog: (w, r) => call("DELETE", `${ws(w)}/runs/${enc(r)}/events`),
+    followProject: (w, p, following) => call(following ? "PUT" : "DELETE", `${ws(w)}/projects/${enc(p)}/follow`),
+    projectActivity: (w, p, cursor) => call("GET", `${ws(w)}/projects/${enc(p)}/activity${cursor === null ? "" : `?cursor=${enc(cursor)}`}`),
+    react: async (w, target, emoji, given) => {
+      const at = "taskId" in target ? `${ws(w)}/tasks/${enc(target.taskId)}/reactions` : `${ws(w)}/comments/${enc(target.commentId)}/reactions`;
+      const answer = given ? await call<{ reactions: Reaction[] }>("POST", at, { emoji }) : await call<{ reactions: Reaction[] }>("DELETE", `${at}?emoji=${enc(emoji)}`);
+      return answer.reactions;
+    },
+    answerComment: async (w, c, choices, text) => void (await call("POST", `${ws(w)}/comments/${enc(c)}/answer`, { choices, text })),
+    subtaskOfComment: async (w, c, input) => filledTask(await call<Task>("POST", `${ws(w)}/comments/${enc(c)}/task`, input)),
     subscribe: (w, after, listener) => follow(feedDeps(client, w), after, listener),
   };
   return client;

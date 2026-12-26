@@ -1,5 +1,4 @@
 import { formatLocation, hasInput, readInput, readQuestions } from "../permission";
-import type { Gap } from "../store";
 import type {
   AnswerResolvedBy,
   ElicitationAnswerSummary,
@@ -14,6 +13,12 @@ import type {
   ToolCallStatus,
   ToolKind,
 } from "../wire";
+
+export interface Gap {
+  from: number;
+  to: number;
+  reason: "evicted" | "slow_consumer";
+}
 
 /** Safety bound only; CSS truncates the visible row far shorter. */
 export const SUMMARY_CHARS = 120;

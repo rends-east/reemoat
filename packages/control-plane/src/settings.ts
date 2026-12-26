@@ -250,7 +250,7 @@ export function mailConfigured(
     if (!usable(readString(db, "smtp.password"))) problems.push("smtp.password is not set");
   }
 
-  // A warning, not a refusal: a relay authorising a whole domain may legitimately send as any address in it.
+  // A warning, not a refusal: a mail relay authorising a whole domain may legitimately send as any address in it.
   const username = readString(db, "smtp.username");
   const from = readString(db, "mail.from");
   if (

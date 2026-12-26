@@ -2,7 +2,7 @@ import { Tape, check, until, type Person, type World } from "./teamcheck.world.j
 
 /** Processes: who may write what an agent is told, how a task goes from step to step, and what stops it. */
 export async function processes(w: World): Promise<void> {
-  const [ann, bob, eve] = ["ann-p", "bob-p", "eve-p"].map((n) => w.person(n)) as [Person, Person, Person];
+  const [ann, bob, eve] = ["ann-pc", "bob-pc", "eve-pc"].map((n) => w.person(n)) as [Person, Person, Person];
   const mac = w.machine(ann, "mac");
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
   tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [], chats: true, docs: true, settings: true, automations: true, extensions: true, processes: true });

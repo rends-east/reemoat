@@ -30,7 +30,7 @@ export interface LayoutProps {
 }
 
 export function Board({ groups, definition, selection, change, writes, preset }: LayoutProps): ReactNode {
-  const { ui, state } = useApp();
+  const { store, ui, state } = useApp();
   const looks = useLooks();
   const scroller = useRef<HTMLDivElement | null>(null);
   const [picked, setPicked] = useState<{ id: string; from: string; to: string } | null>(null);
@@ -159,6 +159,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
       refocus(task.id);
     },
     step,
+    set: (task, patch) => void store.patchTask(task.id, patch),
     remove: setRemoving,
   });
   const description = definition.card.includes("description");

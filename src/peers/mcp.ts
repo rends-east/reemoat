@@ -196,7 +196,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, team: TeamDesk | nul
             ...(hub.listsFiles(caller) ? [{ ...SEND_FILE_TOOL, _meta: ALWAYS_LOAD }] : []),
             ...(desk !== null ? TASK_TOOLS : []),
             ...(desk?.isBoardAgent(caller) === true ? [BOARD_APPLY_TOOL] : []),
-            ...(run !== null ? teamTools(hub.listsTeamChat(caller)) : []),
+            ...(run !== null ? teamTools(hub.listsTeamChat(caller), hub.listsTeamChannel(caller), run.offersLaunches && !hub.listsTeamChat(caller) && !hub.listsTeamDoc(caller)) : []),
           ],
         },
       });

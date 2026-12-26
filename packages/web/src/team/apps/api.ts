@@ -1,5 +1,5 @@
 import { call } from "../api";
-import type { Account, AccountScope, App, AppBody, AppCall, AppLevel, AppLink, AppRules } from "./types";
+import type { Account, AccountScope, App, AppBody, AppCall, AppLevel, AppLink, AppRules, TaskRequest } from "./types";
 
 export interface AppsApi {
   list(w: string): Promise<App[]>;
@@ -15,6 +15,7 @@ export interface AppsApi {
   allow(w: string, accountId: string, agentId: string, on: boolean): Promise<void>;
   calls(w: string, accountId: string, limit: number, offset: number): Promise<AppCall[]>;
   taskCalls(w: string, taskId: string): Promise<AppCall[]>;
+  taskRequests(w: string, taskId: string): Promise<TaskRequest[]>;
   reject(w: string, requestId: string, reason: string): Promise<void>;
   links(w: string, agentId: string): Promise<AppLink[]>;
   /** Gives the app to the agent, or changes the link it has. */
@@ -39,6 +40,7 @@ export function realApps(): AppsApi {
     allow: (w, c, a, on) => call(on ? "PUT" : "DELETE", `${account(w, c)}/agents/${enc(a)}`),
     calls: async (w, c, limit, offset) => (await call<{ calls: AppCall[] }>("GET", `${account(w, c)}/calls?limit=${limit}&offset=${offset}`)).calls,
     taskCalls: async (w, t) => (await call<{ calls: AppCall[] }>("GET", `${ws(w)}/tasks/${enc(t)}/app-calls`)).calls,
+    taskRequests: async (w, t) => (await call<{ requests: TaskRequest[] }>("GET", `${ws(w)}/tasks/${enc(t)}/app-requests`)).requests,
     reject: (w, q, reason) => call("POST", `${ws(w)}/connect-requests/${enc(q)}/reject`, reason === "" ? {} : { reason }),
     links: async (w, a) => (await call<{ links: AppLink[] }>("GET", `${ws(w)}/agents/${enc(a)}/servers`)).links.filter((one) => one.scope !== undefined),
     put: (w, a, s, wanted) => call("PUT", `${ws(w)}/agents/${enc(a)}/servers/${enc(s)}`, wanted),

@@ -1,4 +1,6 @@
+import { launchChanged } from "./launches/changes";
 import { useSyncExternalStore } from "react";
+import type { Following } from "./feed";
 import { ApiError, errorText } from "../http";
 import { ChatBox } from "./chat/box";
 import { ViewsBox } from "./views/box";
@@ -22,6 +24,8 @@ import { projectRefusal } from "./projects/words";
 import { outcomeWords } from "./talk";
 import { categorised, statusOf, SYSTEM, type Status } from "./statuses";
 import type { TeamProcess } from "@reemoat/protocol";
+import { TextWrites, twinOf, type TextSaved, type Twin } from "./texts";
+import { upsertComment } from "./talk";
 import { processRefusal } from "./processes/model";
 import { marking, positionFor, REFUSALS, sortedLabels } from "./ties";
 import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
@@ -33,6 +37,7 @@ export interface TeamState extends InboxState {
   passwordOwed: boolean;
   me: Person | null;
   workspaces: Workspace[];
+  mayCreate: boolean;
   workspace: Workspace | null;
   tasks: Task[];
   agents: Agent[];
@@ -83,7 +88,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], mayCreate: true, workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -217,7 +222,7 @@ export class TeamStore {
         // Storage refused: the first workspace is opened.
       }
       const workspace = workspaces.find((one) => one.slug === addressed) ?? workspaces.find((one) => one.id === saved) ?? workspaces[0] ?? null;
-      this.set({ workspaces });
+      this.set({ workspaces, mayCreate: this.client.mayCreateWorkspace?.() ?? true });
       if (workspace === null) this.set({ phase: "noworkspace" });
       else await this.open(workspace);
     } catch (cause) {
@@ -281,7 +286,7 @@ export class TeamStore {
     this.automation.reset();
     this.git.reset();
     nameAddresses(workspace.slug);
-    this.set({ ...EMPTY, me: this.state.me, workspaces: this.state.workspaces, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspace });
+    this.set({ ...EMPTY, me: this.state.me, mayCreate: this.state.mayCreate, workspaces: this.state.workspaces, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspace });
     try {
       window.localStorage.setItem(WORKSPACE_KEY, workspace.id);
     } catch {
@@ -345,11 +350,16 @@ export class TeamStore {
     this.automation.reset();
     this.git.reset();
     nameAddresses(null);
-    this.set({ ...EMPTY, me: this.state.me, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
+    this.set({ ...EMPTY, me: this.state.me, mayCreate: this.state.mayCreate, invitations: this.state.invitations, elsewhere: this.state.elsewhere, workspaces, phase: workspaces.length === 0 ? "noworkspace" : "loading" });
     const next = workspaces[0];
     if (next === undefined) return go("#/work");
     go(href.workspace(next.slug));
     await this.open(next);
+  }
+
+  /** The network or the tab came back: the feed is dialled again without reading everything. */
+  wake(): void {
+    (this.unsubscribe as Following | null)?.wake?.();
   }
 
   reconnect(): void {
@@ -522,9 +532,13 @@ export class TeamStore {
     if (event.kind === "account.changed") this.set({ appTick: this.state.appTick + 1 });
     if (event.kind === "run.changed") this.set({ runTick: this.state.runTick + 1 });
     if (event.kind === "limits.changed") this.limitsMoved();
+    if (event.kind === "launch.changed") launchChanged(event.data.taskId);
     if (event.kind === "messenger.changed" || event.kind === "messenger.linked") this.set({ messengerTick: this.state.messengerTick + 1 });
     if (event.kind === "checkin.changed") this.set({ checkinTick: this.state.checkinTick + 1 });
     if (event.kind === "wakeups.changed") void this.refreshTask(event.data.taskId);
+    // Following a project on another device is told only as this.
+    if (event.kind === "preferences.changed") void this.reloadProjects();
+    if (event.kind === "run.changed" && event.data.logCleared != null && this.state.events.has(event.data.id)) this.set({ events: new Map(this.state.events).set(event.data.id, []) });
     const { patch, reread } = applyEvent(this.state, event);
     this.set(patch);
     if (event.kind === "run.changed") this.agentMoved(event.data.agentId);
@@ -665,6 +679,7 @@ export class TeamStore {
   }
 
   private readonly reading = new Set<string>();
+  private readonly texts = new TextWrites();
 
   async loadEvents(runId: string): Promise<void> {
     const w = this.state.workspace?.id;
@@ -694,6 +709,93 @@ export class TeamStore {
       this.set({ tasks: upsert(this.state.tasks, made) });
     });
     return made;
+  }
+
+  /** As `createTask`, but an open task of the same title is answered rather than only said. */
+  async createOrTwin(input: NewTaskInput): Promise<Task | Twin | null> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return null;
+    try {
+      const made = await this.client.createTask(w, input);
+      this.set({ tasks: upsert(this.state.tasks, made) });
+      return made;
+    } catch (cause) {
+      const twin = twinOf(cause);
+      if (twin !== null) return twin;
+      this.refusal(cause);
+      return null;
+    }
+  }
+
+  /** A title or a description, refused where somebody else changed either since `base`. */
+  async saveText(id: string, patch: { title?: string; description?: string }, base: number | undefined): Promise<TextSaved | null> {
+    const w = this.state.workspace?.id;
+    const before = this.state.tasks.find((task) => task.id === id);
+    if (w === undefined || before === undefined) return null;
+    this.set({ tasks: upsert(this.state.tasks, { ...before, ...patch }) });
+    const back = (now: Partial<Task>): void => {
+      const held = this.state.tasks.find((task) => task.id === id);
+      if (held !== undefined) this.set({ tasks: upsert(this.state.tasks, { ...held, ...now }) });
+    };
+    try {
+      const saved = await this.texts.save(id, base, async (textRevision) => {
+        const task = await this.client.patchTask(w, id, { ...patch, ...(textRevision !== undefined && { textRevision }) });
+        await this.written(task);
+        return task.textRevision;
+      });
+      if ("conflict" in saved) back(saved.conflict);
+      return saved;
+    } catch (cause) {
+      back({ title: before.title, description: before.description });
+      this.refusal(cause);
+      return null;
+    }
+  }
+
+  async reassignRun(run: Run, agentId: string): Promise<void> {
+    await this.act(async (w) => {
+      await this.client.reassignRun(w, run.id, agentId);
+      await this.loadTask(run.taskId);
+    });
+  }
+
+  async clearLog(runId: string): Promise<void> {
+    await this.act(async (w) => this.apply({ seq: 0, kind: "run.changed", data: await this.client.clearLog(w, runId) }));
+  }
+
+  async follow(projectId: string, following: boolean): Promise<void> {
+    const mark = (on: boolean): void => this.set({ projects: this.state.projects.map((one) => (one.id === projectId ? { ...one, following: on } : one)) });
+    mark(following);
+    if (!(await this.act((w) => this.client.followProject(w, projectId, following)))) mark(!following);
+  }
+
+  async react(taskId: string, commentId: string | null, emoji: string, given: boolean): Promise<void> {
+    await this.act(async (w) => {
+      const reactions = await this.client.react(w, commentId === null ? { taskId } : { commentId }, emoji, given);
+      if (commentId === null) return this.set({ tasks: this.state.tasks.map((one) => (one.id === taskId ? { ...one, reactions } : one)) });
+      const entries = this.state.talk.get(taskId);
+      const held = entries?.flatMap((one) => (one.type === "comment" && one.comment.id === commentId ? [one.comment] : []))[0];
+      if (entries !== undefined && held !== undefined) this.set({ talk: new Map(this.state.talk).set(taskId, upsertComment(entries, { ...held, reactions })) });
+    });
+  }
+
+  /** Read again after an answer or a refusal, so that the question shows who answered. */
+  async answerQuestion(taskId: string, commentId: string, choices: string[], text: string): Promise<void> {
+    await this.act((w) => this.client.answerComment(w, commentId, choices, text));
+    await this.loadTalk(taskId);
+  }
+
+  private async reloadProjects(): Promise<void> {
+    const w = this.state.workspace?.id;
+    const generation = this.generation;
+    if (w === undefined) return;
+    try {
+      const projects = await this.client.projects(w);
+      if (generation === this.generation) this.set({ projects });
+    } catch (cause) {
+      // Kept as they were until something else reads them.
+      if (ApiError.isApiError(cause) && cause.status === 401) this.signedOut();
+    }
   }
 
   /** Drawn at once, and put back if the server refuses it. */

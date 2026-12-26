@@ -107,7 +107,6 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
     const runtimeTypesSrc = readFileSync(new URL("../../../src/runtime/types.ts", import.meta.url), "utf8");
     const browseSrc = readFileSync(new URL("../../../src/browse.ts", import.meta.url), "utf8");
     const peersSrc = readFileSync(new URL("../../../src/peers/hub.ts", import.meta.url), "utf8");
-    const devicesSrc = readFileSync(new URL("../../../src/devices.ts", import.meta.url), "utf8");
     const tasksSrc = readFileSync(new URL("../../../src/tasks/desk.ts", import.meta.url), "utf8");
     // RunView and RunExit, a command run as the daemon answers it (Q2.287).
     const runsSrc = readFileSync(new URL("../../../src/runs.ts", import.meta.url), "utf8");
@@ -128,7 +127,6 @@ process.stdout.write("\nwhat a plugin may make this client draw\n");
         runtimeTypesSrc,
         browseSrc,
         peersSrc,
-        devicesSrc,
         tasksSrc,
         runsSrc,
       ]

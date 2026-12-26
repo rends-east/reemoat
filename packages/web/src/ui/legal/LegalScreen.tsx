@@ -10,7 +10,7 @@ import {
   type LegalDoc,
 } from "../../legal";
 import { legalDocument } from "../../legal/text";
-import { navigate } from "../../router";
+import { navigate } from "../../history";
 import { COLUMN, LINK, SETTINGS_SECTION } from "../bits";
 
 /** A document at `COLUMN` width rather than `GateCard`'s, and never through `Markdown` (Q3.598). */

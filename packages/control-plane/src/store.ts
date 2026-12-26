@@ -57,81 +57,6 @@ export function openControlStore(options: OpenControlStoreOptions): ControlStore
   };
 }
 
-// Prepared once per database: the relay's authorize runs these on every request, link on a link's. Weak so a closed database is not retained.
-interface Statements {
-  grant: ReturnType<DatabaseSync["prepare"]>;
-  machine: ReturnType<DatabaseSync["prepare"]>;
-  user: ReturnType<DatabaseSync["prepare"]>;
-  link: ReturnType<DatabaseSync["prepare"]>;
-}
-
-const statementCache = new WeakMap<DatabaseSync, Statements>();
-
-function statements(db: DatabaseSync): Statements {
-  let held = statementCache.get(db);
-  if (held === undefined) {
-    held = {
-      grant: db.prepare("SELECT scopes FROM grants WHERE user_id = ? AND machine_id = ?"),
-      machine: db.prepare("SELECT id, name, enrolled_at, revoked_at FROM machines WHERE id = ?"),
-      user: db.prepare("SELECT id, name, disabled_at FROM users WHERE id = ?"),
-      link: db.prepare("SELECT source_machine_id, target_machine_id, revoked_at FROM machine_links WHERE id = ?"),
-    };
-    statementCache.set(db, held);
-  }
-  return held;
-}
-
-/** `null` is no grant and `[]` is a grant carrying nothing usable; both are refusals. */
-export function grantFor(db: DatabaseSync, userId: string, machineId: string): string[] | null {
-  const row = statements(db).grant.get(userId, machineId);
-  if (!row) return null;
-  return String(row["scopes"])
-    .split(/\s+/)
-    .filter((entry) => entry.length > 0);
-}
-
-export interface MachineRow {
-  id: string;
-  name: string;
-  enrolled: boolean;
-  revoked: boolean;
-}
-
-export function machineById(db: DatabaseSync, machineId: string): MachineRow | null {
-  const row = statements(db).machine.get(machineId);
-  if (!row) return null;
-  return {
-    id: String(row["id"]),
-    name: String(row["name"]),
-    enrolled: row["enrolled_at"] !== null,
-    revoked: row["revoked_at"] !== null,
-  };
-}
-
-export interface LinkRow {
-  sourceMachineId: string;
-  targetMachineId: string;
-  revoked: boolean;
-}
-
-/** Read live on every channel a link token opens, so revoking the row stops every token minted for it at once. */
-export function linkById(db: DatabaseSync, linkId: string): LinkRow | null {
-  const row = statements(db).link.get(linkId);
-  if (!row) return null;
-  return {
-    sourceMachineId: String(row["source_machine_id"]),
-    targetMachineId: String(row["target_machine_id"]),
-    revoked: row["revoked_at"] !== null,
-  };
-}
-
-/** A user that exists and is not disabled, or `null`. Read live on every relayed request. */
-export function activeUser(db: DatabaseSync, userId: string): { id: string; name: string } | null {
-  const row = statements(db).user.get(userId);
-  if (!row || row["disabled_at"] !== null) return null;
-  return { id: String(row["id"]), name: String(row["name"]) };
-}
-
 function applyPragmas(db: DatabaseSync, inMemory: boolean): void {
   // Returns a row, so it cannot go through exec().
   const mode = db.prepare("PRAGMA journal_mode = WAL").get();
@@ -199,7 +124,7 @@ function migrate(db: DatabaseSync): void {
   db.exec("CREATE INDEX IF NOT EXISTS idx_user_sessions_device ON user_sessions (device_id)");
 }
 
-/** The API and the relay both run migrate on the same file at once, so losing the ADD COLUMN race is success; only that error is swallowed. */
+/** Two processes may run migrate on the same file at once, so losing the ADD COLUMN race is success; only that error is swallowed. */
 function addColumn(db: DatabaseSync, present: boolean, statement: string): void {
   if (present) return;
   try {

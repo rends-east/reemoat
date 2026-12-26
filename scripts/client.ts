@@ -15,7 +15,6 @@ import { parseManifest } from "../src/plugins/manifest.js";
 import { addedLines } from "../src/plugins/source.js";
 import type { PluginManifest, PluginSummary } from "../src/plugins/protocol.js";
 import type { WorkspaceStatus } from "../src/worktree.js";
-import type { DevicesAnswer } from "../src/devices.js";
 
 const STATIC_TOKEN = process.env["REEMOAT_TOKEN"] ?? "";
 
@@ -27,10 +26,6 @@ const CP_MODE = CP_URL.length > 0 && CP_KEY.length > 0 && MACHINE.length > 0;
 
 // 7887 matches the daemon's own default. See `DEFAULT_PORT` in scripts/daemon.ts.
 const BASE_URL = process.env["REEMOAT_URL"] ?? "http://127.0.0.1:7887";
-
-if ((process.env["REEMOAT_ROUTE"] ?? "").trim().length > 0) {
-  warn("!! REEMOAT_ROUTE is set and no longer does anything: the relay is the only path");
-}
 
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 8_000;
@@ -76,13 +71,8 @@ const USAGE = `Reemoat client — drive the daemon from a terminal
   workspace <id>                   where the session runs, and what is in it
   rmworkspace <id> [--force]       remove the worktree; refuses if it holds work
 
-  devices                          which devices have reached this machine, and
-                                   whether it lets in only those
-  devices approve <code>           let a waiting one in, by the code it shows
-  devices remove <id>              forget one; its open connections end
-  devices lock | unlock            only these may connect | whoever the server vouches for
-  devices open                     take the relay's connections again, the lock kept: for a
-                                   machine kept to its own computer
+  local-only on | off              keep this machine to its owner's computer: it links to
+                                   no server and calls no other machine
 
   plugins                          what is installed, and what each may reach
   plugin install <archive>         install or update one; a .tar.gz or a .zip.
@@ -113,9 +103,8 @@ const USAGE = `Reemoat client — drive the daemon from a terminal
   REEMOAT_MACHINE  ${MACHINE || "(not set)"}
 
   A control plane is still where the token comes from, and REEMOAT_URL is where
-  the request goes: a daemon on this computer. A *remote* machine is reachable
-  only over an encrypted channel, which needs a device key this tool does not
-  have — for another machine, use the app, or pnpm reemoat for its tasks and board.
+  the request goes: a daemon on this computer. For another machine, use the page
+  the team server serves, or pnpm reemoat for its tasks and board.
 `;
 
 class ApiError extends Error {
@@ -161,24 +150,11 @@ async function currentToken(force = false): Promise<string> {
   const issued = body as {
     token: string;
     expiresAt: number;
-    machine?: { relayUrl?: string | null; relayOnline?: boolean };
   };
   cachedToken = issued.token;
   cachedExpiry = issued.expiresAt;
-  if (process.env["REEMOAT_URL"] === undefined) {
-    routes = {
-      relay: issued.machine?.relayOnline === true ? (issued.machine.relayUrl ?? null) : null,
-      relayConfigured: (issued.machine?.relayUrl ?? null) !== null,
-    };
-  }
   return cachedToken;
 }
-
-// Only feeds the no-route message: relay is null with no relay or no tunnel, and relayConfigured tells those apart.
-let routes: { relay: string | null; relayConfigured: boolean } = {
-  relay: null,
-  relayConfigured: false,
-};
 
 let chosenRoute: string | null = null;
 
@@ -200,23 +176,13 @@ async function tryResolveRoute(): Promise<string | null> {
   if (process.env["REEMOAT_URL"] !== undefined) return (chosenRoute = BASE_URL);
   if (!CP_MODE) return (chosenRoute = BASE_URL);
 
-  // No relay arm: the relay carries only device-bound encrypted channels, and this client holds no device key.
+  // A token names a machine and no address: only REEMOAT_URL says where its daemon is.
   await currentToken();
   return null;
 }
 
 function noRouteMessage(): string {
-  if (!routes.relayConfigured) {
-    return `no route to ${MACHINE}: the control plane runs no relay, so nothing can reach it`;
-  }
-  if (routes.relay === null) {
-    return `no route to ${MACHINE}: it has no tunnel connected to the relay`;
-  }
-  return (
-    `no route to ${MACHINE}: its relay carries encrypted channels only, and this client holds no ` +
-    `device key to open one. Use the Reemoat app for a remote machine (pnpm reemoat for its tasks and ` +
-    `board), or set REEMOAT_URL to a daemon on this computer`
-  );
+  return `no route to ${MACHINE}: set REEMOAT_URL to its daemon on this computer; another machine is reached through the team server`;
 }
 
 /** firstAttempt guards both retries, an expired token and a dead route: neither may re-enter twice. */
@@ -875,53 +841,16 @@ async function main(): Promise<void> {
       return;
     }
 
-    case "devices": {
+    case "local-only": {
       const verb = positionals[1];
-      const show = (answer: DevicesAnswer): void => {
-        out(
-          `lock: ${
-            answer.localOnly
-              ? "on — kept to this computer; nothing connects through the relay"
-              : answer.lock
-                ? "on — only the devices below may connect"
-                : "off"
-          }`,
-        );
-        if (answer.fingerprint !== null) out(`this machine: ${answer.fingerprint}`);
-        if (answer.devices.length === 0) out("no device has connected through the relay yet");
-        for (const device of answer.devices) {
-          const name = device.label ?? (device.kind === "machine" ? "a linked machine" : "an unnamed device");
-          const waiting = device.state === "pending" ? "WAITING  " : "         ";
-          out(
-            `${waiting}${device.code ?? "-"}  ${name}${device.platform ? ` (${device.platform})` : ""}` +
-              `  last ${new Date(device.lastSeenAt).toISOString()}  ${device.id}`,
-          );
-        }
-      };
-      if (verb === undefined) {
-        show(await api<DevicesAnswer>("/devices"));
-        return;
-      }
-      if (verb === "lock" || verb === "unlock" || verb === "open") {
-        show(
-          await api<DevicesAnswer>("/devices/lock", {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(verb === "open" ? { on: true, localOnly: false } : { on: verb === "lock" }),
-          }),
-        );
-        return;
-      }
-      const wanted = positionals[2];
-      if (verb === "approve" && wanted !== undefined) {
-        show(await api<DevicesAnswer>(`/devices/${encodeURIComponent(wanted)}/approve`, { method: "POST" }));
-        return;
-      }
-      if (verb === "remove" && wanted !== undefined) {
-        show(await api<DevicesAnswer>(`/devices/${encodeURIComponent(wanted)}`, { method: "DELETE" }));
-        return;
-      }
-      fail("usage: devices | devices approve <code> | devices remove <id> | devices lock | devices unlock | devices open");
+      if (verb !== "on" && verb !== "off") fail("usage: local-only on | local-only off");
+      const answer = await api<{ localOnly: boolean }>("/local-only", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ on: verb === "on" }),
+      });
+      out(answer.localOnly ? "kept to this computer: no server is linked to" : "open: it links to its server again");
+      return;
     }
 
     // Paste-a-token only: the login wizard wants a screen holding the run open, and a printed login code is lost.
@@ -1287,7 +1216,7 @@ async function main(): Promise<void> {
 
       if (action === "install") {
         if (!id) fail("plugin install requires a path to a .tar.gz or a .zip");
-        // Sent whole, not streamed: a streamed fetch body needs half duplex and fails differently through a relay.
+        // Sent whole, not streamed: a streamed fetch body needs half duplex and fails differently through a proxy.
         const bytes = readFileSync(id);
 
         // The manifest is read locally, with the daemon's own unpacker, before anything is sent: consent precedes the upload.

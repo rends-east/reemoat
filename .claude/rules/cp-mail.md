@@ -8,7 +8,7 @@ paths:
 ## Sending mail
 
 **A mail outage must never become a sign-in outage.** One process holds the API, the
-`serveStatic` and every relay tunnel, and `net.connect(host)` resolves names on the
+`serveStatic` and every request, and `net.connect(host)` resolves names on the
 **libuv threadpool** that `scrypt` and `serveStatic` share, so a host that accepts and
 never answers would queue password hashing behind it. Hence: one message at a time
 fleet-wide, hard per-step budgets, and a breaker after five consecutive failures. Q1.603.
@@ -18,7 +18,7 @@ enqueue and return, which also keeps a taken address indistinguishable from a fr
 Q1.601.
 
 **The client is hand-rolled for its seam**: `sendMessage` takes an `SmtpDialer`, so
-`relaycheck` proves that **STARTTLS is never silently downgraded** (no `AUTH` and no
+`identitycheck` proves that **STARTTLS is never silently downgraded** (no `AUTH` and no
 `MAIL FROM` written on refusal), that **the second `EHLO` wins**, and that **a `QUIT`
 failing after `250` is not a send failure** (else the message goes twice). Q1.600.
 

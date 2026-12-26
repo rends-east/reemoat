@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { closedLines } from "./connects.js";
 import type { Unit } from "./feed.js";
 
 /** What goes of accounts and requests: rows alone, so whoever removes a person, a server or an agent needs no key. */
@@ -33,9 +34,11 @@ export async function dropRequestNotices(unit: Unit, workspaceId: string, reques
 }
 
 /** `where` speaks of `app_requests`, with `$1` the workspace. */
-export async function cancelRequests(unit: Unit, workspaceId: string, where: string, params: unknown[]): Promise<void> {
+export async function cancelRequests(unit: Unit, workspaceId: string, where: string, params: unknown[]): Promise<string[]> {
   const { rows } = await unit.db.query(`UPDATE app_requests SET state = 'cancelled' WHERE workspace_id = $1 AND state = 'pending' AND (${where}) RETURNING id`, [workspaceId, ...params]);
-  await dropRequestNotices(unit, workspaceId, rows.map((row) => row.id as string));
+  const ids = rows.map((row) => row.id as string);
+  await dropRequestNotices(unit, workspaceId, ids);
+  return ids;
 }
 
 /** Keeps the sealed tokens of these accounts aside until their revocation has been tried; `where` has `$1` the workspace. */
@@ -53,7 +56,7 @@ export async function dropPersonApps(unit: Unit, workspaceId: string, userId: st
   await unit.db.query("DELETE FROM app_accounts WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId]);
   await unit.db.query("DELETE FROM app_account_agents g USING app_accounts c WHERE c.id = g.account_id AND c.workspace_id = $1 AND g.owner_id = $2", [workspaceId, userId]);
   await unit.db.query("DELETE FROM app_signins WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId]);
-  await cancelRequests(unit, workspaceId, "initiator = $2", [userId]);
+  await closedLines(unit, await cancelRequests(unit, workspaceId, "initiator = $2", [userId]), "cancelled");
 }
 
 /** Before a server goes, or comes to another address: nothing held for it may be sent there. */

@@ -3,12 +3,8 @@ paths:
   - src/acp/*
   - src/session.ts
   - packages/web/src/ui/tail.ts
-  - packages/web/src/ui/EventList.tsx
-  - packages/web/src/ui/PermissionCard.tsx
-  - packages/web/src/ui/ElicitationCard.tsx
   - packages/web/src/elicitation.ts
   - packages/web/src/permission.ts
-  - packages/web/src/ask.ts
   - scripts/pincheck.ts
 ---
 
@@ -37,7 +33,7 @@ paths:
   `AskUserQuestion`. One capability, one handler. Q2.14.
 - **kimi asks via `session/request_permission` titled `AskUserQuestion`**; nothing
   detects that by title or options. The chrome is shared by component: `ui/AskCard.tsx`
-  frames `PermissionCard`/`ElicitationCard`. Q2.15, Q2.16.
+  frames `PermissionAsk`/`QuestionAsk`. Q2.15, Q2.16.
 - **codex's `elicitation/create` keys differ** (`<question>__other` against
   `<question>_custom`, `_meta.codex` per property); `toElicitationForm` projects both and
   never parses the suffix. Both fixtures sit in `daemoncheck`.
@@ -200,14 +196,14 @@ adapter versions exact, agreed and installed; CLI platform packages excluded in
   id, `SessionRuntime.authMethod` whether there is a key, `AcpClient.launch` is the single
   call site (Q2.215); `agent-login.md`. Q6.110, Q6.111.
 - grok: `model` (`category: "model"`) and `reasoning_effort` (`thought_level`), bare ids, so `SYSTEMS.xai`
-  needs no `nativeModelPrefix`; `session/load` republishes them; no `mode`
-  (`web-composer.md`). Never spawn it with `--always-approve` (`--yolo`,
+  needs no `nativeModelPrefix`; `session/load` republishes them; no `mode`.
+  Never spawn it with `--always-approve` (`--yolo`,
   `_meta.yoloMode`): permission cards would vanish silently. `--no-auto-update` is
   required; `src/agentupdate.ts` owns build moves. Q6.109, Q6.111.
 - opencode: only `session/set_config_option` is this daemon's (`session/set_config`
   answers `-32601`); an answer is a full option list, `thought_level` present only for a
   model with levels (Q3.518); its mode control is `Session Mode` with lower-case
-  `build`/`plan`, so `choiceLabel` cases `mode` alone (Q3.516, Q3.517); its models are its
+  `build`/`plan`, (Q3.516, Q3.517); its models are its
   provider keys — six OpenCode Zen signed out, `openrouter/…` with any
   `OPENROUTER_API_KEY`; `/undo` and `/redo` are unsupported over ACP. Q6.105. `/new` clears (Q2.284).
 - cursor is `acp-extensions.md`'s: five requests, subagents on own session ids,

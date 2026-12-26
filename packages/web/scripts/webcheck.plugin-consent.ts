@@ -633,146 +633,14 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     null,
   );
 
-  const screenSrc = readFileSync(new URL("../src/ui/PluginScreen.tsx", import.meta.url), "utf8");
-  report(
-    "the view is cleared on a switch and never on a refresh",
-    /if \(round === 0\) setView\(null\)/.test(screenSrc),
-    "round === 0 guard on setView",
-  );
-  report(
-    "a failed tick leaves what is on screen",
-    /if \(live && \(round === 0 \|\| asked\)\) setError/.test(screenSrc),
-    "round === 0 || asked guard on setError",
-  );
-  report(
-    "while a read somebody asked for reports at any round",
-    /const asked = attempt !== askedFor\.current;/.test(screenSrc),
-    "the press is detected from `attempt` moving, not inferred from `round`",
-  );
-  report("and it only ticks while somebody is looking", /if \(document\.hidden\) return/.test(screenSrc), "document.hidden");
-  report(
-    "a tick that lands during a read is dropped rather than queued",
-    /if \(reading\.current > 0\) return/.test(screenSrc),
-    "in-flight guard",
-  );
-  report(
-    "and an answer for a plugin somebody has navigated away from is not drawn",
-    /liveRoute\.current !== issuedFor/.test(screenSrc),
-    "route identity on the action answer",
-  );
-
-  const panelSrc = readFileSync(new URL("../src/ui/settings/PluginsPanel.tsx", import.meta.url), "utf8");
-  report(
-    "nothing is sent from the picker: the file goes to the manifest reader first",
-    /onChange=\{\(event\) => \{[\s\S]{0,400}?choose\(file\)/.test(panelSrc) && !/onChange=[\s\S]{0,400}?send\(file\)/.test(panelSrc),
-    "the picker calls choose(), not send()",
-  );
-  report(
-    "and an archive nobody could read takes a second, named press",
-    /Install without reading it/.test(panelSrc),
-    "the unreadable path is a separate control",
-  );
-  {
-    // The consent no longer opens under the list: the file goes to a leaf of its own through a module handoff (Q3.549).
-    const panel = stripComments(panelSrc);
-    const listSide = panel.slice(0, panel.indexOf("export function PluginInstall("));
-    const leaf = panel.slice(panel.indexOf("export function PluginInstall("), panel.indexOf("function InstallPlugin("));
-    const install = panel.slice(panel.indexOf("function InstallPlugin("));
-    check(
-      "the picker hands its file to the install screen and reads nothing on the list",
-      [/handoff = \{ machineId, file \};\s*navigate\(machineLeafPath\(machineId, "plugin-install"\)\);/.test(listSide), /peekPluginArchive\(|<PluginConsent\b/.test(listSide)],
-      [true, false],
-    );
-    check(
-      "which takes it only for its own machine, clears it first, and walks back with nothing in hand",
-      [
-        /held !== null && held\.machineId === machineId \? held\.file : null/.test(leaf),
-        /useEffect\(\(\) => \{\s*clearHandoff\(\);\s*if \(file === null\) back\(\);/.test(leaf),
-      ],
-      [true, true],
-    );
-    // Linkage rather than presence: the Cancel drawn mid-upload must reach the signal the upload was handed (plugin-ui.md).
-    check(
-      "and reads the manifest before any send, with a Cancel that calls a running upload off",
-      [
-        /peekPluginArchive\(file\)/.test(install),
-        /\.installPlugin\(file, \(fraction\) => setPhase\(\{ kind: "sending", fraction \}\), controller\.signal\)/.test(install),
-        /stop\.current = controller;/.test(install),
-        /stop\.current\?\.abort\(\);\s*onDone\(\);/.test(install),
-      ],
-      [true, true, true, true],
-    );
-  }
-
   {
     const { MACHINE_GONE } = await import("../src/plugins.js");
-    const screen = stripComments(screenSrc);
-    const panel = stripComments(panelSrc);
 
     check("the sentence is about the list rather than about reachability", MACHINE_GONE, "That machine is not in your list any more.");
     check("and it is not the reachability sentence wearing a constant's name", /reachable/.test(MACHINE_GONE), false);
 
-    // Only the four guards that open a block say something; the other daemon-undefined tests return silently or disable a control.
-    const guards = [screen, panel].flatMap((src) => src.split("if (daemon === undefined) {").slice(1));
-    check("all four guards were found", guards.length, 4);
-    check(
-      "and every one of them answers with the constant rather than a fifth transcription",
-      guards.filter((body) => !body.slice(0, 400).includes("MACHINE_GONE")).length,
-      0,
-    );
-    check(
-      "neither screen still draws the reachability sentence",
-      [/is not reachable right now/.test(screen), /is not reachable right now/.test(panel)],
-      [false, false],
-    );
-    check(
-      "nor transcribes the new one beside the constant it imports",
-      [
-        ["PluginScreen.tsx", screen] as const,
-        ["PluginsPanel.tsx", panel] as const,
-      ]
-        .filter(([, src]) => src.includes(MACHINE_GONE))
-        .map(([name]) => name),
-      [],
-    );
-    // MachineInstalls and PluginSettings answer the sentence as a row message rather than draw it, so the expected shape is per file.
-    const SAME_FACT = [
-      ["ui/settings/MachineSection.tsx", /\{MACHINE_GONE\}/],
-      ["ui/settings/MachineSystemsSection.tsx", /\{MACHINE_GONE\}/],
-      ["ui/settings/MachineAgentsSection.tsx", /\{MACHINE_GONE\}/],
-      ["ui/settings/MachinePluginsSection.tsx", /\{MACHINE_GONE\}/],
-      ["ui/AgentBuilder.tsx", /\{MACHINE_GONE\}/],
-      ["ui/plugins/MachineInstalls.tsx", /message: MACHINE_GONE\b/],
-      ["ui/plugins/PluginSettings.tsx", /message: MACHINE_GONE\b/],
-    ] as const;
-    const notImporting: string[] = [];
-    const notDrawing: string[] = [];
-    const stillTranscribing: string[] = [];
-    for (const [file, shape] of SAME_FACT) {
-      const src = stripComments(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"));
-      const name = file.slice(file.lastIndexOf("/") + 1);
-      if (!/import \{[^}]*\bMACHINE_GONE\b[^}]*\} from "(\.\.\/)+plugins";/.test(src)) notImporting.push(name);
-      if (!shape.test(src)) notDrawing.push(name);
-      if (src.includes(MACHINE_GONE)) stillTranscribing.push(name);
-    }
-    check("every screen that says the same thing imports the one constant", notImporting, []);
-    check("and draws or answers it, in its own screen's shape", notDrawing, []);
-    check("and holds no copy of the words beside it", stillTranscribing, []);
     const { machineGone } = await import("../src/plugins.js");
     check("the constant is the named form's answer for an unnamed machine", MACHINE_GONE, `${machineGone("That machine")}.`);
-    const fragment = machineGone("").trim();
-    const stillSpelling: string[] = [];
-    for (const [file] of SAME_FACT) {
-      const src = stripComments(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"));
-      if (src.includes(fragment)) stillSpelling.push(file.slice(file.lastIndexOf("/") + 1));
-    }
-    check("and the fragment the two wordings share is spelled on no screen", stillSpelling, []);
-    const pluginSettings = stripComments(readFileSync(new URL("../src/ui/plugins/PluginSettings.tsx", import.meta.url), "utf8"));
-    check(
-      "and the list that names each machine takes the function",
-      [/import \{[^}]*\bmachineGone\b[^}]*\} from "\.\.\/\.\.\/plugins";/.test(pluginSettings), /gone\.map\(\(id\) => machineGone\(nameOf\(id\)\)\)/.test(pluginSettings)],
-      [true, true],
-    );
   }
 
   // Narrow on purpose: a one-line upper-case string export; scripts/ is swept too, so a constant only a driver uses counts as said.
@@ -803,45 +671,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     check("and every sentence this package extracts is one something says", unsaid, []);
   }
 
-  const fleetSrc = readFileSync(new URL("../src/ui/plugins/InstalledList.tsx", import.meta.url), "utf8");
-  report(
-    "the fleet-wide import charges that press too",
-    /Install without reading it/.test(fleetSrc),
-    "the unreadable path is a separate control here as well",
-  );
-  report(
-    "and draws no machine list until it has been paid",
-    /peek\.kind === "ok" \|\| unread/.test(fleetSrc),
-    "MachineInstalls is gated on a readable archive or the named press",
-  );
-  report(
-    "the archive's version reaches the table, so an import can update",
-    /available=\{shown\?\.version \?\? null\}/.test(stripComments(fleetSrc)),
-    "MachineInstalls is told what version this file is",
-  );
-  report(
-    "and the signal it is handed is the one the upload uses",
-    /daemon\.installPlugin\(file, onProgress, signal\)/.test(stripComments(fleetSrc)),
-    "the caller's signal reaches installPlugin verbatim",
-  );
-  report(
-    "and it never mints an abort signal of its own",
-    !/new AbortController\(\)/.test(stripComments(fleetSrc)),
-    "the signal comes from MachineInstalls, which can therefore cancel it",
-  );
-  const foot = (() => {
-    const src = stripComments(fleetSrc);
-    const start = src.indexOf('phase.kind !== "confirming" ?');
-    return start < 0 ? "" : src.slice(start, src.indexOf("</div>", start));
-  })();
-  const footButtons = foot.match(/<Button[^>]*>/g) ?? [];
-  report(
-    "and its foot cannot abandon an act in flight",
-    footButtons.length >= 3 &&
-      footButtons.filter((b) => /disabled=/.test(b)).length === footButtons.length &&
-      /onBusyChange=\{setSending\}/.test(stripComments(fleetSrc)),
-    "every control in the foot is gated, and the busy flag is lifted from MachineInstalls",
-  );
 }
 
 {

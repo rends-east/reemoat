@@ -1,33 +1,7 @@
 import { readFileSync } from "node:fs";
-import { check, report } from "./webcheck.env.js";
+import { check } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
-import {
-  TRANSCRIPT_SILENT,
-  acceptsMidTurn,
-  buildTail,
-  canCancelTurn,
-  cancelInFlight,
-  composerPlaceholder,
-  focusWorthKeeping,
-  formatLocation,
-  isTerminal,
-  machineSubline,
-  markKeyNav,
-  needsHuman,
-  permissionDecisions,
-  queuedSeqs,
-  refused,
-  shouldFocusComposer,
-  shouldReleaseComposer,
-  showsInTranscript,
-  showsWorking,
-  stripFence,
-  sublineWarns,
-  takeKeyNav,
-  toolSummary,
-  workStartedAt,
-  workingUnprompted,
-} from "./webcheck.modules.js";
+import { TRANSCRIPT_SILENT, acceptsMidTurn, buildTail, canCancelTurn, cancelInFlight, composerPlaceholder, focusWorthKeeping, formatLocation, isTerminal, markKeyNav, needsHuman, permissionDecisions, queuedSeqs, refused, shouldFocusComposer, shouldReleaseComposer, showsInTranscript, showsWorking, stripFence, takeKeyNav, toolSummary, workStartedAt, workingUnprompted } from "./webcheck.modules.js";
 
 process.stdout.write("\nwhat the transcript refuses to draw\n");
 {
@@ -356,46 +330,6 @@ process.stdout.write("\nan event nobody draws does not break the message\n");
   }
 }
 
-process.stdout.write("\nwhat a machine's header says on its trailing edge\n");
-{
-  const group = (over: Record<string, unknown>): never =>
-    ({ blockedCount: 0, reach: "online", tokenDegraded: false, liveCount: 0, ...over }) as never;
-
-  check("nothing happening reads idle", machineSubline(group({})).kind, "idle");
-  check("live sessions are counted", machineSubline(group({ liveCount: 5 })), { kind: "live", count: 5 });
-  check("an unreachable machine says so", machineSubline(group({ reach: "offline" })).kind, "offline");
-  check("a cached token says so", machineSubline(group({ tokenDegraded: true })).kind, "degraded");
-
-  check(
-    "waiting beats a live count",
-    machineSubline(group({ blockedCount: 2, liveCount: 5 })),
-    { kind: "blocked", count: 2 },
-  );
-  check(
-    "and beats an unreachable machine, whose dot still says offline",
-    machineSubline(group({ blockedCount: 1, reach: "offline" })).kind,
-    "blocked",
-  );
-  check(
-    "a machine you cannot reach outranks which token was used to try",
-    machineSubline(group({ reach: "offline", tokenDegraded: true })).kind,
-    "offline",
-  );
-  check(
-    "and a cached token outranks the ordinary count",
-    machineSubline(group({ tokenDegraded: true, liveCount: 3 })).kind,
-    "degraded",
-  );
-
-  check(
-    "only waiting and a cached token are warn-toned",
-    (["blocked", "offline", "degraded", "idle", "live"] as const).map((kind) =>
-      sublineWarns({ kind, count: 1 } as never),
-    ),
-    [true, false, true, false, false],
-  );
-}
-
 process.stdout.write("\nwhose focus is worth keeping\n");
 {
   const el = (over: Record<string, unknown>): unknown => ({
@@ -607,232 +541,10 @@ process.stdout.write("\nwho is working, and what the box says\n");
     );
   }
 
-  // Source-text checks: these are JSX-level decisions with no pure function behind them.
-  const composerSrc = readFileSync(new URL("../src/ui/Composer.tsx", import.meta.url), "utf8");
-  check(
-    "a plan lifts the send gate rather than being gated by it",
-    /const sessionRefused = revising\s*\n\s*\? false/.test(composerSrc),
-    true,
-  );
-  check(
-    "and the gate is the daemon's own answer rather than a constant",
-    /const midTurnOk = acceptsMidTurn\(session\);/.test(composerSrc),
-    true,
-  );
-  check(
-    "and where the daemon cannot take one, the old refusal is still exactly that",
-    /!midTurnOk && \(blocked \|\| working\)/.test(composerSrc),
-    true,
-  );
-  check(
-    "while a session already stopping is refused on every daemon",
-    /session\.status === "stopping"/.test(composerSrc),
-    true,
-  );
-  // The slot follows slotSends alone; a separate draftPresent drew a disabled Send over a live turn and hid Stop.
-  check(
-    "the slot is decided by whether Send would work",
-    /const slotSends = sendable\(text, attachments, sendRefused\);/.test(composerSrc),
-    true,
-  );
-  check(
-    "and Stop holds it the rest of the time, from the moment a message leaves the box",
-    /const stoppable = \(canCancelTurn\(session\) \|\| echo !== null\) && !revising && !slotSends && !draftAnswerable;/.test(
-      composerSrc,
-    ),
-    true,
-  );
-  // Q3.700: a parked agent takes seconds to come back, and Send's spinner over that wait was the one sign of it.
-  check(
-    "the message on its way is the echo the transcript draws, so the slot and the working line agree",
-    [/const echo = echoFor\(key\);/.test(composerSrc), /useSyncExternalStore\(subscribeEchoes, echoVersion\);/.test(composerSrc)],
-    [true, true],
-  );
-  check(
-    "and a Stop pressed before the daemon answered waits for that answer rather than finding no turn",
-    [
-      /const landing = sendsInFlight\.get\(key\);/.test(composerSrc),
-      /const stop: Promise<void> = \(landing \?\? Promise\.resolve\(\)\)/.test(composerSrc),
-      /if \(landing !== undefined && \(now === undefined \|\| !canCancelTurn\(now\)\)\) return;/.test(composerSrc),
-      /sendsInFlight\.set\(key, flight\);/.test(composerSrc),
-      /if \(sendsInFlight\.get\(key\) === flight\) sendsInFlight\.delete\(key\);/.test(composerSrc),
-    ],
-    [true, true, true, true, true],
-  );
-  // Q3.701: the mirror. A message sent after Stop goes after the stop, or it lands above `cancelled` and in a wedged agent's queue.
-  check(
-    "and a message sent after Stop waits for the stop and for the daemon to say the cancel landed",
-    [
-      /stopsInFlight\.set\(key, stop\);/.test(composerSrc),
-      /if \(stopsInFlight\.get\(key\) === stop\) stopsInFlight\.delete\(key\);/.test(composerSrc),
-      /\(stopsInFlight\.get\(key\) \?\? Promise\.resolve\(\)\)\.then\(/.test(composerSrc),
-      /return now === undefined \|\| !cancelInFlight\(now\);/.test(composerSrc),
-      /: afterStop\(key\);/.test(composerSrc),
-    ],
-    [true, true, true, true, true],
-  );
-  check(
-    "held no longer than the daemon's own bound on a cancel nobody honours, plus a start",
-    (() => {
-      const hold = Number(/export const STOP_HOLD_MS = ([\d_]+);/.exec(composerSrc)?.[1]?.replace(/_/g, "") ?? NaN);
-      const daemonSrc = readFileSync(new URL("../../../src/registry.ts", import.meta.url), "utf8");
-      const wedged = Number(/export const WEDGED_CANCEL_MS = ([\d_]+);/.exec(daemonSrc)?.[1]?.replace(/_/g, "") ?? NaN);
-      return hold > wedged && hold <= wedged + 10_000;
-    })(),
-    true,
-  );
-  check(
-    "and the box says the agent is working over the same wait",
-    /working: working \|\| echo !== null,/.test(composerSrc),
-    true,
-  );
-  check(
-    "except where the refusal is about the draft, which keeps its own sentence",
-    /const draftAnswerable = !sessionRefused && !slotSends &&/.test(composerSrc),
-    true,
-  );
-  check(
-    "and the one command the daemon still refuses while the agent works or waits is refused here too",
-    /const clearRefused = !revising && canCancelTurn\(session\) && clearsContext\(session\.agent, text\.trim\(\), commands\);/.test(composerSrc),
-    true,
-  );
-  check(
-    "in the words of whichever clear was typed",
-    [/clearRefused\s*\?\s*clearRefusal\(text\.trim\(\)\)/.test(composerSrc), /\/clear waits for/.test(composerSrc)],
-    [true, false],
-  );
-  // The occupant is one pure function now (Q3.654); the composer only says which facts it is given.
-  const { slotOccupant } = await import("../src/ui/slotSwap.js");
-  check(
-    "and a sendable draft outranks the stopping spinner",
-    slotOccupant({ sending: false, stopping: true, sends: true, stoppable: false }),
-    "send",
-  );
-  check(
-    "which is asked with a cancel in flight counted as stopping, and the send spinner only where Stop is not offered",
-    /slotOccupant\(\{ sending: busy && !stoppable, stopping: stopping \|\| pendingCancel, sends: slotSends, stoppable \}\)/.test(
-      composerSrc,
-    ),
-    true,
-  );
-  // Rejecting a plan does not end the turn, so a send from that state cancels first.
-  check(
-    "and a send from that state cancels the turn first",
-    /const settled = revising\s*\n\s*\? daemon\.cancelTurn\(/.test(composerSrc),
-    true,
-  );
-  check(
-    "with the prompt behind it rather than beside it",
-    /\.then\(\(\) => deliver\(sessionRef, daemon, echo, sending\)\)/.test(composerSrc),
-    true,
-  );
-  check(
-    "a plan does not release the caret",
-    /needsHuman\(row\.snapshot\) && !revising;/.test(composerSrc),
-    true,
-  );
-
-  // Nothing else checks hook order here (no eslint, no DOM): a hook after the guard throws React #310 when the row lands.
-  const sessionViewSrc = readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8");
-  const body = sessionViewSrc.slice(
-    sessionViewSrc.indexOf("export function SessionView("),
-    sessionViewSrc.indexOf("\nfunction SessionTitle("),
-  );
-  const guard = body.indexOf("\n  if (row === undefined) {");
-  check("the guard clause is still where this check thinks it is", guard > 0, true);
-  const late = [...body.matchAll(/\buse[A-Z]\w*\(/g)].filter((m) => (m.index ?? 0) > guard);
-  check("no hook runs after SessionView's guard clause", late.map((m) => m[0]), []);
-
-  // openSession may create no transcript, so plan detection must not wait on events; the snapshot carries the plan.
-  check(
-    "a plan is recognised before its transcript exists",
-    /permissionContext\(pendingAsk, events \?\? \[\]\)\.plan !== null/.test(sessionViewSrc),
-    true,
-  );
-  check(
-    "and the card it is drawn beside makes the same read",
-    /events=\{transcript\?\.events \?\? \[\]\}/.test(sessionViewSrc),
-    true,
-  );
 }
 
 process.stdout.write("\nthe send slot swaps rather than jumps\n");
 {
-  // One live occupant, the ones it replaced fading beneath it, inert (Q3.654).
-  const { exitEnded, refocusBox, SLOT_ORDER, slotHolding, slotOccupant, SWAP_MS, swapTo } = await import(
-    "../src/ui/slotSwap.js"
-  );
-  type Occupant = (typeof SLOT_ORDER)[number];
-  const drawn = (state: { shown: Occupant; leaving: readonly { occupant: Occupant }[] }): string[] => [
-    `live:${state.shown}`,
-    ...state.leaving.map((one) => `out:${one.occupant}`),
-  ];
-
-  check(
-    "a send in flight holds the slot whatever else is true",
-    slotOccupant({ sending: true, stopping: true, sends: true, stoppable: true }),
-    "sending",
-  );
-  check(
-    "a cancel in flight draws its spinner over an empty box",
-    slotOccupant({ sending: false, stopping: true, sends: false, stoppable: true }),
-    "stopping",
-  );
-  check(
-    "then Stop where the turn can be cancelled, and Send the rest of the time",
-    [
-      slotOccupant({ sending: false, stopping: false, sends: false, stoppable: true }),
-      slotOccupant({ sending: false, stopping: false, sends: false, stoppable: false }),
-    ],
-    ["stop", "send"],
-  );
-  check("every occupant has one place in the layers' order", [...SLOT_ORDER].sort(), ["send", "sending", "stop", "stopping"]);
-
-  const idle = slotHolding("send");
-  check("the same occupant is no swap at all", swapTo(idle, "send", true) === idle, true);
-  const toStop = swapTo(idle, "stop", true);
-  check("a swap draws the new occupant live and the old one leaving", drawn(toStop), ["live:stop", "out:send"]);
-  const back = swapTo(toStop, "send", true);
-  // Send -> Stop -> Send inside one swap: the returning occupant is not also left fading.
-  check("a flip back inside the swap draws each occupant once", drawn(back), ["live:send", "out:stop"]);
-  check(
-    "and three swaps inside one leave two fading and one live",
-    drawn(swapTo(swapTo(idle, "sending", true), "stop", true)),
-    ["live:stop", "out:send", "out:sending"],
-  );
-  check("reduced motion jumps and leaves nothing fading", drawn(swapTo(idle, "stop", false)), ["live:stop"]);
-  check("and so does a jump over an occupant already there", drawn(swapTo(toStop, "stop", false)), ["live:stop"]);
-  check("an exit ending takes its own layer away", drawn(exitEnded(toStop, toStop.swap)), ["live:stop"]);
-  check("and a late end of an earlier swap takes nothing", exitEnded(back, toStop.swap) === back, true);
-
-  // Every sequence of four swaps, each animated or not, with every exit ending or not: never two live, never none.
-  const broken: string[] = [];
-  const seqs: Occupant[][] = [[]];
-  for (let depth = 0; depth < 4; depth += 1) {
-    for (const seq of [...seqs]) if (seq.length === depth) for (const one of SLOT_ORDER) seqs.push([...seq, one]);
-  }
-  for (const seq of seqs) {
-    for (let mask = 0; mask < 1 << (seq.length * 2); mask += 1) {
-      let state = slotHolding("send");
-      seq.forEach((one, i) => {
-        const before = state.swap;
-        state = swapTo(state, one, (mask >> (i * 2)) % 2 === 0);
-        if ((mask >> (i * 2 + 1)) % 2 === 1) state = exitEnded(state, before);
-        const out = state.leaving.map((l) => l.occupant);
-        const ok =
-          state.shown === one && !out.includes(state.shown) && new Set(out).size === out.length && out.length <= 3;
-        if (!ok) broken.push(`${seq.join(">")}#${mask}`);
-      });
-    }
-  }
-  check("over every sequence of four swaps, one live occupant and no occupant drawn twice", broken, []);
-  check("and the walk was taken", seqs.length, 341);
-
-  check(
-    "a swap that takes the focused control away hands focus to the box, on a desktop only",
-    [refocusBox(true, false), refocusBox(true, true), refocusBox(false, false)],
-    [true, false, false],
-  );
 
   // One clock: SWAP_MS, the two classes, and the popover's rise it borrows.
   const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -842,10 +554,6 @@ process.stdout.write("\nthe send slot swaps rather than jumps\n");
   const swapOut = rule(".swap-out");
   const glyphIn = rule(".swap-in svg");
   check("the three swap rules were found", [swapIn !== "", swapOut !== "", glyphIn !== ""], [true, true, true]);
-  const clocks = [swapIn, swapOut, glyphIn].flatMap((body) => [...body.matchAll(/(\d+)ms/g)].map((m) => Number(m[1])));
-  const rises = [...css.matchAll(/--animate-rise(?:-out)?: rise(?:-out)? (\d+)ms/g)].map((m) => Number(m[1]));
-  check("every swap duration is SWAP_MS", [clocks.length >= 4, clocks.every((ms) => ms === SWAP_MS)], [true, true]);
-  check("and SWAP_MS is rise's clock, arriving and leaving", [rises.length, rises.every((ms) => ms === SWAP_MS)], [2, true]);
   check(
     "arriving eases out and leaving eases in, as rise does",
     [/ease-out/.test(swapIn) && /ease-out/.test(glyphIn), /ease-in\b/.test(swapOut) && !/ease-out/.test(swapOut)],
@@ -864,64 +572,6 @@ process.stdout.write("\nthe send slot swaps rather than jumps\n");
     true,
   ]);
 
-  const slotSrc = readFileSync(new URL("../src/ui/SendSlot.tsx", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
-  const leavingTag = /<div\s+key=\{one\}\s+inert[\s\S]*?>/.exec(slotSrc)?.[0] ?? "";
-  check(
-    "a leaving layer is inert, hidden from assistive technology and takes no pointer",
-    [/\binert\b/.test(leavingTag), /aria-hidden="true"/.test(leavingTag), /pointer-events-none/.test(leavingTag), /swap-out/.test(leavingTag)],
-    [true, true, true, true],
-  );
-  check(
-    "and what it draws can do nothing",
-    [/onClick=\{live \? onStop : undefined\}/.test(slotSrc), /type=\{live \? "submit" : "button"\}/.test(slotSrc)],
-    [true, true],
-  );
-  check("the live layer paints on top", /className=\{`z-1 col-start-1 row-start-1 \$\{fading \? "swap-in" : ""\}`\}/.test(slotSrc), true);
-  check("in one fixed order, since a moved node restarts its transition", /\{SLOT_ORDER\.map\(\(one\) =>/.test(slotSrc), true);
-  check(
-    "the swap is decided before paint, with reduced motion and another session jumping",
-    [
-      /useLayoutEffect\(\(\) => \{\s*if \(occupant === held\.slot\.shown && scope === held\.scope\) return;/.test(slotSrc),
-      /const still = scope !== held\.scope \|\| window\.matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches;/.test(slotSrc),
-      /swapTo\(held\.slot, occupant, !still\)/.test(slotSrc),
-    ],
-    [true, true, true],
-  );
-  check(
-    "focus is read while the old control still holds it, and given to the box",
-    /refocusBox\(here\.current\?\.contains\(document\.activeElement\) \?\? false, window\.matchMedia\("\(pointer: coarse\)"\)\.matches\)\)\s*\{\s*box\.current\?\.focus\(\{ preventScroll: true \}\);/.test(
-      slotSrc,
-    ),
-    true,
-  );
-  check(
-    "an exit ends on its own opacity, with a backstop",
-    [/event\.propertyName !== "opacity"/.test(slotSrc), /SWAP_MS \* 2/.test(slotSrc)],
-    [true, true],
-  );
-  check("nothing in the slot is a hand-rolled button", /<button\b/.test(slotSrc), false);
-  const bitsSrc = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
-  check(
-    "every occupant and the cell are one box, larger under a finger",
-    [
-      /export const SEND_BOX = "h-8 w-8 \[@media\(pointer:coarse\)\]:h-9 \[@media\(pointer:coarse\)\]:w-9";/.test(bitsSrc),
-      /^ {2}send: `relative \$\{SEND_BOX\} /m.test(bitsSrc),
-      (slotSrc.match(/\$\{SEND_BOX\}/g) ?? []).length,
-      (slotSrc.match(/size="send"/g) ?? []).length,
-      /\b[hw]-\d/.test(slotSrc),
-    ],
-    [true, true, 3, 2, false],
-  );
-
-  const composerCode = readFileSync(new URL("../src/ui/Composer.tsx", import.meta.url), "utf8");
-  check(
-    "the composer hands the slot its occupant and draws none itself",
-    [/<SendSlot\s+occupant=\{occupant\}/.test(composerCode), /icon=\{Square\}|icon=\{ArrowUp\}/.test(composerCode)],
-    [true, false],
-  );
-  check("and the refusal line follows the same answer", /const sendDrawn = occupant === "send";/.test(composerCode), true);
 }
 
 process.stdout.write("\nwho gets the caret on a session switch\n");
@@ -1030,12 +680,6 @@ process.stdout.write("\nwhat a collapsed row says, and what a fence hides\n");
     `${ROOT}/src/a.ts`,
   );
 
-  // Pins the EventList call site: the default relativiser answers null, so dropping it leaves every check above green.
-  const eventList = readFileSync(new URL("../src/ui/EventList.tsx", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
-  check("the row asks for a relative path", /toolSummary\([^;]*relFor/.test(eventList), true);
-  check("and never takes the two-argument form", /toolSummary\(rawInput, locations\)/.test(eventList), false);
 }
 
 process.stdout.write("\nwhich files the composer will take\n");
@@ -1094,9 +738,6 @@ process.stdout.write("\na failed chip offers a retry only where one can succeed\
     ],
     [true, true, true, true],
   );
-  const composer = readFileSync(new URL("../src/ui/Composer.tsx", import.meta.url), "utf8");
-  check("the chip draws Retry on that answer alone", /item\.state === "failed" && item\.retryable \? \(/.test(composer), true);
-  check("and records it with the failure", /error: errorText\(cause\),\s*retryable: uploadRetryable\(cause\),/.test(composer), true);
 }
 
 process.stdout.write("\nan image the session no longer keeps says so\n");
@@ -1109,8 +750,6 @@ process.stdout.write("\nan image the session no longer keeps says so\n");
     true,
   );
   check("and draws a line naming the file", /if \(gone\) return <p className="[^"]*">\{name\} is no longer kept\.<\/p>;/.test(preview), true);
-  const view = readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8");
-  check("and a download of one says the same", /gone \? `\$\{name\} is no longer kept\.`/.test(view), true);
 }
 
 process.stdout.write("\na picture opens whole over the app, and its name and Download are there (Q3.752)\n");
@@ -1118,9 +757,7 @@ process.stdout.write("\na picture opens whole over the app, and its name and Dow
   const preview = stripComments(srcFile("ui/ImagePreview.tsx"));
   const viewer = stripComments(srcFile("ui/ImageViewer.tsx"));
   const bubble = stripComments(srcFile("ui/Bubble.tsx"));
-  const taskFiles = stripComments(srcFile("ui/board/TaskFiles.tsx"));
   const magnifier = "cursor" + "-zoom";
-  const composer = stripComments(srcFile("ui/Composer.tsx"));
   check(
     "the picture is a button that opens the viewer, named for the file",
     [/aria-label=\{`Open \$\{name\}`\}/.test(preview), /onClick=\{\(event\) => setOpened\(/.test(preview), /<ImageViewer\b/.test(preview)],
@@ -1200,25 +837,10 @@ process.stdout.write("\na picture opens whole over the app, and its name and Dow
     [true, true, false],
   );
   check(
-    "a picture in the message box is a tile that opens the same viewer, and a failed one stays a chip with its reason",
-    [
-      /const pictures = attachments\.filter\(\(item\) => item\.state !== "failed" && previewable\(item\.mimeType, item\.size\)\);/.test(composer),
-      /others\.map\(/.test(composer),
-      /<ImagePreview\s+look="tile"/.test(composer),
-    ],
-    [true, true, true],
-  );
-  check(
-    "once uploaded it is cached under the key the conversation reads it by, so the sent picture is drawn without a fetch",
-    /cacheKey=\{item\.uploadId === null \? `local:\$\{item\.localId\}` : `u:\$\{item\.uploadId\}`\}/.test(composer),
-    true,
-  );
-  check(
     "a tile's picture grows from where it is drawn inside the tile, not from the whole square",
     /Math\.min\(box\.width \/ img\.naturalWidth, box\.height \/ img\.naturalHeight\)/.test(viewer),
     true,
   );
-  check("a task's picture is drawn alone too, its line the fallback", /previewable\(file\.mime, file\.bytes\) \? \(\s*<ImagePreview [^\n]*fallback=\{line\} \/>/.test(taskFiles), true);
 }
 
 // restoreAttachments must merge, not assign: a chip attached during the in-flight send would lose its upload and cancel.
@@ -1275,8 +897,6 @@ process.stdout.write("\na file attached while the send was in flight\n");
 process.stdout.write("\npictures put in order before sending\n");
 {
   const { addAttachments, attachmentsFor, forgetAttachments, reordered, reorderAttachments } = await import("../src/attach.js");
-  const { heldAt, nearestSlot } = await import("../src/tileOrder.js");
-  const { moveRow } = await import("../src/agentStrip.js");
 
   const chip = (localId: string): never => ({ localId, state: "ready", uploadId: `u_${localId}` }) as never;
   const list = [chip("p1"), chip("pdf"), chip("p2"), chip("p3")];
@@ -1296,92 +916,10 @@ process.stdout.write("\npictures put in order before sending\n");
   forgetAttachments(key);
   check("and the fixture leaves nothing behind", attachmentsFor(key).length, 0);
 
-  const range = [0, 1, 2, 3, 4];
-  const misplaced: string[] = [];
-  for (const from of range) {
-    for (const to of range) {
-      const after = moveRow(range, from, to);
-      for (const index of range) if (heldAt(index, from, to) !== after.indexOf(index)) misplaced.push(`${String(index)} ${String(from)}→${String(to)}`);
-    }
-  }
-  check("while carried, every tile stands where the drop will leave it", misplaced, []);
-
-  const slots = [{ x: 0, y: 0 }, { x: 104, y: 0 }, { x: 0, y: 104 }];
-  check("a tile lands in the slot nearest where it is held", nearestSlot(slots, { x: 90, y: 10 }), 1);
-  check("on a wrapped row too, not by reading order", nearestSlot(slots, { x: 20, y: 80 }), 2);
-  check("halfway goes to the earlier slot", nearestSlot(slots, { x: 52, y: 0 }), 0);
-  check("and with no slots there is nowhere", nearestSlot([], { x: 0, y: 0 }), -1);
-
-  const composer = stripComments(srcFile("ui/Composer.tsx"));
-  const drag = stripComments(srcFile("ui/tileDrag.ts"));
-  check("the picture tiles mount the drag, and the drop writes the order", [/\{\.\.\.tileDrag\.bind\(item\.localId, index\)\}/.test(composer), /reorderAttachments\(key, order\)/.test(composer)], [true, true]);
-  check("a press on Remove is never a drag", [/<span data-tile-keep="" className="absolute top-1 right-1">/.test(composer), /closest\(`\[\$\{TILE_KEEP\}\]`\)/.test(drag)], [true, true]);
-  check("the pointer is taken at arm, never at the press", [/setPointerCapture/.test(drag.slice(0, drag.indexOf("const arm"))), /setPointerCapture/.test(drag.slice(drag.indexOf("const arm")))], [false, true]);
-  check("a drop opens no viewer, and a native drag cannot attach the picture twice", [/onClickCapture/.test(drag), /onDragStart: \(event\) => event\.preventDefault\(\)/.test(drag)], [true, true]);
-  check("the hold, the slop and the haptic are rowDrag's, by import", /import \{ HAPTIC_MS, MOUSE_SLOP, PRESS_MS, PRESS_SLOP, useTouchGesture \} from "\.\/rowDrag";/.test(drag), true);
-  check("a drop checks the tile is still where it armed", /settled\[going\.from\]\?\.id !== going\.id/.test(drag), true);
-  check("the keys are named on the button a keyboard reaches, and announced", [/aria-keyshortcuts=\{shortcuts\}/.test(stripComments(srcFile("ui/ImagePreview.tsx"))), /\{tileDrag\.announcement\}/.test(composer)], [true, true]);
 }
 
 // At lg a session switch does not remount Composer, so shared state written after an await must check onScreen.
 // Comments are stripped so the patterns match code, not prose.
-
-process.stdout.write("\nwhich of the composer's writes may land late\n");
-{
-  const composer = readFileSync(new URL("../src/ui/Composer.tsx", import.meta.url), "utf8");
-  const code = (text: string): string =>
-    text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  /** The source between an opening anchor and the next `end`, code only. */
-  const region = (from: string, end: string): string => {
-    const at = composer.indexOf(from);
-    if (at < 0) return "";
-    const to = composer.indexOf(end, at + from.length);
-    return code(composer.slice(at, to < 0 ? composer.length : to));
-  };
-
-  check(
-    "send is told whether it is arriving late",
-    /const send = \(body: string, late: boolean\): void =>/.test(composer),
-    true,
-  );
-  check("the keystroke door says it is not", /send\(sentText\(text\), false\)/.test(composer), true);
-  check("and the config-round-trip door says it is", /send\(rest, true\)/.test(composer), true);
-  check(
-    "so the shared instance is written unconditionally on the synchronous one",
-    /if \(!late \|\| onScreen\(\)\) \{/.test(composer),
-    true,
-  );
-
-  const apply = region("const applyValue = ", "const choose = ");
-  check("a config change that lands late asks whose composer this is", /onScreen\(\)/.test(apply), true);
-  check("before it clears the control's spinner", /if \(present\) setApplying\(null\)/.test(apply), true);
-  check("and before it closes a menu", /if \(ok && present\) closeMenu\(\)/.test(apply), true);
-  check("the deferred callback still runs whatever the answer is", /^\s*onDone\?\.\(ok\);/m.test(apply), true);
-
-  // Asserted by order, not presence: moving either shared write above the guard keeps both tokens.
-  const oneTap = region("applyValue(entry.option, entry.value, (ok) => {", "\n      return;");
-  const guardAt = oneTap.indexOf("onScreen()");
-  check("the one-tap completion asks before writing the box", guardAt >= 0, true);
-  report(
-    "and both shared writes sit behind that test",
-    guardAt >= 0 &&
-      guardAt < oneTap.indexOf("update(next.text)") &&
-      guardAt < oneTap.indexOf("pendingCaret.current = next.caret"),
-    `guard at ${guardAt}, update at ${oneTap.indexOf("update(next.text)")}, caret at ${oneTap.indexOf("pendingCaret.current = next.caret")}`,
-  );
-  check("while the draft is still written for the session it was typed in", /drafts\.set\(key, next\.text\)/.test(oneTap), true);
-  check("and cleared rather than left stale when the completion is empty", /drafts\.delete\(key\)/.test(oneTap), true);
-
-  // Each shared flag gated against late writes also needs its reset on session switch, or a stuck flag outlives the session.
-  const onSwitch = region("liveKey.current = key;", "}, [key]);");
-  for (const [what, token] of [
-    ["a send", "setBusy(false)"],
-    ["a control change", "setApplying(null)"],
-    ["a cancel", "setStopping(false)"],
-  ] as const) {
-    check(`switching session forgets ${what} dispatched against the last one`, onSwitch.includes(token), true);
-  }
-}
 
 process.stdout.write("\nwhat a nameless file gets called\n");
 {
@@ -1491,13 +1029,6 @@ process.stdout.write("\na path inside the workspace, and one outside it\n");
   const { downloadablePath, filenameFor, formatBytes, INLINE_DOWNLOADS, relativeTo } = await import("../src/paths.js");
   // Switched off, not removed: the rule below is still asserted whole, and the session view is what consults the switch (Q3.690).
   check("a file name in prose is not offered as a download while the switch is off", INLINE_DOWNLOADS, false);
-  check(
-    "and the session view asks the switch before the rule",
-    /spanTarget: \(span: string\) => \(INLINE_DOWNLOADS \? downloadablePath\(span, root, touched\.current\) : null\)/.test(
-      readFileSync(new URL("../src/ui/SessionView.tsx", import.meta.url), "utf8"),
-    ),
-    true,
-  );
 
   check("an ordinary path", relativeTo("/w", "/w/a/b.ts"), "a/b.ts");
   check("a trailing slash on the root is the same answer", relativeTo("/w/", "/w/a.ts"), "a.ts");

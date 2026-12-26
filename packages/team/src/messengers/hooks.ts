@@ -52,9 +52,10 @@ export async function channelPrompt(db: pg.PoolClient, messageId: string): Promi
   const turn = (await db.query("SELECT t.*, b.kind FROM bot_turns t JOIN bots b ON b.id = t.bot_id WHERE t.message_id = $1", [messageId])).rows[0];
   if (turn === undefined) return null;
   const where = turn.grp ? "a group" : "a private chat";
-  const [, message] = String(turn.ext_id).includes(":") ? String(turn.ext_id).split(":") : ["", turn.ext_id];
+  // Slack and Telegram number a message within its conversation, so what is kept names both.
+  const message = turn.kind === "slack" || turn.kind === "telegram" ? String(turn.ext_id).slice(String(turn.ext_id).indexOf(":") + 1) : String(turn.ext_id);
   return [
-    `This message came through ${label(turn.kind)}, from ${where}${turn.thread === "" ? "" : ", in a thread"}: conversation ${turn.conversation}, message ${turn.reply_to ?? message}, sender ${turn.account}.`,
+    `This message came through ${label(turn.kind)}, from ${where}${turn.thread === "" ? "" : ", in a thread"}: conversation ${turn.conversation}, message ${message}, sender ${turn.account}.`,
     turn.grp ? "Everyone there reads your answer." : "",
     ADAPTERS.get(turn.kind)?.caps.filesOut === true ? "A file sent with team_chat_file reaches them there." : "A file cannot be sent back there; it stays in reemoat.",
   ]

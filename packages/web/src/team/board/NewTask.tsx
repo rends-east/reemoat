@@ -9,12 +9,16 @@ import { useAllowed, useStepWords } from "../processes/hooks";
 import { processFor } from "../processes/model";
 import { MAX_COMMENT_FILES, sendable } from "../files";
 import { AttachButton, UploadChips, useFileTarget, useUploads } from "../fileUi";
-import { Modal, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
+import { LabelDot, Modal, PRIORITY_NAME, PriorityMark, StatusMark, taskKey, useStatuses, useStatusItems } from "../parts";
 import { DRAFT_KEY } from "../shell/Rail";
 import { statusName } from "../statuses";
-import type { TaskStatus } from "../types";
+import { href } from "../route";
+import type { Priority, TaskStatus } from "../types";
 import { squadOfValue } from "../squads/words";
+import type { Twin } from "../texts";
+import { AskAgent } from "./AskAgent";
 import { AssigneeLabel, runnerItems } from "./Assign";
+import { TwinNotice } from "./TwinNotice";
 
 interface Draft {
   title: string;
@@ -39,15 +43,20 @@ function writeDraft(draft: Draft): void {
   }
 }
 
-export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; title?: string }; onClose: () => void }): ReactNode {
+export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; title?: string; ask?: string }; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
+  const [asking, setAsking] = useState(preset.ask !== undefined);
+  const [twin, setTwin] = useState<Twin | null>(null);
   const [draft, setDraft] = useState(() => (preset.title === undefined ? readDraft() : { title: preset.title, description: "" }));
   const [picked, setStatus] = useState<TaskStatus>(preset.status ?? "todo");
   const statuses = useStatuses();
   const [agentId, setAgentId] = useState(preset.agentId ?? "");
   const [projectId, setProjectId] = useState(preset.projectId ?? "");
+  const [priority, setPriority] = useState<Priority>("none");
+  const [labelIds, setLabelIds] = useState<string[]>([]);
+  const [startOn, setStartOn] = useState("");
+  const [dueOn, setDueOn] = useState("");
   const [again, setAgain] = useState(false);
-  const [mode, setMode] = useState<"manual" | "ask">("manual");
   const [wide, setWide] = useState(false);
   const [busy, setBusy] = useState(false);
   const squad = state.squads.find((one) => one.id === squadOfValue(agentId));
@@ -73,11 +82,15 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     writeDraft(next);
   };
 
-  const create = async (): Promise<void> => {
+  const chosen = labelIds.filter((id) => state.labels.some((one) => one.id === id));
+
+  const create = async (allowDuplicate = false): Promise<void> => {
     const title = draft.title.trim();
     if (held) return;
     setBusy(true);
-    const made = await store.createTask({
+    setTwin(null);
+    const made = await store.createOrTwin({
+      ...(allowDuplicate && { allowDuplicate }),
       title,
       description: draft.description,
       status,
@@ -85,14 +98,30 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       ...(project !== undefined && { projectId: project.id }),
       ...(preset.parentId !== undefined && { parentId: preset.parentId }),
       ...(files.ids.length > 0 && { fileIds: files.ids }),
+      ...(priority !== "none" && { priority }),
+      ...(chosen.length > 0 && { labelIds: chosen }),
+      ...(startOn !== "" && { startOn }),
+      ...(dueOn !== "" && { dueOn }),
     });
     setBusy(false);
     if (made === null) return;
+    if ("twin" in made) return setTwin(made);
     store.uploads.sent(slot, files.ids);
     edit({ title: "", description: "" });
-    toast("ok", `${taskKey(made)} created`);
+    toast("ok", `${taskKey(made)} created`, { label: "Open", href: href.task(made.id) });
     if (!again) onClose();
   };
+
+  const ways = preset.parentId === undefined && (
+    <div role="tablist" aria-label="How to make it" className="mb-3 flex gap-1">
+      {[false, true].map((one) => (
+        <button key={String(one)} type="button" role="tab" aria-selected={asking === one} onClick={() => setAsking(one)} className={tabPill(asking === one)}>
+          {one ? "Ask an agent" : "Write it"}
+        </button>
+      ))}
+    </div>
+  );
+  if (asking) return <AskAgent tabs={ways} preset={preset} onClose={onClose} />;
 
   return (
     <Modal
@@ -106,19 +135,13 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
             <input type="checkbox" className={CHECKBOX} checked={again} onChange={(event) => setAgain(event.target.checked)} />
             Create another
           </label>
-          <Button tone="primary" disabled={held || mode === "ask"} onClick={() => void create()}>
+          <Button tone="primary" disabled={held} onClick={() => void create()}>
             Create task
           </Button>
         </>
       }
     >
-      <div role="tablist" aria-label="How to create it" className="mb-3 flex gap-1">
-        <button type="button" role="tab" aria-selected={mode === "manual"} onClick={() => setMode("manual")} className={tabPill(mode === "manual")}>By hand</button>
-        <button type="button" role="tab" aria-selected={mode === "ask"} onClick={() => setMode("ask")} className={tabPill(mode === "ask")}>Ask an agent</button>
-      </div>
-      {mode === "ask" ? (
-        <p className="py-6 text-center text-sm text-muted">Describing a task in a sentence for an agent to write is not built yet.</p>
-      ) : (
+        {ways}
         <form
           {...target.handlers}
           className={`flex flex-col gap-3 rounded-md ${target.over ? "bg-raised" : ""}`}
@@ -169,7 +192,40 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
               trigger={<span className="truncate">{project?.name ?? "No project"}</span>}
             />
             <Dropdown items={runnerItems(state.agents, state.squads)} value={agentId} onChange={setAgentId} title="Assignee" trigger={<AssigneeLabel agent={agent} squad={squad} />} />
+            <Dropdown
+              items={(Object.keys(PRIORITY_NAME) as Priority[]).map((value) => ({ value, label: PRIORITY_NAME[value], adornment: <PriorityMark priority={value} /> }))}
+              value={priority}
+              onChange={setPriority}
+              title="Priority"
+              trigger={
+                <>
+                  <PriorityMark priority={priority} />
+                  <span className="truncate">{PRIORITY_NAME[priority]}</span>
+                </>
+              }
+            />
+            <label className="flex items-center gap-2 text-xs text-muted">
+              <span className="w-8 shrink-0">Start</span>
+              <input type="date" aria-label="Start date" value={startOn} onChange={(event) => setStartOn(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
+            </label>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              <span className="w-8 shrink-0">Due</span>
+              <input type="date" aria-label="Due date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} className={`${FIELD} min-w-0 flex-1`} />
+            </label>
           </div>
+          {state.labels.length > 0 && (
+            <div role="group" aria-label="Labels" className="flex flex-wrap gap-1.5">
+              {state.labels.map((label) => {
+                const on = chosen.includes(label.id);
+                return (
+                  <button key={label.id} type="button" aria-pressed={on} onClick={() => setLabelIds(on ? chosen.filter((id) => id !== label.id) : [...chosen, label.id])} className={tabPill(on)}>
+                    <LabelDot color={label.color} />
+                    {label.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {shelved !== undefined && (
             <p role="status" className="text-xs text-muted">{shelved.name} is archived, so the task will be in no project.</p>
           )}
@@ -178,13 +234,13 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
               The process hands a task in {statusName(statuses, status)} to {handedTo} as soon as it is created.
             </p>
           )}
+          {twin !== null && <TwinNotice twin={twin.twin} onOpen={onClose} onAnyway={() => void create(true)} />}
           {agent !== undefined && (
             <p role="status" className="rounded-md bg-raised px-3 py-2 text-xs">
               {agent.name} starts as soon as the task is created{squad === undefined ? "." : `, as the leader of ${squad.name}.`}
             </p>
           )}
         </form>
-      )}
     </Modal>
   );
 }

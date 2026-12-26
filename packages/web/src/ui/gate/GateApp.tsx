@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { parseGateRoute } from "../../gate";
 import type { InstanceConfig } from "../../instance";
-import { usePathname } from "../../router";
+import { usePathname } from "../../history";
 import { legalPublishable, legalTitle, type LegalDoc } from "../../legal";
 import { store } from "../../gateStore";
 import { Button, Spinner } from "../bits";

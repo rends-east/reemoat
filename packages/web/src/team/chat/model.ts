@@ -1,6 +1,6 @@
 import type { Channel } from "../messengers/types";
 import { decomposed, type Mention } from "../talk";
-import type { Run, TeamFile } from "../types";
+import type { Question, Run, TeamFile } from "../types";
 
 export interface Chat {
   id: string;
@@ -33,6 +33,7 @@ export interface ChatMessage {
   sender?: { id: string; name: string };
   via?: string;
   delivery?: "failed" | "unknown";
+  question?: Question;
 }
 
 export interface Queue {

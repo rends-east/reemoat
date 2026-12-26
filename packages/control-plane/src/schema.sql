@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS user_session_origins (
   user_agent TEXT
 );
 
--- An installation of the app: not a secret and not an authorization subject (relay/authorize.ts must not read it).
+-- An installation of the app: not a secret and not an authorization subject.
 CREATE TABLE IF NOT EXISTS devices (
   id         TEXT PRIMARY KEY,          -- dv_<hex>
   user_id    TEXT    NOT NULL,
@@ -138,7 +138,7 @@ CREATE TABLE IF NOT EXISTS trust_roots (
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_trust_roots_one_live ON trust_roots ((retired_at IS NULL)) WHERE retired_at IS NULL;
 
--- What a root said the signing keys are. The relay hands the newest to every daemon that dials; a version is never reused.
+-- What a root said the signing keys are. Enrollment hands a daemon the newest; a version is never reused.
 CREATE TABLE IF NOT EXISTS key_statements (
   version    INTEGER PRIMARY KEY,
   root_kid   TEXT    NOT NULL,
@@ -169,7 +169,7 @@ CREATE TABLE IF NOT EXISTS enrollment_codes (
 
 CREATE INDEX IF NOT EXISTS idx_enrollment_codes_machine ON enrollment_codes (machine_id);
 
--- The secret a daemon proves itself with when dialling the relay; retired, not deleted, on re-enrollment.
+-- The secret a daemon proves itself with to the team server; retired, not deleted, on re-enrollment.
 CREATE TABLE IF NOT EXISTS machine_tunnel_keys (
   id         TEXT PRIMARY KEY,           -- mt_<hex>
   machine_id TEXT    NOT NULL,
@@ -290,7 +290,7 @@ CREATE TABLE IF NOT EXISTS provisioning_keys (
 
 CREATE INDEX IF NOT EXISTS idx_provisioning_keys_prefix ON provisioning_keys (prefix);
 
--- Tunnel presence, written only by the relay, best-effort; read with a staleness window since a killed relay leaves rows.
+-- Kept for existing databases, written by nothing now: tunnel presence, best-effort; read with a staleness window since a killed relay leaves rows.
 CREATE TABLE IF NOT EXISTS relay_tunnels (
   machine_id       TEXT PRIMARY KEY,
   relay_id         TEXT    NOT NULL,
@@ -310,14 +310,14 @@ CREATE TABLE IF NOT EXISTS relay_instances (
   last_seen_at INTEGER NOT NULL
 );
 
--- A source machine's agents may message a target's (Q7.150). Both owned by created_by at creation; the relay reads the row per channel.
+-- A source machine's agents may message a target's (Q7.150). Both owned by created_by at creation.
 CREATE TABLE IF NOT EXISTS machine_links (
   id                TEXT PRIMARY KEY,   -- lk_<hex>
   source_machine_id TEXT    NOT NULL,
   target_machine_id TEXT    NOT NULL,
   created_by        TEXT    NOT NULL,
   created_at        INTEGER NOT NULL,
-  -- Kills every token minted for the link at once: the relay refuses it on the next channel.
+  -- No mint hands a revoked link out again.
   revoked_at        INTEGER
 );
 

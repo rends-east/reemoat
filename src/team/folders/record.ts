@@ -10,6 +10,10 @@ export interface CopyRecord {
   common: string;
   by: string;
   copy: Omit<Copy, "dir" | "cwd">;
+  /** Why it was not handed over, and since when. */
+  kept?: { why: string; at: number };
+  /** Handed over, and left only for what still runs from it. */
+  handed?: boolean;
 }
 
 /** The directory a copy sits in, and the record beside it. */

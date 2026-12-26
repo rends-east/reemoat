@@ -53,6 +53,8 @@ async function botView(db: pg.PoolClient, sight: Sight, row: pg.QueryResultRow):
     groups: row.groups_by === row.owner_id,
     link: row.link,
     problem: row.problem,
+    firstMessageAt: row.first_message_at === null ? null : Number(row.first_message_at),
+    waitingFirstMessage: ADAPTERS.get(row.kind)?.caps.awaitsFirst === true && row.status === "active" && row.first_message_at === null,
     installedBy: row.installed_by,
     linked: linked.rowCount !== 0,
     may: { remove: may, groups: may || row.owner_id === sight.userId },
@@ -123,11 +125,11 @@ async function store(ctx: Context, workspaceId: string, userId: string, agentId:
       } else {
         const other = mine.bot_key !== who.botKey;
         if (other) {
-          const gone = ["bot_talks", "bot_turns", "bot_outbox", "bot_incoming", "bot_codes", ...(adapter.caps.keepsLinksOnNewBot ? [] : ["bot_links"])];
+          const gone = ["bot_talks", "bot_turns", "bot_outbox", "bot_incoming", "bot_codes", ...(adapter.caps.keepsLinksOnNewBot ? [] : ["bot_links", "bot_unlinks"])];
           for (const table of gone) await unit.db.query(`DELETE FROM ${table} WHERE bot_id = $1`, [id]);
         }
         await unit.db.query(
-          "UPDATE bots SET bot_key = $2, name = $3, handle = $4, secrets = $5, status = 'active', problem = NULL, link = 'connecting', cursor = CASE WHEN $6 THEN NULL ELSE cursor END, installed_by = $7, generation = generation + 1 WHERE id = $1",
+          "UPDATE bots SET bot_key = $2, name = $3, handle = $4, secrets = $5, status = 'active', problem = NULL, link = 'connecting', first_message_at = NULL, cursor = CASE WHEN $6 THEN NULL ELSE cursor END, installed_by = $7, generation = generation + 1 WHERE id = $1",
           [id, who.botKey, who.name, who.handle, sealed, other, userId],
         );
       }
@@ -136,6 +138,7 @@ async function store(ctx: Context, workspaceId: string, userId: string, agentId:
           "INSERT INTO bot_links (id, bot_id, account, user_id, address, account_name, at) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (bot_id, account) DO UPDATE SET user_id = $4, address = $5",
           [newId("l"), id, account.account, userId, account.address, account.name, unit.now()],
         );
+        await unit.db.query("DELETE FROM bot_unlinks WHERE bot_id = $1 AND account = $2", [id, account.account]);
       }
       const bot = await heldBot(unit.db, workspaceId, id);
       await hint(unit, bot);
@@ -225,6 +228,7 @@ export async function unlink(ctx: Context, workspaceId: string, userId: string, 
     need(sight, "owner", "admin", "member");
     const link = (await unit.db.query("SELECT l.user_id, l.bot_id, b.kind, h.owner_id FROM bot_links l JOIN bots b ON b.id = l.bot_id JOIN agents a ON a.id = b.agent_id JOIN machines h ON h.id = a.machine_id WHERE l.id = $1 AND b.workspace_id = $2", [linkId, workspaceId])).rows[0];
     if (link === undefined || (link.user_id !== userId && !connects(sight, ADAPTERS.get(link.kind), link.owner_id))) throw notFound();
+    await unit.db.query("INSERT INTO bot_unlinks (bot_id, account, at) SELECT bot_id, account, $2 FROM bot_links WHERE id = $1 ON CONFLICT DO NOTHING", [linkId, unit.now()]);
     await unit.db.query("DELETE FROM bot_links WHERE id = $1", [linkId]);
     await unit.emitTo(workspaceId, "messenger.linked", { botId: link.bot_id }, [link.user_id], {});
   });

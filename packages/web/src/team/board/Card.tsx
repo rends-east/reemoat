@@ -1,14 +1,14 @@
 import { useAllowed } from "../processes/hooks";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, Copy, Hourglass, MoreHorizontal, Trash2, UserRound } from "lucide-react";
 import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { Badge, Dropdown, Icon, IconButton, Menu, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
+import { Badge, Dropdown, FIELD, Icon, IconButton, Menu, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
-import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, ProgressRing, StatusMark, taskKey } from "../parts";
+import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, PRIORITY_NAME, ProgressRing, StatusMark, taskKey } from "../parts";
 import { labelsOf } from "../ties";
 import { CardPulls } from "../git/Marks";
 import type { PullPair } from "../git/types";
 import { nameOf, useLooks } from "../views/context";
-import { isActive, type Task, type TaskStatus } from "../types";
+import { isActive, type Priority, type Task, type TaskStatus } from "../types";
 import { WakeMark } from "../squads/marks";
 import { assigneeItems, assigneeOf, SquadMark } from "./Assign";
 
@@ -22,6 +22,7 @@ export interface CardCalls {
   assign(task: Task, value: string): void;
   to(task: Task, status: TaskStatus): void;
   step(task: Task, way: Step): void;
+  set(task: Task, patch: { priority?: Priority; startOn?: string | null; dueOn?: string | null }): void;
   remove(task: Task): void;
 }
 
@@ -66,6 +67,15 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
   return (
     <article
       data-card={task.id}
+      onContextMenu={
+        !writes || calls === undefined
+          ? undefined
+          : (event) => {
+              event.preventDefault();
+              const actions = event.currentTarget.querySelector<HTMLButtonElement>('[aria-label^="Actions for"]');
+              if (actions?.getAttribute("aria-expanded") !== "true") actions?.click();
+            }
+      }
       onPointerDown={calls?.down === undefined ? undefined : (event) => calls.down!(event, task)}
       className={`group relative shrink-0 rounded-lg border bg-surface p-3 shadow-sm select-none [-webkit-touch-callout:none] ${
         chosen || selected === true ? "border-brand ring-2 ring-brand/35" : "border-edge hover:border-edge-strong"
@@ -200,6 +210,20 @@ function MoveMenu({ task, calls, ordered, removable, close }: { task: Task; call
           </span>
           {name}
         </button>
+      ))}
+      <p className={MENU_HEADING}>Priority</p>
+      {(Object.keys(PRIORITY_NAME) as Priority[]).filter((one) => one !== task.priority).map((priority) => (
+        <button key={priority} type="button" role="menuitem" className={row} onClick={act(() => calls.set(task, { priority }))}>
+          <PriorityMark priority={priority} />
+          {PRIORITY_NAME[priority]}
+        </button>
+      ))}
+      <p className={MENU_HEADING}>Dates</p>
+      {(["startOn", "dueOn"] as const).map((key) => (
+        <label key={key} className="flex items-center gap-2 px-2 py-1 text-xs text-muted">
+          <span className="w-8 shrink-0">{key === "startOn" ? "Start" : "Due"}</span>
+          <input type="date" aria-label={key === "startOn" ? "Start date" : "Due date"} value={task[key] ?? ""} onChange={(event) => calls.set(task, { [key]: event.target.value === "" ? null : event.target.value })} className={`${FIELD} min-w-0 flex-1`} />
+        </label>
       ))}
       {removable && (
         <button type="button" role="menuitem" className={`${row} text-danger`} onClick={act(() => calls.remove(task))}>

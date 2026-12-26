@@ -230,6 +230,11 @@ export interface RootEndorsement {
 
 export const MAX_STATEMENT_KEYS = 16;
 
+export const MAX_KEYSET_ENDORSEMENTS = 8;
+
+/** How many roots back a daemon may be and still follow the handovers to the live one: announced that deep, followed that far. */
+export const MAX_ROOT_HANDOVERS = 4;
+
 /** Call only after verifySignature. An unusable key is dropped, as at enrollment, so `keys` may come back empty. */
 export function parseKeysetStatement(payloadJson: string): KeysetStatement | null {
   const fields = parseObject(payloadJson);

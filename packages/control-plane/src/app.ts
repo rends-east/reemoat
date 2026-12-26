@@ -7,16 +7,9 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { ALL_SCOPES, AUTH_LEEWAY_MS, HANDOFF_SCOPE, LINK_SCOPE, type Scope } from "../../../src/auth.js";
 import { bearerToken, boundedInt, describeError, gzipResponses, jsonError, readJsonObject } from "../../../src/http.js";
-import {
-  RELAY_PROTOCOL_MIN_VERSION,
-  RELAY_PROTOCOL_VERSION,
-  parseAgentClis,
-  parseMachineKey,
-} from "../../../src/relay/protocol.js";
 import { MAX_STATEMENT_KEYS, jwkThumbprint, signToken, x25519Jwk, type TokenClaims } from "../../../src/token.js";
-import { approvalsBy, approvalsFor, isApproved, keepApprovals, keyOfRef, readApprovals, waitingFor } from "./approvals.js";
-import { deviceKeyFor, liveDeviceFor, startsApproved } from "./devices.js";
-import { machineKeyFor, setMachineKey } from "./machinekeys.js";
+import { deviceKeyFor, liveDeviceFor } from "./devices.js";
+import { machineKeyFor, parseMachineKey, setMachineKey } from "./machinekeys.js";
 import {
   activePublicKeys,
   burnMachineCodes,
@@ -94,6 +87,7 @@ import { checkEmailAddress, MAX_EMAIL_CHARS } from "./mail/address.js";
 import { mailAccepts, mailHealth, NOTICE_INTERVAL_MS, sentRecently, type MailSender } from "./mail/outbox.js";
 import {
   emailChanged,
+  workspaceInvitation,
   emailVerify,
   invitation,
   lifetimeText,
@@ -179,7 +173,6 @@ import {
   ownerDisabledMachineIds,
   writeMachineLimit,
 } from "./quota.js";
-import type { RelayView } from "./relay/registry.js";
 import {
   checkPasswordPolicy,
   generatePassword,
@@ -197,7 +190,6 @@ import {
   listDevices,
   readDeviceId,
   readDeviceInput,
-  readDevicePublicKey,
   revokeDevice,
   signedInBeside,
 } from "./devices.js";
@@ -224,7 +216,7 @@ import {
   writeKey,
 } from "./throttle.js";
 
-// AGPL section 13 source offer: change SOURCE_URL if you run a modified copy. relaycheck pins VERSION to package.json.
+// AGPL section 13 source offer: change SOURCE_URL if you run a modified copy. identitycheck pins VERSION to package.json.
 const SOURCE_URL = "https://github.com/rends-east/reemoat";
 const VERSION = "0.15.0";
 
@@ -252,7 +244,7 @@ export function drainDeferred(): number {
 
 export const DEFAULT_TOKEN_TTL_SECONDS = 300;
 
-/** A link capability's life: revocation is the relay reading the row per channel, not expiry (Q7.150). */
+/** A link capability's life. Nothing reads its row per request any more, so a revoked link's token lasts this long (Q7.150). */
 export const LINK_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60;
 
 
@@ -262,7 +254,7 @@ export const MIN_TOKEN_TTL_SECONDS = (2 * AUTH_LEEWAY_MS) / 1000;
 const ENROLLMENT_CODE_TTL_MS = 60 * 60 * 1000;
 
 const API_KEY_PREFIX = "rk_";
-// Hand mirror of GATE_SCREENS in web/src/gate.ts and LEGAL_DOCS in web/src/legal.ts; relaycheck compares them.
+// Hand mirror of GATE_SCREENS in web/src/gate.ts and LEGAL_DOCS in web/src/legal.ts; identitycheck compares them.
 const GATE_SCREEN_PATHS = ["register", "confirm", "forgot", "reset", "verify"] as const;
 const LEGAL_DOC_PATHS = ["terms", "acceptable-use", "privacy"] as const;
 
@@ -301,16 +293,12 @@ export interface ControlPlaneOptions {
   db: DatabaseSync;
   issuer: string;
   tokenTtlSeconds: number;
-  relayUrl?: string | null;
-  // Browser origin per relay_id; absent means relayUrl is the only relay. Daemons always dial relayUrl.
-  relayUrls?: Record<string, string> | null;
   // Env only, never a SETTING_KEYS row: the CSP connect-src is built from it once, at construction.
   pluginCatalogueUrl?: string | null;
   appDownloadUrl?: string | null;
   // The gate bundle: sign-up and recovery screens, legal documents and the handoff page. Null serves no HTML.
   gateRoot?: string | null;
   legalDocuments?: boolean;
-  relay?: RelayView | null;
   bootstrapScript?: string | null;
   // No route awaits a send, so a mailer that never resolves cannot change a route's status or timing.
   mail?: MailSender | null;
@@ -380,17 +368,13 @@ interface GoogleState {
 const MACHINE_HIDDEN =
   "this machine is hidden from this device. Let the device in on that computer, under Settings → Privacy";
 
-const DEVICE_WAITING = "this device is waiting to be approved itself — approve it from one you already use";
 const NO_DEVICE_TO_SHOW = "this sign-in names no device, so the machine would be hidden from it too";
 
 export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv> {
   const { db, issuer, tokenTtlSeconds } = options;
-  const relayUrl = options.relayUrl ?? null;
-  const relayUrls = options.relayUrls ?? null;
   const pluginCatalogueUrl = options.pluginCatalogueUrl ?? null;
   const appDownloadUrl = options.appDownloadUrl ?? null;
   const legalDocuments = options.legalDocuments ?? false;
-  const relay = options.relay ?? null;
   const trustedProxyHops = options.trustedProxyHops ?? DEFAULT_TRUSTED_PROXY_HOPS;
   const gateRoot = options.gateRoot ?? null;
   const servesGate = gateRoot !== null && existsSync(gateRoot);
@@ -400,9 +384,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   app.use("*", gzipResponses());
 
   // Headers above every route, since a use registered below a route handler never runs for it. HTML is no-cache and hashed assets immutable, decided by the served type.
-  // CSP on documents only, no HSTS (TLS ends at a proxy); connect-src lists the relay as https and wss, which CSP treats as different sources.
-  const relayOrigins = connectOrigins(relayUrl, relayUrls);
-  // The manifest origin goes in img-src as well as connect-src: manifests are fetched, icons are drawn as images.
+  // CSP on documents only, no HSTS (TLS ends at a proxy). Manifests are fetched and their icons drawn, so that origin is in both.
   const catalogueOrigin = originOf(pluginCatalogueUrl);
   const marketOrigins = catalogueOrigin === null ? "" : ` ${catalogueOrigin} ${PLUGIN_MANIFEST_ORIGIN}`;
   const marketImages = catalogueOrigin === null ? "" : ` ${PLUGIN_MANIFEST_ORIGIN}`;
@@ -413,7 +395,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' blob:${marketImages}`,
     "font-src 'self'",
-    `connect-src 'self'${relayOrigins}${marketOrigins} ${MODEL_CATALOGUE_ORIGIN}`,
+    `connect-src 'self'${marketOrigins} ${MODEL_CATALOGUE_ORIGIN}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -444,8 +426,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return callerAddressOf(c.req.header("x-forwarded-for"), incoming?.socket?.remoteAddress, trustedProxyHops);
   };
 
-  const relayOnline = (machineId: string): boolean => relay !== null && relay.isOnline(machineId);
-
   const lastSeenStmt = db.prepare("SELECT at FROM machine_last_seen WHERE machine_id = ?");
   const lastSeenAt = (machineId: string): number | null => {
     try {
@@ -455,15 +435,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       // Bookkeeping, not authorization: null is the honest cannot-tell.
       return null;
     }
-  };
-
-  // For browsers only: daemons keep the shared relayUrl for life. No map, no tunnel or an unmapped slot all fall back to it.
-  const relayUrlFor = (machineId: string): string | null => {
-    if (relay === null || relayUrls === null) return relayUrl;
-    const slot = relay.relayFor(machineId);
-    if (slot === null) return relayUrl;
-    // Object.hasOwn, so a slot named like a prototype member cannot resolve to an inherited function.
-    return Object.hasOwn(relayUrls, slot) ? relayUrls[slot]! : relayUrl;
   };
 
   const throttle = new LoginThrottle();
@@ -480,7 +451,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const credentialOf = (caller: Caller): string => caller.sessionId ?? caller.apiKeyId ?? caller.userId;
 
   // Null means carry on. Recorded with fail, since a legitimate write is still a write.
-  // There are **twenty-eight** call sites; relaycheck compares that word with the calls.
+  // There are **twenty-six** call sites; identitycheck compares that word with the calls.
   const spendWrite = (c: Context, what: string): Response | null => {
     const caller = c.get("caller");
     // The credential's own first: a stolen sign-in that floods a route must not hold its owner out of it (Q1.667).
@@ -500,8 +471,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const adminMachine = (row: Record<string, unknown>): Record<string, unknown> =>
     adminMachineProjection(
       row,
-      relayUrlFor,
-      relayOnline,
       (id) => machineStanding(db, id)?.over ?? false,
       (id) => {
         const owner = ownerOf(db, id);
@@ -552,7 +521,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const noticeAlreadySent = (emailFolded: string, now: number): boolean =>
     mail !== null && sentRecently(db, emailFolded, "register_notice", NOTICE_INTERVAL_MS, now);
 
-  // Only a throw is unhealthy (a relay may create the schema before any key). database is a token, never driver text, which carries the file path.
+  // Only a throw is unhealthy (a process may create the schema before any key). database is a token, never driver text, which carries the file path.
   const healthRead = db.prepare("SELECT 1 AS ok FROM signing_keys LIMIT 1");
   app.get("/health", (c) => {
     let database = "ok";
@@ -1102,7 +1071,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       return jsonError(c, 503, "no_signing_key", "this control plane has no signing key");
     }
 
-    // Minted even with no relay, so switching a relay on later needs no re-enrollment.
+    // What the daemon presents to the team server, which asks GET /v1/machine whose it is.
     const tunnelKey = issueTunnelKey(db, machineId);
 
     // The one place a machine key pin is replaced: redeeming a code means the machine is starting again.
@@ -1117,11 +1086,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       root: root === null ? null : { kid: root.kid, jwk: root.jwk },
       keyset: announcedKeyset(db).statement,
       tunnelKey,
-      relay: relayUrl === null ? null : { url: relayUrl },
-      // Said here because it must stand before the first dial: a machine hidden from its owner's devices starts with its lock on (Q1.665).
-      deviceLock: visibilityOf(db, machineId).mode === "listed",
-      // A provisioned machine's owner has no terminal on it: with every device lost, nobody could open it again (Q1.668).
-      deviceApproval: !(typeof enroller === "string" && enroller.startsWith("pk_")),
       serverTime: now,
     });
   });
@@ -1690,7 +1654,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     );
   });
 
-  // Carries its own credential, a machine's tunnel key, so it sits above THE LINE; refused as the relay's tunnel endpoint refuses.
+  // Carries its own credential, a machine's tunnel key, so it sits above THE LINE.
   app.get("/v1/machine", (c) => {
     const presented = bearerToken(c.req.header("authorization"));
     const machineId = presented === null ? null : resolveTunnelKey(db, presented);
@@ -1717,6 +1681,18 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (!Array.isArray(ids) || ids.length > 200 || !ids.every((id) => typeof id === "string")) return jsonError(c, 400, "bad_request", "ids is a list of at most 200 account ids");
     const live = db.prepare("SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL");
     return c.json({ live: (ids as string[]).filter((id) => live.get(id) !== undefined) });
+  });
+
+  // The team server's too: it writes the invitation and only this server sends mail.
+  app.post("/v1/internal/mail/invitation", bodyLimit({ maxSize: PUBLIC_BODY_LIMIT_BYTES, onError: payloadTooLarge }), async (c) => {
+    if (teamKeyHash === null) return jsonError(c, 404, "not_found", "not found");
+    const presented = bearerToken(c.req.header("authorization"));
+    if (presented === null || !credentialMatches(presented, teamKeyHash)) return jsonError(c, 401, "invalid_api_key", "invalid API key");
+    const sent = await readJsonObject(c);
+    const [to, workspace, inviter, url] = ["to", "workspace", "inviter", "url"].map((field) => (typeof sent?.[field] === "string" ? String(sent[field]).slice(0, 2_000) : ""));
+    if (!to || !workspace || !url || !/^https?:\/\/\S+$/.test(url)) return jsonError(c, 400, "bad_request", "to, workspace and url are required");
+    if (!mailConfigured(db).configured) return c.json({ mailed: false });
+    return c.json({ mailed: send(to, "workspace_invite", workspaceInvitation({ workspace, inviter: inviter ?? "", url }), Date.now() + INVITE_TTL_MS) });
   });
 
   // THE LINE: every route registered below needs a credential. A new public route goes above it.
@@ -2290,7 +2266,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
   app.get("/v1/me/devices", (c) => {
     const caller = c.get("caller");
-    const mayRead = isApproved(db, caller) === true;
     return c.json({
       devices: listDevices(db, caller.userId).map((row) => ({
         id: row.id,
@@ -2302,11 +2277,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         // False for a row from before keys and for a lost key alike.
         hasKey: row.hasKey,
         keySetAt: row.keySetAt,
-        // The public half, so a computer can be told which key to let in; what it lets in is compared by eye there (Q1.665).
-        // To an approved caller, or of its own: whoever can name a device's key may sign in as that device (adoptable).
-        publicKey: mayRead || row.id === caller.deviceId ? row.publicKey : null,
-        // False until somebody says from an approved device that it is theirs (Q1.668).
-        approved: row.approved,
         current: caller.deviceId !== null && row.id === caller.deviceId,
       })),
       limit: MAX_DEVICES_PER_USER,
@@ -2314,7 +2284,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   });
 
   // Scoped to the caller; missing, retired and not yours are all 404, before a password is asked for. None is asked for
-  // to give up the device you hold (Q1.667), or from an approved device to turn away one still waiting (Q1.668).
+  // to give up the device you hold (Q1.667).
   app.delete("/v1/me/devices/:id", async (c) => {
     const writeGuard = spendWrite(c, "device_revoke");
     if (writeGuard !== null) return writeGuard;
@@ -2322,54 +2292,13 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const caller = c.get("caller");
     const id = c.req.param("id");
     const own = id === caller.deviceId && !signedInBeside(db, caller.userId, id, caller.sessionId);
-    const turnedAway = caller.via === "session" && isApproved(db, caller) === true && isApproved(db, { userId: caller.userId, apiKeyId: null, deviceId: id }) === false;
-    if (!own && !turnedAway && liveDeviceFor(db, caller.userId, id) !== null) {
+    if (!own && liveDeviceFor(db, caller.userId, id) !== null) {
       const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
       if (refused !== null) return refused;
     }
     const revoked = revokeDevice(db, caller.userId, id);
     if (revoked === null) return jsonError(c, 404, "device_not_found", "no such device");
     return c.json({ revoked: true, sessionsRevoked: revoked.sessionsRevoked });
-  });
-
-  // What an approved app has to say about the account's other keys, and what it has said (Q1.668).
-  app.get("/v1/me/approvals", (c) => {
-    const caller = c.get("caller");
-    const key = caller.deviceId === null ? null : deviceKeyFor(db, caller.deviceId);
-    const approved = isApproved(db, caller);
-    return c.json({
-      approved,
-      // Another waiting device is nobody's to answer for, so it is not told who else waits.
-      waiting: approved === true ? waitingFor(db, caller.userId) : [],
-      made: key === null ? [] : approvalsBy(db, caller.userId, key),
-    });
-  });
-
-  // Marks a key as the account's and keeps what this device says of it to each machine. The server can make no such word itself.
-  app.post("/v1/me/approvals", async (c) => {
-    const writeGuard = spendWrite(c, "approval");
-    if (writeGuard !== null) return writeGuard;
-
-    const caller = c.get("caller");
-    const by = caller.deviceId === null ? null : deviceKeyFor(db, caller.deviceId);
-    if (caller.via !== "session" || by === null) {
-      return jsonError(c, 409, "device_required", "only a signed-in device can approve another");
-    }
-    if (isApproved(db, caller) !== true) {
-      return jsonError(c, 403, "device_waiting", DEVICE_WAITING);
-    }
-    const body = await readJsonObject(c);
-    const ref = body?.["ref"];
-    const publicKey = readDevicePublicKey(body?.["publicKey"]);
-    const entries = readApprovals(body?.["vouches"]);
-    if (typeof ref !== "string" || publicKey === null || entries === null) {
-      return jsonError(c, 400, "bad_request", "ref, publicKey and vouches are required");
-    }
-    const held = keyOfRef(db, caller.userId, ref);
-    if (held === null) return jsonError(c, 404, "approval_not_found", "nothing of yours is waiting under that id");
-    // The code compared on two screens is of the key: another key since is another code.
-    if (held !== publicKey) return jsonError(c, 409, "approval_key_changed", "it has another key since — compare its code again");
-    return c.json({ approved: true, kept: keepApprovals(db, caller.userId, by, { ref, publicKey }, entries) });
   });
 
   app.delete("/v1/me/sessions/:id", async (c) => {
@@ -2392,9 +2321,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   // Your own API keys: only the holder lists and revokes them (Q1.631).
 
   app.get("/v1/me/keys", (c) => {
-    const caller = c.get("caller");
-    const mayRead = isApproved(db, caller) === true;
-    return c.json({ keys: apiKeyRows(db, caller.userId).map((row) => (mayRead || row.id === caller.apiKeyId ? row : { ...row, publicKey: null })) });
+    return c.json({ keys: apiKeyRows(db, c.get("caller").userId) });
   });
 
   app.delete("/v1/me/keys/:keyId", (c) => {
@@ -2440,36 +2367,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       Date.now(),
     );
     return c.json({ apiKey: key.key }, 201);
-  });
-
-  // The X25519 key a script dials with, held on the key's own row so it ends with the key (Q1.661). Only the key asking binds itself.
-  app.put("/v1/me/keys/current/binding", async (c) => {
-    const writeGuard = spendWrite(c, "key_bind");
-    if (writeGuard !== null) return writeGuard;
-
-    const caller = c.get("caller");
-    if (caller.apiKeyId === null) {
-      return jsonError(c, 409, "binding_needs_api_key", "a signed-in device binds its key on its device — only an API key binds one here");
-    }
-    const body = await readJsonObject(c);
-    if (!body) return jsonError(c, 400, "bad_request", "expected a JSON object body");
-    const publicKey = readDevicePublicKey(body["publicKey"]);
-    if (publicKey === null) return jsonError(c, 400, "bad_request", "publicKey is an X25519 public key, 43 characters of unpadded base64url");
-    const replace = body["replace"];
-    if (replace !== undefined && typeof replace !== "boolean") return jsonError(c, 400, "bad_request", "replace is true or false");
-
-    const bound = bindApiKey(db, caller.userId, caller.apiKeyId, publicKey, replace === true);
-    if (bound.kind === "revoked") return jsonError(c, 401, "api_key_revoked", "this API key has been revoked");
-    if (bound.kind === "elsewhere") {
-      return jsonError(
-        c,
-        409,
-        "key_bound_elsewhere",
-        "this API key is already bound to another installation's key — give each installation its own API key, or send replace: true",
-        { keySetAt: bound.keySetAt },
-      );
-    }
-    return c.json({ keyId: caller.apiKeyId, bound: true, keySetAt: bound.keySetAt, replaced: bound.kind === "replaced" });
   });
 
   // With the password, whichever credential asks: the address is what a password is reset through (Q1.667, Q1.403).
@@ -2664,10 +2561,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       if (id.startsWith("pk_")) return "a provisioning key";
       return enrolledByName.get(id) ?? "a deleted account";
     };
-    const approved = isApproved(db, caller);
     return c.json({
-      // On the listing every app already asks for, so nothing else is polled: whether this one waits, and how many wait for it.
-      approval: { approved, waiting: approved === true && caller.via === "session" ? waitingFor(db, caller.userId).length : 0 },
       // Named so the owner can still retire one, and so the computer itself can ask to be shown again.
       hidden: rows
         .filter((row) => hiddenIds.has(String(row["id"])))
@@ -2685,10 +2579,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         overLimit: overLimit.has(String(row["id"])),
         ownerDisabled: ownerDisabled.has(String(row["id"])),
         scopes: parseScopes(String(row["scopes"])),
-        relayUrl: relayUrlFor(String(row["id"])),
-        relayOnline: relayOnline(String(row["id"])),
         lastSeenAt: lastSeenAt(String(row["id"])),
-        // What POST /v1/tokens would name, said here too: an app holding another key learns of the change on the listing it already asks for.
+        // What POST /v1/tokens would name, said here too.
         key: row["machine_key"] == null ? null : String(row["machine_key"]),
         enrolledBy: enrolledByFor(String(row["enrolled_by"] ?? ""), row["enrolled_at"] !== null),
         // The owner's alone: a grantee is shown none of them, so draws no switch it could not throw.
@@ -2757,8 +2649,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           overLimit: false,
           ownerDisabled: false,
           scopes: [...ALL_SCOPES],
-          relayUrl,
-          relayOnline: false,
           agentMessaging: accountMessaging(db, caller.userId).on,
           agentMessagingMachine: true,
           agentMessagingIsolated: false,
@@ -2816,11 +2706,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const mode = given.mode === undefined ? held.mode : (given.mode as "all" | "listed");
     const ref = callerRef(caller);
     if (mode === "listed" && ref === null) return jsonError(c, 409, "device_required", NO_DEVICE_TO_SHOW);
-    // Else it could hide every machine from the devices that would turn it away; showing one to all is the way back (Q1.668).
-    const showsOnly = given.mode === "all" && given.devices === undefined && given.agents === undefined;
-    if (!showsOnly && isApproved(db, caller) !== true && !startsApproved(db, caller.userId, null)) {
-      return jsonError(c, 403, "device_waiting", DEVICE_WAITING);
-    }
     const named = Array.isArray(given.devices) ? (given.devices as string[]) : held.devices;
     const agents = given.agents === undefined ? agentsChoice(db, owned.id) : (given.agents as boolean | null);
     const now = Date.now();
@@ -2828,7 +2713,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     try {
       // The asking device is always on the list, or this request would hide the machine from whoever made it.
       writeVisibility(db, owned.id, { mode, devices: ref === null ? [] : ownRefs(db, owned.userId, [ref, ...named]), agents }, now);
-      // Ended here, so the relay refuses the other machines before their daemons hear, as isolating does (Q1.654).
+      // Ended here in the write itself, as isolating does, so no later mint hands these links out again (Q1.654).
       if (!visibilityOf(db, owned.id).agents) {
         db.prepare("UPDATE machine_links SET revoked_at = ? WHERE revoked_at IS NULL AND target_machine_id = ?").run(now, owned.id);
       }
@@ -3119,18 +3004,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       return jsonError(c, 403, "no_scopes", "this grant carries no usable scopes");
     }
 
-    // An API key binds the key on its own row, else it is unbound and good on loopback alone; a signed-in installation without one is refused.
-    const deviceKey =
-      caller.apiKeyId !== null ? apiKeyDeviceKey(db, caller.apiKeyId) : caller.deviceId === null ? null : deviceKeyFor(db, caller.deviceId);
-    if (caller.deviceId !== null && deviceKey === null) {
-      return jsonError(
-        c,
-        409,
-        "device_key_required",
-        "this installation has not registered a device key, so no capability can be bound to it",
-      );
-    }
-
     const nowSeconds = Math.floor(Date.now() / 1000);
     const claims: TokenClaims = {
       iss: issuer,
@@ -3143,11 +3016,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       nbf: nowSeconds,
       exp: nowSeconds + tokenTtlSeconds,
       scp: scopes,
-      // RFC 7800 confirmation: the daemon compares it with the handshake's static key, using the thumbprint function in src/token.ts.
-      ...(deviceKey === null ? {} : { cnf: { jkt: jwkThumbprint(x25519Jwk(Buffer.from(deviceKey, "base64url"))) } }),
-      // Advisory, never a decision, and only so a refusal can name an
-      // installation somebody can go and look at: a bound key is named by its own id.
-      ...(caller.deviceId !== null ? { dev: caller.deviceId } : deviceKey !== null && caller.apiKeyId !== null ? { dev: caller.apiKeyId } : {}),
     };
 
     return c.json({
@@ -3157,13 +3025,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       machine: {
         id: machineId,
         name: String(machine["name"]),
-        relayUrl: relayUrlFor(machineId),
-        relayOnline: relayOnline(machineId),
-        // The static key the machine must answer with; null until it announces one, and the client never falls back without it.
-        key: machineKeyFor(db, machineId),
       },
-      // What the account's other devices said of the key named above, for the machine to weigh (Q1.668).
-      vouches: deviceKey === null ? [] : approvalsFor(db, caller.userId, { ref: callerRef(caller) ?? "", publicKey: deviceKey }, machineId),
       // So a client can tell "my clock is wrong" from "the token was refused".
       serverTime: Date.now(),
     });
@@ -3174,7 +3036,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return typeof value === "boolean" ? value : null;
   };
 
-  // Off revokes in the write's own transaction, so the relay refuses every outstanding link token before any daemon hears (Q1.654).
+  // Off revokes in the write's own transaction, so no later mint hands an outstanding link out again (Q1.654).
   // tasksMove alone is a write of that switch: links keep messaging, and the next mint drops task:handoff from them (Q2.269).
   app.put("/v1/me/permissions", async (c) => {
     const writeGuard = spendWrite(c, "permissions");
@@ -3234,7 +3096,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     db.exec("BEGIN");
     try {
       writeMachineMessaging(db, owned.id, next, at);
-      // Isolated ends its links as off does, so the relay refuses both directions before its daemon hears (Q1.654).
+      // Isolated ends its links as off does, both directions (Q1.654).
       if (!next.on || next.isolated) {
         db.prepare(
           "UPDATE machine_links SET revoked_at = ? WHERE revoked_at IS NULL AND " +
@@ -3383,8 +3245,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           id: claims.lnk,
           token: signToken(claims, signing.kid, signing.privateKey),
           expiresAt: claims.exp * 1000,
-          target: { id: target.id, name: target.name, key: target.key, relayUrl: relayUrlFor(target.id) },
-          vouches: approvalsFor(db, caller.userId, { ref: source.id, publicKey: sourceKey }, target.id),
+          // Null for good: a daemon of an earlier version reads the field.
+          target: { id: target.id, name: target.name, key: target.key, relayUrl: null },
         };
       }),
       messaging: true,
@@ -4028,71 +3890,11 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       machines: rows.map((row) =>
         adminMachineProjection(
           row,
-          relayUrlFor,
-          relayOnline,
           (id) => overLimit.has(id),
           (id) => owners.get(id) ?? null,
           lastSeenAt,
         ),
       ),
-    });
-  });
-
-  app.get("/v1/admin/relay", requireAdmin, (c) => {
-    const tunnels = relay === null ? [] : relay.stats();
-    // Relay ids holding tunnels but missing from the routing map; empty when no map is configured.
-    const unmapped =
-      relayUrls === null
-        ? []
-        : [...new Set(tunnels.map((tunnel) => tunnel.relayId))].filter((id) => !Object.hasOwn(relayUrls, id)).sort();
-    return c.json({
-      enabled: relay !== null,
-      url: relayUrl,
-      relayUrls,
-      unmapped,
-      tunnels,
-    });
-  });
-
-  // Build inventory off the tunnel handshake, not a daemon request (Q1.9); offline machines are included on purpose.
-  app.get("/v1/admin/fleet", requireAdmin, (c) => {
-    const rows = db
-      .prepare(
-        `SELECT m.id, m.name, m.daemon_version, m.daemon_protocol, m.daemon_agents, m.daemon_keyset, m.daemon_seen_at,
-                m.revoked_at, mo.label AS label
-           FROM machines m
-           LEFT JOIN machine_owners mo ON mo.machine_id = m.id
-          ORDER BY m.name`,
-      )
-      .all();
-
-    const machines = rows.map((row) => ({
-      id: String(row["id"]),
-      name: String(row["name"]),
-      label: typeof row["label"] === "string" ? row["label"] : null,
-      revoked: row["revoked_at"] !== null,
-      version: typeof row["daemon_version"] === "string" ? row["daemon_version"] : null,
-      protocol: typeof row["daemon_protocol"] === "number" ? row["daemon_protocol"] : null,
-      agents: typeof row["daemon_agents"] === "string" ? parseAgentClis(row["daemon_agents"]) : null,
-      // The statement it held when it dialled, so one dial behind what it holds now; null from a daemon that does not say.
-      keyset: typeof row["daemon_keyset"] === "number" ? row["daemon_keyset"] : null,
-      seenAt: typeof row["daemon_seen_at"] === "number" ? row["daemon_seen_at"] : null,
-    }));
-
-    const byProtocol: Record<string, number> = {};
-    for (const machine of machines) {
-      if (machine.revoked) continue;
-      const key = machine.protocol === null ? "unknown" : String(machine.protocol);
-      byProtocol[key] = (byProtocol[key] ?? 0) + 1;
-    }
-
-    const stated = newestStatement(db);
-    return c.json({
-      relay: { protocol: RELAY_PROTOCOL_VERSION, oldestAccepted: RELAY_PROTOCOL_MIN_VERSION },
-      controlPlane: { version: VERSION },
-      keyset: stated === null ? null : { version: stated.version, issuedAt: stated.createdAt },
-      byProtocol,
-      machines,
     });
   });
 
@@ -4123,10 +3925,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     );
   });
 
-  // The switch: the next token is signed by the oldest key left. `behind` counts machines dialled in that have not been
-  // offered the statement in force before it, which is who would be handed a token signed by a key they do not hold yet.
+  // The switch: the next token is signed by the oldest key left. `behind` counts enrolled machines that were never handed
+  // the statement in force before it, which is who would be handed a token signed by a key they do not hold.
   app.delete("/v1/admin/signing-keys/:kid", requireAdmin, (c) => {
-    const behind = machinesBehind(db, newestStatement(db), relayOnline);
+    const behind = machinesBehind(db, newestStatement(db));
     const result = retireKey(db, issuer, c.req.param("kid"), c.req.query("force") === "1" ? 0 : behind);
     if (result.ok) {
       return c.json({
@@ -4154,8 +3956,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         c,
         409,
         "machines_behind",
-        `${behind} machine(s) dialled in have not been offered the statement naming the key that would sign next, ` +
-          "and would refuse every token it signs; wait for their next dial, or retire with ?force=1",
+        `${behind} machine(s) have not been handed the statement naming the key that would sign next, ` +
+          "and would refuse every token it signs; enroll them again, or retire with ?force=1",
         { behind },
       );
     }
@@ -4528,8 +4330,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 // One shape for a machine wherever an admin route returns one.
 function adminMachineProjection(
   row: Record<string, unknown>,
-  relayUrlFor: (machineId: string) => string | null,
-  online: (machineId: string) => boolean,
   overLimit: (machineId: string) => boolean,
   ownerFor: (machineId: string) => { userId: string; label: string } | null,
   /** When the machine was last connected, or null if no tunnel was ever recorded (never zero). */
@@ -4541,8 +4341,6 @@ function adminMachineProjection(
     name: String(row["name"]),
     enrolled: row["enrolled_at"] !== null && row["enrolled_at"] !== undefined,
     revoked: row["revoked_at"] !== null && row["revoked_at"] !== undefined,
-    relayUrl: relayUrlFor(id),
-    relayOnline: online(id),
     overLimit: overLimit(id),
     owner: ownerFor(id),
     lastSeenAt: lastSeen(id),
@@ -4775,7 +4573,7 @@ function readLabel(raw: unknown): { ok: true; label: string } | { ok: false; mes
 // Never key_hash, nor the bound key itself; revoked rows are listed rather than filtered, so a leaked key can be seen dead.
 function apiKeyRows(db: DatabaseSync, userId: string): Record<string, unknown>[] {
   return db
-    .prepare("SELECT id, prefix, created_at, revoked_at, last_used_at, public_key, key_set_at, approved FROM api_keys WHERE user_id = ? ORDER BY created_at ASC")
+    .prepare("SELECT id, prefix, created_at, revoked_at, last_used_at, public_key, key_set_at FROM api_keys WHERE user_id = ? ORDER BY created_at ASC")
     .all(userId)
     .map((row) => ({
       id: String(row["id"]),
@@ -4784,38 +4582,11 @@ function apiKeyRows(db: DatabaseSync, userId: string): Record<string, unknown>[]
       revokedAt: row["revoked_at"] === null ? null : Number(row["revoked_at"]),
       lastUsedAt: row["last_used_at"] === null ? null : Number(row["last_used_at"]),
       bound: row["public_key"] !== null,
-      publicKey: row["public_key"] === null ? null : String(row["public_key"]),
       keySetAt: row["key_set_at"] === null ? null : Number(row["key_set_at"]),
-      approved: Number(row["approved"]) === 1,
     }));
 }
 
-type KeyBinding =
-  | { kind: "same" | "bound" | "replaced"; keySetAt: number }
-  | { kind: "elsewhere"; keySetAt: number | null }
-  | { kind: "revoked" };
-
-// One conditional write over the key as read, so two first runs at once cannot both believe they bound it.
-function bindApiKey(db: DatabaseSync, userId: string, keyId: string, publicKey: string, replace: boolean, now = Date.now()): KeyBinding {
-  const row = db.prepare("SELECT public_key, key_set_at FROM api_keys WHERE id = ? AND user_id = ? AND revoked_at IS NULL").get(keyId, userId);
-  if (row === undefined) return { kind: "revoked" };
-  const held = row?.["public_key"] === null || row?.["public_key"] === undefined ? null : String(row["public_key"]);
-  const heldAt = row?.["key_set_at"] === null || row?.["key_set_at"] === undefined ? null : Number(row["key_set_at"]);
-  if (held === publicKey && heldAt !== null) return { kind: "same", keySetAt: heldAt };
-  if (held !== null && !replace) return { kind: "elsewhere", keySetAt: heldAt };
-  const changed = db
-    .prepare("UPDATE api_keys SET public_key = ?, key_set_at = ?, approved = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND public_key IS ?")
-    .run(publicKey, now, startsApproved(db, userId, null) ? 1 : 0, keyId, userId, held);
-  if (Number(changed.changes) !== 1) return { kind: "elsewhere", keySetAt: null };
-  return { kind: held === null ? "bound" : "replaced", keySetAt: now };
-}
-
-function apiKeyDeviceKey(db: DatabaseSync, keyId: string): string | null {
-  const value = db.prepare("SELECT public_key FROM api_keys WHERE id = ? AND revoked_at IS NULL").get(keyId)?.["public_key"];
-  return typeof value === "string" ? value : null;
-}
-
-/** How stale last_used_at may get before a request writes it; exported for relaycheck. */
+/** How stale last_used_at may get before a request writes it; exported for identitycheck. */
 export const KEY_TOUCH_INTERVAL_MS = 60_000;
 
 function passwordChangedAt(db: DatabaseSync, userId: string): number | null {
@@ -4866,24 +4637,6 @@ function originOf(url: string | null): string | null {
   } catch {
     return null;
   }
-}
-
-function connectOrigins(relayUrl: string | null, relayUrls: Record<string, string> | null): string {
-  const sources = new Set<string>();
-  // Every relay, as its origin and its ws or wss form: CSP matches the scheme, and a token may name any relay.
-  for (const candidate of [relayUrl, ...Object.values(relayUrls ?? {})]) {
-    if (candidate === null || candidate.length === 0) continue;
-    let parsed: URL;
-    try {
-      parsed = new URL(candidate);
-    } catch {
-      continue;
-    }
-    const socket = parsed.protocol === "http:" ? "ws:" : "wss:";
-    sources.add(parsed.origin);
-    sources.add(`${socket}//${parsed.host}`);
-  }
-  return sources.size === 0 ? "" : ` ${[...sources].join(" ")}`;
 }
 
 // deploycheck counts this token in deploy/bootstrap.sh.

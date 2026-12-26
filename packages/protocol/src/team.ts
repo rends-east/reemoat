@@ -29,6 +29,7 @@ export const TEAM_ERROR_CODE_MAX_CHARS = 100;
 export const TEAM_ERROR_MESSAGE_MAX_CHARS = 4_000;
 export const TEAM_HARNESSES_MAX = 100;
 export const TEAM_HOLDING_MAX = 1_000;
+export const TEAM_KEPT_MAX = 500;
 /** More than an agent may have and a run may have picked. */
 export const TEAM_SKILLS_MAX = 200;
 export const TEAM_SERVERS_MAX = 20;
@@ -99,11 +100,66 @@ export interface TeamRunUsage {
   costUsd: number | null;
 }
 
+export const TEAM_LAUNCHES_MAX = 50;
+export const TEAM_LAUNCH_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+export const TEAM_LAUNCH_NAME_MAX_CHARS = 64;
+export const TEAM_LAUNCH_KEY_MAX_CHARS = 128;
+export const TEAM_LAUNCH_REPO_MAX_CHARS = 200;
+export const TEAM_LAUNCH_LABEL_MAX_CHARS = 120;
+export const TEAM_LAUNCH_URL_MAX_CHARS = 2_048;
+export const TEAM_LAUNCH_START_MAX_CHARS = 500;
+export const TEAM_LAUNCH_DETAIL_MAX_CHARS = 500;
+export const TEAM_LAUNCH_EXCERPT_MAX_CHARS = 600;
+export const TEAM_LAUNCH_LOG_MAX_CHARS = 256 * 1024;
+export const TEAM_LAUNCH_ERROR_MAX_CHARS = 500;
+
+export type TeamLaunchState = "starting" | "running" | "exited" | "stopped";
+export type TeamLaunchAction = "start" | "stop" | "restart" | "logs";
+
+/** A server a run brought up, as the machine last saw it. */
+export interface TeamLaunch {
+  key: string;
+  runId: string;
+  source: "config" | "detected";
+  kind: "server" | "app";
+  repo: string;
+  name: string;
+  label: string;
+  /** Empty where there is no page. `localhost` means the machine it runs on. */
+  url: string;
+  port: number | null;
+  state: TeamLaunchState;
+  detail: string;
+  startedAt: number;
+  expiresAt: number | null;
+  endedAt: number | null;
+  /** The last lines of one that ended by itself. */
+  excerpt: string;
+}
+
+/** What a repository's `.reemoat/launches.toml` declares; `start` is shown before anybody presses. */
+export interface TeamDeclaredLaunch {
+  repo: string;
+  name: string;
+  label: string;
+  start: string;
+}
+
 export type TeamMachineMessage =
-  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; peerSecret?: string }
+  | { type: "hello"; protocol: 1; version: string; harnesses: TeamHarness[]; holding: TeamHolding[]; chats?: boolean; docs?: boolean; settings?: boolean; automations?: boolean; extensions?: boolean; processes?: boolean; launches?: boolean; says?: boolean; peerSecret?: string }
   /** The list `hello` carries, said again when it changes; a server that does not know it passes it over. */
   | { type: "agents"; harnesses: TeamHarness[] }
   | { type: "claim"; id: string; max: number }
+  /** Every launch the machine holds, after any change and on each link. */
+  | { type: "launches"; id: string; items: TeamLaunch[] }
+  /** What the folder of a task's run declares. */
+  | { type: "declared"; id: string; runId: string; items: TeamDeclaredLaunch[] }
+  | { type: "said"; id: string; run: string; outcome: "delivered" | "refused" | "unsupported" }
+  | { type: "launch_taken"; id: string }
+  /** `output` is the log asked for; `key` the launch a start made. */
+  | { type: "launch_result"; id: string; ok: boolean; error: string; output?: string; key?: string }
+  /** The answer to `kept_ask`. */
+  | { type: "kept"; id: string; copies: TeamKeptCopy[]; refused?: TeamKeptRefusal }
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
   | { type: "run_started"; id: string; run: string; attempt: number; session: string; given?: TeamRunGiven }
   | { type: "run_events"; id: string; run: string; attempt: number; events: TeamEvent[] }
@@ -149,6 +205,19 @@ export interface TeamRunGiven {
   not: { name: string; why: string }[];
 }
 
+/** A folder of work that could not be handed over and is still on the machine. */
+export interface TeamKeptCopy {
+  name: string;
+  run: string;
+  task: string;
+  branch: string;
+  bytes: number;
+  since: number;
+  why: string;
+}
+
+export type TeamKeptRefusal = "not_found" | "in_use" | "failed";
+
 export interface TeamClaimedRun {
   run: string;
   attempt: number;
@@ -166,7 +235,8 @@ export interface TeamClaimedRun {
   /** Null for a turn of a chat, a run of a document or one of an autopilot alone, which `chat`, `doc` or `fire` then names. */
   task: { id: string; number: number; title: string } | null;
   /** Sent only to a machine whose hello said `chats`; `number` counts in the workspace. */
-  chat?: { id: string; number: number; title: string };
+  /** `channel` where the chat is held in a messenger. */
+  chat?: { id: string; number: number; title: string; channel?: boolean };
   /** Sent only to a machine whose hello said `docs`. */
   doc?: { id: string; number: number; title: string };
   /** Sent only to a machine whose hello said `automations`: an autopilot's occasion with no task. */
@@ -189,7 +259,12 @@ export type TeamServerMessage =
   | { type: "claimed"; id: string; runs: TeamClaimedRun[] }
   | { type: "ack"; id: string; refused?: TeamRefusal; last?: number }
   | { type: "cancel"; run: string }
-  | { type: "stream"; id: string };
+  | { type: "say"; id: string; run: string; attempt: number; text: string }
+  | { type: "stream"; id: string }
+  /** The owner asks for the kept folders, or with `remove` for one of them to go; a daemon that does not know it says nothing. */
+  | { type: "kept_ask"; id: string; remove?: string }
+  /** Sent only to a machine whose hello said `launches`. A `start` names the run, repository, name and the command shown; the rest name a launch by `key`. */
+  | { type: "launch_command"; id: string; action: TeamLaunchAction; runId: string; repo: string; name: string; key?: string; start?: string };
 
 /** An unknown type is to be ignored; a malformed message closes the link with TEAM_CLOSE_MALFORMED. */
 export type TeamParsed<T> = { ok: true; message: T } | { ok: false; reason: "unknown" | "malformed" };
@@ -323,6 +398,50 @@ function claimedServer(value: unknown): TeamClaimedServer {
   };
 }
 
+function keptCopy(value: unknown): TeamKeptCopy {
+  const one = object(value);
+  const text = (field: unknown): string => string(field, TEAM_PATH_MAX_CHARS);
+  return { name: id(one["name"]), run: id(one["run"]), task: text(one["task"]), branch: text(one["branch"]), bytes: integer(one["bytes"], 0), since: integer(one["since"], 0), why: text(one["why"]) };
+}
+
+function launch(value: unknown): TeamLaunch {
+  const one = object(value);
+  const { source, kind, state } = one;
+  if ((source !== "config" && source !== "detected") || (kind !== "server" && kind !== "app")) throw new Malformed();
+  if (state !== "starting" && state !== "running" && state !== "exited" && state !== "stopped") throw new Malformed();
+  const time = (at: unknown): number | null => (at === null ? null : integer(at, 0));
+  return {
+    key: string(one["key"], TEAM_LAUNCH_KEY_MAX_CHARS, 1),
+    runId: id(one["runId"]),
+    source,
+    kind,
+    repo: string(one["repo"], TEAM_LAUNCH_REPO_MAX_CHARS),
+    name: string(one["name"], TEAM_LAUNCH_NAME_MAX_CHARS, 1),
+    label: string(one["label"], TEAM_LAUNCH_LABEL_MAX_CHARS),
+    url: string(one["url"], TEAM_LAUNCH_URL_MAX_CHARS),
+    port: one["port"] === null ? null : integer(one["port"], 1, 65_535),
+    state,
+    detail: string(one["detail"], TEAM_LAUNCH_DETAIL_MAX_CHARS),
+    startedAt: integer(one["startedAt"], 0),
+    expiresAt: time(one["expiresAt"]),
+    endedAt: time(one["endedAt"]),
+    excerpt: string(one["excerpt"], TEAM_LAUNCH_EXCERPT_MAX_CHARS),
+  };
+}
+
+function declaredLaunch(value: unknown): TeamDeclaredLaunch {
+  const one = object(value);
+  const name = string(one["name"], TEAM_LAUNCH_NAME_MAX_CHARS, 1);
+  if (!TEAM_LAUNCH_NAME.test(name)) throw new Malformed();
+  return { repo: string(one["repo"], TEAM_LAUNCH_REPO_MAX_CHARS), name, label: string(one["label"], TEAM_LAUNCH_LABEL_MAX_CHARS), start: string(one["start"], TEAM_LAUNCH_START_MAX_CHARS, 1) };
+}
+
+function keptAnswer(m: Fields): TeamMachineMessage {
+  const refused = m["refused"];
+  if (refused !== undefined && refused !== "not_found" && refused !== "in_use" && refused !== "failed") throw new Malformed();
+  return { type: "kept", id: id(m["id"]), copies: list(m["copies"], TEAM_KEPT_MAX, keptCopy), ...(refused === undefined ? {} : { refused }) };
+}
+
 function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
   switch (type) {
     case "hello": {
@@ -337,6 +456,8 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
       const processes = m["processes"] === undefined ? undefined : flag(m["processes"]);
       if (automations !== undefined && typeof automations !== "boolean") throw new Malformed();
       if (settings !== undefined && typeof settings !== "boolean") throw new Malformed();
+      const launches = m["launches"] === undefined ? undefined : flag(m["launches"]);
+      const says = m["says"] === undefined ? undefined : flag(m["says"]);
       const peerSecret = m["peerSecret"];
       if (peerSecret !== undefined && (typeof peerSecret !== "string" || !TEAM_PEER_SECRET.test(peerSecret))) throw new Malformed();
       return {
@@ -354,11 +475,35 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         ...(automations === undefined ? {} : { automations }),
         ...(extensions === undefined ? {} : { extensions }),
         ...(processes === undefined ? {} : { processes }),
+        ...(launches === undefined ? {} : { launches }),
+        ...(says === undefined ? {} : { says }),
         ...(peerSecret === undefined ? {} : { peerSecret }),
       };
     }
     case "agents":
       return { type, harnesses: harnessList(m["harnesses"]) };
+    case "kept":
+      return keptAnswer(m);
+    case "launches":
+      return { type, id: id(m["id"]), items: list(m["items"], TEAM_LAUNCHES_MAX, launch) };
+    case "declared":
+      return { type, id: id(m["id"]), runId: id(m["runId"]), items: list(m["items"], TEAM_LAUNCHES_MAX, declaredLaunch) };
+    case "said": {
+      const outcome = m["outcome"];
+      if (outcome !== "delivered" && outcome !== "refused" && outcome !== "unsupported") throw new Malformed();
+      return { type, id: id(m["id"]), run: id(m["run"]), outcome };
+    }
+    case "launch_taken":
+      return { type, id: id(m["id"]) };
+    case "launch_result":
+      return {
+        type,
+        id: id(m["id"]),
+        ok: flag(m["ok"]),
+        error: string(m["error"], TEAM_LAUNCH_ERROR_MAX_CHARS),
+        ...(m["output"] === undefined ? {} : { output: string(m["output"], TEAM_LAUNCH_LOG_MAX_CHARS) }),
+        ...(m["key"] === undefined ? {} : { key: string(m["key"], TEAM_LAUNCH_KEY_MAX_CHARS, 1) }),
+      };
     case "claim":
       return { type, id: id(m["id"]), max: integer(m["max"], 1, TEAM_CLAIM_MAX) };
     case "run_waiting":
@@ -410,7 +555,7 @@ function claimedRun(value: unknown): TeamClaimedRun {
     return { id: id(work["id"]), number: integer(work["number"], 1), title: string(work["title"], TEAM_MAX_MESSAGE_BYTES) };
   };
   const task = one["task"] === null ? null : named(one["task"]);
-  const chat = one["chat"] === undefined ? undefined : named(one["chat"]);
+  const chat = one["chat"] === undefined ? undefined : { ...named(one["chat"]), ...(object(one["chat"])["channel"] === true ? { channel: true } : {}) };
   const doc = one["doc"] === undefined ? undefined : named(one["doc"]);
   const fire = one["fire"] === undefined ? undefined : named(one["fire"]);
   // A run is of a task, a chat, a document or an autopilot's occasion.
@@ -463,8 +608,26 @@ function fromServer(type: string, m: Fields): TeamServerMessage | null {
     }
     case "cancel":
       return { type, run: id(m["run"]) };
+    case "say":
+      return { type, id: id(m["id"]), run: id(m["run"]), attempt: attempt(m["attempt"]), text: string(m["text"], TEAM_MAX_MESSAGE_BYTES) };
     case "stream":
       return { type, id: id(m["id"]) };
+    case "launch_command": {
+      const action = m["action"];
+      if (action !== "start" && action !== "stop" && action !== "restart" && action !== "logs") throw new Malformed();
+      return {
+        type,
+        id: id(m["id"]),
+        action,
+        runId: id(m["runId"]),
+        repo: string(m["repo"], TEAM_LAUNCH_REPO_MAX_CHARS),
+        name: string(m["name"], TEAM_LAUNCH_NAME_MAX_CHARS, 1),
+        ...(m["key"] === undefined ? {} : { key: string(m["key"], TEAM_LAUNCH_KEY_MAX_CHARS, 1) }),
+        ...(m["start"] === undefined ? {} : { start: string(m["start"], TEAM_LAUNCH_START_MAX_CHARS) }),
+      };
+    }
+    case "kept_ask":
+      return { type, id: id(m["id"]), ...(m["remove"] === undefined ? {} : { remove: id(m["remove"]) }) };
     default:
       return null;
   }

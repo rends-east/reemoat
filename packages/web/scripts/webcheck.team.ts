@@ -662,7 +662,7 @@ process.stdout.write("\nthe team page: many tasks at once, and duplicates\n");
   check("its history entry reads with and without the tasks it names", [duplicateWords("Rin", { to: "1" }, name), duplicateWords("Rin", { from: "1" }, name), duplicateWords("Rin", {}, name)], [
     "Rin marked it as a duplicate of #1", "Rin removed the mark of a duplicate of #1", "Rin changed the duplicate mark",
   ]);
-  check("both refusals of a mark have their sentence", Object.keys(REFUSALS).sort(), ["duplicate_target_is_duplicate", "task_has_duplicates"]);
+  check("both refusals of a mark have their sentence", ["duplicate_target_is_duplicate", "task_has_duplicates"].filter((code) => REFUSALS[code] === undefined), []);
 
   const { demoBatch } = await import("../src/team/demoBatch.js");
   const tasks = [filledTask({ id: "a", status: "todo", agentId: null, projectId: "p_cp", title: "" }), filledTask({ id: "b", status: "todo", agentId: null, projectId: null, title: "" })] as Task[];
@@ -1285,17 +1285,19 @@ process.stdout.write("\nthe team page: what the wake-up form sends\n");
   const draft = { ...forms.wakeDraft(null, "g", 0, "UTC"), instruction: "Look again" };
   const body = (patch: Partial<typeof draft>): unknown => forms.wakeBody({ ...draft, ...patch }, null);
   const base = { agentId: "g", instruction: "Look again" };
-  check("after a while and every so often are seconds", [body({ amount: "2", unit: "hours" }), body({ how: "every", amount: "1.5", unit: "minutes" })], [{ ...base, inSeconds: 7200 }, { ...base, everySeconds: 90 }]);
+  const week = { deadline: { seconds: 604_800 }, onDeadline: "wake" };
+  check("after a while and every so often are seconds", [body({ amount: "2", unit: "hours" }), body({ how: "every", amount: "1.5", unit: "minutes" })], [{ ...base, inSeconds: 7200 }, { ...base, everySeconds: 90, ...week }]);
   check("a single time takes no deadline and no limit", body({ amount: "1", unit: "days", deadline: "after", maxFires: "3" }), { ...base, inSeconds: 86_400 });
   check("an event with a deadline and a limit", body({ how: "event", events: ["run.failed"], by: "g2", repeat: true, deadline: "after", onDeadline: "wake", maxFires: "3" }), {
-    ...base, events: ["run.failed"], filter: { agentId: "g2" }, repeat: true, deadline: { seconds: 86_400 }, onDeadline: "wake", maxFires: 3,
+    ...base, events: ["run.failed"], filter: { agentId: "g2" }, repeat: true, deadline: { seconds: 604_800 }, onDeadline: "wake", maxFires: 3,
   });
   check("conditions of each shape", [body({ how: "condition" }), body({ how: "condition", field: "children", stage: "2" }), body({ how: "condition", field: "task", task: "t", is: "ended" })], [
-    { ...base, condition: { field: "status", equals: "in_review" }, repeat: false },
-    { ...base, condition: { children: "done", stage: 2 }, repeat: false },
-    { ...base, condition: { task: "t", is: "ended" }, repeat: false },
+    { ...base, condition: { field: "status", equals: "in_review" }, repeat: false, ...week },
+    { ...base, condition: { children: "done", stage: 2 }, repeat: false, ...week },
+    { ...base, condition: { task: "t", is: "ended" }, repeat: false, ...week },
   ]);
-  check("a schedule with its zone", body({ how: "cron", timezone: "UTC" }), { ...base, cron: "0 9 * * *", timezone: "UTC" });
+  check("a schedule with its zone", body({ how: "cron", timezone: "UTC" }), { ...base, cron: "0 9 * * *", timezone: "UTC", ...week });
+  check("a repeated check wants an end", body({ how: "every", deadline: "none" }), "A repeated check needs a time to end.");
   check("too short, and nothing to say, are refused", [body({ amount: "0" }), body({ instruction: " " })], ["Choose a time from one minute to a year.", "Say what the agent should do when it wakes."]);
   const rule = {
     id: "w", taskId: "t", agentId: "g", instruction: "x", kind: "event" as const, at: null, seconds: null, cron: null, timezone: null, events: ["run.failed"], filter: { runId: "r" }, condition: null, repeat: true,

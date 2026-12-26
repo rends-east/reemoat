@@ -46,12 +46,6 @@ importers:
       '@lydell/node-pty':
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
-      '@noble/ciphers':
-        specifier: 2.4.0
-        version: 2.4.0
-      '@noble/curves':
-        specifier: 2.4.0
-        version: 2.4.0
       '@noble/hashes':
         specifier: 2.4.0
         version: 2.4.0
@@ -93,14 +87,7 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
-  packages/cli:
-    dependencies:
-      '@reemoat/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      ws:
-        specifier: ^8.21.3
-        version: 8.21.3
+  packages/cli: {}
 
   packages/control-plane:
     dependencies:
@@ -127,17 +114,7 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  packages/protocol:
-    dependencies:
-      '@noble/ciphers':
-        specifier: 2.4.0
-        version: 2.4.0
-      '@noble/curves':
-        specifier: 2.4.0
-        version: 2.4.0
-      '@noble/hashes':
-        specifier: 2.4.0
-        version: 2.4.0
+  packages/protocol: {}
 
   packages/team:
     dependencies:
@@ -205,9 +182,6 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
     devDependencies:
       '@tailwindcss/vite':
         specifier: ^4.1.0
@@ -503,14 +477,6 @@ packages:
     peerDependenciesMeta:
       '@cfworker/json-schema':
         optional: true
-
-  '@noble/ciphers@2.4.0':
-    resolution: {integrity: sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw==}
-    engines: {node: '>= 20.19.0'}
-
-  '@noble/curves@2.4.0':
-    resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
-    engines: {node: '>= 20.19.0'}
 
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
@@ -2176,12 +2142,6 @@ snapshots:
       zod-to-json-schema: 3.25.2(zod@4.4.3)
     transitivePeerDependencies:
       - supports-color
-
-  '@noble/ciphers@2.4.0': {}
-
-  '@noble/curves@2.4.0':
-    dependencies:
-      '@noble/hashes': 2.4.0
 
   '@noble/hashes@2.4.0': {}
 

@@ -3,9 +3,6 @@ paths:
   - src/relay/*
   - src/server.ts
   - packages/control-plane/src/relay/*
-  - packages/web/src/stream.ts
-  - packages/web/src/machine.ts
-  - packages/web/src/localRoute.ts
   - src/announce.ts
   - scripts/relaycheck.ts
 ---

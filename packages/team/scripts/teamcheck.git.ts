@@ -115,7 +115,7 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   const [ann, bob, dan] = ["ann-gt", "bob-gt", "dan-gt"].map((name) => w.person(name)) as [Person, Person, Person];
   const mac = w.machine(ann, "mac");
   const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
-  tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [], chats: true, docs: true, settings: true, automations: true, extensions: true });
+  tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [], chats: true, docs: true, settings: true, automations: true, extensions: true, processes: true });
   await tape.wait((message) => message.type === "welcome");
   let asked = 0;
   const ask = (message: Record<string, unknown>): Promise<any> => {
@@ -239,6 +239,13 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   const review = await task();
   await tell(put(8, { title: review.code, state: "closed", merged: true, updated: base + 600_000 }), "closed");
   check("merged goes where the workspace says", await status(review.id), "in_review");
+  const shipped = (await api(ann, "POST", "/statuses", { name: "Shipped", category: "done" })).body;
+  await api(ann, "PATCH", "", { github: { mergeStatus: shipped.key } });
+  const ship = await task();
+  await tell(put(18, { title: ship.code, state: "closed", merged: true, updated: base + 650_000 }), "closed");
+  check("the workspace's own status too", [typeof shipped.key, await status(ship.id)], ["string", shipped.key]);
+  await api(ann, "PATCH", "", { github: { mergeStatus: "blocked" } });
+  check("a status no merge may move to is none", (await w.call(ann, "GET", at)).body.github.mergeStatus, "none");
   await api(ann, "PATCH", "", { github: { mergeStatus: "done" } });
 
   // The run's own branch.

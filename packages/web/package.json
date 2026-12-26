@@ -1,7 +1,7 @@
 {
   "name": "@reemoat/web",
   "version": "0.15.0",
-  "description": "The reemoat web UI: supervises a fleet of coding-agent sessions from a phone.",
+  "description": "The reemoat web page: a team's machines, agents and work, from a phone or a desktop.",
   "license": "AGPL-3.0-only",
   "author": "rends-east",
   "repository": {
@@ -15,11 +15,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "vite --config vite.team.config.ts",
+    "build": "vite build --config vite.team.config.ts",
     "build:gate": "vite build --config vite.gate.config.ts",
     "build:team": "vite build --config vite.team.config.ts",
-    "preview": "vite preview",
+    "preview": "vite preview --config vite.team.config.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.check.json"
   },
   "dependencies": {
@@ -32,8 +32,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
-    "yaml": "2.9.1"
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",

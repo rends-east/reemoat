@@ -7,7 +7,6 @@ paths:
   - packages/web/src/runSocket.ts
   - packages/web/src/ui/RunOutput.tsx
   - packages/web/src/ui/TerminalPanel.tsx
-  - packages/web/src/ui/runAccess.ts
   - packages/web/src/ui/runContext.ts
   - packages/web/src/ui/xterm.ts
   - scripts/daemoncheck.command-runs.ts
@@ -46,13 +45,11 @@ Q5.122 (the one socket a client writes to).
   `ask_question` answer's door: an idle agent at once, a working one behind its turn. It
   wakes as a peer's message would (`"peer"`): a parked or interrupted session, never one its
   person stopped. Not for a run stopped with its session or by the switch (`quiet`), nor at
-  shutdown. Whatever stops it is one `error` line. Nothing in the app sends output.
+  shutdown. Whatever stops it is one `error` line. No client sends output.
 
 ## The daemon
 
-- **`@lydell/node-pty`**, loaded lazily; a failed load is `no_pty`, never a throw. The desktop
-  payload installs `--omit=optional`, so `build-daemon.mjs` pins each target's platform package
-  (`TARGETS[].pty`) as it pins esbuild; `nativecheck` asserts both per row.
+- **`@lydell/node-pty`**, loaded lazily; a failed load is `no_pty`, never a throw.
 - Output is a 1 MiB ring by absolute byte offset; `command_exit.tail` the last 64 KiB. Signal
   exit reports `code: null` (node-pty says `exitCode: 0, signal: 15`).
 - Stop: SIGINT, SIGTERM, SIGKILL to `-pid`, a second apart, each only while the group lives.
@@ -61,24 +58,22 @@ Q5.122 (the one socket a client writes to).
 - **The attach socket has its own `createNodeWebSocket`** (`maxPayload` 64 KiB × 6 + 1 KiB, since
   JSON writes a control byte as six); the session stream's 1 MiB bound is untouched. Upgrades are
   routed by path in `guardedInjectWebSocket`.
-- **A client message may arrive binary**: the relay's responder forwards a reassembled message as
-  a Buffer (`src/e2ee.ts`), so `RunAttachment.receive` decodes bytes as UTF-8. Over loopback it
+- **A client message may arrive binary**, as a Buffer, so `RunAttachment.receive` decodes bytes as UTF-8. Over loopback it
   is text. Anything not understood is ignored, never answered by a close.
 
 ## The client
 
-- `CodeBlock` reads `RunContext` (the conversation's, from `useRunAccess`) and `MessageContext`
-  (only `TextRun`'s agent rows provide it, so ▷ appears nowhere else); `COMPONENTS` stays
+- `CodeBlock` reads `RunContext` (the conversation's, from `useRunAccessOver`) and `MessageContext`
+  (only `SessionPage`'s `AgentText` provides it, so ▷ appears nowhere else); `COMPONENTS` stays
   module-level for `MarkdownBody`'s memo.
 - The card shows the block's newest run (`latestRun`: same command, same `fromSeq`), live from
-  `RunAttach` (`runSocket.ts`: replay by offset, rotation at `exp − 60s`, 4401 as `stream.ts`;
+  `RunAttach` (`runSocket.ts`: replay by offset, rotation at `exp − 60s`, 4401 handled;
   after four misses it says `gone` and goes on asking, Q3.774),
   ended from the tail. `screenText` reduces bytes to what a terminal would leave.
-- `TerminalPanel` is `TaskPanel`'s shape on its own `--term-w`; one right panel at a time
-  (`SessionView` closes the other). xterm.js is named in `ui/xterm.ts` alone and imported
-  dynamically; its stylesheet is installed with its cursor rules stripped (Q3.627). Keys typed
-  into it stop at its host, and a focused xterm counts as typing.
-- A `prompt` marked `run` is `RunSentRow`, one faint line off the run's record, never a bubble:
+- `TerminalPanel` docks on its own `--term-w` (`docked-panels.md`). xterm.js is named in
+  `ui/xterm.ts` alone and imported dynamically; its stylesheet is installed with its cursor rules
+  stripped (Q3.627). Keys typed into it stop at its host.
+- A `prompt` marked `run` is `OutputSent`, one faint line off the run's record, never a bubble:
   the card above already shows the output.
 
 ## Bounds

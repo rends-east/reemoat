@@ -18,7 +18,7 @@ local component.**
 | Type a value | a `Field` around an `<input className={FIELD}>`, on a leaf screen |
 | Choose one of N | `Dropdown` — `variant="field"` in a form, `"row"` in a settings group, `"icon"` in a toolbar |
 | Pick several | a native `<input type="checkbox" className={CHECKBOX}>`, in the palette's ink |
-| On or off | `SwitchRow`; No folder in the folder tree's head is a checkbox, on the owner's word (Q3.753) |
+| On or off | `SwitchRow` |
 | Go deeper | `LinkRow` |
 | Do one thing | `ActionRow` (`tone="danger"` for a one-tap act that ends something) |
 | Act on a record | `RowMenu` with `RowAction`s; a destructive act confirms through `TwoStep` |
@@ -48,7 +48,7 @@ declared, so it cannot be written as `${CONTROL}`.
   `triggerIn`, never `document.activeElement` (the body after a click, in WebKit).
 - **No native `<select>` anywhere in `src/`** (Q3.463).
 - Every popover is one box: `MENU_BOX`, and `MENU_PANEL` (capped at `MENU_MAX_PX`) for
-  `Menu` and `Dropdown`; the composer's two menus cap it at their own height.
+  `Menu` and `Dropdown`.
 
 ## A settings screen is a stack of groups (Q3.686)
 
@@ -58,16 +58,12 @@ bordered box of rows split by hairlines, an optional footer. **A row is exactly 
 table, `EmptyRow`, or a `TwoStep` row (`TWO_STEP_ROW`) whose rest is a `DangerRow` or a
 `Button`. Any other shape is a kit entry first.
 
-- The box is `edge-strong` and its rows carry no border, so a row's glyph identifies it
-  (`web-shell.md`). A record row may end in one `Button size="sm"`. A box with no control
+- The box is `edge-strong` and its rows carry no border, so a row's glyph identifies it. A record row may end in one `Button size="sm"`. A box with no control
   (the log) is `still` and takes the hairline.
 - **The box never clips**: popovers are absolute, so `GROUP_ROW`'s `first:`/`last:` rounding
   rounds the corner rows' fill.
 - A table whose rows can arm a `TwoStep` is `table-fixed` with column widths; the armed row
   is one cell spanning them (Q3.218).
-- **Nothing appears inside a screen**: every form and one-time secret is a leaf
-  (`SettingsLeaf`); a secret is minted on the row's tap, never on mount, and handed over in
-  module state (Q3.549).
 - A group title never repeats the screen's name; such a first group is untitled.
 - **A subline wraps; a title truncates.** A switch, choice or dropdown row's subline takes a
   second line on a phone rather than losing its end. A title keeps a 40% floor against a long
@@ -82,10 +78,8 @@ for a consequence at rest, six words at most; an act's consequence in its confir
 its leaf; no caveat, no meta text, nothing restating a heading. An error goes under the group
 (`Group`'s `error`), never inside the box.
 
-**Nothing here is selectable**: the app's body refuses selection and only the conversation,
-a task's written words and a text field take one (`web-transcript.md`, Q3.717, Q3.746). A value somebody needs elsewhere
-gets a `CopyButton`, never `select-text`; `OneTimeSecret`'s `select-all` is the one
-exception, being what its own toast falls back on.
+A value somebody needs elsewhere gets a `CopyButton`, never `select-text`; `OneTimeSecret`'s
+`select-all` is what its own toast falls back on.
 
 ## A label beside its control
 

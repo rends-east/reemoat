@@ -14,6 +14,17 @@ export interface Page {
   offset: number;
 }
 
+/** An empty string asks for all. */
+export interface WakeQuery {
+  state: string;
+  kind: string;
+  source: string;
+  agentId: string;
+  q: string;
+  limit: number;
+  offset: number;
+}
+
 export type WakeRun = Run & { note: string | null; commented: boolean };
 
 export interface AutoApi {
@@ -37,6 +48,7 @@ export interface AutoApi {
   delivery(w: string, a: string, d: string): Promise<Delivery>;
   replay(w: string, a: string, d: string, key: string): Promise<Delivery>;
   wakeups(w: string, taskId: string): Promise<Wakeup[]>;
+  allWakeups(w: string, query: WakeQuery): Promise<{ wakeups: Wakeup[]; total: number }>;
   createWakeup(w: string, taskId: string, body: AutopilotBody): Promise<Wakeup>;
   replaceWakeup(w: string, k: string, body: AutopilotBody): Promise<Wakeup>;
   disableWakeup(w: string, k: string): Promise<Wakeup>;
@@ -76,6 +88,7 @@ export function realAutomation(): AutoApi {
     delivery: (w, a, d) => call("GET", `${one(w, a)}/deliveries/${enc(d)}`),
     replay: (w, a, d, key) => call("POST", `${one(w, a)}/deliveries/${enc(d)}/replay`, {}, { "idempotency-key": key }),
     wakeups: async (w, t) => (await call<{ wakeups: Wakeup[] }>("GET", `${ws(w)}/tasks/${enc(t)}/wakeups`)).wakeups,
+    allWakeups: (w, query) => call("GET", `${ws(w)}/wakeups?${Object.entries(query).filter(([, value]) => value !== "").map(([key, value]) => `${key}=${enc(String(value))}`).join("&")}`),
     createWakeup: (w, t, body) => call("POST", `${ws(w)}/tasks/${enc(t)}/wakeups`, body),
     replaceWakeup: (w, k, body) => call("PUT", wake(w, k), body),
     disableWakeup: (w, k) => call("POST", `${wake(w, k)}/disable`, {}),

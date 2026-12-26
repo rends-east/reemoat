@@ -3,6 +3,7 @@ paths:
   - packages/team/scripts/**
   - scripts/daemoncheck.team-link.ts
   - scripts/daemoncheck.team-tools.ts
+  - scripts/daemoncheck.team-endings.ts
 ---
 
 ## How teamcheck runs

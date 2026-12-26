@@ -6,10 +6,8 @@ import type { PeerOrigin, PeerPolicyKey, PromptMention } from "../events.js";
 import type { ManagedSession, MentionNote, PeerMidTurnResult, SessionRegistry, SessionSnapshot } from "../registry.js";
 import type { McpLaunch } from "../session.js";
 import type { OutboxEntry, PeerLink, SqliteMachineSettingsStore, SqlitePeerOutboxStore, SqlitePeerSeenStore } from "../store/sqlite.js";
-import { DEVICE_NOT_APPROVED } from "../e2ee.js";
 import { ASK_WAIT_MS, parseAskArguments, type PoseResult } from "./ask.js";
 import type { SendFileResult } from "./files.js";
-import type { PeerAnswer } from "./channel.js";
 import {
   address,
   isPeerName,
@@ -48,7 +46,7 @@ export const OUTBOX_RETRY_MAX_MS = 10 * 60_000;
 export const MAX_OUTBOX_PER_SESSION = 32;
 export const MAX_OUTBOX = 512;
 const OUTBOX_BATCH = 16;
-/** A machine not reachable now rather than a link refused: the relay's 421, 502, 503 and 504, the daemon's own 502, and no answer at all. */
+/** A machine not reachable now rather than a link refused: a 421, 502, 503 or 504 on the way, the daemon's own 502, and no answer at all. */
 const UNREACHABLE_STATUSES: ReadonlySet<number> = new Set([421, 502, 503, 504]);
 const UNREACHABLE_CODES: ReadonlySet<string> = new Set(["unreachable", "timeout", "closed"]);
 /** What a held message waits out rather than reports: its machine unreachable, or the session there not free to take it yet. */
@@ -58,7 +56,7 @@ const REMOTE_LIST_CONCURRENCY = 8;
 const MAX_REMOTE_REF_CHARS = 64;
 /** Another machine's words for a refusal, as its sender is shown them and as a notice quotes them. */
 export const MAX_REMOTE_REFUSAL_CHARS = 300;
-/** A failure code a relay or another daemon names, inside a sentence of this daemon's. */
+/** A failure code a server or another daemon names, inside a sentence of this daemon's. */
 const MAX_REMOTE_CODE_CHARS = 64;
 // A session id: no slash, so a row cannot name a machine, and nothing that can close a quote or a tag.
 const REMOTE_REF = /^[\w-]+$/;
@@ -171,6 +169,10 @@ export interface IncomingLink {
 }
 
 /** The daemon's other half, handed in: links from the store, and one request over a link. */
+export const PEER_REQUEST_TIMEOUT_MS = 10_000;
+
+export type PeerAnswer = { ok: true; status: number; body: unknown } | { ok: false; status: number; code: string };
+
 export interface PeerNetwork {
   links(): PeerLink[];
   request(link: PeerLink, request: { method: "GET" | "POST"; path: string; body?: unknown }, timeoutMs?: number): Promise<PeerAnswer>;
@@ -454,6 +456,10 @@ export class PeerHub {
     return this.registry.get(callerId)?.teamChat === true;
   }
 
+  listsTeamChannel(callerId: string): boolean {
+    return this.registry.get(callerId)?.teamChannel === true;
+  }
+
   listsTeamDoc(callerId: string): boolean {
     return this.registry.get(callerId)?.teamDoc === true;
   }
@@ -490,12 +496,12 @@ export class PeerHub {
   }
 
   request(link: PeerLink, request: { method: "GET" | "POST"; path: string; body?: unknown }, timeoutMs?: number): Promise<PeerAnswer> {
-    if (this.network === null) return Promise.resolve({ ok: false, status: 0, code: "no_network", relayUrl: null });
+    if (this.network === null) return Promise.resolve({ ok: false, status: 0, code: "no_network" });
     return this.network.request(link, request, timeoutMs);
   }
 
   askLink(link: PeerLink, path: string, timeoutMs: number): Promise<PeerAnswer> {
-    if (this.network === null) return Promise.resolve({ ok: false, status: 0, code: "no_network", relayUrl: null });
+    if (this.network === null) return Promise.resolve({ ok: false, status: 0, code: "no_network" });
     return this.network.request(link, { method: "GET", path }, timeoutMs);
   }
 
@@ -743,7 +749,7 @@ export class PeerHub {
     this.outboxTimer.unref();
   }
 
-  /** One pass over what is due; overlapping passes join, so a slow relay cannot stack them. */
+  /** One pass over what is due; overlapping passes join, so a slow server cannot stack them. */
   pumpOutbox(): Promise<void> {
     this.pumping ??= this.pumpOnce().finally(() => {
       this.pumping = null;
@@ -922,14 +928,7 @@ export class PeerHub {
       refuse("offline", `${link.targetName} is not reachable right now (${theirWords(why, MAX_REMOTE_CODE_CHARS)}); try again later`);
     if (!answer.ok) {
       if (UNREACHABLE_STATUSES.has(answer.status) || UNREACHABLE_CODES.has(answer.code)) return offline(answer.code);
-      if (answer.status === 429) return refuse("rate_limited", `${link.targetName}'s relay is refusing messages this fast; wait and retry`);
-      // Not the link's fault and no renewal cures it: the target is locked to the keys its owner approved (Q1.655).
-      if (answer.code === DEVICE_NOT_APPROVED) {
-        return refuse(
-          "link_refused",
-          `${link.targetName} lets in only what its owner approved, and this machine is waiting there; its owner approves it under that machine's devices`,
-        );
-      }
+      if (answer.status === 429) return refuse("rate_limited", `${link.targetName} is refusing messages this fast; wait and retry`);
       const code = theirWords(answer.code, MAX_REMOTE_CODE_CHARS);
       return refuse("link_refused", `${link.targetName} refused this machine's link (${code}); its owner's app renews links when it next opens`);
     }
@@ -1349,7 +1348,7 @@ function refuse(code: PeerRefusal, message: string): { ok: false; code: PeerRefu
   return { ok: false, code, message };
 }
 
-/** Whether a link's capability names a scope, read off its own claims: the relay and the target hold the same token. */
+/** Whether a link's capability names a scope, read off its own claims: the server and the target hold the same token. */
 function carriesScope(token: string, scope: string): boolean {
   try {
     const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { scp?: unknown };

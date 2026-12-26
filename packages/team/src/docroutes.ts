@@ -16,6 +16,8 @@ export interface DocRoutes<E extends import("hono").Env> {
   feed: Feed;
   tell: Tell;
   actor(c: Context<E>): Actor;
+  /** Whether a person asks with a key of theirs rather than a session. */
+  keyed(c: Context<E>): boolean;
   member(c: Context<E>): Promise<string>;
   body(c: Context<E>): Promise<Record<string, unknown>>;
 }
@@ -68,7 +70,7 @@ export function docRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Doc
     return c.json(await updateDoc(feed, workspaceId, actor(c), part(c, "d"), await body(c)));
   });
   app.delete(`${D}/:d`, async (c) => {
-    await deleteDoc(feed, await member(c), actor(c), part(c, "d"), tell);
+    await deleteDoc(feed, await member(c), actor(c), part(c, "d"), tell, asked.keyed(c));
     return c.body(null, 204);
   });
   app.post(`${D}/:d/edits`, async (c) => {
@@ -104,7 +106,7 @@ export function docRoutes<E extends import("hono").Env>(app: Hono<E>, asked: Doc
     return c.json(await renameFolder(feed, workspaceId, actor(c), part(c, "f"), await body(c)));
   });
   app.delete(`${F}/:f`, async (c) => {
-    await deleteFolder(feed, await member(c), actor(c), part(c, "f"));
+    await deleteFolder(feed, await member(c), actor(c), part(c, "f"), asked.keyed(c));
     return c.body(null, 204);
   });
   app.post(`${F}/:f/move`, async (c) => {

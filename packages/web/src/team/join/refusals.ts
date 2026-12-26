@@ -30,3 +30,10 @@ export function stateWords(state: InvitationState): string | null {
   if (state === "expired") return refusalWords("invite", "expired");
   return state === "accepted" ? "This invitation was already accepted." : "This invitation was declined.";
 }
+
+const CREATION: Record<string, string> = {
+  workspace_creation_disabled: "This server does not let new workspaces be made here.",
+  too_many_workspaces: "You have as many workspaces as one person may have.",
+};
+
+export const creationWords = (code: string): string | null => CREATION[code] ?? null;

@@ -70,7 +70,7 @@ export function Activity({ task, runs }: { task: Task; runs: Run[] }): ReactNode
             item.kind === "event" ? (
               <p key={item.key} className="flex items-center gap-2 px-1 text-xs text-muted">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-edge-strong" />
-                <span className="min-w-0 flex-1">{item.event.kind === "duplicate" ? duplicateWords(actorName(item.event.actor, names), item.event.data, names.task) : eventWords(item.event, names)}</span>
+                <span className="min-w-0 flex-1">{item.event.kind === "duplicate" ? duplicateWords(actorName(item.event.actor, names), item.event.data, names.task) : eventWords(item.event, names)}{item.event.via !== undefined && ` via ${item.event.via.client}`}</span>
                 <span className="shrink-0 text-faint">{ago(item.at)}</span>
               </p>
             ) : item.kind === "run" ? (

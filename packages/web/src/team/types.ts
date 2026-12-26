@@ -39,6 +39,9 @@ export interface Run {
   try?: number;
   retryOf?: string | null;
   chain?: number;
+  /** The run it was handed to while it waited. */
+  movedTo?: string | null;
+  logCleared?: { at: number; by: string } | null;
   /** While another run holds the folder; neither is told to a guest. */
   waiting?: { folder: string; by: string | null } | null;
   handover?: { branch: string | null; commits: number; leftovers: string | null; kept: string | null } | null;
@@ -98,6 +101,25 @@ export interface Task {
   wakeup?: "planned" | "paused" | null;
   /** Null also where the original is not visible to the reader. */
   duplicateOf: string | null;
+  /** Up on every change of the title or the description. */
+  textRevision?: number;
+  reactions?: Reaction[];
+  /** The comment it was made a subtask out of. */
+  fromCommentId?: string | null;
+}
+
+export interface Reaction {
+  emoji: string;
+  by: { type: "person" | "agent"; id: string }[];
+}
+
+export interface Question {
+  question: string;
+  options: string[];
+  multiple: boolean;
+  note: string | null;
+  agentId: string;
+  answer: { by: string; choices: string[]; at: number; commentId?: string; messageId?: string } | null;
 }
 
 export interface AgentMay {
@@ -193,6 +215,8 @@ export interface Workspace {
   description?: string;
   context?: string;
   chainLimit?: number;
+  /** Its picture, by the tag it is read with. */
+  avatar?: { image: string } | null;
   /** Whether closing subtasks starts the parent's agent. */
   childDone?: boolean;
   /** Hours in which no schedule fires, for every autopilot without its own. */
@@ -270,6 +294,7 @@ export interface Project {
   processId?: string | null;
   createdBy: string;
   progress: { total: number; done: number; cancelled: number };
+  following?: boolean;
 }
 
 export const PROJECT_STATUSES = ["planned", "in_progress", "paused", "completed", "cancelled"] as const;
@@ -295,6 +320,7 @@ export type FeedEvent =
   | { seq: number; kind: "agent.created"; data: Agent }
   | { seq: number; kind: "task.created" | "task.changed"; data: Task }
   | { seq: number; kind: "run.changed"; data: Run }
+  | { seq: number; kind: "launch.changed"; data: { taskId: string } }
   | { seq: number; kind: "chat.changed" | "chat.deleted"; data: { chatId: string } }
   | { seq: number; kind: "messenger.changed"; data: { botId: string; agentId: string } }
   | { seq: number; kind: "messenger.linked"; data: { botId: string } }
@@ -352,9 +378,14 @@ export interface Comment {
   editedAt: number | null;
   resolved: { at: number; by: unknown } | null;
   deleted: boolean;
+  /** The program that wrote it in its person's name. */
+  via?: { client: string };
   files?: TeamFile[];
   pinned?: { at: number; by: unknown } | null;
   system: { code: string; runId?: string; targets?: string[]; detail?: { code: string | null; message: string | null; reason?: string } } | null;
+  reactions?: Reaction[];
+  subtaskIds?: string[];
+  question?: Question;
 }
 
 export interface Outcome {
@@ -372,6 +403,7 @@ export interface HistoryEvent {
   kind: string;
   actor: { type: string; id: string };
   data: unknown;
+  via?: { client: string };
 }
 
 export type TimelineEntry = { type: "comment"; comment: Comment } | HistoryEvent;
@@ -386,6 +418,7 @@ export interface InboxRow {
   /** The document's id where the row is about one, as the inbox routes take it. */
   taskId: string;
   docId?: string | null;
+  projectId?: string | null;
   autopilotId?: string | null;
   /** A row about what an agent waits to have accepted. */
   agentId?: string | null;
@@ -403,10 +436,12 @@ export interface InboxRow {
   snoozedUntil: number | null;
   archivedAt: number | null;
   target: { commentId?: string; runId?: string };
+  /** Of all its unread notices, not the newest alone. */
+  unreadKinds?: string[];
 }
 
 export type RowAction = "read" | "unread" | "archive" | "unarchive";
-export type BulkAction = "read-all" | "archive-read";
+export type BulkAction = "read-all" | "archive-read" | "archive-all" | "archive-completed";
 
 export interface Follower {
   userId: string;
@@ -420,3 +455,13 @@ export type Subscribing = "subscribe" | "unsubscribe" | "unsubscribe/subtree" | 
 export type Preferences = Record<string, string | boolean>;
 
 export const isActive = (run: Run | null): boolean => run !== null && (run.status === "queued" || run.status === "claimed" || run.status === "waiting_folder" || run.status === "running");
+
+export interface KeptFolder {
+  name: string;
+  run: string;
+  task: string;
+  branch: string;
+  bytes: number;
+  since: number;
+  why: string;
+}

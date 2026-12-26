@@ -26,6 +26,7 @@ import { List } from "./List";
 import { BUILTIN, BUILTIN_NAME, builtinDefinition, builtinPlace, isBuiltin, type Builtin } from "./places";
 import { useSelection } from "./selection";
 import { Table } from "./Table";
+import { FirstSteps } from "./FirstSteps";
 
 export type Place = { kind: "view"; id: string } | { kind: "mine"; tab: string | null } | { kind: "project"; id: string };
 
@@ -249,9 +250,12 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
       )}
 
       {state.tasks.length === 0 ? (
-        <Blank title="No tasks yet" text={writes ? "A task is a piece of work you write down and give to an agent, or keep for yourself." : "Tasks of the projects shared with you appear here."}>
-          {writes && <Button tone="primary" onClick={() => ui.newTask(preset)}>New task</Button>}
-        </Blank>
+        <>
+          <Blank title="No tasks yet" text={writes ? "A task is a piece of work you write down and give to an agent, or keep for yourself." : "Tasks of the projects shared with you appear here."}>
+            {writes && <Button tone="primary" onClick={() => ui.newTask(preset)}>New task</Button>}
+          </Blank>
+          {writes && <FirstSteps />}
+        </>
       ) : applied.tasks.length === 0 ? (
         <Blank title="Nothing matches" text={conditions > 0 ? "The filters leave no task here." : "There is no task of this kind."}>
           {conditions > 0 && <Button onClick={held.reset}>Reset filters</Button>}

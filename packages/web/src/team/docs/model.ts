@@ -106,6 +106,26 @@ export function toggled(content: string, line: number): string {
   return lines.join("\n");
 }
 
+/** `!file[…]` drawn as a plain link, every one of a line, code left as written; no line is added or taken. */
+export function fileLinks(content: string): string {
+  let fence = "";
+  return content
+    .split("\n")
+    .map((line) => {
+      const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+      if (fence !== "") {
+        if (mark !== undefined && mark.startsWith(fence)) fence = "";
+        return line;
+      }
+      if (mark !== undefined) {
+        fence = mark;
+        return line;
+      }
+      return line.replace(/(`+)[^`]*\1|!file\[/g, (found) => (found === "!file[" ? "[" : found));
+    })
+    .join("\n");
+}
+
 export const hasTaskLink = (text: string): boolean => /\(mention:\/\/task\//.test(text);
 
 /** The task's link put after a list item's words; unchanged where the item has gone or changed. */

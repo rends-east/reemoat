@@ -278,6 +278,7 @@ export async function save(
   action: string,
   from: number | null = null,
   consents = true,
+  source: Skill["source"] | null = null,
 ): Promise<pg.QueryResultRow> {
   const held: Snapshot = { name: row.name, description: row.description, body: row.body, files: (await skillFiles(unit.db, row.id)).map(({ path, content }) => ({ path, content })) };
   const next: Snapshot = { name: change.name ?? held.name, description: change.description ?? held.description, body: change.body ?? held.body, files: change.files ?? held.files };
@@ -286,8 +287,8 @@ export async function save(
   if (next.name !== held.name && (await holderOf(unit.db, workspaceId, next.name, row.id)) !== undefined) throw nameTaken();
   const seen = await audience(unit.db, workspaceId, row.created_by, { visibility: row.visibility, people: row.people }, change);
   const { rows } = await unit.db.query(
-    "UPDATE skills SET name = $2, description = $3, body = $4, visibility = $5, people = $6, revision = revision + 1, content = content + $7, updated_at = $8 WHERE id = $1 RETURNING *",
-    [row.id, next.name, next.description, next.body, seen.visibility, seen.people, changed ? 1 : 0, Date.now()],
+    "UPDATE skills SET name = $2, description = $3, body = $4, visibility = $5, people = $6, revision = revision + 1, content = content + $7, updated_at = $8, source = COALESCE($9::json, source) WHERE id = $1 RETURNING *",
+    [row.id, next.name, next.description, next.body, seen.visibility, seen.people, changed ? 1 : 0, Date.now(), source === null ? null : JSON.stringify(source)],
   );
   if (changed) {
     await writeFiles(unit.db, row.id, next.files);
@@ -507,7 +508,7 @@ export function importSnapshot(
       if (conflict === "skip") return { status: "skipped", skill: view.sees(holder) ? await fullOf(unit.db, holder, view) : null, skipped };
       if (conflict === "overwrite") {
         if (holder.created_by !== actor.userId) throw forbidden("only its creator may overwrite a skill by import");
-        return { status: "updated", skill: await fullOf(unit.db, await save(unit, workspaceId, actor, holder, found, "import", null, consents), view), skipped };
+        return { status: "updated", skill: await fullOf(unit.db, await save(unit, workspaceId, actor, holder, found, "import", null, consents, source), view), skipped };
       }
       let free: string | null = null;
       for (let n = 2; n <= RENAMES + 1 && free === null; n += 1) {

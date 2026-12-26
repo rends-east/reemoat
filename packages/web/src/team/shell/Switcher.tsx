@@ -1,10 +1,11 @@
 import { Check, Link2, Mail, Pin, PinOff, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { Icon, IconButton, Menu, menuRow, MENU_HEADING, Monogram } from "../../ui/bits";
+import { Icon, IconButton, Menu, menuRow, MENU_HEADING } from "../../ui/bits";
 import { useApp } from "../context";
 import { copy } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href, shareable } from "../route";
+import { WorkspaceMark } from "./WorkspaceMark";
 
 /** The workspaces, pinned first as the server orders them, with what waits for this person. */
 export function Switcher(): ReactNode {
@@ -27,7 +28,7 @@ export function Switcher(): ReactNode {
           aria-label={`Workspace: ${current?.name ?? "none"}${waiting > 0 ? ", an invitation waits" : ""}${elsewhere ? ", unread in another workspace" : ""}`}
           className="tap press relative mb-1 rounded-md"
         >
-          <Monogram name={current?.name ?? "?"} size="rail" className="bg-fg text-ink" />
+          <WorkspaceMark workspace={current} />
           {(waiting > 0 || elsewhere) && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-ink bg-brand" />}
         </button>
       )}
@@ -77,17 +78,19 @@ export function Switcher(): ReactNode {
             </button>
           ))}
           <div className="my-1 h-px bg-edge" />
-          <button
-            type="button"
-            onClick={() => {
-              close();
-              ui.newWorkspace();
-            }}
-            className={`${menuRow("center")} hover:bg-raised`}
-          >
-            <Icon as={Plus} size={14} />
-            New workspace
-          </button>
+          {state.mayCreate && (
+            <button
+              type="button"
+              onClick={() => {
+                close();
+                ui.newWorkspace();
+              }}
+              className={`${menuRow("center")} hover:bg-raised`}
+            >
+              <Icon as={Plus} size={14} />
+              New workspace
+            </button>
+          )}
           {current !== null && (
             <button
               type="button"

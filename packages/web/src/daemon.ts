@@ -1,9 +1,8 @@
 import { ApiError, meansRouteAbsent } from "./http";
-import { RunAttach, type RunSink } from "./runSocket";
+import { RunAttach, type RunDialer, type RunSink } from "./runSocket";
 import type { CredentialWritten } from "./wire";
 import type { ContentValue } from "./elicitation";
 import type { SessionId } from "./ids";
-import type { MachineConnection } from "./machine";
 import type {
   DeviceView,
   DevicesAnswer,
@@ -67,8 +66,15 @@ export interface TaskChangeBody {
   rank?: number | null;
 }
 
+/** A machine's daemon as this client reaches it. */
+export interface MachineTransport extends RunDialer {
+  request<T>(path: string, init?: RequestInit): Promise<T>;
+  download(path: string): Promise<Blob>;
+  upload<T>(path: string, file: Blob, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<T>;
+}
+
 export class DaemonClient {
-  constructor(private readonly machine: MachineConnection) {}
+  constructor(private readonly machine: MachineTransport) {}
 
   agents(): Promise<{ agents: AgentAvailability[] }> {
     return this.machine.request<{ agents: AgentAvailability[] }>("/agents");

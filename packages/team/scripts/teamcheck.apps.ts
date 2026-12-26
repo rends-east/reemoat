@@ -304,6 +304,16 @@ async function signedIn(w: World, up: Awaited<ReturnType<typeof provider>>, db: 
   await api(ann, "DELETE", `/members/${eve.id}`);
   check("who leaves takes their accounts along", (await db.query("SELECT count(*)::int AS n FROM app_accounts WHERE user_id = $1 AND state = 'active'", [eve.id]).catch(() => ({ rows: [{ n: "no table" }] }))).rows[0].n, 0);
 
+  // Wishes nobody answered.
+  const lines = async (task: string): Promise<any[]> => (await db.query("SELECT * FROM comments WHERE task_id = $1 ORDER BY created_at", [task])).rows;
+  const lapsing = await run(fay);
+  const lapsed = await request(lapsing);
+  const asks = async (who: Person, task: string): Promise<any> => api(who, "GET", `/tasks/${task}/app-requests`);
+  check("the task tells of its wishes", (await asks(fay, lapsing.task)).body.requests.map((one: any) => [one.id, one.state, one.agentId]), [[lapsed.body.id, "pending", ada]]);
+  await db.query("UPDATE app_requests SET expires_at = 1 WHERE id = $1", [lapsed.body.id]);
+  const closed = await until(async () => ((await asks(fay, lapsing.task)).body.requests[0].state !== "pending" ? true : null), 15_000);
+  check("one that ran out is closed, and the task says so", [closed, (await asks(fay, lapsing.task)).body.requests[0].state, JSON.stringify(await lines(lapsing.task)).includes("connect_expired")], [true, "expired", true]);
+
   // An agent put away and a workspace deleted.
   const later = await run(fay);
   const waits = await request(later);

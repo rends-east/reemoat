@@ -4,13 +4,13 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { href } from "../route";
-import type { InboxRow } from "../types";
 import { connect } from "./connect";
 import { isStaff, useAct, useAppsHeld } from "./hooks";
-import { accountsOf, requestAct, requestOfRow } from "./words";
+import { accountsOf, requestAct } from "./words";
+import type { RequestDetails } from "./words";
 
 /** An agent's wish for an app, answered from the inbox. */
-export function RequestDialog({ row, onClose }: { row: InboxRow; onClose: () => void }): ReactNode {
+export function RequestDialog({ asked, agentId, onClose }: { asked: RequestDetails | null; agentId: string; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
   const staff = isStaff(state.workspace?.role);
@@ -18,13 +18,11 @@ export function RequestDialog({ row, onClose }: { row: InboxRow; onClose: () => 
   const { busy, error, act } = useAct();
   const [no, setNo] = useState(false);
   const [reason, setReason] = useState("");
-  const asked = requestOfRow(row.details);
   useEffect(() => {
     if (asked === null) onClose();
   }, [asked === null]);
   if (asked === null) return null;
 
-  const agentId = row.agentId ?? "";
   const agent = state.agents.find((one) => one.id === agentId);
   const others = agent?.owner !== undefined && agent.owner.id !== state.me?.id;
   const mine = accountsOf(held?.accounts ?? [], asked.serverId, state.me?.id).mine;

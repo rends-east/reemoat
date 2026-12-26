@@ -5,6 +5,7 @@ import type { Unit } from "./feed.js";
 import { notFound } from "./refusal.js";
 import { runOf, type Run } from "./runs.js";
 import { requireSight, seenRun, seenTask, taskCondition, taskSeer, visibleProjects, type Sight } from "./sight.js";
+import { reactionsOf, type Reaction } from "./reactions.js";
 import { linksOf, shownLinks, type Links } from "./ties.js";
 
 /** A task as it is read: its own row, its newest run, and as much of its links as the reader sees. */
@@ -27,6 +28,11 @@ export interface TaskBase {
   squadId: string | null;
   /** A wake-up still to come, else one that was stopped; null for a guest. */
   wakeup: "planned" | "paused" | null;
+  /** Up on every change of the title or the description. */
+  textRevision: number;
+  reactions: Reaction[];
+  /** The comment this task was made out of. */
+  fromCommentId: string | null;
   projectId: string | null;
   stage: number | null;
   labelIds: string[];
@@ -57,6 +63,7 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
   const labels = new Map<string, string[]>(ids.map((id) => [id, []]));
   for (const row of named.rows) labels.get(row.task_id)?.push(row.id);
   const links = await linksOf(db, ids);
+  const reactions = await reactionsOf(db, "task_id", ids);
   const rules = await db.query(
     "SELECT task_id, CASE WHEN bool_or(enabled) THEN 'planned' WHEN bool_or(disabled_at IS NULL AND paused_reason IS NOT NULL) THEN 'paused' END AS wakeup FROM wakeups WHERE task_id = ANY($1) GROUP BY task_id",
     [ids],
@@ -77,6 +84,9 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
       personId: row.person_id,
       squadId: row.squad_id,
       wakeup: wakeups.get(row.id) ?? null,
+      textRevision: row.text_revision,
+      reactions: reactions.get(row.id) ?? [],
+      fromCommentId: row.from_comment,
       projectId: row.project_id,
       stage: row.stage,
       labelIds: labels.get(row.id) as string[],

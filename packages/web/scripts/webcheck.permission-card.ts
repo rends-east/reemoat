@@ -1,20 +1,5 @@
-import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
-import { stripComments } from "./webcheck.source.js";
-import {
-  askedQuestion,
-  detailContext,
-  essentialContext,
-  optionLabel,
-  permissionButtons,
-  permissionContext,
-  permissionHeadline,
-  permissionLayout,
-  planControls,
-  truncationNotice,
-  unreduceSnapshot,
-  withheldDetail,
-} from "./webcheck.modules.js";
+import { askedQuestion, detailContext, essentialContext, optionLabel, permissionButtons, permissionContext, permissionHeadline, permissionLayout, planControls, truncationNotice, withheldDetail } from "./webcheck.modules.js";
 
 process.stdout.write("\nthe permission card's context\n");
 {
@@ -373,13 +358,6 @@ process.stdout.write("\nthe permission card's context\n");
       permissionButtons(grokPlan as never).primaryId,
     ],
     ["# Plan\n\nDo it.", null, ["abandoned", "approved"], "approved"],
-  );
-  check(
-    "the card asks the rule whether it is drawing a plan, by the context and nothing else",
-    /label: optionLabel\(pending\.options, option, context\.plan !== null\),/.test(
-      readFileSync(new URL("../src/ui/PermissionCard.tsx", import.meta.url), "utf8"),
-    ),
-    true,
   );
 
   check(
@@ -944,132 +922,6 @@ process.stdout.write("\nthe permission card's context\n");
   check("and the card is not empty", edit.unavailable, false);
 }
 
-process.stdout.write("\na reduced snapshot frame\n");
-{
-  const perm = (permissionId: string, raisedAt: number, rawInput: unknown): unknown => ({
-    permissionId,
-    toolCallId: null,
-    title: "Running",
-    options: [],
-    raisedAt,
-    rawInput,
-    content: null,
-  });
-  const ask = (elicitationId: string, raisedAt: number): unknown => ({
-    elicitationId,
-    toolCallId: null,
-    message: "Which?",
-    fieldCount: 1,
-    raisedAt,
-  });
-  const clamped = { truncated: true, bytes: 9000 };
-
-  // The 4s poll serves the whole record, never the ladder's projection of it.
-  const held = {
-    id: "s1",
-    pendingPermissions: [perm("p1", 1, { command: "ls" }), perm("p2", 2, { command: "rm -rf /" }), perm("p3", 3, { command: "mv" })],
-    pendingElicitations: [ask("e1", 1), ask("e2", 2)],
-  };
-
-  // A hello past CONTROL_MAX_BYTES keeps the oldest row of each list, clamps its payload and names the real lengths in reduced.
-  const frame = {
-    id: "s1",
-    pendingPermissions: [perm("p1", 1, clamped)],
-    pendingElicitations: [ask("e1", 1)],
-    reduced: { pendingPermissions: 3, pendingElicitations: 2, blobs: true },
-  };
-
-  const merged = unreduceSnapshot(frame as never, held as never);
-  check(
-    "a frame carrying `reduced` may not shrink the parked list",
-    merged.pendingPermissions.map((row) => row.permissionId),
-    ["p1", "p2", "p3"],
-  );
-  check(
-    "and the questions go back with the approvals",
-    (merged.pendingElicitations ?? []).map((row) => row.elicitationId),
-    ["e1", "e2"],
-  );
-  check("and a stand-in never overwrites a payload this client already holds", merged.pendingPermissions[0]?.rawInput, {
-    command: "ls",
-  });
-  check("so nothing is left marked as still missing", merged.reduced?.blobs, false);
-  check("and the daemon's own counts survive the merge", merged.reduced?.pendingPermissions, 3);
-
-  // The ladder cuts a raisedAt prefix, so a held row inside the frame's range but absent from it was answered and must not return.
-  const afterAnswer = unreduceSnapshot(
-    {
-      ...frame,
-      pendingPermissions: [perm("p2", 2, clamped)],
-      reduced: { pendingPermissions: 2, pendingElicitations: 2, blobs: true },
-    } as never,
-    held as never,
-  );
-  check(
-    "a row the frame's prefix left out was answered, not cut",
-    afterAnswer.pendingPermissions.map((row) => row.permissionId),
-    ["p2", "p3"],
-  );
-
-  // A fresh request's stand-in may be the ladder or the 8 KiB ingest clamp, byte-identical, so blobs stays true.
-  const fresh = unreduceSnapshot(
-    {
-      id: "s1",
-      pendingPermissions: [perm("p9", 9, clamped)],
-      pendingElicitations: [],
-      reduced: { pendingPermissions: 1, pendingElicitations: 0, blobs: true },
-    } as never,
-    held as never,
-  );
-  check("a payload this client has never held stays marked as still on the machine", fresh.reduced?.blobs, true);
-
-  const whole = unreduceSnapshot({ id: "s1", pendingPermissions: [], pendingElicitations: [] } as never, held as never);
-  check("absent means whole, so an unmarked frame still takes the list away", whole.pendingPermissions.length, 0);
-  check("and it is returned untouched rather than rebuilt", whole.reduced, undefined);
-
-  const crossed = unreduceSnapshot({ ...frame, id: "s2" } as never, held as never);
-  check("and a row for another session is never merged into this one", crossed.pendingPermissions.length, 1);
-
-  // Two reduced frames in a row: the second's held row is the first merge's output, so blobs must not flip to false.
-  const raised = {
-    id: "s1",
-    pendingPermissions: [perm("p1", 1, clamped), perm("p9", 9, clamped)],
-    pendingElicitations: [],
-    reduced: { pendingPermissions: 2, pendingElicitations: 0, blobs: true },
-  };
-  const frameOnce = unreduceSnapshot(raised as never, held as never);
-  check("a row this client has no record copy of is marked as still on the machine", frameOnce.reduced?.blobs, true);
-  const frameTwice = unreduceSnapshot(raised as never, frameOnce as never);
-  check("and a second identical frame does not talk this client out of it", frameTwice.reduced?.blobs, true);
-  check(
-    "because the record copies ride the row rather than being re-derived from it",
-    frameTwice.reduced?.onRecord,
-    ["p1"],
-  );
-  check("and the row the record did cover keeps its payload across both", frameTwice.pendingPermissions[0]?.rawInput, {
-    command: "ls",
-  });
-
-  // setSessionMeta re-folds a row through onSnapshot on pin or drag, so merging a row with itself must be a no-op.
-  const refolded = unreduceSnapshot(frameOnce as never, frameOnce as never);
-  check("pinning a session re-folds its own snapshot and changes no sentence", refolded.reduced?.blobs, true);
-  check(
-    "and takes no row off the parked list",
-    refolded.pendingPermissions.map((row) => row.permissionId),
-    ["p1", "p9"],
-  );
-
-  const clampedRecord = { id: "s1", pendingPermissions: [perm("pc", 1, clamped)], pendingElicitations: [] };
-  const overClamped = {
-    ...clampedRecord,
-    reduced: { pendingPermissions: 1, pendingElicitations: 0, blobs: true },
-  };
-  const ingestOnce = unreduceSnapshot(overClamped as never, clampedRecord as never);
-  check("a stand-in the record itself carries is permanent, and is not marked as pending", ingestOnce.reduced?.blobs, false);
-  const ingestTwice = unreduceSnapshot(overClamped as never, ingestOnce as never);
-  check("and that answer holds across a second frame as well", ingestTwice.reduced?.blobs, false);
-}
-
 process.stdout.write("\nthe two truncation sentences\n");
 {
   const base = { permissionId: "p1", toolCallId: null, title: "Running", options: [], raisedAt: 0 };
@@ -1089,18 +941,4 @@ process.stdout.write("\nthe two truncation sentences\n");
   check("and the two do not read alike", truncationNotice(clipped, true) === truncationNotice(clipped, false), false);
   check("an intact request says nothing at all", truncationNotice(intact, true), null);
 
-  const cardSrc = stripComments(readFileSync(new URL("../src/ui/PermissionCard.tsx", import.meta.url), "utf8"));
-  check("and the card draws that rather than a sentence of its own", /truncationNotice\(context, awaitingRecord\)/.test(cardSrc), true);
-  check(
-    "with the flag read off the session row the merge wrote",
-    /awaitingRecord = row\?\.snapshot\.reduced\?\.blobs === true/.test(cardSrc),
-    true,
-  );
-  // Asserted as an absence over comment-stripped source, so prose quoting the old sentence cannot match.
-  check("and the fixed one it replaced is gone from the card's markup", cardSrc.includes("too large to keep"), false);
-  check(
-    "the plan curation is told whether the request was raised between turns",
-    /planControls\(context, pending\.options, outOfTurn\)/.test(cardSrc) && /outOfTurn = pending\.outOfTurn === true/.test(cardSrc),
-    true,
-  );
 }

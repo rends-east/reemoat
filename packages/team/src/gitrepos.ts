@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { liveStatuses } from "./statuses.js";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
@@ -13,7 +14,7 @@ const URL_MAX = 2_000;
 const TEXT_MAX = 2_000;
 const REF_MAX = 255;
 const PATHS_MAX = 100;
-const MOVES = ["in_progress", "in_review", "done"];
+const STATUS_KEY = /^\w{1,64}$/;
 
 export interface Repo {
   url: string;
@@ -98,7 +99,12 @@ export function githubOf(value: unknown): GithubSettings {
     return read;
   };
   const status = value["mergeStatus"] ?? "done";
-  return { enabled: on("enabled"), autoLink: on("autoLink"), sidebar: on("sidebar"), mergeStatus: typeof status === "string" && MOVES.includes(status) ? status : "none" };
+  return { enabled: on("enabled"), autoLink: on("autoLink"), sidebar: on("sidebar"), mergeStatus: typeof status === "string" && STATUS_KEY.test(status) ? status : "none" };
+}
+
+/** Whether a merge may move a task there: a live status of work begun or done, the workspace's own too, but not `blocked`. */
+export async function mayMoveTo(db: pg.PoolClient, workspaceId: string, key: string): Promise<boolean> {
+  return (await liveStatuses(db, workspaceId)).some((one) => one.key === key && one.key !== "blocked" && (one.category === "started" || one.category === "done"));
 }
 
 export async function settingsOf(db: pg.PoolClient, workspaceId: string): Promise<{ prefix: string; github: GithubSettings }> {

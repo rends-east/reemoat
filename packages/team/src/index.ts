@@ -8,6 +8,9 @@ import { errorEnvelope } from "../../../src/http.js";
 import { Apps } from "./accounts.js";
 import { createTeamApp, type FeedTicket } from "./app.js";
 import { openDatabase } from "./db.js";
+import { accountDeleted, eraseAccounts, requireErasable } from "./erasure.js";
+import { sweepKeys } from "./sweeps.js";
+import { sweepLaunches } from "./launches.js";
 import { Feed, sweepFeed } from "./feed.js";
 import { sweep } from "./files.js";
 import { Front, OUTSIDE_PATHS, SETUP_PATH } from "./front.js";
@@ -26,6 +29,7 @@ import { Peers } from "./peers.js";
 import { rememberPerson } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { Vault } from "./secrets.js";
+import type { WorkspaceCreation } from "./workspaces.js";
 import { folderStore } from "./store.js";
 import { Tickets } from "./tickets.js";
 import { Timers } from "./timers.js";
@@ -64,6 +68,10 @@ export interface TeamOptions {
   gitAllow?: string | null;
   /** How many proxies of the owner's are in front; 0 when absent. */
   trustedProxyHops?: number;
+  /** Who may make a workspace; everyone when absent. */
+  workspaceCreation?: WorkspaceCreation;
+  /** How many workspaces one person may own by making them; 0 or absent is no limit. */
+  workspacesPerPerson?: number;
   /** The clock everything due is judged by. */
   now?: () => number;
   /** How often what has fallen due is looked for; 5 seconds by default. */
@@ -98,11 +106,24 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const gitOutside = GitOutside.create(options.gitAllow, options.publicUrl, options.outside);
   // Before anything is opened, so a folder that cannot be made leaves nothing running.
   const store = options.filesDir === null ? null : await folderStore(options.filesDir);
-  const front = await Front.create({ identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning, onRenamed: (credential) => identity.forget(credential) });
+  const front = await Front.create({ identityUrl: options.identityUrl, pageDir: options.pageDir ?? null, trustedProxyHops: options.trustedProxyHops ?? 0, onWarning, onRenamed: (credential) => identity.forget(credential),
+    beforeDeletion: async (credential, target) => {
+      const person = await identity.person(credential).catch(() => null);
+      // Anybody else is refused by identity, and is told nothing of another's workspaces here.
+      if (person === null || (target !== null && (person.isAdmin !== true || target === person.id))) return null;
+      await requireErasable(pool, target ?? person.id);
+      return target ?? person.id;
+    },
+    onDeleted: (userId, credential) => {
+      identity.forget(credential);
+      return accountDeleted(erasing, userId, onWarning);
+    },
+  });
   const pool = await openDatabase(options.databaseUrl, onWarning, options.waitForDatabaseMs);
   const identity = Identity.create(options.identityUrl, (person) => rememberPerson(pool, person), options.identityTtlMs, options.identityKey);
   const feed = Feed.create(pool, onWarning, options.now);
   const hub = Hub.start({ pool, feed, identity, vault, lostAfterMs: options.lostAfterMs ?? 3 * 60 * 60_000, onWarning });
+  const erasing = { pool, feed, store, tell: { cancel: (machineId: string, runId: string) => hub.cancel(machineId, runId), notify: (machineId: string) => hub.notify(machineId) } };
   const feedTickets = new Tickets<FeedTicket>();
   const liveTickets = new Tickets<LiveTicket>();
   const live = Live.create({ pool, identity, hub, tickets: liveTickets });
@@ -129,7 +150,7 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
     options.databaseUrl,
   );
   const apps = Apps.create({ pool, feed, vault, outside, publicUrl: options.publicUrl || null, onWarning });
-  const app = createTeamApp({ publicUrl: options.publicUrl || null, apps, pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, messengers, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, gitApp, gitOutside, onGit: (git) => (gitSync = GitSync.create(git)) });
+  const app = createTeamApp({ publicUrl: options.publicUrl || null, apps, pool, feed, hub, identity, feedTickets, liveTickets, onWarning, store, vault, outside, messengers, trustedProxyHops: options.trustedProxyHops ?? 0, gitAddresses: gitAt, gitApp, gitOutside, creation: { who: options.workspaceCreation ?? "everyone", perPerson: options.workspacesPerPerson ?? 0 }, onGit: (git) => (gitSync = GitSync.create(git)) });
   const answer = getRequestListener(app.fetch);
   const feeds = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 4 * 1024 });
 
@@ -218,6 +239,9 @@ export async function startTeam(options: TeamOptions): Promise<TeamServer> {
   const clear = (): void => {
     sweeping = sweeping.then(() => sweepFeed(pool, feed.now())).catch((error: unknown) => onWarning(`feed: ${String(error)}`));
     sweeping = sweeping.then(() => sweepOutside(pool, feed.now())).catch((error: unknown) => onWarning(`connections: ${String(error)}`));
+    sweeping = sweeping.then(() => sweepKeys(pool, feed.now())).catch((error: unknown) => onWarning(`keys: ${String(error)}`));
+    sweeping = sweeping.then(() => sweepLaunches(pool, feed.now())).catch((error: unknown) => onWarning(`launches: ${String(error)}`));
+    sweeping = sweeping.then(() => eraseAccounts(erasing, onWarning)).catch((error: unknown) => onWarning(`accounts: ${String(error)}`));
     if (store !== null) sweeping = sweeping.then(() => sweep(pool, store)).catch((error: unknown) => onWarning(`files: ${String(error)}`));
   };
   clear();

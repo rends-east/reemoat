@@ -1,5 +1,6 @@
 import type { TeamClient } from "./api";
 import { ApiError } from "../http";
+import { NO_FILTER, type InboxFilter } from "./inbox";
 import type { BulkAction, FeedEvent, Follower, InboxRow, Preferences, RowAction, Subscribing } from "./types";
 
 export interface InboxState {
@@ -39,6 +40,7 @@ const TIMER_MAX = 2 ** 31 - 1;
 export class InboxBox {
   private reading = false;
   private again = false;
+  private filter: InboxFilter | undefined;
   private marking = false;
   private markAgain = false;
   private wake: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +105,7 @@ export class InboxBox {
       const [inbox, snoozed, archived] = await Promise.all([
         client.inbox(w),
         client.snoozedInbox(w),
-        had === null ? null : client.archivedInbox(w, Math.min(ARCHIVE_MAX, Math.max(ARCHIVE_PAGE, had.rows.length)), null),
+        had === null ? null : client.archivedInbox(w, Math.min(ARCHIVE_MAX, Math.max(ARCHIVE_PAGE, had.rows.length)), null, this.filter),
       ]);
       if (w !== this.w) return;
       this.deps.set({ inbox, snoozed, inboxFailed: false, ...(archived !== null && { archived }) });
@@ -126,11 +128,33 @@ export class InboxBox {
     if (w === undefined) return;
     const had = this.deps.get().archived;
     try {
-      const page = await this.deps.client.archivedInbox(w, ARCHIVE_PAGE, more ? (had?.next ?? null) : null);
+      const page = await this.deps.client.archivedInbox(w, ARCHIVE_PAGE, more ? (had?.next ?? null) : null, this.filter);
       if (w === this.w) this.deps.set({ archived: more && had !== null ? { rows: [...had.rows, ...page.rows], next: page.next } : page });
     } catch (cause) {
       this.deps.refused(cause);
     }
+  }
+
+  /** The archive is narrowed by the server, so a new filter reads it again. */
+  narrow(filter: InboxFilter): void {
+    if (JSON.stringify(filter) === JSON.stringify(this.filter ?? NO_FILTER)) return;
+    this.filter = filter;
+    if (this.deps.get().archived !== null) void this.loadArchive();
+  }
+
+  remove(row: InboxRow, archived: boolean): Promise<void> {
+    return this.act((w) => this.deps.client.removeRow(w, row.taskId, archived));
+  }
+
+  /** From the task's page, where there may be no row yet. */
+  putOff(taskId: string, until: number): Promise<void> {
+    const { client } = this.deps;
+    return this.act((w) => client.snooze(w, taskId, until), this.undoable("Snoozed", (w) => client.unsnooze(w, taskId, false)));
+  }
+
+  /** Sends the task's page to a comment. */
+  look(taskId: string, commentId: string): void {
+    this.deps.set({ focus: { taskId, commentId } });
   }
 
   /** One action of the person's; a refusal is said in words. `undo` is offered once it is done. */
@@ -174,19 +198,26 @@ export class InboxBox {
     );
   }
 
-  /** Undone row by row, over the rows that were on screen when it was pressed. */
-  all(action: BulkAction): Promise<void> {
+  /** Undone row by row, over the rows that left or changed. */
+  async all(action: BulkAction): Promise<void> {
     const { client } = this.deps;
-    const touched = (this.deps.get().inbox ?? []).filter((row) => (action === "read-all" ? row.unread : !row.unread)).map((row) => row.taskId);
+    const w = this.w;
+    const before = this.deps.get().inbox ?? [];
+    await this.act((id) => client.inboxAll(id, action));
+    const now = this.deps.get().inbox;
+    if (w !== this.w || now === null) return;
+    // Which tasks are finished is the server's to say, so those are the ones that left.
+    const left = new Set(now.map((row) => row.taskId));
+    const chosen = (row: InboxRow): boolean =>
+      action === "read-all" ? row.unread : action === "archive-read" ? !row.unread : action === "archive-all" || !left.has(row.taskId);
+    const touched = before.filter(chosen).map((row) => row.taskId);
+    if (touched.length === 0) return;
     const opposite: RowAction = action === "read-all" ? "unread" : "unarchive";
-    return this.act(
-      (w) => client.inboxAll(w, action),
-      touched.length === 0
-        ? null
-        : this.undoable(action === "read-all" ? "All marked read" : "Read ones archived", async (w) => {
-            for (const id of touched) await client.inboxRow(w, id, opposite);
-          }),
-    );
+    this.deps.set({
+      undo: this.undoable(action === "read-all" ? "All marked read" : "Archived", async (id) => {
+        for (const task of touched) await client.inboxRow(id, task, opposite);
+      }),
+    });
   }
 
   dismissUndo(): void {
@@ -195,7 +226,7 @@ export class InboxBox {
 
   async open(row: InboxRow): Promise<void> {
     this.deps.set({ focus: { taskId: row.taskId, ...row.target } });
-    if (row.docId || row.autopilotId || row.agentId) await this.quietly(async (w) => (await this.deps.client.inboxRow(w, row.taskId, "read"), {}));
+    if (row.docId || row.autopilotId || row.agentId || row.kind === "project_owner_joined") await this.quietly(async (w) => (await this.deps.client.inboxRow(w, row.taskId, "read"), {}));
     else await this.readTask(row.taskId);
     await this.load();
   }

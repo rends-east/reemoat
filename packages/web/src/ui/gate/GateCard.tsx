@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { navigate } from "../../router";
+import { navigate } from "../../history";
 
 // No screen draws the source notice: the §13 offer is in LICENSE, README and the OCI label (Q3.440); consent sits in `Register`'s form (Q3.598, Q3.599).
 

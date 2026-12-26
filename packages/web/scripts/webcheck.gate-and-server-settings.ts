@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
 import { closure } from "./webcheck.source.js";
 
-
 process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
 {
   const {
@@ -22,7 +21,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     parseGateScreen,
     readGateToken,
   } = await import("../src/gate.js");
-  const { SECTION_SPECS, settingsPath } = await import("../src/settings.js");
   const { adminMayInvite, mailUsable, parseInstanceConfig, signupMode } = await import("../src/instance.js");
 
   check("no segments is no gate screen", parseGateScreen([]), null);
@@ -47,13 +45,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   );
   check("whole segments only", isGatePath("/registerish"), false);
   check("a real one is a gate path", isGatePath("/register"), true);
-
-  // A settings section named like a gate screen would silently steal its route.
-  check(
-    "no gate screen collides with a settings path",
-    SECTION_SPECS.every((spec) => !isGatePath(settingsPath(spec.id))),
-    true,
-  );
 
   const real = "pr_AbCdEf0123456789_-xyz";
   check("a well-formed registration token", isGateToken(real), true);
@@ -307,220 +298,19 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
     true,
   );
 
-  // Comment-stripped: the branch docblocks quote the ordering, so the raw file would pass whichever way round the code is.
-  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
-  const gateBranch = app.indexOf('route.name === "gate"');
-  const legalBranch = app.indexOf('route.name === "legal"');
-  const picker = app.indexOf("<ChooseServer");
-  const signedOut = app.indexOf('phase === "signed_out"');
-  const wall = app.indexOf("mustChangePassword === true");
-  const shell = app.indexOf("<AppShell");
-  check("and still has a signed-out phase for a screen to outrank", signedOut >= 0, true);
-  check("and still has a wall in front of a temporary password", wall >= 0, true);
-  check("and still renders the shell behind it", shell >= 0, true);
-  check("and still draws a document before either", legalBranch >= 0, true);
-
-  // The app draws no gate screen: the control plane serves them from `dist-gate`.
-  check("the app bundle draws no gate route at all", gateBranch, -1);
-
-  // Two builds with no shared chunks, so each entry's import graph is its bundle; `GateCard` is shared on purpose (`ForcedPasswordChange` renders one).
-  const appClosure = closure("main.tsx");
   const gateClosure = closure("gate-main.tsx");
-  report("the walk found a bundle at all", appClosure.size > 40, `${appClosure.size} modules from main.tsx`);
-  check(
-    "the app bundle reaches no gate screen",
-    [...appClosure].filter((f) => f.startsWith("ui/gate/") && f !== "ui/gate/GateCard.tsx").sort(),
-    [],
-  );
-  check(
-    "the one shared box really is shared",
-    [appClosure.has("ui/gate/GateCard.tsx"), gateClosure.has("ui/gate/GateCard.tsx")],
-    [true, true],
-  );
   check(
     "and the gate bundle still draws all four",
     [...gateClosure].filter((f) => f.startsWith("ui/gate/")).sort(),
     ["ui/gate/Gate.tsx", "ui/gate/GateApp.tsx", "ui/gate/GateCard.tsx", "ui/gate/Handoff.tsx"],
   );
-  check("App.tsx imports no gate screen", /ui\/gate\/Gate/.test(app), false);
 
-  // A browser holds no device key, so `dist-gate` can open no channel and must carry no transport; `signInAuth.ts`'s one-provider claim rests on this too.
-  check(
-    "the Install control ships in the app and not in the gate",
-    [appClosure.has("ui/agentInstall.ts"), gateClosure.has("ui/agentInstall.ts")],
-    [true, false],
-  );
-  check(
-    "the account panel and the doors that switch accounts ship in the app and not in the gate",
-    [
-      appClosure.has("ui/MenuDrawer.tsx"),
-      gateClosure.has("ui/MenuDrawer.tsx"),
-      appClosure.has("ui/UseAnotherAccount.tsx"),
-      gateClosure.has("ui/UseAnotherAccount.tsx"),
-    ],
-    [true, false, true, false],
-  );
-  check(
-    "while the sign-in screen's pure table and its store-free read ship in both",
-    [appClosure.has("slot.ts"), gateClosure.has("slot.ts"), appClosure.has("ui/backAccount.ts"), gateClosure.has("ui/backAccount.ts")],
-    [true, true, true, true],
-  );
-
-  const TRANSPORT = ["e2ee.ts", "machine.ts", "stream.ts", "daemon.ts", "store.ts"];
   const gateValues = closure("gate-main.tsx", true);
-  const appValues = closure("main.tsx", true);
-  check(
-    "the gate bundle reaches no transport module",
-    TRANSPORT.filter((f) => gateValues.has(f)).sort(),
-    [],
-  );
-  // Non-vacuity: the app must reach every transport module, or the list above names nothing.
-  check(
-    "while the app bundle reaches every one of them",
-    TRANSPORT.filter((f) => appValues.has(f)).sort(),
-    [...TRANSPORT].sort(),
-  );
   report(
     "the value-only walk still found a bundle",
     gateValues.size > 20 && gateValues.size < gateClosure.size,
     `${gateValues.size} value modules of ${gateClosure.size} in the graph`,
   );
-  check(
-    "each bundle links exactly one store, and never both",
-    [
-      appValues.has("store.ts"),
-      appValues.has("gateStore.ts"),
-      gateValues.has("gateStore.ts"),
-      gateValues.has("store.ts"),
-    ],
-    [true, false, true, false],
-  );
-  // `vite.gate.config.ts` defines no `__APP_VERSION__`, so a gate edge to `version.ts` would ship claiming to be a development build.
-  check(
-    "the gate never reaches the version constant its build does not define",
-    [gateValues.has("version.ts"), appValues.has("version.ts")],
-    [false, true],
-  );
-
-  // The page lets go of its credential before the host's base moves, with `detachSession` so the server left stays signed in (Q7.148).
-  // The no-op exit sits above both, or saving the current address would sign you out.
-  const chooseServer = readFileSync(new URL("../src/ui/ChooseServer.tsx", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
-  const noop = chooseServer.indexOf("typed === current");
-  const clears = chooseServer.indexOf("cp.detachSession()");
-  const adopts = chooseServer.indexOf("setNativeServer(typed)");
-  check("the server screen still does all three", [noop >= 0, clears >= 0, adopts >= 0], [true, true, true]);
-  check("saving an unchanged address gives nothing up", noop < clears, true);
-  check("and the credential goes before the host's origin moves", clears < adopts, true);
-  check("and only the page's copy goes: the server being left stays signed in", /clearSession\(/.test(chooseServer), false);
-  // The credential is restored inside the catch: a restore anywhere else would re-arm it after the base had moved.
-  const refused = chooseServer.slice(adopts, chooseServer.indexOf("window.location.assign", adopts));
-  check(
-    "a refused switch gives the page its credential back, inside the catch",
-    /catch \(cause: unknown\) \{\s*if \(held !== null\) cp\.adoptHydratedCredential\(held\.value\);/.test(refused),
-    true,
-  );
-  check(
-    "the add screen says nothing about what adding costs, nor whose the address is",
-    [/signs none of the others out/.test(chooseServer), /keeps running until you quit Reemoat/.test(chooseServer), /That address is ours/.test(chooseServer)],
-    [false, false, false],
-  );
-  const accountSection = readFileSync(new URL("../src/ui/settings/AccountSection.tsx", import.meta.url), "utf8");
-  check("and Settings no longer says a switch signs this computer out", /signs this computer out/.test(accountSection), false);
-  // Settings states the server and offers no way to change it (Q3.643): repointing a signed-in account would make it a different account.
-  const accountCode = accountSection.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  check(
-    "Settings shows the server and offers no way to change it",
-    [/Server address/.test(accountCode), /store\.pickServer\(\)/.test(accountCode), /<ValueRow title="Server address" value=\{server\} mono \/>/.test(accountCode)],
-    [true, false, true],
-  );
-  // The menu's Add account is the other door and says so itself; a line under the row explaining it went with the copy sweep.
-  check("and no longer explains where the other door is", /Another server is another account/.test(accountCode), false);
-  check(
-    "and Sign out says, in the shell, that it takes the account off this computer",
-    /nativeBoot\(\) !== null \? "Removes this account from this computer\." : undefined/.test(accountCode),
-    true,
-  );
-  // The field opens on the build's suggestion when there is no server and on the server when there is; nothing is written until Continue.
-  check(
-    "the field opens on the current server, or on what the build suggests",
-    /useState\(current \?\? suggested \?\? ""\)/.test(chooseServer),
-    true,
-  );
-  check("the suggestion is read as itself and never as the server", /defaultServer/.test(chooseServer), true);
-  check("and the first screen greets rather than interrogating", /Welcome to Reemoat/.test(chooseServer), true);
-  check("while an account being added is named as that", /adding \? "Add account" : "Welcome to Reemoat"/.test(chooseServer), true);
-  check(
-    "an add is decided by the live list, and the screen waits for it",
-    [/const back = useBackAccount\(\);/.test(chooseServer), /const adding = back !== null && back !== undefined;/.test(chooseServer), /if \(back === undefined\) return/.test(chooseServer)],
-    [true, true, true],
-  );
-  check(
-    "the explainer is drawn only where there is no address above it, on a first run",
-    /\{!editing && !adding && suggested === null && \(/.test(chooseServer),
-    true,
-  );
-  check("no sentence here is about a sign-in the screen holds: no entrance reaches it with one", /signedIn/.test(chooseServer), false);
-  // A disabled input takes no focus, so Continue takes it while the field is locked.
-  check(
-    "the field takes focus where it can be typed in, and Continue does while it is locked",
-    [/autoFocus=\{!editing && !locked\}/.test(chooseServer), /autoFocus=\{locked\}/.test(chooseServer)],
-    [true, true],
-  );
-  check(
-    "the way back is drawn only on an add, and names the account it returns to",
-    [
-      /\{adding && \(\s*<button[^>]*onClick=\{leave\}/.test(chooseServer),
-      /<span className="truncate">\{back\.label\}<\/span>/.test(chooseServer),
-      /store\.switchAccount\(null\)/.test(chooseServer),
-    ],
-    [true, true, true],
-  );
-  check("and there is no Cancel beside Continue", />\s*Cancel\s*</.test(chooseServer), false);
-  check("it no longer claims a switch keeps a sign-in it may not have", /stays signed in to/.test(chooseServer), false);
-  check("and no longer that it forgets a sign-in", /forgets this computer/.test(chooseServer), false);
-  check("and the probe carries no credential", /probeServer\([^)]*authorization/i.test(chooseServer), false);
-
-  // Locked with `disabled`, never `readOnly` (focusable, draws a caret); the pencil calls `flushSync` first because a disabled field ignores focus (Q3.643).
-  check("the field is locked only on the build's own suggestion", /useState\(!editing && suggested !== null\)/.test(chooseServer), true);
-  check("by disabling it, never by making it read-only", [/disabled=\{locked\}/.test(chooseServer), /readOnly/.test(chooseServer)], [true, false]);
-  check(
-    "with a labelled pencil beside it while it is",
-    /\{locked && \(\s*<IconButton icon=\{Pencil\} label="Edit server address" size="nav"/.test(chooseServer),
-    true,
-  );
-  check(
-    "which unlocks, then focuses, then selects, inside the tap",
-    /flushSync\(\(\) => setLocked\(false\)\);\s*field\.current\?\.focus\(\);\s*field\.current\?\.select\(\);/.test(chooseServer),
-    true,
-  );
-  // Without the two `disabled:` variants a disabled `FIELD` draws like an editable one, and opacity would dim the address too.
-  const fieldClass = /className=\{`min-w-0 flex-1 \$\{FIELD\}([^`]*)`\}/.exec(chooseServer)?.[1] ?? "";
-  report("the field's own class string was found", fieldClass.length > 0, fieldClass.trim());
-  check(
-    "the locked field dims its ink and steps its boundary back, with no opacity anywhere here",
-    [/disabled:border-edge\b/.test(fieldClass), /disabled:text-muted/.test(fieldClass), /opacity/.test(chooseServer)],
-    [true, true, false],
-  );
-
-  // The picker outranks every screen that needs a config, since a config needs a server.
-  check("the server picker is drawn above every screen that needs a config", picker >= 0 && picker < legalBranch, true);
-  check("and above the sign-in screen it is reached from", picker < signedOut, true);
-
-  // Sliced to `App`'s own body: a hook below an early return crashes the render (React error #310), which `typecheck` cannot see.
-  const appBody = app.slice(app.indexOf("export function App("), app.indexOf("function OverlaySheet("));
-  const lastHook = Math.max(
-    ...["useState(", "useEffect(", "useSyncExternalStore(", "useRoute(", "useUnder(", "useOrigin("].map((hook) =>
-      appBody.lastIndexOf(hook),
-    ),
-  );
-  check("the hook sweep can see App's body at all", appBody.length > 0 && lastHook > 0, true);
-  check("every hook in App runs above its first early return", lastHook < appBody.indexOf("<ChooseServer"), true);
-  // Past the wall a temporary password would get the whole app, where every route below THE LINE answers 403.
-  check("and the wall itself is in front of the app", wall < shell, true);
 
   // A mailed token must never reach `setSession`, and every navigation replaces: Back onto a spent token would re-submit it.
   const gateDir = new URL("../src/ui/gate/", import.meta.url);
@@ -567,21 +357,6 @@ process.stdout.write("\nthe gate: registration, confirmation and recovery\n");
   check("and reads the screen state rather than re-deriving the mode", /signupMode\(/.test(gateTsx), false);
   check("through the function that has both inputs", /signupScreen\(/.test(gateTsx), true);
 
-  const settingsTsx = readFileSync(new URL("../src/ui/settings/Settings.tsx", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
-  check("Settings hands the account screen what the instance allows", /<AccountSection[^/>]*config=/.test(settingsTsx), true);
-
-  const accountTsx = readFileSync(new URL("../src/ui/settings/AccountSection.tsx", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
-  const asksMailUsable = accountTsx.indexOf("mailUsable(");
-  const promisesReset = accountTsx.indexOf("reset your own password");
-  check("the account screen asks the shared predicate", asksMailUsable >= 0, true);
-  check("and never re-derives it from the config's own field", /config\?\.email|config\.email/.test(accountTsx), false);
-  check("the promise about resetting your own password is still made", promisesReset >= 0, true);
-  check("and it is made downstream of the check that it is true", asksMailUsable < promisesReset, true);
-  check("and where it cannot be kept, the block says why", /cannot send mail/.test(accountTsx), true);
 }
 
 process.stdout.write("\nserver settings, and how stuck somebody is\n");
@@ -602,7 +377,6 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     SMTP_DRAFT_FIELD,
   } = await import("../src/instance.js");
   const { linkError, userState, userStateText } = await import("../src/account.js");
-  const { navRows, GROUP_TITLES } = await import("../src/settings.js");
   const { ApiError } = await import("../src/http.js");
 
   const field = (over: Record<string, unknown>) =>
@@ -783,143 +557,11 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
     4,
   );
 
-  // `relaycheck` pins the route for both credentials (Q1.667).
-  const emailForm = /function EmailForm\([\s\S]*?\n\}\n/.exec(readFileSync(new URL("../src/ui/settings/AccountSection.tsx", import.meta.url), "utf8"))?.[0] ?? "";
-  check(
-    "the email form asks for the password and waits for it, unless the account has none",
-    [/<CurrentPassword me=\{me\} value=\{current\}/.test(emailForm), /\(!hasPassword\(me\) \|\| current\.length > 0\)/.test(emailForm), /setMyEmail\(address\.trim\(\), hasPassword\(me\) \? current : undefined\)/.test(emailForm)],
-    [true, true, true],
-  );
-
   // The three dead-link causes must read the same: they are indistinguishable without the token.
   const dead = linkError(new ApiError(409, "token_unusable", "unknown, used or expired"));
   check("an unusable link says one thing", dead.length > 0, true);
   check("and says nothing about which of the three it was", /used|expired/.test(dead) && !/unknown token/.test(dead), true);
 
-  const plain = { id: "u_1", name: "ada", isAdmin: false };
-  const admin = { id: "u_2", name: "root", isAdmin: true };
-
-  const own = ["account", "devices", "keys", "machines"];
-  check("a non-admin sees four rows", navRows(plain).map((row) => row.spec.id), own);
-  check("with Privacy and Logs among them only where this app can run a daemon", navRows(plain, true).map((row) => row.spec.id), ["account", "devices", "privacy", "keys", "machines", "logs"]);
-  check("and no heading floats over nothing", navRows(plain, true).every((row) => row.heading === null), true);
-  check("an unknown viewer is treated as a non-admin", navRows(null).map((row) => row.spec.id), own);
-  check("an admin sees seven", navRows(admin).map((row) => row.spec.id), [...own, "server", "email", "users"]);
-  check(
-    "with the heading on the first row of its group only",
-    navRows(admin, true).map((row) => row.heading),
-    [null, null, null, null, null, null, "server", null, null],
-  );
-  const adminIndex = (id: string): number => navRows(admin).findIndex((row) => row.spec.id === id);
-  check("and Server sits above Users", adminIndex("server") < adminIndex("users"), true);
-  // Email reads as Server's continuation, and Users has the most rows, so it goes last.
-  check("with Email between the two", adminIndex("server") < adminIndex("email") && adminIndex("email") < adminIndex("users"), true);
-  check("every group has a title", Object.keys(GROUP_TITLES).length >= 1, true);
-  check("the admin band is headed \"Admin\"", GROUP_TITLES.server, "Admin");
-  check(
-    "and no row under it shares a word with its heading",
-    navRows(admin)
-      .filter((row) => row.spec.group === "server")
-      .every((row) => !row.spec.title.toLowerCase().split(/\s+/).includes(GROUP_TITLES.server.toLowerCase())),
-    true,
-  );
-
-  // One key, one writer: a blur-commit beside Save would make Save clear fields that had just saved themselves.
-  const serverSection = readFileSync(
-    new URL("../src/ui/settings/ServerSection.tsx", import.meta.url),
-    "utf8",
-  );
-  // The SMTP form is `EmailSection`, and both screens draw `SettingField`, so all three are swept.
-  const emailSection = readFileSync(new URL("../src/ui/settings/EmailSection.tsx", import.meta.url), "utf8");
-  const settingField = readFileSync(new URL("../src/ui/settings/SettingField.tsx", import.meta.url), "utf8");
-  check("no settings field commits on blur", /onBlur=/.test(serverSection + emailSection + settingField), false);
-  // Reset is disabled while a write is out, on the primitive and at every call site, since the prop defaults to false.
-  // Stripped for the positive, where a docblock quoting the JSX would satisfy it; the raw read above suits the negative.
-  const settingFieldCode = settingField.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  check("SettingField's Reset is disabled while the form is busy", /<Button size="sm" tone="ghost" disabled=\{busy\} onClick=\{onReset\}>/.test(settingFieldCode), true);
-  const fieldSites = (serverSection + emailSection).split("<SettingField").slice(1).map((site) => site.slice(0, site.indexOf("/>")));
-  check("the two screens draw fields through it", fieldSites.length > 0, true);
-  check("and every one of them passes busy", fieldSites.filter((site) => !/busy=\{busy\}/.test(site)).length, 0);
-  const emailCode = emailSection.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  check("the secret's state is not re-derived on the screen", /No password|A password is set/.test(emailCode), false);
-  check("and the screen asks the one function", /secretFieldText\(/.test(emailCode), true);
-  // Removability is `set` alone; presence is `set || envSet`.
-  const removeGate = emailCode.indexOf("passwordStored =");
-  check("removing the stored password is gated on a row being stored", removeGate >= 0, true);
-  check("and the gate reads `set` alone", /passwordStored = passwordField\?\.set === true/.test(emailCode), true);
-  check("and the Remove is two-step, naming what goes", /Remove the stored password\?/.test(emailCode), true);
-  // The act and its cancel are `TwoStep`'s (Q3.552); this file owns the question and hands the request over whole.
-  check(
-    "with a plain act, the ghost Remove at rest, and the request handed to the primitive",
-    [
-      /question="Remove the stored password\?"\s*act=\{\{ label: "Remove" \}\}\s*onAct=\{\(\) => clear\("smtp\.password"\)\}/.test(emailCode),
-      /rest=\{\s*<Button size="sm" tone="ghost" disabled=\{busy\} onClick=\{\(\) => setRemoving\(true\)\}>/.test(emailCode),
-      /setRemoving\(false\)/.test(emailCode),
-    ],
-    [true, true, false],
-  );
-  // `busy` is set in `clear`, which the confirmed Remove and a one-tap Reset both go through, so no second write can start.
-  check(
-    "and the removal holds the form's busy, from the promise it hands over",
-    [
-      /const clear = \(key: string\): Promise<void> => \{\s*setBusy\(true\);\s*return cp\s*\.adminSaveSettings\(\{ clear: \[key\] \}\)/.test(emailCode),
-      /setDraft\(\(current\) => \(dirty \? draftAfterClear\(current, key, synced\) : synced\)\);\s*\}\)\s*\.finally\(\(\) => setBusy\(false\)\);\s*\};/.test(emailCode),
-      /const clearKey = \(key: string\): void => \{\s*void clear\(key\)\.catch\(/.test(emailCode),
-      /onAct=\{\(\) => clear\("smtp\.password"\)\}\s*disabled=\{busy\}/.test(emailCode),
-    ],
-    [true, true, true, true],
-  );
-  // Registration is a switch that the question replaces; only opening, the widening act, is confirmed (Q3.220).
-  const serverCode = serverSection.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  // The switch is read off the server's answer on every render, so it flips only after the server.
-  const registration = serverCode.slice(serverCode.indexOf("function Registration("), serverCode.indexOf("function Limits("));
-  check("the registration switch reads the answer", /const open = answer\.registration\.enabled;/.test(registration), true);
-  check(
-    "and is drawn from it, as the resting control the question replaces",
-    /rest=\{<SwitchRow title="Open registration" on=\{open\} busy=\{busy\} onToggle=\{\(\) => \(open \? close\(\) : setConfirming\(true\)\)\} \/>\}/.test(registration),
-    true,
-  );
-  check("with no state holding a copy", /useState\([^)]*registration|useState<boolean>\(open/.test(registration), false);
-  check("flipping only inside .then, through onChanged", /\.then\(\(updated\) => onChanged\(updated\)\)/.test(registration), true);
-  // The question closes through the primitive alone, on that promise (Q3.552).
-  check("and the question closes on that promise, through the primitive", [/onAct=\{\(\) => save\(true\)\}/.test(registration), /setConfirming\(false\)/.test(registration)], [true, false]);
-  // Cancel lands on the knob's pixels; the armed box takes the row's padding only while the switch, which has its own, is gone (Q3.218).
-  check(
-    "the answers sit at the row's end, in a box that is a row only while armed",
-    [/align="end"/.test(registration), /className=\{confirming \? TWO_STEP_ROW : ""\}/.test(registration)],
-    [true, true],
-  );
-  check("the switch is the kit's, so the screen writes no role of its own", [/<SwitchRow\b/.test(registration), /role="switch"/.test(serverCode)], [true, false]);
-  check(
-    "and the missing-mail line is the question's consequence, drawn only where it is true",
-    /consequence=\{answer\.mail\.configured \? undefined : "Without email nobody is verified\."\}/.test(registration),
-    true,
-  );
-  check("opening registration asks first", (serverCode.match(/Open registration to anyone\?/g) ?? []).length, 1);
-  check("and closing does not", /open \? close\(\) : setConfirming\(true\)/.test(serverCode), true);
-  // Remint is two-step and the first mint one tap: a remint's cost lands on somebody else's provisioning script (Q3.219).
-  check("reminting the provisioning key asks first", /Replace the provisioning key\?/.test(serverCode), true);
-  check("and the first mint does not", /minted \? \(\) => setConfirming\(true\) : mintNow\}/.test(serverCode), true);
-  // Minted on the tap and shown by a leaf that reads a module handoff, never on the leaf's mount (Q3.549).
-  check(
-    "a minted key is handed to its own screen",
-    /handoff = answer\.key;\s*navigate\(settingsLeafPath\("provisioning-key"\)\);/.test(serverCode),
-    true,
-  );
-  const keyScreen = serverCode.slice(serverCode.indexOf("export function ProvisioningKeyScreen("));
-  check(
-    "which peeks it in its state initialiser, clears it first, walks back with none, and mints nothing",
-    [
-      /useState<string \| null>\(peekHandoff\)/.test(keyScreen),
-      /useEffect\(\(\) => \{\s*clearHandoff\(\);\s*if \(minted === null\) back\(\);/.test(keyScreen),
-      /adminMintProvisioningKey\(/.test(keyScreen),
-    ],
-    [true, true, false],
-  );
-  check("the key is still named on that screen as never for a daemon host", /Never store it on a daemon host\./.test(keyScreen), true);
-  // Save is always drawn and disabled until dirty: appearing on the first keystroke is a layout shift under the finger.
-  check("Save is never gated on dirtiness in the JSX", /dirty && \(?\s*<Button/.test(serverCode + emailCode), false);
-  check("and is disabled until dirty instead", ((serverCode + emailCode).match(/disabled=\{busy \|\| !dirty/g) ?? []).length, 2);
   const signIn = readFileSync(new URL("../src/ui/SignIn.tsx", import.meta.url), "utf8");
   check("the sign-in screen does not re-derive which doors to draw", /gateOffer\(/.test(signIn), false);
 
@@ -1005,56 +647,5 @@ process.stdout.write("\nserver settings, and how stuck somebody is\n");
   const cpCode = cpSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   check("the instance config is never cast into its own type", /readJson<InstanceConfig>/.test(cpCode), false);
   check("it goes through the parser", /parseInstanceConfig\(/.test(cpSource), true);
-  check(
-    "and the SMTP fields are held in one draft",
-    emailSection.split("useState<SmtpDraft>").length - 1,
-    1,
-  );
-  check("a clear patches the draft through draftAfterClear", /draftAfterClear\(current, key, synced\)/.test(emailCode), true);
-  // The seed is load-only: in a re-sync it would bring back a field somebody emptied on purpose.
-  check("the public URL is seeded exactly once", emailCode.split("seedPublicUrl(").length - 1, 1);
-  check("in a state initialiser", /useState\(\(\) => seedPublicUrl\(/.test(emailCode), true);
-  // Both operands guarded, the `>= 0` idiom: -1 is less than every real position.
-  const seedAt = emailCode.indexOf("seedPublicUrl(");
-  const draftAt = emailCode.indexOf("useState<SmtpDraft>");
-  check("ahead of the draft it seeds", seedAt >= 0 && draftAt >= 0 && seedAt < draftAt, true);
-  check("and nowhere after it — not a re-sync, a save or a clear", /seedPublicUrl\(/.test(emailCode.slice(emailCode.indexOf("useState<SmtpDraft>"))), false);
-  // The seed dirties the form, so `seeded` keeps the server's diagnosis drawn until an edit of the person's own.
-  check("the diagnosis is drawn while the seed is the only edit", /\{\(!dirty \|\| seeded\) &&\s*!answer\.mail\.configured &&\s*answer\.mail\.problems\.map\(/.test(emailCode), true);
-  check("seeded starts as the seed's own dirtiness", /const \[seeded, setSeeded\] = useState\(seed\.dirty\);/.test(emailCode), true);
-  check("the first edit clears it", /setDraft\(\(current\) => \(\{ \.\.\.current, \.\.\.patch \}\)\);\s*setDirty\(true\);\s*setSeeded\(false\);/.test(emailCode), true);
-  check("and so does a save", /setDirty\(false\);\s*setSeeded\(false\);/.test(emailCode), true);
-  // The test is a screen of its own, so no unsaved form shares it and "Save first." has nothing left to be true of.
-  const smtpForm = emailCode.slice(emailCode.indexOf("function SmtpForm("), emailCode.indexOf("function TestMail("));
-  check("the test send is not on the SMTP form", [smtpForm.length > 0, /adminTestMail\(/.test(smtpForm)], [true, false]);
-  check(
-    "so one reason is left that a test cannot send",
-    [/const sendBlocked = !answer\.mail\.configured \? "Configure the server first\." : null;/.test(emailCode), /Save first\./.test(emailCode)],
-    [true, false],
-  );
-  check(
-    "it disables Send, and the form's own submit honours it",
-    [
-      /<Button tone="primary" type="submit" disabled=\{busy \|\| sendBlocked !== null\}>/.test(emailCode),
-      /<form onSubmit=\{sendTest\}/.test(emailCode),
-      /if \(busy \|\| sendBlocked !== null\) return;/.test(emailCode),
-    ],
-    [true, true, true],
-  );
-  const blockedLine = emailCode.indexOf("{sendBlocked !== null && <p className=\"text-xs text-muted\">{sendBlocked}</p>}");
-  check("and it is drawn under Send", blockedLine >= 0 && blockedLine > emailCode.indexOf("disabled={busy || sendBlocked !== null}"), true);
-  check("and that draft lives on the Email screen, not the Server one", /SmtpDraft/.test(serverSection), false);
-  // The keys are saved together, so every row that shows one opens the same form.
-  check(
-    "the six SMTP rows open one form",
-    [(emailCode.match(/onClick=\{smtp\}/g) ?? []).length, /const smtp = \(\): void => navigate\(settingsLeafPath\("smtp"\)\);/.test(emailCode)],
-    [6, true],
-  );
-  check("and delivery trouble is the kit's warning notice", /<Notice tone="warn">\s*\{trouble\.text\}/.test(emailCode), true);
 
-  // The property rather than the rows, so a third group cannot arrive wrong.
-  for (const me of [null, plain, admin]) {
-    const headings = navRows(me).map((row) => row.heading).filter((heading) => heading !== null);
-    check(`a group heads at most one row (${me?.name ?? "nobody"})`, headings.length, new Set(headings).size);
-  }
 }

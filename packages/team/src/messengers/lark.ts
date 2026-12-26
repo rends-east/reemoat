@@ -699,6 +699,7 @@ export const lark: Adapter = {
     steps: 0,
     stepsForOwner: false,
     recent: "fetched",
+    awaitsFirst: true,
     rewrites: false,
     closing: false,
     keepsLinksOnNewBot: false,

@@ -107,38 +107,41 @@ async function replay(unit: Unit, workspaceId: string, author: string, taskId: s
 }
 
 export async function postComment(feed: Feed, workspaceId: string, actor: Actor, taskId: string, wanted: NewComment, tell: Tell): Promise<Posted> {
-  return feed.write(async (unit) => {
-    const sight = await enterActor(unit, workspaceId, actor);
-    await heldTask(unit.db, sight, taskId);
-    const text = written(wanted.text, "", wanted.fileIds.length > 0);
-    const who = authorOf(actor);
-    const author = `${who.type}:${who.id}`;
-    if (wanted.key !== null) {
-      const made = await replay(unit, workspaceId, author, taskId, wanted);
-      if (made !== null) return { comment: seenComment(sight, await fullComment(unit.db, made)), outcomes: [], replayed: true };
-    }
-    const mentions = mentionsOf(text);
-    guestMayNot(sight, mentions);
-    const parent = await parentOf(unit.db, taskId, wanted.parentId);
-    await requireMayReply(unit.db, actor, taskId, wanted.parentId);
-    await requireHeard(unit.db, actor, taskId);
-    if (actor.run === null && !guest(sight)) await personActed(unit.db, taskId);
-    const row = await writeComment(unit, workspaceId, { taskId, parent, author: who, kind: wanted.kind, text, mentions, runId: actor.run?.id ?? null, fileIds: wanted.fileIds });
-    if (wanted.key !== null) {
-      await unit.db.query(
-        "INSERT INTO comment_keys (workspace_id, author, key, comment_id, task_id, parent_id, kind, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) " +
-          "ON CONFLICT (workspace_id, author, key) DO UPDATE SET comment_id = $4, task_id = $5, parent_id = $6, kind = $7, created_at = $8",
-        [workspaceId, author, wanted.key, row.id, taskId, wanted.parentId, wanted.kind, Date.now()],
-      );
-    }
-    const outcomes = await dispatch(unit, workspaceId, row, tell, { suppress: wanted.suppress });
-    if (actor.run === null) {
-      const started = outcomes.some((one) => one.status === "queued" || one.status === "coalesced");
-      const task = await heldTask(unit.db, sight, taskId);
-      await autoArchive(unit, task, actor.userId, ["auto_archive_on_comment", ...(started ? ["auto_archive_on_agent_trigger"] : [])]);
-    }
-    return { comment: seenComment(sight, await fullComment(unit.db, row)), outcomes };
-  });
+  return feed.write(async (unit) => postIn(unit, await enterActor(unit, workspaceId, actor), actor, taskId, wanted, tell));
+}
+
+/** `postComment` inside a write already begun. */
+export async function postIn(unit: Unit, sight: Sight, actor: Actor, taskId: string, wanted: NewComment, tell: Tell): Promise<Posted> {
+  const workspaceId = sight.workspaceId;
+  await heldTask(unit.db, sight, taskId);
+  const text = written(wanted.text, "", wanted.fileIds.length > 0);
+  const who = authorOf(actor);
+  const author = `${who.type}:${who.id}`;
+  if (wanted.key !== null) {
+    const made = await replay(unit, workspaceId, author, taskId, wanted);
+    if (made !== null) return { comment: seenComment(sight, await fullComment(unit.db, made)), outcomes: [], replayed: true };
+  }
+  const mentions = mentionsOf(text);
+  guestMayNot(sight, mentions);
+  const parent = await parentOf(unit.db, taskId, wanted.parentId);
+  await requireMayReply(unit.db, actor, taskId, wanted.parentId);
+  await requireHeard(unit.db, actor, taskId);
+  if (actor.run === null && !guest(sight)) await personActed(unit.db, taskId);
+  const row = await writeComment(unit, workspaceId, { taskId, parent, author: who, kind: wanted.kind, text, mentions, runId: actor.run?.id ?? null, fileIds: wanted.fileIds });
+  if (wanted.key !== null) {
+    await unit.db.query(
+      "INSERT INTO comment_keys (workspace_id, author, key, comment_id, task_id, parent_id, kind, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) " +
+        "ON CONFLICT (workspace_id, author, key) DO UPDATE SET comment_id = $4, task_id = $5, parent_id = $6, kind = $7, created_at = $8",
+      [workspaceId, author, wanted.key, row.id, taskId, wanted.parentId, wanted.kind, Date.now()],
+    );
+  }
+  const outcomes = await dispatch(unit, workspaceId, row, tell, { suppress: wanted.suppress });
+  if (actor.run === null) {
+    const started = outcomes.some((one) => one.status === "queued" || one.status === "coalesced");
+    const task = await heldTask(unit.db, sight, taskId);
+    await autoArchive(unit, task, actor.userId, ["auto_archive_on_comment", ...(started ? ["auto_archive_on_agent_trigger"] : [])]);
+  }
+  return { comment: seenComment(sight, await fullComment(unit.db, row)), outcomes };
 }
 
 /** Who a text would start, asked before it is sent. */
@@ -256,7 +259,8 @@ export async function deleteComment(feed: Feed, store: Store | null, workspaceId
     await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
     await discard(unit, store, "comment_id = $1", [commentId]);
     if (await answered(unit.db, commentId)) {
-      const { rows } = await unit.db.query("UPDATE comments SET deleted = true, text = '', mentions = '[]', resolved_at = NULL, resolved_by = NULL, pinned_at = NULL, pinned_by = NULL WHERE id = $1 RETURNING *", [commentId]);
+      const { rows } = await unit.db.query("UPDATE comments SET deleted = true, text = '', mentions = '[]', resolved_at = NULL, resolved_by = NULL, pinned_at = NULL, pinned_by = NULL, question = NULL WHERE id = $1 RETURNING *", [commentId]);
+      await unit.db.query("DELETE FROM reactions WHERE comment_id = $1", [commentId]);
       await announceComment(unit, rows[0], "comment.changed");
     } else {
       let gone: pg.QueryResultRow | undefined = held;

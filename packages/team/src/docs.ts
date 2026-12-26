@@ -491,10 +491,16 @@ export async function renameFolder(feed: Feed, workspaceId: string, actor: Actor
   });
 }
 
-export async function deleteFolder(feed: Feed, workspaceId: string, actor: Actor, folderId: string): Promise<void> {
+/** What is gone for good is deleted by a person signed in, never by a key or a program acting for them. */
+function signedIn(actor: Actor, keyed: boolean): void {
+  if (keyed || actor.via !== undefined) throw new Refusal(403, "session_required", "sign in on the page to delete this");
+}
+
+export async function deleteFolder(feed: Feed, workspaceId: string, actor: Actor, folderId: string, keyed: boolean): Promise<void> {
   await writing(feed, workspaceId, actor, async (unit, view) => {
     const row = await heldFolder(unit.db, view, folderId);
     if (!mayOf(view, row).delete) throw forbidden(view);
+    signedIn(actor, keyed);
     const inside = await unit.db.query("SELECT 1 FROM docs WHERE folder_id = $1 UNION ALL SELECT 1 FROM doc_folders WHERE parent_id = $1 LIMIT 1", [folderId]);
     if (inside.rowCount !== 0) throw new Refusal(409, "folder_not_empty", "only an empty folder is deleted");
     await unit.db.query("DELETE FROM doc_folders WHERE id = $1", [folderId]);
@@ -502,10 +508,11 @@ export async function deleteFolder(feed: Feed, workspaceId: string, actor: Actor
   });
 }
 
-export async function deleteDoc(feed: Feed, workspaceId: string, actor: Actor, docId: string, tell: Tell): Promise<void> {
+export async function deleteDoc(feed: Feed, workspaceId: string, actor: Actor, docId: string, tell: Tell, keyed: boolean): Promise<void> {
   await writing(feed, workspaceId, actor, async (unit, view) => {
     const row = await heldDoc(unit.db, view, docId);
     if (!mayOf(view, row).delete) throw forbidden(view);
+    signedIn(actor, keyed);
     await eraseDocs(unit, workspaceId, [row], tell);
   });
 }

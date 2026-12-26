@@ -20,6 +20,7 @@ import { Steps } from "../task/Steps";
 import { RUN_WORD } from "../task/RunBlock";
 import { runErrorWords } from "../usage/model";
 import { WaitingPlace } from "../usage/WaitingPlace";
+import { QuestionCard } from "../questions/QuestionCard";
 import type { Agent, Run } from "../types";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { useChats } from "./box";
@@ -101,7 +102,17 @@ export function Conversation({ chat, agent }: { chat: Chat; agent: Agent | undef
               )}
             </div>
           )}
-          {feed?.messages.map((message) => <Said key={message.id} message={message} channel={chat.channel?.kind} />)}
+          {feed?.messages.map((message) => (
+            <Said
+              key={message.id}
+              message={message}
+              channel={chat.channel?.kind}
+              onAnswer={async (choices, text) => {
+                await store.chat.change(chat.id, (w, api) => api.answer(w, chat.id, message.id, choices, text));
+                await store.chat.refresh(chat.id);
+              }}
+            />
+          ))}
           {queue?.head && <Live run={queue.head.run} agent={agent} />}
         </div>
       </div>
@@ -146,7 +157,7 @@ function GroupFoot({ chat, running }: { chat: Chat; running: Run | null }): Reac
   );
 }
 
-function Said({ message, channel }: { message: ChatMessage; channel: string | undefined }): ReactNode {
+function Said({ message, channel, onAnswer }: { message: ChatMessage; channel: string | undefined; onAnswer: (choices: string[], text: string) => Promise<unknown> }): ReactNode {
   if (message.by === "person") {
     return (
       <>
@@ -176,10 +187,11 @@ function Said({ message, channel }: { message: ChatMessage; channel: string | un
       {message.kind === "error" && (
         <p role="alert" className="rounded-md bg-del px-3 py-2 text-sm text-fg wrap-anywhere">
           <strong className="text-del-ink">The agent could not answer</strong>
-          {error ? (error.code === "daily_limit" ? `. ${runErrorWords(error)}` : `: ${error.message} (${error.code.replaceAll("_", " ")})`) : ""}
+          {error ? (error.code === "daily_limit" ? `. ${runErrorWords(error)}` : `: ${runErrorWords(error)} (${error.code.replaceAll("_", " ")})`) : ""}
         </p>
       )}
-      {message.kind === "message" && message.text !== "" && (
+      {message.question !== undefined && <QuestionCard asked={message.question} onAnswer={onAnswer} />}
+      {message.kind === "message" && message.question === undefined && message.text !== "" && (
         <>
           <div className="text-base wrap-anywhere">
             <InRunsSession runId={message.runId}>

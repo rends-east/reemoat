@@ -10,13 +10,18 @@ import { discard, fileOf, type TeamFile } from "./files.js";
 import { channelEnded, channelPrompt, channelShown, unlinkChat } from "./messengers/hooks.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
+import { NOW_MS } from "./chatqueue.js";
+import { chatWakePrompt, endChatWakeups } from "./chatwakeups.js";
+import { leadWritable } from "./leadchat.js";
 import { announceRun, queueRun, runOf, type Run } from "./runs.js";
-import { guest, need, requireSight, type Sight } from "./sight.js";
+import { guest, need, requireSight, seesProject, sightOf, type Sight } from "./sight.js";
 import type { Store } from "./store.js";
 
 /** One person's talk with one agent. Nobody else sees it, and what the person wrote is never lost. */
 
 const LIVE = "('queued', 'claimed', 'waiting_folder', 'running')";
+import type { Question } from "./questions.js";
+
 const TEXT_MAX = 100_000;
 const FILES_MAX = 20;
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
@@ -31,16 +36,30 @@ export interface Message {
   runId: string | null;
   at: number;
   editedAt: number | null;
+  question?: Question;
   error?: unknown;
   /** Of a message that came through a messenger. */
   sender?: { id: string; name: string };
   via?: string;
   delivery?: "failed" | "unknown";
+  pinnedAt?: number;
+  /** `gone` of a quoted message that is no longer there. */
+  quote?: { id: string; by?: "person" | "agent"; excerpt?: string; gone?: true };
+  /** A waiting message being passed into the running turn, or one that turn took. */
+  sending?: true;
+  into?: string;
+  wakeup?: { id: string; title: string };
 }
 
 async function messagesOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<Message[]> {
   const found = await db.query("SELECT * FROM files WHERE message_id = ANY($1) ORDER BY ord", [rows.map((row) => row.id)]);
   const channel = await channelShown(db, rows);
+  const asked = rows.map((row) => row.quoted_id).filter((id) => id !== null);
+  const quoted = asked.length === 0 ? [] : (await db.query("SELECT id, author, text FROM messages WHERE id = ANY($1)", [asked])).rows;
+  const quoteOf = (id: string): NonNullable<Message["quote"]> => {
+    const found = quoted.find((one) => one.id === id);
+    return found === undefined ? { id, gone: true } : { id, by: found.author, excerpt: clean((found.text as string).slice(0, 200)) };
+  };
   return rows.map((row) => ({
     ...channel.get(row.id),
     id: row.id,
@@ -53,13 +72,19 @@ async function messagesOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise
     at: Number(row.at),
     editedAt: row.edited_at === null ? null : Number(row.edited_at),
     ...(row.error === null ? {} : { error: row.error }),
+    ...(row.question === null ? {} : { question: row.question as Question }),
+    ...(row.pinned_at === null ? {} : { pinnedAt: Number(row.pinned_at) }),
+    ...(row.quoted_id === null ? {} : { quote: quoteOf(row.quoted_id) }),
+    ...(row.now_run === null ? {} : { sending: true as const }),
+    ...(row.into_run === null ? {} : { into: row.into_run }),
+    ...(row.why === null ? {} : { wakeup: { id: row.why.wakeupId, title: row.why.title } }),
   }));
 }
 
-const messageOf = async (db: pg.PoolClient, id: string): Promise<Message> => (await messagesOf(db, (await db.query("SELECT * FROM messages WHERE id = $1", [id])).rows))[0] as Message;
+export const messageOf = async (db: pg.PoolClient, id: string): Promise<Message> => (await messagesOf(db, (await db.query("SELECT * FROM messages WHERE id = $1", [id])).rows))[0] as Message;
 
 /** A chat is its person's: to anybody else it is not there. */
-async function held(db: pg.PoolClient, sight: Sight, chatId: string): Promise<pg.QueryResultRow> {
+export async function held(db: pg.PoolClient, sight: Sight, chatId: string): Promise<pg.QueryResultRow> {
   if (guest(sight)) throw new Refusal(403, "forbidden", "a guest has no chats");
   const row = (await db.query("SELECT * FROM chats WHERE id = $1 AND workspace_id = $2 AND user_id = $3", [chatId, sight.workspaceId, sight.userId])).rows[0];
   if (row === undefined) throw notFound();
@@ -73,8 +98,14 @@ async function chatsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<ob
     const unread = await db.query("SELECT count(*)::int AS n FROM messages WHERE chat_id = $1 AND author = 'agent' AND place > $2", [row.id, row.read_place]);
     const head = await headRun(db, row.id);
     const owner = (await db.query("SELECT h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1", [row.agent_id])).rows[0];
+    const queued = await db.query("SELECT count(*)::int AS n FROM messages WHERE chat_id = $1 AND place IS NULL AND kind = 'message' AND id IS DISTINCT FROM $2", [row.id, head?.message_id ?? null]);
+    const lead = (await db.query("SELECT project_id FROM checkins WHERE chat_id = $1", [row.id])).rows[0];
     chats.push({
       id: row.id,
+      projectId: row.project_id,
+      lead: lead?.project_id ?? null,
+      pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
+      waiting: queued.rows[0].n,
       agentId: row.agent_id,
       machineOwner: owner?.owner_id ?? null,
       title: row.title,
@@ -93,12 +124,12 @@ async function chatsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<ob
   return chats;
 }
 
-const chatShown = async (db: pg.PoolClient, chatId: string): Promise<object> => (await chatsOf(db, (await db.query("SELECT * FROM chats WHERE id = $1", [chatId])).rows))[0] as object;
+export const chatShown = async (db: pg.PoolClient, chatId: string): Promise<object> => (await chatsOf(db, (await db.query("SELECT * FROM chats WHERE id = $1", [chatId])).rows))[0] as object;
 
-/** The live run whose message was sent first; a retry has its source's message and so goes before the rest. */
+/** The live run whose message comes first; a retry has its source's message and so goes before the rest. */
 export async function headRun(db: pg.PoolClient, chatId: string): Promise<pg.QueryResultRow | undefined> {
   const { rows } = await db.query(
-    `SELECT r.* FROM runs r LEFT JOIN messages m ON m.id = r.message_id WHERE r.chat_id = $1 AND r.status IN ${LIVE} ORDER BY COALESCE(m.ord, r.ord), r.ord LIMIT 1`,
+    `SELECT r.* FROM runs r LEFT JOIN messages m ON m.id = r.message_id WHERE r.chat_id = $1 AND r.status IN ${LIVE} ORDER BY r.status = 'queued', COALESCE(m.turn, m.ord, r.ord), r.ord LIMIT 1`,
     [chatId],
   );
   return rows[0];
@@ -106,23 +137,23 @@ export async function headRun(db: pg.PoolClient, chatId: string): Promise<pg.Que
 
 export const changed = (unit: Unit, chat: pg.QueryResultRow): Promise<void> => unit.emitTo(chat.workspace_id, "chat.changed", { chatId: chat.id }, [chat.user_id], {});
 
-async function read<T>(pool: pg.Pool, workspaceId: string, userId: string, work: (db: pg.PoolClient, sight: Sight) => Promise<T>): Promise<T> {
+export async function read<T>(pool: pg.Pool, workspaceId: string, userId: string, work: (db: pg.PoolClient, sight: Sight) => Promise<T>): Promise<T> {
   return transaction(pool, async (db) => work(db, await requireSight(db, workspaceId, userId)), reading);
 }
 
 /** A group's chat is read in reemoat and written to from the messenger alone. */
-function writable(chat: pg.QueryResultRow): void {
+export function writable(chat: pg.QueryResultRow): void {
   if (chat.bot_group) throw new Refusal(409, "channel_chat", "this chat is written to from its messenger");
 }
 
-async function own<T>(feed: Feed, workspaceId: string, userId: string, work: (unit: Unit, sight: Sight) => Promise<T>): Promise<T> {
+export async function own<T>(feed: Feed, workspaceId: string, userId: string, work: (unit: Unit, sight: Sight) => Promise<T>): Promise<T> {
   return feed.write(async (unit) => work(unit, await enter(unit, workspaceId, userId)));
 }
 
 export const listChats = (pool: pg.Pool, workspaceId: string, userId: string, all: boolean): Promise<{ chats: object[] }> =>
   read(pool, workspaceId, userId, async (db, sight) => {
     need(sight, "owner", "admin", "member");
-    const { rows } = await db.query(`SELECT * FROM chats WHERE workspace_id = $1 AND user_id = $2 ${all ? "" : "AND status = 'active'"} ORDER BY last_at DESC, number DESC`, [workspaceId, userId]);
+    const { rows } = await db.query(`SELECT * FROM chats WHERE workspace_id = $1 AND user_id = $2 ${all ? "" : "AND status = 'active'"} ORDER BY pinned_at DESC NULLS LAST, last_at DESC, number DESC`, [workspaceId, userId]);
     return { chats: await chatsOf(db, rows) };
   });
 
@@ -130,7 +161,7 @@ export const readChat = (pool: pg.Pool, workspaceId: string, userId: string, cha
   read(pool, workspaceId, userId, async (db, sight) => chatShown(db, (await held(db, sight, chatId)).id));
 
 /** Whether the person may still start the agent, on a machine that knows chats. */
-async function startable(db: pg.PoolClient, workspaceId: string, agentId: string, userId: string): Promise<Placed> {
+export async function startable(db: pg.PoolClient, workspaceId: string, agentId: string, userId: string): Promise<Placed> {
   const agent = (await db.query("SELECT a.archived, h.chats FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = $1 AND a.workspace_id = $2", [agentId, workspaceId])).rows[0];
   if (agent === undefined) throw notFound();
   if (agent.archived) throw new Refusal(409, "agent_archived", "that agent is archived");
@@ -140,26 +171,56 @@ async function startable(db: pg.PoolClient, workspaceId: string, agentId: string
   return may.agent;
 }
 
-export async function createChat(feed: Feed, workspaceId: string, userId: string, agentId: string, title: string): Promise<object> {
+export async function createChat(feed: Feed, workspaceId: string, userId: string, agentId: string, title: string, projectId: string | null = null): Promise<object> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
     need(sight, "owner", "admin", "member");
-    await startable(unit.db, workspaceId, agentId, userId);
+    const agent = await startable(unit.db, workspaceId, agentId, userId);
+    if (projectId !== null) await projectSeen(unit.db, sight, agent.machineId, projectId);
     const number = (await unit.db.query("UPDATE workspaces SET chat_seq = chat_seq + 1 WHERE id = $1 RETURNING chat_seq", [workspaceId])).rows[0].chat_seq;
     const id = newId("h");
     const { rows } = await unit.db.query(
       "INSERT INTO chats (id, workspace_id, number, agent_id, user_id, title, created_at, last_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING *",
       [id, workspaceId, number, agentId, userId, title, Date.now()],
     );
+    if (projectId !== null) await unit.db.query("UPDATE chats SET project_id = $2 WHERE id = $1", [id, projectId]);
     await changed(unit, rows[0]);
     return chatShown(unit.db, id);
   });
 }
 
-export async function changeChat(feed: Feed, workspaceId: string, userId: string, chatId: string, change: { title?: string; status?: string }): Promise<object> {
+/** A project its chat's person and the agent's machine's owner both see. */
+async function projectSeen(db: pg.PoolClient, sight: Sight, machineId: string, projectId: string): Promise<void> {
+  const project = (await db.query("SELECT id, access FROM projects WHERE id = $1 AND workspace_id = $2", [projectId, sight.workspaceId])).rows[0];
+  const owner = (await db.query("SELECT owner_id FROM machines WHERE id = $1", [machineId])).rows[0];
+  const theirs = owner === undefined ? null : await sightOf(db, sight.workspaceId, owner.owner_id);
+  if (project === undefined || theirs === null || !seesProject(sight, project as { id: string; access: string }) || !seesProject(theirs, project as { id: string; access: string })) throw notFound();
+}
+
+export interface ChatChange {
+  title?: string;
+  status?: string;
+  pinned?: boolean;
+  projectId?: string | null;
+}
+
+export async function changeChat(feed: Feed, workspaceId: string, userId: string, chatId: string, change: ChatChange): Promise<object> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
     const chat = await held(unit.db, sight, chatId);
+    if (change.projectId !== undefined && change.projectId !== chat.project_id) {
+      if ((await unit.db.query("SELECT 1 FROM checkins WHERE chat_id = $1", [chatId])).rowCount !== 0) throw new Refusal(409, "lead_chat", "a project's lead chat stays with its project");
+      if (change.projectId !== null) {
+        const agent = (await unit.db.query("SELECT machine_id FROM agents WHERE id = $1", [chat.agent_id])).rows[0];
+        await projectSeen(unit.db, sight, agent.machine_id, change.projectId);
+      }
+      await unit.db.query("UPDATE chats SET project_id = $2 WHERE id = $1", [chatId, change.projectId]);
+    }
+    // Pinning twice keeps the place it has.
+    if (change.pinned !== undefined) await unit.db.query("UPDATE chats SET pinned_at = CASE WHEN $2 THEN COALESCE(pinned_at, $3) END WHERE id = $1", [chatId, change.pinned, Date.now()]);
     await unit.db.query("UPDATE chats SET title = $2, status = $3 WHERE id = $1", [chatId, change.title ?? chat.title, change.status ?? chat.status]);
-    if (change.status === "archived") await unlinkChat(unit.db, chatId, false);
+    if (change.status === "archived") {
+      await unlinkChat(unit.db, chatId, false);
+      await endChatWakeups(unit, chatId, "session_archived");
+    }
     await changed(unit, chat);
     if (change.status !== undefined) await settleChat(unit, chatId);
     return chatShown(unit.db, chatId);
@@ -222,66 +283,87 @@ export interface Sent {
   text: string;
   fileIds: string[];
   key: string | null;
+  quoteId?: string | null;
 }
 
 export async function sendMessage(feed: Feed, workspaceId: string, userId: string, chatId: string, wanted: Sent, tell: Tell): Promise<{ message: Message; run: Run; waiting: boolean }> {
   const text = clean(wanted.text);
   const files = [...new Set(wanted.fileIds)];
   if ((text.trim() === "" && files.length === 0) || text.length > TEXT_MAX || files.length > FILES_MAX) throw badRequest("a message is 1 to 100000 characters, or files, at most 20");
-  const said = JSON.stringify([text, [...files].sort()]);
-  return own(feed, workspaceId, userId, async (unit, sight) => {
-    const chat = await held(unit.db, sight, chatId);
-    if (wanted.key !== null) {
-      const old = (await unit.db.query("SELECT * FROM messages WHERE chat_id = $1 AND key = $2", [chatId, wanted.key])).rows[0];
-      if (old !== undefined) {
-        if (old.said !== said) throw new Refusal(409, "key_reused", "this key was used for another message");
-        const run = (await unit.db.query("SELECT * FROM runs WHERE message_id = $1 ORDER BY ord DESC LIMIT 1", [old.id])).rows[0];
-        return { message: await messageOf(unit.db, old.id), run: runOf(run), waiting: old.place === null };
-      }
+  const quoteId = wanted.quoteId ?? null;
+  const said = JSON.stringify([text, [...files].sort(), ...(quoteId === null ? [] : [quoteId])]);
+  return own(feed, workspaceId, userId, async (unit, sight) => sendIn(unit, sight, chatId, { text, files, said, key: wanted.key, quoteId }, tell));
+}
+
+/** `sendMessage` inside a write already begun, of a text and files already judged. */
+export async function sendIn(
+  unit: Unit,
+  sight: Sight,
+  chatId: string,
+  wanted: { text: string; files: string[]; said: string; key: string | null; quoteId?: string | null },
+  tell: Tell,
+): Promise<{ message: Message; run: Run; waiting: boolean }> {
+  const { workspaceId, userId } = sight;
+  const { text, files, said } = wanted;
+  const chat = await held(unit.db, sight, chatId);
+  if (wanted.key !== null) {
+    const old = (await unit.db.query("SELECT * FROM messages WHERE chat_id = $1 AND key = $2", [chatId, wanted.key])).rows[0];
+    if (old !== undefined) {
+      if (old.said !== said) throw new Refusal(409, "key_reused", "this key was used for another message");
+      const run = (await unit.db.query("SELECT * FROM runs WHERE message_id = $1 ORDER BY ord DESC LIMIT 1", [old.id])).rows[0];
+      return { message: await messageOf(unit.db, old.id), run: runOf(run), waiting: old.place === null };
     }
-    if (chat.status === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
-    writable(chat);
-    const agent = await startable(unit.db, workspaceId, chat.agent_id, userId);
-    const waiting = (await headRun(unit.db, chatId)) !== undefined;
-    const id = newId("n");
-    const now = Date.now();
-    await unit.db.query(
-      `INSERT INTO messages (id, place, workspace_id, chat_id, author, kind, text, at, key, said) VALUES ($1, ${waiting ? "NULL" : "nextval('message_place')"}, $2, $3, 'person', 'message', $4, $5, $6, $7)`,
-      [id, workspaceId, chatId, text, now, wanted.key, said],
-    );
-    const attached = await unit.db.query(
-      "UPDATE files SET chat_id = $2, message_id = $3 WHERE id = ANY($1) AND workspace_id = $4 AND by_type = 'person' AND by_id = $5 AND task_id IS NULL AND chat_id IS NULL AND NOT kept",
-      [files, chatId, id, workspaceId, userId],
-    );
-    if (attached.rowCount !== files.length) throw new Refusal(409, "file_taken", "only your own files that are not attached elsewhere can be attached");
-    const run = await queueRun(unit, workspaceId, null, agent, userId, tell.notify, { chatId, messageId: id, cause: "chat" });
-    await unit.db.query("UPDATE chats SET last_at = $2 WHERE id = $1", [chatId, now]);
-    await announceRun(unit, workspaceId, run);
-    await changed(unit, chat);
-    await chatSpoken(unit, chatId);
-    return { message: await messageOf(unit.db, id), run, waiting };
-  });
+  }
+  if (chat.status === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
+  writable(chat);
+  const agent = await startable(unit.db, workspaceId, chat.agent_id, userId);
+  await leadWritable(unit.db, sight, chat, agent.machineId);
+  const quoteId = wanted.quoteId ?? null;
+  if (quoteId !== null) {
+    const found = await unit.db.query("SELECT 1 FROM messages WHERE id = $1 AND chat_id = $2 AND place IS NOT NULL AND kind IN ('message', 'no_response', 'stopped') AND error IS NULL", [quoteId, chatId]);
+    if (found.rowCount === 0) throw new Refusal(409, "quoted_message_unavailable", "that message cannot be quoted");
+  }
+  const waiting = (await headRun(unit.db, chatId)) !== undefined;
+  const id = newId("n");
+  const now = Date.now();
+  await unit.db.query(
+    `INSERT INTO messages (id, place, workspace_id, chat_id, author, kind, text, at, key, said) VALUES ($1, ${waiting ? "NULL" : "nextval('message_place')"}, $2, $3, 'person', 'message', $4, $5, $6, $7)`,
+    [id, workspaceId, chatId, text, now, wanted.key, said],
+  );
+  const attached = await unit.db.query(
+    "UPDATE files SET chat_id = $2, message_id = $3 WHERE id = ANY($1) AND workspace_id = $4 AND by_type = 'person' AND by_id = $5 AND task_id IS NULL AND chat_id IS NULL AND NOT kept",
+    [files, chatId, id, workspaceId, userId],
+  );
+  if (attached.rowCount !== files.length) throw new Refusal(409, "file_taken", "only your own files that are not attached elsewhere can be attached");
+  if (quoteId !== null) await unit.db.query("UPDATE messages SET quoted_id = $2 WHERE id = $1", [id, quoteId]);
+  const run = await queueRun(unit, workspaceId, null, agent, userId, tell.notify, { chatId, messageId: id, cause: "chat" });
+  await unit.db.query("UPDATE chats SET last_at = $2 WHERE id = $1", [chatId, now]);
+  await announceRun(unit, workspaceId, run);
+  await changed(unit, chat);
+  await chatSpoken(unit, chatId);
+  return { message: await messageOf(unit.db, id), run, waiting };
 }
 
 export const queueOf = (pool: pg.Pool, workspaceId: string, userId: string, chatId: string): Promise<object> =>
   read(pool, workspaceId, userId, async (db, sight) => {
-    await held(db, sight, chatId);
-    const head = await headRun(db, chatId);
-    const { rows } = await db.query("SELECT * FROM messages WHERE chat_id = $1 AND place IS NULL AND kind = 'message' AND id IS DISTINCT FROM $2 ORDER BY ord", [chatId, head?.message_id ?? null]);
-    const waiting: object[] = [];
-    for (const message of await messagesOf(db, rows)) {
-      const run = (await db.query("SELECT * FROM runs WHERE message_id = $1 ORDER BY ord DESC LIMIT 1", [message.id])).rows[0];
-      waiting.push({ message, run: runOf(run) });
-    }
-    return { head: head === undefined ? null : { run: runOf(head), message: await messageOf(db, head.message_id) }, waiting };
+  await held(db, sight, chatId);
+  const head = await headRun(db, chatId);
+  const { rows } = await db.query("SELECT * FROM messages WHERE chat_id = $1 AND place IS NULL AND kind = 'message' AND id IS DISTINCT FROM $2 ORDER BY COALESCE(turn, ord), ord", [chatId, head?.message_id ?? null]);
+  const waiting: object[] = [];
+  for (const message of await messagesOf(db, rows)) {
+    const run = (await db.query("SELECT * FROM runs WHERE message_id = $1 ORDER BY ord DESC LIMIT 1", [message.id])).rows[0];
+    waiting.push({ message, run: runOf(run) });
+  }
+  return { head: head === undefined ? null : { run: runOf(head), message: await messageOf(db, head.message_id) }, waiting };
   });
 
 /** A message not yet taken and not at the head, with its run. */
-async function waitingOne(unit: Unit, chat: pg.QueryResultRow, messageId: string): Promise<{ message: pg.QueryResultRow; run: pg.QueryResultRow }> {
+export async function waitingOne(unit: Unit, chat: pg.QueryResultRow, messageId: string): Promise<{ message: pg.QueryResultRow; run: pg.QueryResultRow }> {
   const message = (await unit.db.query("SELECT * FROM messages WHERE id = $1 AND chat_id = $2 AND place IS NULL AND kind = 'message'", [messageId, chat.id])).rows[0];
   const run = (await unit.db.query("SELECT * FROM runs WHERE message_id = $1 AND status = 'queued'", [messageId])).rows[0];
-  if (message === undefined || run === undefined || (await headRun(unit.db, chat.id))?.message_id === messageId) {
-    throw new Refusal(409, "not_waiting", "that message is not waiting");
+  const sending = message !== undefined && message.now_run !== null && unit.now() - Number(message.now_at) < NOW_MS;
+  if (message === undefined || run === undefined || sending || (await headRun(unit.db, chat.id))?.message_id === messageId) {
+  throw new Refusal(409, "not_waiting", "that message is not waiting");
   }
   return { message, run };
 }
@@ -290,49 +372,49 @@ export async function editWaiting(feed: Feed, workspaceId: string, userId: strin
   const text = clean(wanted);
   if (text.length > TEXT_MAX) throw badRequest("a message is at most 100000 characters");
   return own(feed, workspaceId, userId, async (unit, sight) => {
-    const chat = await held(unit.db, sight, chatId);
-    if (chat.status === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
-    writable(chat);
-    await waitingOne(unit, chat, messageId);
-    if (text.trim() === "" && (await messageOf(unit.db, messageId)).files.length === 0) throw badRequest("a message is not empty");
-    await unit.db.query("UPDATE messages SET text = $2, edited_at = $3 WHERE id = $1", [messageId, text, Date.now()]);
-    await changed(unit, chat);
-    return messageOf(unit.db, messageId);
+  const chat = await held(unit.db, sight, chatId);
+  if (chat.status === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
+  writable(chat);
+  await waitingOne(unit, chat, messageId);
+  if (text.trim() === "" && (await messageOf(unit.db, messageId)).files.length === 0) throw badRequest("a message is not empty");
+  await unit.db.query("UPDATE messages SET text = $2, edited_at = $3 WHERE id = $1", [messageId, text, Date.now()]);
+  await changed(unit, chat);
+  return messageOf(unit.db, messageId);
   });
 }
 
 /** The message leaves the chat; its words and files wait in a draft. */
-async function toDraft(unit: Unit, chat: pg.QueryResultRow, message: pg.QueryResultRow): Promise<void> {
+export async function toDraft(unit: Unit, chat: pg.QueryResultRow, message: pg.QueryResultRow): Promise<void> {
   const id = newId("d");
-  await unit.db.query("INSERT INTO drafts (id, workspace_id, chat_id, text, created_at) VALUES ($1, $2, $3, $4, $5)", [id, chat.workspace_id, chat.id, message.text, Date.now()]);
+  await unit.db.query("INSERT INTO drafts (id, workspace_id, chat_id, text, created_at, quoted_id) VALUES ($1, $2, $3, $4, $5, $6)", [id, chat.workspace_id, chat.id, message.text, Date.now(), message.quoted_id]);
   await unit.db.query("UPDATE files SET message_id = $2 WHERE message_id = $1", [message.id, id]);
   await unit.db.query("DELETE FROM messages WHERE id = $1", [message.id]);
 }
 
 export async function removeWaiting(feed: Feed, store: Store | null, workspaceId: string, userId: string, chatId: string, messageId: string, keep: boolean): Promise<void> {
   await own(feed, workspaceId, userId, async (unit, sight) => {
-    const chat = await held(unit.db, sight, chatId);
-    if (keep && chat.status === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
-    if (keep) writable(chat);
-    const { message, run } = await waitingOne(unit, chat, messageId);
-    if (keep) await toDraft(unit, chat, message);
-    else {
-      await discard(unit, store, "message_id = $1", [messageId]);
-      await unit.db.query("DELETE FROM messages WHERE id = $1", [messageId]);
-    }
-    const { rows } = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2 WHERE id = $1 RETURNING *", [run.id, Date.now()]);
-    await announceRun(unit, workspaceId, runOf(rows[0]));
-    await changed(unit, chat);
+  const chat = await held(unit.db, sight, chatId);
+  if (keep && chat.status === "archived") throw new Refusal(409, "chat_archived", "that chat is archived");
+  if (keep) writable(chat);
+  const { message, run } = await waitingOne(unit, chat, messageId);
+  if (keep) await toDraft(unit, chat, message);
+  else {
+    await discard(unit, store, "message_id = $1", [messageId]);
+    await unit.db.query("DELETE FROM messages WHERE id = $1", [messageId]);
+  }
+  const { rows } = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2 WHERE id = $1 RETURNING *", [run.id, Date.now()]);
+  await announceRun(unit, workspaceId, runOf(rows[0]));
+  await changed(unit, chat);
   });
 }
 
 /** Stops the turn under way; what waits behind it goes on. */
-async function stopRun(unit: Unit, run: pg.QueryResultRow, tell: (machineId: string, runId: string) => void): Promise<Run> {
+export async function stopRun(unit: Unit, run: pg.QueryResultRow, tell: (machineId: string, runId: string) => void): Promise<Run> {
   if (run.cancelling) return runOf(run);
   const queued = run.status === "queued";
   const { rows } = await unit.db.query(
-    queued ? "UPDATE runs SET status = 'cancelled', finished_at = $2, stopped = true WHERE id = $1 RETURNING *" : "UPDATE runs SET cancelling = true, stopped = true WHERE id = $1 AND $2::bigint > 0 RETURNING *",
-    [run.id, Date.now()],
+  queued ? "UPDATE runs SET status = 'cancelled', finished_at = $2, stopped = true WHERE id = $1 RETURNING *" : "UPDATE runs SET cancelling = true, stopped = true WHERE id = $1 AND $2::bigint > 0 RETURNING *",
+  [run.id, Date.now()],
   );
   const stopped = runOf(rows[0]);
   await announceRun(unit, run.workspace_id, stopped);
@@ -342,57 +424,57 @@ async function stopRun(unit: Unit, run: pg.QueryResultRow, tell: (machineId: str
 
 export async function stopChat(feed: Feed, workspaceId: string, userId: string, chatId: string, tell: Tell): Promise<Run> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
-    await held(unit.db, sight, chatId);
-    const head = await headRun(unit.db, chatId);
-    if (head === undefined) throw new Refusal(409, "nothing_running", "nothing is running in this chat");
-    const run = await stopRun(unit, head, tell.cancel);
-    if (head.status === "queued") unit.after(() => tell.notify(run.machineId));
-    return run;
+  await held(unit.db, sight, chatId);
+  const head = await headRun(unit.db, chatId);
+  if (head === undefined) throw new Refusal(409, "nothing_running", "nothing is running in this chat");
+  const run = await stopRun(unit, head, tell.cancel);
+  if (head.status === "queued") unit.after(() => tell.notify(run.machineId));
+  return run;
   });
 }
 
 /** `POST /runs/:r/cancel` of a chat's run is its stop; answers null for a run that is no chat's. */
 export async function cancelChatRun(feed: Feed, workspaceId: string, userId: string, runId: string, tell: (machineId: string, runId: string) => void): Promise<Run | null> {
   return own(feed, workspaceId, userId, async (unit, sight) => {
-    const run = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND workspace_id = $2 AND chat_id IS NOT NULL", [runId, workspaceId])).rows[0];
-    if (run === undefined) return null;
-    await held(unit.db, sight, run.chat_id);
-    if (!["queued", "claimed", "waiting_folder", "running"].includes(run.status)) throw new Refusal(409, "run_finished", "this run has already finished");
-    return stopRun(unit, run, tell);
+  const run = (await unit.db.query("SELECT * FROM runs WHERE id = $1 AND workspace_id = $2 AND chat_id IS NOT NULL", [runId, workspaceId])).rows[0];
+  if (run === undefined) return null;
+  await held(unit.db, sight, run.chat_id);
+  if (!["queued", "claimed", "waiting_folder", "running"].includes(run.status)) throw new Refusal(409, "run_finished", "this run has already finished");
+  return stopRun(unit, run, tell);
   });
 }
 
 export const listDrafts = (pool: pg.Pool, workspaceId: string, userId: string): Promise<{ drafts: object[] }> =>
   read(pool, workspaceId, userId, async (db, sight) => {
-    need(sight, "owner", "admin", "member");
-    const { rows } = await db.query("SELECT d.* FROM drafts d JOIN chats c ON c.id = d.chat_id WHERE d.workspace_id = $1 AND c.user_id = $2 ORDER BY d.created_at, d.id", [workspaceId, userId]);
-    const files = await db.query("SELECT * FROM files WHERE message_id = ANY($1) ORDER BY ord", [rows.map((row) => row.id)]);
-    return { drafts: rows.map((row) => ({ id: row.id, chatId: row.chat_id, text: row.text, files: files.rows.filter((file) => file.message_id === row.id).map(fileOf) })) };
+  need(sight, "owner", "admin", "member");
+  const { rows } = await db.query("SELECT d.* FROM drafts d JOIN chats c ON c.id = d.chat_id WHERE d.workspace_id = $1 AND c.user_id = $2 ORDER BY d.created_at, d.id", [workspaceId, userId]);
+  const files = await db.query("SELECT * FROM files WHERE message_id = ANY($1) ORDER BY ord", [rows.map((row) => row.id)]);
+  return { drafts: rows.map((row) => ({ id: row.id, chatId: row.chat_id, ...(row.quoted_id === null ? {} : { quoteId: row.quoted_id }), text: row.text, files: files.rows.filter((file) => file.message_id === row.id).map(fileOf) })) };
   });
 
 export async function removeDraft(feed: Feed, store: Store | null, workspaceId: string, userId: string, draftId: string): Promise<void> {
   await own(feed, workspaceId, userId, async (unit, sight) => {
-    const draft = (await unit.db.query("SELECT chat_id FROM drafts WHERE id = $1 AND workspace_id = $2", [draftId, workspaceId])).rows[0];
-    if (draft === undefined) throw notFound();
-    const chat = await held(unit.db, sight, draft.chat_id);
-    await discard(unit, store, "message_id = $1", [draftId]);
-    await unit.db.query("DELETE FROM drafts WHERE id = $1", [draftId]);
-    await changed(unit, chat);
+  const draft = (await unit.db.query("SELECT chat_id FROM drafts WHERE id = $1 AND workspace_id = $2", [draftId, workspaceId])).rows[0];
+  if (draft === undefined) throw notFound();
+  const chat = await held(unit.db, sight, draft.chat_id);
+  await discard(unit, store, "message_id = $1", [draftId]);
+  await unit.db.query("DELETE FROM drafts WHERE id = $1", [draftId]);
+  await changed(unit, chat);
   });
 }
 
 export async function markRead(feed: Feed, workspaceId: string, userId: string, chatId: string): Promise<void> {
   await own(feed, workspaceId, userId, async (unit, sight) => {
-    const chat = await held(unit.db, sight, chatId);
-    const done = await unit.db.query(
-      "UPDATE chats c SET read_place = m.top FROM (SELECT COALESCE(max(place), 0) AS top FROM messages WHERE chat_id = $1) m WHERE c.id = $1 AND c.read_place < m.top",
-      [chatId],
-    );
-    if (done.rowCount !== 0) await changed(unit, chat);
+  const chat = await held(unit.db, sight, chatId);
+  const done = await unit.db.query(
+    "UPDATE chats c SET read_place = m.top FROM (SELECT COALESCE(max(place), 0) AS top FROM messages WHERE chat_id = $1) m WHERE c.id = $1 AND c.read_place < m.top",
+    [chatId],
+  );
+  if (done.rowCount !== 0) await changed(unit, chat);
   });
 }
 
-const enterFeed = (db: pg.PoolClient, messageId: string): Promise<unknown> => db.query("UPDATE messages SET place = nextval('message_place') WHERE id = $1 AND place IS NULL AND kind = 'message'", [messageId]);
+const enterFeed = (db: pg.PoolClient, messageId: string): Promise<unknown> => db.query("UPDATE messages SET place = nextval('message_place') WHERE id = $1 AND place IS NULL AND kind IN ('message', 'wakeup')", [messageId]);
 
 /** A chat's run has been handed out: its message is in the feed from now. */
 export async function chatClaimed(unit: Unit, run: pg.QueryResultRow): Promise<void> {
@@ -416,11 +498,17 @@ export async function chatEnded(unit: Unit, runId: string): Promise<void> {
   const chat = (await unit.db.query("SELECT * FROM chats WHERE id = $1", [run.chat_id])).rows[0];
   const message = (await unit.db.query("SELECT * FROM messages WHERE id = $1", [run.message_id])).rows[0];
   if (message === undefined) return;
-  if (message.kind !== "message") return leadEnded(unit, run, chat, message);
+  // Its words went into the turn before; this run of theirs was never handed out.
+  if (message.into_run !== null && run.claimed_at === null) return;
+  if (message.kind !== "message" && message.kind !== "wakeup") return leadEnded(unit, run, chat, message);
   const files = (await unit.db.query("SELECT id FROM files WHERE run_id IN (SELECT id FROM runs WHERE message_id = $1) AND message_id IS NULL", [message.id])).rows.map((row) => row.id as string);
   if (run.status === "succeeded") {
     await enterFeed(unit.db, message.id);
     const text = masked(run.text ?? "");
+    if (message.kind === "wakeup" && files.length === 0 && (text.trim() === "" || run.silent_note !== null)) {
+      await unit.db.query("UPDATE messages SET place = NULL WHERE id = $1", [message.id]);
+      return changed(unit, chat);
+    }
     const id = await reply(unit, run, text.trim() === "" && files.length === 0 ? "no_response" : "message", text, null);
     await unit.db.query("UPDATE files SET message_id = $2 WHERE id = ANY($1)", [files, id]);
     await channelEnded(unit, run, id, text.trim() === "" && files.length === 0 ? "nothing" : "answer");
@@ -436,7 +524,7 @@ export async function chatEnded(unit: Unit, runId: string): Promise<void> {
         (run.text ?? "") !== "" ||
         (await unit.db.query("SELECT 1 FROM run_events e JOIN runs r ON r.id = e.run_id WHERE r.message_id = $1 AND e.kind IN ('text', 'tool_call') LIMIT 1", [message.id])).rowCount !== 0;
       // What came from a messenger is never a draft: there is no input of its sender to give it back to.
-      if (!worked && message.via === null) await toDraft(unit, chat, message);
+      if (!worked && message.via === null && message.kind === "message") await toDraft(unit, chat, message);
       else {
         await enterFeed(unit.db, message.id);
         await reply(unit, run, "stopped", "", null);
@@ -454,8 +542,8 @@ export async function chatEnded(unit: Unit, runId: string): Promise<void> {
 }
 
 /** The first message of a chat's run: this message alone, whatever was said before. */
-export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
-  const message = (await db.query("SELECT text FROM messages WHERE id = $1", [row.message_id])).rows[0];
+export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null = null): Promise<string> {
+  const message = (await db.query("SELECT kind, text, quoted_id, why FROM messages WHERE id = $1", [row.message_id])).rows[0];
   const channel = await channelPrompt(db, row.message_id);
   const group = (await db.query("SELECT bot_group FROM chats WHERE id = $1", [row.chat_id])).rows[0]?.bot_group === true;
   const files = await db.query("SELECT id, name, size FROM files WHERE message_id = $1 ORDER BY ord", [row.message_id]);
@@ -466,5 +554,43 @@ export async function chatPrompt(db: pg.PoolClient, row: pg.QueryResultRow): Pro
     "team_file_get, and team_read, team_people, team_comment, team_task_update and team_task_create for the team's tasks.";
   const said = await saidAfterChecks(db, row.chat_id, row.message_id);
   const checked = said === null ? "" : `After a scheduled check you wrote here:\n${said}`;
-  return [row.instructions, channel ?? "", checked, message.text, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
+  const context = await chatContext(db, row, resume);
+  const quote = message.quoted_id === null ? "" : await quotedPrompt(db, message.quoted_id);
+  // What a failed turn had been passed while it ran goes to its retry too.
+  const passed = row.retry_of === null ? [] : (await db.query("SELECT text FROM messages WHERE into_run IN (SELECT id FROM runs WHERE message_id = $1) ORDER BY ord", [row.message_id])).rows.map((one) => one.text as string);
+  const words = message.kind === "wakeup" ? chatWakePrompt(message.why) : [message.text, ...passed].join("\n\n");
+  return [row.instructions, ...context, channel ?? "", checked, quote, words, lines.length === 0 ? "" : ["Files with this message (team_file_get fetches one by its id):", ...lines].join("\n"), guide].filter((part) => part !== "").join("\n\n");
+}
+
+async function quotedPrompt(db: pg.PoolClient, id: string): Promise<string> {
+  const found = (await db.query("SELECT author, text, at FROM messages WHERE id = $1", [id])).rows[0];
+  if (found === undefined) return "The message the person quotes here is no longer available.";
+  const text = found.text as string;
+  const cut = text.length > 2_000 ? `${text.slice(0, 1_000)}\n[...]\n${text.slice(-1_000)}` : text;
+  const files = (await db.query("SELECT name FROM files WHERE message_id = $1 ORDER BY ord", [id])).rows.map((row) => row.name as string);
+  const who = found.author === "person" ? "their own" : "your";
+  const head = `The person quotes ${who} message of ${new Date(Number(found.at)).toISOString()}${files.length === 0 ? "" : ` (files: ${files.join(", ")})`}:`;
+  return clean([head, ...cut.split("\n").map((line) => `> ${line}`)].join("\n"));
+}
+
+/** The project of the chat, and for a lead starting a session anew what was last said. */
+async function chatContext(db: pg.PoolClient, row: pg.QueryResultRow, resume: string | null): Promise<string[]> {
+  const chat = (await db.query("SELECT c.project_id, (SELECT k.project_id FROM checkins k WHERE k.chat_id = c.id) AS lead FROM chats c WHERE c.id = $1", [row.chat_id])).rows[0];
+  const parts: string[] = [];
+  const projectId = (chat?.lead ?? chat?.project_id ?? null) as string | null;
+  const project = projectId === null ? undefined : (await db.query("SELECT id, access, name, description FROM projects WHERE id = $1", [projectId])).rows[0];
+  if (project !== undefined) {
+    let seen = true;
+    for (const person of [row.started_by, row.owner_id]) {
+      const sight = await sightOf(db, row.workspace_id, person);
+      if (sight === null || !seesProject(sight, project as { id: string; access: string })) seen = false;
+    }
+    if (seen) parts.push(`This chat is about the project "${project.name}" (id ${project.id}).${project.description === "" ? "" : `\nIts description:\n${String(project.description).slice(0, 2_000)}`}`);
+  }
+  if (chat?.lead != null && resume === null) {
+    const { rows } = await db.query("SELECT author, text FROM messages WHERE chat_id = $1 AND place IS NOT NULL AND text <> '' AND id <> $2 ORDER BY place DESC LIMIT 12", [row.chat_id, row.message_id]);
+    const lines = rows.reverse().map((one) => `${one.author === "person" ? "Person" : "Lead"}: ${String(one.text).slice(0, 500)}`);
+    if (lines.length > 0) parts.push(clean(["The last messages of this chat, before your session:", ...lines].join("\n")));
+  }
+  return parts;
 }

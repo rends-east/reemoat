@@ -300,59 +300,6 @@ process.stdout.write("\nwhat one agent's card says\n");
   );
   check("and the key box is offered", tokenBlockFor("start_refused", 0), "editable");
 
-  // The positive anchor: the screen's predicate must be offersStripTile by name, since a reworded ladder passes every negative.
-  const newSessionRaw = readFileSync(new URL("../src/ui/NewSession.tsx", import.meta.url), "utf8");
-  const agentsRaw = readFileSync(new URL("../src/agents.ts", import.meta.url), "utf8");
-  check(
-    "the New session tiles hold no vocabulary of their own",
-    [
-      /function agentStatusText/.test(newSessionRaw),
-      /return "state unknown"/.test(newSessionRaw),
-      // Comments and whitespace stripped: the subject is the argument list, not its formatting.
-      stripComments(agentsRaw)
-        .replace(/\s+/g, "")
-        .includes(
-          "agentStance(candidate.available,candidate.loggedIn,candidate.login?.blocked,candidate.lastStartRefusal!=null",
-        ),
-      /agentStance\(/.test(stripComments(newSessionRaw)),
-      newSessionRaw.includes("const shownHere = offersStripTile;"),
-    ],
-    [false, false, true, false, true],
-  );
-  {
-    const paneVocab = stripComments(
-      readFileSync(new URL("../src/ui/settings/MachineAgentsSection.tsx", import.meta.url), "utf8"),
-    );
-    check(
-      "and neither screen keeps a membership ladder of its own",
-      [
-        /import \{[^}]*\bstartableHere\b[^}]*\} from "\.\.\/agents"/.test(
-          stripComments(newSessionRaw),
-        ),
-        /import \{[^}]*\bstartableHere\b[^}]*\} from "\.\.\/\.\.\/agents"/.test(paneVocab),
-        /offersTile\(/.test(paneVocab),
-      ],
-      [true, true, false],
-    );
-  }
-  // Both install and sign-in live on the machine's Agents screen; New session offers neither (Q3.640).
-  {
-    const ns = stripComments(newSessionRaw);
-    check(
-      "New session offers no install and no sign-in, and mounts no card that does",
-      [
-        /\bAgentDetail\b/.test(ns),
-        /from "\.\/settings\/AgentsPanel"/.test(ns),
-        /\b(agentDoor|doorLabel|AgentDoor)\b/.test(ns),
-        /\b(Download|LogIn)\b/.test(ns),
-        /\b(startInstall|startLogin|liveInstall|agentAuth)\(/.test(ns),
-        /sign[ -]?in/i.test(ns),
-        /["'`>]\s*Install\b/.test(ns),
-      ],
-      [false, false, false, false, false, false, false],
-    );
-  }
-
   check(
     "the stance is a total partition",
     [
@@ -507,10 +454,7 @@ process.stdout.write("\nthe sign-in screens, cut\n");
   const settings = (name: string): string =>
     stripComments(readFileSync(new URL(`../src/ui/settings/${name}`, import.meta.url), "utf8"));
   const agentsPanel = settings("AgentsPanel.tsx");
-  const systemsPanel = settings("SystemsPanel.tsx");
-  const machineSystems = settings("MachineSystemsSection.tsx");
   const card = stripComments(readFileSync(new URL("../src/ui/agentCard.ts", import.meta.url), "utf8"));
-  check("all four files were found", [agentsPanel, systemsPanel, machineSystems, card].map((one) => one.length > 0), [true, true, true, true]);
 
   check("AgentChooser is gone", /AgentChooser/.test(agentsPanel), false);
   check("and the hook it shared with AgentDetail stays", /function useAgentAuth\(/.test(agentsPanel), true);
@@ -539,44 +483,8 @@ process.stdout.write("\nthe sign-in screens, cut\n");
 
   const { STALE_READ } = await import("../src/ui/agentCard.js");
   check("STALE_READ is defined exactly once, in agentCard", (card.match(/export const STALE_READ\b/g) ?? []).length, 1);
-  check("and neither panel spells its own", [/const STALE_READ\b/.test(systemsPanel), /const STALE_READ\b/.test(agentsPanel)], [false, false]);
-  // Filler by the owner's plan (2026-09-28): the wizard and the install say a failed re-read, and Check again is the remedy elsewhere.
-  const systemCard = systemsPanel.slice(systemsPanel.indexOf("export function SystemDetail("), systemsPanel.indexOf("export function KeyOnly("));
-  check("a system's card was found", systemCard.length > 0, true);
-  check("and neither card draws the stale-read caveat", [/STALE_READ/.test(agentsPanel), /STALE_READ/.test(systemCard)], [false, false]);
   check("which is seven words and names the subject", [STALE_READ.split(/\s+/).length, /^Machine status/.test(STALE_READ)], [7, true]);
 
-  const keyForm = systemsPanel.slice(systemsPanel.indexOf("export function KeyOnly("));
-  // Q3.718: the key box first while the CLI is absent, then that CLI's own card under its own name.
-  const at = (needle: string): number => systemCard.indexOf(needle);
-  check(
-    "a system a key alone reaches leads with its key box, and its absent CLI's card follows",
-    [
-      /const leads = keyLeads\(system, agents\?\.find\(\(one\) => one\.id === system\.loginVia\)\);/.test(systemCard),
-      at("{!leads && card}") >= 0 && at("{!leads && card}") < at("(system.loginVia === null || leads) && ("),
-      at("(system.loginVia === null || leads) && (") < at("{leads && card}"),
-      at("{leads && card}") < at("{!leads && system.loginVia !== null && system.routable === true && ("),
-    ],
-    [true, true, true, true],
-  );
-  check(
-    "that card is then the harness's by name, told it follows, and its changes reach the listing the order is read from",
-    [
-      /title=\{leads \? undefined : system\.displayName\}/.test(systemCard),
-      /follows=\{leads\}/.test(systemCard),
-      /onChanged=\{refresh\}\s*\/>\s*\);/.test(systemCard),
-    ],
-    [true, true, true],
-  );
-  check(
-    "a key the harness holds is not this box's to remove, on either mount",
-    [
-      /const covered = system\.loginVia !== null && system\.keySet && system\.keyUpdatedAt === null;/.test(keyForm),
-      /const borrowed = routing && covered;/.test(keyForm),
-      /\{system\.keySet && !covered && \(/.test(keyForm),
-    ],
-    [true, true, true],
-  );
   check(
     "and the card under a key box keeps its distance and reads its saved keys as routed",
     [
@@ -594,11 +502,6 @@ process.stdout.write("\nthe sign-in screens, cut\n");
     ],
     [true, true],
   );
-  check("the key input sits in a form that submits", [/<form[^>]*onSubmit=/.test(keyForm), /<Button type="submit"/.test(keyForm)], [true, true]);
-  check("and no Enter handler is wired by hand", /onKeyDown/.test(keyForm), false);
-  const routed = /`(For agents routed to \$\{system\.displayName\}[^`]*)`/.exec(systemsPanel)?.[1] ?? "";
-  check("the routed key-box blurb says whose sign-in does not cover it", /; its CLI sign-in doesn't cover this\.$/.test(routed), true);
-  check("at the eleven-word cap, the name as one word", routed.replace("${system.displayName}", "X").trim().split(/\s+/).length, 11);
   const slotForm = agentsPanel.slice(agentsPanel.indexOf("function CredentialSlot("), agentsPanel.indexOf("function loginKey("));
   check("the harness card's key input sits in a form that submits", [/<form[^>]*onSubmit=/.test(slotForm), /type="submit"/.test(slotForm)], [true, true]);
   check("and wires no Enter handler by hand either", /onKeyDown/.test(slotForm), false);
@@ -611,28 +514,10 @@ process.stdout.write("\nthe sign-in screens, cut\n");
   check("armed before the write", arms >= 0 && writes >= 0 && arms < writes, true);
   check("and disarmed after it, on either outcome", /\.finally\(\(\) => setSending\(false\)\)/.test(sendBody), true);
   check("and the button says so", /<Button onClick=\{send\} disabled=\{loginId === null \|\| sending\}>/.test(agentsPanel), true);
-  check("the removal question names the key and its cost", /Remove the \{keyName\}\? New sessions pointed at/.test(keyForm), true);
-  check("and no paragraph at rest restates it", /Sessions pointed at \{system\.displayName\} sign with this key/.test(keyForm), false);
 
-  // The owner's cut of 2026-09-28: each of these repeated something already on the card, or reassured.
-  check(
-    "the card carries none of the lines the redesign cut",
-    [
-      /You can leave this page/.test(agentsPanel),
-      /function StaleNotice/.test(agentsPanel),
-      /function RecheckButton/.test(agentsPanel),
-      /import \{[^}]*\bRecheckButton\b[^}]*\} from "\.\.\/kit\/Status"/.test(agentsPanel),
-      /import \{[^}]*\bRecheckButton\b[^}]*\} from "\.\.\/kit\/Status"/.test(systemsPanel),
-    ],
-    [false, false, false, true, true],
-  );
   check(
     "and the word that divided the sign-in from the keys is the keys' own heading",
     [/<Group title=\{divider \?\? "Keys"\}/.test(agentsPanel), /<Group title=\{divider \?\? "Saved keys"\}>/.test(agentsPanel), /h-px flex-1 bg-edge/.test(agentsPanel)],
     [true, true, false],
   );
-  check("MachineSystemsSection takes no lede", /\blede\b/.test(machineSystems), false);
-  check("and says nothing about where credentials are stored", /Stored on/.test(machineSystems), false);
-  check("while the unreachable arm keeps its sentence, mounted rather than copied", /<NotReachable machine=\{machine\} \/>/.test(machineSystems), true);
-  check("without the trailing clause about the system", /can be read or changed/.test(machineSystems), false);
 }

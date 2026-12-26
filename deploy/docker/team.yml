@@ -55,8 +55,6 @@ services:
       REEMOAT_CP_HOST: "0.0.0.0"
       REEMOAT_CP_PORT: "7888"
       REEMOAT_CP_DB: "/var/lib/reemoat/control-plane.db"
-      # No relay runs, so daemons are given no address to dial.
-      REEMOAT_CP_RELAY_MODE: "none"
       REEMOAT_CP_ISSUER: ${REEMOAT_TEAM_PUBLIC_URL:?run deploy/team.sh}
       REEMOAT_CP_MAIL_PUBLIC_URL: ${REEMOAT_TEAM_PUBLIC_URL:?run deploy/team.sh}
       # The team server is the one hop in front, and writes x-forwarded-* anew.
@@ -95,6 +93,9 @@ services:
       REEMOAT_TEAM_IDENTITY_KEY: ${REEMOAT_TEAM_IDENTITY_KEY:-}
       REEMOAT_TEAM_PUBLIC_URL: ${REEMOAT_TEAM_PUBLIC_URL:-}
       REEMOAT_TEAM_TRUSTED_PROXY_HOPS: ${REEMOAT_TEAM_TRUSTED_PROXY_HOPS:-0}
+      # Who may create a workspace, and how many each; empty is the default.
+      REEMOAT_TEAM_WORKSPACE_CREATION: ${REEMOAT_TEAM_WORKSPACE_CREATION:-}
+      REEMOAT_TEAM_WORKSPACES_PER_PERSON: ${REEMOAT_TEAM_WORKSPACES_PER_PERSON:-}
       # Git servers on a private network that may be asked, as host:port, comma separated.
       REEMOAT_TEAM_GIT_ALLOW: ${REEMOAT_TEAM_GIT_ALLOW:-}
       # A GitHub App of the owner's; without one, workspaces connect with tokens.

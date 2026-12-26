@@ -1,14 +1,15 @@
 import { ApiError } from "../http";
 import type { TeamClient } from "./api";
 import { MACHINES } from "./demoData";
-import type { Enrollment, Machine, OwnMachine } from "./types";
+import type { Enrollment, Machine, OwnMachine, KeptFolder } from "./types";
 
-type MachineCalls = Pick<TeamClient, "machines" | "ownMachines" | "addMachine" | "enrollMachine" | "renameMachine" | "removeMachine" | "forgetMachine" | "renameHere">;
+type MachineCalls = Pick<TeamClient, "machines" | "ownMachines" | "addMachine" | "enrollMachine" | "renameMachine" | "removeMachine" | "forgetMachine" | "kept" | "removeKept" | "renameHere">;
 
 const LINK_MS = 6000;
 
 /** The stand-in's machines: one that is added or set up again links by itself a little later. */
 export function demoMachines(later: (run: () => void) => void = (run) => void setTimeout(run, LINK_MS)): MachineCalls {
+  const left = new Map<string, KeptFolder[]>([["m_studio", [{ name: "REE-4-1a2b", run: "r_demo", task: "REE-4", branch: "reemoat/ree-4", bytes: 48_300_000, since: Date.now() - 90_000_000, why: "uncommitted_work" }]]]);
   const linked: Machine[] = MACHINES.map((one) => ({ ...one }));
   const own: OwnMachine[] = MACHINES.filter((one) => one.mine).map((one) => ({ id: one.id, name: one.name, enrolled: true, overLimit: false }));
   let serial = 0;
@@ -49,6 +50,12 @@ export function demoMachines(later: (run: () => void) => void = (run) => void se
     },
     removeMachine: async (id) => {
       own.splice(own.indexOf(find(id)), 1);
+    },
+    kept: async (id) => left.get(id) ?? [],
+    removeKept: async (id, name) => {
+      const rest = (left.get(id) ?? []).filter((one) => one.name !== name);
+      left.set(id, rest);
+      return rest;
     },
     forgetMachine: async (id) => {
       const at = linked.findIndex((one) => one.id === id);

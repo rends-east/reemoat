@@ -14,6 +14,8 @@ import { composed, debounced, decomposed, insertMention, keyed, mentionAt, MENTI
 import type { TeamStore } from "../store";
 import type { Comment, Task } from "../types";
 import type { CommentPreview } from "../api";
+import { quoted } from "../shortcuts";
+import { takeQuotes } from "./quote";
 import { refusalText } from "./refusal";
 
 const PREVIEW_AFTER_MS = 400;
@@ -48,6 +50,7 @@ export function Composer({
   placeholder = "Leave a comment…",
   onDone,
   autoFocus = false,
+  seed = "",
 }: {
   task: Task;
   parentId?: string | null;
@@ -55,6 +58,8 @@ export function Composer({
   placeholder?: string;
   onDone?: () => void;
   autoFocus?: boolean;
+  /** Words to quote at the start of the reply. */
+  seed?: string;
 }): ReactNode {
   const { store, state } = useApp();
   const rights = rightsOf(state.workspace?.role);
@@ -62,7 +67,7 @@ export function Composer({
   const slot = slotOf(task.id, editing?.id ?? parentId ?? "");
   const [draft, setDraft] = useState<Draft>(() => {
     const held = stored(slot);
-    if (editing === undefined) return held;
+    if (editing === undefined) return seed === "" ? held : { ...held, text: `${held.text.trim() === "" ? "" : `${held.text.trimEnd()}\n\n`}${quoted(seed)}\n\n` };
     // The revision is the one first seen: the feed updates `editing` underneath.
     return held.text === "" ? { ...decomposed(editing.text), revision: editing.revision } : { ...held, revision: held.revision ?? editing.revision };
   });
@@ -91,6 +96,20 @@ export function Composer({
       // The draft lasts as long as the page does.
     }
   };
+
+  const latest = useRef(draft);
+  latest.current = draft;
+  const main = parentId === null && editing === undefined;
+  useEffect(() => {
+    if (!main) return;
+    return takeQuotes((words) => {
+      const before = latest.current.text.trimEnd();
+      const text = `${before === "" ? "" : `${before}\n\n`}${quoted(words)}\n\n`;
+      write({ ...latest.current, text });
+      moveTo.current = text.length;
+      setCaret(text.length);
+    });
+  }, [main, slot]);
 
   // A guest calls no agent and not everybody.
   const people = useMemo<Mention[]>(
@@ -192,7 +211,7 @@ export function Composer({
   const starting = preview?.agents ?? [];
 
   return (
-    <div {...target.handlers}>
+    <div {...target.handlers} data-composer={main ? "" : undefined}>
       {(kept.length > 0 || uploads.length > 0) && (
         <div className="mb-1.5 flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto">
           <FileList files={kept} onTakeOut={(file) => setTakenOut([...takenOut, file.id])} />

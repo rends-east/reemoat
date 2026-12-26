@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -15,20 +14,10 @@ import {
   enrollmentIgnored,
   type ChannelIdentity,
 } from "../src/auth.js";
-import { generateStaticKey } from "@reemoat/protocol";
 import { codeFingerprint, enroll, EnrollError, parseEnrollResponse } from "../src/enroll.js";
 import { weighAnnouncement, type KeysetHeld } from "../src/keyset.js";
 import { openStores, type StoredIdentity } from "../src/store/sqlite.js";
 import { tmp } from "./tmp.js";
-import {
-  KEYSET_HEADER,
-  KEYSET_ROOT_HEADER,
-  KEYSET_VERSION_HEADER,
-  formatKeysetPing,
-  parseKeysetPing,
-  parseKeysetVersion,
-  readKeysetHeaders,
-} from "../src/relay/protocol.js";
 import {
   KEYSET_TYP,
   ROOT_TYP,
@@ -59,6 +48,10 @@ function codeOf(result: { ok: boolean; code?: string }): string {
   return result.ok ? "(accepted)" : (result.code ?? "?");
 }
 
+function x25519Key(): { publicKey: Uint8Array } {
+  return { publicKey: new Uint8Array(Buffer.from(generateKeyPairSync("x25519").publicKey.export({ format: "jwk" }).x as string, "base64url")) };
+}
+
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const attacker = generateKeyPairSync("ed25519");
 const kid = "k_authcheck";
@@ -71,8 +64,8 @@ const identity = {
 // A fixed instant, so every boundary below is exact rather than approximate.
 const now = 1_800_000_000_000;
 const iat = Math.floor(now / 1000);
-const aliceDevice = generateStaticKey();
-const malloryDevice = generateStaticKey();
+const aliceDevice = x25519Key();
+const malloryDevice = x25519Key();
 const aliceThumbprint = jwkThumbprint(x25519Jwk(aliceDevice.publicKey));
 const malloryThumbprint = jwkThumbprint(x25519Jwk(malloryDevice.publicKey));
 const aliceChannel: ChannelIdentity = { peerKeyThumbprint: aliceThumbprint };
@@ -361,7 +354,7 @@ process.stdout.write("\nthe enrollment request\n");
   await new Promise<void>((resolve) => recording.listen(0, "127.0.0.1", () => resolve()));
   const recordPort = (recording.address() as AddressInfo).port;
 
-  const announced = Buffer.from(generateStaticKey().publicKey).toString("base64url");
+  const announced = Buffer.from(x25519Key().publicKey).toString("base64url");
 
   const bodyOf = (index: number): Record<string, unknown> => {
     const raw = posted[index]?.body;
@@ -442,7 +435,7 @@ process.stdout.write("\na daemon that enrolled and is about to ignore it\n");
   const warning = enrollmentIgnored(undefined, enrolled);
   check("an enrolled daemon with no REEMOAT_AUTH is warned about", warning !== null, true);
   check("and the warning names the machine it enrolled as", (warning ?? "").includes("m_ffeaf8c7"), true);
-  check("and says what is lost, not just what is set", (warning ?? "").includes("relay"), true);
+  check("and says what is lost, not just what is set", (warning ?? "").includes("team server link"), true);
 
   // An explicit shared_secret is a supported break-glass move; only unset is warned about.
   check("an explicit shared_secret is a decision, not a mistake", enrollmentIgnored("shared_secret", enrolled), null);
@@ -655,28 +648,10 @@ process.stdout.write("\na key set announced on the tunnel dial\n");
   const older = parseEnrollResponse(base);
   check("an older control plane names neither, and enrollment is what it was", [older.root, older.keysetVersion], [null, null]);
   check("an unusable root is none", parseEnrollResponse({ ...base, root: { kid: "k_x", jwk: { kty: "oct" } } }).root, null);
-  // Only ever turns the lock on, so nothing but the word itself counts (Q1.665).
   check(
-    "a machine locks itself from the start only when told to in so many words",
-    [older, parseEnrollResponse({ ...base, deviceLock: false }), parseEnrollResponse({ ...base, deviceLock: "true" }), parseEnrollResponse({ ...base, deviceLock: true })].map(
-      (answer) => answer.deviceLock,
-    ),
-    [false, false, false, true],
-  );
-  check(
-    "and skips asking about new devices only when told so, as for a machine its owner has no terminal on",
-    [older, parseEnrollResponse({ ...base, deviceApproval: null }), parseEnrollResponse({ ...base, deviceApproval: false })].map((answer) => answer.deviceApproval),
-    [true, true, false],
-  );
-  const daemonEntry = readFileSync(new URL("./daemon.ts", import.meta.url), "utf8");
-  check(
-    "before it dials, on a listener the lock covers, and never taking a lock off",
-    [
-      /result\.deviceLock && listensOn === "loopback"\) \{\s*deviceGate\.setLocked\(true\)/.test(daemonEntry),
-      daemonEntry.indexOf("await buildVerifier()") < daemonEntry.indexOf("RelayTunnel.start({"),
-      (daemonEntry.match(/deviceGate\.setLocked/g) ?? []).length,
-    ],
-    [true, true, 1],
+    "what a control plane of an earlier release says about locks and devices changes nothing",
+    parseEnrollResponse({ ...base, relay: { url: "https://relay.example" }, deviceLock: true, deviceApproval: false }),
+    older,
   );
 
   // A real file, opened twice: what a restart verifies against is whatever this row holds.
@@ -719,21 +694,7 @@ process.stdout.write("\na key set announced on the tunnel dial\n");
   check("and can take one from then on", upgraded.identity.load()?.root?.kid, root.kid);
   upgraded.close();
 
-  check("the dial announces a version as digits", [parseKeysetVersion("12"), parseKeysetVersion(["7", "9"]), parseKeysetVersion("0")], [12, 7, 0]);
-  check("and anything else is no announcement", [parseKeysetVersion("1.5"), parseKeysetVersion("-1"), parseKeysetVersion("v2"), parseKeysetVersion(undefined)], [null, null, null, null]);
-  check("the ping carries the newest version", parseKeysetPing(formatKeysetPing(42)), 42);
-  // Literals from here: a daemon and a relay from different releases meet on these bytes, and a round trip would agree with any spelling.
-  check("spelled as every release spells it", [formatKeysetPing(42), parseKeysetPing("ks:42")], ["ks:42", 42]);
   check("each signed object has the typ another release compares it with", [KEYSET_TYP, ROOT_TYP], ["reemoat-keyset+jwt", "reemoat-root+jwt"]);
-  check(
-    "and the dial's three headers the names another release reads",
-    [KEYSET_HEADER, KEYSET_ROOT_HEADER, KEYSET_VERSION_HEADER],
-    ["x-reemoat-keyset", "x-reemoat-root", "x-reemoat-keyset-version"],
-  );
-  check("and a ping that carries something else says nothing", [parseKeysetPing(""), parseKeysetPing("ks:"), parseKeysetPing("42")], [null, null, null]);
-  const headers = readKeysetHeaders(statement(1, [k1]), `${endorsement(root, k1)} not-a-jws ${endorsement(root, k2)}`);
-  check("the 101's headers are read as a statement and its endorsements", [headers.statement !== null, headers.endorsements.length], [true, 2]);
-  check("and absent headers as neither", readKeysetHeaders(undefined, undefined), { statement: null, endorsements: [] });
 }
 
 process.stdout.write(failures === 0 ? "\nall green\n\n" : `\n${failures} FAILED\n\n`);

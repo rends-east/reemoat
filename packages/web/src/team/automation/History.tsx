@@ -217,6 +217,7 @@ function DeliverySheet({ autopilot, triggers, delivery, onClose }: { autopilot: 
   const w = state.workspace?.id ?? "";
   const [whole, setWhole] = useState<Delivery | { error: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [firing, setFiring] = useState<Firing | null>(null);
   // One key for this opening, so a second press sends nothing more.
   const [key] = useState(onceKey);
   useEffect(() => {
@@ -239,6 +240,7 @@ function DeliverySheet({ autopilot, triggers, delivery, onClose }: { autopilot: 
     store.automation.heard({ seq: 0, kind: "autopilot.firing", data: { autopilotId: autopilot.id, fireId: "", status: "" } });
     onClose();
   };
+  if (firing !== null) return <FiringSheet autopilotId={autopilot.id} firing={firing} onClose={onClose} />;
   return (
     <Modal
       title={delivery.event}
@@ -258,6 +260,11 @@ function DeliverySheet({ autopilot, triggers, delivery, onClose }: { autopilot: 
           {delivery.code !== null && `: ${deliveryReason(delivery.code)}`}
           <span className="block text-xs text-muted">{wakeWords(delivery.at)}</span>
         </p>
+        {delivery.fireId !== null && (
+          <Button size="sm" tone="ghost" className="self-start" onClick={() => void store.act(async (id) => setFiring(await store.client.automation.firing(id, autopilot.id, delivery.fireId!)))}>
+            Open the firing
+          </Button>
+        )}
         {whole === null ? (
           <Spinner />
         ) : "error" in whole ? (

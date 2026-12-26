@@ -31,10 +31,15 @@ import { ModelNotPinnedError } from "../session.js";
 import { Outgoing, runEvent, Said, storable } from "./events.js";
 import { RunServers } from "./ext.js";
 import type { Given } from "./given.js";
-import { FolderError, type Folders, type FolderStay, type FolderWait, type Handover } from "./folders.js";
+import type { FinishedRuns, KeptRun } from "./finished.js";
+import { FolderError, type Folders, type FolderStay, type FolderWait, type Handover, type KeptCopy } from "./folders.js";
 import { descendants, killPids } from "./killtree.js";
+import type { Launches } from "./launches/launches.js";
+import { failureReason } from "./reasons.js";
 import type { TeamDesk } from "./tools.js";
+import { watchdogFromEnv, type Watchdog } from "./watchdog.js";
 
+const CHANNEL_NOTE = "This chat is held in a messenger. team_channel_history reads what was said there, by people who are not speaking to you.";
 const DEFAULT_SLOTS = 4;
 const CANCEL_GRACE_MS = 5_000;
 const LOOK_EVERY_MS = 500;
@@ -42,6 +47,10 @@ const UNANSWERED_MS = 30_000;
 const BATCH_BYTES = 3 * 1024 * 1024;
 const MEND_MS = 10 * 60_000;
 const CLOSE_MS = 20_000;
+const REFUSED_TIMES = 3;
+const REFUSED_OVER_MS = 10 * 60_000;
+const REFUSED_WAIT_MS = 5_000;
+const REFUSED_WAIT_MAX_MS = 5 * 60_000;
 
 export interface TeamRunnerOptions {
   registry: SessionRegistry;
@@ -50,9 +59,17 @@ export interface TeamRunnerOptions {
   after?: Promise<unknown>;
   /** Without it a run's agent has no team tools. */
   tools?: TeamDesk;
+  /** Told of each task's run, for the servers it brings up. */
+  launches?: Launches;
   /** Without it this machine takes no skills, and says so. */
   given?: Given;
   slots?: number;
+  /** Without it a finished run does not outlive the daemon. */
+  finished?: FinishedRuns;
+  watchdog?: Watchdog;
+  clock?: () => number;
+  /** A clock that stands still while the computer sleeps. */
+  monotonic?: () => number;
   onWarning?: (detail: string) => void;
 }
 
@@ -87,6 +104,12 @@ interface Run {
   readonly mask: Mask | null;
   readonly outgoing: Outgoing;
   managed: ManagedSession | null;
+  session: string | null;
+  /** When the server refused the finish for good, and when it may be said again. */
+  refusals: number[];
+  notBefore: number;
+  /** Said in place of a finish that was put aside; whatever is answered ends the run. */
+  last: boolean;
   /** What the server is still to be told of a wait. */
   wait: FolderWait | null;
   /** The last one noted, told or not. */
@@ -114,6 +137,19 @@ interface Run {
   orphaned: boolean;
 }
 
+/** A run a daemon before this one finished: it only has to be told. */
+function keptRun(kept: KeptRun): Run {
+  const run = newRun({ run: kept.run, attempt: kept.attempt } as TeamClaimedRun);
+  run.session = kept.session;
+  run.started = kept.started;
+  run.given = kept.given;
+  run.events = kept.events;
+  run.seq = kept.events.at(-1)?.seq ?? 0;
+  run.finish = kept.finish;
+  run.refusals = kept.refusals;
+  return run;
+}
+
 function newRun(claimed: TeamClaimedRun): Run {
   const mask = Mask.of(claimed.settings, (claimed.servers ?? []).flatMap((one) => Object.values(one.env ?? {})));
   return {
@@ -122,6 +158,10 @@ function newRun(claimed: TeamClaimedRun): Run {
     outgoing: new Outgoing(mask),
     said: new Said(mask),
     managed: null,
+    session: null,
+    refusals: [],
+    notBefore: 0,
+    last: false,
     wait: null,
     waited: null,
     abort: new AbortController(),
@@ -144,17 +184,6 @@ function newRun(claimed: TeamClaimedRun): Run {
 }
 
 type TurnEnd = { outcome: TeamOutcome; error: TeamRunError | null };
-
-/** A code only where the agent says so in a field or a stop reason of its own; its words are not read. */
-function turnCode(stopReason: string, errorKind: unknown): string {
-  if (stopReason === "max_turn_requests") return "iteration_limit";
-  return errorKind === "invalid_request" ? "api_invalid_request" : stopReason;
-}
-
-/** An error event's `data.data.errorKind`, which claude's adapter fills in. */
-function kindOf(data: unknown): unknown {
-  return (data as { data?: { errorKind?: unknown } } | null)?.data?.errorKind;
-}
 
 function failure(code: string, message: string): TurnEnd {
   return { outcome: "failed", error: { code, message: storable(message).slice(0, TEAM_ERROR_MESSAGE_MAX_CHARS) } };
@@ -194,6 +223,7 @@ export class TeamRunner {
   private readonly registry: SessionRegistry;
   private readonly folders: Folders;
   private readonly tools: TeamDesk | null;
+  private readonly launches: Launches | null;
   private readonly files: Given | null;
   private readonly slots: number;
   private readonly warn: (detail: string) => void;
@@ -208,14 +238,27 @@ export class TeamRunner {
   private closing = false;
   private early = false;
   private messages = 0;
+  private readonly finished: FinishedRuns | null;
+  private readonly watchdog: Watchdog;
+  private readonly clock: () => number;
+  private readonly monotonic: () => number;
 
   constructor(options: TeamRunnerOptions) {
     this.registry = options.registry;
     this.folders = options.folders;
     this.tools = options.tools ?? null;
+    this.launches = options.launches ?? null;
     this.files = options.given ?? null;
     this.slots = options.slots ?? DEFAULT_SLOTS;
     this.warn = options.onWarning ?? (() => {});
+    this.finished = options.finished ?? null;
+    this.watchdog = options.watchdog ?? watchdogFromEnv(process.env);
+    this.clock = options.clock ?? Date.now;
+    this.monotonic = options.monotonic ?? (() => performance.now());
+    for (const kept of this.finished?.load() ?? []) {
+      const held = this.runs.get(kept.run);
+      if (held === undefined || held.claimed.attempt < kept.attempt) this.runs.set(kept.run, keptRun(kept));
+    }
     if (options.after !== undefined) {
       this.early = true;
       const ready = (): void => {
@@ -279,6 +322,16 @@ export class TeamRunner {
     if (run !== undefined) this.stop(run);
   }
 
+  /** Words of the person into the turn under way, where the agent takes them without ending it. */
+  async say(id: string, attempt: number, text: string): Promise<"delivered" | "refused" | "unsupported"> {
+    const run = this.runs.get(id);
+    const managed = run?.managed ?? null;
+    if (run === undefined || managed === null || run.claimed.attempt !== attempt || run.cancelled || run.finish !== null || this.closing) return "refused";
+    const delivery = managed.snapshot().midTurnDelivery;
+    if (delivery !== "steer") return delivery === null ? "refused" : "unsupported";
+    return (await managed.sendMidTurn(text, [], "plugin")).kind === "steered" ? "delivered" : "refused";
+  }
+
   /** The daemon is going: each run stops its agent and leaves its folder, as far as the time allows. */
   async close(): Promise<void> {
     this.closing = true;
@@ -299,7 +352,7 @@ export class TeamRunner {
     const now = Date.now();
     const out: TeamMachineMessage[] = [];
     for (const run of this.runs.values()) {
-      if (run.orphaned || (run.sent !== null && now - run.sent.at < UNANSWERED_MS)) continue;
+      if (run.orphaned || this.clock() < run.notBefore || (run.sent !== null && now - run.sent.at < UNANSWERED_MS)) continue;
       const message = this.next(run, `${++this.messages}`);
       if (message !== null) out.push(message);
     }
@@ -316,10 +369,18 @@ export class TeamRunner {
     if (run === undefined) return;
     const sent = run.sent!;
     run.sent = null;
-    if (refused === "gap" && last !== undefined) {
+    if (run.last) {
+      this.forget(run);
+    } else if (refused === "gap" && last !== undefined) {
       run.events = run.events.filter((event) => event.seq > last);
       // What the server lacks is gone: the finish still has to arrive.
-      if (run.events[0] !== undefined && run.events[0].seq !== last + 1) run.events = [];
+      if (run.events[0] !== undefined && run.events[0].seq !== last + 1) {
+        this.warn(`team run ${run.claimed.run}: ${run.events.length} events are lost, since the server lacks those before them`);
+        run.events = [];
+      }
+      this.keep(run);
+    } else if (refused !== undefined && run.finish !== null) {
+      this.refused(run, refused);
     } else if (refused !== undefined) {
       this.warn(`team run ${run.claimed.run}: the server refused ${sent.kind} as ${refused}`);
       this.abandon(run);
@@ -327,13 +388,57 @@ export class TeamRunner {
       if (run.wait === sent.wait) run.wait = null;
     } else if (sent.kind === "run_started") {
       run.started = true;
+      this.keep(run);
     } else if (sent.kind === "run_events") {
       run.events = run.events.filter((event) => event.seq > sent.upto);
+      this.keep(run);
     } else {
-      this.runs.delete(run.claimed.run);
-      run.orphaned = true;
+      this.forget(run);
     }
     this.changed();
+  }
+
+  /** The folders of copies that could not be handed over. */
+  keptCopies(): Promise<KeptCopy[]> {
+    return this.folders.kept();
+  }
+
+  /** Never one a run holds or a session is open in. */
+  removeKept(name: string): Promise<"removed" | "not_found" | "in_use"> {
+    const open = (folder: string): boolean =>
+      this.registry.list().some((one) => !one.terminal && [one.cwd, one.requestedCwd].some((cwd) => cwd === folder || cwd.startsWith(`${folder}/`)));
+    return this.folders.removeKept(name, open);
+  }
+
+  private forget(run: Run): void {
+    this.finished?.remove(run.claimed.run, run.claimed.attempt);
+    this.runs.delete(run.claimed.run);
+    run.orphaned = true;
+  }
+
+  private keep(run: Run): void {
+    const { finish, session, started, given, events, refusals } = run;
+    if (finish === null || run.last) return;
+    this.finished?.save({ run: run.claimed.run, attempt: run.claimed.attempt, session, started, given, events, finish, refusals });
+  }
+
+  /** Said again with growing pauses; refused often enough over long enough, it is put aside. */
+  private refused(run: Run, why: TeamRefusal): void {
+    const now = this.clock();
+    run.refusals.push(now);
+    this.warn(`team run ${run.claimed.run}: the server refused what it was told as ${why}`);
+    if (run.refusals.length < REFUSED_TIMES || now - run.refusals[0]! < REFUSED_OVER_MS) {
+      run.notBefore = now + Math.min(REFUSED_WAIT_MAX_MS, REFUSED_WAIT_MS * 2 ** (run.refusals.length - 1));
+      this.keep(run);
+      return;
+    }
+    this.finished?.aside(run.claimed.run, run.claimed.attempt);
+    if (run.finish!.outcome !== "succeeded") return this.forget(run);
+    // The server is told once that it failed, so the run does not hang there.
+    run.last = true;
+    run.notBefore = 0;
+    run.events = [];
+    run.finish = { outcome: "failed", text: "", error: { code: "agent_error", message: "the run succeeded, and the server would not take its result" }, handover: null };
   }
 
   private next(run: Run, id: string): TeamMachineMessage | null {
@@ -343,9 +448,9 @@ export class TeamRunner {
       send("run_waiting");
       return { type: "run_waiting", id, run: runId, attempt, folder: run.wait.folder.slice(0, TEAM_PATH_MAX_CHARS), by: run.wait.by };
     }
-    if (run.managed !== null && !run.started) {
+    if (run.session !== null && !run.started) {
       send("run_started");
-      return { type: "run_started", id, run: runId, attempt, session: run.managed.id, ...(run.given === null ? {} : { given: run.given }) };
+      return { type: "run_started", id, run: runId, attempt, session: run.session, ...(run.given === null ? {} : { given: run.given }) };
     }
     if (run.events.length > 0) {
       const events: TeamEvent[] = [];
@@ -377,6 +482,7 @@ export class TeamRunner {
 
   private abandon(run: Run): void {
     run.orphaned = true;
+    this.finished?.remove(run.claimed.run, run.claimed.attempt);
     if (this.runs.get(run.claimed.run) === run) this.runs.delete(run.claimed.run);
     this.stop(run);
   }
@@ -415,6 +521,7 @@ export class TeamRunner {
     const ran: Finish = run.cancelled ? { outcome: "cancelled", text, error: null, handover } : { ...end, text, handover };
     const done: Finish = { ...ran, ...usageOf(run.spent) };
     run.finish = run.mask === null ? done : run.mask.value(done);
+    this.keep(run);
     this.changed();
   }
 
@@ -507,11 +614,16 @@ export class TeamRunner {
       }
       if (run.cancelled || this.closing) return;
       run.managed = managed;
+      run.session = managed.id;
       run.handle = managed.agentHandle;
       run.wait = null;
-      run.revoke = this.tools?.grant(managed.id, { token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), ...(claimed.checkin === undefined ? {} : { checkin: claimed.checkin.project }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
+      if (this.launches !== null && claimed.task !== null) {
+        const agentPid = run.handle?.kind === "local" ? run.handle.pid : null;
+        await this.launches.runStarted({ runId: claimed.run, task: `${claimed.workspace}/${claimed.task.id}`, root: stay.root, inPlace: claimed.mode === "in_place", agentPid, harness: claimed.harness, mask: run.mask });
+      }
+      run.revoke = this.tools?.grant(managed.id, { ...(claimed.task === null ? {} : { run: claimed.run }), token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id, channel: claimed.chat.channel === true }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), ...(claimed.checkin === undefined ? {} : { checkin: claimed.checkin.project }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
       this.changed();
-      const prompt = [stay.notice, claimed.prompt, laid.note, this.told(run)].filter((part) => part !== null && part !== "").join("\n\n");
+      const prompt = [stay.notice, claimed.prompt, laid.note, this.told(run), claimed.chat?.channel === true ? CHANNEL_NOTE : null].filter((part) => part !== null && part !== "").join("\n\n");
       end = await this.follow(run, managed, prompt);
       text = run.said.final;
       if (end.outcome === "succeeded" && !run.cancelled && !this.closing) {
@@ -543,6 +655,8 @@ export class TeamRunner {
       } catch (error) {
         this.warn(`team run ${claimed.run}: could not remove what it was given: ${describeError(error)}`);
       }
+      // Before the folder is left, which it may keep.
+      await this.launches?.runEnding(claimed.run).catch((error: unknown) => this.warn(`team run ${claimed.run}: could not read its launches: ${describeError(error)}`));
       let handover: TeamHandover | null = null;
       if (stay !== null) {
         const left = await stay.leave({ clean: managed === null || managed.exit?.agentConfirmedDead === true });
@@ -603,7 +717,11 @@ export class TeamRunner {
   private async broke(error: unknown, path: string, mask: Mask | null): Promise<TurnEnd> {
     const said = describeError(error);
     if (error instanceof ModelNotPinnedError) return failure("model_not_pinned", mask?.text(said) ?? said);
-    if (!(error instanceof FolderError)) return failure("start_failed", mask?.text(said) ?? said);
+    if (!(error instanceof FolderError)) {
+      const carried = error as { code?: unknown; data?: unknown };
+      const reason = failureReason({ text: said, error: { code: carried?.code, data: carried?.data } });
+      return failure(reason === "agent_error" ? "start_failed" : reason, mask?.text(said) ?? said);
+    }
     return failure(error.code, hidden(error.message, [path, await real(path)]));
   }
 
@@ -615,6 +733,7 @@ export class TeamRunner {
       if (earlier.resumable && earlier.agent === claimed.harness && (await real(earlier.requestedCwd)) === (await real(cwd))) {
         earlier.setRunSettings(claimed.settings ?? null);
         earlier.setRunServers(run.servers);
+        earlier.teamChannel = claimed.chat?.channel === true;
         try {
           await earlier.resume();
           return earlier;
@@ -628,13 +747,17 @@ export class TeamRunner {
       }
     }
     // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
-    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, runSettings: claimed.settings ?? null, runServers: run.servers });
+    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, teamChannel: claimed.chat?.channel === true, runSettings: claimed.settings ?? null, runServers: run.servers });
   }
 
   private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {
     return new Promise((resolve) => {
       let said: string | null = null;
-      let kind: unknown;
+      let data: unknown;
+      const running = new Set<string>();
+      let quiet = 0;
+      let wall = this.clock();
+      let mono = this.monotonic();
       let prompted = false;
       let over = false;
       const offs: (() => void)[] = [];
@@ -658,10 +781,14 @@ export class TeamRunner {
         if (over) return;
         managed.log.flush();
         if (over) return;
-        settle(failure(managed.terminal ? "agent_exited" : turnCode("agent_error", kind), said ?? managed.exit?.detail ?? "the agent stopped before its turn ended"));
+        const why = said ?? managed.exit?.detail ?? "the agent stopped before its turn ended";
+        const reason = failureReason({ text: why, error: data });
+        settle(failure(reason === "agent_error" && managed.terminal ? "agent_exited" : reason, why));
       };
       const look = (snapshot: SessionSnapshot): void => {
         if (over) return;
+        // A question waiting on somebody is not silence.
+        if (snapshot.pendingPermissions.length + snapshot.pendingElicitations.length > 0) quiet = 0;
         for (const asked of snapshot.pendingPermissions) managed.answerPermission(asked.permissionId, { decision: "allow" });
         // Nobody is there to answer a question, and an unanswered one holds the turn for ever.
         for (const asked of snapshot.pendingElicitations) managed.answerElicitation(asked.elicitationId, { cancel: true });
@@ -679,6 +806,11 @@ export class TeamRunner {
       offs.push(
         managed.log.subscribe(({ ts, event }) => {
           try {
+            quiet = 0;
+            if (event.type === "tool_call" || event.type === "tool_call_update") {
+              if (event.status === "completed" || event.status === "failed") running.delete(event.toolCallId);
+              else if (event.type === "tool_call" || event.status === "in_progress") running.add(event.toolCallId);
+            }
             run.said.add(event);
             for (const passed of run.outgoing.pass(event)) {
               const told = runEvent(passed);
@@ -688,7 +820,7 @@ export class TeamRunner {
             }
             if (event.type === "error") {
               said = event.message;
-              kind = kindOf(event.data);
+              data = event.data;
             }
             if (event.type !== "turn_end") return;
             ended = true;
@@ -696,14 +828,32 @@ export class TeamRunner {
             else counted(run.spent, event.models);
             if (event.stopReason === "end_turn") settle({ outcome: "succeeded", error: null });
             else if (event.stopReason === "cancelled") settle({ outcome: "cancelled", error: null });
-            else settle(failure(turnCode(event.stopReason, kind), said ?? `the agent's turn ended with ${event.stopReason}`));
+            else {
+              const why = said ?? `the agent's turn ended with ${event.stopReason}`;
+              settle(failure(failureReason({ text: why, error: data, stopReason: event.stopReason }), why));
+            }
           } catch (error) {
             this.warn(`team run ${run.claimed.run}: ${describeError(error)}`);
           }
         }),
         managed.watch(later),
       );
-      const timer = setInterval(() => later(managed.snapshot()), LOOK_EVERY_MS);
+      /** Time asleep moves the wall clock alone, so each step is the smaller of the two. */
+      const watch = (): void => {
+        const [nowWall, nowMono] = [this.clock(), this.monotonic()];
+        quiet += Math.max(0, Math.min(nowWall - wall, nowMono - mono));
+        [wall, mono] = [nowWall, nowMono];
+        const limit = running.size > 0 ? this.watchdog.toolMs : this.watchdog.idleMs;
+        if (over || !prompted || limit <= 0 || quiet < limit) return;
+        const snapshot = managed.snapshot();
+        if (snapshot.pendingPermissions.length + snapshot.pendingElicitations.length > 0) return void (quiet = 0);
+        void managed.cancelTurn().catch(() => undefined);
+        settle(failure("idle_watchdog", `the agent said nothing for ${Math.round(limit / 60_000)} minutes, so it was stopped`));
+      };
+      const timer = setInterval(() => {
+        watch();
+        later(managed.snapshot());
+      }, LOOK_EVERY_MS);
       offs.push(() => clearInterval(timer));
       run.settle = () => settle({ outcome: "cancelled", error: null });
       if (limitMs !== undefined) {

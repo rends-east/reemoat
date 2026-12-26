@@ -143,6 +143,8 @@ export function demoApps({ me, owns, changed, inbox }: {
     },
     calls: async (_w, c, limit, offset) => calls.filter((one) => one.accountId === c).slice(offset, offset + limit),
     taskCalls: async (_w, t) => calls.filter((one) => one.taskId === t),
+    taskRequests: async (_w, t) =>
+      t !== "t_demo03" ? [] : requests.filter((one) => one.agentId === "g_builder").map((one) => ({ id: one.requestId, serverId: one.serverId, server: app(one.serverId).name, agentId: one.agentId, initiator: me, scope: one.scope, note: one.note, state: "pending", reason: null })),
     reject: async (_w, q) => {
       if (!requests.some((one) => one.requestId === q)) throw new ApiError(409, "request_resolved", "that request is no longer waiting");
       answered((one) => one.requestId === q);

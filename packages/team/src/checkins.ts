@@ -219,7 +219,7 @@ function changeOf(body: Record<string, unknown>, before: string): Change {
 }
 
 /** The chat of `userId` with the lead, named after the project. */
-async function newChat(unit: Unit, workspaceId: string, userId: string, agentId: string, title: string): Promise<string> {
+export async function newChat(unit: Unit, workspaceId: string, userId: string, agentId: string, title: string): Promise<string> {
   const number = (await unit.db.query("UPDATE workspaces SET chat_seq = chat_seq + 1 WHERE id = $1 RETURNING chat_seq", [workspaceId])).rows[0].chat_seq;
   const id = newId("h");
   const { rows } = await unit.db.query(

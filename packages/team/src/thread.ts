@@ -10,6 +10,9 @@ import { emitTask, loadTask } from "./tasks.js";
 
 /** Comments as they are kept, and what every change of one says to the feed. */
 
+import { reactionsOf, type Reaction } from "./reactions.js";
+import type { Question } from "./questions.js";
+
 export interface SystemLine {
   code: string;
   runId?: string;
@@ -34,11 +37,15 @@ export interface Comment {
   deleted: boolean;
   system: SystemLine | null;
   files: TeamFile[];
+  reactions: Reaction[];
+  /** Tasks made out of this comment. */
+  subtaskIds: string[];
+  question?: Question;
   /** Said only of one made through a program outside. */
   via?: { client: string };
 }
 
-function commentOf(row: pg.QueryResultRow, files: TeamFile[]): Comment {
+function commentOf(row: pg.QueryResultRow, files: TeamFile[], reactions: Reaction[], subtaskIds: string[]): Comment {
   return {
     id: row.id,
     taskId: row.task_id,
@@ -56,6 +63,9 @@ function commentOf(row: pg.QueryResultRow, files: TeamFile[]): Comment {
     deleted: row.deleted,
     system: row.system,
     files,
+    reactions,
+    subtaskIds,
+    ...(row.question == null ? {} : { question: row.question as Question }),
     ...(row.via == null ? {} : { via: { client: row.via as string } }),
   };
 }
@@ -64,7 +74,12 @@ function commentOf(row: pg.QueryResultRow, files: TeamFile[]): Comment {
 export async function commentsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<Comment[]> {
   const found = await db.query("SELECT * FROM files WHERE comment_id = ANY($1) ORDER BY ord", [rows.map((row) => row.id)]);
   const files = found.rows.map(fileOf);
-  return rows.map((row) => commentOf(row, files.filter((file) => file.commentId === row.id)));
+  const ids = rows.map((row) => row.id as string);
+  const reactions = await reactionsOf(db, "comment_id", ids);
+  const made = (await db.query("SELECT id, from_comment FROM tasks WHERE from_comment = ANY($1) ORDER BY number", [ids])).rows;
+  return rows.map((row) =>
+    commentOf(row, files.filter((file) => file.commentId === row.id), reactions.get(row.id) ?? [], made.filter((one) => one.from_comment === row.id).map((one) => one.id as string)),
+  );
 }
 
 export const fullComment = async (db: pg.PoolClient, row: pg.QueryResultRow): Promise<Comment> => (await commentsOf(db, [row]))[0] as Comment;
@@ -96,6 +111,7 @@ export interface NewComment {
   runId?: string | null;
   system?: SystemLine | null;
   fileIds?: string[];
+  question?: Question;
 }
 
 /** Writes it, moves the task's time on, lifts a settled thread's mark and says all of that. */
@@ -104,8 +120,8 @@ export async function writeComment(unit: Unit, workspaceId: string, wanted: NewC
   const now = Date.now();
   const top = wanted.parent === null ? id : (wanted.parent.top_id as string);
   const { rows } = await unit.db.query(
-    "INSERT INTO comments (id, workspace_id, task_id, parent_id, top_id, author_type, author_id, kind, text, mentions, run_id, created_at, system, via) " +
-      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *",
+    "INSERT INTO comments (id, workspace_id, task_id, parent_id, top_id, author_type, author_id, kind, text, mentions, run_id, created_at, system, via, question) " +
+      "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *",
     [
       id,
       workspaceId,
@@ -121,6 +137,7 @@ export async function writeComment(unit: Unit, workspaceId: string, wanted: NewC
       now,
       wanted.system === undefined || wanted.system === null ? null : JSON.stringify(wanted.system),
       viaOf(unit, wanted.author),
+      wanted.question === undefined ? null : JSON.stringify(wanted.question),
     ],
   );
   const row = rows[0] as pg.QueryResultRow;

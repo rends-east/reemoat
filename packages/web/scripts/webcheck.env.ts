@@ -50,38 +50,3 @@ export function finish(): void {
   process.stdout.write(failures === 0 ? `\nall green${tail}\n\n` : `\n${failures} FAILED${tail}\n\n`);
   process.exit(failures === 0 ? 0 : 1);
 }
-
-/** Test-only ChannelFactory over `fetch` for routing checks; the real Noise channel is driven in webcheck.e2ee.ts. */
-export const fetchChannel = ((options: { relayUrl: string }) => ({
-  async request(wanted: {
-    method: string;
-    path: string;
-    headers?: Record<string, string>;
-    body?: Uint8Array | null;
-  }): Promise<{ status: number; statusText: string; headers: Record<string, string>; body: Uint8Array }> {
-    const response = await fetch(new URL(wanted.path, options.relayUrl), {
-      method: wanted.method,
-      headers: wanted.headers ?? {},
-      ...(wanted.body === null || wanted.body === undefined ? {} : { body: wanted.body as Uint8Array<ArrayBuffer> }),
-    });
-    const headers: Record<string, string> = {};
-    response.headers.forEach((value, name) => {
-      headers[name.toLowerCase()] = value;
-    });
-    return {
-      status: response.status,
-      statusText: response.statusText,
-      headers,
-      body: new Uint8Array(await response.arrayBuffer()),
-    };
-  },
-  openSocket(path: string): unknown {
-    const url = new URL(path, options.relayUrl);
-    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    return new WebSocket(url.toString());
-  },
-  dropRedialable(): void {},
-  dropIdle(): void {},
-  closeDialledBefore(): void {},
-  dispose(): void {},
-})) as never;

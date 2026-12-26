@@ -1,3 +1,5 @@
+import { TwinNotice } from "../board/TwinNotice";
+import type { Twin } from "../texts";
 import { Plus, Unlink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { FIELD, Icon, IconButton } from "../../ui/bits";
@@ -44,14 +46,18 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
   const { store, state } = useApp();
   const [title, setTitle] = useState("");
   const [adding, setAdding] = useState(false);
+  const [twin, setTwin] = useState<(Twin & { wanted: string }) | null>(null);
   const children = state.tasks.filter((one) => one.parentId === task.id);
   if (children.length === 0 && !writes) return null;
 
-  const add = async (): Promise<void> => {
-    const wanted = title.trim();
+  const add = async (wanted = title.trim(), allowDuplicate = false): Promise<void> => {
     if (wanted === "") return;
     setTitle("");
-    if ((await store.createTask({ title: wanted, parentId: task.id })) === null) setTitle(wanted);
+    setTwin(null);
+    const made = await store.createOrTwin({ title: wanted, parentId: task.id, ...(allowDuplicate && { allowDuplicate }) });
+    if (made !== null && !("twin" in made)) return;
+    setTitle(wanted);
+    if (made !== null) setTwin({ ...made, wanted });
   };
 
   return (
@@ -113,6 +119,11 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
             Add subtasks
           </button>
         ))}
+      {twin !== null && (
+        <div className="mt-2">
+          <TwinNotice twin={twin.twin} onAnyway={() => void add(twin.wanted, true)} />
+        </div>
+      )}
     </section>
   );
 }

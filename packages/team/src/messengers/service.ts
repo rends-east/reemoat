@@ -6,6 +6,7 @@ import { botOf, within, type Context } from "./context.js";
 import { intake } from "./intake.js";
 import { drain, once, recover, show } from "./outbox.js";
 import { Fault, type Adapter, type Bot } from "./types.js";
+import { unread } from "./context.js";
 import { dueWindow, flushWindow, type Waiting } from "./window.js";
 
 /** Holds the connections. One server of a database does: the one that holds its lock. */
@@ -261,8 +262,15 @@ export class Messengers {
     if ((one.payload as Waiting).past === null) {
       const at = { conversation: one.conversation as string, thread: (one.thread as string) || null };
       // Two seconds: a question is not held up by what was said before it.
-      const past = await within(adapter.history?.(bot, at, 10) ?? Promise.resolve([]), 2_000).catch(() => []);
-      await this.amend(one.seq, (payload) => (payload.past = past));
+      let lost: string | undefined;
+      const past = await within(adapter.history?.(bot, at, 10) ?? Promise.resolve([]), 2_000).catch((error: unknown) => {
+        lost = unread(error);
+        return [];
+      });
+      await this.amend(one.seq, (payload) => {
+        payload.past = past;
+        if (lost !== undefined) payload.pastLost = lost;
+      });
     }
     const files = (one.payload as Waiting).files;
     const limits = adapter.caps.filesIn;

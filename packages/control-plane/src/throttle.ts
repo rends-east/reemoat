@@ -1,6 +1,6 @@
 import { MAX_ADDRESS_CHARS } from "./net.js";
 
-// In memory by design: persisting would put an fsync per guess on the relay's database. Keys are built only by the builders below.
+// In memory by design: persisting would put an fsync per guess on the database. Keys are built only by the builders below.
 
 export interface ThrottleOptions {
   threshold: number;

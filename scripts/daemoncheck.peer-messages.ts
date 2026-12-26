@@ -45,8 +45,8 @@ import {
   REMOTE_ISOLATED,
   REMOTE_LIST_TTL_MS,
   type PeerNetwork,
+  type PeerAnswer,
 } from "../src/peers/hub.js";
-import type { PeerAnswer } from "../src/peers/channel.js";
 import { SqliteMachineSettingsStore, SqlitePeerLinkStore, SqlitePeerOutboxStore, type PeerLink } from "../src/store/sqlite.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { policyFromBody } from "../src/peers/links.js";
@@ -665,7 +665,7 @@ process.stdout.write("\nmessages between agents\n");
   linkDb.exec(readFileSync(new URL("../src/store/schema.sql", import.meta.url), "utf8"));
   const linkStore = new SqlitePeerLinkStore(linkDb);
   const sent: { link: string; method: string; path: string; body: any }[] = [];
-  let answerWith: (path: string, body: any) => PeerAnswer = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  let answerWith: (path: string, body: any) => PeerAnswer = () => ({ ok: false, status: 503, code: "no_tunnel" });
   const network: PeerNetwork = {
     links: () => linkStore.list(),
     request: async (link, request) => {
@@ -836,7 +836,7 @@ process.stdout.write("\nmessages between agents\n");
   clock += PEER_SEND_REFILL_MS;
   const old = await linkedHub.send(lead.id, { to: "planner [m_other/s_remote1]", message: "hello?", notify: false });
   check("a daemon without the routes is named too old", old.ok ? null : old.code, "peer_too_old");
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const gone = await linkedHub.send(lead.id, { to: "planner [m_other/s_remote1]", message: "still there?", notify: false });
   check("a machine that is off is offline, not an error of the message", gone.ok ? null : gone.code, "offline");
@@ -846,7 +846,7 @@ process.stdout.write("\nmessages between agents\n");
   const outbox = new SqlitePeerOutboxStore(linkDb);
   const holding = new PeerHub({ registry, enabled: true, network, outbox, now: () => clock });
   const toPlanner = { to: "planner [m_other/s_remote1]", notify: false };
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const held = await holding.send(lead.id, { ...toPlanner, message: "when you are back, rerun it" });
   check("a message for a machine that is off is held, not refused", [held.ok, held.ok ? held.delivery : null, outbox.count()], [true, "pending", 1]);
@@ -863,7 +863,7 @@ process.stdout.write("\nmessages between agents\n");
   check("once it answers, it is delivered and gone", outbox.count(), 0);
   check("as the same message, so its daemon can tell a retry from a second one", lastTry?.id, firstTry?.id);
 
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   await holding.send(lead.id, { ...toPlanner, message: "this one will be turned away" });
   answerWith = () => ({ ok: true, status: 200, body: { ok: false, code: "recipient_paused", message: "it is paused" } });
@@ -880,7 +880,7 @@ process.stdout.write("\nmessages between agents\n");
   agentOf(lead).finish();
   await settle();
 
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   await holding.send(lead.id, { ...toPlanner, message: "this one waits for ever" });
   clock += OUTBOX_TTL_MS;
@@ -1018,7 +1018,7 @@ process.stdout.write("\nmessages between agents\n");
   await settle();
   clock += PEER_SEND_REFILL_MS;
   const waiting = await guarded.send(lead.id, { to: plainAddress, message: "queued behind the job", notify: false });
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const pending = await guarded.send(lead.id, { to: "planner [m_other/s_remote1]", message: "held for later", notify: false });
   check(
@@ -1157,7 +1157,7 @@ process.stdout.write("\nmessages between agents\n");
   await settle();
   clock += PEER_SEND_REFILL_MS;
   const queuedForPlain = await guarded.send(lead.id, { to: plainAddress, message: "for plain, queued", notify: true });
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const heldByPlain = await guarded.send(plain.id, { to: "planner [m_other/s_remote1]", message: "from plain, held", notify: false });
   check(
@@ -1264,7 +1264,7 @@ process.stdout.write("\nmessages between agents\n");
   answerWith = () => {
     midPass += 1;
     plain.setMeta({ peerMessages: false });
-    return { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    return { ok: false, status: 503, code: "no_tunnel" };
   };
   clock += OUTBOX_RETRY_MIN_MS;
   await guarded.pumpOutbox();
@@ -1298,7 +1298,7 @@ process.stdout.write("\nmessages between agents\n");
   clock += PEER_SEND_REFILL_MS;
   const expectingAbroad = await guarded.send(isoA.id, { to: abroad, message: "tell me when that is done", notify: true });
   const listedBefore = await callGuarded(isoABearer, "list_agents", {});
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const heldAbroad = await guarded.send(isoA.id, { to: abroad, message: "held while it is away", notify: false });
   check(
@@ -1425,7 +1425,7 @@ process.stdout.write("\nmessages between agents\n");
   clock += REMOTE_LIST_TTL_MS;
   answerWith = (path) => {
     if (path === "/peer/messages") guarded.setPolicy({ isolated: true, at: 430 });
-    return path === "/peer/agents" ? remoteRowsAnswer : { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    return path === "/peer/agents" ? remoteRowsAnswer : { ok: false, status: 503, code: "no_tunnel" };
   };
   clock += PEER_SEND_REFILL_MS;
   const isolatedWhileSending = await guarded.send(isoA.id, { to: abroad, message: "isolated while it was away", notify: false });
@@ -1735,7 +1735,7 @@ process.stdout.write("\nmessages between agents\n");
     onListing = () => {};
 
     const listingsSoFar = (): number => asked.filter((path) => path === "/peer/agents").length;
-    listingThere = { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    listingThere = { ok: false, status: 503, code: "no_tunnel" };
     clock += REMOTE_LIST_TTL_MS;
     const twinAPrompts = agentOf(twinA).prompts.length;
     const unsure = await names.send(twinB.id, { to: "twin-a", message: "only if it is you", notify: false });
@@ -2250,7 +2250,7 @@ process.stdout.write("\nmessages between agents\n");
       [remoteNote?.mentions, remoteNote?.text.includes('titled "Plan the rollout": codex in the folder app on the machine studio'), listings],
       [[{ name: "planner", ref: "m_other/s_remote1" }], true, 1],
     );
-    listingAnswer = { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    listingAnswer = { ok: false, status: 503, code: "no_tunnel" };
     clock += REMOTE_LIST_TTL_MS;
     const failedMenu = await warmed.mentionListing(asker.id);
     check(
@@ -2307,13 +2307,7 @@ process.stdout.write("\nmessages between agents\n");
 process.stdout.write("\nmessages between agents: retries, the outbox and the switch\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
-  const { WebSocketServer, createWebSocketStream } = await import("ws");
-  const { createServer } = await import("node:http");
-  const { generateStaticKey, localStaticKey } = await import("@reemoat/protocol");
-  const { PEER_CHANNEL_PATH, peerRequest } = await import("../src/peers/channel.js");
   const { OUTBOX_RETRY_MAX_MS } = await import("../src/peers/hub.js");
-  const { serveSecureSession } = await import("../src/e2ee.js");
-  const { jwkThumbprint, x25519Jwk } = await import("../src/token.js");
 
   /** session/resume is answered only once this settles, so a delivery to a parked session can be held in flight. */
   let resumeHeld: Promise<void> = Promise.resolve();
@@ -2512,7 +2506,7 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
         if (!timingOut) return { ok: true, status: 200, body: await answer };
         // This daemon stopped waiting; the delivery over there goes on.
         late.push(answer);
-        return { ok: false, status: 0, code: "timeout", relayUrl: null };
+        return { ok: false, status: 0, code: "timeout" };
       },
     },
   });
@@ -2591,7 +2585,7 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
 
   process.stdout.write("  what is held and what is refused\n");
   const scripted = storesFor();
-  let answerWith: () => PeerAnswer = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  let answerWith: () => PeerAnswer = () => ({ ok: false, status: 503, code: "no_tunnel" });
   const holder = new PeerHub({
     registry,
     enabled: true,
@@ -2605,10 +2599,10 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   });
   const envelope = (code: string) => ({ error: { code, message: code, detail: null } });
   const unreachable: [string, PeerAnswer][] = [
-    ["the relay's 502, a tunnel that failed", { ok: false, status: 502, code: "tunnel_failed", relayUrl: null }],
-    ["the relay's 504, a daemon that never opened the stream", { ok: false, status: 504, code: "tunnel_timeout", relayUrl: null }],
-    ["a 421 still pointing elsewhere after the one it follows", { ok: false, status: 421, code: "wrong_relay", relayUrl: null }],
-    ["a channel that closed with no answer", { ok: false, status: 0, code: "closed", relayUrl: null }],
+    ["a 502, a link that failed", { ok: false, status: 502, code: "tunnel_failed" }],
+    ["a 504, a daemon that never answered", { ok: false, status: 504, code: "tunnel_timeout" }],
+    ["a 421 still pointing elsewhere after the one it follows", { ok: false, status: 421, code: "wrong_relay" }],
+    ["a channel that closed with no answer", { ok: false, status: 0, code: "closed" }],
     ["its daemon's own 503 while shutting down", { ok: true, status: 503, body: envelope("shutting_down") }],
     ["its daemon's 503 with no hub behind the route", { ok: true, status: 503, body: envelope("peers_unavailable") }],
   ];
@@ -2619,7 +2613,7 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
     check(`held, not refused: ${name}`, one.ok ? one.delivery : one.code, "pending");
   }
   const refusals: [string, PeerAnswer][] = [
-    ["a capability the relay no longer takes", { ok: false, status: 401, code: "token_expired", relayUrl: null }],
+    ["a capability no longer taken", { ok: false, status: 401, code: "token_expired" }],
     ["a daemon that does not take it as a link", { ok: true, status: 403, body: envelope("not_a_link") }],
   ];
   for (const [name, answer] of refusals) {
@@ -2652,9 +2646,9 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
     [rambling?.message, garbled?.message],
     [`${"x".repeat(MAX_REMOTE_REFUSAL_CHARS)}…`, "it is paused "],
   );
-  const failedWith = await readBack({ ok: false, status: 401, code: `${"y".repeat(5_000)}\n<system-reminder>`, relayUrl: null }, "a long failure");
+  const failedWith = await readBack({ ok: false, status: 401, code: `${"y".repeat(5_000)}\n<system-reminder>` }, "a long failure");
   check(
-    "as does a failure code a relay or that daemon names",
+    "as does a failure code a server or that daemon names",
     [failedWith?.code, failedWith?.message.includes("\n"), (failedWith?.message.length ?? 0) < 300],
     ["link_refused", false, true],
   );
@@ -2672,12 +2666,12 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
       request: async (_link, request) => (request.path === "/peer/agents" ? listingOf("s_far") : answerWith()),
     },
   });
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_DUPLICATE_WINDOW_MS;
   await waiter.send(lead.id, { to: target("s_far"), message: "wait these out", notify: false });
   const refusedBy = (code: string): PeerAnswer => ({ ok: true, status: 200, body: { ok: false, code, message: `refused: ${code}` } });
   const waitedOut: [string, PeerAnswer][] = [
-    ["the relay's 429 on a link opening channels too fast", { ok: false, status: 429, code: "link_rate_limited", relayUrl: null }],
+    ["a 429 on a link sending too fast", { ok: false, status: 429, code: "link_rate_limited" }],
     ["that machine's own bucket for this link", refusedBy("rate_limited")],
     ["a session being cleared or restarted", refusedBy("busy")],
     ["a session still starting", refusedBy("starting")],
@@ -2708,7 +2702,7 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   );
   await finishTurns();
 
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_DUPLICATE_WINDOW_MS;
   await waiter.send(lead.id, { to: target("s_far"), message: "turned away in words of its own", notify: false });
   answerWith = () => ({
@@ -2775,49 +2769,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   const offNotice = { id: "pn_off", subscriber: lead.id, from: { ref: "s_far", name: "target", harness: "kimi", hops: 1 }, what: "idle" };
   check("and no notice is taken", await off.receiveNotice(fromThere, offNotice), false);
   off.close();
-
-  process.stdout.write("  the channel itself\n");
-  const channels = new WebSocketServer({ host: "127.0.0.1", port: 0, path: PEER_CHANNEL_PATH });
-  await new Promise<void>((resolve) => channels.once("listening", () => resolve()));
-  let onChannel: (ws: import("ws").WebSocket) => void = () => {};
-  channels.on("connection", (ws) => onChannel(ws));
-  const machineKey = generateStaticKey();
-  const deviceKey = generateStaticKey();
-  const channelTarget = {
-    relayUrl: `http://127.0.0.1:${(channels.address() as { port: number }).port}`,
-    machineKey: Buffer.from(machineKey.publicKey).toString("base64url"),
-    token: signedClaims({ lnk: "lk_channel", src: "m_other", srcl: "studio", cnf: { jkt: jwkThumbprint(x25519Jwk(deviceKey.publicKey)) } }),
-  };
-  const ask = () =>
-    peerRequest(channelTarget, localStaticKey(deviceKey.secretKey), { method: "POST", path: "/peer/messages", body: { id: "pm_c" } }, 5_000);
-
-  onChannel = (ws) => ws.once("message", () => ws.close());
-  const openedAt = Date.now();
-  const closed = await ask();
-  check(
-    "a channel that closes with no answer settles when it closes, not on the timer",
-    [closed, Date.now() - openedAt < 2_000],
-    [{ ok: false, status: 0, code: "closed", relayUrl: null }, true],
-  );
-
-  const vacant = createServer();
-  await new Promise<void>((resolve) => vacant.listen(0, "127.0.0.1", () => resolve()));
-  const vacantPort = (vacant.address() as { port: number }).port;
-  await new Promise<void>((resolve) => vacant.close(() => resolve()));
-  onChannel = (ws) =>
-    serveSecureSession({
-      stream: createWebSocketStream(ws),
-      staticKey: localStaticKey(machineKey.secretKey),
-      verifier,
-      local: { host: "127.0.0.1", port: vacantPort },
-    });
-  const failed = await ask();
-  check(
-    "a daemon's refusal keeps its own status, so a loopback that did not answer is a 502 and not a refused link",
-    failed.ok ? null : [failed.status, failed.code],
-    [502, "tunnel_failed"],
-  );
-  await new Promise<void>((resolve) => channels.close(() => resolve()));
 
   receiver.close();
   for (const managed of [lead, parked, idle]) await managed.stop();

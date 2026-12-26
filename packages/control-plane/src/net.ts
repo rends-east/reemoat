@@ -31,3 +31,13 @@ function trustedFrom(forwardedFor: string | undefined, trustedHops: number): str
   if (entries.length < trustedHops) return null;
   return entries[entries.length - trustedHops] ?? null;
 }
+
+/** http: or https: only, since a browser is handed it as it stands. */
+export function isBrowserReachable(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}

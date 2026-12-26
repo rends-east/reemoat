@@ -144,7 +144,7 @@ process.stdout.write("\nthe board across machines: the coder on a Mac, the revie
       links: () => [linkTo(machine, other, scopesOf.get(id) ?? ["session:message", "task:handoff"])],
       request: async (link, request) => {
         const target = machines.get(link.targetMachineId);
-        if (target === undefined || target.down) return { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+        if (target === undefined || target.down) return { ok: false, status: 503, code: "no_tunnel" };
         const response = await target.app.fetch(
           new Request(`http://d${request.path}`, {
             method: request.method,

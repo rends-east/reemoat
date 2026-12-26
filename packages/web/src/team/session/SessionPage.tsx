@@ -244,7 +244,7 @@ function Rows({ parts, working, aimed }: { parts: readonly Part[]; working: bool
     return (
       <div key={part.key} className="mt-3">
         {event.from != null && <p className="mb-1 text-right text-2xs text-faint">from another agent</p>}
-        <UserBubble text={event.text} attachments={event.attachments ?? []} mentions={event.mentions} />
+        <UserBubble text={event.text} attachments={event.attachments ?? []} />
       </div>
     );
   });

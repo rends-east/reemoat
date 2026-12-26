@@ -1,6 +1,5 @@
-import { CLOSE_REDIAL, closeQuietly, fromBase64Url, type StreamSocket } from "./e2ee";
-import { SOCKET_ROTATE_MARGIN_MS, type MachineConnection } from "./machine";
 import { freshBytes, readRunFrame } from "./runs";
+import { CLOSE_REDIAL, closeQuietly, fromBase64Url, SOCKET_ROTATE_MARGIN_MS, type StreamSocket } from "./socket";
 import type { RunView } from "./wire";
 
 // One command run's attach socket: replay from a byte offset, then live output, and the one socket the app writes to (Q5.122).
@@ -24,7 +23,9 @@ export interface RunSink {
 export type RunInput = { t: "in"; data: string } | { t: "resize"; cols: number; rows: number };
 
 /** The machine as this socket needs it; a route is whatever its `openRunSocket` takes back. */
-export type RunDialer = Pick<MachineConnection, "ensureToken" | "tokenExpiresAt"> & {
+export type RunDialer = {
+  ensureToken(force?: boolean): Promise<string>;
+  tokenExpiresAt(): number | null;
   resolveRoute(): Promise<unknown>;
   currentRoute(): unknown;
   openRunSocket(runId: string, since: number, token: string, route: unknown): StreamSocket;

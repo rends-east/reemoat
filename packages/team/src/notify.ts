@@ -1,7 +1,9 @@
 import type pg from "pg";
 import type { Unit } from "./feed.js";
 import { mentionsOf, type Mention } from "./mentions.js";
+import { mayStart } from "./dispatch.js";
 import { seenByWhom } from "./sight.js";
+import { isMember, taskSquad } from "./squads.js";
 import { isFinal } from "./statuses.js";
 
 /** Who follows a task, and what each of its occasions tells whom, inside the transaction of the cause. */
@@ -21,7 +23,9 @@ export type Kind =
   | "due_date_changed"
   | "task_failed"
   | "doc_mentioned"
-  | "doc_comment";
+  | "doc_comment"
+  | "reaction"
+  | "quick_task_done";
 
 export type Delivery = "all" | "key_updates" | "delegated";
 
@@ -40,6 +44,8 @@ const GROUP: Record<Kind, string | null> = {
   task_failed: "agent_activity",
   doc_mentioned: "mentions",
   doc_comment: "comments",
+  reaction: "comments",
+  quick_task_done: null,
 };
 const LEVEL: Partial<Record<Kind, string>> = { assigned: "attention", mentioned: "attention", task_failed: "action_required" };
 
@@ -47,6 +53,7 @@ export const GROUPS: Record<string, string> = {
   assignments: "all",
   status_changes: "muted",
   comments: "all",
+  squad_handoffs: "muted",
   mentions: "all",
   updates: "all",
   agent_activity: "all",
@@ -119,13 +126,16 @@ export async function followers(db: pg.PoolClient, task: pg.QueryResultRow): Pro
   const nobodys = task.agent_id === null && task.person_id === null;
   const { rows } = await db.query(
     "SELECT s.user_id, s.reason, p.data FROM subscriptions s LEFT JOIN preferences p ON p.workspace_id = s.workspace_id AND p.user_id = s.user_id " +
-      "WHERE s.task_id = $1 AND NOT s.unsubscribed ORDER BY s.user_id",
-    [task.id],
+      "WHERE s.task_id = $1 AND NOT s.unsubscribed " +
+      // Whoever follows the project follows each of its tasks, until they say otherwise of one.
+      "UNION ALL SELECT f.user_id, 'project', NULL FROM project_followers f WHERE f.project_id = $2 AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.task_id = $1 AND s.user_id = f.user_id) " +
+      "ORDER BY 1",
+    [task.id, task.project_id],
   );
   return rows.map((row) => {
     const mine = nobodys || task.person_id === row.user_id || owner === row.user_id;
     let delivery: Delivery = "key_updates";
-    if (row.reason === "manual" || mine) delivery = "all";
+    if (row.reason === "manual" || row.reason === "project" || mine) delivery = "all";
     else if (row.reason === "delegated") delivery = "delegated";
     else if (row.data?.others_issues === "all") delivery = "all";
     return { userId: row.user_id, reason: row.reason, delivery };
@@ -200,6 +210,20 @@ async function unmuted(db: pg.PoolClient, workspaceId: string, group: string, us
   return users.filter((user) => (kept.get(user) ?? GROUPS[group]) !== "muted");
 }
 
+/** Of `users`, those who asked to hear a squad's work step by step. */
+async function wantsHandoffs(db: pg.PoolClient, workspaceId: string, users: string[]): Promise<string[]> {
+  const { rows } = await db.query("SELECT user_id FROM preferences WHERE workspace_id = $1 AND user_id = ANY($2) AND data->>'squad_handoffs' = 'all'", [workspaceId, users]);
+  return rows.map((row) => row.user_id as string);
+}
+
+/** Whether a failed run is its squad leader's to put right, so that people need not hear of it. */
+async function leaderMends(db: pg.PoolClient, task: pg.QueryResultRow, runId: string): Promise<boolean> {
+  const squad = await taskSquad(db, task.id);
+  const run = (await db.query("SELECT agent_id, started_by, wake FROM runs WHERE id = $1", [runId])).rows[0];
+  if (squad === undefined || run === undefined || run.wake || run.agent_id === squad.leader_id || !(await isMember(db, squad.id, run.agent_id))) return false;
+  return !("reason" in (await mayStart(db, task.workspace_id, squad.leader_id, run.started_by, task.project_id)));
+}
+
 const DOC_EXCERPT = 500;
 const DOC_QUOTE = 200;
 
@@ -236,6 +260,33 @@ export async function docCommented(unit: Unit, doc: pg.QueryResultRow, comment: 
     await bound(unit, workspaceId, told);
     await hint(unit, workspaceId, "inbox.changed", null, undefined, told, doc.id);
   }
+}
+
+/** An owner let themselves into a private project: those who were in it hear of it, whatever they mute. */
+export async function ownerJoined(unit: Unit, workspaceId: string, project: { id: string; name: string }, people: string[], owner: string): Promise<void> {
+  const { rows } = await unit.db.query("SELECT user_id FROM members WHERE workspace_id = $1 AND user_id = ANY($2) AND user_id <> $3", [workspaceId, people, owner]);
+  const told = rows.map((row) => row.user_id as string);
+  if (told.length === 0) return;
+  const now = Date.now();
+  await unit.db.query(
+    "INSERT INTO inbox AS i (workspace_id, task_id, project_id, user_id, sort_at) SELECT $1, $2, $2, u, $4 FROM unnest($3::text[]) u " +
+      "ON CONFLICT (task_id, user_id) DO UPDATE SET unread = true, archived_at = NULL, sort_at = $4, snoozed_until = NULL",
+    [workspaceId, project.id, told, now],
+  );
+  await unit.db.query(
+    "INSERT INTO notices (workspace_id, task_id, project_id, user_id, kind, level, actor_type, actor_id, at, details) " +
+      "SELECT $1, $2, $2, u, 'project_owner_joined', 'info', 'person', $4, $5, $6 FROM unnest($3::text[]) u",
+    [workspaceId, project.id, told, owner, now, JSON.stringify({ title: project.name })],
+  );
+  await trim(unit.db, project.id, told);
+  await bound(unit, workspaceId, told);
+  await hint(unit, workspaceId, "inbox.changed", null, undefined, told);
+}
+
+export async function forgetProject(unit: Unit, workspaceId: string, projectId: string): Promise<void> {
+  await unit.db.query("DELETE FROM notices WHERE task_id = $1", [projectId]);
+  const { rows } = await unit.db.query("DELETE FROM inbox WHERE task_id = $1 RETURNING user_id", [projectId]);
+  await hint(unit, workspaceId, "inbox.changed", null, undefined, rows.map((row) => row.user_id as string));
 }
 
 /** The notices and rows of documents that are gone. */
@@ -391,6 +442,10 @@ export async function commented(unit: Unit, comment: pg.QueryResultRow): Promise
   // Its own task's work is not over until the runs are; a word on another task is said at once.
   const here = await unit.db.query("SELECT 1 FROM runs WHERE id = $1 AND task_id = $2", [comment.run_id, task.id]);
   if (here.rowCount === 0) return void (await answered(unit, task, comment, null));
+  // Whoever follows squads' work closely hears each word as it is said.
+  const close = await wantsHandoffs(unit.db, task.workspace_id, (await followers(unit.db, task)).filter((one) => takes(one, "new_comment")).map((one) => one.userId));
+  const already = await unit.db.query("SELECT user_id FROM notices WHERE comment_id = $1", [comment.id]);
+  await tell(unit, task, close.filter((user) => !already.rows.some((row) => row.user_id === user)), { kind: "new_comment", actor, commentId: comment.id });
   await unit.db.query(
     "INSERT INTO pending_answers (task_id, workspace_id, comment_id) VALUES ($1, $2, $3) ON CONFLICT (task_id) DO UPDATE SET comment_id = $3",
     [task.id, task.workspace_id, comment.id],
@@ -412,7 +467,10 @@ async function systemSaid(unit: Unit, task: pg.QueryResultRow, comment: pg.Query
   const run = (await unit.db.query("SELECT agent_id, started_by FROM runs WHERE id = $1", [runId])).rows[0];
   const actor: Actor = run === undefined ? { type: "system", id: "system" } : { type: "agent", id: run.agent_id };
   const notice = { kind: "task_failed" as const, actor, wakes: true, ...(runId === undefined ? {} : { runId }) };
-  if (code === "run_failed") await subscribers(unit, task, notice);
+  if (code === "run_failed" && runId !== undefined && (await leaderMends(unit.db, task, runId))) {
+    const users = (await followers(unit.db, task)).filter((one) => takes(one, "task_failed")).map((one) => one.userId);
+    await tell(unit, task, await wantsHandoffs(unit.db, task.workspace_id, users), notice);
+  } else if (code === "run_failed") await subscribers(unit, task, notice);
   else await tell(unit, task, [run?.started_by ?? task.created_by], { ...notice, always: true });
 }
 

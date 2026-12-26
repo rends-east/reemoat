@@ -32,3 +32,11 @@ export const RunContext = createContext<RunAccess | null>(null);
 
 /** What stands in for ▷ where a block can only lead to where it runs; absent in the conversation itself. */
 export const RunLinkContext = createContext<((command: string) => ReactNode) | null>(null);
+
+/** Links the surrounding app draws itself; absent, every link is an outside one. */
+export interface AppLinks {
+  takes(url: string): boolean;
+  draw(url: string, children: ReactNode): ReactNode;
+}
+
+export const AppLinkContext = createContext<AppLinks | null>(null);

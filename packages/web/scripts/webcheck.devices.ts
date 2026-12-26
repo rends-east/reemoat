@@ -6,7 +6,7 @@ import { ApiError, meansDeviceKeyMissing } from "../src/http.js";
 process.stdout.write("\nthe gate's two entry points, devices, and a pasted link\n");
 
 {
-  // gate.html copies index.html's head by design, with no templating step; titles are excluded since each names itself.
+  // gate.html copies team.html's head by design, with no templating step; titles are excluded since each names itself.
   const headTags = (file: string): string[] => {
     const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     const head = /<head>([\s\S]*?)<\/head>/.exec(text)?.[1] ?? "";
@@ -17,19 +17,18 @@ process.stdout.write("\nthe gate's two entry points, devices, and a pasted link\
       .map((m) => (m[0] ?? "").replace(/\s+/g, " ").trim())
       .sort();
   };
-  const app = headTags("index.html");
+  const app = headTags("team.html");
   const gate = headTags("gate.html");
   report("both entry points were read", app.length > 0 && gate.length > 0, `${String(app.length)} tags each side`);
   check("the gate's head is the app's head", gate, app);
-  // Different entry scripts, or a byte copy of index.html passes and boots the whole app on the gate.
+  // Different entry scripts, or a byte copy of team.html passes and boots the whole app on the gate.
   const entry = (file: string): string => {
     const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     return /<script type="module" src="([^"]+)"/.exec(text)?.[1] ?? "";
   };
-  check("and they load different entry points", entry("index.html") !== entry("gate.html"), true);
+  check("and they load different entry points", entry("team.html") !== entry("gate.html"), true);
   check("the gate loads the gate's", entry("gate.html"), "/src/gate-main.tsx");
 }
-
 
 const SRC = new URL("../src/", import.meta.url);
 const read = (rel: string): string => readFileSync(new URL(rel, SRC), "utf8");
@@ -124,15 +123,9 @@ const read = (rel: string): string => readFileSync(new URL(rel, SRC), "utf8");
 
 {
   const cpSrc = stripComments(srcFile("cp.ts"));
-  const machineSrc = stripComments(srcFile("machine.ts"));
 
   check("the registration carries the shell's device key", /publicKey/.test(cpSrc), true);
   check("read off the boot payload rather than invented", /nativeBoot\(\)\?\.devicePublicKey/.test(cpSrc), true);
-
-  // Keyed on the code through meansDeviceKeyMissing, never the status: a 409 carries unrelated refusals.
-  check("the mint recognises the refusal", /meansDeviceKeyMissing/.test(machineSrc), true);
-  check("and answers it by registering the key", /registerDevice\(\)/.test(machineSrc), true);
-  check("exactly once, on the first attempt", /firstAttempt && meansDeviceKeyMissing/.test(machineSrc), true);
 
   check("the code is what it keys on", meansDeviceKeyMissing(new ApiError(409, "device_key_required", "no key")), true);
   check(
@@ -162,85 +155,4 @@ const read = (rel: string): string => readFileSync(new URL(rel, SRC), "utf8");
   const mirrorSource = stripComments(read("wire.ts"));
   check("the mirror declares them optional", /hasKey\?: boolean;/.test(mirrorSource) && /keySetAt\?: number \| null;/.test(mirrorSource), true);
 
-  const devicesSection = stripComments(read("ui/settings/DevicesSection.tsx"));
-  check("⭐ the devices screen reads the field at all", /row\.hasKey/.test(devicesSection), true);
-  check("comparing it against false rather than for truthiness", /row\.hasKey === false/.test(devicesSection), true);
-  check("and never as a bare negation", /!row\.hasKey\b/.test(devicesSection), false);
-  report(
-    "on both the row's badge and the sentence that explains it",
-    [...devicesSection.matchAll(/row\.hasKey === false/g)].length >= 2,
-    `${String([...devicesSection.matchAll(/row\.hasKey === false/g)].length)} readers`,
-  );
-
-  check("⭐ the re-key control calls the shell's reset", /await hostDeviceKeyReset\(\);/.test(devicesSection), true);
-  // Reset first, then register: registerDevice reads the key the reset just refreshed, so a race sends the retired one.
-  // Ordered by position rather than adjacency, so wrapping either call does not break the check.
-  const resetAt = devicesSection.indexOf("hostDeviceKeyReset()");
-  const registerAt = devicesSection.indexOf("cp.registerDevice()");
-  report(
-    "both halves of a re-key are present to be ordered",
-    resetAt >= 0 && registerAt >= 0,
-    `reset at ${resetAt}, register at ${registerAt}`,
-  );
-  check("and registers the device after it", resetAt >= 0 && registerAt > resetAt, true);
-  check("so the two halves are never raced", /Promise\.all/.test(devicesSection), false);
-  check("the control exists only in the native shell", /const rekeyable = [^;]*inNativeShell\(\)/.test(devicesSection), true);
-  check("only on this installation's own row", /const rekeyable =[^;]*row\.current/.test(devicesSection), true);
-  check("and only where the key is what is missing", /const rekeyable =[^;]*row\.hasKey === false/.test(devicesSection), true);
-  check("and the button is gated on exactly that", /rekeyable &&/.test(devicesSection), true);
-  // The verdict comes off the refreshed row: the POST answers an id whether or not the key was taken.
-  check("and the verdict is read off the refreshed row", /listed\.hasKey === false/.test(devicesSection), true);
-}
-
-{
-  // The device id lives in config.rs, not the keyring: a keyring that discards writes would register a new device every launch.
-  const NATIVE = new URL("../../native/src-tauri/src/", import.meta.url);
-  // Comments stripped because these files restate their rules in prose; Rust doc comments start with // and strip safely.
-  const rust = (rel: string): string => stripComments(readFileSync(new URL(rel, NATIVE), "utf8"));
-  const credentialRs = rust("credential.rs");
-  const configRs = rust("config.rs");
-
-  check("the device id is kept in the configuration file", /fn (read|write|erase)_device\b/.test(configRs), true);
-
-  // Anchored: read_device and read_device_key differ only by a suffix.
-  check("and the device key is kept in the keyring", /fn read_device_key\b/.test(credentialRs), true);
-  check(
-    "with a fallback for a store that keeps nothing, in the file beside the id",
-    /fn read_device_key_fallback\b/.test(configRs),
-    true,
-  );
-
-  const secrets = [...credentialRs.matchAll(/^pub const (\w+): &str = /gm)].map((m) => m[1] ?? "");
-  check("the keyring holds exactly two kinds of secret", secrets, ["CREDENTIAL", "DEVICE_KEY"]);
-  check("and still cannot be enumerated", /fn list\b/.test(credentialRs), false);
-
-  // No command hands the private key to the page: it answers a public key and a Diffie-Hellman output only.
-  const commandsRs = rust("commands.rs");
-  const deviceRs = rust("device.rs");
-  // A census, not a floor: bodies found must equal attributes present, so a spelling the regex misses fails.
-  const commandAttrs = [...commandsRs.matchAll(/#\[tauri::command/g)].length;
-  const commandBodies = [...commandsRs.matchAll(/#\[tauri::command(?:\([^)]*\))?\][\s\S]*?\n\}/g)].map((m) => m[0]);
-  const swept = commandBodies.map((body) => /\bfn (\w+)/.exec(body)?.[1] ?? "");
-  report("the commands were found to read at all", commandAttrs > 5, `${String(commandAttrs)} declared`);
-  check("⭐ and every one of them was read as a body", commandBodies.length, commandAttrs);
-  check("each of which is one named function", swept.filter((name) => name === ""), []);
-  check(
-    "including every command that handles a device key",
-    ["host_device_clear", "host_device_dh", "host_device_key_reset", "host_device_set"].filter(
-      (one) => !swept.includes(one),
-    ),
-    [],
-  );
-  check(
-    "no command returns what the keyring holds for a device",
-    commandBodies.filter((body) => /read_device_key\b/.test(body)).map((body) => /\bfn (\w+)/.exec(body)?.[1] ?? ""),
-    [],
-  );
-  check(
-    "and the module that does read it returns a shared secret instead",
-    /fn diffie_hellman[\s\S]*?shared\.as_bytes\(\)/.test(deviceRs),
-    true,
-  );
-  // A low-order peer point forces an all-zero shared secret both ends would agree on.
-  check("and refuses a peer key that contributes nothing", /was_contributory\(\)/.test(deviceRs), true);
 }

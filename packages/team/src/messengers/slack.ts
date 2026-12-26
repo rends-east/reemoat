@@ -431,7 +431,8 @@ export const slack: Adapter = {
   },
 
   async send(bot, to, piece) {
-    const text = escaped(piece.text);
+    // Slack's own form of a link.
+    const text = escaped(piece.text).replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)|]+)\)/g, "<$2|$1>");
     if (to.replyTo?.startsWith("slash:") === true) return answerCommand(to, text);
     const thread = to.group ? to.thread : (to.replyTo?.split("/")[1] ?? null);
     const sent = await call(bot.api, bot.keys["bot_token"] as string, "chat.postMessage", {

@@ -188,7 +188,7 @@ export async function mendable(git: Git, copy: Copy): Promise<string | null> {
 }
 
 /** Under the repository's lock. Throws where the work cannot be handed over whole, which leaves the copy as it is. */
-export async function handOver(git: Git, copy: Copy, warn: (detail: string) => void): Promise<Handover> {
+export async function handOver(git: Git, copy: Copy, warn: (detail: string) => void, stays = false): Promise<Handover> {
   const { top, dir, branch } = copy;
   const ref = branchRef(branch);
   const state = await read(git, copy);
@@ -224,6 +224,8 @@ export async function handOver(git: Git, copy: Copy, warn: (detail: string) => v
   }
 
   const commits = await count();
+  // A copy that stays lets go of its branch first, which the next run takes up.
+  if (stays) await git.run(dir, ["update-ref", "--no-deref", "HEAD", tip]);
   if (commits === 0) {
     if (copy.before === null) {
       await git.dropRef(top, ref, tip);
@@ -236,7 +238,7 @@ export async function handOver(git: Git, copy: Copy, warn: (detail: string) => v
   } else if (copy.brought !== null && (await git.contains(top, tip, copy.brought))) {
     await git.setRef(top, baseRef(branch), copy.brought);
   }
-  const removed = await remove(git, top, dir);
+  const removed = stays || (await remove(git, top, dir));
   if (!removed) warn(`the work of ${copy.run} is handed over, and its copy at ${dir} could not be removed`);
   return { branch: commits === 0 ? null : branch, commits, leftovers, kept: removed ? null : dir, error: null };
 }

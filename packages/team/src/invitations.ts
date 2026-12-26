@@ -30,6 +30,21 @@ function invitationOf(row: pg.QueryResultRow, projects: string[] | undefined): I
 
 const stateOf = (row: pg.QueryResultRow): string => (row.state === "pending" && Number(row.expires_at) <= Date.now() ? "expired" : row.state);
 
+const SENDS: [column: string, most: number, ms: number][] = [
+  ["actor", 10, 10 * 60_000],
+  ["workspace_id", 50, 24 * 60 * 60_000],
+  ["email", 6, 24 * 60 * 60_000],
+];
+
+/** Counted by what was sent, so that withdrawing an invitation makes no room. */
+async function requireRoomToInvite(unit: Unit, workspaceId: string, userId: string, email: string): Promise<void> {
+  const of: Record<string, string> = { actor: userId, workspace_id: workspaceId, email };
+  for (const [column, most, ms] of SENDS) {
+    const { rows } = await unit.db.query(`SELECT count(*)::int AS n FROM invitation_sends WHERE ${column} = $1 AND at > $2`, [of[column], unit.now() - ms]);
+    if (rows[0].n >= most) throw new Refusal(429, "invitation_rate_limited", "too many invitations; try again later");
+  }
+}
+
 export async function invite(feed: Feed, workspaceId: string, userId: string, email: string, role: Role, projects: string[] | null): Promise<Invitation> {
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
@@ -39,6 +54,7 @@ export async function invite(feed: Feed, workspaceId: string, userId: string, em
     const member = await unit.db.query("SELECT 1 FROM members m LEFT JOIN people e ON e.id = m.user_id WHERE m.workspace_id = $1 AND (e.email = $2 OR m.user_id = $3)", [workspaceId, email, holder]);
     if (member.rowCount !== 0) throw new Refusal(409, "already_member", "that person is already a member");
     const now = Date.now();
+    await requireRoomToInvite(unit, workspaceId, userId, email);
     await unit.db.query("UPDATE invitations SET state = 'expired' WHERE workspace_id = $1 AND email = $2 AND state = 'pending' AND expires_at <= $3", [workspaceId, email, now]);
     const { rows } = await unit.db.query(
       "INSERT INTO invitations (id, workspace_id, email, role, projects, invited_by, state, created_at, expires_at, invitee) VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9) " +
@@ -46,6 +62,7 @@ export async function invite(feed: Feed, workspaceId: string, userId: string, em
       [newId("i"), workspaceId, email, role, wanted === null ? null : JSON.stringify(wanted), userId, now, now + LIFE_MS, holder],
     );
     if (rows[0] === undefined) throw new Refusal(409, "already_invited", "that address is already invited");
+    await unit.db.query("INSERT INTO invitation_sends (workspace_id, actor, email, at) VALUES ($1, $2, $3, $4)", [workspaceId, userId, email, unit.now()]);
     return invitationOf(rows[0], wanted ?? undefined);
   });
 }

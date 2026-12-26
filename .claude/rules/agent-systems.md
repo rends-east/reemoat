@@ -4,7 +4,6 @@ paths:
   - scripts/doorprobe*
   - src/agentask.ts
   - packages/web/src/agents.ts
-  - packages/web/src/ui/AgentBuilder.tsx
   - packages/web/src/ui/AgentIcons.tsx
 ---
 
@@ -78,7 +77,7 @@ answering `null` to `providers/list`. Q3.480.
 
 - **No request names a base URL, a header name or an environment variable** (the
   property `AGENT_LOGIN` claims): it names a `SystemId` and a table resolves it, or a
-  caller could point somebody's key at its own host through the relay. A plugin's
+  caller could point somebody's key at its own host through the team server. A plugin's
   `plugin.json` may add a row (fetched from one hardcoded host at a 40-hex commit after
   a consent screen, fixed for that install), so reachable hosts are not a constant of
   this repository. `plugin-contributions.md`.
@@ -90,7 +89,7 @@ answering `null` to `providers/list`. Q3.480.
   plus a table row, never written out, driven as a sweep over the whole matrix. On the
   daemon it is `routeFor`'s refusal, and `applySystem` sends the same call's route.
 - **A system names `endpoints` by `WireProtocol`**, most preferred first; `apiType` is
-  only what an older app reads. ACP's `supported` is coarser (`ACP_API_TYPE`). Q7.155.
+  only what an older client reads. ACP's `supported` is coarser (`ACP_API_TYPE`). Q7.155.
 - **Routable and un-pinnable must refuse**: `hostable` folds in `ROUTED_MODEL_ENV`, or a
   pairing quietly runs the endpoint's default. It fires only on a launch carrying the
   routing options: with `options.system` absent `applySystem` returns at its first line
@@ -122,65 +121,15 @@ answering `null` to `providers/list`. Q3.480.
 - **The client's `hostable` is a courtesy, not the gate.** The daemon refuses on the way
   in; both sides are asserted separately on the same fixtures.
 
-## The builder pop-up
+## The refusals in words
 
-`/agent/:machineId/:cwd`, one depth below New session, and
-`/agent/:machineId/:step/:cwd` with `step` of `llm` or `harness` per choice; both
-optional, no placeholder, since a `cwd` is an absolute POSIX path (Q3.475). An edit is
-`/agent/:machineId/edit/:presetId[/…]` at the same depth; the marker is the literal
-`edit` (the client holds no copy of the daemon's id generator), and an unreadable
-address degrades to the new-agent screen.
+`packages/web/src/agents.ts` words why a pairing cannot run; `webcheck` pins the strings. No page
+draws them today. **Every refusal is a sentence and uses no word from the wire.** Pairing
+sentences name harness and model, dropping the harness on a row titled with it; the no-key one
+names the system. Q3.474, Q3.483.
 
-Leaving New session may not discard the walked-to folder:
-
-- **The address follows the picker**: `NewSession` replace-navigates to
-  `newPath(machine, cwd)` on every folder change; `depthOf` answers the same depth.
-- **`upFrom` rebuilds the picker from the builder's own segments**, never `under`
-  (`marketUpFrom`'s `origin` trap); nothing in `history.state`. `newSessionPath` and
-  `agentBuilderPath` live in `nav.ts`, re-exported by `router.ts`.
-- **The new agent comes back through `agentPick.ts`**, a module `Map` in `echo.ts`'s
-  shape, **taken rather than read**: `rememberPick`/`takePick` (replaces the listing)
-  and `rememberRemoval`/`takeRemoval` (withdraws a selection); a machine can hold both.
-- **The choice is held per machine in `StartSheet`, not `NewSession`** (which unmounts
-  for `/agent`). A `picksRef` is written before `setPicks` so the `GET /agents` handler
-  reads the tap as of the tap (`store.daemonFor` is stable per machine). The listing's
-  default stays in `NewSession`, never in the map. `offeredHere` weighs what is drawn
-  every render — a harness present **and** `available`, a preset still in
-  `GET /custom-agents` — so a deleted preset ends as nothing chosen and a disabled
-  `Start`, never a substitution. Q3.482.
-- One `Sheet` for the pop-up, mounted once by `App.tsx` for both routes; `StartSheet`
-  owns the panel, `Suspense` inside it. The action bar is inside `SHEET_BODY` via
-  `SHEET_SCREEN` + `SHEET_SCROLL`, never `Sheet`'s `footer`, or the
-  `view-transition-name: sheet-body` box morphs mid-slide. Q3.472.
-- The head names the act ("Configure agent"), with ◀ as an unlabelled glyph at
-  `size="sm"`, its label from `upFrom`, unpainted. Q3.473, Q3.476.
-
-## The three screens
-
-- **No picker holds the answer**: `AgentBuilder` owns harness, model and name; a picker
-  reports through `onPick`. Both reads happen once, in the flow
-  (`GET /agents/capabilities` starts an agent per harness).
-- Both lists carry a search box, only the model list a filter. The harness opens
-  unchosen. Q3.478.
-- **Nothing is filtered out for being unusable**: `searchModels` takes the query; the
-  refusal is the row's subline.
-- **The model screen refuses a pairing on the provider heading, never per row**; each
-  field can be emptied on the screen above. A row says only what is about the row: a
-  spelling of the other route in, or a system with no key. Q3.479, Q3.497, Q3.499,
-  Q3.512.
-- **Could not be asked is not refuses.** `routing: null` means either;
-  `capabilities[id].error` is set only when the ask failed, and is read first. Q3.482.
-- **A key belongs to the pairing; the build screen has no authorization.** `keyMissing`
-  asks the pairing and both screens grey from that call. Its sentence names the system,
-  states no route (a `ChoiceRow` subline is one `truncate`d line), and is drawn
-  untruncated beside the button; the key is pasted under Settings → Machines → *system*.
-  `AgentBuilder` mounts no credential control and no word from one; on the harness
-  screen it guards the row and the write. Q3.485, Q3.497, Q3.499.
-
-**Every refusal is a sentence, uses no word from the wire, and both its nouns are on
-its screen.** Pairing sentences name harness and model, dropping the harness on a row
-titled with it; the no-key one names the system. `webcheck` pins the strings, a
-`noJargon` predicate, and the absence of the wrong words. Q3.474, Q3.483.
+**Could not be asked is not refuses.** `routing: null` means either; `capabilities[id].error` is
+set only when the ask failed, and is read first. Q3.482.
 
 | `pairFailure` | Drawn as | On a row titled with the harness |
 |---|---|---|
@@ -198,12 +147,6 @@ the equivalence. One sentence covers both directions; `hostable`'s "Only <X> can
 daemon's `502 system_not_routable`; `choiceRefusal` asks "can it run this model", calls
 `hostable` for the answer and drops its words. Never forward one as the other.
 
-**The name is a value, not a field**: a heading with a pencil, the input borderless and
-transparent in place, never `FIELD`'s box. Emptying it hands the name back to the
-model; a commit that changed nothing reports nothing. Q3.476.
-
-Provider headings and per-row harness glyphs: `agent-catalogue.md`.
-
 ## Where the cost is
 
 Per-cell cost is empirical, not structural (Q7.31). Routed rows come from vendors'
@@ -219,9 +162,8 @@ endpoints disagree on conventions; OpenRouter excepted). Per-row evidence is in
 | `src/acp/systems.ts` | The table, the compatibility rule, both halves of a routed launch, the store ports, `MachineCatalogue` (what a machine offers against what ships) |
 | `src/agentask.ts` | One spawn, two answers; `AgentCapabilityReader` is `server.ts`'s port, drivable with no agent |
 | `packages/web/src/agents.ts` | The client's refusals, catalogue and default name, DOM-free for `webcheck` |
-| `packages/web/src/ui/AgentBuilder.tsx` | The flow. A stored preset is a third read outside the `Promise.all`, so a daemon without `GET /custom-agents` keeps the new-agent flow |
 | `packages/web/src/ui/AgentIcons.tsx` | Our glyph per harness, not vendor marks; exhaustive over shipped ones, a monogram for a plugin's |
-| `packages/web/src/ui/settings/SystemsPanel.tsx` | A system's configuration and `KeyOnly`, mounted twice, routed and not (`keyLeads` orders them, Q3.718); the builder mounts none. Q3.497 |
+| `packages/web/src/team/machine/Providers.tsx` | A machine's providers on the team page, where a key is pasted |
 
 ## Bounds
 

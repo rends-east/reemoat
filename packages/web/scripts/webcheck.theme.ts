@@ -228,11 +228,6 @@ process.stdout.write("\na colour lives in the palette, so a second palette is on
 
   const SCRIM = new RegExp(["bg", "fg/25"].join("-"));
   check("fg is never a scrim, since it turns light in the dark palette", swept.filter((file) => SCRIM.test(stripComments(srcFile(file)))), []);
-  check(
-    "every scrim takes the one token",
-    ["ui/Sheet.tsx", "ui/MenuDrawer.tsx", "ui/TaskPanel.tsx", "ui/AgentConfigBar.tsx"].filter((file) => !/\bbg-scrim\b/.test(srcFile(file))),
-    [],
-  );
 }
 
 process.stdout.write("\nthe page is dark on its first paint, and the two writers agree\n");
@@ -262,7 +257,7 @@ process.stdout.write("\nthe page is dark on its first paint, and the two writers
 
   const shellHtml = (name: string): string =>
     readFileSync(new URL(`../${name}`, import.meta.url), "utf8").replaceAll(/<!--[\s\S]*?-->/g, "");
-  const html = shellHtml("index.html");
+  const html = shellHtml("team.html");
   const script = html.indexOf('<script src="/theme.js"></script>');
   const meta = html.indexOf('<meta name="theme-color"');
   const scheme = html.indexOf('<meta name="color-scheme" content="light" />');
@@ -279,7 +274,6 @@ process.stdout.write("\nthe page is dark on its first paint, and the two writers
     [gate.includes("theme.js"), /<meta name="color-scheme" content="light" \/>/.test(gate), /installTheme/.test(stripComments(srcFile("gate-main.tsx")))],
     [false, true, false],
   );
-  check("the app's entry installs it and tells the shell", /installTheme\(inNativeShell\(\) \? setNativeTheme : undefined\);/.test(stripComments(srcFile("main.tsx"))), true);
   check(
     "a swap holds every transition but the switch's own for two frames",
     [
@@ -309,23 +303,6 @@ process.stdout.write("\nwhat the switch chooses, and what it survives\n");
 
 process.stdout.write("\nthe switch is the drawer's last row, and it is a switch\n");
 {
-  const drawer = stripComments(srcFile("ui/MenuDrawer.tsx"));
-  const row = between(drawer, "function DarkThemeRow()", "\n}\n");
-  report("the row was found", row.length > 200, `${row.length} chars`);
-  check(
-    "announced as a switch with its state, and pinning the other palette",
-    [/role="switch"/.test(row), /aria-checked=\{dark\}/.test(row), /onClick=\{\(\) => setTheme\(dark \? "light" : "dark"\)\}/.test(row)],
-    [true, true, true],
-  );
-  check("it leaves the drawer open, so the repaint happens in view", /onClose|navigate\(|\bgo\(/.test(row), false);
-  const list = between(drawer, '<div className="min-h-0 flex-1 overflow-y-auto px-1.5">', '<div className="shrink-0 border-t border-edge px-1.5 py-1.5">');
-  check(
-    "under every other row in the list, and above the parted-off Sign out",
-    [list.trimEnd().endsWith("<DarkThemeRow />\n        </div>"), list.indexOf("<DarkThemeRow />") > list.indexOf("launchable.map(")],
-    [true, true],
-  );
-  check("parted from a plugin's screens when there are any", /\{launchable\.length > 0 && <div className="my-1\.5 border-t border-edge" \/>\}\s*<DarkThemeRow \/>/.test(drawer), true);
-  check("the row draws the one shared knob, with the theme as its state", /<SwitchKnob on=\{dark\} \/>/.test(row), true);
   // Q3.209, Q3.694: the brand fill is a mark under a stated size, so it is the knob's and never the track's.
   const bits = stripComments(srcFile("ui/bits.tsx"));
   const knobFn = between(bits, "export function SwitchKnob(", "\n}\n");

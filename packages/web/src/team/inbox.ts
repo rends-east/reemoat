@@ -43,12 +43,20 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
       return dated("start date");
     case "due_date_changed":
       return dated("due date");
+    case "project_owner_joined":
+      return by("joined this private project as an owner", "An owner joined this private project");
     case "task_failed":
       return who === null ? "A run failed" : `${who}'s run failed`;
     case "autopilot_paused":
       return "Autopilot paused: nearly every run failed";
     case "snoozed":
       return "Back from snooze";
+    case "reaction":
+      return by(`reacted ${to ?? ""} to your comment`, "A reaction to your comment");
+    case "quick_task_done":
+      return by("filed the task you asked for", "The task you asked for is filed");
+    case "quick_task_failed":
+      return who === null ? "The task you asked for was not filed" : `${who} could not file your task`;
     default:
       return "Updated";
   }
@@ -74,3 +82,39 @@ export function ownTime(value: string, now: number): number | null {
   const at = new Date(value).getTime();
   return Number.isFinite(at) && at > now && at <= now + 366 * 86_400_000 ? at : null;
 }
+
+/** What the inbox is narrowed to; "" is any. */
+export interface InboxFilter {
+  kind: string;
+  projectId: string;
+  unread: boolean;
+}
+
+export const NO_FILTER: InboxFilter = { kind: "", projectId: "", unread: false };
+
+export function readFilter(stored: string): InboxFilter {
+  try {
+    const found = JSON.parse(stored) as Partial<InboxFilter> | null;
+    return { kind: typeof found?.kind === "string" ? found.kind : "", projectId: typeof found?.projectId === "string" ? found.projectId : "", unread: found?.unread === true };
+  } catch {
+    return NO_FILTER;
+  }
+}
+
+/** `held` is the row being looked at, which stays though it is now read. A row with no task is in no project. */
+export function filterRows<R extends Pick<InboxRow, "taskId" | "kind" | "unread" | "unreadKinds">>(rows: readonly R[], filter: InboxFilter, projectOf: (taskId: string) => string | null, held: string | null = null): R[] {
+  return rows.filter(
+    (row) => (filter.kind === "" || row.kind === filter.kind || row.unreadKinds?.includes(filter.kind) === true) && (filter.projectId === "" || projectOf(row.taskId) === filter.projectId) && (!filter.unread || row.unread || row.taskId === held),
+  );
+}
+
+export const filterQuery = (filter: InboxFilter): string =>
+  `${filter.kind === "" ? "" : `&kind=${encodeURIComponent(filter.kind)}`}${filter.projectId === "" ? "" : `&projectId=${encodeURIComponent(filter.projectId)}`}${filter.unread ? "&unread=1" : ""}`;
+
+export const KIND_NAME: Record<string, string> = {
+  assigned: "Assigned to you", unassigned: "Unassigned from you", assignee_changed: "Assignee changes", task_created: "Created in your name", mentioned: "Mentions",
+  app_request: "App requests", agent_approval: "Approvals", doc_mentioned: "Mentions in documents", doc_comment: "Document comments", new_comment: "Comments",
+  status_changed: "Status changes", priority_changed: "Priority changes", start_date_changed: "Start dates", due_date_changed: "Due dates", task_failed: "Failed runs",
+  autopilot_paused: "Paused autopilots", snoozed: "Back from snooze", project_owner_joined: "Owners joining projects",
+  reaction: "Reactions", quick_task_done: "Tasks filed for you", quick_task_failed: "Tasks not filed",
+};

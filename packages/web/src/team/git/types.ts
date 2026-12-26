@@ -31,7 +31,7 @@ export interface Pull {
 }
 
 export interface AutoComplete {
-  state: "none" | "terminal" | "workspace_disabled" | "issue_disabled" | "at_target" | "waiting" | "not_merged" | "all_merged";
+  state: "none" | "terminal" | "workspace_disabled" | "issue_disabled" | "not_in_workflow" | "at_target" | "waiting" | "not_merged" | "all_merged";
   pullIds: string[];
   targetStatus: string | null;
   enabled: boolean;
@@ -83,7 +83,8 @@ export interface Repo {
   sparsePaths?: string[];
 }
 
-export type MergeStatus = "in_progress" | "in_review" | "done" | "none";
+/** A status's key, or "none". */
+export type MergeStatus = string;
 
 export interface GithubSettings {
   enabled: boolean;

@@ -215,6 +215,7 @@ function Head({ agent, detail, onSettings, onSaved }: { agent: Agent; detail: Ag
       {copy !== null && (
         <NewAgent
           from={copy}
+          source={agent.id}
           {...(agent.avatar != null && "image" in agent.avatar && { image: () => store.client.agent.avatar(state.workspace?.id ?? "", agent.id) })}
           onMade={(made) => go(href.agent(made.id))}
           onClose={() => setCopy(null)}

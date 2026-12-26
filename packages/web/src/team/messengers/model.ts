@@ -54,13 +54,17 @@ ${SLACK_COMMANDS.map(([name, words]) => `    - command: /${name}\n      descript
 oauth_config:
   scopes:
     bot:
-${["app_mentions:read", "channels:history", "channels:read", "chat:write", "commands", "files:read", "groups:history", "groups:read", "im:history", "reactions:write", "users:read"].map((one) => `      - ${one}`).join("\n")}
+${["app_mentions:read", "channels:history", "channels:read", "chat:write", "commands", "files:read", "groups:history", "groups:read", "im:history", "mpim:history", "mpim:read", "reactions:write", "users:read"].map((one) => `      - ${one}`).join("\n")}
 settings:
   socket_mode_enabled: true
   event_subscriptions:
     bot_events:
-${["app_mention", "message.channels", "message.groups", "message.im"].map((one) => `      - ${one}`).join("\n")}
+${["app_mention", "message.channels", "message.groups", "message.im", "message.mpim"].map((one) => `      - ${one}`).join("\n")}
 `;
+
+/** A bot made by a scanned code has no keys to paste, so its keys are not replaced while it is connected. */
+export const takesKeys = (kind: string, status: string, kinds: readonly { kind: string; connect: string }[]): boolean =>
+  status !== "active" || kinds.find((one) => one.kind === kind)?.connect !== "qr";
 
 export const SCAN_STEPS: Record<string, readonly string[]> = {
   lark: ["Choose Feishu or Lark, the one your organisation uses.", "Scan the code with that app and confirm. It makes the bot for you, and your account is linked."],
@@ -85,11 +89,12 @@ const PROBLEMS: Record<string, string> = {
   failed: "The connection failed. It is tried again by itself.",
 };
 
-export function stateWords(bot: Pick<Bot, "status" | "link" | "problem">): StateWords {
+export function stateWords(bot: Pick<Bot, "status" | "link" | "problem" | "waitingFirstMessage">): StateWords {
   const detail = bot.problem === null ? null : (PROBLEMS[bot.problem] ?? `Not working (${bot.problem.replaceAll("_", " ")}).`);
   if (bot.status === "revoked") return { word: "Disconnected", tone: "off", detail: null };
   if (bot.status === "expired") return { word: "Sign-in expired", tone: "off", detail: detail ?? PROBLEMS["expired"]! };
   if (bot.problem !== null || bot.link === "failing") return { word: "Not working", tone: "off", detail };
+  if (bot.waitingFirstMessage === true) return { word: "Waiting for the first message", tone: "pending", detail: null };
   return bot.link === "connected" ? { word: "Connected", tone: "on", detail: null } : { word: "Connecting", tone: "pending", detail: null };
 }
 
@@ -150,3 +155,11 @@ export const deliveryWords = (delivery: "failed" | "unknown", via: string | unde
   const where = via === undefined ? "the messenger" : kindName(via);
   return delivery === "failed" ? `Not delivered to ${where}` : `Not known whether it was delivered to ${where}`;
 };
+
+/** The bot's own chat in its messenger; null where nothing here says where that is. */
+export function botLink(kind: string, handle: string): string | null {
+  if (handle === "") return null;
+  if (kind === "telegram") return `https://t.me/${encodeURIComponent(handle.replace(/^@/, ""))}`;
+  if (kind === "lark" && handle.startsWith("cli_")) return `https://applink.feishu.cn/client/bot/open?appId=${encodeURIComponent(handle)}`;
+  return null;
+}

@@ -54,6 +54,7 @@ import {
   type XaiQuestionResponse,
 } from "./acp/xai.js";
 import { askPastOwnTurn, kimiTurnFailure } from "./acp/kimi.js";
+import { readSessionFailure, type SessionFailure } from "./acp/sessionfailure.js";
 import { QUESTION_TOOL_HARNESSES, sessionMetaFor } from "./acp/agents.js";
 import { doorOf } from "./acp/doors.js";
 import { ASK_TOOL_NAME } from "./peers/ask.js";
@@ -285,6 +286,8 @@ export class Session {
   private promptEpoch = 0;
   /** Whether this turn has carried a word or a call of the agent's: a finished turn that has not is no answer (Q6.133). */
   private spokeThisTurn = false;
+  /** Errors that do not end the reader's turn: a `turn_end` follows, or no turn of this prompt is theirs. */
+  private readonly notEnding = new WeakSet<SessionEvent>();
   private cancelAsked = false;
   private disposed: Promise<void> | null = null;
   private config: AgentConfig = { modes: null, options: [] };
@@ -1086,9 +1089,13 @@ export class Session {
             return;
           }
           const models = this.meter.turnEnded(response, String(this.modelOption?.value ?? ""));
+          // A typed failure comes back as an ordinary `end_turn`.
+          const typed = readSessionFailure(response._meta);
+          const broke = typed?.severity === "error";
+          if (broke) this.pushFailure(typed);
           this.queue.push({
             type: "turn_end",
-            stopReason: response.stopReason,
+            stopReason: broke ? "agent_error" : response.stopReason,
             usage: response.usage ?? null,
             ...(models === null ? {} : { models }),
           });
@@ -1117,7 +1124,7 @@ export class Session {
         // Displaced by a newer prompt; the release below is identity-checked.
         if (event === null) return;
         yield event;
-        if (event.type === "turn_end" || event.type === "error") return;
+        if (event.type === "turn_end" || (event.type === "error" && !this.notEnding.has(event))) return;
       }
     } finally {
       this.queue.release(claim);
@@ -1612,6 +1619,14 @@ export class Session {
         return;
       }
 
+      case "session_info_update": {
+        const failure = readSessionFailure(update._meta);
+        if (failure === null) this.queue.push({ type: "other", sessionUpdate: update.sessionUpdate, raw: update });
+        else if (failure.severity === "warning") this.queue.push({ type: "agent_log", line: failure.title });
+        else this.pushFailure(failure);
+        return;
+      }
+
       case "tool_call": {
         this.spokeThisTurn = true;
         // toolCallLineage reads the raw id for its self-parent test.
@@ -1713,6 +1728,12 @@ export class Session {
           raw: update,
         });
     }
+  }
+
+  private pushFailure({ id, category, severity, title, actions }: SessionFailure): void {
+    const event: SessionEvent = { type: "error", message: title, data: { data: { sessionFailure: { id, category, severity, actions } } } };
+    this.notEnding.add(event);
+    this.queue.push(event);
   }
 
   private async onPermission(

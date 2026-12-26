@@ -48,7 +48,7 @@ function killGroup(pid: number): void {
 }
 
 /** When a process began, which tells it from a later one that was given its number; null for none. */
-function startedAt(pid: number): string | null {
+export function startedAt(pid: number): string | null {
   try {
     return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { env: { PATH: process.env["PATH"] ?? "/bin:/usr/bin", LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 }).trim() || null;
   } catch {

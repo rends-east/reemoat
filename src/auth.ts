@@ -301,7 +301,7 @@ export function enrollmentIgnored(
   return (
     `this daemon enrolled as ${identity.machineId}, but REEMOAT_AUTH is not set, so it is\n` +
     "  running as shared_secret and ignoring that enrollment: control-plane tokens will not\n" +
-    "  verify, and no relay tunnel will be dialled. Set REEMOAT_AUTH=signed (or both, which\n" +
+    "  verify, and no team server link will be dialled. Set REEMOAT_AUTH=signed (or both, which\n" +
     "  also keeps REEMOAT_TOKEN working)."
   );
 }

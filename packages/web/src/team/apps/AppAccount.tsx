@@ -1,6 +1,7 @@
 import { ChevronLeft, Unplug, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, DangerButton, Dropdown, Empty, IconButton, Skeleton, SwitchKnob, TwoStep } from "../../ui/bits";
+import { touchedWords, useTouched } from "../agents/touched";
 import { useApp } from "../context";
 import { day, PageBody } from "../parts";
 import { Section } from "../people/TeamPage";
@@ -43,6 +44,9 @@ function Body({ name, account, reload }: { name: string; account: Account; reloa
   const api = store.client.apps;
   const { busy, error, act } = useAct();
   const [armed, setArmed] = useState(false);
+  const touched = useTouched(armed, async (of, agentId) =>
+    (account.agents ?? []).includes(agentId) || (await store.client.apps.links(of, agentId)).some((one) => one.enabled && one.serverId === account.serverId && one.scope === account.scope),
+  );
   const change = (work: () => Promise<unknown>): void => void act(work).then(reload);
   const allowed = account.agents ?? [];
   const others = state.agents.filter((one) => one.archived !== true && one.owner !== undefined && one.owner.id !== state.me?.id && !allowed.includes(one.id));
@@ -121,6 +125,7 @@ function Body({ name, account, reload }: { name: string; account: Account; reloa
             armed={armed}
             onArm={setArmed}
             question={`Disconnect from ${name}?`}
+            consequence={touchedWords(touched)}
             act={{ label: "Disconnect", danger: true, icon: X }}
             onAct={() => change(() => api.disconnect(w, account.id))}
             rest={<DangerButton icon={Unplug} size="sm" onClick={() => setArmed(true)}>Disconnect</DangerButton>}

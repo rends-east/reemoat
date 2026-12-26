@@ -1,5 +1,4 @@
 import type { DatabaseSync } from "node:sqlite";
-import { MAX_DAEMON_VERSION_CHARS, formatAgentClis, parseAgentClis } from "../../../src/relay/protocol.js";
 import { newId } from "./keys.js";
 import { writeVisibility } from "./visibility.js";
 
@@ -11,7 +10,7 @@ export const MACHINE_LABEL_RESERVED = /^m_(?:[0-9a-f]{8}|[0-9a-f]{16})$/;
 export const MACHINE_LABEL_HELP =
   "name may contain letters, digits, and . _ - only, and must start with a letter or digit";
 
-// Names the shape rather than a width: relaycheck asserts the 400 equals this constant.
+// Names the shape rather than a width: identitycheck asserts the 400 equals this constant.
 export const MACHINE_LABEL_RESERVED_HELP = "name may not be spelled like a machine id (m_ followed by hex digits)";
 
 /** Both label rules in one call. The caller trims first. */
@@ -164,40 +163,4 @@ export function relabelMachine(
     throw error;
   }
   return null;
-}
-
-/** A display label, never parsed or branched on. */
-export function readDaemonVersionHeader(raw: unknown): string | null {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof value !== "string") return null;
-  const cleaned = value.trim().replace(/[^\x20-\x7e]/g, "");
-  if (cleaned.length === 0) return null;
-  return cleaned.slice(0, MAX_DAEMON_VERSION_CHARS);
-}
-
-/** Refused whole (null) rather than cut, stored in parseAgentClis's canonical form. */
-export function readAgentClisHeader(raw: unknown): string | null {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof value !== "string") return null;
-  const parsed = parseAgentClis(value.trim());
-  return parsed === null ? null : formatAgentClis(parsed);
-}
-
-export interface DaemonBuild {
-  daemonVersion: string | null;
-  protocolVersion: number;
-  agentClis: string | null;
-  /** The key-set statement it held when it dialled; null from a daemon that does not announce one. */
-  keysetVersion: number | null;
-  at: number;
-}
-
-export function recordDaemonBuild(db: DatabaseSync, machineId: string, build: DaemonBuild): void {
-  try {
-    db.prepare(
-      "UPDATE machines SET daemon_version = ?, daemon_protocol = ?, daemon_agents = ?, daemon_keyset = ?, daemon_seen_at = ? WHERE id = ?",
-    ).run(build.daemonVersion, build.protocolVersion, build.agentClis, build.keysetVersion, build.at, machineId);
-  } catch {
-    // Reporting, not deciding: a tunnel dial must not fail for this.
-  }
 }

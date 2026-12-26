@@ -18,6 +18,7 @@ const INVITE_REFUSAL: Record<string, string> = {
   already_member: "That person is already a member.",
   already_invited: "That address is already invited.",
   bad_email: "That is not an email address.",
+  invitation_rate_limited: "Too many invitations were sent lately. Try again later.",
 };
 
 export function Invitations(): ReactNode {
@@ -28,7 +29,7 @@ export function Invitations(): ReactNode {
   const [role, setRole] = useState<Role>("member");
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [made, setMade] = useState<Invitation | null>(null);
+  const [made, setMade] = useState<(Invitation & { mailed?: boolean }) | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     await store.act(async (id) => setList(await store.client.invitations(id)));
@@ -68,8 +69,14 @@ export function Invitations(): ReactNode {
       </form>
       {made !== null && (
         <div role="status" className="mt-2 rounded-md bg-raised px-3 py-2">
-          <p className="text-xs">No mail is sent yet. Give {made.email} this link:</p>
-          <CopyRow value={shareable(href.invite(made.id))} what="Link" />
+          {made.mailed === true ? (
+            <p className="text-xs">A letter was sent to {made.email}.</p>
+          ) : (
+            <>
+              <p className="text-xs">No letter was sent. Give {made.email} this link:</p>
+              <CopyRow value={shareable(href.invite(made.id))} what="Link" />
+            </>
+          )}
         </div>
       )}
       {list.length > 0 && (

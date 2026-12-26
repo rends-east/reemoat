@@ -186,6 +186,9 @@ export function tasks(): Task[] {
       position: seed.n,
       duplicateOf: seed.duplicate === undefined ? null : taskId(seed.duplicate),
       children: { total: 0, closed: 0 },
+      textRevision: 1,
+      reactions: seed.n === 3 ? [{ emoji: "👀", by: [{ type: "person", id: "u_mira" }, { type: "agent", id: "g_reviewer" }] }, { emoji: "🚀", by: [{ type: "person", id: ME }] }] : [],
+      fromCommentId: seed.n === 4 ? "c_3" : null,
     };
   });
 }
@@ -248,9 +251,17 @@ export const COMMENTS: Comment[] = [
   said("c_1", rin, 27 * HOUR, "[@Builder](mention://agent/g_builder) the first try died halfway. Start over, and keep the replay separate from the boot sweep."),
   said("c_1s", mira, 26.5 * HOUR, "[@Release notes](mention://skill/sk_release) says how to word it once it is in."),
   said("c_2", builder, 26 * HOUR, "Agreed. I will store the acknowledged sequence first (RMT-4), then replay from it.", { parentId: "c_1", runId: "r_fail3" }),
-  said("c_3", mira, 25 * HOUR, "Please also cover a restart while a permission is pending.", { parentId: "c_1", editedAt: T0 - 24 * HOUR }),
+  said("c_3", mira, 25 * HOUR, "Please also cover a restart while a permission is pending.", {
+    parentId: "c_1", editedAt: T0 - 24 * HOUR, subtaskIds: [taskId(4)], reactions: [{ emoji: "👍", by: [{ type: "person", id: ME }, { type: "agent", id: "g_builder" }] }],
+  }),
   said("c_s", { type: "system", id: "system" }, 24 * HOUR, "", { parentId: "c_1", kind: "system", system: { code: "run_failed", runId: "r_fail3", detail: { code: "agent_exited", message: "the agent's process exited" } } }),
   said("c_4", reviewer, 2 * HOUR, "One thing to watch: a replayed tool call must not run twice.", { kind: "progress_update" }),
+  said("c_q", builder, 70 * 60_000, "Which way should a restarted turn be shown?", {
+    question: { question: "Which way should a restarted turn be shown?", options: ["A divider in the transcript", "A badge on the turn", "Nothing"], multiple: false, note: "The divider takes one more event kind.", agentId: "g_builder", answer: null },
+  }),
+  said("c_qa", builder, 3 * HOUR, "Which checks should run before I hand it over?", {
+    question: { question: "Which checks should run before I hand it over?", options: ["daemoncheck", "typecheck", "webcheck"], multiple: true, note: null, agentId: "g_builder", answer: { by: ME, choices: ["daemoncheck", "typecheck"], at: T0 - 2.9 * HOUR } },
+  }),
   said("c_5", mira, 8 * HOUR, "Should the divider say why it restarted?", { resolved: { at: T0 - 7 * HOUR, by: rin } }),
   said("c_6", rin, 7 * HOUR, "Yes, one short line.", { parentId: "c_5" }),
   said("c_7", mira, 90 * 60_000, "", { deleted: true }),

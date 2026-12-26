@@ -10,6 +10,7 @@ export interface Toast {
   id: number;
   tone: ToastTone;
   text: string;
+  link?: { label: string; href: string };
 }
 
 const AUTO_DISMISS_MS: Record<ToastTone, number> = {
@@ -26,12 +27,12 @@ function announce(): void {
   for (const listener of listeners) listener();
 }
 
-export function toast(tone: ToastTone, text: string): void {
+export function toast(tone: ToastTone, text: string, link?: Toast["link"]): void {
   const id = nextId++;
   // Deduplicated by text, so a failing poll cannot stack identical toasts.
-  toasts = [...toasts.filter((existing) => existing.text !== text), { id, tone, text }].slice(-3);
+  toasts = [...toasts.filter((existing) => existing.text !== text), { id, tone, text, ...(link && { link }) }].slice(-3);
   announce();
-  setTimeout(() => dismiss(id), AUTO_DISMISS_MS[tone]);
+  setTimeout(() => dismiss(id), link === undefined ? AUTO_DISMISS_MS[tone] : AUTO_DISMISS_MS.error);
 }
 
 export function dismiss(id: number): void {
@@ -72,6 +73,11 @@ export function ToastHost(): ReactNode {
         >
           <Icon as={entry.tone === "error" ? AlertTriangle : CheckCircle2} size={14} className="mt-0.5" />
           <span className="min-w-0 flex-1 wrap-anywhere">{entry.text}</span>
+          {entry.link !== undefined && (
+            <a href={entry.link.href} onClick={() => dismiss(entry.id)} className="tap shrink-0 underline underline-offset-2">
+              {entry.link.label}
+            </a>
+          )}
           <button
             onClick={() => dismiss(entry.id)}
             // A coarse-pointer-only pad gives a 44px target without layout; on a mouse it would grow the hover area ahead of the glyph.

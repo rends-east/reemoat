@@ -1,18 +1,19 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { provideSignInAuth } from "../signInAuth";
 import { SignIn } from "../ui/SignIn";
+import { AppLinkContext } from "../ui/runContext";
 import { isTypingInto, isBareKey } from "../keys";
 import { Button, Empty, Skeleton } from "../ui/bits";
 import { currentLayers, shortcutsEnabled } from "../ui/overlay";
 import { ToastHost } from "../ui/Toast";
 import { TeamContext, type Ui } from "./context";
+import { APP_LINKS } from "./LinkedChip";
 import { StatusContext } from "./parts";
-import { NotBuilt } from "./parts";
 import { PasswordWall } from "./PasswordWall";
 import { rightsOf } from "./roles";
 import { useOauthReturn } from "./apps/oauth";
 import { useConsent } from "./connections/consent";
-import { at, go, href, parseRoute, useRoute, type Route, type Section } from "./route";
+import { at, go, href, parseRoute, useRoute, type Route } from "./route";
 import { useTeam, type TeamStore } from "./store";
 import { SavedViews } from "./views/SavedViews";
 import { TasksPage } from "./views/TasksPage";
@@ -42,9 +43,9 @@ import { NewTool, ToolPage, ToolsPage } from "./tools/ToolsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { followSystem } from "./account/appearance";
 import { NewWorkspace, WorkspaceForm } from "./shell/NewWorkspace";
+import { Help } from "./shell/Help";
 import { Palette } from "./shell/Palette";
 import { PageHeader } from "./shell/PageHeader";
-import { SECTION_NAME } from "./shell/Rail";
 import { Shell } from "./shell/Shell";
 import { TaskPage } from "./task/TaskPage";
 import { AnalyticsPage } from "./usage/AnalyticsPage";
@@ -77,12 +78,13 @@ export function App({ store }: { store: TeamStore }): ReactNode {
   const [founding, setFounding] = useState(false);
   const [searching, setSearching] = useState(false);
   const [agent, setAgent] = useState(false);
+  const [helping, setHelping] = useState(false);
   const starts = useStartAsk(store);
   const returned = useSetupReturn();
   const signedInto = useOauthReturn();
   const asked = useConsent();
   const ui = useMemo<Ui>(
-    () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
+    () => ({ change: starts.change, newTask: (preset) => setCreating(preset ?? {}), search: () => setSearching(true), help: () => setHelping(true), newAgent: () => setAgent(true), newWorkspace: () => setFounding(true) }),
     [starts.change],
   );
   const value = useMemo(() => ({ store, ui }), [store, ui]);
@@ -93,6 +95,10 @@ export function App({ store }: { store: TeamStore }): ReactNode {
     const opened = openedBy(route);
     if (opened !== null && state.phase === "ready" && here !== null) noteRecent(window.localStorage, here.id, opened);
   }, [state.phase, here?.id, route.section, route.page, route.id]);
+  // A link to one comment scrolls to it.
+  useEffect(() => {
+    if (state.phase === "ready" && route.section === "work" && route.page === "task" && route.id !== null && route.sub !== undefined) store.box.look(route.id, route.sub);
+  }, [state.phase, here?.id, route.section, route.page, route.id, route.sub]);
   // The address leads: naming another workspace opens it, and one naming none is given the open one's.
   const elsewhere = route.outside === null && here !== null && route.slug !== null && route.slug !== here.slug;
   const named = elsewhere ? state.workspaces.find((one) => one.slug === route.slug) : undefined;
@@ -124,6 +130,22 @@ export function App({ store }: { store: TeamStore }): ReactNode {
       document.removeEventListener("visibilitychange", ask);
     };
   }, [store, state.phase]);
+
+  // A socket can be dead without saying so after the network or a sleep.
+  useEffect(() => {
+    let hidden: number | null = null;
+    const online = (): void => store.wake();
+    const shown = (): void => {
+      if (document.visibilityState === "hidden") hidden = Date.now();
+      else if (!store.get().live || (hidden !== null && Date.now() - hidden > 45_000)) store.wake();
+    };
+    window.addEventListener("online", online);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      window.removeEventListener("online", online);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [store]);
 
   // Unsaved words are sent when the tab is hidden, and closing it with some asks first.
   useEffect(() => {
@@ -159,22 +181,30 @@ export function App({ store }: { store: TeamStore }): ReactNode {
       }
       if (!isBareKey(event) || isTypingInto(event.target) || !shortcutsEnabled(currentLayers())) return;
       const key = event.key.toLowerCase();
-      if (Date.now() - prefix < 1000 && JUMPS[key] !== undefined) {
+      if (Date.now() - prefix < 1500 && JUMPS[key] !== undefined) {
         prefix = 0;
+        event.preventDefault();
         go(at(JUMPS[key]));
       } else if (key === "g") {
         prefix = Date.now();
+      } else if (event.key === "?") {
+        setHelping(true);
+      } else if ((key === "j" || key === "k") && !event.defaultPrevented && document.activeElement === document.body) {
+        // A board or list with nothing focused: the keys start at its first task.
+        document.querySelector<HTMLElement>("main [data-card] [data-open]")?.focus();
       } else if (key === "c" && writes) {
         event.preventDefault();
         setCreating({});
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Ahead of the pages' own keys, which leave alone what this one has taken.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [writes]);
 
   return (
     <TeamContext.Provider value={value}>
+    <AppLinkContext.Provider value={APP_LINKS}>
       <StatusContext.Provider value={state.statuses}>
         {state.passwordOwed ? (
           <PasswordWall store={store} />
@@ -216,8 +246,10 @@ export function App({ store }: { store: TeamStore }): ReactNode {
         {creating !== null && creating !== undefined && writes && state.phase === "ready" && <NewTask preset={creating} onClose={() => setCreating(null)} />}
         {searching && state.phase === "ready" && <Palette onClose={() => setSearching(false)} />}
         {agent && state.phase === "ready" && <NewAgent onClose={() => setAgent(false)} />}
+        {helping && state.phase === "ready" && <Help onClose={() => setHelping(false)} />}
         <ToastHost />
       </StatusContext.Provider>
+    </AppLinkContext.Provider>
     </TeamContext.Provider>
   );
 }
@@ -233,7 +265,7 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "work" && page === "inbox") return <InboxPage />;
   if (section === "work" && page === "session" && id !== null && route.sub !== undefined) return <SessionPage machineId={id} sessionId={route.sub} />;
   if (section === "work" && page === "projects") return id === null ? <ProjectsPage /> : <ProjectPage key={id} id={id} />;
-  if (section === "team" && page === "") return <TeamPage />;
+  if (section === "team" && (page === "" || page === "people")) return <TeamPage person={page === "people" ? id : null} />;
   if (section === "team" && page === "agents" && id !== null) return <AgentPage key={`${id}/${route.sub ?? ""}`} id={id} />;
   if (section === "team" && page === "machines" && id !== null) return <MachinePage key={id} id={id} />;
   if (section === "team" && page === "squads" && id !== null) return id === "new" ? <NewSquad /> : <SquadPage key={id} id={id} />;
@@ -246,26 +278,19 @@ function Page({ route }: { route: Route }): ReactNode {
   if (section === "team" && page === "processes") return <ProcessesPage key={id ?? ""} id={id} />;
   if (section === "team" && page === "runtimes") return <RuntimesPage />;
   if (section === "team" && page === "analytics") return <AnalyticsPage key={id ?? ""} machineId={id} />;
-  if (section === "settings" && page === "") return <SettingsPage />;
+  if (section === "settings" && (page === "" || page === "limits")) return <SettingsPage limits={page === "limits"} />;
   if (section === "settings" && (page === "account" || page === "server")) {
     return <Suspense fallback={<Skeleton rows={5} />}>{page === "account" ? <AccountPage /> : <ServerPage />}</Suspense>;
   }
   if (section === "chat") return <ChatPage id={id} />;
   if (section === "docs") return <DocsPage id={page === "d" ? id : null} />;
   if (section === "automations") return <AutomationPage page={page} id={id} />;
-  const title = section === "work" || page !== "" ? pageName(section, page) : SECTION_NAME[section];
   return (
     <>
-      <PageHeader title={title} />
-      <NotBuilt title={title} />
+      <PageHeader title="Not found" />
+      <Empty action={<Button onClick={() => go(href.board)}>Back to the board</Button>}>There is no such page.</Empty>
     </>
   );
-}
-
-function pageName(section: Section, page: string): string {
-  if (page === "") return SECTION_NAME[section];
-  const words = page.replaceAll("-", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function Unknown({ own }: { own: string }): ReactNode {
@@ -308,14 +333,14 @@ function Gate({ store, notice }: { store: TeamStore; notice: string | null }): R
         )}
         {state.phase === "noworkspace" && (
           <>
-            <h1 className="text-lg font-semibold">Create a workspace</h1>
-            <p className="mt-1 mb-3 text-sm text-muted">A workspace holds your tasks and the agents that do them.</p>
+            <h1 className="text-lg font-semibold">{state.mayCreate ? "Create a workspace" : "No workspace yet"}</h1>
+            <p className="mt-1 mb-3 text-sm text-muted">{state.mayCreate ? "A workspace holds your tasks and the agents that do them." : "Ask somebody who has a workspace to invite you."}</p>
             {state.invitations.map((one) => (
               <Button key={one.id} className="mb-2 w-full" onClick={() => go(href.invite(one.id))}>
                 See the invitation to {one.workspace.name}
               </Button>
             ))}
-            <WorkspaceForm onDone={() => {}} />
+            {state.mayCreate && <WorkspaceForm onDone={() => {}} />}
             <div className="mt-3 flex justify-between gap-2">
               <Button size="sm" onClick={() => go(href.account)}>Your account</Button>
               <Button size="sm" onClick={() => void store.signOut()}>Sign out</Button>

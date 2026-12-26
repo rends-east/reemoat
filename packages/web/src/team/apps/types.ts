@@ -48,3 +48,15 @@ export interface AppCall {
 }
 
 export type AppLink = ServerLink & { scope: AccountScope; level: AppLevel };
+
+export interface TaskRequest {
+  id: string;
+  serverId: string;
+  server: string;
+  agentId: string;
+  initiator: string;
+  scope: AccountScope;
+  note: string;
+  state: "pending" | "approved" | "rejected" | "expired" | "cancelled";
+  reason: string | null;
+}

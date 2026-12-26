@@ -2,21 +2,23 @@ import { useAuto } from "../automation/hooks";
 import { STATUS_WORD } from "../automation/words";
 import { useChats } from "../chat/box";
 import { titleOf } from "../chat/model";
-import { FileText, FolderClosed, LayoutGrid, Link2, MessageSquare, Plus, Repeat, Search, Settings, Users } from "lucide-react";
+import { AlarmClock, BarChart3, CircleDot, Cpu, FileText, FolderClosed, Gauge, LayoutGrid, Link2, MessageSquare, Pin, Plug, Plus, Repeat, Search, Settings, Signal, Sparkles, UserRound, Users, Workflow } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, SEARCH_FIELD, Icon, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
+import { Button, FIELD, Icon, IconButton, menuRow, MENU_HEADING, Spinner } from "../../ui/bits";
 import type { Found } from "../api";
-import { SquadMark } from "../board/Assign";
+import { assigneeItems, assigneeOf, SquadMark, useAssign } from "../board/Assign";
 import { useApp } from "../context";
 import { titled } from "../docs/model";
 import type { FoundDoc } from "../docs/types";
-import { AgentAvatar, copy, Modal, PersonAvatar, StatusMark, taskKey } from "../parts";
+import { AgentAvatar, copy, Modal, PersonAvatar, PRIORITY_NAME, PriorityMark, StatusMark, taskKey } from "../parts";
 import { statusName } from "../statuses";
 import { rightsOf } from "../roles";
 import { go, href, shareable, useRoute } from "../route";
 import { closed, marked } from "../ties";
-import type { Task } from "../types";
+import { useAllowed } from "../processes/hooks";
+import { useViews } from "../views/box";
+import type { Priority, Task } from "../types";
 import { byRank, rank, rankProjects, readRecent } from "../views/recent";
 
 const WAIT_MS = 300;
@@ -30,6 +32,15 @@ interface Entry {
   hint: string;
   excerpt?: ReactNode;
   run(): void;
+  /** Leads to a further choice, so the search stays open. */
+  keeps?: true;
+  /** A task found, which may be given to somebody from here. */
+  of?: Task;
+}
+
+interface Further {
+  what: "status" | "priority" | "assign";
+  task: Task;
 }
 
 /** A section of results; the one with the best match comes first. */
@@ -59,10 +70,22 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
   const [cursor, setCursor] = useState(0);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [offset, setOffset] = useState(0);
+  const [further, setFurther] = useState<Further | null>(null);
+  const views = useViews(store.views);
+  const allowed = useAllowed(further?.task.projectId ?? undefined);
+  const assign = useAssign();
+  useEffect(() => {
+    if (state.skills === null && rightsOf(state.workspace?.role).write) void store.loadSkills();
+  }, [store]);
+  const ask = (what: Further["what"], of: Task): void => {
+    setFurther({ what, task: of });
+    setQuery("");
+    setCursor(0);
+  };
   const typed = query.trim().slice(0, 200);
   const mode = typed.startsWith(">") ? "commands" : typed.startsWith("#") ? "tasks" : typed.startsWith("@") ? "people" : "all";
   const needle = mode === "all" ? typed : typed.slice(1).trim();
-  const searched = mode === "all" || mode === "tasks" ? needle : "";
+  const searched = further === null && (mode === "all" || mode === "tasks") ? needle : "";
   const w = state.workspace?.id ?? "";
 
   useEffect(() => {
@@ -120,6 +143,7 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
         ),
       }),
     run: () => go(href.task(one.id)),
+    ...(rightsOf(state.workspace?.role).write && { of: one }),
   });
   const project = (one: (typeof state.projects)[number], group: string): Entry => ({
     id: one.id, group, lead: <Icon as={FolderClosed} size={14} />, label: one.name, hint: one.archived ? "Archived project" : "Project", run: () => go(href.project(one.id)),
@@ -130,12 +154,22 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
 
   const here = route.section === "work" && route.page === "task" ? state.tasks.find((one) => one.id === route.id) : undefined;
   const openProject = route.section === "work" && (route.page === "projects" || route.page === "of") ? state.projects.find((one) => one.id === route.id) : undefined;
+  // What is open goes with a new task: the task as its parent, or the project.
+  const preset = here !== undefined ? { parentId: here.id, ...(here.projectId !== null && { projectId: here.projectId }) } : openProject !== undefined ? { projectId: openProject.id } : {};
   const actions = [
     ...(!writes ? [] : [command("new", "Create a task", Plus, () => ui.newTask(openProject === undefined ? undefined : { projectId: openProject.id }), "C")]),
     ...(here === undefined
       ? []
       : [
           ...(writes ? [command("sub", `New subtask of ${here.key}`, Plus, () => ui.newTask({ parentId: here.id }))] : []),
+          ...(!writes
+            ? []
+            : ([
+                ["status", `Change the status of ${here.key}…`, CircleDot],
+                ["priority", `Set the priority of ${here.key}…`, Signal],
+                ["assign", `Assign ${here.key} to…`, UserRound],
+              ] as const).map(([what, words, icon]) => ({ ...command(what, words, icon, () => ask(what, here)), keeps: true as const }))),
+          command("pin", `${store.views.isPinned({ type: "task", id: here.id }) ? "Unpin" : "Pin"} ${here.key}`, Pin, () => void store.views.togglePin({ type: "task", id: here.id })),
           command("link", `Copy the link to ${here.key}`, Link2, () => copy(shareable(href.task(here.id)), "Link")),
         ]),
     ...(openProject === undefined ? [] : [command("of", `Tasks of ${openProject.name}`, LayoutGrid, () => go(href.projectTasks(openProject.id)))]),
@@ -154,12 +188,27 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
         ]
       : []),
     command("settings", "Go to settings", Settings, () => go(href.section("settings"))),
-    ...(writes ? [command("agent", "New agent", Plus, () => ui.newAgent()), command("workspace", "New workspace", Plus, () => ui.newWorkspace())] : []),
+    ...(writes ? [command("agent", "New agent", Plus, () => ui.newAgent()), ...(state.mayCreate ? [command("workspace", "New workspace", Plus, () => ui.newWorkspace())] : [])] : []),
+    command("account", "Go to your account", Settings, () => go(href.account)),
+    ...(writes
+      ? [
+          command("limits", "Go to limits", Gauge, () => go(href.page("settings", "limits"))),
+          command("skills", "Go to skills", Sparkles, () => go(href.page("team", "skills"))),
+          command("tools", "Go to tool servers", Plug, () => go(href.page("team", "tools"))),
+          command("processes", "Go to processes", Workflow, () => go(href.page("team", "processes"))),
+          command("runtimes", "Go to runtimes", Cpu, () => go(href.page("team", "runtimes"))),
+          command("analytics", "Go to analytics", BarChart3, () => go(href.analytics())),
+          command("wakeups", "Go to wake-ups", AlarmClock, () => go(href.page("automations", "wakeups"))),
+        ]
+      : []),
+    ...(views.views ?? []).map((one) => command(`view:${one.id}`, `View: ${one.name}`, LayoutGrid, () => go(href.page("work", `views/${one.id}`)))),
+    ...(writes ? (state.skills ?? []).map((one) => command(`skill:${one.id}`, `Skill: ${one.name}`, Sparkles, () => go(href.page("team", `skills/${one.id}`)))) : []),
+    ...state.workspaces.filter((one) => one.id !== state.workspace?.id).map((one) => command(`ws:${one.id}`, `Switch to ${one.name}`, LayoutGrid, () => go(href.workspace(one.slug)))),
   ];
   const people = [
     ...state.members.map((one) => {
       const name = one.name || one.email || "Somebody";
-      return { id: one.userId, group: "People", name, lead: <PersonAvatar name={name} size={20} />, label: name, hint: "Person", run: () => go(href.section("team")) };
+      return { id: one.userId, group: "People", name, lead: <PersonAvatar name={name} size={20} />, label: name, hint: "Person", run: () => go(href.person(one.userId)) };
     }),
     ...state.squads.map((one) => ({
       id: one.id, group: "Squads", name: one.name, lead: <SquadMark size={20} />, label: one.name, hint: "Squad", run: () => go(href.squad(one.id)),
@@ -194,7 +243,22 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       .slice(0, RECENT);
   };
 
+  const choices = (one: Further): Entry[] => {
+    const of = state.tasks.find((held) => held.id === one.task.id) ?? one.task;
+    const made = (id: string, label: string, lead: ReactNode, now: boolean, run: () => void): Entry & { name: string } => ({ id, group: null, lead, label, name: label, hint: now ? "Now" : "", run });
+    const all =
+      one.what === "status"
+        ? allowed.map((status) => made(status.key, status.name, <StatusMark status={status.key} />, status.key === of.status, () => ui.change(of, { status: status.key })))
+        : one.what === "priority"
+          ? (Object.keys(PRIORITY_NAME) as Priority[]).map((value) => made(value, PRIORITY_NAME[value], <PriorityMark priority={value} />, value === of.priority, () => void store.patchTask(of.id, { priority: value })))
+          : assigneeItems(state.agents.filter((agent) => !agent.archived), state.members, false, true, state.squads).map((item) =>
+              made(item.value || "none", item.label, item.adornment ?? <Icon as={UserRound} size={14} />, item.value === assigneeOf(of), () => assign(of, item.value)),
+            );
+    return typed === "" ? all : byRank(all, (each) => each.name, typed).map((each) => each.one);
+  };
+
   const list = (): Entry[] => {
+    if (further !== null) return choices(further);
     if (mode === "commands") return needle === "" ? [...actions, ...places] : byRank([...actions, ...places], (one) => one.name, needle).map((one) => one.one);
     if (mode === "people") return needle === "" ? people.slice(0, 20) : byRank(people, (one) => one.name, needle).slice(0, 20).map((one) => one.one);
     if (needle === "") {
@@ -245,12 +309,13 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       );
     }
     const sorted = parts.sort((a, b) => a.best - b.best).flatMap((one) => one.entries);
-    const make: Entry[] = writes ? [{ id: "new-with", group: null, lead: <Icon as={Plus} size={14} />, label: `New task: ${needle}`, hint: "", run: () => ui.newTask({ title: needle }) }] : [];
+    const make: Entry[] = writes ? [{ id: "new-with", group: null, lead: <Icon as={Plus} size={14} />, label: `New task: ${needle}`, hint: "", run: () => ui.newTask({ title: needle, ...preset }) }] : [];
     return [...sorted, ...make];
   };
   const found = list();
   const choose = (entry: Entry | undefined): void => {
     if (entry === undefined) return;
+    if (entry.keeps) return entry.run();
     onClose();
     entry.run();
   };
@@ -267,7 +332,8 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
           setOffset(0);
         }}
         onKeyDown={(event) => {
-          if (event.key === "ArrowDown") setCursor(Math.min(found.length - 1, at + 1));
+          if (event.key === "Backspace" && query === "" && further !== null) setFurther(null);
+          else if (event.key === "ArrowDown") setCursor(Math.min(found.length - 1, at + 1));
           else if (event.key === "ArrowUp") setCursor(Math.max(0, at - 1));
           else if (event.key === "Enter") choose(found[at]);
           else return;
@@ -277,13 +343,14 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
         aria-label="Search tasks and commands"
         aria-activedescendant={found[at] === undefined ? undefined : `palette-${found[at].id}`}
         aria-controls="palette-list"
-        placeholder="Search, or > commands, # tasks, @ people"
-        className={`${SEARCH_FIELD} pl-3`}
+        placeholder={further === null ? "Search, or > commands, # tasks, @ people" : `${further.task.key}: ${further.what === "assign" ? "assign to…" : `${further.what}…`}`}
+        className={`w-full ${FIELD}`}
       />
       <ul id="palette-list" className="mt-2">
         {found.map((entry, index) => (
           <li key={entry.id}>
             {entry.group !== null && entry.group !== found[index - 1]?.group && <p className={MENU_HEADING}>{entry.group}</p>}
+            <div className="flex items-center gap-1">
             <button id={`palette-${entry.id}`} data-cursor={index === at ? "" : undefined} type="button" onClick={() => choose(entry)} className={`${menuRow("center")} ${index === at ? "bg-raised" : "hover:bg-raised"}`}>
               {entry.lead}
               <span className="min-w-0 flex-1">
@@ -292,10 +359,12 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
               </span>
               <span className="shrink-0 text-2xs text-faint">{entry.hint}</span>
             </button>
+            {entry.of !== undefined && <IconButton icon={UserRound} label={`Assign ${entry.of.key} to…`} size="sm" onClick={() => ask("assign", entry.of!)} />}
+            </div>
           </li>
         ))}
       </ul>
-      {searched !== "" && current === null && (
+      {further === null && searched !== "" && current === null && (
         <p role="status" className="flex items-center justify-center gap-2 py-4 text-sm text-muted">
           <Spinner /> Searching…
         </p>

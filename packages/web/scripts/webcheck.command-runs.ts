@@ -245,16 +245,6 @@ process.stdout.write("\nthe side terminal\n");
     true,
   );
   check("it is a menu layer, never a sheet that would make the conversation inert", /useDismissible\("menu", onClose, shown\)/.test(panel), true);
-  const view = stripComments(srcFile("ui/SessionView.tsx"));
-  check(
-    "one right panel at a time: opening either closes the other",
-    [
-      /const openTasks = useCallback\(\(\) => \{[\s\S]{0,80}setTerminal\(null\);\s*setTasksOpen\(true\);/.test(view),
-      /setTasksOpen\(false\);\s*setTerminal\(runId\);/.test(view),
-      /tasksOpen \|\| docked \? TASK_PANEL_GUTTER : terminal !== null \? TERMINAL_PANEL_GUTTER : ""/.test(view),
-    ],
-    [true, true, true],
-  );
   check(
     "only the card's terminal button opens it",
     srcFiles().filter((rel) => /\.openTerminal\(/.test(stripComments(srcFile(rel)))).sort(),
@@ -273,27 +263,6 @@ process.stdout.write("\nwhere ▷ is drawn\n");
   );
   check("the decision is the pure one", /runnable\(\{\s*language,\s*role: "agent",/.test(markdown), true);
   check("and ▷ is named for a screen reader", /aria-label="Run command"/.test(markdown), true);
-  const events = stripComments(srcFile("ui/EventList.tsx"));
-  check(
-    "only an agent's text row says which message a block is in",
-    (events.match(/<MessageContext\.Provider/g) ?? []).length === 1 &&
-      /if \(role === "user"\) return <UserBubble text=\{text\} \/>;\s*return \(\s*<MessageContext\.Provider value=\{message\}>/.test(events),
-    true,
-  );
-  check(
-    "and the memo compares whether it is finished, or a block would keep the answer it had while streaming",
-    /a\.finished === b\.finished/.test(events),
-    true,
-  );
-  check(
-    "a run's output the daemon sent is one line, never the person's bubble, and it waits as a message does (Q2.289)",
-    [
-      /if \(event\.run !== undefined\) return <RunSentRow runId=\{event\.run\} waiting=\{waiting\} \/>;/.test(events),
-      events.indexOf("event.run !== undefined") < events.indexOf("<UserBubble\n"),
-      /useContext\(RunContext\)\?\.record\(runId\)/.test(events),
-    ],
-    [true, true, true],
-  );
   const output = stripComments(srcFile("ui/RunOutput.tsx"));
   check("the card's terminal button is named as the owner drew it", /label="Open in terminal"/.test(output), true);
   check(
@@ -302,9 +271,4 @@ process.stdout.write("\nwhere ▷ is drawn\n");
     [],
   );
   check("a failure is said with the transcript's X, never in a colour", /text-danger/.test(output), false);
-  const machine = stripComments(srcFile("ui/settings/MachineSection.tsx"));
-  const row = /<SwitchRow\s+title="Run commands from chat"[\s\S]*?\/>/.exec(machine)?.[0] ?? "";
-  report("the machine's switch is found", row.length > 0, `${String(row.length)} chars`);
-  check("with no line under it (the owner's rule)", /subline=/.test(row), false);
-  check("drawn off and still under the environment's lock", [/on=\{settings\.runCommands && !locked\}/.test(row), /disabled=\{locked \|\|/.test(row)], [true, true]);
 }

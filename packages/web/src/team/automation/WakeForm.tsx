@@ -5,7 +5,7 @@ import { VERBATIM_FIELD } from "../../ui/composing";
 import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
 import { agentItems, AssigneeLabel } from "../board/Assign";
 import { useApp } from "../context";
-import { Modal, useStatuses } from "../parts";
+import { ago, Modal, useStatuses } from "../parts";
 import { liveStatuses, statusName } from "../statuses";
 import type { Task } from "../types";
 import { AREA, Choice, Labelled, Pick, ScheduleFields } from "./Fields";
@@ -101,7 +101,12 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
             </fieldset>
             <Pick
               label="Done by"
-              items={[{ value: "", label: "Anyone" }, ...(old?.filter != null && draft.by === "keep" ? [{ value: "keep", label: "As it was set" }] : []), ...state.agents.map((one) => ({ value: one.id, label: one.name }))]}
+              items={[
+                { value: "", label: "Anyone" },
+                ...state.members.map((one) => ({ value: `actor:${one.userId}`, label: one.name })),
+                ...state.agents.map((one) => ({ value: one.id, label: one.name })),
+                ...(state.runs.get(task.id) ?? []).map((run) => ({ value: `run:${run.id}`, label: `The run of ${state.agents.find((one) => one.id === run.agentId)?.name ?? "an agent"}, ${ago(run.queuedAt)}` })),
+              ]}
               value={draft.by}
               onChange={(by) => set({ by })}
             />
@@ -142,7 +147,7 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
           <>
             <Pick
               label="Deadline"
-              items={[{ value: "none", label: "None" }, ...(old?.deadline != null && old.deadline > Date.now() ? [{ value: "keep", label: "As it was set" }] : []), { value: "after", label: "Give up after…" }]}
+              items={[...(draft.how === "every" || draft.how === "cron" ? [] : [{ value: "none", label: "None" }]), ...(old?.deadline != null && old.deadline > Date.now() ? [{ value: "keep", label: "As it was set" }] : []), { value: "after", label: "Give up after…" }]}
               value={draft.deadline}
               onChange={(deadline) => set({ deadline: deadline as WakeDraft["deadline"] })}
             />

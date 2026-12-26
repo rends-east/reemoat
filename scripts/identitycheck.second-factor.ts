@@ -167,7 +167,6 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
     db,
     issuer,
     tokenTtlSeconds: 300,
-    relayUrl: null,
     trustedProxyHops: 1,
     secretKey: "k".repeat(40),
     now: clock,
@@ -225,7 +224,7 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
 
   // ---- an authenticator app
   const ada = account("ada");
-  const bare = createControlPlaneApp({ db, issuer, tokenTtlSeconds: 300, relayUrl: null });
+  const bare = createControlPlaneApp({ db, issuer, tokenTtlSeconds: 300, });
   check(
     "without REEMOAT_CP_SECRET_KEY codes are not offered",
     [said(await ask("POST", "/v1/me/two-factor/totp", ada.token, { proof: proofOf }, {}, bare)), (await ask("GET", "/v1/me/security", ada.token, undefined, {}, bare)).body["twoFactor"]],

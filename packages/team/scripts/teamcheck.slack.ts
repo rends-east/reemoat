@@ -324,7 +324,7 @@ async function talking(w: World, sl: Slack, db: pg.Client, go: (ms: number) => v
   check("the thread's history is what linked members and the bot said", [history.messages?.map((each: any) => each.text), history.messages?.[0]?.name, sl.of("conversations.replies").at(-1)?.body.ts], [["SAIDBYBOB", "SAIDBYBOT"], "Bob B", root]);
   sl.mishap("conversations.replies", { error: "missing_scope" });
   const barred = await past();
-  check("without the right to read, it says so", [barred.messages, typeof barred.note], [[], "string"]);
+  check("without the right to read, it says so", [barred.messages, barred.error?.code, /no right/.test(barred.error?.message ?? "")], [undefined, "history_unavailable", true]);
   await start(reading);
   await finish(reading, "ok");
 

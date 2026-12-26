@@ -6,15 +6,18 @@ import {
   TEAM_CLOSE_MALFORMED,
   TEAM_CLOSE_SUPERSEDED,
   TEAM_MAX_MESSAGE_BYTES,
+  type TeamKeptCopy,
   type TeamMachineMessage,
   type TeamServerMessage,
 } from "@reemoat/protocol";
 import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
 import { bearerToken } from "../../../src/http.js";
 import { cancelQueuedOn } from "./agentruns.js";
+import { said, unsaid } from "./chatqueue.js";
 import { dropAcceptances, settleApprovals } from "./consent.js";
 import { lockWorkspaces, type Feed } from "./feed.js";
 import type { Identity, MachineIdentity } from "./identity.js";
+import { commandDone, commandTaken, toldDeclared, toldLaunches } from "./launches.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
 import type { Vault } from "./secrets.js";
 import { appendEvents, claimRuns, finishRun, settleRuns, startRun, waitRun, type Ack } from "./runs.js";
@@ -22,6 +25,8 @@ import { appendEvents, claimRuns, finishRun, settleRuns, startRun, waitRun, type
 const HELLO_WAIT_MS = 10_000;
 const DIAL_WAIT_MS = 10_000;
 const RECHECK_MS = 60_000;
+/** Sizing the folders takes a machine a while. */
+const KEPT_WAIT_MS = 30_000;
 const STREAM_MESSAGE_BYTES = 16 * 1024 * 1024;
 
 interface Link {
@@ -59,6 +64,7 @@ export class Hub {
   private readonly goneAt = new Map<string, number>();
   private readonly dials = new Map<string, Dial>();
   private readonly queues = new Map<string, Promise<void>>();
+  private readonly asked = new Map<string, { machineId: string; take(answer: Extract<TeamMachineMessage, { type: "kept" }>): void; fail(error: Refusal): void }>();
   private readonly startedAt = Date.now();
   private readonly linkServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: TEAM_MAX_MESSAGE_BYTES });
   private readonly streamServer = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: STREAM_MESSAGE_BYTES });
@@ -87,10 +93,15 @@ export class Hub {
   private readonly tell = {
     notify: (machineId: string): void => this.notify(machineId),
     cancel: (machineId: string, runId: string): void => this.cancel(machineId, runId),
+    say: (machineId: string, message: Extract<TeamServerMessage, { type: "say" }>): void => this.say(machineId, message),
   };
 
   notify(machineId: string): void {
     this.send(machineId, { type: "work" });
+  }
+
+  say(machineId: string, message: Extract<TeamServerMessage, { type: "say" }>): void {
+    this.send(machineId, message);
   }
 
   cancel(machineId: string, runId: string): void {
@@ -100,6 +111,36 @@ export class Hub {
   private send(machineId: string, message: TeamServerMessage): void {
     const link = this.links.get(machineId);
     if (link?.ready === true && link.socket.readyState === WebSocket.OPEN) link.socket.send(JSON.stringify(message));
+  }
+
+  /** The folders a machine kept, or with `remove` the rest of them once that one is gone. */
+  async kept(machineId: string, remove?: string): Promise<TeamKeptCopy[]> {
+    if (!this.online(machineId)) throw offline();
+    const id = newId("c");
+    const answer = await new Promise<Extract<TeamMachineMessage, { type: "kept" }>>((resolve, reject) => {
+      const timer = setTimeout(() => ask.fail(new Refusal(504, "machine_silent", "the machine did not answer")), KEPT_WAIT_MS);
+      const settle = (): void => {
+        clearTimeout(timer);
+        this.asked.delete(id);
+      };
+      const ask = {
+        machineId,
+        take: (found: Extract<TeamMachineMessage, { type: "kept" }>) => {
+          settle();
+          resolve(found);
+        },
+        fail: (error: Refusal) => {
+          settle();
+          reject(error);
+        },
+      };
+      this.asked.set(id, ask);
+      this.send(machineId, { type: "kept_ask", id, ...(remove === undefined ? {} : { remove }) });
+    });
+    if (answer.refused === "not_found") throw notFound();
+    if (answer.refused === "in_use") throw new Refusal(409, "folder_in_use", "a run or an open session holds that folder");
+    if (answer.refused === "failed") throw new Refusal(502, "machine_failed", "the machine could not do that");
+    return answer.copies;
   }
 
   /** A fresh WebSocket from the machine, spliced there to its own loopback port. */
@@ -186,6 +227,12 @@ export class Hub {
       if (message === null) return;
       greeted = true;
       clearTimeout(hello);
+      // Not queued: it answers a person and touches nothing the queue guards.
+      if (message.type === "kept") {
+        const ask = this.asked.get(message.id);
+        if (ask?.machineId === machine.id && this.links.get(machine.id) === link) ask.take(message);
+        return;
+      }
       // One queue a machine, across links, so a replaced link's claim cannot land behind the new one's hello.
       this.queue(machine.id, async () => {
         if (message.type === "hello") return this.welcome(link, message);
@@ -236,9 +283,9 @@ export class Hub {
     await pool.query("UPDATE agents SET env = NULL, args = NULL WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     const handed = await pool.query("SELECT a.id, a.workspace_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE h.id = $1 AND h.owner_id <> $2", [machine.id, machine.ownerId]);
     await pool.query(
-      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations, extensions, processes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) " +
-        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, processes = $11, removed_at = NULL, lost_at = NULL",
-      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true, hello.processes === true],
+      "INSERT INTO machines (id, name, owner_id, harnesses, seen_at, chats, docs, settings, automations, extensions, processes, launches) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) " +
+        "ON CONFLICT (id) DO UPDATE SET name = $2, owner_id = $3, harnesses = $4, seen_at = $5, chats = $6, docs = $7, settings = $8, automations = $9, extensions = $10, processes = $11, launches = $12, removed_at = NULL, lost_at = NULL",
+      [machine.id, clean(machine.name), machine.ownerId, JSON.stringify(harnesses), Date.now(), hello.chats === true, hello.docs === true, hello.settings === true, hello.automations === true, hello.extensions === true, hello.processes === true, hello.launches === true],
     );
     // Nor does its new owner take on what the earlier one accepted.
     for (const agent of handed.rows) {
@@ -248,6 +295,8 @@ export class Hub {
         await settleApprovals(unit, agent.workspace_id, agent.id, { type: "person", id: machine.ownerId }, true);
       });
     }
+    await pool.query("UPDATE machines SET says = $2 WHERE id = $1", [machine.id, hello.says === true]);
+    await unsaid(feed, machine.id);
     const older = this.links.get(machine.id);
     this.links.set(machine.id, link);
     older?.socket.close(TEAM_CLOSE_SUPERSEDED, "replaced by a newer link");
@@ -265,7 +314,11 @@ export class Hub {
     this.notify(machine.id);
   }
 
-  private async handle(link: Link, message: Exclude<TeamMachineMessage, { type: "hello" }>): Promise<void> {
+  command(machineId: string, message: Extract<TeamServerMessage, { type: "launch_command" }>): void {
+    this.send(machineId, message);
+  }
+
+  private async handle(link: Link, message: Exclude<TeamMachineMessage, { type: "hello" | "kept" }>): Promise<void> {
     const { feed } = this.options;
     const machineId = link.machine.id;
     const answer = (reply: TeamServerMessage): void => {
@@ -276,6 +329,11 @@ export class Hub {
       await this.options.pool.query("UPDATE machines SET harnesses = $2 WHERE id = $1", [machineId, JSON.stringify(harnesses)]);
       return this.notify(machineId);
     }
+    if (message.type === "said") return said(feed, machineId, message.id, message.run, message.outcome, this.tell);
+    if (message.type === "launches") return toldLaunches(feed, machineId, message.items);
+    if (message.type === "declared") return toldDeclared(feed, machineId, message.runId, message.items);
+    if (message.type === "launch_taken") return commandTaken(this.options.pool, machineId, message.id, feed.now());
+    if (message.type === "launch_result") return commandDone(feed, machineId, message);
     if (message.type === "claim") return answer({ type: "claimed", id: message.id, runs: await claimRuns(feed, machineId, message.max, this.tell, this.options.vault, this.options.identity) });
     let ack: Ack;
     if (message.type === "run_waiting") ack = await waitRun(feed, machineId, message.run, message.attempt, message.folder, message.by);
@@ -294,6 +352,7 @@ export class Hub {
       .query("UPDATE machines SET lost_at = $2 WHERE id = $1", [machineId, Date.now()])
       .catch((error: unknown) => this.options.onWarning(`link ${machineId}: ${String(error)}`));
     for (const dial of this.dials.values()) if (dial.machineId === machineId) dial.fail(offline());
+    for (const ask of this.asked.values()) if (ask.machineId === machineId) ask.fail(offline());
     this.onGone(machineId);
   }
 
@@ -319,6 +378,7 @@ export class Hub {
     this.closed = true;
     if (this.sweeper !== null) clearInterval(this.sweeper);
     for (const dial of this.dials.values()) dial.fail(offline());
+    for (const ask of this.asked.values()) ask.fail(offline());
     for (const socket of [...this.linkServer.clients, ...this.streamServer.clients]) socket.terminate();
     await Promise.all(this.queues.values());
   }

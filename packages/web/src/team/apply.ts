@@ -78,7 +78,7 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
       if (before === null || before.id !== event.data.id) return { patch: {} };
       // Cleared quiet hours are told by their absence from a whole row.
       const cleared = event.data.chainLimit !== undefined && event.data.quiet === undefined;
-      const workspace = { ...before, ...event.data, ...(cleared && { quiet: null }), role: before.role, pinned: before.pinned };
+      const workspace = { ...before, ...event.data, ...(cleared && { quiet: null }), ...(event.data.chainLimit !== undefined && event.data.avatar === undefined && { avatar: null }), role: before.role, pinned: before.pinned };
       const patch = { workspace, workspaces: upsert(held.workspaces, workspace) };
       // Every task's key carries the prefix.
       return workspace.prefix === before.prefix ? { patch } : { patch, reread: true };
@@ -94,8 +94,10 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
     case "project.created":
     case "project.changed":
     case "project.people": {
-      const { people: _people, ...project } = event.data;
-      const before = held.projects.find((one) => one.id === project.id);
+      const { people: _people, ...told } = event.data;
+      const before = held.projects.find((one) => one.id === told.id);
+      // An event says nothing of who follows it.
+      const project = { ...(before?.following !== undefined && { following: before.following }), ...told };
       // A project says its numbers changed often; the lists of who is where are read again only for what can move them.
       const moved = event.kind !== "project.changed" || before === undefined || (["name", "access", "mine", "manager", "leadId"] as const).some((key) => before[key] !== project[key]);
       const patch = { projects: upsert(held.projects, project), ...(moved && { peopleTick: held.peopleTick + 1 }) };

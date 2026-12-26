@@ -1,3 +1,4 @@
+import type { TeamServerMessage } from "@reemoat/protocol";
 import type pg from "pg";
 import { pauseAutopilots } from "./autopilots.js";
 import { dropCreator } from "./wakeups.js";
@@ -30,6 +31,8 @@ export interface Member {
 export interface Tell {
   cancel(machineId: string, runId: string): void;
   notify(machineId: string): void;
+  /** Passes words into a turn under way; absent where nothing can be said to a machine. */
+  say?(machineId: string, message: Extract<TeamServerMessage, { type: "say" }>): void;
 }
 
 const SELECT =
@@ -133,6 +136,10 @@ async function depart(unit: Unit, workspaceId: string, userId: string, tell: Tel
   await dropConsents(unit.db, workspaceId, userId);
   await pauseAutopilots(unit, workspaceId, { creator: userId });
   await dropCreator(unit, workspaceId, userId);
+  await unit.db.query("DELETE FROM quick_actions WHERE workspace_id = $1 AND owner_id = $2 AND visibility = 'private'", [workspaceId, userId]);
+  await unit.db.query("DELETE FROM pinned_agents WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId]);
+  await unit.db.query("DELETE FROM autopilot_collaborators c USING autopilots a WHERE a.id = c.autopilot_id AND a.workspace_id = $1 AND c.user_id = $2", [workspaceId, userId]);
+  await unit.db.query("UPDATE autopilots SET subscribers = array_remove(subscribers, $2) WHERE workspace_id = $1 AND $2 = ANY(subscribers)", [workspaceId, userId]);
   await leaveSquads(unit, workspaceId, userId);
   await forgetPerson(unit.db, workspaceId, userId);
 }
@@ -161,9 +168,15 @@ async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member
   await forget(unit, workspaceId, member.userId);
   await unplace(unit, workspaceId, member.userId);
   await dropPersonViews(unit, workspaceId, member.userId, true);
+  await unit.db.query("DELETE FROM project_followers WHERE workspace_id = $1 AND user_id = $2", [workspaceId, member.userId]);
   await unit.db.query("DELETE FROM members WHERE workspace_id = $1 AND user_id = $2", [workspaceId, member.userId]);
   await unit.emit(workspaceId, "member.removed", { userId: member.userId, name: member.name, email: member.email, role: member.role });
   unit.after(() => feed.kick(workspaceId, member.userId, FEED_LEFT));
+}
+
+/** A deleted account leaves whatever its role: its workspace has been given another owner where it needed one. */
+export async function expelDeleted(feed: Feed, unit: Unit, workspaceId: string, userId: string, tell: Tell): Promise<void> {
+  await expel(feed, unit, workspaceId, await held(unit.db, workspaceId, userId), tell);
 }
 
 export async function leaveWorkspace(feed: Feed, workspaceId: string, userId: string, tell: Tell): Promise<void> {

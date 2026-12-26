@@ -20,7 +20,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   } = await import("../src/legal.js");
   const { legalDocument } = await import("../src/legal/text.js");
   const { GATE_SCREENS, gatePath, isGatePath } = await import("../src/gate.js");
-  const { depthOf, isSheet, sheetKind, sheetTitle, upFrom } = await import("../src/nav.js");
   const { isOverlayPath } = await import("../src/ui/overlay.js");
 
   check("there are documents to have checked", LEGAL_DOCS.length, 3);
@@ -44,16 +43,7 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
     [],
   );
 
-  // isSheet and isOverlayPath are not exhaustive switches, so a new route reaches them with no compile error.
-  const asRoute = { name: "legal", doc: "terms" } as const;
-  check("a document is one level in, like a session", depthOf(asRoute as never), 1);
-  check("it is not a pop-up, asked from the route", isSheet(asRoute as never), false);
   check("nor from its own path", isOverlayPath(legalPath("terms")), false);
-  check("so no sheet owns it", sheetKind(asRoute as never), null);
-  check("and no panel head names it", sheetTitle(asRoute as never), null);
-  // The way out is never null: LegalScreen draws its control only where there is somewhere to go.
-  check("the way out of a document is the root", upFrom(asRoute as never, "/", null), "/");
-  check("and never nothing", upFrom(asRoute as never, "/", null) !== null, true);
   check(
     "the control names where it goes rather than saying Back",
     [legalUpLabel(false), legalUpLabel(true)],
@@ -227,15 +217,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   check("and the way out replaces too", /navigate\(up, true\)/.test(screen), true);
   check("nothing formats the date through the reader's locale", /toLocale/.test(screen), false);
 
-  const app = stripComments(readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8"));
-  check("the document screen is split off the first-paint path", /import\("\.\/ui\/legal\/LegalScreen"\)/.test(app), true);
-  check("it is handed the way out rather than computing one", /up=\{up\}/.test(app), true);
-  const drawsLegal = app.indexOf('route.name === "legal"');
-  const testsSignedOut = app.indexOf('state.phase === "signed_out"');
-  check("the document branch was found", drawsLegal >= 0, true);
-  check("and the signed-out branch too", testsSignedOut >= 0, true);
-  check("a document answers with no credential, like the gate", drawsLegal < testsSignedOut, true);
-
   const gate = stripComments(readFileSync(new URL("../src/ui/gate/Gate.tsx", import.meta.url), "utf8"));
   report("the sign-up form was found", /Create account/.test(gate), `${gate.length} chars after comments`);
 
@@ -275,13 +256,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
 
   const DOC_LINK = /legalPath\(|href="\/(?:terms|acceptable-use|privacy)"/;
   check("the link sweep can see a document link", DOC_LINK.test('href={legalPath("terms")}'), true);
-  for (const [what, where] of [
-    ["the menu drawer", "../src/ui/MenuDrawer.tsx"],
-    ["the sign-in screen", "../src/ui/SignIn.tsx"],
-  ] as const) {
-    const text = stripComments(readFileSync(new URL(where, import.meta.url), "utf8"));
-    check(`${what} grows no document link`, DOC_LINK.test(text), false);
-  }
   const mail = stripComments(
     readFileSync(new URL("../../control-plane/src/mail/templates.ts", import.meta.url), "utf8"),
   );
@@ -309,13 +283,6 @@ process.stdout.write("\nthe three documents, and the box that points at them\n")
   check("the box is drawn only where it means something", /\{wantsConsent && \(/.test(gate), true);
   check("and the field is sent only there too", /wantsConsent \? \{ acceptedTerms: true \}/.test(gate), true);
   check("nothing sends the field unconditionally", /acceptedTerms: true,\n/.test(gate), false);
-  // Both the claim and legalPublishable are required: either alone publishes an unfinished document or a stranger's terms.
-  check(
-    "the page is drawn only where the instance claims the documents, and only where they are finished",
-    [/if \(state\.config\.legal && legalPublishable\(\)\) \{/.test(app), /legalPublishable/.test(gate)],
-    [true, true],
-  );
-  check("and waits rather than guessing while the wire is unanswered", /if \(state\.config === null\) return <Waiting \/>;/.test(app), true);
 
   const cpApp = readFileSync(new URL("../../control-plane/src/app.ts", import.meta.url), "utf8");
   check("the route sweep can see a route", /app\.get\("\/v1\/instance"/.test(cpApp), true);

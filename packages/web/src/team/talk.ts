@@ -1,4 +1,5 @@
 /** Comments, mentions and history in words; no React, so the checks can run it. */
+import { failureWords } from "./usage/model";
 import { skippedWords } from "./processes/model";
 import type { Comment, HistoryEvent, MentionType, Outcome, Run, TimelineEntry } from "./types";
 
@@ -197,7 +198,7 @@ const HANDOFF_WHY: Record<string, string> = {
 export function systemWords(system: NonNullable<Comment["system"]>, who: string | null): string {
   // A delegated run is another task's, so who ran it may be unknown here.
   const whom = who ?? "an agent";
-  const detail = system.detail?.message ?? system.detail?.code?.replaceAll("_", " ") ?? "";
+  const detail = failureWords(system.detail?.code ?? "") ?? system.detail?.message ?? system.detail?.code?.replaceAll("_", " ") ?? "";
   const after = detail === "" ? "" : `: ${detail}`;
   switch (system.code) {
     case "squad_handoff":
@@ -206,6 +207,10 @@ export function systemWords(system: NonNullable<Comment["system"]>, who: string 
       return `Could not call ${system.targets?.join(", ") || "that agent"}.`;
     case "run_failed":
       return `${who === null ? "A run" : `${who}'s run`} failed${after}`;
+    case "connect_expired":
+      return "A request to connect an app ran out without an answer.";
+    case "connect_cancelled":
+      return "A request to connect an app was cancelled.";
     case "chain_limit":
       return "Not started: the chain of runs reached the workspace's limit. A person's comment or change starts it again.";
     case "not_started":
@@ -244,6 +249,10 @@ export function eventWords(event: HistoryEvent, names: Names): string {
     case "squad_handoff": {
       const round = typeof data["round"] === "number" && data["round"] > 1 ? ` (round ${data["round"]})` : "";
       return `${who} passed it to ${to === null ? "another member" : names.agent(to)}${round}`;
+    }
+    case "launch": {
+      const verb = data["action"] === "start" ? "started" : data["action"] === "stop" ? "stopped" : "restarted";
+      return `${who} ${verb} ${typeof data["name"] === "string" ? data["name"] : "a launch"}`;
     }
     case "step_handoff": {
       const handler = (data["handler"] ?? {}) as { type?: string; id?: string };

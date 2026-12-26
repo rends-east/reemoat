@@ -2,16 +2,10 @@
 paths:
   - src/peers/**
   - src/session.ts
-  - packages/web/src/peer.ts
-  - packages/web/src/ui/PeerMessage.tsx
-  - packages/web/src/ui/SentFile.tsx
   - scripts/daemoncheck.peer-messages.ts
   - scripts/daemoncheck.sent-files.ts
-  - scripts/relaycheck.peer-e2e.ts
   - packages/web/scripts/webcheck.peer-messages.ts
-  - packages/web/src/agentLinks.ts
   - packages/web/scripts/webcheck.agent-links.ts
-  - packages/web/src/ui/settings/AccountMessaging.tsx
   - packages/web/scripts/webcheck.permissions.ts
   - packages/control-plane/src/permissions.ts
 ---
@@ -98,7 +92,7 @@ structured half too.
   end and at a `/clear`.
 - **A picture is drawn alone** and opens in `ImageViewer`; its file line is the fallback for one
   that cannot be fetched (Q3.752, `web-transcript.md`).
-- The app ships before the daemons: an older app draws nothing for `file_sent`.
+- Clients ship before the daemons: an older one draws nothing for `file_sent`.
 
 ## Every message is acted on (Q2.243)
 
@@ -188,21 +182,13 @@ Account, machine, conversation — each only narrows; all three and the env must
   machine takes its switch from the `machine_key_missing` refusal's `detail`, pushed with
   an empty set.
 
-## The row
-
-`PeerMessageRow` draws left-aligned under *Message from*, never a `UserBubble`; `peerBody`
-unwraps the envelope. A notice is one faint line. Markdown; *Show all* mounts a fresh
-`Markdown` (the stream throttle would hold changed text back).
-
 ## Another machine (Q7.150)
 
 A link is a capability the target's Authority minted for this machine's key, scope
-`session:message` only, written whole into `peer_links` by the owner's app
+`session:message` only, written whole into `peer_links` by its owner
 (`PUT /peers/links`). This daemon never asks a control plane for one.
 
-- **Sending** is `peerRequest`: Noise_IK initiator with this machine's key (read per
-  request; a 409 can promote another), the link in `HELLO`, one `REQUEST`, one connection
-  each so the relay reads the link's row every time. One retry after `421`, never two.
+- **Sending** goes through the team server (`team-link.md`, `src/peers/server.ts`); the sessions of this machine are reached directly.
 - **Receiving**, `principal.link` names the sending machine from the capability's claims
   (all three or malformed); the body names only the session. `session:message` reaches
   `/peer/*` only; a person's capability never carries it.
@@ -212,21 +198,17 @@ A link is a capability the target's Authority minted for this machine's key, sco
   `MAX_REMOTE_REFUSAL_CHARS`. A notice is taken only when expected, once
   (`expectedNotices`). `remoteRowOf` re-reads a listing row: one naming a machine is
   dropped, an unknown status is idle (`compatibility.md` rule 2).
-- **Offline is not a refusal.** No tunnel, the relay's 421/502/504, the daemon's 503 or no
+- **Offline is not a refusal.** A 421/502/504 on the way, the daemon's 503 or no
   answer → `peer_outbox`, retried byte-identical 30 s to 10 min apart for 24 h. Retries
   wait out `rate_limited`, `busy`, `starting`, `queue_full`; a delivery cut by shutdown
   answers `503 shutting_down`, not `ended`; `duplicate` is an earlier try that landed and
   re-arms the idle notice. Any other refusal, or expiry, wakes the sender with a notice.
-  The relay queues nothing and the Authority holds none of it: only this daemon waits.
+  Nothing on the way queues it and the Authority holds none of it: only this daemon waits.
 - **No link back, no reply**: the envelope says so; `send_message` promises no notice it
   cannot deliver, nor one for a held message.
 
-## Handing machines their links (the app)
+## Handing machines their links
 
-At the end of each `resume` the store runs `LinkSync.syncAll`: per owned machine
-(enrolled, on the relay, not probing offline) `POST /v1/machines/:id/links`, then
-`PUT /peers/links` with the answer unread. `linkSyncDecision` is the whole pure rule:
-again when `linkTargets` changes (this client's count, never the control plane's), when
-the earliest pushed token has under 45 days, or after a day. A failure waits
-`LINK_RETRY_AFTER_MS`. A bare 404 means too old, remembered against `instanceId`, never
-the version label. No toast, no line under a switch, no links screen (Q3.675, Q3.676).
+`packages/web`'s `cp.ts` and `daemon.ts` carry the two calls (`POST /v1/machines/:id/links`, then
+`PUT /peers/links` with the answer unread); no page here makes them.
+

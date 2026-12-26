@@ -11,7 +11,7 @@ import { go, href, type Section } from "../route";
 import { Switcher } from "./Switcher";
 
 export const SECTION_NAME: Record<Section, string> = {
-  work: "Work", docs: "Documents", team: "Team", chat: "Chat", automations: "Automation", settings: "Settings", help: "Help",
+  work: "Work", docs: "Documents", team: "Team", chat: "Chat", automations: "Automation", settings: "Settings",
 };
 
 const MAIN: readonly [Section, ComponentType<{ size?: number | string; className?: string }>][] = [
@@ -33,7 +33,7 @@ function hasDraft(): boolean {
 }
 
 /** The narrow strip of sections; in the phone's drawer every icon carries its name. */
-export function Rail({ section, labelled }: { section: Section; labelled: boolean }): ReactNode {
+export function Rail({ section, page = "", labelled }: { section: Section; page?: string; labelled: boolean }): ReactNode {
   const { store, ui, state } = useApp();
   const { chats } = useChats(store.chat);
   const unreadWork = state.inbox?.filter((row) => row.unread).length ?? 0;
@@ -82,9 +82,9 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
         <span className="my-1 h-px w-6 shrink-0 bg-edge" />
         {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one)))}
         <span className="flex-1" />
-        {item("Limits", Gauge, () => go(href.section("settings")))}
-        {item("Help", CircleHelp, () => go(href.section("help")), section === "help")}
-        {item("Settings", Settings, () => go(href.section("settings")), section === "settings")}
+        {rightsOf(state.workspace?.role).write && item("Limits", Gauge, () => go(href.page("settings", "limits")), section === "settings" && page === "limits")}
+        {item("Help", CircleHelp, ui.help)}
+        {item("Settings", Settings, () => go(href.section("settings")), section === "settings" && page !== "limits")}
       </div>
       <AccountMenu />
     </nav>

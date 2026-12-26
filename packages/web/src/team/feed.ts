@@ -22,7 +22,12 @@ export interface FeedDeps {
   open(after: number, ticket: string): FeedSocket;
   /** Answers the call that unschedules it. */
   later(run: () => void, ms: number): () => void;
+  /** The same, for giving up on a socket that was opened and says nothing. */
+  watch?(run: () => void, ms: number): () => void;
 }
+
+/** Stops the following; `wake` dials again at once, from the last number taken. */
+export type Following = (() => void) & { wake?(): void };
 
 const LEFT = 4403;
 const DELETED = 4404;
@@ -31,6 +36,9 @@ const BEHIND = 4410;
 
 const RECONNECT_MIN_MS = 500;
 const RECONNECT_MAX_MS = 15_000;
+const SILENT_MS = 45_000;
+/** After the greeting the server says `alive` every 25 s of silence. */
+const DEAD_MS = 60_000;
 
 /** Numbers have no gaps and no repeats, so anything but the next one is a repeat or a loss. */
 export function feedStep(last: number, seq: number): "take" | "skip" | "gap" {
@@ -38,12 +46,14 @@ export function feedStep(last: number, seq: number): "take" | "skip" | "gap" {
 }
 
 /** Stays caught up across breaks, asking again from the last number taken. */
-export function follow(deps: FeedDeps, after: number, listener: FeedListener): () => void {
+export function follow(deps: FeedDeps, after: number, listener: FeedListener): Following {
   let last = after;
   let socket: FeedSocket | null = null;
   let unschedule = (): void => {};
   let delay = RECONNECT_MIN_MS;
   let closed = false;
+  let unwatch = (): void => {};
+  let dial = 0;
 
   const again = (): void => {
     if (closed) return;
@@ -54,6 +64,7 @@ export function follow(deps: FeedDeps, after: number, listener: FeedListener): (
   };
 
   const drop = (): void => {
+    unwatch();
     if (socket === null) return;
     socket.onmessage = null;
     socket.onclose = null;
@@ -62,11 +73,12 @@ export function follow(deps: FeedDeps, after: number, listener: FeedListener): (
   };
 
   const open = async (): Promise<void> => {
+    const mine = ++dial;
     let ticket: string;
     try {
       ticket = await deps.ticket();
     } catch (cause) {
-      if (closed) return;
+      if (closed || mine !== dial) return;
       const status = (cause as { status?: number }).status;
       if (status === 401) listener.refused();
       // Put out while disconnected: the workspace answers as one that does not exist.
@@ -74,11 +86,24 @@ export function follow(deps: FeedDeps, after: number, listener: FeedListener): (
       else again();
       return;
     }
-    if (closed) return;
+    if (closed || mine !== dial) return;
     drop();
     socket = deps.open(last, ticket);
+    const expect = (ms: number): void => {
+      unwatch = deps.watch?.(() => {
+        drop();
+        again();
+      }, ms) ?? unwatch;
+    };
+    expect(SILENT_MS);
+    let greeted = false;
     socket.onmessage = (message) => {
       const data = JSON.parse(String(message.data)) as { type: string } & FeedEvent;
+      if (data.type === "hello") greeted = true;
+      if (greeted) {
+        unwatch();
+        expect(DEAD_MS);
+      }
       if (data.type === "hello") {
         delay = RECONNECT_MIN_MS;
         listener.state(true);
@@ -116,5 +141,13 @@ export function follow(deps: FeedDeps, after: number, listener: FeedListener): (
   };
 
   void open();
-  return stop;
+  return Object.assign(() => stop(), {
+    wake: (): void => {
+      if (closed) return;
+      drop();
+      unschedule();
+      delay = RECONNECT_MIN_MS;
+      void open();
+    },
+  });
 }

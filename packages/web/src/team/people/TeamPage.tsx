@@ -19,14 +19,14 @@ export function Section({ title, first = false, children }: { title: string; fir
   );
 }
 
-export function TeamPage(): ReactNode {
+export function TeamPage({ person }: { person?: string | null }): ReactNode {
   const { state } = useApp();
   const rights = rightsOf(state.workspace?.role);
   return (
     <>
       <PageHeader title="Team" />
       <PageBody>
-        <Members />
+        <Members chosen={person ?? null} />
         {rights.people && <Invitations />}
         {rights.people && <ShareLink />}
         {rights.write && <Machines />}
