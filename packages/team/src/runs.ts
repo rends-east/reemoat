@@ -178,8 +178,8 @@ export async function queueRun(
   }
   const squadRole = squadId === null ? null : more.squadRole !== undefined ? more.squadRole : await roleIn(unit.db, squadId, agent.id);
   const { rows } = await unit.db.query(
-    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by, lead_project, quick) " +
-      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29, $30, $31) RETURNING *",
+    "INSERT INTO runs (id, workspace_id, task_id, agent_id, machine_id, status, started_by, queued_at, trigger_id, plan, thread, chain, by_run, wake, try, retry_of, resume_from, fresh, not_before, cause, chat_id, message_id, doc_id, fire_id, wakeup_id, rules, squad_id, squad_role, step, set_by, lead_project, quick, stoppers) " +
+      "VALUES ($1, $2, $3, $4, $5, 'queued', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, COALESCE($28, (SELECT status FROM tasks WHERE id = $3)), $29, $30, $31, ARRAY[$6]) RETURNING *",
     [
       newId("r"),
       workspaceId,
@@ -277,15 +277,15 @@ export async function heldRun(db: pg.PoolClient, sight: Sight, runId: string): P
 }
 
 /** A chat's run is its reader's to stop. */
-function mayStop(sight: Sight, run: Run, owner: string | undefined): boolean {
+function mayStop(sight: Sight, run: Run, held: pg.QueryResultRow | undefined): boolean {
   if (run.chatId !== null) return true;
-  return !guest(sight) && (sight.role === "owner" || sight.role === "admin" || run.startedBy === sight.userId || owner === sight.userId);
+  return !guest(sight) && (sight.role === "owner" || sight.role === "admin" || held?.owner_id === sight.userId || ((held?.stoppers ?? []) as string[]).includes(sight.userId));
 }
 
 export async function stampStop<T extends Run>(db: pg.PoolClient, sight: Sight, runs: T[]): Promise<T[]> {
-  const { rows } = await db.query("SELECT a.id, h.owner_id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.id = ANY($1)", [runs.map((run) => run.agentId)]);
-  const owners = new Map(rows.map((row) => [row.id as string, row.owner_id as string]));
-  return runs.map((run) => ({ ...run, canStop: !FINAL.has(run.status) && mayStop(sight, run, owners.get(run.agentId)) }));
+  const { rows } = await db.query("SELECT r.id, r.stoppers, h.owner_id FROM runs r JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = a.machine_id WHERE r.id = ANY($1)", [runs.map((run) => run.id)]);
+  const held = new Map(rows.map((row) => [row.id as string, row]));
+  return runs.map((run) => ({ ...run, canStop: !FINAL.has(run.status) && mayStop(sight, run, held.get(run.id)) }));
 }
 
 const stampOne = async (db: pg.PoolClient, sight: Sight, run: Run): Promise<Run> => (await stampStop(db, sight, [run]))[0]!;

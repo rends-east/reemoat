@@ -60,12 +60,18 @@ but three numbers. A tag `origin` does not have is looked for again in 6 hours.
 
 It does this only where the service manager runs it from a clean checkout with no commit of its own, on a fixed port,
 with `node`, `git` and `pnpm` to be found. It waits until no team run, no session in a turn, no agent install and no
-launch starting is under way, and claims nothing while it updates. A turn you start yourself during an update is cut
+launch starting is under way and no command you run in a session is going, and claims nothing while it updates. A turn you start yourself during an update is cut
 off by the restart.
 
 The update runs as a job of its own (a transient systemd unit, or a one-shot launchd job). Where the new release does
 not answer `GET /health` within 60 seconds, that job puts the commit before back and restarts, and that release is not
 tried again until the server names a higher one or the owner presses Try again.
+
+Before the checkout moves, everything the new release needs is fetched from `origin`, and the database is copied next to
+the update's state (`selfupdate/database`, one copy, removed after an update that works). Where either fails, nothing is
+changed. Going back puts the copy in place only when the new release raised the database's schema beyond what the old one
+reads; what was written after the copy was made is then lost. A checkout that stops halfway is put back to the commit
+before. If that fails too, the state says so, and the next start of the daemon or Try again puts it back first.
 
 The machine's page shows its owner the state, **Update now**, **Try again** and a switch. `REEMOAT_SELF_UPDATE=off` in
 `daemon.env` turns it off altogether. A daemon from before this is updated by hand with `deploy/deploy.sh`.
@@ -95,7 +101,7 @@ for their folder if another run holds it. What happens to them:
 - a run that never reached the machine is queued again, for up to 10 minutes;
 - a machine away for 3 hours loses its runs;
 - some failures are retried by themselves (a lost machine once, a provider network failure twice);
-- a person can retry or cancel.
+- a person can retry, and can cancel where they may: the agent's owner, whoever started the run or added to it, owners and admins.
 
 Before a run is handed out the server checks again that whoever started it may still do so and that both they and the
 machine's owner still see the project.

@@ -137,7 +137,7 @@ async function startOn(unit: Unit, doc: pg.QueryResultRow, wanted: Wanted, tell:
     const plan = [...(queued.plan as string[]), comment.id];
     const people = await unit.db.query("SELECT 1 FROM doc_comments WHERE id = ANY($1) AND by_type = 'person' LIMIT 1", [plan]);
     const chain = people.rowCount === 0 ? Math.max(queued.chain, wanted.chain) : 1;
-    const { rows } = await unit.db.query("UPDATE runs SET plan = $2, trigger_id = $3, started_by = $4, chain = $5 WHERE id = $1 RETURNING *", [queued.id, plan, comment.id, wanted.initiator, chain]);
+    const { rows } = await unit.db.query("UPDATE runs SET plan = $2, trigger_id = $3, started_by = $4, stoppers = array_append(array_remove(stoppers, $4), $4), chain = $5 WHERE id = $1 RETURNING *", [queued.id, plan, comment.id, wanted.initiator, chain]);
     await announceRun(unit, doc.workspace_id, runOf(rows[0]));
     return;
   }

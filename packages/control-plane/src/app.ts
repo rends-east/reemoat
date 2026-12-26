@@ -2419,6 +2419,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (refused !== null) return refused;
     const wanted = newKeyFields(body);
     if (typeof wanted === "string") return jsonError(c, 400, "bad_request", wanted);
+    const end = caller.key?.expiresAt ?? null;
+    if (end !== null && (wanted.days === null || (options.now ?? Date.now)() + wanted.days * DAY_MS > end)) {
+      return jsonError(c, 400, "bad_request", "a key made with an API key that has an end may not end later than it");
+    }
 
     // Counted after the wait above, or two requests at once would both find room for the last key.
     const live = Number(

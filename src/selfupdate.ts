@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join, resolve as absolute } from "node:path";
 
 import type { TeamSelfUpdate, TeamSelfUpdateState } from "@reemoat/protocol";
+
+import { SCHEMA_VERSION } from "./store/sqlite.js";
 
 const LOOK_MS = 60_000;
 const BUSY_LOOK_MS = 5_000;
@@ -12,6 +14,8 @@ const HELD_MAX_MS = 30 * 60_000;
 const MISSING_MS = 6 * 60 * 60_000;
 const UNREACHABLE_MS = 10 * 60_000;
 const GIT_MS = 60_000;
+const INSTALL_MS = 10 * 60_000;
+const LEFT = "the checkout is left half changed and could not be put back; Try again puts it back first";
 const OFF: ReadonlySet<string> = new Set(["off", "0", "false", "no", "never"]);
 const VERSION = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/;
 
@@ -27,6 +31,8 @@ export interface SelfUpdateOptions {
   root: string;
   dir: string;
   version: string;
+  /** The database file a newer release may stamp; null where there is none. */
+  db?: string | null;
   /** What /health answers on; 0 is a port nothing can ask. */
   port: () => number;
   env: NodeJS.ProcessEnv;
@@ -67,6 +73,8 @@ export class SelfUpdate {
   private reason = "";
   private heldSince: number | null = null;
   private supervised = false;
+  /** Once per start, and again on Try again. */
+  private mendTried = false;
   private missing: { version: string; until: number; why: string } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private looking: Promise<void> | null = null;
@@ -79,6 +87,7 @@ export class SelfUpdate {
     // Before anything is claimed: a helper still watching this daemon may yet restart it.
     if (this.helperAlive()) this.hold(true);
     this.again();
+    if (existsSync(this.file("broken"))) void this.look();
   }
 
   static start(options: SelfUpdateOptions): SelfUpdate {
@@ -114,6 +123,7 @@ export class SelfUpdate {
   async retry(): Promise<SelfUpdateView> {
     rmSync(this.file("failed"), { force: true });
     this.missing = null;
+    this.mendTried = false;
     await this.look();
     return this.view();
   }
@@ -224,12 +234,13 @@ export class SelfUpdate {
       else if (this.now() - this.heldSince > HELD_MAX_MS) this.options.hold(false);
       return this.set("updating");
     }
-    const wanted = this.wanted;
-    const newer = wanted !== null && newerVersion(wanted, this.options.version);
     const stop = (state: TeamSelfUpdateState, reason = ""): void => {
       this.hold(false);
       this.set(state, reason);
     };
+    if (existsSync(this.file("broken")) && !(await this.mend())) return stop("failed", LEFT);
+    const wanted = this.wanted;
+    const newer = wanted !== null && newerVersion(wanted, this.options.version);
     if (!this.view().enabled) return stop("off");
     if (wanted === null) return stop("current");
     if (!this.supervised) this.supervised = await this.runByService();
@@ -256,7 +267,8 @@ export class SelfUpdate {
     rmSync(this.file("ran"), { force: true });
     writeFileSync(this.file("started"), `${wanted} ${old} ${this.now()}\n`);
     try {
-      await this.launch(tools, [this.options.dir, wanted, sha, old]);
+      const db = this.options.db ?? null;
+      await this.launch(tools, [this.options.dir, wanted, sha, old, db === null ? "" : absolute(db)]);
     } catch (error) {
       rmSync(this.file("started"), { force: true });
       writeFileSync(this.file("failed"), `${wanted} the update helper could not be launched\n`);
@@ -267,10 +279,55 @@ export class SelfUpdate {
     this.set("updating");
   }
 
-  private run(command: string, args: string[], env: NodeJS.ProcessEnv = this.options.env): Promise<string> {
+  private run(command: string, args: string[], env: NodeJS.ProcessEnv = this.options.env, cwd?: string, timeout = GIT_MS): Promise<string> {
     return new Promise((resolve, reject) => {
-      execFile(command, args, { env: { ...env, GIT_TERMINAL_PROMPT: "0" }, timeout: GIT_MS }, (error, stdout) => (error === null ? resolve(stdout.trim()) : reject(error)));
+      execFile(command, args, { env: { ...env, GIT_TERMINAL_PROMPT: "0" }, cwd, timeout }, (error, stdout) => (error === null ? resolve(stdout.trim()) : reject(error)));
     });
+  }
+
+  /** True once no half-made checkout is left to undo. */
+  private async mend(): Promise<boolean> {
+    if (this.mendTried) return false;
+    this.mendTried = true;
+    try {
+      await this.putBack();
+    } catch (error) {
+      this.options.log(`self-update: ${LEFT} (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`);
+      return false;
+    }
+    rmSync(this.file("broken"), { force: true });
+    this.mendTried = false;
+    const failed = read(this.file("failed"))?.split(" ")[0];
+    if (failed !== undefined) writeFileSync(this.file("failed"), `${failed} the checkout stopped halfway, so it was put back\n`);
+    return true;
+  }
+
+  /** The helper's put_back, for a daemon that finds what a helper left. */
+  private async putBack(): Promise<void> {
+    const { root, env } = this.options;
+    const [before = "", commit = ""] = read(this.file("broken"))?.split(" ") ?? [];
+    const head = await this.git("rev-parse", "HEAD");
+    // Whole again, or moved by hand: not this update's to undo.
+    if ((head !== before && head !== commit) || (await this.git("status", "--porcelain")) === "") return;
+    if (head !== before) {
+      // Going back under a newer database needs this daemon stopped and the copy put in: a hand's work.
+      const takes = /SCHEMA_VERSION = (\d+);/.exec(await this.git("show", `${before}:src/store/sqlite.ts`))?.[1];
+      if (Number(takes) < SCHEMA_VERSION) throw new Error("the database is newer than the version before reads");
+    }
+    const kept = new Set(read(this.file("kept"))?.split("\n") ?? []);
+    const added = await this.git("diff", "--no-renames", "--name-only", "-z", "--diff-filter=A", before, commit);
+    for (const path of added.split("\0")) {
+      if (path === "" || kept.has(path) || (await this.git("--literal-pathspecs", "ls-files", "--others", "--", path)) === "") continue;
+      rmSync(join(root, path), { force: true });
+      try {
+        for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) rmdirSync(join(root, dir));
+      } catch {
+        // Not empty, so it stays.
+      }
+    }
+    await this.git("reset", "--quiet", "--hard", before);
+    if (head !== before) await this.run("pnpm", ["install", "--frozen-lockfile"], { ...env, PATH: this.toolPath() ?? env["PATH"] }, root, INSTALL_MS);
+    this.options.log("self-update: the checkout was left half changed and has been put back");
   }
 
   private git(...args: string[]): Promise<string> {

@@ -26,9 +26,9 @@ announced on a connection it opens anyway or read off a reply it already gets. `
 five `fetch` calls, each named in `plugins.md`, and the list is the property: `gatewaycheck`
 holds it, and only the gateway's two are on a session's path (`model-gateway.md`).
 
-**Updating a daemon is its owner's act**: never self-updated, told to update or sent a version;
-`deploy/deploy.sh` on the host is the mechanism and fleet rollout is a non-goal (Q7.42). The
-daemon *reports* what it is, and a verb that acts on a machine would have to argue with Q7.42.
+**Updating a daemon is its owner's act**: no control plane tells one to update; `deploy/deploy.sh` on the host is the
+mechanism and fleet rollout is a non-goal (Q7.42). One exception, which its owner can switch off: a daemon linked to a
+team server follows that server's release by itself (`docs/TEAM.md`). The daemon *reports* what it is.
 
 ## The four rules
 

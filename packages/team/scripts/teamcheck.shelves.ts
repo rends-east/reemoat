@@ -5,6 +5,7 @@ export async function shelves(): Promise<void> {
   const w = await world();
   try {
     await stops(w);
+    await shared(w);
     await folders(w);
   } finally {
     await w.close();
@@ -74,6 +75,100 @@ async function stops(w: World): Promise<void> {
   check("an agent stops nobody's run", (await stop(key, theirs.run))[0], 403);
   check("one that works is told to stop", await stop(bob, way.run), [200, null]);
   check("by a word to its machine", ((await tape.wait((message) => message.type === "cancel" || message.type === "run_cancel")) as any).run, way.run);
+}
+
+/** A run more than one person's words went into. */
+async function shared(w: World): Promise<void> {
+  const { people, api } = await team(w, "sh");
+  const [own, , bob, cat, gus] = people as [Person, Person, Person, Person, Person];
+  await api(own, "PATCH", `/members/${gus.id}`, { role: "member", projects: [] });
+  const mac = w.machine(bob, "mac-sh");
+  const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
+  tape.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [], settings: true });
+  await tape.wait((message) => message.type === "welcome");
+  const agent = (await api(bob, "POST", "/agents", { name: "Ada", machineId: mac.id, harness: "claude", cwd: "/tmp/x", maxRuns: 9, access: { mode: "public_to", targets: [{ type: "workspace" }] } })).body.id as string;
+  let asks = 0;
+  const ask = async (message: object): Promise<any> => {
+    const id = `q${++asks}`;
+    tape.send({ ...message, id });
+    return tape.wait((one) => one.id === id);
+  };
+  let working: any[] = [];
+  const begin = async (): Promise<any[]> => {
+    for (const run of working) await ask({ type: "run_finished", run: run.run, attempt: run.attempt, outcome: "succeeded", text: "ok", error: null });
+    const { runs } = await ask({ type: "claim", max: 9 });
+    working = runs;
+    for (const run of runs) await ask({ type: "run_started", run: run.run, attempt: run.attempt, session: `s_${run.run}` });
+    return runs;
+  };
+  const say = async (who: Person, task: string, text: string, parentId?: string): Promise<string> => (await api(who, "POST", `/tasks/${task}/comments`, { text, ...(parentId ? { parentId } : {}) })).body.comment.id;
+  const runs = async (task: string): Promise<any[]> => (await api(own, "GET", `/tasks/${task}`)).body.runs;
+  const task = async (title: string): Promise<string> => (await api(own, "POST", "/tasks", { title })).body.id;
+  const call = `[@Ada](mention://agent/${agent}) `;
+
+  const busy = await task("busy");
+  const top = await say(own, busy, `${call}one`);
+  const word = await say(cat, busy, `${call}two`, top);
+  const [joined] = await runs(busy);
+  check("two people's words wait in one run", [(await runs(busy)).length, joined.commentIds], [1, [top, word]]);
+  const may = async (who: Person, id: string): Promise<boolean> => (await api(who, "GET", `/tasks/${id}`)).body.runs[0].canStop;
+  check("both may stop it, and who said nothing may not", [await may(own, busy), await may(cat, busy), await may(gus, busy)], [true, true, false]);
+
+  const pair = await task("pair");
+  const first = await say(cat, pair, `${call}one`);
+  await say(gus, pair, `${call}two`, first);
+  const both = (await runs(pair))[0];
+  check("who started it keeps the right when another adds to it", [await may(cat, pair), code(await api(cat, "POST", `/runs/${both.id}/cancel`))], [true, [200, null]]);
+
+  // A deleted or changed word does not stop work of somebody else's that has begun.
+  const apart = await task("apart");
+  const start = await say(own, apart, `${call}build it`);
+  await begin();
+  const [live] = await runs(apart);
+  check("it has begun", live.status, "running");
+  const late = await say(cat, apart, "and test it", start);
+  const drop = await api(cat, "DELETE", `/comments/${late}`);
+  check("a word that came later and went leaves it be", [drop.status < 300, (await runs(apart)).find((run) => run.id === live.id).status], [true, "running"]);
+
+  const mixed = await task("mixed");
+  const root = await say(cat, mixed, `${call}build`);
+  const more = await say(gus, mixed, `${call}and paint`, root);
+  await begin();
+  const run = (await runs(mixed))[0];
+  check("a run of two has begun", [run.status, run.commentIds.length], ["running", 2]);
+  const same = async (): Promise<unknown[]> => {
+    const now = (await runs(mixed)).find((one) => one.id === run.id);
+    return [now.status, now.cancelling ?? false];
+  };
+  const cut = await api(gus, "PATCH", `/comments/${more}`, { text: `${call}and paint it red` });
+  check("one's changed word does not stop work another's is in too", [cut.status, await same()], [200, ["running", false]]);
+  check("the changed one is asked anew, once that is over", (await api(gus, "GET", `/tasks/${mixed}`)).body.runs.length >= 1, true);
+  check("nor does a deleted one", [(await api(gus, "DELETE", `/comments/${more}`)).status < 300, await same()], [true, ["running", false]]);
+  const lone = await task("lone");
+  const mistake = await say(cat, lone, `${call}delete everything`);
+  await begin();
+  await api(cat, "DELETE", `/comments/${mistake}`);
+  const halted = (await runs(lone))[0];
+  check("one's own alone is stopped with its word", halted.status === "cancelled" || halted.cancelling === true, true);
+
+  const hers = await task("hers");
+  await api(own, "PATCH", `/tasks/${hers}`, { agentId: agent });
+  await begin();
+  const [going] = await runs(hers);
+  await api(cat, "PATCH", `/tasks/${hers}`, { agentId: null });
+  check("a task taken from its agent by another leaves what runs", [going.status, (await runs(hers))[0].status, (await runs(hers))[0].cancelling ?? false], ["running", "running", false]);
+  const given = await task("given");
+  await api(own, "PATCH", `/tasks/${given}`, { agentId: agent });
+  const extra = await say(cat, given, "and mind the tests");
+  await begin();
+  const told = (await runs(given)).map((one) => [one.commentIds.includes(extra), one.status]);
+  await api(cat, "DELETE", `/comments/${extra}`);
+  const after = (await runs(given)).map((one) => [one.commentIds.includes(extra), one.status]);
+  check("a word added to what another gave the agent takes back its own run alone", [told, after], [[[true, "queued"], [false, "running"]], [[true, "cancelled"], [false, "running"]]]);
+  const waits = await task("waits");
+  await api(own, "PATCH", `/tasks/${waits}`, { agentId: agent });
+  await api(cat, "PATCH", `/tasks/${waits}`, { agentId: null });
+  check("and withdraws what had not begun", (await runs(waits))[0].status, "cancelled");
 }
 
 async function folders(w: World): Promise<void> {

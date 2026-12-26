@@ -110,7 +110,7 @@ async function handOn(unit: Unit, workspaceId: string, before: State | null, tas
   if ("reason" in may) return blocked(agentId, may.reason);
   if (handoff.squadId === null && before?.agentId === agentId) {
     const { rows } = await unit.db.query(
-      "UPDATE runs SET step = $3, set_by = $4, cause = 'step', started_by = $5 WHERE id = (SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND thread IS NULL ORDER BY ord DESC LIMIT 1) RETURNING *",
+      "UPDATE runs SET step = $3, set_by = $4, cause = 'step', started_by = $5, stoppers = array_append(array_remove(stoppers, $5), $5) WHERE id = (SELECT id FROM runs WHERE task_id = $1 AND agent_id = $2 AND status = 'queued' AND thread IS NULL ORDER BY ord DESC LIMIT 1) RETURNING *",
       [task.id, agentId, task.status, handoff.setBy, mover.userId],
     );
     if (rows[0] !== undefined) {

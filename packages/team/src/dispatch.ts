@@ -106,7 +106,7 @@ export async function startOn(unit: Unit, workspaceId: string, wanted: Wanted, t
     if (wanted.squadId !== undefined && queued.squad_id === null) {
       await unit.db.query("UPDATE runs SET squad_id = $2, squad_role = $3 WHERE id = $1", [queued.id, wanted.squadId, await roleIn(unit.db, wanted.squadId, agent.id)]);
     }
-    const { rows } = await unit.db.query("UPDATE runs SET plan = $2, trigger_id = $3, started_by = $4, chain = $5 WHERE id = $1 RETURNING *", [queued.id, plan, comment.id, wanted.initiator, chain]);
+    const { rows } = await unit.db.query("UPDATE runs SET plan = $2, trigger_id = $3, started_by = $4, stoppers = array_append(array_remove(stoppers, $4), $4), chain = $5 WHERE id = $1 RETURNING *", [queued.id, plan, comment.id, wanted.initiator, chain]);
     await announceRun(unit, workspaceId, runOf(rows[0]));
     return said("coalesced", null, queued.id);
   }

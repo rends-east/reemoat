@@ -139,8 +139,8 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET W/tasks/:t/comments` [run] reader. `?thread&since`.
 - `POST W/tasks/:t/comments` [run] reader. `{text, parentId?, kind?, suppressAgentIds?, fileIds?}`; a guest cannot call agents.
 - `POST W/tasks/:t/comments/preview` member. `{text, parentId?, commentId?}`; who it would start.
-- `PATCH W/comments/:c` its author. `{text, expectedRevision?, suppressAgentIds?, fileIds?}`.
-- `DELETE W/comments/:c` its author or staff. 204.
+- `PATCH W/comments/:c` its author. `{text, expectedRevision?, suppressAgentIds?, fileIds?}`. New words withdraw a waiting run that carries the comment and ask again; a run that has begun is under **Runs**.
+- `DELETE W/comments/:c` its author or staff. 204. A waiting run that carries it is withdrawn and asked again for the rest.
 - `POST W/comments/:c/pin` [run] member. Pins.
 - `DELETE W/comments/:c/pin` [run] member. Unpins.
 - `POST W/comments/:c/resolve` member. Resolves the thread.
@@ -151,7 +151,9 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET W/runs/:r` [run] reader. One run; a guest sees no text.
 - `GET W/runs/:r/events` member. `?after`; `{events, last}`, tool details masked for some.
 - `POST W/runs/:r/retry` member. `{fresh?}`; 202. It takes the place of what still waits there; where that is not yours to stop, 403 `run_stop_forbidden`.
-- `POST W/runs/:r/cancel`. Stops it. A task's, a document's or an autopilot's run: the agent's owner, who started it, owners and admins; anybody else who sees it 403 `run_stop_forbidden`. A chat's run is stopped by whoever has the chat. A run in an answer says `canStop`; the feed does not. `stopPrevious` on a move is refused the same way, and the move with it.
+- `POST W/runs/:r/cancel`. Stops it. A task's, a document's or an autopilot's run: the agent's owner, whoever started it or added to it (a comment or a step folded into a waiting run), owners and admins; anybody else who sees it 403 `run_stop_forbidden`. A chat's run is stopped by whoever has the chat. A run in an answer says `canStop`; the feed does not. `stopPrevious` on a move is refused the same way, and the move with it. A retried or handed-over run is a new one and starts with its own starter.
+- A changed or deleted comment takes back a run that has begun (claimed or running) only when whoever changed it may stop that run and no other person's comment is in it; else the run goes on. A deletion then starts nothing, and an edit asks again as for a run that is over.
+- Two exceptions to who may stop: taking a task from its agent, or handing its waiting run to another, withdraws a run that has not begun, for anybody who may change the task. Neither touches a run that has begun.
 - `POST W/runs/:r/reassign` member. `{agentId}`; a waiting run handed over, 201 the new one. The old one is cancelled with error `reassigned` and `movedTo`. 409 `run_not_queued`, `target_already_pending`.
 - `DELETE W/runs/:r/events` who reads the run whole, or staff. Clears its log; the run has `logCleared: {at, by}`. 409 `run_not_finished`.
 - `POST W/quick-tasks` member. `{text, agentId, projectId?, fileIds?}`; 202 `{run}`. The agent files the task; inbox kind `quick_task_done` or `quick_task_failed`.
@@ -282,7 +284,7 @@ A chat is read and written by its own person only.
   A condition is `{task|tasks, is}`, `{task, children: "done", stage?}`, `{run}` or `{reply: taskId, from?}`.
 - `PATCH W/chats/:c/wakeups/:k` [run], `POST .../:k/cancel` [run], `POST .../:k/restore|fire|retry` member. 409 `wakeup_over`, `not_restorable`.
 - `POST W/chats/:c/wakeups/silent` [run]. `{note, finish?}`; 204.
-- `GET|POST W/projects/:p/chat` member. The lead chat: `{agentId, ownerId, chat}`, or opened; 403 `chat_forbidden`.
+- `GET|POST W/projects/:p/chat` member. The lead chat: `{agentId, ownerId, chat}`, or opened; 403 `chat_forbidden`. Taking the lead off archives the chat and drops what waits in it; a turn already begun ends by itself and keeps its answer.
 - `POST W/projects/:p/chat/compact` member. `{compacted, summary}`; 409 `chat_busy`, `chat_unavailable`.
 - `GET|POST W/quick-actions`, `PATCH|DELETE W/quick-actions/:q` member. `{title, description?, text, target?: {type: agent|squad, id}, visibility?: public|private, status?, position?}`; shared ones by owner or admin; 409 `too_many_actions`.
 - `POST W/chats/:c/quick-actions/:q/run`, `POST W/tasks/:t/quick-actions/:q/run` member. Sends the text, or comments it with its target; 201.

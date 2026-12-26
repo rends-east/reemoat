@@ -101,19 +101,20 @@ async function notice(unit: Unit, chat: Row, text: string): Promise<void> {
   await unit.db.query("INSERT INTO messages (id, place, workspace_id, chat_id, author, kind, text, at) VALUES ($1, nextval('message_place'), $2, $3, 'agent', 'project_notice', $4, $5)", [newId("n"), chat.workspace_id, chat.id, text, Date.now()]);
 }
 
-/** Cancels what waits and tells the machines of what runs. */
-async function stopAll(unit: Unit, chatId: string, tell: Tell): Promise<void> {
-  const { rows } = await unit.db.query("SELECT * FROM runs WHERE chat_id = $1 AND status IN ('queued', 'claimed', 'waiting_folder', 'running')", [chatId]);
+/** Cancels what waits and, unless `finish`, tells the machines of what runs. */
+async function stopAll(unit: Unit, chatId: string, tell: Tell, finish: boolean): Promise<void> {
+  const live = finish ? "('queued')" : "('queued', 'claimed', 'waiting_folder', 'running')";
+  const { rows } = await unit.db.query(`SELECT * FROM runs WHERE chat_id = $1 AND status IN ${live}`, [chatId]);
   for (const run of rows) await stopRun(unit, run, tell.cancel);
 }
 
-/** The lead was taken off, or the project is going: the chat is archived and nothing of it runs on. */
-export async function endLead(unit: Unit, projectId: string, tell: Tell): Promise<void> {
+/** The lead was taken off, or the project is going: the chat is archived; with `finish` a turn already begun ends by itself. */
+export async function endLead(unit: Unit, projectId: string, tell: Tell, finish = false): Promise<void> {
   const chat = await chatOf(unit.db, await recordOf(unit.db, projectId));
   if (chat === undefined) return;
   await unit.db.query("UPDATE chats SET status = 'archived' WHERE id = $1", [chat.id]);
   await endChatWakeups(unit, chat.id, "lead_removed");
-  await stopAll(unit, chat.id, tell);
+  await stopAll(unit, chat.id, tell, finish);
   await unit.db.query("UPDATE checkins SET agent_id = NULL, next_at = NULL WHERE project_id = $1", [projectId]);
   await changed(unit, chat);
 }
@@ -128,7 +129,7 @@ export async function followLead(feed: Feed, workspaceId: string, projectId: str
     if (chat === undefined || project === undefined) return;
     const lead = leadOf(project);
     if (lead === record!.agent_id) return;
-    if (lead === null) return endLead(unit, projectId, tell);
+    if (lead === null) return endLead(unit, projectId, tell, true);
     await unit.db.query("UPDATE chats SET agent_id = $2, status = 'active' WHERE id = $1", [chat.id, lead]);
     await unit.db.query("UPDATE checkins SET agent_id = $2 WHERE project_id = $1", [projectId, lead]);
     if (chat.agent_id === lead) return changed(unit, chat);

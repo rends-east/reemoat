@@ -9,6 +9,7 @@ import type { Tell } from "./members.js";
 import { mentionsOf, type Mention } from "./mentions.js";
 import { autoArchive, edited } from "./notify.js";
 import { notFound, Refusal } from "./refusal.js";
+import { runOf, stampStop } from "./runs.js";
 import { guest, need, seenComment, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import type { Store } from "./store.js";
@@ -195,6 +196,19 @@ async function carrying(db: pg.PoolClient, commentId: string): Promise<pg.QueryR
   return (await db.query(`SELECT * FROM runs WHERE $1 = ANY(plan) AND ${LIVE} ORDER BY ord`, [commentId])).rows;
 }
 
+/** What a changed or deleted comment takes back: a begun run only if the editor may stop it and nobody but the comment's author had a part in it. */
+async function takenBack(db: pg.PoolClient, sight: Sight, comment: pg.QueryResultRow, runs: pg.QueryResultRow[]): Promise<pg.QueryResultRow[]> {
+  const stamped = await stampStop(db, sight, runs.map(runOf));
+  const theirs = "SELECT 1 FROM comments WHERE id = ANY($1) AND id <> $2 AND author_type = 'person' AND author_id <> $3 AND NOT deleted LIMIT 1";
+  const [commentId, author] = [comment.id as string, comment.author_type === "person" ? (comment.author_id as string) : sight.userId];
+  const alone = (run: pg.QueryResultRow): boolean => comment.author_type !== "person" || (run.stoppers as string[]).every((id) => id === author);
+  const taken: pg.QueryResultRow[] = [];
+  for (const [at, run] of runs.entries()) {
+    if (run.status === "queued" || (stamped[at]!.canStop === true && alone(run) && (await db.query(theirs, [run.plan, commentId, author])).rowCount === 0)) taken.push(run);
+  }
+  return taken;
+}
+
 export async function editComment(
   feed: Feed,
   store: Store | null,
@@ -239,7 +253,7 @@ export async function editComment(
     if (reworded) {
       if (!guest(sight)) await personActed(unit.db, held.task_id);
       await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
-      await withdraw(unit, workspaceId, await carrying(unit.db, commentId), commentId, tell);
+      await withdraw(unit, workspaceId, await takenBack(unit.db, sight, held, await carrying(unit.db, commentId)), commentId, tell);
       outcomes = await dispatch(unit, workspaceId, rows[0], tell, { suppress: wanted.suppress });
     }
     return { comment: seenComment(sight, await fullComment(unit.db, rows[0])), outcomes };
@@ -255,7 +269,7 @@ export async function deleteComment(feed: Feed, store: Store | null, workspaceId
     const held = await heldComment(unit.db, sight, commentId);
     if (held.deleted) throw notFound();
     if (!(held.author_type === "person" && held.author_id === userId)) need(sight, "owner", "admin");
-    const runs = await carrying(unit.db, commentId);
+    const runs = await takenBack(unit.db, sight, held, await carrying(unit.db, commentId));
     await unit.db.query("DELETE FROM held WHERE comment_id = $1", [commentId]);
     await discard(unit, store, "comment_id = $1", [commentId]);
     if (await answered(unit.db, commentId)) {

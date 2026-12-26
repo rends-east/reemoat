@@ -627,6 +627,7 @@ function workingHere(): string | null {
   if (teamRunner?.working === true || teamLink?.claimOut === true) return "a team run";
   const busy = registry.list().some((session) => ["starting", "running", "blocked"].includes(session.status));
   if (busy) return "a session in a turn";
+  if (commandRuns.liveCount > 0) return "a command running in a session";
   if (agentScriptGate.holder !== null) return "an agent install";
   return teamLaunches?.launching === true ? "a launch that is starting" : null;
 }
@@ -660,6 +661,7 @@ const server = serve({ fetch: app.fetch, hostname: host, port }, (info) => {
     root: fileURLToPath(new URL("..", import.meta.url)),
     dir: join(stateHome, "selfupdate"),
     version: DAEMON_VERSION,
+    db: dbPath === ":memory:" ? null : dbPath,
     port: () => listeningOn,
     env: process.env,
     busy: workingHere,
