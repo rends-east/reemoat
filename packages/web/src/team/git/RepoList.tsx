@@ -1,6 +1,6 @@
-import { Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Form, FormGroup, FormRow, Input, List, ListRow, Stack, Text, TextArea } from "@reemoat/ui";
+import { Form, FormGroup, FormRow, Input, ListRow, Stack, Text, TextArea } from "@reemoat/ui";
 import { Button } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import { ConfirmAct } from "../settings/kit";
@@ -23,21 +23,14 @@ export function RepoList({ workspace, writes }: { workspace: Workspace; writes: 
   };
   return (
     <Stack gap="s">
-      {repos.length === 0 ? (
-        <Text role="small" tone="muted" as="p">No repositories yet.</Text>
-      ) : (
-        <List label="Repositories">
-          {repos.map((repo, at) => (
-            <Row key={repo.url} repo={repo} writes={writes} onEdit={() => setEditing(at)} onRemove={() => remove(at)} />
-          ))}
-        </List>
-      )}
-      {writes && (
-        <Button size="sm" tone="ghost" onClick={() => setEditing("new")}>
-          <Plus size={13} aria-hidden />
-          Add repository
-        </Button>
-      )}
+      <FormGroup>
+        {repos.length === 0 ? (
+          <FormRow label={<Text tone="muted">No repositories yet.</Text>} />
+        ) : (
+          repos.map((repo, at) => <Row key={repo.url} repo={repo} writes={writes} onEdit={() => setEditing(at)} onRemove={() => remove(at)} />)
+        )}
+        {writes && <FormRow kind="act" label="Add repository" onPress={() => setEditing("new")} />}
+      </FormGroup>
       {editing !== null && <RepoForm workspace={workspace} at={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </Stack>
   );

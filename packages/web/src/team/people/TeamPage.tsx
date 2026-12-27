@@ -5,10 +5,10 @@ import { SECTION } from "../parts";
 import { AgentsPage } from "./Agents";
 import { MembersPage } from "./Members";
 
-export function Section({ title, first = false, children }: { title: string; first?: boolean; children: ReactNode }): ReactNode {
+export function Section({ title, note, first = false, children }: { title: string; note?: string; first?: boolean; children: ReactNode }): ReactNode {
   return (
     <div className={first ? "" : SECTION}>
-      <KitSection title={title}>{children}</KitSection>
+      <KitSection title={title} {...(note !== undefined && { note })}>{children}</KitSection>
     </div>
   );
 }

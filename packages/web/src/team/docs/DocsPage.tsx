@@ -1,6 +1,6 @@
 import { MoreMenu } from "../MoreMenu";
 import type { MenuItem } from "@reemoat/ui";
-import { Button as KitButton, List, ListRow, Section, UnreadCount } from "@reemoat/ui";
+import { Button as KitButton, Card, FormGroup, FormRow, List, ListRow, Section, Text, UnreadCount } from "@reemoat/ui";
 import { BookOpen, Copy, History as HistoryIcon, ListPlus, Lock, MessageSquare, MessageSquarePlus, PencilLine, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
@@ -71,10 +71,14 @@ function Landing(): ReactNode {
             </List>
           </Section>
         )}
-        {recent.length === 0 && docs.loaded && <p className="mt-6 text-sm text-muted">Nothing is written yet.</p>}
+        {recent.length === 0 && docs.loaded && (
+          <Section title="Recently changed">
+            <FormGroup><FormRow label={<Text tone="muted">Nothing is written yet.</Text>} /></FormGroup>
+          </Section>
+        )}
         {listed && (
           <Section title="All documents">
-            <DocTree openId={null} />
+            <Card><DocTree openId={null} /></Card>
           </Section>
         )}
       </PageBody>

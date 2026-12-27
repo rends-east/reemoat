@@ -72,7 +72,7 @@ function SkillNames({ agent }: { agent: AgentDetail }): ReactNode {
     };
   }, [store, w, agent.id, state.skillTick, state.extensionTick]);
   if (names === null) return <Skeleton rows={1} />;
-  return names.length === 0 ? <Text tone="muted" as="p">None given.</Text> : <Text wrap as="p">{names.join(" · ")}</Text>;
+  return <List><ListRow title={names.length === 0 ? <Text tone="muted">None given.</Text> : <Text wrap>{names.join(" · ")}</Text>} /></List>;
 }
 
 export function Overview({ agent, detail, docked }: { agent: Agent; detail: AgentDetail | null; docked: boolean }): ReactNode {

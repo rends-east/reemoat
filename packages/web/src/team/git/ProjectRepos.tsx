@@ -38,7 +38,8 @@ export function ProjectRepos({ projectId }: { projectId: string }): ReactNode {
       ) : list === "failed" ? (
         <Empty failed action={<Button size="sm" onClick={() => void store.git.loadResources(projectId)}>Retry</Button>}>The repositories did not load.</Empty>
       ) : (
-        <FormGroup {...(list.length === 0 ? { note: "None of its own: agents are told of the workspace's." } : {})}>
+        <FormGroup>
+          {list.length === 0 && <FormRow label={<Text tone="muted" wrap>None of its own: agents are told of the workspace's.</Text>} />}
           {list.map((one) => (
             <Row key={one.id} resource={one} onEdit={() => setEditing(one)} onRemove={() => remove(one.id)} />
           ))}

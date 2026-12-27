@@ -31,7 +31,8 @@ export function Plugins({ daemon, onChanged }: { daemon: MachineDaemon; onChange
   return (
     <Stack gap="s">
       {list.error !== null && <Failed error={list.error} retry={list.reload} />}
-      <FormGroup note={list.data.length === 0 ? "Nothing installed." : undefined}>
+      <FormGroup>
+        {list.data.length === 0 && <FormRow label={<Text tone="muted">Nothing installed.</Text>} />}
         {list.data.map((plugin) => (
           <FormRow
             key={plugin.id}

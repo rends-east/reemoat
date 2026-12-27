@@ -33,7 +33,7 @@ export function Connections(): ReactNode {
       ) : (
         <>
           {!held.configured && <Notice>{NOT_CONFIGURED}</Notice>}
-          {held.connections.length === 0 && (held.configured || !held.canManage) && <Text role="small" tone="muted" as="p">No token is connected.</Text>}
+          {held.connections.length === 0 && (held.configured || !held.canManage) && <FormGroup><FormRow label={<Text tone="muted">No token is connected.</Text>} /></FormGroup>}
           {held.connections.length > 0 && (
             <List label="Connections">
               {held.connections.map((one) => (

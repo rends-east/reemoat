@@ -33,12 +33,12 @@ export function MessagingPage(): ReactNode {
                   {bots.map((bot) => (
                     <BotCard key={bot.id} bot={bot} links={data.links} showAgent onKeys={takesKeys(bot.kind, bot.status, data.kinds) ? () => setConnecting({ agentId: bot.agentId, kind: bot.kind }) : null} onChanged={reload} />
                   ))}
-                  {may && (
-                    <FormGroup note={bots.length === 0 ? "Disconnected." : undefined}>
-                      <FormRow kind="act" label={bots.length === 0 ? `Connect ${kindName(kind)}` : "Connect another bot"} onPress={() => setConnecting({ kind })} />
+                  {(may || bots.length === 0) && (
+                    <FormGroup>
+                      {bots.length === 0 && <FormRow label={<Text tone="muted">Disconnected.</Text>} />}
+                      {may && <FormRow kind="act" label={bots.length === 0 ? `Connect ${kindName(kind)}` : "Connect another bot"} onPress={() => setConnecting({ kind })} />}
                     </FormGroup>
                   )}
-                  {!may && bots.length === 0 && <Text role="small" tone="muted" as="p">Disconnected.</Text>}
                 </Section>
               );
             })}
@@ -69,7 +69,6 @@ export function MessengerList({ agent }: { agent?: Agent }): ReactNode {
         Write to {agent === undefined ? "an agent" : agent.name} from a messenger. Each member links their own account, and what they write there runs as theirs.
       </Text>
       {!data.configured && <Text role="small" tone="danger" as="p">This server has no key to keep secrets under, so no bot can be connected. Its administrator sets REEMOAT_TEAM_SECRET_KEY.</Text>}
-      {bots.length === 0 && <Text tone="muted" as="p">Nothing is connected yet.</Text>}
       {kinds.map((kind) => (
         <Stack key={kind} gap="s">
           <Text role="heading">{kindName(kind)}</Text>
@@ -80,9 +79,10 @@ export function MessengerList({ agent }: { agent?: Agent }): ReactNode {
             ))}
         </Stack>
       ))}
-      {data.configured && mayAdd && (
+      {(bots.length === 0 || (data.configured && mayAdd)) && (
         <FormGroup>
-          <FormRow kind="act" label="Connect a bot" onPress={() => setConnecting(agent === undefined ? {} : { agentId: agent.id })} />
+          {bots.length === 0 && <FormRow label={<Text tone="muted">Nothing is connected yet.</Text>} />}
+          {data.configured && mayAdd && <FormRow kind="act" label="Connect a bot" onPress={() => setConnecting(agent === undefined ? {} : { agentId: agent.id })} />}
         </FormGroup>
       )}
       {connecting !== null && <ConnectDialog data={data} preset={connecting} onClose={() => setConnecting(null)} onChanged={reload} />}

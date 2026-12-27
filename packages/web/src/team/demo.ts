@@ -25,6 +25,7 @@ import { demoTools } from "./tools/demo";
 import { demoApps } from "./apps/demo";
 import { demoUsage } from "./usage/demo";
 import { demoMessengers } from "./messengers/demo";
+import { emptied } from "./demoEmpty";
 import { demoConnections } from "./connections/demo";
 import { demoPolicy } from "./machine/policy";
 import type { FeedListener } from "./feed";
@@ -361,5 +362,5 @@ export function createDemoClient(bulk = 0): TeamClient {
       return () => listeners.delete(listener);
     },
   };
-  return client;
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("empty") ? emptied(client) : client;
 }

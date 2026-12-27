@@ -127,19 +127,18 @@ function Calls({ accountId }: { accountId: string }): ReactNode {
     });
   useEffect(() => read(0), [store, w, accountId]);
   return (
-    <Section title="Calls">
+    <Section title="Calls" note={NO_CONTENTS}>
       <Stack gap="s">
         {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
         {calls === null ? (
           error === null && <Skeleton rows={3} />
         ) : calls.length === 0 ? (
-          <FormGroup note={NO_CONTENTS}>
+          <FormGroup>
             <FormRow label={<span className="text-muted">Nothing has been called.</span>} />
           </FormGroup>
         ) : (
           <>
             <AppCallList calls={calls} />
-            <Text role="small" tone="muted" as="p">{NO_CONTENTS}</Text>
           </>
         )}
         {more && (

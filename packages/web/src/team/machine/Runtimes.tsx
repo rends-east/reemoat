@@ -86,8 +86,8 @@ export function Runtimes({ machine, daemon }: { machine: Machine; daemon: Machin
 
   return (
     <Stack gap="s">
-      {ready.length === 0 && <Text role="small" tone="muted" as="p">No agent is set up yet. Open one below to install it and sign in.</Text>}
       <FormGroup>
+        {ready.length === 0 && <FormRow label={<Text tone="muted">No agent is set up yet. Open one below to install it and sign in.</Text>} />}
         {agents.flatMap((agent) => {
           const cli = versions[agent.id]?.cli;
           const version = agent.available ? cli?.version : null;

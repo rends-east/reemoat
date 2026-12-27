@@ -40,7 +40,7 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     ...made(20 * 60_000, tasks.find((task) => task.number === 14), "reaction", "g_reviewer", { actor: { type: "person", id: "u_mira" }, details: { to: "🎉" }, unreadKinds: ["reaction", "mentioned"] }),
     ...made(40 * 60_000, tasks.find((task) => task.number === 13), "quick_task_done", "g_builder", {}),
     {
-      taskId: "g_builder", agentId: "g_builder", key: "", title: "Builder", unread: true, kind: "quick_task_failed", level: "action_required", actor: { type: "agent", id: "g_builder" }, at: Date.now() - 30 * 60_000,
+      taskId: "g_scout", agentId: "g_scout", key: "", title: "Scout", unread: true, kind: "quick_task_failed", level: "action_required", actor: { type: "agent", id: "g_scout" }, at: Date.now() - 30 * 60_000,
       commentId: null, runId: null, excerpt: null, details: { title: asked.slice(0, 120), words: "I could not tell which board you mean: there are two projects with one.", asked }, snoozedUntil: null, archivedAt: null, target: {},
     },
   );

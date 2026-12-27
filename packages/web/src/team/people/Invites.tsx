@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import { useApp } from "../context";
-import { Checkbox, Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
+import { Button as KitButton, Checkbox, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
 import { copy, day, ROLE_NAME } from "../parts";
 import { href, shareable } from "../route";
 import type { Invitation, Link, Role } from "../types";
@@ -133,7 +133,7 @@ export function useInvitations(may: boolean): { list: Invitation[]; load: () => 
 
 export function PendingInvitations({ list, onChanged }: { list: readonly Invitation[]; onChanged: () => Promise<void> }): ReactNode {
   const { store } = useApp();
-  if (list.length === 0) return <p className="py-4 text-sm text-muted">No pending invitations.</p>;
+  if (list.length === 0) return <FormGroup><FormRow label={<Text tone="muted">No pending invitations.</Text>} /></FormGroup>;
   return (
     <SettingsGroup>
       <SettingsCard>

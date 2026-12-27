@@ -1,9 +1,8 @@
-import { FormGroup, FormRow, TaskRow } from "@reemoat/ui";
+import { FormGroup, FormRow, ListRow, QuietPick as KitPick, TaskRow, Text } from "@reemoat/ui";
 import { Archive, ArchiveRestore, ArrowLeft, Bell, BellRing, Lock, MoreHorizontal, PanelRight, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Badge, Button, Icon, IconButton } from "../../ui/bits";
+import { Button, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
-import { QuietPick } from "../../ui/kit/QuietPick";
 import { RowActions } from "../../ui/kit/RowActions";
 import type { ProjectPatch } from "../api";
 import { leadChat } from "../checkins/api";
@@ -158,11 +157,7 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
             {writes && <ProjectRepos projectId={project.id} />}
             {writes && <CheckinSection project={project} onPickLead={can.lead ? pickLead : null} />}
             <ProjectActivity key={project.id} projectId={project.id} />
-            {writes && (
-              <Section title="People">
-                <People project={project} editable={rights.people} />
-              </Section>
-            )}
+            {writes && <People project={project} editable={rights.people} />}
           </div>
         </div>
         {docked && (
@@ -194,7 +189,7 @@ function Tasks({ project }: { project: Project }): ReactNode {
   return (
     <Section title="Tasks">
       {own.length === 0 ? (
-        <p className="text-sm text-muted">No tasks in this project.</p>
+        <FormGroup><FormRow label={<Text tone="muted">No tasks in this project.</Text>} /></FormGroup>
       ) : (
         <>
           <FormGroup>
@@ -224,45 +219,34 @@ function People({ project, editable }: { project: Project; editable: boolean }):
     await store.refreshPeople();
   };
   return (
-    <div>
-      {project.access === "workspace" && <p className="mb-1 text-xs text-muted">Everybody but guests sees it. The list lets guests in, and stays if the project is closed.</p>}
-      <ul aria-label={`People of ${project.name}`}>
+    <Section title="People" {...(project.access === "workspace" && { note: "Everybody but guests sees it. The list lets guests in, and stays if the project is closed." })}>
+      <FormGroup>
+        {people.length === 0 && <FormRow label={<Text tone="muted">Nobody is listed.</Text>} />}
         {people.map((person) => {
           const name = person.name || person.email || "Somebody";
           return (
-            <li key={person.userId} className="group/row relative -mx-2 flex min-h-9 items-center gap-2 rounded-md px-2 pr-10 hover:bg-raised focus-within:bg-raised">
-              <PersonAvatar name={name} size={20} />
-              <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
-              {person.role === "guest" && <Badge>Guest</Badge>}
-              {editable && (
-                <RowActions
-                  label={`Actions for ${name}`}
-                  items={[
-                    { kind: "act", label: `Remove from ${project.name}`, icon: X, danger: true, onPick: () => void store.act((w) => store.client.removePerson(w, project.id, person.userId)).then(then) },
-                  ]}
-                />
-              )}
-            </li>
+            <ListRow
+              key={person.userId}
+              lead={<PersonAvatar name={name} size={20} />}
+              title={name}
+              {...(person.role === "guest" && { aside: "Guest" })}
+              {...(editable && {
+                menu: (
+                  <RowActions
+                    label={`Actions for ${name}`}
+                    items={[{ kind: "act", label: `Remove from ${project.name}`, icon: X, danger: true, onPick: () => void store.act((w) => store.client.removePerson(w, project.id, person.userId)).then(then) }]}
+                  />
+                ),
+              })}
+            />
           );
         })}
-      </ul>
-      {people.length === 0 && <p className="py-1 text-xs text-faint">Nobody is listed.</p>}
-      {editable && outside.length > 0 && (
-        <QuietPick
-          label="Add a person"
-          search
-          items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))}
-          value={null}
-          onChange={(userId) => void store.act((w) => store.client.addPeople(w, project.id, [userId])).then(then)}
-          trigger={
-            <>
-              <Icon as={Plus} size={14} />
-              <span>Add a person</span>
-            </>
-          }
-          className="text-muted"
-        />
-      )}
-    </div>
+        {editable && outside.length > 0 && (
+          <FormRow label="Add a person">
+            <KitPick look="words" align="right" search label="Add a person" items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))} value={null} onChange={(userId) => void store.act((w) => store.client.addPeople(w, project.id, [userId])).then(then)} trigger={<span>Choose</span>} />
+          </FormRow>
+        )}
+      </FormGroup>
+    </Section>
   );
 }

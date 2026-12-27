@@ -1,4 +1,4 @@
-import { FormGroup, FormRow } from "@reemoat/ui";
+import { FormGroup, FormRow, Text } from "@reemoat/ui";
 import { Copy, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -68,7 +68,7 @@ export function Firings({ autopilotId, onOpen }: { autopilotId: string; onOpen: 
   );
   const list = usePaged(read, auto.ticks.get(autopilotId) ?? 0);
   if (list.rows === null) return list.failed ? <Retry onRetry={list.reload}>The history did not load.</Retry> : <Skeleton rows={3} />;
-  if (list.rows.length === 0) return <p className="text-sm text-muted">It has not fired yet.</p>;
+  if (list.rows.length === 0) return <FormGroup><FormRow label={<Text tone="muted">It has not fired yet.</Text>} /></FormGroup>;
   return (
     <>
       <FormGroup>

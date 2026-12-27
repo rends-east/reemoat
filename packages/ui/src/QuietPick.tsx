@@ -158,7 +158,7 @@ export function QuietPick<T extends string>({
             <Mark
               size={look === "words" ? 14 : 12}
               className={
-                look === "chip" || look === "words" ? "text-faint" : `group-hover/quiet:text-faint group-focus-visible/quiet:text-faint ${open ? "text-faint" : "text-transparent"}`
+                look === "chip" || look === "words" ? "text-faint" : `absolute top-1/2 right-0.5 -translate-y-1/2 group-hover/quiet:text-faint group-focus-visible/quiet:text-faint ${open ? "text-faint" : "text-transparent"}`
               }
             />
           )

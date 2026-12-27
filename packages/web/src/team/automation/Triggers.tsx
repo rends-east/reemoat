@@ -19,7 +19,8 @@ export function Triggers({ autopilot, triggers, writes }: { autopilot: Autopilot
   const [form, setForm] = useState<{ kind: "schedule" | "webhook"; old: Trigger | null } | null>(null);
   return (
     <>
-      <FormGroup title="Triggers" note={triggers.length === 0 ? "No triggers: it runs only when somebody presses “Run now”." : undefined}>
+      <FormGroup title="Triggers">
+        {triggers.length === 0 && <FormRow label={<Text tone="muted" wrap>No triggers: it runs only when somebody presses “Run now”.</Text>} />}
         {triggers.map((trigger) => (
           <One key={trigger.id} autopilot={autopilot} trigger={trigger} writes={writes} onEdit={() => setForm({ kind: trigger.kind, old: trigger })} />
         ))}

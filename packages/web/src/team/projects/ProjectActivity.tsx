@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Button, Skeleton } from "../../ui/bits";
+import { FormRow, List, ListRow, Text } from "@reemoat/ui";
+import { Skeleton } from "../../ui/bits";
 import type { ActivityEntry } from "../api";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
@@ -32,32 +33,21 @@ export function ProjectActivity({ projectId }: { projectId: string }): ReactNode
     <Section title="Activity">
       {page === null ? (
         <Skeleton rows={3} />
-      ) : page.entries.length === 0 ? (
-        <p className="text-sm text-muted">Nothing has happened here yet.</p>
       ) : (
-        <>
-          <ul className="flex flex-col">
-            {page.entries.map((entry) => (
-              <li key={entry.id}>
-                <a href={href.task(entry.taskId)} className="tap flex min-h-9 items-center gap-2 rounded-md px-1 text-xs hover:bg-raised">
-                  <span className="w-14 shrink-0 text-faint tabular-nums">{entry.key}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">
-                      {entry.kind === "duplicate" ? duplicateWords(actorName(entry.actor as HistoryEvent["actor"] & Parameters<typeof actorName>[0], names), entry.data, names.task) : eventWords({ ...entry, type: "event" } as HistoryEvent, names)}
-                    </span>
-                    <span className="block truncate text-2xs text-muted">{entry.title}</span>
-                  </span>
-                  <span className="shrink-0 text-faint">{ago(entry.at)}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          {page.next !== null && (
-            <Button size="sm" tone="ghost" onClick={() => void load(page.next)}>
-              Show older
-            </Button>
-          )}
-        </>
+        <List>
+          {page.entries.length === 0 && <ListRow title={<Text tone="muted">Nothing has happened here yet.</Text>} />}
+          {page.entries.map((entry) => (
+            <ListRow
+              key={entry.id}
+              href={href.task(entry.taskId)}
+              lead={<span className="inline-block w-16 text-xs whitespace-nowrap text-faint tabular-nums">{entry.key}</span>}
+              title={<span className="block truncate text-xs">{entry.kind === "duplicate" ? duplicateWords(actorName(entry.actor as HistoryEvent["actor"] & Parameters<typeof actorName>[0], names), entry.data, names.task) : eventWords({ ...entry, type: "event" } as HistoryEvent, names)}</span>}
+              note={entry.title}
+              aside={ago(entry.at)}
+            />
+          ))}
+          {page.next !== null && <FormRow kind="act" label="Show older" onPress={() => void load(page.next)} />}
+        </List>
       )}
     </Section>
   );

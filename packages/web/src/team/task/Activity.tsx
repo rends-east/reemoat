@@ -1,4 +1,4 @@
-import { Segments } from "@reemoat/ui";
+import { FormGroup, FormRow, Segments, Text } from "@reemoat/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button, Empty, Skeleton } from "../../ui/bits";
 import { useNames } from "../comments/names";
@@ -90,7 +90,7 @@ export function Activity({ task, runs, folded }: { task: Task; runs: Run[]; fold
               </button>
             );
           })}
-          {items.length === 0 && <p className="px-1 text-sm text-muted">Nothing here yet.</p>}
+          {items.length === 0 && <FormGroup><FormRow label={<Text tone="muted">Nothing here yet.</Text>} /></FormGroup>}
         </div>
       )}
     </section>

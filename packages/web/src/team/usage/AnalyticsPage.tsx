@@ -1,4 +1,4 @@
-import { Segments } from "@reemoat/ui";
+import { Card, FormGroup, FormRow, Segments, Text } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { Skeleton } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
@@ -83,20 +83,20 @@ function Usage({ data }: { data: Analytics }): ReactNode {
         <div className="mb-2">
           <Choice label="Chart shows" names={MEASURE_NAME} value={measure} onChange={setMeasure} />
         </div>
-        <MeasureChart name={`${MEASURE_NAME[measure]} ${data.days >= 90 ? "by week" : "by day"}`} measure={measure} buckets={by} />
+        <Card><MeasureChart name={`${MEASURE_NAME[measure]} ${data.days >= 90 ? "by week" : "by day"}`} measure={measure} buckets={by} /></Card>
       </Section>
       <Section title="By agent">
-        <NumberTable
+        <Card><NumberTable
           label="By agent"
           head={["Agent", "Runs", "Tokens", "Cost", "Time"]}
           rows={data.agents.map((one) => [agent(one.agentId), one.runs, tokenWords(one.tokens), <Cost of={one} />, timeWords(one.seconds)])}
-        />
+        /></Card>
       </Section>
       <Section title="By model">
         {data.models.length === 0 ? (
-          <p className="text-sm text-muted">No run here reported its tokens.</p>
+          <FormGroup><FormRow label={<Text tone="muted">No run here reported its tokens.</Text>} /></FormGroup>
         ) : (
-          <NumberTable
+          <Card><NumberTable
             label="By model"
             head={["Model", ...TOKEN_KINDS.map((one) => one.name)]}
             rows={data.models.map((one) => [
@@ -106,7 +106,7 @@ function Usage({ data }: { data: Analytics }): ReactNode {
               </>,
               ...TOKEN_KINDS.map((kind) => countWords(one[kind.key])),
             ])}
-          />
+          /></Card>
         )}
       </Section>
     </>

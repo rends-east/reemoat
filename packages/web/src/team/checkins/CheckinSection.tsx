@@ -1,10 +1,10 @@
+import { FormGroup, FormRow } from "@reemoat/ui";
 import { Play } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
 import { Button, Dropdown, FIELD, Icon, LINK, Skeleton } from "../../ui/bits";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
-import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
 import { wakeWords } from "../inbox";
 import { Section } from "../people/TeamPage";
@@ -16,20 +16,14 @@ import type { CheckinPatch, CheckinView } from "./types";
 
 export function CheckinSection({ project, onPickLead }: { project: Project; onPickLead: (() => void) | null }): ReactNode {
   return (
-    <Section title="Check-ins">
-      <p className="mb-2 text-xs text-muted">The lead looks at the project on a schedule and writes in a chat only when something needs a person.</p>
+    <Section title="Check-ins" note="The lead looks at the project on a schedule and writes in a chat only when something needs a person.">
       {project.leadType === "agent" && project.leadId !== null ? (
         <Schedule key={project.id} projectId={project.id} />
       ) : (
-        <p className="text-sm text-muted">
-          Check-ins need an agent as the project's lead.
-          {onPickLead !== null && (
-            <>
-              {" "}
-              <button type="button" onClick={onPickLead} className={`tap ${LINK}`}>Choose a lead agent</button>
-            </>
-          )}
-        </p>
+        <FormGroup>
+          <FormRow label={<span className="text-muted">Check-ins need an agent as the project's lead.</span>} />
+          {onPickLead !== null && <FormRow kind="act" label="Choose a lead agent" onPress={onPickLead} />}
+        </FormGroup>
       )}
     </Section>
   );
@@ -58,8 +52,8 @@ function Schedule({ projectId }: { projectId: string }): ReactNode {
   }, [store, w, projectId, turn, state.checkinTick]);
 
   if (view === null) return <Skeleton rows={3} />;
-  if (view === "forbidden") return <p className="text-sm text-muted">{NOT_YOURS}</p>;
-  if (view === "failed") return <Retry onRetry={() => setTurn(turn + 1)}>The check-ins did not load.</Retry>;
+  if (view === "forbidden") return <FormGroup><FormRow label={<span className="text-muted">{NOT_YOURS}</span>} /></FormGroup>;
+  if (view === "failed") return <FormGroup><FormRow label={<span className="text-muted">The check-ins did not load.</span>} /><FormRow kind="act" label="Retry" onPress={() => setTurn(turn + 1)} /></FormGroup>;
   const { checkin } = view;
 
   const act = async (work: () => Promise<CheckinView>): Promise<void> => {
