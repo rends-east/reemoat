@@ -185,7 +185,7 @@ export function testMessage(a: { instance: string; sentBy: string }): Template {
 }
 
 export function securityNotice(a: { what: string; at: string }): Template {
-  const advice = "If this was not you, change your password, check your passkeys and authenticator under your account, and tell whoever runs this server.";
+  const advice = "If this was not you, change your password, check your sign-in methods under your account, and tell whoever runs this server.";
   return {
     subject: `${a.what} on ${PRODUCT}`,
     text: `${a.what}, ${a.at} UTC.\n\n${advice}\n`,

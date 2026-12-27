@@ -206,16 +206,17 @@ function Passkeys({ security, me, reload }: Shared): ReactNode {
   const api = useAccountApi();
   const { extras } = useApp();
   const { available, list, limit } = security.passkeys;
-  const usable = available && (passkeysSupported() || extras !== null);
+  const usable = passkeysSupported() || extras !== null;
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const removed = list.find((one) => one.id === removing);
+  if (!available) return null;
   return (
     <>
-      <SettingRow label="Passkeys" note={!available ? "Passkeys need this server at an https address." : !usable ? "This browser has no passkeys." : "Sign in with your fingerprint, face or a security key."}>
+      <SettingRow label="Passkeys" note={!usable ? "This browser has no passkeys." : "Sign in with your fingerprint, face or a security key."}>
         <Button size="sm" disabled={!usable || list.length >= limit} onClick={() => {
           setName("");
           setAdding(true);
@@ -354,10 +355,11 @@ export function SecuritySections(shared: Shared): ReactNode {
   const [off, setOff] = useState(false);
   const { security, me, reload } = shared;
   const { on } = security.twoFactor;
+  const passkeys = security.passkeys.available;
   return (
     <SettingsGroup
       title="Two-step verification"
-      note={on ? "Signing in asks for a second step: your app, a passkey or a recovery code." : undefined}
+      note={on ? `Signing in asks for a second step: your app, ${passkeys ? "a passkey, " : ""}or a recovery code.`.replace(", or", " or") : undefined}
       action={
         on && (
           <Inline gap="xs">
@@ -389,7 +391,7 @@ export function SecuritySections(shared: Shared): ReactNode {
           setOff(false);
           reload();
         }}>
-          <Text tone="muted" as="p">The authenticator app, your passkeys and the recovery codes go.</Text>
+          <Text tone="muted" as="p">{passkeys ? "The authenticator app, your passkeys and the recovery codes go." : "The authenticator app and the recovery codes go."}</Text>
         </Prove>
       )}
     </SettingsGroup>

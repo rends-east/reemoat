@@ -74,7 +74,7 @@ dial it. What that means if you run Reemoat today:
 - Workspaces with members and roles, agents placed on machines, a queue of runs, tasks, chats, documents, autopilots,
   squads, skills, tool servers and connected apps, messengers, git hosts and programs outside over `/mcp`. See
   `docs/TEAM.md`.
-- Sign-in with Google, a second factor and passkeys, and a name and picture of your own.
+- Sign-in with Google, a second factor and passkeys (off unless `REEMOAT_CP_PASSKEYS=on`), and a name and picture of your own.
 
 ### Fixed
 

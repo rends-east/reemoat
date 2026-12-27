@@ -282,6 +282,7 @@ const app = createControlPlaneApp({
   legalDocuments,
   secretKey,
   google: googleClientId !== "" && googleClientSecret !== "" ? { clientId: googleClientId, clientSecret: googleClientSecret } : null,
+  passkeys: (process.env["REEMOAT_CP_PASSKEYS"] ?? "").trim().toLowerCase() === "on",
   passkeyRpId: (process.env["REEMOAT_CP_PASSKEY_RP_ID"] ?? "").trim().toLowerCase() || null,
   teamKey: (process.env["REEMOAT_CP_TEAM_KEY"] ?? "").trim() || null,
 });

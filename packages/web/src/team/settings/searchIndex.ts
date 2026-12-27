@@ -14,7 +14,7 @@ export const ENTRIES: readonly Entry[] = [
   { section: "profile", title: "Name", note: "The name you sign in with" },
   { section: "profile", title: "Email", note: "Where a password reset goes" },
   { section: "profile", title: "Sign-in", note: "Password and Google account" },
-  { section: "profile", title: "Two-step verification", note: "Authenticator app, passkeys, recovery codes" },
+  { section: "profile", title: "Two-step verification", note: "Authenticator app, recovery codes" },
   { section: "profile", title: "Sessions", note: "Where you are signed in" },
   { section: "profile", title: "Delete account", note: "Danger zone" },
   { section: "appearance", title: "Mode", note: "Light, dark or as the system" },

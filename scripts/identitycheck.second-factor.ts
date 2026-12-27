@@ -169,6 +169,7 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
     tokenTtlSeconds: 300,
     trustedProxyHops: 1,
     secretKey: "k".repeat(40),
+    passkeys: true,
     now: clock,
     google: {
       clientId: CLIENT,
@@ -346,6 +347,30 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   const made = await register(kit.token, laptop, proofOf);
   check("the first passkey is a second factor, with recovery codes", [made.status, (made.body["recoveryCodes"] as string[]).length], [201, 10]);
   check("so the password now asks for it", (await ask("POST", "/v1/login", null, { name: "kit", password: PASSWORD }, {}, calm)).detail["methods"], ["passkey", "recovery"]);
+
+  // ---- passkeys switched off, over the same rows
+  {
+    const { passkeys: _on, ...without } = options;
+    const off = createControlPlaneApp(without);
+    elsewhere();
+    check("switched off, the page is offered none", ((await ask("GET", "/v1/instance", null, undefined, {}, off)).body["signIn"] as { passkeys?: true } | undefined)?.passkeys ?? null, null);
+    check(
+      "none can be begun, by anybody",
+      [
+        said(await ask("POST", "/v1/passkey/begin", null, undefined, {}, off)),
+        said(await ask("POST", "/v1/me/proof/passkey", kit.token, undefined, {}, off)),
+        said(await ask("POST", "/v1/me/passkeys/begin", kit.token, { proof: proofOf }, {}, off)),
+      ],
+      Array.from({ length: 3 }, () => [409, "passkeys_unavailable"]),
+    );
+    elsewhere();
+    const shut = await ask("POST", "/v1/login", null, { name: "kit", password: PASSWORD }, {}, off);
+    check("the password alone still does not sign in, and only a recovery code is asked for", [...said(shut), shut.detail["methods"]], [403, "two_factor_required", ["recovery"]]);
+    const spare = (made.body["recoveryCodes"] as string[])[9];
+    check("which signs in", (await ask("POST", "/v1/login/second", null, { challenge: shut.detail["challenge"], method: "recovery", code: spare }, {}, off)).status, 200);
+    check("and the passkey is kept for when they are back on", (db.prepare("SELECT count(*) AS n FROM user_passkeys WHERE user_id = ?").get(kit.id) as { n: number }).n, 1);
+    elsewhere();
+  }
 
   const begin = async (path = "/v1/passkey/begin", body?: unknown, token: string | null = null): Promise<{ ceremony: string; challenge: string }> => {
     const start = await ask("POST", path, token, body, {}, calm);

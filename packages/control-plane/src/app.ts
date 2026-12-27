@@ -307,6 +307,8 @@ export interface ControlPlaneOptions {
   google?: GoogleOptions | null;
   /** A parent of the public address's host; anything else is ignored. */
   passkeyRpId?: string | null;
+  /** REEMOAT_CP_PASSKEYS=on: without it no passkey is offered or accepted. */
+  passkeys?: boolean;
   /** REEMOAT_CP_TEAM_KEY: what the team server asks which accounts are live with. */
   teamKey?: string | null;
   /** The clock of the sign-in steps, for a check. */
@@ -584,7 +586,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const clock = options.now ?? Date.now;
   const sealKey = sealingKey(options.secretKey ?? null);
   const google = options.google === undefined || options.google === null ? null : Google.create(options.google);
-  const party = (): RelyingParty | null => relyingParty(publicOrigin(), options.passkeyRpId ?? null);
+  const party = (): RelyingParty | null => options.passkeys !== true ? null : relyingParty(publicOrigin(), options.passkeyRpId ?? null);
   // Google redirects only to https or to this computer, and the flow's cookie is Secure.
   const googleOrigin = (): string | null => {
     if (google === null) return null;

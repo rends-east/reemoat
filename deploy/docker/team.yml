@@ -50,6 +50,7 @@ services:
       - /tmp:mode=1777,size=64m
     env_file:
       # Further REEMOAT_CP_* settings go in the same file: mail, REEMOAT_CP_GOOGLE_CLIENT_ID and _SECRET, REEMOAT_CP_PASSKEY_RP_ID.
+      # Passkeys are off unless REEMOAT_CP_PASSKEYS=on.
       - ${REEMOAT_TEAM_ENV_FILE:?run deploy/team.sh}
     environment:
       REEMOAT_CP_HOST: "0.0.0.0"

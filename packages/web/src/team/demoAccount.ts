@@ -144,7 +144,7 @@ export function demoAccount(): AccountApi {
     security: async (): Promise<Security> => ({
       hasPassword: true,
       twoFactor: { available: true, on: factor(), totp, recoveryLeft: factor() ? recoveryLeft : 0, methods: [...(totp ? ["totp"] : []), ...(passkeys.length > 0 ? ["passkey"] : []), ...(factor() ? ["recovery"] : [])] },
-      passkeys: { available: true, limit: 20, list: passkeys.map((one) => ({ ...one })) },
+      passkeys: { available: false, limit: 20, list: passkeys.map((one) => ({ ...one })) },
       google: { available: true, linked },
       picture,
     }),

@@ -121,7 +121,7 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
             users.reload();
           }}
         >
-          <Text tone="muted" as="p">For somebody locked out. Their authenticator, passkeys and recovery codes go, and every sign-in of theirs ends.</Text>
+          <Text tone="muted" as="p">For somebody locked out. Their second step and recovery codes go, and every sign-in of theirs ends.</Text>
         </Ask>
       )}
       {asking?.act === "delete" && (

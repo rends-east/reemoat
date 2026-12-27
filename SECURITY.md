@@ -107,7 +107,7 @@ and their signature where one is set, before they act. Messengers are dialled ou
 
 ## Accounts
 
-Passwords, with a login throttle; optionally Google sign-in, an authenticator app and passkeys. Changes that could take an
+Passwords, with a login throttle; optionally Google sign-in, an authenticator app and passkeys (off unless `REEMOAT_CP_PASSKEYS=on`). Changes that could take an
 account ask for proof again. Identity keeps, per sign-in, an address and a `User-Agent`. There is no access log of who
 opened which machine.
 Whoever can run commands on the server's host can turn an account's second step off (`deploy/team.sh two-factor-off`,
