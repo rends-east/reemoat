@@ -1,3 +1,9 @@
+import { realpathSync } from "node:fs";
+import { tmp } from "./tmp.js";
+
+// Before any module of the daemon is loaded: the checks write into the home folder, which a sandbox forbids and another run shares.
+process.env["HOME"] = realpathSync(tmp("reemoat-home-"));
+
 let failures = 0;
 
 export function check(name: string, got: unknown, want: unknown): void {

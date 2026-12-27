@@ -1,10 +1,11 @@
 ---
 paths:
   - src/acp/*
-  - src/session.ts
   - packages/web/src/ui/tail.ts
   - packages/web/src/elicitation.ts
   - packages/web/src/permission.ts
+also:
+  - src/session.ts
   - scripts/pincheck.ts
 ---
 

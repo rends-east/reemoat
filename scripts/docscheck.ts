@@ -399,7 +399,8 @@ for (const f of ruleFiles) {
   const globs = [...(fm[1] ?? "").matchAll(/^\s*-\s+(.+?)\s*$/gm)]
     .map((m) => m[1])
     .filter((g): g is string => g !== undefined);
-  if (globs.length === 0) {
+  // `also:` names files for scripts/rules-for.ts alone; Claude Code loads a rule by `paths:`.
+  if (!/^paths:\n(?:\s*#.*\n)*\s+- /m.test(fm[1] ?? "")) {
     failures += 1;
     process.stdout.write(`  FAIL  .claude/rules/${f} declares no paths:, so it loads on every session\n`);
     continue;
@@ -411,7 +412,7 @@ for (const f of ruleFiles) {
   }
 }
 process.stdout.write(`  note  ${ruleFiles.length} rules, ${globCount} globs, ${repoFiles.length} files to match against\n`);
-check("every paths: glob matches a real file", deadGlobs, []);
+check("every paths: and also: glob matches a real file", deadGlobs, []);
 
 process.stdout.write("\nwhat is kept and not run\n");
 

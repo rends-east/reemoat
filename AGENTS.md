@@ -10,17 +10,25 @@ This file is for every coding agent. `CLAUDE.md` only imports it.
 ## Before you change or review a file
 
 What must hold in one area is in `.claude/rules/*.md`: how its parts depend on each other, and the mistakes that no
-compiler or check reports. Claude Code is given a rule when it reads a file the rule covers. **Any other program finds
-them itself**, before its first edit and before it judges a diff:
+compiler or check reports. Ask for the rules of your files once, before the first edit and before you judge a diff:
 
 ```bash
-node scripts/rules-for.ts packages/team/src/labels.ts src/team/link.ts   # files or folders you will change
+node scripts/rules-for.ts packages/team/src/labels.ts src/team/link.ts   # the files you will change, or ask about
 node scripts/rules-for.ts                                                # what is changed and not committed, for a review
 ```
 
-It prints the rules that cover them, nearest first, with their headings. Read those whose subject your work touches: a
-short one whole, a long one up to its first heading and then by headings; and again after your context was compacted. A
-question about how something works is answered from the same files.
+Short rules come whole. Of a long one come its statements, each with its line: open the lines of those your work touches
+(`sed -n '32,42p'`), all of them in one command, and not the file. Name files rather than folders. Ask again when the work
+moves to another area, or after your context was compacted. Claude Code is given some rules when it opens a file with
+Read; the script names every one.
+
+**In a review** read the diff whole, then hold it against every statement printed and every invariant below, one by one,
+also for a new file that no rule names yet. Whatever the review did not cover, the last line of the answer names: silence
+is read as "looked, and found nothing".
+
+**Search before you read.** Several files run to thousands of lines (`src/{registry,server,session}.ts`, both `app.ts`,
+`docs/DECISIONS.md` to 49,000), and a line of the API documents to 1,800 characters: find the symbol with `rg -n`, cut what
+a search prints (`| cut -c1-200`), and read the lines around it rather than the file.
 
 ## Layout
 
@@ -93,6 +101,7 @@ only grows.
 |---|---|
 | A route, field, limit or feed kind of the team server | `docs/TEAM-API.md` |
 | A route of the daemon or of identity | `docs/API.md`, whose headings and the README count the routes |
+| An event or type the page copies by hand, as in `src/events.ts` | the copy in `packages/web/src/wire.ts`; `webcheck` compares the two |
 | A feed kind | `sight.ts`, and `apply.ts` or the store on the page |
 | What a person using it would notice | a line under `## [Unreleased]` in `CHANGELOG.md`, with no Q-number |
 | Something a rule describes | that rule |
@@ -107,20 +116,22 @@ it fail before the change where you can. All are `pnpm <name>`; `pnpm install` f
 | Check | Covers |
 |---|---|
 | `typecheck` | types |
-| `daemoncheck` | the daemon: routes, store, sessions, permissions, files, plugins, the team link |
+| `daemoncheck [part...]` | the daemon: routes, store, sessions, permissions, files, plugins, the team link. All of it takes four minutes, a part some seconds |
 | `foldercheck` | a person's folder while an agent works beside it, with real git |
-| `teamcheck [part...]` | the team server and `src/team` from outside, against a real PostgreSQL (docker, or `REEMOAT_TEAM_TEST_DATABASE_URL`). Name the parts you touched: `PARTS` in `packages/team/scripts/teamcheck.ts` |
+| `teamcheck [part...]` | the team server and `src/team` from outside, against a real PostgreSQL (docker, or `REEMOAT_TEAM_TEST_DATABASE_URL`). Its parts are in `packages/team/scripts/teamcheck.ts` |
 | `identitycheck`, `authcheck` | the identity server; token verification and enrollment |
 | `webcheck` | `packages/web` and `packages/ui` |
 | `gatewaycheck`, `protocolcheck`, `boardcheck`, `clicheck` | the model gateway; `packages/protocol`; `packages/board`; `packages/cli` |
 | `docscheck` | docs, rules, cited decisions and symbols, route counts, comment length |
 | `pincheck`, `deploycheck` | versions written in more than one place; `deploy/` and the release scripts |
 
-`pnpm check` runs them all in turn and is slow; `imagecheck` and `gitfloor` need the network and are not part of it.
-`daemoncheck` writes into the home folder. In a sandbox, or beside another copy of it, run `HOME=$(mktemp -d) pnpm
-daemoncheck` from the start; the same goes for `pnpm check`.
+**Name the parts you touched**: `grep -l <symbol> scripts/daemoncheck.*.ts packages/team/scripts/teamcheck.*.ts` finds
+them, and `pnpm -s daemoncheck team-link tasks | grep -v '^  ok'` leaves what failed and the verdict. All of `daemoncheck`
+is for a change to what every part stands on (`session.ts`, `registry.ts`, `events.ts`, `server.ts`), once, at the end; CI
+runs all of everything. `pnpm check` is all of them in turn, and slow; `imagecheck` and `gitfloor` need the network and are
+not part of it.
 
-To run the parts by hand: `pnpm cp` (identity, 7888), `pnpm --filter @reemoat/team team` (7890, with
+To run the product by hand: `pnpm cp` (identity, 7888), `pnpm --filter @reemoat/team team` (7890, with
 `REEMOAT_TEAM_DATABASE_URL` and `REEMOAT_TEAM_IDENTITY_URL`), `pnpm web` (the page, with `REEMOAT_TEAM_DEV_URL`),
 `pnpm daemon` (see `.env.example`), `pnpm harness --agent codex --prompt "hi"` (a bare session). Deploying is a separate
 act, and nothing does it on a push.

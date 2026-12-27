@@ -36791,9 +36791,11 @@ store's own chmod fails silently and the signing key lives there.
 ### Q4.137 — How are Codex and other programs given what Claude Code reads by itself?
 
 **Decision.** `AGENTS.md` is the one text for every coding agent, and `CLAUDE.md` holds a single line that imports it.
-The rules stay where they are, in `.claude/rules/`, and `scripts/rules-for.ts` prints which of them cover given files,
-or what is changed and not committed. `AGENTS.md` tells a program that is not given rules to run it before its first
-edit and before it judges a diff.
+The rules stay where they are, in `.claude/rules/`, and `scripts/rules-for.ts` prints what covers given files, or what
+is changed and not committed: a short rule whole, of a long one each statement with its line, so that a program opens
+the lines it needs and not the file. A rule's `also:` names files for that script alone; Claude Code loads a rule by
+`paths:`. `AGENTS.md` tells a program to run the script before its first edit and before it judges a diff.
+`daemoncheck` takes the parts to run, and gives itself a home folder of its own.
 
 **Why.** Codex reads `AGENTS.md` and knows neither `CLAUDE.md` nor `paths:`, so it was given nothing here and found
 `CLAUDE.md` only when it looked. Claude Code reads `CLAUDE.md` alone. Two texts would have drifted, and `docscheck` can
@@ -36803,18 +36805,23 @@ hold one line to be an import.
 folder below is not loaded, and of a file of 46 KB what lay past about 32 KB was cut with no word of it. Hence the
 budget of 16,000 bytes in `docscheck`, which also leaves room for a person's own file.
 
-Eleven tasks of this repository, run by both programs on the text before and after, 180 runs in all. **Three of the
-tasks were kept apart from the text, which was frozen before either program ran them**: Codex (`gpt-6.3-astra`) went
-from 1 of 9 to 8 of 9 and found 28 planted defects of 30 where it had found 17; Claude Code (`claude-opus-5-6`) passed
-all 9 both times. On the eight tasks the text was written from, Codex went from 41 of 48 to 24 of 24 and Claude Code
-from 47 of 48 to 24 of 24. Every one of the 66 runs on the new text asked `rules-for.ts` before its first edit; on the
-old one Codex had read a rule it needed in 24 of 57. The price is Codex's: 18% more time and 20% more uncached input.
-For Claude Code the cost rose by 5%, within the noise. The rule is no guarantee: the one held-out failure had read the
-rule that names what it missed.
+Eleven tasks of this repository, on the text before and after. Codex (`gpt-6.3-astra`) passed 42 runs of 57 before and
+21 of 22 after, and found 41 planted defects of 60 before and 28 of 30 after; Claude Code (`claude-opus-5-6`) passed 56
+of 57 and 11 of 11. Printing whole rules had cost Codex 20% more uncached input than the old text; the digest and the
+parts of `daemoncheck` took that back, to 2% less for Codex and 2% less money for Claude Code, neither told from zero.
+A twelfth task, a review written after the text was frozen, **told no difference**: both programs found 12 planted
+defects of 15 on either text, and missed the page's copy of an event. The line about `packages/web/src/wire.ts` was
+added for that, after which Codex named it in 3 runs of 3.
+
+**Known limitation.** On the three reviews among the eleven Codex names every defect or leaves out all those of access
+and secrets together, on every wording tried, and its answer does not say so. A sentence that asked for them by name
+made it worse (29 of 45 in place of 40) and was taken out. A review that has to cover security goes to Claude Code,
+which named every such defect.
 
 **Rejected.** Rules copied into an `AGENTS.md` per folder: Codex does not load them from the root, and one rule covers
 files of several packages. A link in place of the import: a Windows checkout makes a text file of it. All the rules in
-one file: 330 KB, ten times what Codex reads.
+one file: 330 KB, ten times what Codex reads. A digest of every rule, short ones too: reviews found 10 planted defects
+of 15 with it.
 
 **Status.** Current.
 

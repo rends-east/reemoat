@@ -3,6 +3,7 @@ paths:
   - packages/web/src/agents.ts
   - packages/web/src/ui/agentCard.ts
   - src/acp/systems.ts
+also:
   - packages/control-plane/src/app.ts
 ---
 

@@ -4,15 +4,16 @@ paths:
   - packages/control-plane/src/settings.ts
   - packages/control-plane/src/registration.ts
   - packages/control-plane/src/main.ts
-  - packages/control-plane/src/store.ts
   - packages/control-plane/src/schema.sql
   - packages/control-plane/scripts/cpctl.ts
-  - packages/web/src/cp.ts
   - packages/web/src/gate.ts
   - packages/web/src/instance.ts
   - packages/web/src/ui/SignIn.tsx
   - packages/web/src/ui/gate/*
   - packages/web/src/team/PasswordWall.tsx
+also:
+  - packages/control-plane/src/store.ts
+  - packages/web/src/cp.ts
 ---
 
 ## Commands
