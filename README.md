@@ -99,9 +99,9 @@ pnpm check                                # every check, one after another
 | `docs/API.md` | The HTTP surface of the daemon and the identity server, 206 routes |
 | `docs/PLUGINS.md` | Writing a plugin for a machine |
 | `docs/RELEASING.md` | Versions and what a tag does |
-| `docs/DECISIONS.md` | Why it is built this way: 1289 entries, a record that includes what was since removed |
+| `docs/DECISIONS.md` | Why it is built this way: 1290 entries, a record that includes what was since removed |
 | `deploy/README.md` | Deploying and updating |
-| `CLAUDE.md`, `.claude/rules/` | What you need to change the code |
+| `AGENTS.md`, `.claude/rules/` | What you need to change the code |
 | `legacy/README.md` | What is kept and not run |
 | `CHANGELOG.md` | What changed |
 | `SECURITY.md` | The trust model, and how to report |

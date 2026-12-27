@@ -7,7 +7,10 @@ paths:
   - packages/team/src/hub.ts
   - packages/team/src/starts.ts
   - packages/team/src/limits.ts
+  - packages/team/src/assign.ts
+  - packages/team/src/chatwakeups.ts
   - src/team/runner.ts
+  - src/team/finished.ts
 ---
 
 ## Runs, the queue and wakes

@@ -135,8 +135,8 @@ every read, so a presence test would refuse every installed plugin at the next s
   `boundedName` trims, collapses whitespace, strips C0/C1, bidi and zero-width controls
   (`U+061C`, `U+200B`, `U+2060`, `U+FEFF`, `U+00AD`, which `\s` misses), and cuts at
   `MAX_HARNESS_NAME_CHARS` by character, never through a surrogate pair.
-- **Every sentence naming a harness takes `nameOf`**: `hostable` and `choiceRefusal`
-  default to `agentLabel`, which answers a raw id.
+- **Every sentence naming a harness takes `nameOf`**: `hostable`
+  defaults to `agentLabel`, which answers a raw id.
 - The `http` notice is a fact about a `system ` line, never a harness argv.
 - **A plugin adds a harness and a provider, never an agent.** `standalone` is removed from
   `HarnessContribution`, `AgentAvailability`, `wire.ts` and `startsBare`, which answers
@@ -145,8 +145,6 @@ every read, so a presence test would refuse every installed plugin at the next s
 - **`AgentRouting.pinsModel` absent means `true`**, the opposite of
   `SystemInfo.routable`: a daemon too old to send it has no contributed harness. It lets
   the client express `hostable`'s fourth arm.
-- `supportingHarnesses` takes the listing, never `AGENT_IDS`. `harnessSubline` falls back
-  to the plugin's name.
 - **A contributed harness reaches stance `no_login`, never `unchecked`**: the daemon sends
   `login: {blocked: "no_flow", …}`; without it `agentStance(true, null, undefined)`
   answers `unchecked`.

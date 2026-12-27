@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { basename, join as joined, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Holds the documentation to what it claims: the CLAUDE.md budget, Q-citations, DECISIONS.md symbols against source, the index counts, rule globs, and comments of two lines at most. */
+/** Holds the documentation to what it claims: the AGENTS.md budget, Q-citations, DECISIONS.md symbols against source, the index counts, rule globs, and comments of two lines at most. */
 
 const root = new URL("../", import.meta.url);
-const ROOT = fileURLToPath(root);
+// A Windows checkout has backslashes and CRLF; everything below compares with "/" and "\n".
+const join = (...parts: string[]): string => joined(...parts).replaceAll(sep, "/");
+const textOf = (path: string): string => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+const ROOT = join(fileURLToPath(root));
 let failures = 0;
 
 function check(name: string, got: unknown, want: unknown): void {
@@ -19,11 +22,11 @@ function check(name: string, got: unknown, want: unknown): void {
 }
 
 function read(rel: string): string {
-  return readFileSync(join(ROOT, rel), "utf8");
+  return textOf(join(ROOT, rel));
 }
 
-/** The only copy of the ceiling, matching the limit at which Claude Code itself warns. */
-const MAX_CLAUDE_MD_CHARS = 150_000;
+/** The only copy of the ceiling. Codex cuts what is past 32 KiB without a word. */
+const MAX_AGENTS_MD_BYTES = 16_000;
 
 /** Per-rule ceiling: every rule matching a file is loaded on each Read of it, so a rule at the wall wants cutting, not raising (Q4.130). */
 const MAX_RULE_CHARS: number | null = 15_000;
@@ -60,10 +63,11 @@ const allFiles = [
 const sourceFiles = allFiles.filter((p) => SOURCE_EXT.test(p) && !p.includes("/docs/") && p !== SELF);
 // The record cites what is kept and not run as well, so a symbol of it still resolves; no other check here reads `legacy/`.
 const kept = walk(join(ROOT, "legacy")).filter((p) => SOURCE_EXT.test(p));
-const corpus = [...sourceFiles, ...kept].map((p) => readFileSync(p, "utf8")).join("\n");
+const corpus = [...sourceFiles, ...kept].map((p) => textOf(p)).join("\n");
 
 const decisions = read("docs/DECISIONS.md");
-const claudeMd = read("CLAUDE.md");
+// CLAUDE.md only imports it, for Claude Code; every other program reads it by itself.
+const agentsMd = read("AGENTS.md");
 const readme = read("README.md");
 
 const RULES_DIR = join(ROOT, ".claude/rules");
@@ -73,32 +77,20 @@ const ruleFiles = existsSync(RULES_DIR)
 
 process.stdout.write("\nthe budget, and the one place it is written down\n");
 
-const chars = claudeMd.length;
-const pct = Math.round((chars / MAX_CLAUDE_MD_CHARS) * 100);
-process.stdout.write(
-  `  note  CLAUDE.md is ${chars.toLocaleString("en-US")} chars, ${pct}% of ${MAX_CLAUDE_MD_CHARS.toLocaleString("en-US")}\n`,
-);
-check(`CLAUDE.md is within ${MAX_CLAUDE_MD_CHARS.toLocaleString("en-US")} chars`, chars <= MAX_CLAUDE_MD_CHARS, true);
-
-// Any digit form of the ceiling in CLAUDE.md is a second copy; searched by value so changing the constant keeps this honest.
-const forms = [
-  String(MAX_CLAUDE_MD_CHARS),
-  MAX_CLAUDE_MD_CHARS.toLocaleString("en-US"),
-  `${MAX_CLAUDE_MD_CHARS / 1000}k`,
-  `${(MAX_CLAUDE_MD_CHARS / 1000).toFixed(1)}k`,
-];
-const restated = forms.filter((f) => claudeMd.includes(f));
-check("CLAUDE.md does not restate the budget as a literal", restated, []);
+check("CLAUDE.md is the import of AGENTS.md", read("CLAUDE.md").trim(), "@AGENTS.md");
+const bytes = Buffer.byteLength(agentsMd);
+process.stdout.write(`  note  AGENTS.md is ${bytes.toLocaleString("en-US")} bytes of ${MAX_AGENTS_MD_BYTES.toLocaleString("en-US")}\n`);
+check("AGENTS.md is within its budget", bytes <= MAX_AGENTS_MD_BYTES, true);
 
 for (const f of ruleFiles) {
-  const n = readFileSync(join(RULES_DIR, f), "utf8").length;
+  const n = textOf(join(RULES_DIR, f)).length;
   if (MAX_RULE_CHARS === null) continue;
   check(`.claude/rules/${f} is within ${MAX_RULE_CHARS} chars`, n <= MAX_RULE_CHARS, true);
 }
 if (ruleFiles.length > 0) {
-  const total = ruleFiles.reduce((a, f) => a + readFileSync(join(RULES_DIR, f), "utf8").length, 0);
+  const total = ruleFiles.reduce((a, f) => a + textOf(join(RULES_DIR, f)).length, 0);
   const sized = ruleFiles
-    .map((f) => [f, readFileSync(join(RULES_DIR, f), "utf8").length] as const)
+    .map((f) => [f, textOf(join(RULES_DIR, f)).length] as const)
     .sort((a, b) => b[1] - a[1]);
   const worst = sized[0] ?? (["none", 0] as const);
   const headroom =
@@ -123,14 +115,14 @@ const KNOWN_DUPLICATE_NUMBERS: string[] = [];
 
 // ROOT_FILES is spread in, so a document added there is citation-checked with no second edit; CHANGELOG.md is deliberately out.
 const citers: Array<[string, string]> = [
-  ["CLAUDE.md", claudeMd],
+  ["AGENTS.md", agentsMd],
   // Under /docs/, so outside the corpus: listed so its citations are still checked.
   ["docs/RELEASING.md", read("docs/RELEASING.md")],
   ...ROOT_FILES.filter((f) => existsSync(join(ROOT, f))).map((f) => [f, read(f)] as [string, string]),
-  ...ruleFiles.map((f) => [`.claude/rules/${f}`, readFileSync(join(RULES_DIR, f), "utf8")] as [string, string]),
+  ...ruleFiles.map((f) => [`.claude/rules/${f}`, textOf(join(RULES_DIR, f))] as [string, string]),
   ...sourceFiles
     .filter((p) => /\.(ts|tsx)$/.test(p))
-    .map((p) => [relative(ROOT, p), readFileSync(p, "utf8")] as [string, string]),
+    .map((p) => [relative(ROOT, p).replaceAll(sep, "/"), textOf(p)] as [string, string]),
 ];
 
 const dangling: string[] = [];
@@ -258,6 +250,20 @@ if (unresolved.length > 0) {
   process.stdout.write(`  debt  ${unresolved.length} cited symbols still resolve to nothing; see CITED_BUT_UNRESOLVED\n`);
 }
 
+/** Named by a rule and not this tree's: the adapters' and platforms' own, what was declined, and this script's. */
+const RULES_FOREIGN = new Set([
+  "shouldEmitToolCall", "yoloMode", "StringOrVec", "defaultAuthMethodId", "promptQueueing",
+  "ReferenceError", "requiresKey", "MAX_RULE_CHARS", "SOURCE_DIRS", "claudeCliPath", "startAcpServer",
+]);
+const live = sourceFiles.map((p) => textOf(p)).join("\n");
+const staleInRules = ruleFiles.flatMap((f) =>
+  [...textOf(join(RULES_DIR, f)).matchAll(/`([^`\n]+)`/g)]
+    .map((m) => (m[1] ?? "").replace(/\(.*\)$/, "").split(".").pop() ?? "")
+    .filter((s) => looksLikeSymbol(s) && !FOREIGN.has(s) && !RULES_FOREIGN.has(s) && !live.includes(s))
+    .map((s) => `${s} (${f})`),
+);
+check("no rule names what the running code no longer has", [...new Set(staleInRules)], []);
+
 process.stdout.write("\nthe index, against the headings it describes\n");
 
 const perGroup = new Map<string, number>();
@@ -297,10 +303,6 @@ if (explained) {
   check("the explained total is the real one", Number(explained[1] ?? -1), headingList.length);
   check("the one-depth count it contrasts with is the real one", Number(explained[2] ?? -1), shallowHeadings);
 }
-
-const inClaudeMd = /`docs\/DECISIONS\.md`\*\*\s*—\s*(\d+)\s*entries/.exec(claudeMd);
-check("CLAUDE.md quotes an entry count", inClaudeMd !== null, true);
-if (inClaudeMd) check("CLAUDE.md's entry count is the real one", Number(inClaudeMd[1] ?? -1), headingList.length);
 
 const inReadme = /`docs\/DECISIONS\.md`[^\n]*?\b(\d+)\s+entries/.exec(readme);
 check("README.md quotes an entry count", inReadme !== null, true);
@@ -372,7 +374,7 @@ process.stdout.write("\nevery rule, and whether it can ever arrive\n");
 
 check("there are rule files at all", ruleFiles.length > 0, true);
 
-const repoFiles = allFiles.map((p) => relative(ROOT, p));
+const repoFiles = allFiles.map((p) => relative(ROOT, p).replaceAll(sep, "/"));
 /** The subset of glob syntax these rules use: `*` within a segment, `**` across. */
 function globToRe(g: string): RegExp {
   const re = g
@@ -387,7 +389,7 @@ function globToRe(g: string): RegExp {
 const deadGlobs: string[] = [];
 let globCount = 0;
 for (const f of ruleFiles) {
-  const text = readFileSync(join(RULES_DIR, f), "utf8");
+  const text = textOf(join(RULES_DIR, f));
   const fm = /^---\n([\s\S]*?)\n---/.exec(text);
   if (!fm) {
     failures += 1;
@@ -418,7 +420,7 @@ const LEGACY_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:[
 check("an import into legacy/ or a relay folder is seen", ['from "../legacy/a.js"', 'await import("../../legacy/b")', 'from "./relay/a.js"', 'from "./legacy.js"'].map((one) => LEGACY_IMPORT.test(one)), [true, true, true, false]);
 check(
   "nothing that runs imports from legacy/ or a relay folder",
-  allFiles.filter((p) => /\.(?:tsx?|mts|m?js|cjs)$/.test(p) && p !== SELF && LEGACY_IMPORT.test(readFileSync(p, "utf8"))).map((p) => relative(ROOT, p)),
+  allFiles.filter((p) => /\.(?:tsx?|mts|m?js|cjs)$/.test(p) && p !== SELF && LEGACY_IMPORT.test(textOf(p))).map((p) => relative(ROOT, p).replaceAll(sep, "/")),
   [],
 );
 
@@ -484,7 +486,7 @@ for (const p of commented) {
   const syntax = commentSyntax(p);
   if (syntax === null) continue;
   commentFiles += 1;
-  for (const at of longComments(readFileSync(p, "utf8"), syntax)) tooLong.push(`${relative(ROOT, p)}:${at}`);
+  for (const at of longComments(textOf(p), syntax)) tooLong.push(`${relative(ROOT, p).replaceAll(sep, "/")}:${at}`);
 }
 check("the sweep read the tree", commentFiles > 400, true);
 check("no comment runs past two lines (Q4.134)", tooLong, []);

@@ -50,14 +50,10 @@ relation and is the only place a stored id is respelled.
 - **Everything stored, sent and shown is the endpoint's spelling**, so
   `custom_agents.model` survives a harness swap.
 - **`pinNativeModel` puts the prefix back** at the last moment, idempotently.
-- **`allModels` strips it** off a published id, so the lists dedupe to one row.
-- **`pairFailure` reports no name failure** where a prefix relates them; both arms are
-  suppressed.
 
-**Published wins the dedupe**: its presence proves the native harness is keyed (opencode
-publishes six signed out, 362 keyed), so `keyMissing` reads `published`. **The name goes
-the other way**: where both exist the table's wins, since opencode publishes
-`OpenRouter/Claude Opus 5`.
+**A published id proves the native harness is keyed** (opencode publishes six signed out, 362
+keyed). **A name goes the other way**: where both exist the table's is the better one, since
+opencode publishes `OpenRouter/Claude Opus 5`. No page draws a model picker today.
 
 ## Which provider is at the top
 
@@ -65,21 +61,3 @@ the other way**: where both exist the table's wins, since opencode publishes
   OpenRouter, Cursor, xAI, Moonshot, Z.ai, MiniMax, OpenCode Zen. Plugin providers are
   appended after every built-in, sorted by plugin id, never inserted mid-list.
   `plugin-contributions.md`.
-- **`readyFirst` in `agents.ts` lifts every provider this machine can run** above the
-  rest; `SYSTEM_IDS` orders each half and is the only place the default is written.
-  Q3.535.
-- **"Ready" is `keyMissing`'s own answer**, the function that greys the rows, so order
-  and greying cannot disagree. Never `system.keySet`: a published id proves the native
-  harness holds its own credential.
-- **`some`, not `every`**: one runnable model floats the provider.
-- **Applied inside `allModels`, never `groupModels`**.
-- **Stable**: the rank is one number, `(ready ? 0 : N) + position`.
-- OpenCode Zen is not exempt.
-
-## Grouping
-
-**One heading per provider**: `groupModels` groups on the system alone, and
-`supportingHarnesses` says which harnesses can run one model. Q3.480, Q3.486, Q3.503.
-
-`unreadSystemsNotice` reads `AgentCapabilities.error`, set only when the ask failed, so a harness
-that published nothing says nothing. All of this is pure, in `agents.ts`.

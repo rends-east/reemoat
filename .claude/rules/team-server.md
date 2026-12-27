@@ -20,8 +20,8 @@ one `enter` returns inside the write, or `requireSight` inside a read snapshot.
 middle: a gap makes a page reconnect for ever. A reader below what is kept is closed with 4410 before `hello`.
 
 **`sight.ts` is the only place that says what a person sees.** Reads, writes and the feed all go through it. A new feed
-kind needs a `case` in `seenEvent`, or it is `hidden` for everybody: the default is closed. A row for one person is
-emitted with `emitTo`, which puts `to` in its scope and hides it from all others, owners included.
+kind needs a `case` in `seenEvent`, or it is `hidden` for everybody: the default is closed. A row for one person is judged
+before the cases and emitted with `emitTo`, which puts `to` in its scope and hides it from all others, owners included.
 
 **Not found and forbidden differ.** A non-member, and anything outside what the caller sees, gets `notFound()`: the same
 answer as what does not exist. `403` is only for something the caller can see and may not change. A malformed id is also
@@ -36,6 +36,9 @@ agent sees what both its starter and its machine's owner see, at the lower of th
 
 **Due work is timed by `feed.now()`**, not `Date.now()`, so a test can move the clock. A write that makes something due
 calls `unit.due()`.
+
+**`docs/TEAM-API.md` is the only description scripts have of these routes**, and no check compares the two. A route, a
+field, a limit or a feed kind that is added or changed is changed there in the same commit.
 
 **Schema steps are append-only.** `db.ts` lists the files and applies each once, in the order listed, which is not the
 numeric order (14 before 13). Never edit a released one and never reorder.

@@ -11,7 +11,7 @@ machine, many agents, and no sandbox.
 
 ## What this document is
 
-A decision record, not a manual. `CLAUDE.md` states the rules as they stand and
+A decision record, not a manual. `AGENTS.md` states the rules as they stand and
 is what you need in order to *change* the code. This file answers the other
 question — **why is it like that** — and it exists because that answer was
 otherwise being carried in prose at the top of the codebase, where it cost more
@@ -59,17 +59,17 @@ bug in the file.
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
 | [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 153 | `###` |
 | [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 524 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 75 | `###` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 76 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 118 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1289** | |
+| | | **1290** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1289 rather than the 647
+dividers. So the count is over **both** depths, and it says 1290 rather than the 648
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -36785,6 +36785,36 @@ without the usage key a connect to a private address fails with "no route to hos
 child, which would take the stop signal through code that is not ours; the install path and the run path are one string because
 pnpm writes it into its shims; and the state directory is made in the image, 0700 and owned by the service's user, because the
 store's own chmod fails silently and the signing key lives there.
+
+**Status.** Current.
+
+### Q4.137 — How are Codex and other programs given what Claude Code reads by itself?
+
+**Decision.** `AGENTS.md` is the one text for every coding agent, and `CLAUDE.md` holds a single line that imports it.
+The rules stay where they are, in `.claude/rules/`, and `scripts/rules-for.ts` prints which of them cover given files,
+or what is changed and not committed. `AGENTS.md` tells a program that is not given rules to run it before its first
+edit and before it judges a diff.
+
+**Why.** Codex reads `AGENTS.md` and knows neither `CLAUDE.md` nor `paths:`, so it was given nothing here and found
+`CLAUDE.md` only when it looked. Claude Code reads `CLAUDE.md` alone. Two texts would have drifted, and `docscheck` can
+hold one line to be an import.
+
+**Measured, 2026-12-27.** Codex is given the files from the root down to its working folder once, at the start: one in a
+folder below is not loaded, and of a file of 46 KB what lay past about 32 KB was cut with no word of it. Hence the
+budget of 16,000 bytes in `docscheck`, which also leaves room for a person's own file.
+
+Eleven tasks of this repository, run by both programs on the text before and after, 180 runs in all. **Three of the
+tasks were kept apart from the text, which was frozen before either program ran them**: Codex (`gpt-6.3-astra`) went
+from 1 of 9 to 8 of 9 and found 28 planted defects of 30 where it had found 17; Claude Code (`claude-opus-5-6`) passed
+all 9 both times. On the eight tasks the text was written from, Codex went from 41 of 48 to 24 of 24 and Claude Code
+from 47 of 48 to 24 of 24. Every one of the 66 runs on the new text asked `rules-for.ts` before its first edit; on the
+old one Codex had read a rule it needed in 24 of 57. The price is Codex's: 18% more time and 20% more uncached input.
+For Claude Code the cost rose by 5%, within the noise. The rule is no guarantee: the one held-out failure had read the
+rule that names what it missed.
+
+**Rejected.** Rules copied into an `AGENTS.md` per folder: Codex does not load them from the root, and one rule covers
+files of several packages. A link in place of the import: a Windows checkout makes a text file of it. All the rules in
+one file: 330 KB, ten times what Codex reads.
 
 **Status.** Current.
 

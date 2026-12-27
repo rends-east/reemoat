@@ -65,11 +65,10 @@ every signed-in request. `deviceRevoked` is a **second statement**, run only whe
 `device_id` (one primary-key lookup). `identitycheck` asserts **session revocation still
 bites on a session with a live device**.
 
-## Where the id is kept on the client
+## No client registers one now
 
-In `localStorage` (`cp.ts`: `currentDevice`, `rememberDevice`, `forgetDevice`).
-`gateStore.ensureDevice` registers one through `POST /v1/me/devices` once signed in, and a failure
-is swallowed: it is bookkeeping.
+The page and the command line sign in without a device id, so their sessions have none. The routes and the column stay
+for what already holds one, and `device_revoked` is still answered.
 
 ## Two things called "device"
 
@@ -98,7 +97,6 @@ devices.
 |---|---|
 | `packages/control-plane/src/devices.ts` | `adoptDevice`'s ignore-not-refuse, the owner clause, the refusing cap, `deviceRevoked` |
 | `packages/control-plane/src/sessions.ts` | `mintSession`'s required `deviceId`, the device check first, the docblock refusing the join |
-| `packages/web/src/cp.ts` | `currentDevice`/`rememberDevice`/`forgetDevice`; `clearSession` keeps the device, `device_revoked` gives it up |
 
 ## Bounds
 
