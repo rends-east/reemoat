@@ -73,11 +73,15 @@ export interface TunnelOptions {
   devices?: DeviceGate;
   upstreamTimeoutMs?: number;
   announceTimeoutMs?: number;
+  dialTimeoutMs?: number;
   keysetRetryMs?: number;
   random?: () => number;
 }
 
 export const ANNOUNCE_TIMEOUT_MS = 3_000;
+
+/** From the dial to the 101, TLS included. The heartbeat starts only on an open tunnel, so nothing else bounds a relay that accepts and never answers. */
+export const DIAL_TIMEOUT_MS = 20_000;
 
 /** How soon a statement whose taking threw may be redialled for again. A redial cuts every stream, so never once per ping. */
 export const KEYSET_RETRY_MS = 5 * 60_000;
@@ -259,6 +263,18 @@ export class RelayTunnel {
     }
     this.ws = ws;
 
+    // `error` always precedes `close`, so only `close` reports and retries.
+    let lastError: string | null = null;
+
+    // Not ws's handshakeTimeout, which measures inactivity: a peer that drips bytes would hold the dial for ever.
+    const dialBound = this.options.dialTimeoutMs ?? DIAL_TIMEOUT_MS;
+    const dialTimer = setTimeout(() => {
+      if (ws.readyState !== WebSocket.CONNECTING) return;
+      lastError = `the relay did not answer the dial within ${dialBound}ms`;
+      ws.terminate();
+    }, dialBound);
+    dialTimer.unref();
+
     ws.on("unexpected-response", (_req, res) => {
       // A status, not a close code: the relay refuses before the handshake completes (426: update; 409: unpinned key).
       const status = res.statusCode ?? 0;
@@ -342,18 +358,19 @@ export class RelayTunnel {
 
     let connectedAt = 0;
     ws.on("open", () => {
+      clearTimeout(dialTimer);
       connectedAt = Date.now();
       this.emit("connected", `${target.toString()} (protocol v${this.agreedVersion})`);
       this.serve(ws);
     });
 
-    // `error` always precedes `close`, so only `close` reports and retries.
-    let lastError: string | null = null;
     ws.on("error", (error) => {
-      lastError = error.message;
+      // The first is the cause: terminating a dial raises one of its own.
+      lastError ??= error.message;
     });
 
     ws.on("close", (code, reason) => {
+      clearTimeout(dialTimer);
       const why = lastError ?? (reason.length > 0 ? reason.toString() : `code ${code}`);
       // Backoff resets only after a connection survives TUNNEL_STABLE_AFTER_MS, or a tunnel that dies on open retries sub-second for ever.
       if (connectedAt !== 0 && Date.now() - connectedAt >= TUNNEL_STABLE_AFTER_MS) {

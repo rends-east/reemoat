@@ -25,6 +25,10 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A machine no longer stays offline until its daemon is restarted** when the relay, or a proxy in front of it, accepts the daemon's connection and never answers. The daemon gives up on such a dial after 20 seconds, says so in its log, and dials again.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added
