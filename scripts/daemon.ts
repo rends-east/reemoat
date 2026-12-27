@@ -486,6 +486,7 @@ registry.setSessionLimits({
 registry.setMachineSettingsStore(stores.machineSettings);
 
 const idleParking = IdleParking.start({
+  onWarning: (detail) => console.warn(detail),
   park: () => registry.parkIdleSessions(),
   enabled: () => registry.idleParkEnabled,
   onParked: (ids) => {

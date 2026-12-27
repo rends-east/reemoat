@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { AgentUnavailableError, type AgentId, type AgentLaunchConfig } from "../src/acp/agents.js";
@@ -2120,17 +2121,20 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const armed: (() => void)[] = [];
     const ran: string[] = [];
     const abandoned: string[][] = [];
-    let breaking: "park" | "report" = "park";
+    const warned: string[] = [];
+    let breaking: "park" | "report" | "reap" | "nothing" = "park";
     const parking = IdleParking.start({
       park: async () => {
         ran.push("park");
         if (breaking === "park") throw new Error("the park sweep broke");
-        return ["s_quiet"];
+        return breaking === "report" ? ["s_quiet"] : [];
       },
       reap: () => {
         ran.push("reap");
+        if (breaking === "reap") throw new Error("the reap broke");
         return ["s_wedged"];
       },
+      onWarning: (detail) => void warned.push(detail),
       schedule: (fire) => {
         armed.push(fire);
         return {
@@ -2157,6 +2161,21 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await new Promise((resolve) => setTimeout(resolve, 0));
     check("a park whose report throws costs the reap nothing either", ran, ["park", "reap", "park", "reap"]);
     check("which reports in its turn", abandoned, [["s_wedged"], ["s_wedged"]]);
+    check("a sweep that goes on failing is said once, not every minute", warned, ["parking idle sessions failed: the park sweep broke"]);
+
+    const tickWith = async (what: typeof breaking): Promise<void> => {
+      breaking = what;
+      armed.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    await tickWith("reap");
+    check("the other one failing is said under its own name", warned.slice(1), ["giving up on wedged turns failed: the reap broke"]);
+    await tickWith("nothing");
+    await tickWith("park");
+    check("and one that passed and fails again is said again", warned.slice(2), ["parking idle sessions failed: the park sweep broke"]);
+    check("the clock goes on through all of it", armed.length, 1);
+    const wiring = readFileSync(new URL("../scripts/daemon.ts", import.meta.url), "utf8").split("IdleParking.start({")[1]?.split("\n});")[0] ?? "";
+    check("and the daemon gives it somewhere to be said", wiring.includes("onWarning: "), true);
 
     await parking.shutdown();
   }
@@ -2510,7 +2529,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     live.setSessionLimits({ idleParkMs: 45 * 60_000 });
     live.setMachineSettingsStore(settings);
     await live.autoResume({ ...options, concurrency: 1 });
-    check("a session quiet past the saved five minutes is released", await live.parkIdleSessions(now + 6 * 60_000), ["s_five"]);
+    check("a session quiet past the saved five minutes is released", await live.parkIdleSessions(Date.now() + 6 * 60_000), ["s_five"]);
     check("which the configured forty-five would not have taken", live.machineSettings(), { idleReleaseMinutes: 5, ...RUNS_ON });
     await live.shutdown();
 
