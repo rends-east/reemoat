@@ -1,9 +1,9 @@
-import { MessagesSquare, Plus } from "lucide-react";
+import { FormGroup, FormRow, Section, Stack, Text } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
-import { Button, Icon, Skeleton } from "../../ui/bits";
+import { Skeleton } from "../../ui/bits";
 import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
-import { SettingsBody, SettingsCard, SettingsGroup } from "../settings/kit";
+import { SettingsBody } from "../settings/kit";
 import { rightsOf } from "../roles";
 import { BotCard } from "./BotCard";
 import { ConnectDialog, type Preset } from "./ConnectDialog";
@@ -24,31 +24,25 @@ export function MessagingPage(): ReactNode {
       ) : (
         <>
           {!data.configured && <p role="status" className="mb-3 text-xs text-danger">This server has no key to keep secrets under, so no bot can be connected. Its administrator sets REEMOAT_TEAM_SECRET_KEY.</p>}
-          <SettingsGroup>
-            <SettingsCard>
-              {data.kinds.map(({ kind }) => {
-                const bots = data.bots.filter((one) => one.kind === kind && (one.status !== "revoked" || one.may.remove));
-                const may = data.configured && state.agents.some((one) => !one.archived && mayConnect(kind, administers, one.owner?.id === state.me?.id));
-                return (
-                  <div key={kind} data-setting={kindName(kind)} className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <Icon as={MessagesSquare} size={16} className="shrink-0 text-muted" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium">{kindName(kind)}</span>
-                        <span className="block text-xs text-muted">{bots.length === 0 ? "Disconnected" : `${bots.length} ${bots.length === 1 ? "bot" : "bots"}`}</span>
-                      </span>
-                      {may && <Button size="sm" tone="ghost" onClick={() => setConnecting({ kind })}>Connect</Button>}
-                    </div>
-                    {bots.map((bot) => (
-                      <div key={bot.id} className="mt-2">
-                        <BotCard bot={bot} links={data.links} showAgent onKeys={takesKeys(bot.kind, bot.status, data.kinds) ? () => setConnecting({ agentId: bot.agentId, kind: bot.kind }) : null} onChanged={reload} />
-                      </div>
-                    ))}
-                  </div>
-                );
-              })}
-            </SettingsCard>
-          </SettingsGroup>
+          <Stack gap="xl">
+            {data.kinds.map(({ kind }) => {
+              const bots = data.bots.filter((one) => one.kind === kind && (one.status !== "revoked" || one.may.remove));
+              const may = data.configured && state.agents.some((one) => !one.archived && mayConnect(kind, administers, one.owner?.id === state.me?.id));
+              return (
+                <Section key={kind} title={kindName(kind)}>
+                  {bots.map((bot) => (
+                    <BotCard key={bot.id} bot={bot} links={data.links} showAgent onKeys={takesKeys(bot.kind, bot.status, data.kinds) ? () => setConnecting({ agentId: bot.agentId, kind: bot.kind }) : null} onChanged={reload} />
+                  ))}
+                  {may && (
+                    <FormGroup note={bots.length === 0 ? "Disconnected." : undefined}>
+                      <FormRow kind="act" label={bots.length === 0 ? `Connect ${kindName(kind)}` : "Connect another bot"} onPress={() => setConnecting({ kind })} />
+                    </FormGroup>
+                  )}
+                  {!may && bots.length === 0 && <Text role="small" tone="muted" as="p">Disconnected.</Text>}
+                </Section>
+              );
+            })}
+          </Stack>
           {connecting !== null && <ConnectDialog data={data} preset={connecting} onClose={() => setConnecting(null)} onChanged={reload} />}
         </>
       )}
@@ -70,29 +64,28 @@ export function MessengerList({ agent }: { agent?: Agent }): ReactNode {
   const kinds = [...new Set(bots.map((one) => one.kind))].sort();
 
   return (
-    <>
-      <p className="mb-3 text-xs text-muted">
+    <Stack gap="m">
+      <Text role="small" tone="muted" as="p">
         Write to {agent === undefined ? "an agent" : agent.name} from a messenger. Each member links their own account, and what they write there runs as theirs.
-      </p>
-      {!data.configured && <p role="status" className="mb-3 text-xs text-danger">This server has no key to keep secrets under, so no bot can be connected. Its administrator sets REEMOAT_TEAM_SECRET_KEY.</p>}
-      {bots.length === 0 && <p className="mb-3 text-sm text-muted">Nothing is connected yet.</p>}
+      </Text>
+      {!data.configured && <Text role="small" tone="danger" as="p">This server has no key to keep secrets under, so no bot can be connected. Its administrator sets REEMOAT_TEAM_SECRET_KEY.</Text>}
+      {bots.length === 0 && <Text tone="muted" as="p">Nothing is connected yet.</Text>}
       {kinds.map((kind) => (
-        <div key={kind}>
-          <h3 className="mb-1.5 text-xs font-medium text-muted">{kindName(kind)}</h3>
+        <Stack key={kind} gap="s">
+          <Text role="heading">{kindName(kind)}</Text>
           {bots
             .filter((one) => one.kind === kind)
             .map((bot) => (
               <BotCard key={bot.id} bot={bot} links={data.links} showAgent={agent === undefined} onKeys={takesKeys(bot.kind, bot.status, data.kinds) ? () => setConnecting({ agentId: bot.agentId, kind: bot.kind }) : null} onChanged={reload} />
             ))}
-        </div>
+        </Stack>
       ))}
       {data.configured && mayAdd && (
-        <Button size="sm" tone="ghost" onClick={() => setConnecting(agent === undefined ? {} : { agentId: agent.id })}>
-          <Icon as={Plus} size={14} />
-          Connect a bot
-        </Button>
+        <FormGroup>
+          <FormRow kind="act" label="Connect a bot" onPress={() => setConnecting(agent === undefined ? {} : { agentId: agent.id })} />
+        </FormGroup>
       )}
       {connecting !== null && <ConnectDialog data={data} preset={connecting} onClose={() => setConnecting(null)} onChanged={reload} />}
-    </>
+    </Stack>
   );
 }

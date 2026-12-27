@@ -1,3 +1,4 @@
+import { Dot } from "@reemoat/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../../ui/bits";
 import { useApp } from "../context";
@@ -76,7 +77,7 @@ export function StatusLine({ phone, coarse }: { phone: boolean; coarse: boolean 
         {spoken(line)}
       </div>
       {shown !== null && (
-        <div aria-hidden={line === null} style={{ height: tall }} className={`flex gap-3 px-3 text-xs items-center ${phone ? "border-t border-edge bg-surface" : ""}`}>
+        <div aria-hidden={line === null} style={{ height: tall }} className={`flex gap-3 px-3 text-xs items-center ${phone ? "border-t border-edge bg-ink" : ""}`}>
           {shown.down && (
             <span className={`flex min-w-0 items-center gap-2 text-danger ${phone ? "flex-1 justify-between" : ""}`}>
               <span className="min-w-0 flex-1 leading-tight">Not connected. What you see may be old.</span>
@@ -87,14 +88,14 @@ export function StatusLine({ phone, coarse }: { phone: boolean; coarse: boolean 
           )}
           {shown.runs !== null && !rightsOf(state.workspace?.role).write && (
             <span className="flex min-w-0 items-center px-2 text-muted">
-              <span className="mr-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
               <span className="truncate">{shown.runs}</span>
+              <span className="ml-1.5 inline-flex shrink-0"><Dot tone="mark" size={6} /></span>
             </span>
           )}
           {shown.runs !== null && rightsOf(state.workspace?.role).write && (
             <Button size="sm" tone="ghost" onClick={() => go(href.page("team", "runtimes"))} className="min-w-0 !justify-start">
-              <span className="mr-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
               <span className="truncate">{shown.runs}</span>
+              <span className="ml-1.5 inline-flex shrink-0"><Dot tone="mark" size={6} /></span>
             </Button>
           )}
         </div>

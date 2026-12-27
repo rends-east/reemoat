@@ -1,3 +1,4 @@
+import { FormGroup, FormRow, TaskRow } from "@reemoat/ui";
 import { Archive, ArchiveRestore, ArrowLeft, Bell, BellRing, Lock, MoreHorizontal, PanelRight, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Icon, IconButton } from "../../ui/bits";
@@ -104,6 +105,7 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
       onSave={(patch) => void save(patch)}
       onLead={(lead) => void chooseLead(lead)}
       titled={wide}
+      tail={writes && !project.archived && project.leadType === "agent" && project.leadId !== null ? <LeadButton row projectId={project.id} leadId={project.leadId} /> : undefined}
     />
   );
 
@@ -149,9 +151,9 @@ export function ProjectPage({ id }: { id: string }): ReactNode {
             <div className="mt-1">
               <Editable value={project.description ?? ""} label="Description" placeholder={can.edit ? "Add a description…" : "No description"} readOnly={!can.edit} onSave={(description) => save({ description })} />
             </div>
-            {!wide && inline && <div className="mt-3 border-t border-edge pt-3">{props}</div>}
+            {!wide && inline && <div className="mt-6">{props}</div>}
             {greeted?.projectId === project.id && <LeadChat chatId={greeted.chatId} project={project.name} onClose={() => setGreeted(null)} />}
-            {writes && !project.archived && project.leadType === "agent" && project.leadId !== null && <LeadButton projectId={project.id} leadId={project.leadId} />}
+            {writes && !project.archived && project.leadType === "agent" && project.leadId !== null && !(!wide && inline) && <LeadButton projectId={project.id} leadId={project.leadId} />}
             <Tasks project={project} />
             {writes && <ProjectRepos projectId={project.id} />}
             {writes && <CheckinSection project={project} onPickLead={can.lead ? pickLead : null} />}
@@ -195,22 +197,13 @@ function Tasks({ project }: { project: Project }): ReactNode {
         <p className="text-sm text-muted">No tasks in this project.</p>
       ) : (
         <>
-          <ul>
+          <FormGroup>
             {own.slice(0, shown).map((task) => (
-              <li key={task.id}>
-                <a href={href.task(task.id)} className="tap -mx-2 flex min-h-10 items-center gap-2 rounded-md px-2 hover:bg-raised focus-visible:bg-raised">
-                  <StatusMark status={task.status} />
-                  <span className="shrink-0 text-xs text-faint tabular-nums">{task.key}</span>
-                  <span className="min-w-0 flex-1 truncate text-sm">{task.title}</span>
-                  <PriorityMark priority={task.priority} />
-                </a>
-              </li>
+              <TaskRow key={task.id} href={href.task(task.id)} glyph={<StatusMark status={task.status} />} title={task.title} note={task.key} end={<PriorityMark priority={task.priority} />} />
             ))}
-          </ul>
-          <div className="mt-1 flex flex-wrap gap-2">
-            {own.length > shown && <Button size="sm" tone="ghost" onClick={() => setShown(shown + PAGE)}>Show more ({own.length - shown})</Button>}
-            <Button size="sm" tone="ghost" onClick={() => go(href.projectTasks(project.id))}>Show on the board</Button>
-          </div>
+            {own.length > shown && <FormRow kind="act" label={`Show more (${own.length - shown})`} onPress={() => setShown(shown + PAGE)} />}
+            <FormRow kind="act" label="Show on the board" onPress={() => go(href.projectTasks(project.id))} />
+          </FormGroup>
         </>
       )}
     </Section>

@@ -1,3 +1,4 @@
+import { ProseTable, ProseTd, ProseTh } from "@reemoat/ui";
 import { ListPlus } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
@@ -75,13 +76,9 @@ export function Rendered({ content, onToggle, onTask }: { content: string; onTog
       input: () => null,
       blockquote: ({ children }) => <blockquote className="my-2 border-l-2 border-edge-strong pl-3 text-muted">{children}</blockquote>,
       hr: () => <hr className="my-4 border-edge" />,
-      table: ({ children }) => (
-        <div className="my-2 overflow-x-auto rounded-md border border-edge">
-          <table className="w-full text-left text-xs">{children}</table>
-        </div>
-      ),
-      th: ({ children, style }) => <th style={style} className="bg-raised px-2 py-1.5 font-semibold">{children}</th>,
-      td: ({ children, style }) => <td style={style} className="border-t border-edge/60 px-2 py-1.5 align-top">{children}</td>,
+      table: ({ children }) => <ProseTable>{children}</ProseTable>,
+      th: ({ children, style }) => <ProseTh {...(style !== undefined && { style })}>{children}</ProseTh>,
+      td: ({ children, style }) => <ProseTd {...(style !== undefined && { style })}>{children}</ProseTd>,
       pre: ({ node }) => {
         const [from, to] = [node?.position?.start.offset, node?.position?.end.offset];
         return from === undefined || to === undefined ? null : <Markdown text={shown.slice(from, to)} finished />;

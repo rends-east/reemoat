@@ -1,10 +1,10 @@
-import { Check, Copy, Link2, X } from "lucide-react";
+import { Copy, Link2, X } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Dropdown, FIELD, Icon, IconButton } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import { useApp } from "../context";
-import { copy, day, Modal, ProjectChecks, ROLE_NAME } from "../parts";
+import { Checkbox, Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
+import { copy, day, ROLE_NAME } from "../parts";
 import { href, shareable } from "../route";
 import type { Invitation, Link, Role } from "../types";
 import { Panel, SettingsCard, SettingsGroup } from "../settings/kit";
@@ -49,65 +49,74 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
     }
   };
 
-  return (
-    <Modal
-      title="Invite member"
-      onClose={onClose}
-      footer={
-        made === null ? (
-          <>
-            <Button size="sm" onClick={onClose}>Cancel</Button>
-            <Button size="sm" tone="primary" disabled={!ready} onClick={() => void submit()}>{role === "guest" ? "Invite guest" : "Invite"}</Button>
-          </>
-        ) : (
-          <Button size="sm" tone="primary" onClick={onClose}>Done</Button>
-        )
-      }
-    >
-      {made !== null ? (
-        <div role="status">
-          {made.mailed === true ? (
-            <p className="text-sm">A letter was sent to {made.email}.</p>
-          ) : (
-            <>
-              <p className="text-sm">No letter was sent. Give {made.email} this link:</p>
-              <CopyRow value={shareable(href.invite(made.id))} what="Link" />
-            </>
-          )}
-        </div>
-      ) : (
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <input {...VERBATIM_FIELD} autoFocus type="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-label="Email address" placeholder="name@example.com" className={`w-full ${FIELD}`} />
-          <div role="radiogroup" aria-label="Role" className="flex flex-col gap-2">
-            {(["member", "admin", "guest"] as const).map((one) => (
-              <button
-                key={one}
-                type="button"
-                role="radio"
-                aria-checked={role === one}
-                onClick={() => setRole(one)}
-                className={`tap flex items-start gap-3 rounded-lg border px-3 py-2 text-left ${role === one ? "border-brand bg-raised" : "border-edge hover:border-edge-strong"}`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{ROLE_NAME[one]}</span>
-                  <span className="block text-xs text-muted">{ROLE_WORDS[one]}</span>
-                </span>
-                {role === one && <Icon as={Check} size={15} className="mt-0.5 shrink-0" />}
-              </button>
-            ))}
+  if (made !== null) {
+    return (
+      <Dialog title="Invite member" onClose={onClose}>
+        <DialogHead />
+        <DialogBody>
+          <div role="status">
+            {made.mailed === true ? (
+              <p className="text-sm">A letter was sent to {made.email}.</p>
+            ) : (
+              <>
+                <p className="text-sm">No letter was sent. Give {made.email} this link:</p>
+                <CopyRow value={shareable(href.invite(made.id))} what="Link" />
+              </>
+            )}
           </div>
-          {role === "guest" && <ProjectChecks projects={state.projects} chosen={chosen} onChange={setChosen} />}
-          {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-          <button type="submit" hidden />
-        </form>
-      )}
-    </Modal>
+        </DialogBody>
+        <DialogFoot>
+          <KitButton size="sm" kind="primary" onClick={onClose}>Close</KitButton>
+        </DialogFoot>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title="Invite member" onClose={onClose}>
+      <DialogHead />
+      <Form onSubmit={() => void submit()}>
+        <DialogBody>
+          <Stack gap="s">
+            <FormGroup>
+              <FormRow label="Email" field={<Input bare label="Email address" type="email" autoFocus value={email} onChange={setEmail} placeholder="name@example.com" />} />
+            </FormGroup>
+            <FormGroup title="Role">
+              {(["member", "admin", "guest"] as const).map((one) => (
+                <FormRow
+                  key={one}
+                  kind="choose"
+                  chosen={role === one}
+                  onPress={() => setRole(one)}
+                  label={
+                    <span className="flex flex-col">
+                      <span>{ROLE_NAME[one]}</span>
+                      <span className="text-2xs text-muted">{ROLE_WORDS[one]}</span>
+                    </span>
+                  }
+                />
+              ))}
+            </FormGroup>
+            {role === "guest" &&
+              (state.projects.length === 0 ? (
+                <Text tone="muted">There is no project to give a guest. Make one first.</Text>
+              ) : (
+                <FormGroup title="Projects this guest sees">
+                  {state.projects.map((project) => (
+                    <FormRow key={project.id} label={project.name}>
+                      <Checkbox hideLabel label={project.name} checked={chosen.includes(project.id)} onChange={(on) => setChosen(on ? [...chosen, project.id] : chosen.filter((one) => one !== project.id))} />
+                    </FormRow>
+                  ))}
+                </FormGroup>
+              ))}
+            {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
+          </Stack>
+        </DialogBody>
+        <DialogFoot>
+          <KitButton size="sm" kind="quiet" onClick={onClose}>Cancel</KitButton>
+          <KitButton size="sm" kind="finish" type="submit" disabled={!ready}>{role === "guest" ? "Invite guest" : "Invite"}</KitButton>
+        </DialogFoot>
+      </Form>
+    </Dialog>
   );
 }
 
@@ -194,7 +203,7 @@ export function ShareLink(): ReactNode {
   return (
     <Panel title="Invite link" note="Anybody with the link joins; a new one ends the old.">
       {link !== null && (
-        <div className="mb-3 rounded-lg border border-edge px-3 py-2">
+        <div className="mb-3 rounded-lg bg-surface px-3 py-2">
           <p className="text-xs text-muted">
             {spent ? "This link no longer works." : `Anybody with it joins as ${ROLE_NAME[link.role]}.`} {link.expiresAt === null ? "Never expires" : `Expires ${day(link.expiresAt)}`}
             {link.usesLeft === null ? "" : ` · ${link.usesLeft} ${link.usesLeft === 1 ? "use" : "uses"} left`}

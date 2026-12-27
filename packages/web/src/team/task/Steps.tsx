@@ -101,7 +101,7 @@ function Tool({ node }: { node: ToolNode }): ReactNode {
       {opens ? (
         <>
           {node.changes.map((change, index) => (
-            <DiffView key={`${change.path}-${index}`} change={change} />
+            <DiffView key={`${change.path}- ${index}`} change={change} />
           ))}
           {detail !== null && <Block text={detail} />}
           {output !== "" && <Block text={output} />}
@@ -113,7 +113,7 @@ function Tool({ node }: { node: ToolNode }): ReactNode {
 }
 
 function Block({ text }: { text: string }): ReactNode {
-  return <pre className="max-h-64 overflow-auto rounded-md bg-raised/60 px-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere">{text}</pre>;
+  return <pre className="max-h-64 overflow-auto rounded-md bg-sunken px-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere">{text}</pre>;
 }
 
 function Group({ node }: { node: GroupNode }): ReactNode {
@@ -146,7 +146,7 @@ function Event({ node }: { node: EventNode }): ReactNode {
       return <Said icon={Check} tone="text-muted">{elicitationOutcome(event).verb}: {event.message}</Said>;
     case "plan":
       return (
-        <ul className="rounded-lg bg-raised/50 px-3 py-2">
+        <ul className="rounded-lg bg-sunken px-3 py-2">
           {event.entries.map((entry, index) => (
             <li key={index} className={`flex items-start gap-1.5 text-xs wrap-anywhere ${entry.status === "completed" ? "text-faint line-through" : ""}`}>
               <Icon as={entry.status === "completed" ? Check : ChevronRight} size={11} className="mt-1" />

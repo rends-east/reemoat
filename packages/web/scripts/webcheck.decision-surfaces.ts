@@ -6,38 +6,31 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
 {
   const REACHES_44 = /min-h-11|min-h-14|min-h-16|\bh-11\b|menuRow|TAP_GROW_Y/;
 
-  // `sm` keeps desktop density; the coarse-pointer media query restores the 44px floor.
-  const COARSE_FLOOR = /pointer:coarse\)\]:min-h-11/;
-
-  // The floor lives in bits.tsx's BUTTON_SIZE, read with comments stripped.
+  // The floor lives in the kit's CONTROL_H, read with comments stripped.
   {
-    const tableSrc = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
-    const buttonAt = tableSrc.indexOf("const BUTTON_SIZE = {");
+    const tableSrc = stripComments(readFileSync(new URL("../../ui/src/controlSize.tsx", import.meta.url), "utf8"));
+    const buttonAt = tableSrc.indexOf("export const CONTROL_H");
     const buttonSizes = [
-      ...tableSrc.slice(buttonAt, tableSrc.indexOf("} as const;", buttonAt)).matchAll(/^ {2}(\w+): "([^"]*)",$/gm),
+      ...tableSrc.slice(buttonAt, tableSrc.indexOf("};", buttonAt)).matchAll(/^ {2}(\w+): "([^"]*)",$/gm),
     ].map((entry) => [entry[1] ?? "", entry[2] ?? ""] as const);
-    check("the button size table was found and has entries in it", [buttonAt >= 0, buttonSizes.length >= 2], [true, true]);
+    check("the control height table was found and has entries in it", [buttonAt >= 0, buttonSizes.length >= 2], [true, true]);
     check(
-      "and every size a caller can name reaches 44px under a finger",
-      buttonSizes.filter(([, classes]) => !/\bmin-h-11\b/.test(classes)).map(([name]) => name),
-      [],
+      "and a shape is the same height under a finger: what the finger hits is a pad of tapGrow.ts, 24, 32 and 36 each taken to 44",
+      [buttonSizes.filter(([, classes]) => /pointer:coarse/.test(classes)).map(([name]) => name), [24, 32, 36].map((seen) => new RegExp(`${seen}: \\{ tall: "[^"]*-inset-y-${{ 24: "2\\.5", 32: "1\\.5", 36: "1" }[seen]}\\b`).test(stripComments(readFileSync(new URL("../../ui/src/tapGrow.ts", import.meta.url), "utf8"))))],
+      [[], [true, true, true]],
     );
     check(
-      "the default is 44px at every pointer",
-      buttonSizes.filter(([name]) => name === "md").map(([, classes]) => /^min-h-11\b/.test(classes)),
+      "the default is 36px under a mouse",
+      buttonSizes.filter(([name]) => name === "md").map(([, classes]) => /^h-9\b/.test(classes)),
       [true],
     );
-    check(
-      "and the small one carries the escape rather than a bare height",
-      buttonSizes.filter(([name]) => name === "sm").map(([, classes]) => COARSE_FLOOR.test(classes)),
-      [true],
-    );
+    check("and the small one is 32px", buttonSizes.filter(([name]) => name === "sm").map(([, classes]) => /^h-8$/.test(classes)), [true]);
   }
 
   const bitsSrc = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
   // A group row's box is GROUP_ROW, so its height is read off the constant the row spends rather than a literal of its own.
   const choiceRowSpends = /className=\{`tap \$\{GROUP_ROW\} /.test(bitsSrc.slice(bitsSrc.indexOf("export function ChoiceRow")));
-  const groupRow = /export const GROUP_ROW = "([^"]*)";/.exec(bitsSrc)?.[1] ?? "";
+  const groupRow = /export const GROUP_ROW =\s*"([^"]*)";/.exec(readFileSync(new URL("../../ui/src/menuBox.ts", import.meta.url), "utf8"))?.[1] ?? "";
   check("the primitive's own class string was found", [choiceRowSpends, groupRow.length > 0], [true, true]);
   check("and the row a model is chosen on clears the tap minimum", REACHES_44.test(groupRow), true);
 
@@ -90,7 +83,7 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
       true,
     );
     check("and there is one fold for the sentence below to be above", (consent.match(/<Disclosure\b/g) ?? []).length, 1);
-    check("the bordered card is drawn only where this block names the plugin", /names \? "mt-3 rounded-lg border border-edge p-3" : "mt-3"/.test(consent), true);
+    check("the bordered card is drawn only where this block names the plugin", /names \? "mt-3 rounded-lg bg-surface p-3" : "mt-3"/.test(consent), true);
     // The fold carries no 44px floor by the owner's call: the floor is for controls that answer an agent.
     const bitsFold = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
     check(
@@ -132,21 +125,18 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     check("and a row's Cancel is never filled", /tone="primary"[\s\S]{0,160}?>\s*Cancel\s*</.test(view), false);
   }
 
-  // IconButton's `size` is required and typed against ICON_BUTTON_SIZE, so tsc covers call sites.
-  // No type holds the rest, asserted below: the table's classes, the absent default, and a call-site className.
+  // The kit's IconButton has the sizes (BOX) and the glyph each takes (ICON_PX); the old name stands on them and says which old size is which.
   const bitsCode = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
-  const tableAt = bitsCode.indexOf("const ICON_BUTTON_SIZE");
-  const sizeTable = bitsCode.slice(tableAt, bitsCode.indexOf("} as const;", tableAt));
-  // `chip` is a template holding `${TAP_GROW_Y}`, so both spellings of an entry are read.
-  const sizes = [...sizeTable.matchAll(/^ {2}(\w+): (?:"([^"]*)"|`([^`]*)`),$/gm)].map(
-    (entry) => [entry[1] ?? "", entry[2] ?? entry[3] ?? ""] as const,
-  );
+  const kitIcon = stripComments(readFileSync(new URL("../../ui/src/IconButton.tsx", import.meta.url), "utf8"));
+  const tableAt = kitIcon.indexOf("const BOX");
+  const sizeTable = kitIcon.slice(tableAt, kitIcon.indexOf("};", tableAt));
+  // `sm` and `md` are templates holding `${CONTROL_H.x}`, so both spellings of an entry are read; `none` is the exception's own.
+  const sizes = [...sizeTable.matchAll(/^ {2}(\w+): (?:"([^"]*)"|`([^`]*)`),$/gm)]
+    .map((entry) => [entry[1] ?? "", entry[2] ?? entry[3] ?? ""] as const)
+    .filter(([name]) => name !== "none");
   check("the size table was found and has entries in it", sizes.length >= 3, true);
-  // Each size must state how it reaches 44px: `sm`/`nav` by a coarse-pointer `::after` inset, `chip` by TAP_GROW_Y, `lg` by `h-11`.
-  const COARSE = String.raw`\[@media\(pointer:coarse\)\]:`;
-  const NAMES_ITS_44 = new RegExp(
-    `${COARSE}after:-inset-2\\.5|${COARSE}after:-inset-1\\.5|\\$\\{TAP_GROW_Y\\}|\\bh-11\\b`,
-  );
+  // Each size must state how it reaches 44px: `xs` by a coarse-pointer `::after` inset, `sm` and `md` by the control heights.
+  const NAMES_ITS_44 = new RegExp(`tapPad\\(`);
   check(
     "and every size a caller can name says how it reaches 44px under a finger",
     sizes.filter(([, classes]) => !NAMES_ITS_44.test(classes)).map(([name]) => name),
@@ -160,8 +150,9 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     [],
   );
   // Keyed on the literal `COARSE` gate: any other arbitrary variant, such as `pointer:fine`, would pass a shape check.
-  const growAt = bitsCode.indexOf("export const TAP_GROW_Y");
-  const growValue = bitsCode.slice(growAt, bitsCode.indexOf(";", growAt));
+  const grow = stripComments(readFileSync(new URL("../../ui/src/tapGrow.ts", import.meta.url), "utf8"));
+  const growAt = grow.indexOf("export const TAP_GROW_Y");
+  const growValue = grow.slice(growAt, grow.indexOf(";", growAt));
   check("the shared vertical grow was found", growValue.includes("after:"), true);
   check(
     "and every class in it is gated on a coarse pointer too",
@@ -170,10 +161,10 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
       .filter((token) => token.includes("after:") && !token.includes("[@media(pointer:coarse)]:after:")),
     [],
   );
-  const glyphAt = bitsCode.indexOf("const ICON_BUTTON_GLYPH");
-  const glyphTable = bitsCode.slice(glyphAt, bitsCode.indexOf("};", glyphAt));
+  const glyphAt = kitIcon.indexOf("export const ICON_PX");
+  const glyphTable = kitIcon.slice(glyphAt, kitIcon.indexOf("};", glyphAt) + 2);
   const glyphs = new Map(
-    [...glyphTable.matchAll(/^ {2}(\w+): (\d+),$/gm)].map((entry) => [entry[1] ?? "", Number(entry[2] ?? 0)]),
+    [...glyphTable.matchAll(/(\w+): (\d+)[,\s}]/g)].map((entry) => [entry[1] ?? "", Number(entry[2] ?? 0)]),
   );
   check("the glyph table was found", glyphs.size > 0, true);
   check(
@@ -181,21 +172,20 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
     sizes.map(([name]) => name).filter((name) => !glyphs.has(name)),
     [],
   );
-  check("keyed on the size table, so the compiler refuses an unglyphed one", /Record<keyof typeof ICON_BUTTON_SIZE, number>/.test(bitsCode), true);
+  check("keyed on the size table, so the compiler refuses an unglyphed one", /ICON_PX: Record<IconButtonSize, 14 \| 16>/.test(kitIcon), true);
   check("and the chain that answered for names nobody wrote is gone", /size === "sm" \? 12/.test(bitsCode), false);
   // 4px a side (8 in total) is the ink margin every entry clears today.
   check(
     "and every glyph leaves ink margin inside its box",
     sizes
-      .map(([name, classes]) => [name, /\bh-(\d+)\b/.exec(classes)?.[1] ?? null] as const)
+      .map(([name, classes]) => [name, /\bsize-(\d+)\b/.exec(classes)?.[1] ?? null] as const)
       .filter(([name, h]) => h !== null && Number(h) * 4 - (glyphs.get(name) ?? 0) < 8)
       .map(([name]) => name),
     [],
   );
-
   check(
-    "and the one that never reached it is gone rather than renamed",
-    [sizes.some(([name]) => name === "md"), /h-9 w-9/.test(sizeTable)],
+    "and the old table is gone rather than kept beside the new one",
+    [/const ICON_BUTTON_SIZE/.test(bitsCode), /h-9 w-9/.test(bitsCode)],
     [false, false],
   );
 
@@ -210,7 +200,11 @@ process.stdout.write("\nthe decision surfaces, at the platform tap minimum\n");
   // Anchored to line start: the props list opens with the icon's own `size?:`.
   check("and `size` has no default, which is what makes the type check mean anything", /size = /.test(iconButtonArgs), false);
   check("nor is it optional", /^\s*size\?:/m.test(iconButtonProps), false);
-  check("and the union it accepts is the table itself", /^\s*size: keyof typeof ICON_BUTTON_SIZE;$/m.test(iconButtonProps), true);
+  check(
+    "and the union it accepts is the old sizes, each mapped to a kit size or the send slot",
+    [...(/^\s*size: ([^;]*);$/m.exec(iconButtonProps)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((one) => one[1]).sort(),
+    [...Object.keys({ sm: 1, chip: 1, nav: 1, lg: 1, bar: 1 }), "send"].sort(),
+  );
 
   // Variant-prefixed sizes count too; margins are deliberately allowed.
   const HEIGHT_OR_WIDTH = /(?:^|\s)(?:[a-z-]+:)*-?(?:min-|max-)?[hw]-/;

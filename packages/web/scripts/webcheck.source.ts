@@ -7,8 +7,19 @@ export function stripComments(text: string): string {
 
 const SRC_ROOT = new URL("../src/", import.meta.url);
 
+/** The page's stylesheet with the kit's tokens, which index.css imports: a check of a colour reads both. */
+export function indexCss(): string {
+  return resolveRamps(`${readFileSync(new URL("index.css", SRC_ROOT), "utf8")}\n${readFileSync(new URL("../../ui/src/tokens.css", SRC_ROOT), "utf8")}`);
+}
+
+/** A role names a step of a ramp (`var(--slate-900)`); a driver that weighs colours reads the hex the step stands for. */
+export function resolveRamps(css: string): string {
+  const steps = new Map([...css.matchAll(/--((?:lime|slate|plum|pink|blue)-\d+):\s*(#[0-9a-f]{6});/gi)].map((one) => [one[1] ?? "", one[2] ?? ""]));
+  return css.replace(/var\(--((?:lime|slate|plum|pink|blue)-\d+)\)/g, (whole, step: string) => steps.get(step) ?? whole);
+}
+
 export function srcFile(rel: string): string {
-  return readFileSync(new URL(rel, SRC_ROOT), "utf8");
+  return rel === "index.css" ? indexCss() : readFileSync(new URL(rel, SRC_ROOT), "utf8");
 }
 
 export function srcFiles(): string[] {

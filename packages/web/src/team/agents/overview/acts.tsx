@@ -1,3 +1,4 @@
+import { Text } from "@reemoat/ui";
 import { Archive } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, DangerButton } from "../../../ui/bits";
@@ -31,7 +32,7 @@ export function ArchiveDialog({ agent, onSaved, onClose }: { agent: Agent; onSav
         </>
       }
     >
-      <p className="text-sm">Its unfinished runs are cancelled. You can restore it later.</p>
+      <Text as="p">Its unfinished runs are cancelled. You can restore it later.</Text>
     </Modal>
   );
 }

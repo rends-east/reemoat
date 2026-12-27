@@ -1,5 +1,6 @@
 import { CalendarDays, Copy, FolderKanban, Hourglass, ListTree, Lock, Pencil, Plus, Tag } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { FormGroup, FormRow } from "@reemoat/ui";
 import { Button, Disclosure, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { Calendar } from "../../ui/kit/Calendar";
@@ -19,7 +20,7 @@ import { blocking, hiddenWords, labelsOf, overdue, under } from "../ties";
 import { statusName } from "../statuses";
 import { type Priority, type Run, type Subscribing, type Task } from "../types";
 import { ADD_EVENT } from "./keys";
-import { PropRow } from "./PropRow";
+import { CardProps, PropRow } from "./PropRow";
 import { RUN_WORD } from "./RunBlock";
 import { StageField } from "./Subtasks";
 import { LabelsPopover, PickPanel, TaskLine, TaskPopover } from "./Ties";
@@ -111,7 +112,7 @@ function Followers({ task }: { task: Task }): ReactNode {
         {count}
       </button>
       {open && (
-        <Popover anchor={button} label="Followers" width="18rem" onClose={() => setOpen(false)}>
+        <Popover anchor={button} label="Followers" holds="rows" width="18rem" onClose={() => setOpen(false)}>
           {list !== undefined && (
             <div>
               <ul>
@@ -150,6 +151,8 @@ export function Props({ task, runs, onAssign, titled = true }: { task: Task; run
   const [picking, setPicking] = useState<Key | null>(null);
   const [asked, setAsked] = useState(false);
   const adder = useRef<HTMLButtonElement | null>(null);
+  const adderRow = useRef<HTMLDivElement | null>(null);
+  const addAt = titled ? adder : adderRow;
   const labelsAt = useRef<HTMLButtonElement | null>(null);
   const waitsAt = useRef<HTMLButtonElement | null>(null);
   const blocksAt = useRef<HTMLButtonElement | null>(null);
@@ -200,10 +203,13 @@ export function Props({ task, runs, onAssign, titled = true }: { task: Task; run
 
   const projectRows = pickable(state.projects, task.projectId).map((one) => ({ key: one.value, label: one.label, onPick: () => (close(), void store.patchTask(task.id, { projectId: one.value })) }));
 
+  const Group = titled ? Fragment : FormGroup;
   return (
     <div className="flex flex-col gap-3">
       <section aria-label="Properties">
         {titled && <p className={`${SMALL_HEADING} mb-1`}>Properties</p>}
+      <CardProps value={!titled}>
+        <Group>
         <PropRow name="Status">
           <span data-key="status">
             <StatusField task={task} />
@@ -341,7 +347,7 @@ export function Props({ task, runs, onAssign, titled = true }: { task: Task; run
             </div>
           </PropRow>
         )}
-        {writes && unset.length > 0 && (
+        {titled && writes && unset.length > 0 && (
           <div className="mt-1">
             <button
               ref={adder}
@@ -356,14 +362,14 @@ export function Props({ task, runs, onAssign, titled = true }: { task: Task; run
             </button>
           </div>
         )}
-        {menu && <ActionMenu anchor={adder} label="Add a property" items={menuItems} onClose={() => setMenu(false)} />}
+        {menu && <ActionMenu anchor={addAt} label="Add a property" items={menuItems} onClose={() => setMenu(false)} />}
         {picking === "project" && (
-          <Popover anchor={adder} label="Project" width="17rem" onClose={close}>
+          <Popover anchor={addAt} label="Project" holds="rows" width="17rem" onClose={close}>
             <PickPanel label="Project" rows={projectRows} />
           </Popover>
         )}
         {(picking === "start" || picking === "due") && (
-          <Popover anchor={adder} label={picking === "start" ? "Start date" : "Due date"} width="19rem" initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")} onClose={close}>
+          <Popover anchor={addAt} label={picking === "start" ? "Start date" : "Due date"} width="21.25rem" initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")} onClose={close}>
             <Calendar
               value={null}
               today={today}
@@ -374,15 +380,22 @@ export function Props({ task, runs, onAssign, titled = true }: { task: Task; run
             />
           </Popover>
         )}
-        {picking === "labels" && <LabelsPopover anchor={adder} task={task} onClose={close} />}
-        {picking === "parent" && <TaskPopover anchor={adder} label="Parent" without={under(state.tasks, task.id)} onPick={(one) => void store.patchTask(task.id, { parentId: one.id })} onClose={close} />}
-        {picking === "waits" && <TaskPopover anchor={adder} label="Waits for" without={new Set([...kin, ...task.blockedBy])} onPick={(one) => block(task, [...task.blockedBy, one.id])} onClose={close} />}
-        {picking === "blocks" && <TaskPopover anchor={adder} label="Blocks" without={new Set([...kin, ...blocks.map((one) => one.id)])} onPick={(one) => block(one, [...one.blockedBy, task.id])} onClose={close} />}
-        {picking === "duplicate" && <TaskPopover anchor={adder} label="Duplicate of" note="Choosing another status removes the mark." without={new Set([task.id, ...taken])} onPick={(one) => void store.patchTask(task.id, { duplicateOf: one.id })} onClose={close} />}
+        {picking === "labels" && <LabelsPopover anchor={addAt} task={task} onClose={close} />}
+        {picking === "parent" && <TaskPopover anchor={addAt} label="Parent" without={under(state.tasks, task.id)} onPick={(one) => void store.patchTask(task.id, { parentId: one.id })} onClose={close} />}
+        {picking === "waits" && <TaskPopover anchor={addAt} label="Waits for" without={new Set([...kin, ...task.blockedBy])} onPick={(one) => block(task, [...task.blockedBy, one.id])} onClose={close} />}
+        {picking === "blocks" && <TaskPopover anchor={addAt} label="Blocks" without={new Set([...kin, ...blocks.map((one) => one.id)])} onPick={(one) => block(one, [...one.blockedBy, task.id])} onClose={close} />}
+        {picking === "duplicate" && <TaskPopover anchor={addAt} label="Duplicate of" note="Choosing another status removes the mark." without={new Set([task.id, ...taken])} onPick={(one) => void store.patchTask(task.id, { duplicateOf: one.id })} onClose={close} />}
         {more === "duplicate" && <TaskPopover anchor={dupAt} label="Duplicate of" note="Choosing another status removes the mark." without={new Set([task.id, ...taken])} onPick={(one) => void store.patchTask(task.id, { duplicateOf: one.id })} onClose={() => setMore(null)} />}
         {more === "waits" && <TaskPopover anchor={waitsAt} label="Waits for" without={new Set([...kin, ...task.blockedBy])} onPick={(one) => block(task, [...task.blockedBy, one.id])} onClose={() => setMore(null)} />}
         {more === "blocks" && <TaskPopover anchor={blocksAt} label="Blocks" without={new Set([...kin, ...blocks.map((one) => one.id)])} onPick={(one) => block(one, [...one.blockedBy, task.id])} onClose={() => setMore(null)} />}
         <Followers key={task.id} task={task} />
+        {!titled && writes && unset.length > 0 && (
+          <div ref={adderRow}>
+            <FormRow kind="act" label="Add" onPress={() => setMenu(!menu)} />
+          </div>
+        )}
+        </Group>
+      </CardProps>
       </section>
       {runs.length > 0 && (
         <Disclosure first defaultOpen label={`Run log · ${runs.length}`}>

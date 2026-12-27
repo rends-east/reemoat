@@ -1,6 +1,7 @@
+import { Segments } from "@reemoat/ui";
 import { useId, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Dropdown, FIELD, tabPill } from "../../ui/bits";
+import { Button, Dropdown, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { FIELD_LABEL } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
@@ -70,8 +71,7 @@ function Way({ agentId, offer, replacing, onClose, onChanged }: { agentId: strin
     <>
       {offer.connect === "both" && (
         <div role="group" aria-label="How to connect" className="flex flex-wrap gap-2">
-          <button type="button" aria-pressed={scan} onClick={() => setScan(true)} className={tabPill(scan)}>Scan a code</button>
-          <button type="button" aria-pressed={!scan} onClick={() => setScan(false)} className={tabPill(!scan)}>Paste keys</button>
+          <Segments label="Connect by" items={[{ value: "scan", label: "Scan a code" }, { value: "paste", label: "Paste keys" }]} value={scan ? "scan" : "paste"} onChange={(next) => setScan(next === "scan")} />
         </div>
       )}
       <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
@@ -145,7 +145,7 @@ function KeysForm({ agentId, offer, replacing, onClose, onChanged }: { agentId: 
       <p className="text-xs text-faint">{replacing ? "The new keys replace the old ones. Saved keys are never shown again." : "Keys are saved sealed on the server and never shown again."}</p>
       {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
       <div className="flex justify-end">
-        <Button size="sm" type="submit" tone="primary" disabled={!full || busy}>{busy ? "Checking the keys…" : replacing ? "Replace keys" : "Connect"}</Button>
+        <Button size="sm" type="submit" tone={replacing ? "finish" : "primary"} disabled={!full || busy}>{busy ? "Checking the keys…" : replacing ? "Replace keys" : "Connect"}</Button>
       </div>
     </form>
   );

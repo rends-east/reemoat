@@ -1,3 +1,4 @@
+import { Text } from "@reemoat/ui";
 import { ChevronRight, Folder, Lock } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
@@ -23,22 +24,22 @@ function Name({ project, grip }: { project: Project; grip: boolean }): ReactNode
     <span
       draggable={grip}
       onDragStart={(event) => event.dataTransfer.setData(DRAGGED, project.id)}
-      className="flex min-w-0 items-center gap-2 font-medium"
+      className="flex min-w-0 items-center gap-1 font-medium"
     >
+      <span className="min-w-0 truncate">{project.name}</span>
       {project.access === "private" && (
         <span className="inline-flex shrink-0">
           <Icon as={Lock} size={13} className="text-muted" />
           <span className="sr-only">Private</span>
         </span>
       )}
-      <span className="min-w-0 truncate">{project.name}</span>
     </span>
   );
 }
 
-export function projectColumns(grip: boolean, indent = 0): Column<Project>[] {
+export function projectColumns(grip: boolean): Column<Project>[] {
   return [
-    { id: "name", name: "Name", cell: (project) => (indent === 0 ? <Name project={project} grip={grip} /> : <span style={{ paddingLeft: indent }} className="block min-w-0"><Name project={project} grip={grip} /></span>) },
+    { id: "name", name: "Name", cell: (project) => <Name project={project} grip={grip} /> },
     { id: "state", name: "State", width: "7.5rem", cell: (project) => PROJECT_STATUS_NAME[project.status] },
     {
       id: "priority",
@@ -70,17 +71,17 @@ export function ProjectTable({ projects }: { projects: Project[] }): ReactNode {
   const cols = projectColumns(writes && !phone);
   const heads = !phone && state.folders.length > 0 && all.some((one) => one.projects.length > 0 && (one.folder === null || !shut.includes(one.folder.id)));
   return (
-    <>
+    <div>
       {heads && (
         <div aria-hidden="true">
-          <Table label="Columns" columns={cols} rows={[]} rowKey={(project) => project.id} {...(writes && state.folders.length > 0 && { actions: () => [] })} />
+          <Table bare="inset" label="Columns" columns={cols} rows={[]} rowKey={(project) => project.id} {...(writes && state.folders.length > 0 && { actions: () => [] })} />
         </div>
       )}
       {all.map((part) => (
         <Section key={part.folder?.id ?? ""} part={part} grip={writes && !phone} open={part.folder === null || !shut.includes(part.folder.id)} writes={writes} onToggle={toggle} ask={setAsking} bare={state.folders.length === 0} first={part === all[0]} />
       ))}
       {asking !== null && <FolderDialog asking={asking} onClose={() => setAsking(null)} />}
-    </>
+    </div>
   );
 }
 
@@ -115,7 +116,7 @@ function Section({
           <Table
             headless={!bare}
             label={folder?.name ?? "Projects"}
-            columns={projectColumns(grip, folder === null ? 0 : part.depth * 16 + 43)}
+            columns={projectColumns(grip)}
             rows={part.projects}
             rowKey={(project) => project.id}
             href={(project) => href.project(project.id)}
@@ -147,7 +148,9 @@ function Head({
   ask: (asking: Asking) => void;
   first: boolean;
 }): ReactNode {
-  const pad = { paddingLeft: depth * 16 };
+  const { state } = useApp();
+  const phone = useMedia(NARROW);
+  const pad = phone ? undefined : { paddingLeft: depth * 16 };
   if (folder === null) {
     return (
       <div style={pad} className={`flex min-h-9 items-center gap-2 text-2xs font-semibold text-faint ${first ? "" : "mt-4"}`}>
@@ -173,10 +176,23 @@ function Head({
       >
         <Icon as={ChevronRight} size={13} className={`transition-transform ${open ? "rotate-90" : ""}`} />
         <Icon as={Folder} size={14} />
-        <span className="min-w-0 truncate">{folder.name}</span>
+        <span className="min-w-0 truncate">
+          {phone &&
+            ways(state.folders, folder).map((one) => (
+              <Text key={one.id} role="caption" tone="muted" weight={400}>{one.name} / </Text>
+            ))}
+          {folder.name}
+        </span>
         <span className="tabular-nums">{count}</span>
       </button>
       {writes && <RowActions label={`Folder ${folder.name}`} items={menu} />}
     </div>
   );
+}
+
+/** The folders above this one, outermost first, for a phone's heading, which has no step to the right. */
+function ways(folders: readonly ProjectFolder[], folder: ProjectFolder): ProjectFolder[] {
+  const out: ProjectFolder[] = [];
+  for (let up = folders.find((one) => one.id === folder.parentId); up !== undefined; up = folders.find((one) => one.id === up?.parentId)) out.unshift(up);
+  return out;
 }

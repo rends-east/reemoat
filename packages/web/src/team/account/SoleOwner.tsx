@@ -1,3 +1,4 @@
+import { Text } from "@reemoat/ui";
 import type { ReactNode } from "react";
 import { ApiError } from "../../http";
 import { useApp } from "../context";
@@ -18,12 +19,12 @@ export function SoleOwner({ workspaces, onClose }: { workspaces: Owned[]; onClos
   const { state } = useApp();
   if (workspaces.length === 0) return null;
   return (
-    <ul className="text-sm">
+    <ul>
       {workspaces.map((one) => {
         const slug = state.workspaces.find((held) => held.id === one.id)?.slug;
         return (
           <li key={one.id} className="wrap-anywhere">
-            {slug === undefined ? one.name : <a href={`${href.workspace(slug)}/team`} onClick={onClose} className="tap underline underline-offset-2">{one.name}: members</a>}
+            <Text>{slug === undefined ? one.name : <a href={`${href.workspace(slug)}/team`} onClick={onClose} className="tap underline underline-offset-2">{one.name}: members</a>}</Text>
           </li>
         );
       })}

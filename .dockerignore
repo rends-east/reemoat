@@ -33,6 +33,9 @@
 # The external client: its manifest alone, for --frozen-lockfile. Nothing in the image builds or runs it.
 !packages/cli/package.json
 !packages/board/src
+# The kit the page is built from: its manifest for --frozen-lockfile, its source (and tokens.css) for both vite builds.
+!packages/ui/package.json
+!packages/ui/src
 !packages/protocol/src
 !packages/web/package.json
 !packages/web/tsconfig.json

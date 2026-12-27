@@ -3757,6 +3757,8 @@ process.stdout.write("\nthe team server on one computer\n");
   const dockerfile = readFileSync(join(deployDir, "docker/Dockerfile"), "utf8");
   const stages = [...dockerfile.matchAll(/^FROM \S+ AS (\S+)/gm)].map((match) => match[1]);
   check("the Dockerfile has the team target, and its default stays the control plane's", [stages.includes("team"), stages.at(-1)], [true, "runtime"]);
+  const installs = [...dockerfile.matchAll(/pnpm install [^\n]*--filter (@reemoat\/(?:web|team))(\S*)/g)].map((match) => `${match[1]}${match[2]}`);
+  check("an image installs the web and the team with their workspace dependencies: --filter names carry the three dots", installs.filter((one) => !one.endsWith("...")), []);
   const ignore = readFileSync(join(repoRoot, ".dockerignore"), "utf8").split("\n");
   check(
     "and the context carries what that target copies",

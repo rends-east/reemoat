@@ -1,5 +1,5 @@
+import { Button as KitButton, Foot, FootActs } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
-import { Button } from "../../ui/bits";
 import { useApp } from "../context";
 import type { AgentDetail } from "../types";
 import { AccessPick } from "./AgentFields";
@@ -29,14 +29,16 @@ export function AccessTab({ agent, onSaved }: { agent: AgentDetail; onSaved: (ag
           setEdited(null);
         });
       }}
-      className="flex flex-col items-start gap-3"
+      className="flex flex-col gap-3"
     >
       <AccessPick choice={held.choice} people={held.people} onChange={(choice, people) => setEdited({ choice, people })} />
       {edited !== null && JSON.stringify(access) !== JSON.stringify(accessOf(saved.choice, saved.people)) && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" type="submit" tone="primary" disabled={access === null}>Save</Button>
-          <Button size="sm" tone="ghost" onClick={() => setEdited(null)}>Discard changes</Button>
-        </div>
+        <>
+          <Foot>
+            <KitButton wide kind="finish" type="submit" disabled={access === null}>Save</KitButton>
+          </Foot>
+          <FootActs cancel={{ label: "Discard", onPress: () => setEdited(null) }} />
+        </>
       )}
     </form>
   );

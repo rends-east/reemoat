@@ -1,6 +1,6 @@
-import { Search, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Icon, IconButton, SEARCH_FIELD, Spinner } from "../../ui/bits";
+import { PanelDetail, PanelNote, PanelRow, PanelSearch, PanelSection } from "@reemoat/ui";
+import { Button, Spinner } from "../../ui/bits";
 import { useApp } from "../context";
 import { ago } from "../parts";
 import { go, href } from "../route";
@@ -10,27 +10,7 @@ import { titleOf, type ChatHit } from "./model";
 import { chatErrorText } from "./words";
 
 export function SearchField({ value, onChange }: { value: string; onChange: (next: string) => void }): ReactNode {
-  return (
-    <div className="relative shrink-0 border-b border-edge p-2">
-      <Icon as={Search} size={14} className="pointer-events-none absolute top-1/2 left-4.5 -translate-y-1/2 text-muted" />
-      <input
-        value={value}
-        maxLength={200}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") onChange("");
-        }}
-        aria-label="Search chats"
-        placeholder="Search chats"
-        className={SEARCH_FIELD}
-      />
-      {value !== "" && (
-        <span className="absolute top-1/2 right-3 -translate-y-1/2">
-          <IconButton icon={X} label="Clear the search" size="sm" onClick={() => onChange("")} />
-        </span>
-      )}
-    </div>
-  );
+  return <PanelSearch value={value} label="Search chats" placeholder="Search chats" clearLabel="Clear the search" onChange={onChange} onKeyDown={(event) => event.key === "Escape" && onChange("")} />;
 }
 
 const PAUSE_MS = 250;
@@ -54,7 +34,7 @@ export function SearchHits({ query }: { query: string }): ReactNode {
     };
   }, [store, w, query]);
   if (found === null) return <Spinner />;
-  if ("error" in found) return <p role="alert" className="px-2.5 py-2 text-xs text-danger">{found.error}</p>;
+  if ("error" in found) return <PanelNote role="alert">{found.error}</PanelNote>;
   const more = async (): Promise<void> => {
     try {
       const page = await store.client.chat.search(w, found.q, found.hits.length);
@@ -69,20 +49,18 @@ export function SearchHits({ query }: { query: string }): ReactNode {
     return hit.title || (chat === undefined ? "New chat" : titleOf(chat, feeds.get(chat.id)));
   };
   return (
-    <ul aria-label="Found in chats">
+    <PanelSection label="Found in chats">
       {found.hits.map((hit) => (
-        <li key={`${hit.chatId}:${hit.messageId ?? ""}`}>
-          <button type="button" onClick={() => go(href.chat(hit.chatId, hit.messageId ?? undefined))} className="tap flex w-full flex-col rounded-lg px-2.5 py-2 text-left hover:bg-raised/50">
-            <span className="flex w-full items-center gap-1.5">
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{drawn(named(hit))}</span>
-              <span className="text-2xs text-faint">{ago(hit.at)}</span>
-            </span>
-            {hit.excerpt !== null && <span className="line-clamp-2 text-xs text-muted wrap-anywhere">{drawn(hit.excerpt)}</span>}
-          </button>
-        </li>
+        <PanelRow
+          key={`${hit.chatId}:${hit.messageId ?? ""}`}
+          onPress={() => go(href.chat(hit.chatId, hit.messageId ?? undefined))}
+          label={drawn(named(hit))}
+          note={ago(hit.at)}
+          detail={hit.excerpt !== null ? <PanelDetail>{drawn(hit.excerpt)}</PanelDetail> : undefined}
+        />
       ))}
-      {found.hits.length === 0 && <li className="px-2.5 py-2 text-sm text-muted">Nothing found.</li>}
-      {found.more && <li><Button size="sm" tone="ghost" onClick={() => void more()}>Show more</Button></li>}
-    </ul>
+      {found.hits.length === 0 && <PanelNote>Nothing found.</PanelNote>}
+      {found.more && <Button size="sm" tone="ghost" onClick={() => void more()}>Show more</Button>}
+    </PanelSection>
   );
 }

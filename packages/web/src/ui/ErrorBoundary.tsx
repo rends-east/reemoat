@@ -21,7 +21,7 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, { erro
     const { error } = this.state;
     if (error === null) return this.props.children;
     return (
-      <div className="flex min-h-full items-center justify-center bg-surface p-6 text-fg">
+      <div className="flex min-h-full items-center justify-center bg-page p-6 text-fg">
         <div className="w-full max-w-sm">
           <h1 className="text-xl font-semibold">Something in this screen broke</h1>
           <p className="mt-1 text-sm text-muted wrap-anywhere">{error.message}</p>

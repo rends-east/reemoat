@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
-import { stripComments } from "./webcheck.source.js";
+import { stripComments, indexCss } from "./webcheck.source.js";
 
 process.stdout.write("\nwhich tile the new-session strip may draw as chosen\n");
 {
@@ -79,7 +79,7 @@ process.stdout.write("\nwhich tile the new-session strip may draw as chosen\n");
   );
 
   {
-    const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const css = indexCss();
     const edge = css.slice(css.indexOf(".edge-fade {"), css.indexOf(".edge-fade.is-cut"));
     const cut = css.slice(css.indexOf(".edge-fade.is-cut"));
     check(
@@ -95,7 +95,7 @@ process.stdout.write("\nwhich tile the new-session strip may draw as chosen\n");
   }
   // Fades on opacity: the app-wide standard scrollbar properties override every webkit pseudo-element, and scrollbar colour does not interpolate.
   {
-    const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const css = indexCss();
     const box = css.slice(css.indexOf(".fade-scrollbar {"), css.indexOf(".fade-thumb {"));
     const bar = css.slice(css.indexOf(".fade-thumb {"), css.indexOf("}", css.indexOf(".fade-thumb.is-scrolling")));
     check(

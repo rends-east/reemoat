@@ -1,12 +1,11 @@
+import { Button as KitButton, Foot, FormGroup, FormRow, Stack, Switch } from "@reemoat/ui";
 import { AlarmClock, ArrowLeft, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, Empty, IconButton, Skeleton } from "../../ui/bits";
-import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
-import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { AutopilotTable } from "./AutopilotTable";
@@ -97,22 +96,27 @@ function NewAutopilot(): ReactNode {
             void create();
           }}
         >
+          <Stack gap="s">
           <AutopilotFields draft={draft} writes onChange={setDraft} />
-          <Section title="Schedule">
-            <label className="mb-2 flex min-h-9 items-center gap-2 text-sm">
-              <input type="checkbox" className={CHECKBOX} checked={scheduled} onChange={(event) => setScheduled(event.target.checked)} />
-              <span>Run it on a schedule</span>
-            </label>
-            {scheduled && <ScheduleFields value={schedule} timezone={zone} onChange={setSchedule} onZone={setZone} />}
-            <p className="mt-2 text-xs text-faint">A webhook can be added once it is made.</p>
-          </Section>
+          {scheduled ? (
+            <ScheduleFields
+              lead={<FormRow label="Run on a schedule"><Switch label="Run on a schedule" on={scheduled} onChange={setScheduled} /></FormRow>}
+              note="A webhook can be added once it is made."
+              value={schedule}
+              timezone={zone}
+              onChange={setSchedule}
+              onZone={setZone}
+            />
+          ) : (
+            <FormGroup note="A webhook can be added once it is made.">
+              <FormRow label="Run on a schedule"><Switch label="Run on a schedule" on={scheduled} onChange={setScheduled} /></FormRow>
+            </FormGroup>
+          )}
           {error !== null && <p role="alert" className="mt-3 text-xs text-danger">{error}</p>}
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button size="sm" type="submit" tone="primary" disabled={problem !== null || busy}>
-              Create autopilot
-            </Button>
-            {problem !== null && <span className="text-xs text-faint">{problem}</span>}
-          </div>
+          </Stack>
+          <Foot>
+            <KitButton wide kind="finish" type="submit" busy={busy} disabled={problem !== null}>Create autopilot</KitButton>
+          </Foot>
         </form>
       </PageBody>
     </>

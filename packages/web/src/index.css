@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@import "../../ui/src/tokens.css";
+@import "../../ui/src/fade.css";
+@source "../../ui/src";
 
 /* RAIL_DEFAULT, in px because AppShell writes px (webcheck asserts). */
 :root {
@@ -14,7 +17,7 @@
   --sheet-ms: 260ms;
   --sheet-ease: cubic-bezier(0.32, 0.72, 0, 1);
   /* The shadows' colour and strength: plain properties because Tailwind inlines a shadow's value into its utility (Q3.669). */
-  --shade: 60 52 38;
+  --shade: 20 20 20;
   --shade-k: 1;
   color-scheme: light;
 }
@@ -30,311 +33,6 @@
     --task-w: 416px;
     --term-w: 416px;
   }
-}
-
-@theme {
-  --color-ink: #f9f8f6;
-  --color-surface: #ffffff;
-  --color-raised: #eae8e4;
-
-  /* edge is decorative; edge-strong is a control's only boundary (3:1, WCAG 1.4.11). */
-  --color-edge: #e3e1dd;
-  --color-edge-strong: #7b7873;
-
-  --color-fg: #1c1a16;
-  --color-muted: #57524a;
-  --color-faint: #676051;
-
-  /* Never a fill, and never more than one control in a view. */
-  --color-danger: #7e362b;
-
-  /* Content tints: text stays fg, and they must be drawn on surface (invisible on raised). */
-  --color-add: #e4efe2;
-  --color-add-ink: #2c5730;
-  --color-del: #f6e6e2;
-  --color-del-ink: #77332a;
-
-  --color-caution: #5f4a1e;
-
-  /* The transcript's inks: inline code on a chip lighter than raised, as Claude's is, and a link in plain link blue (Q3.691). */
-  --color-code: #a8481e;
-  --color-chip: #f3f1ed;
-  --color-link: #1d5bc6;
-
-  /* A person's message: a step off the page as Claude Code's is, softer than raised (Q3.706). */
-  --color-bubble: #f2f1ee;
-
-  /* The one brand colour: lake teal off the landing's painting, on what asks for a press or says something waits on you (Q3.694). */
-  --color-brand: #1d6b67;
-  --color-label-gray: #8a8478;
-  --color-label-red: #c2453d;
-  --color-label-orange: #c96a1e;
-  --color-label-yellow: #a88c0c;
-  --color-label-green: #3f8f4a;
-  --color-label-teal: #1f8a83;
-  --color-label-blue: #3b74c4;
-  --color-label-purple: #7d5bc0;
-  --color-label-pink: #c2528c;
-  --color-series-1: #257de0;
-  --color-series-2: #f47230;
-  --color-series-3: #00b894;
-  --color-series-4: #f2a600;
-  --color-on-brand: #ffffff;
-
-  /* A code block's inks, one per kind highlight.js names; each is a text tone on raised, where a block is drawn. Comments stay faint (Q3.693). */
-  --color-syn-keyword: #a3213e;
-  --color-syn-title: #6a3fb0;
-  --color-syn-string: #2b6b37;
-  --color-syn-number: #1d52a3;
-  --color-syn-type: #8a4a0c;
-
-  /* Behind every sheet and the drawer; fg at a quarter here, never fg itself, since fg turns light in the dark palette. */
-  --color-scrim: rgb(28 26 22 / 0.25);
-
-  /* Behind an image opened from the conversation: dark in both palettes, since a picture is looked at on a dark ground; on-viewer is its ink. */
-  --color-viewer: rgb(17 16 14 / 0.92);
-  --color-on-viewer: #f3f1ed;
-
-  --text-2xs: 0.75rem;
-  --text-2xs--line-height: 1.125rem;
-  --text-xs: 0.8125rem;
-  --text-xs--line-height: 1.25rem;
-  --text-sm: 0.875rem;
-  --text-sm--line-height: 1.375rem;
-  --text-base: 0.9375rem;
-  --text-base--line-height: 1.5625rem;
-  --text-lg: 1.125rem;
-  --text-lg--line-height: 1.6875rem;
-  --text-xl: 1.375rem;
-  --text-xl--line-height: 1.875rem;
-
-  --radius-sm: 0.375rem;
-  --radius-md: 0.625rem;
-  --radius-lg: 0.875rem;
-  --radius-xl: 1.25rem;
-
-  --shadow-sm: 0 1px 2px 0 rgb(var(--shade) / calc(0.06 * var(--shade-k)));
-  --shadow-md:
-    0 2px 6px -1px rgb(var(--shade) / calc(0.08 * var(--shade-k))),
-    0 1px 2px -1px rgb(var(--shade) / calc(0.06 * var(--shade-k)));
-  --shadow-lg:
-    0 8px 20px -6px rgb(var(--shade) / calc(0.12 * var(--shade-k))),
-    0 2px 6px -2px rgb(var(--shade) / calc(0.07 * var(--shade-k)));
-  --shadow-xl:
-    0 16px 36px -10px rgb(var(--shade) / calc(0.16 * var(--shade-k))),
-    0 4px 10px -4px rgb(var(--shade) / calc(0.08 * var(--shade-k)));
-  --shadow-2xl: 0 28px 60px -16px rgb(var(--shade) / calc(0.22 * var(--shade-k)));
-
-  /* YaHei UI before YaHei (the print cut breaks 44px rows), -apple-system before any CJK face; the CJK tail avoids a serif fallback. */
-  --font-sans:
-    "Microsoft YaHei UI", "Microsoft YaHei", 微软雅黑, -apple-system,
-    BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
-  --font-mono:
-    ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas,
-    "Sarasa Mono SC", "Noto Sans Mono CJK SC", monospace;
-
-  /* Uses currentColor: the caller sets text-* beside its bg-*. */
-  --animate-blink: blink 1.2s ease-in-out infinite;
-
-  --animate-rise: rise 140ms ease-out;
-
-  /* A board card lifted by a drag, and one that has just landed (Q3.728); LIFTED in cardDrag.ts is the same transform. */
-  --animate-lift: lift 140ms cubic-bezier(0.2, 0, 0, 1) both;
-  --animate-landed: landed 900ms ease-out;
-  /* The list's lines run the column's full width, so their ring is drawn inside them. */
-  --animate-landed-in: landed-in 900ms ease-out;
-
-  @keyframes lift {
-    from {
-      transform: none;
-      box-shadow: var(--shadow-sm);
-    }
-    to {
-      transform: rotate(1.5deg) scale(1.02);
-      box-shadow: var(--shadow-xl);
-    }
-  }
-
-  @keyframes landed {
-    from {
-      box-shadow: 0 0 0 2px var(--color-brand);
-    }
-    to {
-      box-shadow: 0 0 0 2px transparent;
-    }
-  }
-
-  @keyframes landed-in {
-    from {
-      box-shadow: inset 0 0 0 2px var(--color-brand);
-    }
-    to {
-      box-shadow: inset 0 0 0 2px transparent;
-    }
-  }
-
-  /* The stagger is literal [animation-delay:…] classes on the rects: Tailwind emits nothing for a computed one. */
-  --animate-bar: bar 1.05s ease-in-out infinite;
-
-  @keyframes bar {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.25;
-    }
-  }
-
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-
-  --animate-sheet: sheet var(--sheet-ms) var(--sheet-ease);
-
-  @keyframes sheet {
-    from {
-      transform: translateY(100%);
-    }
-  }
-
-  --animate-drawer: drawer var(--sheet-ms) var(--sheet-ease);
-
-  @keyframes drawer {
-    from {
-      transform: translateX(-100%);
-    }
-  }
-
-  /* Not a reversed drawer: a reversed arrival never replays. */
-  --animate-drawer-out: drawer-out var(--sheet-ms) var(--sheet-ease) both;
-
-  @keyframes drawer-out {
-    to {
-      transform: translateX(-100%);
-    }
-  }
-
-  --animate-scrim: scrim var(--sheet-ms) var(--sheet-ease);
-
-  @keyframes scrim {
-    from {
-      opacity: 0;
-    }
-  }
-
-  /* Own keyframe names: a reversed arrival on the same node never restarts. No `from`: a dragged panel leaves from where it was let go. */
-  --animate-sheet-out: sheet-out var(--sheet-ms) var(--sheet-ease) both;
-
-  @keyframes sheet-out {
-    to {
-      transform: translateY(100%);
-    }
-  }
-
-  --animate-scrim-out: scrim-out var(--sheet-ms) var(--sheet-ease) both;
-
-  @keyframes scrim-out {
-    to {
-      opacity: 0;
-    }
-  }
-
-  --animate-rise-out: rise-out 140ms ease-in both;
-
-  @keyframes rise-out {
-    to {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-
-  @keyframes blink {
-    0%,
-    100% {
-      opacity: 1;
-      box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 18%, transparent);
-    }
-    50% {
-      opacity: 0.35;
-      box-shadow: 0 0 0 0 transparent;
-    }
-  }
-}
-
-/* Two pixels up the whole scale under a finger, each step's line-height with it (Q3.662); the scale itself stays the six above. */
-@layer theme {
-  @media (pointer: coarse) {
-    :root,
-    :host {
-      --text-2xs: 0.875rem;
-      --text-2xs--line-height: 1.3125rem;
-      --text-xs: 0.9375rem;
-      --text-xs--line-height: 1.4375rem;
-      --text-sm: 1rem;
-      --text-sm--line-height: 1.5rem;
-      --text-base: 1.0625rem;
-      --text-base--line-height: 1.6875rem;
-      --text-lg: 1.25rem;
-      --text-lg--line-height: 1.875rem;
-      --text-xl: 1.5rem;
-      --text-xl--line-height: 2rem;
-    }
-  }
-}
-
-/* The dark palette: the same names, each at its light twin's job and ratio to surface (Q3.669). Unlayered, like the :root block it
- * overrides. data-theme is set before the first paint by public/theme.js and afterwards by theme.ts. */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --color-ink: #11100e;
-  --color-surface: #171614;
-  --color-raised: #292724;
-  --color-edge: #312f2c;
-  --color-edge-strong: #7b7874;
-  --color-fg: #e9e6e1;
-  --color-muted: #afaaa3;
-  --color-faint: #9c9689;
-  --color-danger: #df8878;
-  --color-add: #1d2e1e;
-  --color-add-ink: #97ca9a;
-  --color-del: #38221e;
-  --color-del-ink: #e59c8f;
-  --color-caution: #d5ba86;
-  --color-code: #e8956a;
-  --color-chip: #211f1c;
-  --color-bubble: #23211e;
-  --color-link: #8ab4f8;
-  --color-brand: #5fc2b5;
-  --color-label-gray: #a39e93;
-  --color-label-red: #ef7a72;
-  --color-label-orange: #f09a52;
-  --color-label-yellow: #dcc24a;
-  --color-label-green: #7cc486;
-  --color-label-teal: #5fc2b5;
-  --color-label-blue: #7fb0ee;
-  --color-label-purple: #b39bea;
-  --color-label-pink: #ec8cbd;
-  --color-series-1: #338ced;
-  --color-series-2: #e76624;
-  --color-series-3: #00a888;
-  --color-series-4: #d28e05;
-  --color-on-brand: #11100e;
-  --color-syn-keyword: #ff8f8f;
-  --color-syn-title: #c8a8ff;
-  --color-syn-string: #8fd19e;
-  --color-syn-number: #86b8ff;
-  --color-syn-type: #f2b46c;
-  --color-scrim: rgb(0 0 0 / 0.55);
-  --color-viewer: rgb(0 0 0 / 0.9);
-  --color-on-viewer: #e9e6e1;
-  /* A shadow on a dark ground has to be black and heavier to read at all; the edge still carries most of it. */
-  --shade: 0 0 0;
-  --shade-k: 3;
 }
 
 /* For the frames a palette swap takes, so .tap's colour fades do not smear it; the switch keeps its own motion (theme.ts). */
@@ -470,6 +168,17 @@ kbd {
   border: 3px solid var(--color-raised);
   border-radius: 9999px;
   background: var(--color-edge-strong);
+}
+.board-scroll::-webkit-scrollbar:vertical {
+  width: 6px;
+}
+@media (pointer: coarse) {
+  .board-scroll::-webkit-scrollbar:vertical {
+    width: 0;
+  }
+}
+.board-scroll::-webkit-scrollbar-thumb:vertical {
+  border: 1px solid transparent;
 }
 .board-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--color-muted);
@@ -740,7 +449,7 @@ ol.md-paren > li::marker {
   textarea,
   select
 ):not(:where(.no-focus-ring)):focus-visible {
-  outline: 2px solid var(--color-fg);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 

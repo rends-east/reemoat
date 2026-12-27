@@ -1,10 +1,10 @@
-import { ChevronLeft, Unplug, X } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, DangerButton, Dropdown, Empty, IconButton, Skeleton, SwitchKnob, TwoStep } from "../../ui/bits";
+import { Confirm, Button as KitButton, FormGroup, FormRow, Inline, List, ListRow, QuietPick, RowActions, Section, Stack, Switch, Text } from "@reemoat/ui";
+import { Button, Empty, IconButton, Skeleton } from "../../ui/bits";
 import { touchedWords, useTouched } from "../agents/touched";
 import { useApp } from "../context";
 import { day, PageBody } from "../parts";
-import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { AppCallList } from "./AppCallList";
@@ -54,83 +54,60 @@ function Body({ name, account, reload }: { name: string; account: Account; reloa
 
   return (
     <>
-      <p className={`text-sm ${account.state === "expired" ? "text-danger" : ""}`}>
-        {STATE_WORDS[account.state]}
-        {account.state === "active" && ` since ${day(account.connectedAt)}`}
-      </p>
-      {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
-      {account.state !== "active" && (
-        <div className="mt-2">
-          <Button size="sm" tone="primary" disabled={busy} onClick={() => void act(() => connect(api, w, account.serverId, account.scope))}>Sign in again</Button>
-        </div>
-      )}
+      <Stack gap="s">
+        <Text tone={account.state === "expired" ? "danger" : "fg"} as="p">
+          {STATE_WORDS[account.state]}
+          {account.state === "active" && ` since ${day(account.connectedAt)}`}
+        </Text>
+        {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+        {account.state !== "active" && (
+          <List>
+            <FormRow kind="act" label="Sign in again" onPress={busy ? undefined : () => void act(() => connect(api, w, account.serverId, account.scope))} />
+          </List>
+        )}
+      </Stack>
       <Section title="What agents may do">
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
+        <List>
           {APP_CLASSES.map((one) => {
             const on = account.rules?.[one] !== "block";
             return (
-              <li key={one} className="flex items-center gap-2 px-3 py-1">
-                <span className="min-w-0 flex-1 text-sm">{CLASS_NAME[one]}</span>
-                <span className={`text-xs ${on ? "text-muted" : "text-danger"}`}>{on ? "Allowed" : "Blocked"}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  aria-label={`Allow: ${CLASS_NAME[one]}`}
-                  disabled={busy}
-                  onClick={() => change(() => api.rules(w, account.id, { [one]: on ? "block" : "allow" }))}
-                  className="tap flex h-9 items-center disabled:opacity-40"
-                >
-                  <SwitchKnob on={on} />
-                </button>
-              </li>
+              <ListRow key={one} title={CLASS_NAME[one]}>
+                <Switch label={`Allow: ${CLASS_NAME[one]}`} on={on} disabled={busy} onChange={() => change(() => api.rules(w, account.id, { [one]: on ? "block" : "allow" }))} />
+              </ListRow>
             );
           })}
-        </ul>
+        </List>
       </Section>
       {account.scope === "personal" && (
         <Section title="Agents on other people's machines">
-          <p className="mb-2 text-xs text-muted">Agents on your own machines need no leave. These may use this account in runs you start.</p>
-          {allowed.length === 0 ? (
-            <p className="mb-2 text-sm text-muted">None.</p>
-          ) : (
-            <ul className="mb-2 divide-y divide-edge rounded-lg border border-edge">
-              {allowed.map((id) => (
-                <li key={id} className="flex items-center gap-2 px-3 py-1">
-                  <span className="min-w-0 flex-1 truncate text-sm">{agentName(id)}</span>
-                  <Button size="sm" tone="ghost" disabled={busy} ariaLabel={`Take back from ${agentName(id)}`} onClick={() => change(() => api.allow(w, account.id, id, false))}>
-                    Take back
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {others.length > 0 && (
-            <Dropdown
-              variant="chip"
-              label="Allow an agent"
-              items={others.map((one) => ({ value: one.id, label: `${one.name} (${one.owner!.name}'s)` }))}
-              value={null}
-              onChange={(id) => change(() => api.allow(w, account.id, id, true))}
-              trigger={<span className="text-xs font-medium">Allow an agent</span>}
-            />
-          )}
+          <FormGroup note="Agents on your own machines need no leave. These may use this account in runs you start.">
+            {allowed.length === 0 && <FormRow label={<span className="text-muted">None.</span>} />}
+            {allowed.map((id) => (
+              <ListRow
+                key={id}
+                title={agentName(id)}
+                menu={<RowActions label={`Actions for ${agentName(id)}`} items={[{ kind: "act", label: "Take back", danger: true, onPick: () => change(() => api.allow(w, account.id, id, false)) }]} />}
+              />
+            ))}
+            {others.length > 0 && (
+              <FormRow label="Allow an agent">
+                <QuietPick look="words" align="right" label="Allow an agent" items={others.map((one) => ({ value: one.id, label: `${one.name} (${one.owner!.name}'s)` }))} value={null} onChange={(id) => change(() => api.allow(w, account.id, id, true))} trigger={<span>Choose</span>} />
+              </FormRow>
+            )}
+          </FormGroup>
         </Section>
       )}
       <Calls accountId={account.id} />
       {account.state !== "revoked" && (
-        <Section title="Disconnect">
-          <p className="mb-2 text-xs text-muted">No agent can use it from then on.</p>
-          <TwoStep
-            armed={armed}
-            onArm={setArmed}
-            question={`Disconnect from ${name}?`}
-            consequence={touchedWords(touched)}
-            act={{ label: "Disconnect", danger: true, icon: X }}
-            onAct={() => change(() => api.disconnect(w, account.id))}
-            rest={<DangerButton icon={Unplug} size="sm" onClick={() => setArmed(true)}>Disconnect</DangerButton>}
-          />
-        </Section>
+        <Inline justify="end">
+          <KitButton size="sm" kind="danger" onClick={() => setArmed(true)}>Disconnect</KitButton>
+        </Inline>
+      )}
+      {armed && (
+        <Confirm title={`Disconnect from ${name}?`} confirm="Disconnect" danger onClose={() => setArmed(false)} onConfirm={() => (setArmed(false), change(() => api.disconnect(w, account.id)))}>
+          <Text as="p">No agent can use it from then on.</Text>
+          {touchedWords(touched) !== null && <Text tone="muted" as="p">{touchedWords(touched)}</Text>}
+        </Confirm>
       )}
     </>
   );
@@ -151,18 +128,24 @@ function Calls({ accountId }: { accountId: string }): ReactNode {
   useEffect(() => read(0), [store, w, accountId]);
   return (
     <Section title="Calls">
-      <p className="mb-2 text-xs text-muted">{NO_CONTENTS}</p>
-      {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
-      {calls === null ? (
-        error === null && <Skeleton rows={3} />
-      ) : calls.length === 0 ? (
-        <p className="text-sm text-muted">Nothing has been called.</p>
-      ) : (
-        <AppCallList calls={calls} />
-      )}
-      {more && (
-        <Button size="sm" tone="ghost" disabled={busy} onClick={() => read(calls?.length ?? 0)}>Show more</Button>
-      )}
+      <Stack gap="s">
+        {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+        {calls === null ? (
+          error === null && <Skeleton rows={3} />
+        ) : calls.length === 0 ? (
+          <FormGroup note={NO_CONTENTS}>
+            <FormRow label={<span className="text-muted">Nothing has been called.</span>} />
+          </FormGroup>
+        ) : (
+          <>
+            <AppCallList calls={calls} />
+            <Text role="small" tone="muted" as="p">{NO_CONTENTS}</Text>
+          </>
+        )}
+        {more && (
+          <Button size="sm" tone="ghost" disabled={busy} onClick={() => read(calls?.length ?? 0)}>Show more</Button>
+        )}
+      </Stack>
     </Section>
   );
 }

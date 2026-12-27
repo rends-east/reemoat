@@ -7,7 +7,7 @@ import type { Channel } from "./types";
 export function ChannelMark({ channel, short = false }: { channel: Channel; short?: boolean }): ReactNode {
   const label = channelLabel(channel);
   return (
-    <span title={`A ${label} chat`} className="inline-flex shrink-0 items-center gap-1 rounded border border-edge px-1 text-2xs font-normal text-muted">
+    <span title={`A ${label} chat`} className="inline-flex shrink-0 items-center gap-1 rounded px-1 text-2xs font-normal text-muted bg-fill">
       <Icon as={MessagesSquare} size={11} />
       <span className={short ? "sr-only" : ""}>{label}</span>
     </span>

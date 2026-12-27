@@ -1,13 +1,10 @@
 import { CalendarDays } from "lucide-react";
-import { createContext, useContext, useId, useRef, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Icon, IconButton, Monogram, SHEET_FOOT, SHEET_HEAD } from "../ui/bits";
+import { Dialog, DialogBody, DialogFoot, DialogHead, Page } from "@reemoat/ui";
+import { createContext, useContext, useId, type ReactNode } from "react";
+import { Icon, Monogram } from "../ui/bits";
 import { copyText } from "../ui/clipboard";
 import { CHECKBOX } from "../ui/kit/Field";
 import { toast } from "../ui/Toast";
-import { LAYER } from "../ui/overlay";
-import { useDialog } from "./dialog";
-import { X } from "lucide-react";
 import { usePicture } from "./account/pictures";
 import { TeamContext } from "./context";
 import { liveStatuses, statusOf, SYSTEM, type Status } from "./statuses";
@@ -19,7 +16,7 @@ import { zoneOf } from "./prefs";
 export const HEADING = "text-sm font-semibold";
 export const SMALL_HEADING = "text-2xs font-semibold text-faint";
 export const SECTION = "mt-8";
-export const LINK_BUTTON = "tap inline-flex min-h-9 items-center rounded-md border border-edge-strong px-2.5 text-xs font-medium hover:bg-raised [@media(pointer:coarse)]:min-h-11";
+export const LINK_BUTTON = "tap inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-medium hover:bg-raised [@media(pointer:coarse)]:min-h-11 bg-fill";
 
 /** Its own context, so that a memoised card or row is drawn again only when the statuses change. */
 export const StatusContext = createContext<readonly Status[]>(SYSTEM);
@@ -30,10 +27,10 @@ type Glyph = "dashed" | "ring" | "half" | "three" | "blocked" | "done" | "cross"
 const STATUS_GLYPH = {
   backlog: ["dashed", "text-faint"],
   todo: ["ring", "text-muted"],
-  in_progress: ["half", "text-label-orange"],
-  in_review: ["three", "text-add-ink"],
+  in_progress: ["half", "text-live-ink"],
+  in_review: ["three", "text-wait-mark"],
   blocked: ["blocked", "text-danger"],
-  done: ["done", "text-label-blue"],
+  done: ["done", "text-brand"],
   cancelled: ["cross", "text-faint"],
 } as const;
 
@@ -54,8 +51,8 @@ function GlyphDrawing({ glyph, hole }: { glyph: Glyph; hole: string }): ReactNod
     case "half":
       return (
         <>
-          <circle {...RING} />
-          <path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" />
+          <circle {...RING} stroke="var(--color-live-ink)" />
+          <path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="var(--color-live)" />
         </>
       );
     case "three":
@@ -165,13 +162,9 @@ export function copy(text: string, what: string): void {
 
 export const day = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: zoneOf() });
 
-/** A page of settings-like sections, centred and scrolling on its own. */
+/** A page of sections, centred and scrolling on its own: text, or `wide` for a list. */
 export function PageBody({ children, wide = false }: { children: ReactNode; wide?: boolean }): ReactNode {
-  return (
-    <div className="relative min-h-0 flex-1 overflow-y-auto">
-      <div className={`mx-auto w-full ${wide ? "max-w-5xl" : "max-w-3xl"} px-4 py-5 sm:px-8`}>{children}</div>
-    </div>
-  );
+  return <Page scroll width={wide ? "wide" : "text"}>{children}</Page>;
 }
 
 export function ProjectChecks({ projects, chosen, onChange }: { projects: readonly Project[]; chosen: readonly string[]; onChange: (next: string[]) => void }): ReactNode {
@@ -231,7 +224,7 @@ export function LabelDot({ color }: { color: LabelColor }): ReactNode {
 
 export function LabelChip({ label }: { label: Label }): ReactNode {
   return (
-    <span className="inline-flex max-w-full min-w-0 shrink items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-2xs">
+    <span className="inline-flex max-w-full min-w-0 shrink items-center gap-1 text-2xs text-muted">
       <LabelDot color={label.color} />
       <bdi className="truncate">{label.name}</bdi>
     </span>
@@ -274,6 +267,7 @@ export function Modal({
   onClose,
   wide = false,
   actions,
+  onSubmit,
 }: {
   title: string;
   children: ReactNode;
@@ -281,36 +275,13 @@ export function Modal({
   onClose: () => void;
   wide?: boolean;
   actions?: ReactNode;
+  onSubmit?: () => void;
 }): ReactNode {
-  const panel = useRef<HTMLDivElement | null>(null);
-  const keys = useDialog(onClose, panel);
-  return createPortal(
-    <div
-      className={`fixed inset-0 ${LAYER.overlay} flex items-end justify-center bg-scrim sm:items-center sm:p-4`}
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      onKeyDown={keys}
-    >
-      <div
-        ref={panel}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className={`animate-sheet pb-safe flex outline-none max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-edge bg-surface shadow-2xl sm:animate-rise sm:rounded-2xl sm:pb-0 ${
-          wide ? "h-[88dvh] sm:max-w-4xl" : "sm:max-w-xl"
-        }`}
-      >
-        <div className={SHEET_HEAD}>
-          <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2>
-          {actions}
-          <IconButton icon={X} label="Close" size="nav" onClick={onClose} />
-        </div>
-        <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
-        {footer !== undefined && <div className={SHEET_FOOT}>{footer}</div>}
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Dialog title={title} onClose={onClose} width={wide ? "lg" : "md"} tall={wide} {...(onSubmit === undefined ? {} : { onSubmit })}>
+      <DialogHead actions={actions} />
+      <DialogBody>{children}</DialogBody>
+      {footer !== undefined && <DialogFoot>{footer}</DialogFoot>}
+    </Dialog>
   );
 }

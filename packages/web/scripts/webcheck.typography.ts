@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 
 import { check, report } from "./webcheck.env.js";
-import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
+import { srcFile, srcFiles, stripComments, indexCss } from "./webcheck.source.js";
 
 /** The `@theme` block alone: a coarse-pointer restatement of the same names follows it (Q3.662). */
 const themeBlock = (text: string): string => {
@@ -12,7 +12,7 @@ const themeBlock = (text: string): string => {
 // Pins the two font families and the type scale; `.claude/rules/web-typography.md` is the rule, Q3.579.
 
 const WEB_SRC = new URL("../src/", import.meta.url);
-const cssRaw = readFileSync(new URL("index.css", WEB_SRC), "utf8");
+const cssRaw = indexCss();
 const css = stripComments(cssRaw);
 
 process.stdout.write("\nthe two families this app has, and the ones it must not grow\n");
@@ -139,7 +139,7 @@ process.stdout.write("\nevery site of the caps idiom, and the ones that are outs
     if (n > 0) found.push(`${file} ×${n}`);
   }
 
-  for (const file of ["ui/bits.tsx"]) {
+  for (const file of ["../../ui/src/menuBox.ts"]) {
     const raw = srcFile(file);
     report(
       `${file} quotes the idiom in a comment, so stripping is what keeps the count honest`,

@@ -1,18 +1,17 @@
-import { Archive, ArrowLeft, MoreHorizontal, Plus, X } from "lucide-react";
+import { Archive, ArrowLeft, MoreHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, DangerButton, Disclosure, Empty, FIELD, Icon, IconButton, Skeleton } from "../../ui/bits";
-import { ActionMenu } from "../../ui/kit/ActionMenu";
-import { QuietPick } from "../../ui/kit/QuietPick";
-import { RowActions } from "../../ui/kit/RowActions";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Button, DangerButton, Empty, IconButton, Skeleton } from "../../ui/bits";
 import { FIELD_LABEL } from "../../ui/kit/Field";
+import { QuietPick as ChipPick } from "../../ui/kit/QuietPick";
+import { Button as KitButton, ListRow, type MenuItem, Foot, FootActs, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, TextArea } from "@reemoat/ui";
+import { ActionMenu } from "../../ui/kit/ActionMenu";
+import { RowActions } from "../../ui/kit/RowActions";
 import { mayStart } from "../agents/model";
-import { AREA, Choice, Labelled } from "../automation/Fields";
 import { agentItems, AssigneeLabel, SquadMark } from "../board/Assign";
 import { useApp } from "../context";
+import { RoleDialog } from "./RoleDialog";
 import { ago, AgentAvatar, Modal, PageBody, PersonAvatar, StatusMark } from "../parts";
-import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { Trail } from "../shell/Trail";
@@ -110,9 +109,7 @@ function Opened({ squad, reload }: { squad: Squad; reload: () => void }): ReactN
         {archived && <p role="status" className="mb-4 rounded-md bg-raised px-3 py-2 text-xs">Archived. It takes no more work.</p>}
         {!squad.may.change && <p className="mb-3 text-xs text-muted">Only its maker, an owner or an admin changes this squad.</p>}
         <Settings squad={squad} writes={writes} reload={reload} />
-        <Section title={`Members · ${squad.members.length}`}>
-          <Members squad={squad} writes={writes} act={act} />
-        </Section>
+        <Members squad={squad} writes={writes} act={act} />
         {squad.may.change && <Briefs squad={squad} />}
       </PageBody>
       {archiving && (
@@ -197,22 +194,19 @@ function Settings({ squad, writes, reload }: { squad: Squad; writes: boolean; re
     );
   }
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <SquadFields value={shown} set={set} />
-      {dirty && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" type="submit" tone="primary" disabled={unnamed || busy}>Save</Button>
-          <Button size="sm" tone="ghost" onClick={() => setChanges({})}>Discard changes</Button>
-          {unnamed && <span className="text-xs text-danger">Give it a name.</span>}
-        </div>
-      )}
-    </form>
+    <KitForm onSubmit={() => void save()}>
+      <Stack gap="s">
+        <SquadFields value={shown} set={set} />
+        {dirty && (
+          <>
+            <Foot>
+              <KitButton wide kind="finish" type="submit" busy={busy} disabled={unnamed}>Save</KitButton>
+            </Foot>
+            <FootActs cancel={{ label: "Discard", onPress: () => setChanges({}) }} />
+          </>
+        )}
+      </Stack>
+    </KitForm>
   );
 }
 
@@ -221,31 +215,29 @@ export function SquadFields({ value, set }: { value: Required<SquadBody>; set: <
   const leader = state.agents.find((one) => one.id === value.leaderId);
   return (
     <>
-      <Labelled label="Name">
-        {(id) => <input id={id} maxLength={120} value={value.name} onChange={(event) => set("name", event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}
-      </Labelled>
-      <Labelled label="Description">
-        {(id) => <input id={id} maxLength={2000} value={value.description} onChange={(event) => set("description", event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}
-      </Labelled>
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className={FIELD_LABEL}>Leader</span>
-        <QuietPick
-          label="Leader"
-          search
-          items={agentItems(state.agents, false).slice(1)}
-          value={value.leaderId === "" ? null : value.leaderId}
-          onChange={(next) => set("leaderId", next)}
-          trigger={value.leaderId === "" ? <span className="text-faint">Choose an agent</span> : <AssigneeLabel agent={leader} />}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <span className={FIELD_LABEL}>How work goes round</span>
-        <Choice label="How work goes round" names={ROUTING_NAME} value={value.routing} onChange={(next) => set("routing", next)} />
-        <p className="text-xs text-faint">{ROUTING_WORDS[value.routing]}</p>
-      </div>
-      <Labelled label="Instructions" hint="Told to every member on a task of the squad.">
-        {(id) => <textarea {...VERBATIM_FIELD} id={id} rows={3} value={value.instructions} onChange={(event) => set("instructions", event.target.value)} className={`min-h-20 ${AREA}`} />}
-      </Labelled>
+      <FormGroup>
+        <FormRow label="Name" field={<Input bare verbatim label="Name" placeholder="Required" maxLength={120} value={value.name} onChange={(next) => set("name", next)} />} />
+        <FormRow label="Description" field={<TextArea bare verbatim rows={1} label="Description" maxLength={2000} value={value.description} onChange={(next) => set("description", next)} />} />
+      </FormGroup>
+      <FormGroup note={ROUTING_WORDS[value.routing]}>
+        <FormRow label="Leader">
+          <QuietPick
+            label="Leader"
+            search
+            items={agentItems(state.agents, false).slice(1)}
+            value={value.leaderId === "" ? null : value.leaderId}
+            onChange={(next) => set("leaderId", next)}
+            align="right" look="words"
+            trigger={value.leaderId === "" ? <span className="text-faint">Choose an agent</span> : <AssigneeLabel agent={leader} />}
+          />
+        </FormRow>
+        <FormRow label="How work goes round">
+          <QuietPick label="How work goes round" value={value.routing} items={(Object.keys(ROUTING_NAME) as (keyof typeof ROUTING_NAME)[]).map((one) => ({ value: one, label: ROUTING_NAME[one] }))} onChange={(next) => set("routing", next)} align="right" look="words" trigger={<span>{ROUTING_NAME[value.routing]}</span>} />
+        </FormRow>
+      </FormGroup>
+      <FormGroup note="Told to every member on a task of the squad.">
+        <FormRow label="Instructions" field={<TextArea bare verbatim label="Instructions" rows={3} value={value.instructions} onChange={(next) => set("instructions", next)} />} />
+      </FormGroup>
     </>
   );
 }
@@ -263,33 +255,26 @@ function Members({ squad, writes, act }: { squad: Squad; writes: boolean; act: (
     const [type = "", ...rest] = value.split(":");
     void act((w) => api.addMember(w, squad.id, { type: type as SquadMember["type"], id: rest.join(":"), role: "" }));
   };
+  const [editing, setEditing] = useState<SquadMember | null>(null);
   return (
     <>
-      <ul aria-label="Members" className="divide-y divide-edge">
+      <FormGroup title={`Members · ${squad.members.length}`} note={status.failed !== null ? "The agents’ status did not load." : undefined}>
         {squad.members.map((one) => (
-          <Member key={memberKey(one)} squad={squad} member={one} status={status.value?.find((each) => one.type === "agent" && each.agentId === one.id)} writes={writes} act={act} />
+          <Member key={memberKey(one)} squad={squad} member={one} status={status.value?.find((each) => one.type === "agent" && each.agentId === one.id)} writes={writes} act={act} onRole={() => setEditing(one)} />
         ))}
-      </ul>
-      {status.failed !== null && (
-        <p role="alert" className="mt-1 text-xs text-danger">
-          The agents’ status did not load. <Button size="sm" tone="ghost" onClick={status.again}>Retry</Button>
-        </p>
-      )}
-      {writes && items.length > 0 && (
-        <QuietPick
-          look="chip"
-          label="Add a member"
-          search
-          className="mt-2"
-          items={items}
-          value={null}
-          onChange={add}
-          trigger={
-            <span className="flex items-center gap-1 text-xs">
-              <Icon as={Plus} size={13} />
-              Add a member
-            </span>
-          }
+        {status.failed !== null && <FormRow kind="act" label="Try the status again" onPress={status.again} />}
+        {writes && items.length > 0 && (
+          <FormRow label={<ChipPick look="value" label="Add a member" search items={items} value={null} onChange={add} trigger={<span className="font-semibold">Add a member</span>} />} />
+        )}
+      </FormGroup>
+      {editing !== null && (
+        <RoleDialog
+          member={editing}
+          onClose={() => setEditing(null)}
+          onSave={(role) => {
+            setEditing(null);
+            void act((w) => api.changeMember(w, squad.id, { type: editing.type, id: editing.id, role }));
+          }}
         />
       )}
     </>
@@ -302,12 +287,14 @@ function Member({
   status,
   writes,
   act,
+  onRole,
 }: {
   squad: Squad;
   member: SquadMember;
   status: SquadAgentStatus | undefined;
   writes: boolean;
   act: (work: (w: string) => Promise<unknown>) => Promise<void>;
+  onRole: () => void;
 }): ReactNode {
   const { store, state } = useApp();
   const api = store.client.squads;
@@ -317,99 +304,54 @@ function Member({
   const leads = member.type === "agent" && member.id === squad.leaderId;
   // The server's own word for a leader is not a role anybody wrote.
   const role = member.role === "leader" ? "" : member.role;
-  const saveRole = (next: string): void => {
-    if (next !== role) void act((w) => api.changeMember(w, squad.id, { type: member.type, id: member.id, role: next }));
-  };
+  const said = [
+    leads ? "Leader" : "",
+    member.type === "person" ? "Person" : "",
+    status !== undefined ? AGENT_STATE_WORD[status.status] : "",
+    status?.lastWorkAt != null && status.status !== "working" ? `last worked ${ago(status.lastWorkAt)}` : "",
+    role,
+  ].filter((one) => one !== "").join(" · ");
   return (
-    <li className="group/row relative flex items-start gap-3 py-2 pr-10">
-      {member.type === "agent" ? <AgentAvatar agent={agent} size={28} /> : <PersonAvatar name={name} size={28} />}
-      <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 flex-wrap items-center gap-x-2">
-          {agent !== undefined ? (
-            <a href={href.agent(agent.id)} className="truncate text-sm font-medium underline-offset-2 hover:underline">{name}</a>
-          ) : (
-            <span className="truncate text-sm font-medium">{name}</span>
-          )}
-          {leads && <span className="rounded-full bg-raised px-2 py-0.5 text-2xs">Leader</span>}
-          {member.type === "person" && <span className="text-2xs text-faint">Person</span>}
-          {status !== undefined && (
-            <span className={`text-2xs ${status.status === "working" ? "font-medium text-brand" : "text-muted"}`}>{AGENT_STATE_WORD[status.status]}</span>
-          )}
-          {status?.lastWorkAt != null && status.status !== "working" && <span className="text-2xs text-faint">last worked {ago(status.lastWorkAt)}</span>}
-        </p>
-        <RoleText name={name} role={role} writes={writes} onSave={saveRole} />
-        {status !== undefined && status.tasks.length > 0 && (
-          <ul aria-label={`Tasks of ${name}`} className="mt-1">
-            {status.tasks.map((task) => (
-              <li key={task.id}>
-                <a href={href.task(task.id)} className="tap flex min-h-6 min-w-0 items-center gap-1.5 text-xs hover:underline">
+    <>
+      <ListRow
+        lead={member.type === "agent" ? <AgentAvatar agent={agent} size={28} /> : <PersonAvatar name={name} size={28} />}
+        title={agent !== undefined ? <a href={href.agent(agent.id)}>{name}</a> : name}
+        note={
+          <>
+            {said !== "" && <span className="block">{said}</span>}
+            {status !== undefined &&
+              status.tasks.map((task) => (
+                <a key={task.id} href={href.task(task.id)} className="flex min-w-0 items-center gap-2 hover:underline">
                   <StatusMark status={task.status} size={12} />
-                  <span className="shrink-0 text-faint">{task.key}</span>
+                  <span className="shrink-0">{task.key}</span>
                   <span className="truncate">{task.title}</span>
                 </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      {writes && !leads && (
-        <RowActions
-          label={`Actions for ${name}`}
-          items={[{ kind: "act", label: "Remove from the squad", icon: X, danger: true, onPick: () => void act((w) => api.removeMember(w, squad.id, member.type, member.id)) }]}
-        />
-      )}
-    </li>
-  );
-}
-
-/** A role is text until touched; a press makes it a field, which saves on leaving it. */
-function RoleText({ name, role, writes, onSave }: { name: string; role: string; writes: boolean; onSave: (next: string) => void }): ReactNode {
-  const [editing, setEditing] = useState(false);
-  if (!writes) return role === "" ? null : <p className="text-xs text-muted wrap-anywhere">{role}</p>;
-  if (editing) {
-    return (
-      <input
-        autoFocus
-        defaultValue={role}
-        maxLength={200}
-        aria-label={`Role of ${name}`}
-        placeholder="Role, in a few words"
-        onBlur={(event) => {
-          setEditing(false);
-          onSave(event.target.value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-          else if (event.key === "Escape") {
-            event.stopPropagation();
-            event.currentTarget.value = role;
-            event.currentTarget.blur();
-          }
-        }}
-        className={`mt-1 w-full min-w-0 ${FIELD}`}
+              ))}
+          </>
+        }
+        {...(writes && {
+          menu: (
+            <RowActions
+              label={`Actions for ${name}`}
+              items={[
+                { kind: "act", label: role === "" ? "Add a role" : "Change the role", onPick: onRole },
+                ...(!leads ? ([{ kind: "line" }, { kind: "act", label: "Remove from the squad", icon: X, danger: true, onPick: () => void act((w) => api.removeMember(w, squad.id, member.type, member.id)) }] satisfies MenuItem[]) : []),
+              ]}
+            />
+          ),
+        })}
       />
-    );
-  }
-  return (
-    <button
-      type="button"
-      aria-label={`Role of ${name}: ${role === "" ? "none" : role}`}
-      onClick={() => setEditing(true)}
-      className={`tap press -mx-2 mt-0.5 block max-w-[calc(100%+1rem)] rounded-md px-2 py-0.5 text-left text-xs wrap-anywhere hover:bg-raised focus-visible:bg-raised ${role === "" ? "text-faint" : "text-muted"}`}
-    >
-      {role === "" ? "Add a role" : role}
-    </button>
+    </>
   );
 }
 
 function Briefs({ squad }: { squad: Squad }): ReactNode {
+  const [open, setOpen] = useState(false);
   return (
-    <Section title="What each is told">
-      <p className="text-xs text-muted">The exact words added to each agent’s instructions on a task of this squad.</p>
-      <Disclosure first label="Show">
-        <BriefList squad={squad} />
-      </Disclosure>
-    </Section>
+    <FormGroup title="What each is told" note="The exact words added to each agent’s instructions on a task of this squad.">
+      <FormRow kind="disclosure" open={open} label="Show" onPress={() => setOpen(!open)} />
+      {open && <FormRow label={<BriefList squad={squad} />} />}
+    </FormGroup>
   );
 }
 

@@ -1,21 +1,8 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, Info, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Button, Icon, Spinner } from "../bits";
 
-/** A standing state that is not an error line under a field: delivery trouble, mixed values, a plugin that stopped. */
-export function Notice({ tone = "info", children }: { tone?: "info" | "warn"; children: ReactNode }): ReactNode {
-  return (
-    <div
-      role={tone === "warn" ? "status" : undefined}
-      className="flex items-start gap-2 rounded-lg border border-edge-strong px-3 py-2 text-sm text-fg"
-    >
-      <span className="inline-flex h-[var(--text-sm--line-height)] shrink-0 items-center text-muted">
-        <Icon as={tone === "warn" ? AlertTriangle : Info} size={14} />
-      </span>
-      <span className="min-w-0 flex-1">{children}</span>
-    </div>
-  );
-}
+export { Notice } from "@reemoat/ui";
 
 /** Waiting on something that will answer: one line, the state said in words, never a bare spinner. */
 export function Pending({ children }: { children: ReactNode }): ReactNode {

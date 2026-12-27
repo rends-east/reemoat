@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Copy, CornerDownRight, Link2, ListPlus, Pencil, Pin, PinOff, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Badge, Button, Icon, IconButton, TwoStep } from "../../ui/bits";
+import { Confirm, MoreMenu } from "@reemoat/ui";
+import { Badge, Button, Icon, IconButton } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
 import { usePrefs } from "../prefs";
@@ -142,24 +143,32 @@ function Said({ task, comment, onReply }: { task: Task; comment: Comment; onRepl
           <div className="-ml-1.5 flex flex-wrap items-center">
             {(comment.reactions?.length ?? 0) === 0 && reactions}
             <IconButton icon={CornerDownRight} label={`Reply to ${author}`} size="sm" onClick={() => onReply(selectedIn(body.current))} />
-            <IconButton icon={Copy} label="Copy text" size="sm" onClick={() => copy(comment.text, "Text")} />
-            <IconButton icon={Link2} label="Copy link" size="sm" onClick={() => copy(shareable(`${href.task(task.id)}/${comment.id}`), "Link")} />
-            {rights.write && <IconButton icon={ListPlus} label="Make a subtask" size="sm" onClick={() => setSplitting(true)} />}
-            {rights.write && <IconButton icon={comment.pinned ? PinOff : Pin} label={comment.pinned ? "Unpin comment" : "Pin comment"} size="sm" active={comment.pinned != null} onClick={() => void pin(store, task.id, comment)} />}
-            {mine && <IconButton icon={Pencil} label="Edit comment" size="sm" onClick={() => setEditing(true)} />}
-            {(mine || rights.people) && (
-              <TwoStep
-                armed={armed}
-                onArm={setArmed}
-                question="Delete this comment? Runs it started are withdrawn."
-                act={{ label: "Delete", danger: true, icon: Trash2 }}
-                onAct={() =>
+            <MoreMenu
+              label={`More for ${author}'s comment`}
+              items={() => [
+                { kind: "act", label: "Copy text", icon: Copy, onPick: () => copy(comment.text, "Text") },
+                { kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(shareable(`${href.task(task.id)}/${comment.id}`), "Link") },
+                ...(rights.write ? [{ kind: "act" as const, label: "Make a subtask", icon: ListPlus, onPick: () => setSplitting(true) }] : []),
+                ...(rights.write ? [{ kind: "act" as const, label: comment.pinned ? "Unpin comment" : "Pin comment", icon: comment.pinned ? PinOff : Pin, onPick: () => void pin(store, task.id, comment) }] : []),
+                ...(mine ? [{ kind: "act" as const, label: "Edit comment", icon: Pencil, onPick: () => setEditing(true) }] : []),
+                ...(mine || rights.people ? [{ kind: "line" as const }, { kind: "act" as const, label: "Delete…", icon: Trash2, danger: true, onPick: () => setArmed(true) }] : []),
+              ]}
+            />
+            {armed && (
+              <Confirm
+                title="Delete this comment?"
+                confirm="Delete"
+                danger
+                onClose={() => setArmed(false)}
+                onConfirm={() => {
+                  setArmed(false);
                   void store.act((w) => store.client.deleteComment(w, comment.id)).then((done) => {
                     if (done) void store.loadTalk(task.id);
-                  })
-                }
-                rest={<IconButton icon={Trash2} label="Delete comment" size="sm" onClick={() => setArmed(true)} />}
-              />
+                  });
+                }}
+              >
+                Runs it started are withdrawn.
+              </Confirm>
             )}
           </div>
         )}
@@ -185,7 +194,7 @@ export function PinnedComments({ task, comments }: { task: Task; comments: reado
   return (
     <section aria-label="Pinned comments" className="mb-3 flex flex-col gap-2">
       {pinned.map((comment) => (
-        <div key={comment.id} className="flex items-start gap-2 rounded-lg border border-edge bg-raised/60 p-2">
+        <div key={comment.id} className="flex items-start gap-2 rounded-lg bg-sunken p-2">
           <Icon as={Pin} size={13} className="mt-1 shrink-0 text-muted" />
           <div className="min-w-0 flex-1">
             <button type="button" className="tap text-xs font-semibold" onClick={() => document.getElementById(comment.id)?.scrollIntoView({ block: "center" })}>
@@ -228,7 +237,7 @@ export function Thread({ task, thread, folded }: { task: Task; thread: Held; fol
   if (resolved !== undefined && !opened) {
     const authors = [...new Set(all.filter((one) => !one.deleted && one.kind !== "system").map((one) => actorName(one.author, names)))];
     return (
-      <button type="button" onClick={() => setOpened(true)} className="tap flex min-h-9 w-full items-center gap-2 rounded-lg border border-edge px-3 text-left text-xs text-muted hover:bg-raised">
+      <button type="button" onClick={() => setOpened(true)} className="tap flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-muted hover:bg-raised bg-fill">
         <Icon as={Check} size={13} />
         <span className="min-w-0 flex-1 truncate">
           Resolved · {all.length} {all.length === 1 ? "comment" : "comments"} · {authors.join(", ")}
@@ -240,7 +249,7 @@ export function Thread({ task, thread, folded }: { task: Task; thread: Held; fol
   const shut = folded && !opened && replies.length > 0;
   const target = all.find((one) => one.id === replying?.id);
   return (
-    <article className="rounded-lg border border-edge bg-surface p-3">
+    <article className="rounded-sheet bg-surface p-4 [--field:var(--color-fill)]">
       <Said task={task} comment={root} onReply={(quote) => setReplying({ id: root.id, quote })} />
       {shut ? (
         <button type="button" onClick={() => setOpened(true)} className="tap ml-8 flex min-h-8 items-center gap-1 text-xs text-muted hover:text-fg">
@@ -249,7 +258,7 @@ export function Thread({ task, thread, folded }: { task: Task; thread: Held; fol
         </button>
       ) : (
         replies.length > 0 && (
-          <div className="mt-2 ml-3 flex flex-col gap-3 border-l border-edge pl-4">
+          <div className="mt-3 flex flex-col gap-3 border-t border-edge pt-3">
             {replies.map((reply) => (
               <Said key={reply.id} task={task} comment={reply} onReply={(quote) => setReplying({ id: reply.id, quote })} />
             ))}

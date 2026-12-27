@@ -1,15 +1,15 @@
-import { ADD_LINE } from "./addLine";
 import { TwinNotice } from "../board/TwinNotice";
 import type { Twin } from "../texts";
-import { Plus, Unlink } from "lucide-react";
+import { Unlink } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { FIELD, Icon, IconButton } from "../../ui/bits";
+import { FormGroup, FormRow, TaskRow } from "@reemoat/ui";
+import { FIELD, IconButton } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { personName } from "../board/Assign";
 import { useApp } from "../context";
-import { AgentAvatar, HEADING, PersonAvatar, ProgressRing, SMALL_HEADING, StatusMark, taskKey } from "../parts";
+import { AgentAvatar, HEADING, PersonAvatar, ProgressRing, StatusMark, taskKey } from "../parts";
 import { href } from "../route";
-import { closed, stages } from "../ties";
+import { stages } from "../ties";
 import { isActive, type Task } from "../types";
 
 /** A stage reads as a number; a press makes it a field, written on leaving it. */
@@ -82,7 +82,7 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
   return (
     <section aria-label="Subtasks" className="mt-6">
       {(children.length > 0 || adding) && (
-        <div className="mb-1 flex items-center gap-2">
+        <div className="mb-2 flex items-center gap-2 px-4">
           <h2 className={HEADING}>Subtasks</h2>
           {task.children.total > 0 && (
             <>
@@ -94,33 +94,40 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
           )}
         </div>
       )}
-      {stages(children).map(({ stage, tasks }) => (
-        <div key={stage ?? "none"}>
-          {(stage !== null || children.some((one) => one.stage !== null)) && <h3 className={`${SMALL_HEADING} mt-2 mb-1`}>{stage === null ? "No stage" : `Stage ${stage}`}</h3>}
-          <ul>
+      <div className="flex flex-col gap-y-4">
+        {stages(children).map(({ stage, tasks }, at, all) => (
+          <FormGroup key={stage ?? "none"} {...(stage !== null || children.some((one) => one.stage !== null) ? { title: stage === null ? "No stage" : `Stage ${stage}` } : {})}>
             {tasks.map((one) => {
               const person = personName(state.members, one.personId);
               return (
-                <li key={one.id} className="group/row relative flex items-center gap-1 rounded-md pr-1 hover:bg-raised">
-                  <a href={href.task(one.id)} className="tap flex min-h-10 min-w-0 flex-1 items-center gap-2 px-2 [@media(pointer:coarse)]:flex-wrap [@media(pointer:coarse)]:gap-x-2 [@media(pointer:coarse)]:gap-y-0 [@media(pointer:coarse)]:py-1.5">
-                    <StatusMark status={one.status} />
-                    <span className="shrink-0 text-2xs text-faint tabular-nums">{taskKey(one)}</span>
-                    <span className={`min-w-0 flex-1 truncate text-sm [@media(pointer:coarse)]:order-first [@media(pointer:coarse)]:basis-full [@media(pointer:coarse)]:text-base [@media(pointer:coarse)]:whitespace-normal [@media(pointer:coarse)]:line-clamp-2 ${closed(one) ? "text-muted" : ""}`}>{one.title}</span>
-                    {isActive(one.run) && <WorkingMark still={one.run?.status !== "running"} />}
-                    {person !== null ? <PersonAvatar name={person} size={18} /> : one.agentId !== null && <AgentAvatar agent={state.agents.find((agent) => agent.id === one.agentId)} size={18} />}
-                  </a>
-                  <StageField task={one} writes={writes} />
-                  {writes && (
-                    <span className="shrink-0 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(pointer:coarse)]:opacity-100">
-                      <IconButton icon={Unlink} label={`Remove ${one.key} from this task`} size="sm" onClick={() => void store.patchTask(one.id, { parentId: null, stage: null })} />
-                    </span>
-                  )}
-                </li>
+                <TaskRow
+                  key={one.id}
+                  href={href.task(one.id)}
+                  glyph={<StatusMark status={one.status} />}
+                  title={one.title}
+                  note={taskKey(one)}
+                  end={
+                    <>
+                      {isActive(one.run) && <WorkingMark still={one.run?.status !== "running"} />}
+                      {person !== null ? <PersonAvatar name={person} size={18} /> : one.agentId !== null && <AgentAvatar agent={state.agents.find((agent) => agent.id === one.agentId)} size={18} />}
+                      <StageField task={one} writes={writes} />
+                      {writes && (
+                        <IconButton icon={Unlink} label={`Remove ${one.key} from this task`} size="sm" onClick={() => void store.patchTask(one.id, { parentId: null, stage: null })} />
+                      )}
+                    </>
+                  }
+                />
               );
             })}
-          </ul>
-        </div>
-      ))}
+            {writes && !adding && at === all.length - 1 && <FormRow kind="act" label="Add subtasks" onPress={() => setAdding(true)} />}
+          </FormGroup>
+        ))}
+        {writes && !adding && children.length === 0 && (
+          <FormGroup>
+            <FormRow kind="act" label="Add subtasks" onPress={() => setAdding(true)} />
+          </FormGroup>
+        )}
+      </div>
       {writes &&
         (adding ? (
           <input
@@ -140,12 +147,7 @@ export function Subtasks({ task, writes }: { task: Task; writes: boolean }): Rea
             placeholder="Add a subtask, then Enter"
             className={`${FIELD} mt-1 w-full`}
           />
-        ) : (
-          <button type="button" onClick={() => setAdding(true)} className={ADD_LINE}>
-            <Icon as={Plus} size={14} />
-            Add subtasks
-          </button>
-        ))}
+        ) : null)}
       {twin !== null && (
         <div className="mt-2">
           <TwinNotice twin={twin.twin} onAnyway={() => void add(twin.wanted, true)} />

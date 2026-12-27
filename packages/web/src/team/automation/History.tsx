@@ -1,3 +1,4 @@
+import { FormGroup, FormRow } from "@reemoat/ui";
 import { Copy, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -70,25 +71,24 @@ export function Firings({ autopilotId, onOpen }: { autopilotId: string; onOpen: 
   if (list.rows.length === 0) return <p className="text-sm text-muted">It has not fired yet.</p>;
   return (
     <>
-      <ul className="divide-y divide-edge">
+      <FormGroup>
         {list.rows.map((firing) => {
           const task = state.tasks.find((one) => one.id === firing.taskId);
           return (
-            <li key={firing.id}>
-              <button type="button" onClick={() => onOpen(firing)} className="tap -mx-2 flex w-[calc(100%+1rem)] flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-raised focus-visible:bg-raised">
-                <span className="flex w-full min-w-0 items-center gap-2 text-sm">
-                  <span className={`shrink-0 font-medium ${firing.status === "failed" ? "text-danger" : ""}`}>{FIRING_WORD[firing.status]}</span>
-                  <span className="min-w-0 flex-1 truncate text-muted">{task?.title ?? firingReason(firing)}</span>
+            <FormRow
+              key={firing.id}
+              onPress={() => onOpen(firing)}
+              label={
+                <span className="flex min-w-0 flex-col">
+                  <span className={`font-medium ${firing.status === "failed" ? "text-danger" : ""}`}>{FIRING_WORD[firing.status]}</span>
+                  <span className="truncate text-xs text-muted">{task?.title ?? firingReason(firing)}</span>
                 </span>
-                <span className="text-2xs text-faint">
-                  {SOURCE_WORD[firing.source]}
-                  {firing.startedAt !== null && ` · ${wakeWords(firing.startedAt)}`}
-                </span>
-              </button>
-            </li>
+              }
+              value={`${SOURCE_WORD[firing.source]}${firing.startedAt !== null ? ` · ${wakeWords(firing.startedAt)}` : ""}`}
+            />
           );
         })}
-      </ul>
+      </FormGroup>
       {list.total > list.rows.length && <Button size="sm" tone="ghost" onClick={list.more}>Show more ({list.total - list.rows.length})</Button>}
     </>
   );
@@ -134,7 +134,7 @@ export function FiringSheet({ autopilotId, firing, onClose }: { autopilotId: str
         {whole.startedAt !== null && <p className="text-xs text-muted">Started {wakeWords(whole.startedAt)}{whole.finishedAt !== null && `, ended ${wakeWords(whole.finishedAt)}`}</p>}
         {reason !== "" && <p className="wrap-anywhere">{reason}</p>}
         {whole.taskId !== null && (
-          <a href={href.task(whole.taskId)} className="tap flex min-h-10 min-w-0 items-center gap-2 rounded-md border border-edge px-3 hover:bg-raised">
+          <a href={href.task(whole.taskId)} className="tap flex min-h-10 min-w-0 items-center gap-2 rounded-md px-3 hover:bg-raised bg-fill">
             {task !== undefined && <StatusMark status={task.status} />}
             <span className="min-w-0 flex-1 truncate">{task === undefined ? "Open the task" : `${task.key} ${task.title}`}</span>
           </a>

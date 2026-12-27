@@ -133,7 +133,7 @@ export function NumberTable({ label, head, rows }: { label: string; head: string
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={index} className="border-b border-edge/60">
+            <tr key={index} className="border-b border-edge/60 last:border-b-0">
               {row.map((cell, column) =>
                 column === 0 ? (
                   <th key={column} scope="row" className="py-1.5 pr-1 text-left font-normal wrap-anywhere">

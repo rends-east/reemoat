@@ -1,6 +1,7 @@
+import { Button as KitButton } from "@reemoat/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pencil } from "lucide-react";
-import { Button, IconButton } from "../../ui/bits";
+import { IconButton } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { Markdown } from "../../ui/Markdown";
 import type { TextNow, TextSaved } from "../texts";
@@ -176,6 +177,7 @@ export function Editable({
           }
         }}
         ref={field}
+        style={title ? { fontSize: "var(--text-xl)", lineHeight: "var(--text-xl--line-height)" } : undefined}
         className={
           title
             ? "-mx-2 block w-[calc(100%+1rem)] resize-none rounded-md border border-transparent bg-transparent px-2 py-1 text-xl font-semibold outline-none [field-sizing:content] hover:border-edge focus:border-edge-strong"
@@ -183,7 +185,7 @@ export function Editable({
         }
       />
       {theirs !== null ? (
-        <div role="alert" className="mt-1 rounded-md border border-edge-strong px-3 py-2">
+        <div role="alert" className="mt-1 rounded-md px-3 py-2 bg-fill">
           <p className="text-sm font-medium">{label} changed by somebody meanwhile</p>
           <dl className="mt-1 grid gap-2 sm:grid-cols-2">
             {[
@@ -197,8 +199,8 @@ export function Editable({
             ))}
           </dl>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button size="sm" tone="primary" onClick={() => settle(true)}>Save mine</Button>
-            <Button size="sm" onClick={() => settle(false)}>Take theirs</Button>
+            <KitButton kind="secondary" flush="start" onClick={() => settle(true)}>Save mine</KitButton>
+            <KitButton kind="quiet" onClick={() => settle(false)}>Take theirs</KitButton>
           </div>
         </div>
       ) : (
@@ -207,8 +209,8 @@ export function Editable({
         draft !== value && (
           <div className="mt-1 flex items-center gap-2 text-xs text-muted">
             Not saved yet
-            <Button size="sm" tone="ghost" onClick={commit}>Save now</Button>
-            <Button size="sm" tone="ghost" onClick={() => setDraft(null)}>Discard</Button>
+            <KitButton kind="secondary" onClick={commit}>Save now</KitButton>
+            <KitButton kind="quiet" onClick={() => setDraft(null)}>Discard</KitButton>
           </div>
         )
       )}

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { elicitationAnswer, elicitationForm, displacedBy, type DraftValue, type ElicitationDraft, type ElicitationForm, type RenderField } from "../../elicitation";
 import { errorText } from "../../http";
-import { optionLabel, permissionButtons, permissionContext, permissionHeadline, permissionLayout, truncationNotice } from "../../permission";
+import { optionLabel, permissionButtons, permissionContext, permissionHeadline, truncationNotice } from "../../permission";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { AskAction, AskCard } from "../../ui/AskCard";
 import { Spinner } from "../../ui/bits";
 import { DiffView } from "../../ui/DiffView";
+import { TeamAsk } from "./TeamAsk";
 import { Markdown } from "../../ui/Markdown";
 import { toast } from "../../ui/Toast";
 import { drawnText } from "../../ui/Verbatim";
@@ -26,7 +27,7 @@ function useAnswering(): { busy: string | null; run: (mark: string, work: () => 
   return { busy, run };
 }
 
-const block = "max-h-48 overflow-auto rounded-md bg-raised/60 px-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere";
+const block = "max-h-48 overflow-auto rounded-md bg-sunken px-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere";
 
 export function PermissionAsk({ connection, pending, events, agent }: { connection: SessionConnection; pending: PendingPermissionSnapshot; events: readonly StoredEvent[]; agent: string }): ReactNode {
   const { busy, run } = useAnswering();
@@ -35,22 +36,15 @@ export function PermissionAsk({ connection, pending, events, agent }: { connecti
   const notice = truncationNotice(context, false);
   const shown = [context.command, context.command === null ? context.target : null, context.body, context.command === null ? context.rawInput : null].filter((one): one is string => one !== null && one !== "");
   return (
-    <AskCard
-      inline
+    <TeamAsk
       title={drawnText(permissionHeadline(agent, pending.title, context))}
-      agent={agent}
-      collapsed={false}
-      onToggle={() => {}}
-      more={0}
       busy={busy !== null}
-      layout={permissionLayout(pending.options)}
       dismissLabel="Cancel this request"
       dismissBusy={busy === ""}
       onDismiss={() => run("", () => connection.answerPermission(pending.permissionId, { cancel: true }))}
-      options={buttons.order.map((option, index) => ({
+      options={buttons.order.map((option) => ({
         id: option.optionId,
         label: optionLabel(pending.options, option, context.plan !== null),
-        leading: index < buttons.leading,
         primary: option.optionId === buttons.primaryId,
         busy: busy === option.optionId,
         onPick: () => run(option.optionId, () => connection.answerPermission(pending.permissionId, { optionId: option.optionId })),
@@ -70,7 +64,7 @@ export function PermissionAsk({ connection, pending, events, agent }: { connecti
   );
 }
 
-const field = "w-full min-w-0 rounded-md border border-edge-strong bg-surface px-2 py-1.5 text-sm text-fg";
+const field = "w-full min-w-0 rounded-md bg-(--field) px-2 py-1.5 text-sm text-fg";
 
 function Field({ one, value, set }: { one: RenderField; value: DraftValue | undefined; set: (value: DraftValue) => void }): ReactNode {
   const kind = one.kind;
@@ -88,7 +82,7 @@ function Field({ one, value, set }: { one: RenderField; value: DraftValue | unde
       <fieldset className="flex min-w-0 flex-col gap-1">
         <legend className="mb-1">{legend}</legend>
         {kind.options.map((option) => (
-          <label key={option.value} className="tap flex min-h-9 items-start gap-2 rounded-md border border-edge px-2 py-1.5 text-sm hover:bg-raised">
+          <label key={option.value} className="tap flex min-h-9 items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-raised bg-fill">
             <input
               type={many ? "checkbox" : "radio"}
               name={one.key}

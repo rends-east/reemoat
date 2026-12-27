@@ -17,3 +17,21 @@ process.stdout.write("\nthe inbox and the chat list rows\n");
   check("both lists draw the row's own menu", [inbox.includes("<RowActions"), chat.includes("<RowActions"), inbox.includes('level === "action_required"')], [true, true, false]);
   check("the keys still find the menu by its label", inbox.includes('[aria-label^="Actions for"]'), true);
 }
+
+process.stdout.write("\none line of a comment, without the marks of markdown\n");
+{
+  const { plainLine } = await import("../src/team/plainLine.js");
+  const table: [string, string][] = [
+    ["_Аринусы нет", "Аринусы нет"],
+    ["_a_ and *b* and **c**", "a and b and c"],
+    ["snake_case and 2 * 3 stay", "snake_case and 2 * 3 stay"],
+    ["__init__ is dunder_name_", "init is dunder_name_"],
+    ["# Title\n- one\n- two\n1. three\n> quoted", "Title one two three quoted"],
+    ["run `pnpm test` now", "run pnpm test now"],
+    ["see [the doc](https://x.test/a_b) and ![shot](p.png)", "see the doc and shot"],
+    ["~~old~~ new", "old new"],
+    ["```ts\nlet a = 1\n```", "let a = 1"],
+    ["a  \n\n  b", "a b"],
+  ];
+  for (const [given, want] of table) check(`"${given.replace(/\n/g, "⏎")}"`, plainLine(given), want);
+}

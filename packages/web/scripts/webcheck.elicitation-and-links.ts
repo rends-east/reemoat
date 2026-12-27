@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
 import { snapshot } from "./webcheck.ws.js";
 import { openableHref } from "./webcheck.modules.js";
-import { stripComments } from "./webcheck.source.js";
+import { stripComments, indexCss } from "./webcheck.source.js";
 
 process.stdout.write("\nthe question an agent asked\n");
 {
@@ -821,7 +821,7 @@ process.stdout.write("\na question says how many of its answers you may pick\n")
 
 process.stdout.write("\na typed answer on the ask card draws no ring, and nothing on its row draws one outside it\n");
 {
-  const css = stripComments(readFileSync(new URL("../src/index.css", import.meta.url), "utf8"));
+  const css = stripComments(indexCss());
 
   // The premise: an unlayered rule beats every utility, so outline-none alone drew the ring anyway (Q3.645).
   const ring = /\):not\(:where\(\.no-focus-ring\)\):focus-visible \{\s*outline: (\d+)px solid var\(--color-(\w+)\);\s*outline-offset: (\d+)px;/.exec(css);

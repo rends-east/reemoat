@@ -1,7 +1,8 @@
-import { ArrowLeft, Plus } from "lucide-react";
+import { Button as KitButton, Foot, Form as KitForm, Stack, Text } from "@reemoat/ui";
+import { ArrowLeft } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Icon, IconButton } from "../../ui/bits";
+import { IconButton } from "../../ui/bits";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
 import { go, href } from "../route";
@@ -44,24 +45,16 @@ export function NewSquad(): ReactNode {
         back={<IconButton icon={ArrowLeft} label="All squads" size="bar" onClick={toSquads} />}
       />
       <PageBody>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void create();
-          }}
-        >
-          <SquadFields value={value} set={(key, next) => setValue((held) => ({ ...held, [key]: next }))} />
-          <p className="text-xs text-faint">Members are added once it is made.</p>
-          {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" type="submit" tone="primary" disabled={problem !== null || busy}>
-              <Icon as={Plus} size={14} />
-              Create
-            </Button>
-            {problem !== null && <span className="text-xs text-faint">{problem}</span>}
-          </div>
-        </form>
+        <KitForm onSubmit={() => void create()}>
+          <Stack gap="s">
+            <SquadFields value={value} set={(key, next) => setValue((held) => ({ ...held, [key]: next }))} />
+            <Text role="small" tone="muted" as="p">Members are added once it is made.</Text>
+            {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+            <Foot>
+              <KitButton wide kind="finish" type="submit" busy={busy} disabled={problem !== null}>Create</KitButton>
+            </Foot>
+          </Stack>
+        </KitForm>
       </PageBody>
     </>
   );

@@ -1,10 +1,10 @@
-import { Plus, Trash2, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Dropdown, Empty, Icon, Skeleton, TwoStep } from "../../ui/bits";
+import { FormGroup, FormRow, QuietPick, Stack } from "@reemoat/ui";
+import { Button, Empty, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { Modal } from "../parts";
-import { href } from "../route";
+import { go, href } from "../route";
 import { waitsAcceptance } from "../skills/model";
 import { KIND_WORDS, refusalWords, RUNS_HERE } from "../tools/model";
 import { ServerForm } from "../tools/ServerForm";
@@ -29,7 +29,6 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
   const mine = agent.owner?.id === state.me?.id;
   const [read, setRead] = useState<Read | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [armed, setArmed] = useState<string | null>(null);
   const [accepting, setAccepting] = useState<ServerLink | null>(null);
   /** The agent's own server being written; null server for a new one. */
   const [writing, setWriting] = useState<{ server: Server | null } | null>(null);
@@ -63,72 +62,52 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
   const spare = read === null ? [] : [...read.library, ...read.own].filter((server) => read.links.every((link) => link.serverId !== server.id));
 
   return (
-    <div>
-      <p className="mb-3 text-xs text-muted">
-        A tool server is used by this agent only once the owner of its machine has accepted what it runs or reaches. {mine ? "That is you." : "What you give or change waits for them."}
-      </p>
-      {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
-      {links === null ? (
-        error === null ? <Skeleton rows={3} /> : <Empty failed action={<Button size="sm" onClick={() => (setError(null), void load())}>Retry</Button>}>The tools did not load.</Empty>
-      ) : links.length === 0 ? (
-        <Empty>This agent is given no tool servers.</Empty>
-      ) : (
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
-          {links.map((link) => {
-            const own = read!.own.find((one) => one.id === link.serverId);
-            const shared = read!.library.find((one) => one.id === link.serverId);
-            const server = own ?? shared;
-            const kind = server === undefined ? "Its own" : `${shared === undefined ? "Its own" : "From the library"} · ${KIND_WORDS[server.kind]}`;
-            return (
-              <LinkRow
-                key={link.serverId}
-                name={link.name}
-                to={shared === undefined ? undefined : href.tool(link.serverId)}
-                state={link.state}
-                mine={mine}
-                note={kind}
-                review={mine && waitsAcceptance(link) ? () => setAccepting(link) : undefined}
-                toggle={manages ? { on: link.enabled, disabled: busy, change: () => void change(() => store.client.tools.put(w, agent.id, link.serverId, !link.enabled)) } : undefined}
-              >
-                {manages && own !== undefined && <Button size="sm" tone="ghost" ariaLabel={`Edit ${link.name}`} onClick={() => setWriting({ server: own })}>Edit</Button>}
-                {manages && (
-                  <TwoStep
-                    armed={armed === link.serverId}
-                    onArm={(next) => setArmed(next ? link.serverId : null)}
-                    question={own === undefined ? "Take it off this agent?" : "Delete it? This cannot be undone."}
-                    act={{ label: own === undefined ? "Take off" : "Delete", danger: true, icon: own === undefined ? X : Trash2 }}
-                    onAct={() => void change(() => (own === undefined ? store.client.tools.take(w, agent.id, link.serverId) : store.client.tools.remove(w, link.serverId)))}
-                    rest={
-                      <Button size="sm" tone="ghost" ariaLabel={`${own === undefined ? "Take off" : "Delete"} ${link.name}`} onClick={() => setArmed(link.serverId)}>
-                        {own === undefined ? "Take off" : "Delete"}
-                      </Button>
-                    }
-                  />
-                )}
-              </LinkRow>
-            );
-          })}
-        </ul>
-      )}
-      {manages && links !== null && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {spare.length > 0 && (
-            <Dropdown
-              variant="chip"
-              label="Give a server"
-              items={spare.map((one) => ({ value: one.id, label: one.name }))}
-              value={null}
-              onChange={(value) => void change(() => store.client.tools.put(w, agent.id, value))}
-              trigger={<span className="text-xs font-medium">Give a server</span>}
-            />
-          )}
-          <Button size="sm" onClick={() => setWriting({ server: null })}>
-            <Icon as={Plus} size={13} />
-            Add its own
-          </Button>
-          <a href={href.setting("mcp")} className="tap text-xs text-muted underline underline-offset-2">The library</a>
-        </div>
-      )}
+    <Stack gap="l">
+      <FormGroup note={`A tool server is used by this agent only once the owner of its machine has accepted what it runs or reaches. ${mine ? "That is you." : "What you give or change waits for them."}`}>
+        {error !== null && <FormRow label={<span className="text-danger">{error}</span>} />}
+        {links === null ? (
+          error === null ? <Skeleton rows={3} /> : <Empty failed action={<Button size="sm" onClick={() => (setError(null), void load())}>Retry</Button>}>The tools did not load.</Empty>
+        ) : (
+          <>
+            {links.length === 0 && <FormRow label={<span className="text-muted">This agent is given no tool servers.</span>} />}
+            {links.map((link) => {
+              const own = read!.own.find((one) => one.id === link.serverId);
+              const shared = read!.library.find((one) => one.id === link.serverId);
+              const server = own ?? shared;
+              const kind = server === undefined ? "Its own" : `${shared === undefined ? "Its own" : "From the library"} · ${KIND_WORDS[server.kind]}`;
+              return (
+                <LinkRow
+                  key={link.serverId}
+                  name={link.name}
+                  to={shared === undefined ? undefined : href.tool(link.serverId)}
+                  state={link.state}
+                  mine={mine}
+                  note={kind}
+                  review={mine && waitsAcceptance(link) ? () => setAccepting(link) : undefined}
+                  toggle={manages ? { on: link.enabled, disabled: busy, change: () => void change(() => store.client.tools.put(w, agent.id, link.serverId, !link.enabled)) } : undefined}
+                  acts={
+                    manages
+                      ? [
+                          ...(own !== undefined ? [{ label: "Edit", onPick: () => setWriting({ server: own }) }] : []),
+                          own === undefined
+                            ? { label: "Take off", danger: true, ask: { title: "Take it off this agent?", confirm: "Take off" }, onPick: () => void change(() => store.client.tools.take(w, agent.id, link.serverId)) }
+                            : { label: "Delete", danger: true, ask: { title: "Delete it? This cannot be undone.", confirm: "Delete" }, onPick: () => void change(() => store.client.tools.remove(w, link.serverId)) },
+                        ]
+                      : []
+                  }
+                />
+              );
+            })}
+            {manages && spare.length > 0 && (
+              <FormRow label="Give a server">
+                <QuietPick look="words" align="right" label="Give a server" items={spare.map((one) => ({ value: one.id, label: one.name }))} value={null} onChange={(value) => void change(() => store.client.tools.put(w, agent.id, value))} trigger={<span>Choose</span>} />
+              </FormRow>
+            )}
+            {manages && <FormRow kind="act" label="Add its own" onPress={() => setWriting({ server: null })} />}
+            {manages && <FormRow kind="act" label="The library" onPress={() => go(href.setting("mcp"))} />}
+          </>
+        )}
+      </FormGroup>
       <Suspense fallback={null}>
         <AgentApps agent={agent} />
       </Suspense>
@@ -140,7 +119,7 @@ export function ToolsTab({ agent }: { agent: AgentDetail }): ReactNode {
         </Modal>
       )}
       {accepting !== null && <AcceptServer agent={agent} link={accepting} onClose={() => (setAccepting(null), void load())} />}
-    </div>
+    </Stack>
   );
 }
 

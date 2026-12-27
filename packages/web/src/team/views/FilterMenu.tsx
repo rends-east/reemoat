@@ -41,9 +41,9 @@ function Span({ condition, put }: { condition: FilterCondition | undefined; put:
   };
   return (
     <div className="flex items-center gap-1 text-sm">
-      <DayField label="From" placeholder="From" value={from} onChange={(next) => set(next, to)} />
+      <DayField look="capsule" label="From" placeholder="From" value={from} onChange={(next) => set(next, to)} />
       <span className="text-faint" aria-hidden="true">–</span>
-      <DayField label="To" placeholder="To" value={to} onChange={(next) => set(from, next)} />
+      <DayField look="capsule" label="To" placeholder="To" value={to} onChange={(next) => set(from, next)} />
     </div>
   );
 }
@@ -91,7 +91,7 @@ function Group({ group, named, full, put }: { group: FilterGroup; named: Named; 
     put(rules.length === 0 ? null : { ...group, rules });
   };
   return (
-    <fieldset className="rounded-lg border border-edge p-2">
+    <fieldset className="rounded-lg bg-surface p-2">
       <legend className="sr-only">Group of conditions</legend>
       <div className="flex items-center justify-between gap-2">
         <Match label="Match" value={group.match} onChange={(match) => put({ ...group, match })} />
@@ -129,7 +129,7 @@ function Advanced({ anchor, filter, named, change, onClose }: { anchor: RefObjec
   const full = conditionCount(filter) >= VIEW_LIMITS.conditions;
   return (
     <Popover anchor={anchor} label="Advanced filter" width="22rem" onClose={onClose}>
-      <section aria-label="Advanced filter" className="flex flex-col gap-2 p-1">
+      <section aria-label="Advanced filter" className="flex flex-col gap-2">
         <Match label="Tasks must match" value={filter.match} onChange={(match) => change({ ...filter, match })} />
         {filter.rules.map((rule, index) =>
           isGroup(rule) ? <Group key={index} group={rule} named={named} full={full} put={(next) => change(withRule(filter, index, next))} /> : null,
@@ -247,7 +247,7 @@ export function FilterMenu({ at, filter, change, onClose }: { at: FilterAt; filt
         onKeyDown={onKey}
         autoComplete="off"
         spellCheck={false}
-        className="min-h-9 w-full rounded-md border border-edge-strong bg-surface px-3 text-sm outline-none [@media(pointer:coarse)]:min-h-11"
+        className="min-h-9 w-full rounded-md bg-(--field) px-3 text-sm outline-none [@media(pointer:coarse)]:min-h-11"
       />
     ),
   };

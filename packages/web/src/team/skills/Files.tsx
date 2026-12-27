@@ -1,13 +1,11 @@
 import { Pencil, TextCursorInput, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { tapPad, Button as KitButton, FootActs, Form, FormGroup, FormRow, Input, List, Stack, Text, TextArea } from "@reemoat/ui";
 import { Button, FIELD, IconButton, TwoStep } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { Field } from "../../ui/kit/Field";
 import { Drawn } from "../../ui/Verbatim";
 import { useApp } from "../context";
 import { Changes } from "./Changes";
 import { conflicted, isBinary, pathProblem } from "./model";
-import { AREA } from "./TextField";
 import type { SkillFile, SkillFull } from "./types";
 
 type Write = (work: () => Promise<SkillFull>) => Promise<boolean>;
@@ -57,17 +55,17 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
 
   return (
     <>
-      {skill.files.length === 0 && <p className="text-sm text-muted">No files beside the text.</p>}
-      {skill.files.length > 0 && (
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
+      {(skill.files.length > 0 || draft === null) && (
+        <ul className="divide-y divide-edge rounded-lg bg-surface">
+          {skill.files.length === 0 && <li className="px-4 py-3"><Text tone="muted">No files beside the text.</Text></li>}
           {skill.files.map((file) => {
             const binary = isBinary(file.path, file.content);
             const moving = renaming?.id === file.id ? renaming.path : null;
             const problem = moving === null || moving === file.path ? null : pathProblem(moving, paths.filter((one) => one !== file.path));
             return (
-              <li key={file.id} className="px-3 py-1">
+              <li key={file.id} className="px-3 py-3">
                 <div className="flex min-h-9 flex-wrap items-center gap-1">
-                  <button type="button" aria-expanded={open === file.id} onClick={() => setOpen(open === file.id ? null : file.id)} className="tap min-h-8 min-w-0 flex-1 text-left font-mono text-xs wrap-anywhere">
+                  <button type="button" aria-expanded={open === file.id} onClick={() => setOpen(open === file.id ? null : file.id)} className={`tap relative min-h-8 min-w-0 flex-1 text-left font-mono text-xs wrap-anywhere ${tapPad(32)}`}>
                     {file.path}
                   </button>
                   {binary && <span className="text-2xs text-faint">binary</span>}
@@ -111,44 +109,49 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
               </li>
             );
           })}
+          {change && draft === null && (
+            <li>
+              <FormRow kind="act" label="Add a file" onPress={() => setDraft({ path: "", content: "", from: null, revision: skill.revision })} />
+            </li>
+          )}
         </ul>
       )}
-      {change && draft === null && (
-        <Button size="sm" className="mt-2" onClick={() => setDraft({ path: "", content: "", from: null, revision: skill.revision })}>Add a file</Button>
-      )}
       {draft !== null && (
-        <form
-          aria-label={draft.from === null ? "New file" : `Editing ${draft.path}`}
-          className="mt-3 flex flex-col gap-2 rounded-lg border border-edge p-3"
-          onSubmit={(event) => {
-            event.preventDefault();
+        <Form
+          onSubmit={() => {
             if (bad === null && theirs === null) void save(draft);
           }}
         >
-          {draft.from === null ? (
-            <Field label="Path" error={draft.path === "" ? null : bad}>
-              {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} autoFocus value={draft.path} placeholder="reference/notes.md" onChange={(event) => setDraft({ ...draft, path: event.target.value })} className={`w-full ${FIELD}`} />}
-            </Field>
-          ) : (
-            <p className="font-mono text-xs wrap-anywhere">{draft.path}</p>
-          )}
-          <textarea {...VERBATIM_FIELD} rows={10} aria-label="File content" value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} className={AREA} />
-          {theirs !== null && (
-            <div role="alert">
-              <p className="mb-1 text-sm font-medium">Somebody else saved this file meanwhile. What you typed is kept.</p>
-              <p className="mb-2 text-xs text-muted">Removed lines are theirs, added lines are yours.</p>
-              <Changes changes={[{ path: draft.path, oldText: theirs, newText: draft.content, what: "changed" }]} />
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => void save({ ...draft, revision: skill.revision })}>Save mine over theirs</Button>
-                <Button size="sm" onClick={() => setDraft(held === undefined ? null : { ...draft, content: held.content, from: held.content, revision: skill.revision })}>Use theirs</Button>
-              </div>
-            </div>
-          )}
-          <div className="flex gap-2">
-            {theirs === null && <Button size="sm" type="submit" disabled={bad !== null}>Save file</Button>}
-            <Button size="sm" tone="ghost" onClick={() => setDraft(null)}>Cancel</Button>
-          </div>
-        </form>
+          <Stack gap="s">
+            <FormGroup>
+              {draft.from === null ? (
+                <FormRow
+                  label="Path"
+                  field={<Input bare verbatim autoFocus label="Path" value={draft.path} placeholder="reference/notes.md" onChange={(next) => setDraft({ ...draft, path: next })} />}
+                  {...(draft.path !== "" && bad !== null && { error: bad })}
+                />
+              ) : (
+                <FormRow label="File" value={<span className="font-mono wrap-anywhere">{draft.path}</span>} />
+              )}
+              <FormRow label="Content" field={<TextArea bare verbatim label="File content" rows={10} value={draft.content} onChange={(content) => setDraft({ ...draft, content })} />} />
+            </FormGroup>
+            {theirs !== null && (
+              <Stack gap="s">
+                <div role="alert">
+                  <Text weight={500} as="p">Somebody else saved this file meanwhile. What you typed is kept.</Text>
+                  <Text role="small" tone="muted" as="p">Removed lines are theirs, added lines are yours.</Text>
+                </div>
+                <Changes changes={[{ path: draft.path, oldText: theirs, newText: draft.content, what: "changed" }]} />
+                <List>
+                  <FormRow kind="act" label="Save mine over theirs" onPress={() => void save({ ...draft, revision: skill.revision })} />
+                  <FormRow kind="act" label="Use theirs" onPress={() => setDraft(held === undefined ? null : { ...draft, content: held.content, from: held.content, revision: skill.revision })} />
+                </List>
+              </Stack>
+            )}
+            {theirs === null && <KitButton wide kind="secondary" type="submit" disabled={bad !== null}>Save file</KitButton>}
+            <FootActs cancel={{ label: "Cancel", onPress: () => setDraft(null) }} />
+          </Stack>
+        </Form>
       )}
     </>
   );

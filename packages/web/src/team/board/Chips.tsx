@@ -1,3 +1,4 @@
+import { tapPad } from "@reemoat/ui";
 import { CalendarDays, Ellipsis, Tag } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Icon } from "../../ui/bits";
@@ -11,7 +12,7 @@ import type { Label } from "../types";
 export const SHORTCUT = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘↵" : "Ctrl ↵";
 
 /** The pill `QuietPick` draws with `look="chip"`, for the chips that open something else. */
-export const CHIP = "tap press inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-edge-strong px-3 text-xs text-fg hover:bg-raised aria-expanded:bg-raised [@media(pointer:coarse)]:min-h-11";
+export const CHIP = `tap press relative inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full px-3 text-xs text-fg hover:bg-fill-press aria-expanded:bg-fill-press bg-fill ${tapPad(32)}`;
 
 export function DayChip({ name, value, onChange }: { name: string; value: string; onChange: (next: string) => void }): ReactNode {
   const [open, setOpen] = useState(false);
@@ -25,7 +26,7 @@ export function DayChip({ name, value, onChange }: { name: string; value: string
         <span className="truncate">{day === null ? name : `${name} ${dayText(day, today)}`}</span>
       </button>
       {open && (
-        <Popover anchor={button} label={name} width="19rem" initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")} onClose={() => setOpen(false)}>
+        <Popover anchor={button} label={name} width="21.25rem" initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")} onClose={() => setOpen(false)}>
           <Calendar
             value={day}
             today={today}
@@ -60,7 +61,7 @@ export function LabelsChip({ labels, chosen, onChange }: { labels: readonly Labe
         )}
       </button>
       {open && (
-        <Popover anchor={button} label="Labels" width="16rem" onClose={() => setOpen(false)}>
+        <Popover anchor={button} label="Labels" holds="rows" width="16rem" onClose={() => setOpen(false)}>
           <div role="group" aria-label="Labels" className="flex flex-col">
             {labels.map((one) => {
               const on = chosen.includes(one.id);

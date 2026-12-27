@@ -62,7 +62,7 @@ export function WakeupList(): ReactNode {
           <Empty>No wake-up is like that. One is added on a task.</Empty>
         ) : (
           <>
-            <ul className="divide-y divide-edge rounded-lg border border-edge">
+            <ul className="divide-y divide-edge rounded-lg bg-surface">
               {list.wakeups.map((rule) => {
                 const of = state.tasks.find((one) => one.id === rule.taskId);
                 return of === undefined ? null : <Rule key={rule.id} task={of} rule={rule} onEdit={() => setEditing(rule)} after={reload} />;

@@ -1,0 +1,431 @@
+@property --share {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+/* The tokens: palette, type scale, shadows, motion. The page imports this after Tailwind; the dark palette answers to data-theme (theme.ts). */
+
+/* Three ramps of the owner's colours, as plain custom properties: no class names a step, only a role does. Lime 400, slate 900 and plum 700 are the owner's own. */
+:root {
+  --lime-400: #c6de50;
+  --lime-500: #a2b738;
+  --slate-50: #f5f7f9;
+  --slate-100: #ebedf0;
+  --slate-200: #d9dde2;
+  --slate-300: #c0c4cb;
+  --slate-400: #9fa5ae;
+  --slate-500: #7d848d;
+  --slate-600: #60676f;
+  --slate-700: #484e56;
+  --slate-800: #343a41;
+  --slate-900: #272c33;
+  --slate-950: #161a1f;
+  --pink-400: #e78ac6;
+  --pink-500: #cc5ca8;
+  --blue-100: #e5edff;
+  --blue-300: #89a8f7;
+  --blue-500: #4b75ff;
+  --blue-600: #3559e1;
+  --blue-900: #1c2746;
+  --plum-50: #fcf4f9;
+  --plum-100: #f9e7f2;
+  --plum-200: #f4d1e6;
+  --plum-300: #e2a2cb;
+  --plum-400: #c676ab;
+  --plum-500: #aa5e91;
+  --plum-600: #8e4978;
+  --plum-700: #733760;
+  --plum-800: #5b2b4c;
+  --plum-900: #452039;
+  --plum-950: #2d1425;
+}
+
+/* A field knows its ground by itself: the surface on the page, the fill inside a card, a dialog, a sheet or a popover (each sets it on itself). */
+:root {
+  --field: var(--color-surface);
+}
+
+@theme {
+  --color-ink: #f2f2f2;
+  --color-page: #f2f2f2;
+  --color-surface: #ffffff;
+  --color-sunken: #e9e9e9;
+  --color-raised: #e3e3e3;
+
+  /* edge is decorative; edge-strong is a control's only boundary (3:1, WCAG 1.4.11). */
+  --color-edge: #dadada;
+  --color-edge-strong: #777c83;
+
+  --color-fg: #1b1f24;
+  --color-muted: #535961;
+  --color-faint: #5f656d;
+
+  /* Never a fill, and never more than one control in a view. */
+  --color-danger: #b12725;
+
+  /* Content tints: text stays fg, and they must be drawn on surface (invisible on raised). */
+  --color-add: #e4efe2;
+  --color-add-ink: #2c5730;
+  --color-del: #f6e6e2;
+  --color-del-ink: #77332a;
+
+  --color-caution: #5f4a1e;
+
+  /* The transcript's inks: inline code on a chip lighter than raised, as Claude's is, and a link in plain link blue (Q3.691). */
+  --color-code: #1b1f24;
+  --color-chip: #e3e3e3;
+  --color-link: var(--blue-600);
+
+  /* A person's message: a step off the page as Claude Code's is, softer than raised (Q3.706). */
+  --color-bubble: #e3e3e3;
+
+  /* Slate (dark: near-white) is the main button and what is chosen; words that act are fg 600. Lime says look here (small marks only). Blue is what goes on and leads on, and the caret and the ring. Plum is only "In review"; red is what failed or destroys. Pink is a chart series and nothing else. */
+  --color-act: #272c33;
+  --color-act-hover: #343a41;
+  --color-act-press: #484e56;
+  --color-on-act: #ffffff;
+  --color-finish: #d63fa4;
+  --color-finish-hover: #c9379a;
+  --color-finish-press: #b82f8c;
+  --color-on-finish: #ffffff;
+  --color-steps-start: #a3b6f5;
+  --color-steps-end: #eeaad6;
+  --color-steps-track: #e4e4e7;
+  --color-mark: #d262af;
+  --color-mark-fill: #d63fa4;
+  --color-on-mark-fill: #ffffff;
+  --color-mark-edge: #d262af;
+  --color-focus: var(--blue-500);
+  --color-fill: rgb(118 124 133 / 0.15);
+  --color-fill-press: rgb(118 124 133 / 0.24);
+  --color-thumb: #ffffff;
+  --color-count: var(--slate-900);
+  --color-on-count: #ffffff;
+  --color-today: #dfe8ff;
+  --color-agent: #dfe8ff;
+  --color-brand: #3f67ee;
+  --color-brand-hover: #3559d6;
+  --color-brand-press: #2f4fc0;
+  --color-brand-soft: var(--blue-100);
+  --color-live: var(--blue-500);
+  --color-live-ink: var(--blue-600);
+  --color-live-soft: var(--blue-100);
+  --color-wait: var(--plum-700);
+  --color-wait-soft: var(--plum-100);
+  --color-wait-mark: var(--plum-600);
+  --color-label-gray: #8a8478;
+  --color-label-red: #c2453d;
+  --color-label-orange: #c26419;
+  --color-label-yellow: #a88c0c;
+  --color-label-green: #3f8f4a;
+  --color-label-teal: #0f7d86;
+  --color-label-blue: #3b74c4;
+  --color-label-purple: #7d5bc0;
+  --color-label-pink: #c2528c;
+  --color-series-1: #4b75ff;
+  --color-series-2: var(--pink-500);
+  --color-series-3: var(--lime-500);
+  --color-series-4: #272c33;
+  --color-on-brand: #ffffff;
+
+  /* A code block's inks, one per kind highlight.js names; each is a text tone on raised, where a block is drawn. Comments stay faint (Q3.693). */
+  --color-syn-keyword: #a3213e;
+  --color-syn-title: #6a3fb0;
+  --color-syn-string: #2b6b37;
+  --color-syn-number: #1d52a3;
+  --color-syn-type: #8a4a0c;
+
+  /* Behind every sheet and the drawer; fg at a quarter here, never fg itself, since fg turns light in the dark palette. */
+  --color-scrim: rgb(28 26 22 / 0.25);
+
+  /* Behind an image opened from the conversation: dark in both palettes, since a picture is looked at on a dark ground; on-viewer is its ink. */
+  --color-viewer: rgb(17 16 14 / 0.92);
+  --color-on-viewer: #f2f2f2;
+
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.125rem;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.375rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5625rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.6875rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.875rem;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.25rem;
+  /* The corners by role (CONTRACT-69): a capsule is half its height; a card that holds rows and a dialog or sheet 20; a board card, notice, menu or popover 14; a lone field 12. */
+  --radius-capsule: 9999px;
+  --radius-sheet: 1.25rem;
+  --radius-tile: 0.875rem;
+  --radius-field: 0.75rem;
+
+  --shadow-sm: 0 1px 2px 0 rgb(var(--shade) / calc(0.06 * var(--shade-k)));
+  --shadow-md:
+    0 2px 6px -1px rgb(var(--shade) / calc(0.08 * var(--shade-k))),
+    0 1px 2px -1px rgb(var(--shade) / calc(0.06 * var(--shade-k)));
+  --shadow-lg:
+    0 8px 20px -6px rgb(var(--shade) / calc(0.12 * var(--shade-k))),
+    0 2px 6px -2px rgb(var(--shade) / calc(0.07 * var(--shade-k)));
+  --shadow-xl:
+    0 16px 36px -10px rgb(var(--shade) / calc(0.16 * var(--shade-k))),
+    0 4px 10px -4px rgb(var(--shade) / calc(0.08 * var(--shade-k)));
+  --shadow-2xl: 0 28px 60px -16px rgb(var(--shade) / calc(0.22 * var(--shade-k)));
+
+  /* YaHei UI before YaHei (the print cut breaks 44px rows), -apple-system before any CJK face; the CJK tail avoids a serif fallback. */
+  --font-sans:
+    "Microsoft YaHei UI", "Microsoft YaHei", 微软雅黑, -apple-system,
+    BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas,
+    "Sarasa Mono SC", "Noto Sans Mono CJK SC", monospace;
+
+  /* Uses currentColor: the caller sets text-* beside its bg-*. */
+  --animate-blink: blink 1.2s ease-in-out infinite;
+
+  --animate-rise: rise 140ms ease-out;
+
+  /* A board card lifted by a drag, and one that has just landed (Q3.728); LIFTED in cardDrag.ts is the same transform. */
+  --animate-lift: lift 140ms cubic-bezier(0.2, 0, 0, 1) both;
+  --animate-landed: landed 900ms ease-out;
+  /* The list's lines run the column's full width, so their ring is drawn inside them. */
+  --animate-landed-in: landed-in 900ms ease-out;
+
+  @keyframes lift {
+    from {
+      transform: none;
+      box-shadow: var(--shadow-sm);
+    }
+    to {
+      transform: rotate(1.5deg) scale(1.02);
+      box-shadow: var(--shadow-xl);
+    }
+  }
+
+  @keyframes landed {
+    from {
+      box-shadow: 0 0 0 2px var(--color-brand);
+    }
+    to {
+      box-shadow: 0 0 0 2px transparent;
+    }
+  }
+
+  @keyframes landed-in {
+    from {
+      box-shadow: inset 0 0 0 2px var(--color-brand);
+    }
+    to {
+      box-shadow: inset 0 0 0 2px transparent;
+    }
+  }
+
+  /* The stagger is literal [animation-delay:…] classes on the rects: Tailwind emits nothing for a computed one. */
+  --animate-bar: bar 1.05s ease-in-out infinite;
+
+  @keyframes bar {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.25;
+    }
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  --animate-sheet: sheet var(--sheet-ms) var(--sheet-ease);
+
+  @keyframes sheet {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  --animate-drawer: drawer var(--sheet-ms) var(--sheet-ease);
+
+  @keyframes drawer {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+
+  /* Not a reversed drawer: a reversed arrival never replays. */
+  --animate-drawer-out: drawer-out var(--sheet-ms) var(--sheet-ease) both;
+
+  @keyframes drawer-out {
+    to {
+      transform: translateX(-100%);
+    }
+  }
+
+  --animate-scrim: scrim var(--sheet-ms) var(--sheet-ease);
+
+  @keyframes scrim {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* Own keyframe names: a reversed arrival on the same node never restarts. No `from`: a dragged panel leaves from where it was let go. */
+  --animate-sheet-out: sheet-out var(--sheet-ms) var(--sheet-ease) both;
+
+  @keyframes sheet-out {
+    to {
+      transform: translateY(100%);
+    }
+  }
+
+  --animate-scrim-out: scrim-out var(--sheet-ms) var(--sheet-ease) both;
+
+  @keyframes scrim-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  --animate-rise-out: rise-out 140ms ease-in both;
+
+  @keyframes rise-out {
+    to {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  @keyframes blink {
+    0%,
+    100% {
+      opacity: 1;
+      box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 18%, transparent);
+    }
+    50% {
+      opacity: 0.35;
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+}
+
+/* Two pixels up the whole scale under a finger, each step's line-height with it (Q3.662); the scale itself stays the six above. */
+@layer theme {
+  @media (pointer: coarse) {
+    :root,
+    :host {
+      --text-2xs: 0.875rem;
+      --text-2xs--line-height: 1.3125rem;
+      --text-xs: 0.9375rem;
+      --text-xs--line-height: 1.4375rem;
+      --text-sm: 1rem;
+      --text-sm--line-height: 1.5rem;
+      --text-base: 1.0625rem;
+      --text-base--line-height: 1.6875rem;
+      --text-lg: 1.25rem;
+      --text-lg--line-height: 1.875rem;
+      --text-xl: 1.5rem;
+      --text-xl--line-height: 2rem;
+    }
+  }
+}
+
+/* The dark palette: the same names, each at its light twin's job and ratio to surface (Q3.669). Unlayered, like the :root block it
+ * overrides. data-theme is set before the first paint by public/theme.js and afterwards by theme.ts. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ink: #16191d;
+  --color-page: #1d2126;
+  --color-surface: #272c33;
+  --color-sunken: #16191d;
+  --color-raised: #363c44;
+  --color-edge: #3f454e;
+  --color-edge-strong: #8a9099;
+  --color-fg: #f5f7f9;
+  --color-muted: #c0c4cb;
+  --color-faint: #a8adb5;
+  --color-danger: #fb9a92;
+  --color-add: #1d2e1e;
+  --color-add-ink: #97ca9a;
+  --color-del: #38221e;
+  --color-del-ink: #e59c8f;
+  --color-caution: #d5ba86;
+  --color-code: #f5f7f9;
+  --color-chip: #363c44;
+  --color-bubble: #363c44;
+  --color-link: var(--blue-300);
+  --color-brand: #6f91ff;
+  --color-act: #f5f7f9;
+  --color-act-hover: #e4e7eb;
+  --color-act-press: #d3d7dc;
+  --color-on-act: #141414;
+  --color-finish: #d63fa4;
+  --color-finish-hover: #c9379a;
+  --color-finish-press: #b82f8c;
+  --color-on-finish: #ffffff;
+  --color-steps-start: #7285c0;
+  --color-steps-end: #b97aa5;
+  --color-steps-track: #2c323a;
+  --color-mark: #e67ac3;
+  --color-mark-fill: #d63fa4;
+  --color-on-mark-fill: #ffffff;
+  --color-mark-edge: #e67ac3;
+  --color-focus: #6f91ff;
+  --color-fill: rgb(118 124 133 / 0.28);
+  --color-fill-press: rgb(118 124 133 / 0.40);
+  --color-thumb: #5a616b;
+  --color-count: var(--slate-600);
+  --color-on-count: #ffffff;
+  --color-today: #26345f;
+  --color-agent: #26345f;
+  --color-brand-hover: #8aa6ff;
+  --color-brand-press: #5f85ff;
+  --color-brand-soft: var(--blue-900);
+  --color-live: var(--blue-500);
+  --color-live-ink: var(--blue-300);
+  --color-live-soft: var(--blue-900);
+  --color-wait: #db93c2;
+  --color-wait-soft: #341a2b;
+  --color-wait-mark: var(--plum-400);
+  --color-label-gray: #a39e93;
+  --color-label-red: #ef7a72;
+  --color-label-orange: #f09a52;
+  --color-label-yellow: #dcc24a;
+  --color-label-green: #7cc486;
+  --color-label-teal: #43c4c8;
+  --color-label-blue: #7fb0ee;
+  --color-label-purple: #b39bea;
+  --color-label-pink: #ec8cbd;
+  --color-series-1: #5f85ff;
+  --color-series-2: var(--pink-400);
+  --color-series-3: var(--lime-400);
+  --color-series-4: #f5f7f9;
+  --color-on-brand: #141414;
+  --color-syn-keyword: #ff8f8f;
+  --color-syn-title: #c8a8ff;
+  --color-syn-string: #8fd19e;
+  --color-syn-number: #86b8ff;
+  --color-syn-type: #f2b46c;
+  --color-scrim: rgb(0 0 0 / 0.55);
+  --color-viewer: rgb(0 0 0 / 0.9);
+  --color-on-viewer: #e9e6e1;
+  /* A shadow on a dark ground has to be black and heavier to read at all; the edge still carries most of it. */
+  --shade: 0 0 0;
+  --shade-k: 3;
+}
+
+
+/* Selected text takes the soft blue ground in both palettes. */
+::selection {
+  background: var(--color-brand-soft);
+}

@@ -1,5 +1,8 @@
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, FilePlus, FileText, Folder, FolderPlus, Link2, Lock, Move, Pencil, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Button as KitButton } from "@reemoat/ui";
+import { ArrowDown, ArrowUp, ChevronsDownUp, ChevronsUpDown, FilePlus, FileText, Folder, FolderPlus, Link2, Lock, Move, Pencil, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { Dot, IconButton, PanelNote, PanelRename, PanelRow, PanelSection } from "@reemoat/ui";
+import { MoreMenu } from "../MoreMenu";
 import { Button, Empty, FIELD, Icon, menuRow, Skeleton } from "../../ui/bits";
 import type { MenuItem } from "../../ui/kit/ActionMenu";
 import { RowActions } from "../../ui/kit/RowActions";
@@ -183,58 +186,40 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     const at = extra.siblings.indexOf(item.id);
     const step = (by: -1 | 1): void => place(one, here, by < 0 ? (extra.siblings[at - 1] ?? null) : (extra.siblings[at + 2] ?? null));
     const current = one.kind === "doc" && item.id === openId;
+    const folder = one.kind === "folder";
     return (
-      <div
-        draggable={renaming !== item.id}
-        onDragStart={(event) => {
-          event.stopPropagation();
-          dragged.current = one;
-          event.dataTransfer.setData("text/plain", nameOf(one));
+      <PanelRow
+        key={item.id}
+        indent={Math.min(4, depth) as 0 | 1 | 2 | 3 | 4}
+        {...(folder ? { expanded: extra.open === true, open: extra.open === true } : { icon: FileText })}
+        to={folder ? undefined : href.doc(item.id)}
+        onPress={() => setShut(extra.open === true ? [...shut, item.id] : shut.filter((other) => other !== item.id))}
+        active={current}
+        faint={one.kind === "doc" && one.item.title === ""}
+        label={nameOf(one)}
+        note={one.kind === "doc" && waiting.has(item.id) ? <span title="Has text that is not saved yet"><Dot tone="faint" /></span> : undefined}
+        count={counts === "1" ? extra.count : undefined}
+        drop={over === item.id}
+        drag={{
+          draggable: renaming !== item.id,
+          onDragStart: (event) => {
+            event.stopPropagation();
+            dragged.current = one;
+            event.dataTransfer.setData("text/plain", nameOf(one));
+          },
+          onDragEnd: () => {
+            dragged.current = null;
+            setOver(null);
+          },
+          ...drop(folder ? into : here, one),
         }}
-        onDragEnd={() => {
-          dragged.current = null;
-          setOver(null);
-        }}
-        {...drop(one.kind === "folder" ? into : here, one)}
-        style={{ paddingLeft: depth * 12 }}
-        className={`group/row relative mb-0.5 flex items-center rounded-md ${current ? "bg-raised font-medium" : "hover:bg-raised/60"} ${over === item.id ? "outline-2 outline-edge-strong" : ""}`}
-      >
-        {renaming === item.id ? (
-          <input
-            autoFocus
-            defaultValue={one.kind === "doc" ? one.item.title : one.item.name}
-            maxLength={one.kind === "doc" ? 300 : 200}
-            aria-label="New name"
-            onBlur={(event) => rename(one, event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-              if (event.key === "Escape") setRenaming(null);
-            }}
-            className={`min-w-0 flex-1 ${FIELD}`}
-          />
-        ) : (
-          <button
-            type="button"
-            aria-current={current ? "page" : undefined}
-            aria-expanded={one.kind === "folder" ? extra.open : undefined}
-            onClick={() => (one.kind === "doc" ? go(href.doc(item.id)) : setShut(extra.open === true ? [...shut, item.id] : shut.filter((other) => other !== item.id)))}
-            className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm [@media(pointer:coarse)]:min-h-11"
-          >
-            {one.kind === "folder" ? (
-              <>
-                <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${extra.open === true ? "rotate-90" : ""}`} />
-                <Icon as={Folder} size={14} className="text-muted" />
-              </>
-            ) : (
-              <Icon as={FileText} size={14} className="ml-5 text-muted" />
-            )}
-            <span className={`min-w-0 flex-1 truncate ${one.kind === "doc" && one.item.title === "" ? "text-faint" : ""}`}>{nameOf(one)}</span>
-            {one.kind === "doc" && waiting.has(item.id) && <span title="Has text that is not saved yet" className="h-2 w-2 shrink-0 rounded-full bg-brand" />}
-            {counts === "1" && extra.count !== undefined && <span className="text-2xs text-faint tabular-nums">{extra.count}</span>}
-          </button>
-        )}
-        <RowActions label={`Actions for ${nameOf(one)}`} items={() => actionsOf(one, into, step, at, extra.siblings.length)} />
-      </div>
+        edit={
+          renaming === item.id ? (
+            <PanelRename value={one.kind === "doc" ? one.item.title : one.item.name} max={one.kind === "doc" ? 300 : 200} label="New name" onDone={(name) => rename(one, name)} onCancel={() => setRenaming(null)} />
+          ) : undefined
+        }
+        actions={<RowActions label={`Actions for ${nameOf(one)}`} items={() => actionsOf(one, into, step, at, extra.siblings.length)} />}
+      />
     );
   };
 
@@ -247,51 +232,50 @@ function Tree({ openId }: { openId: string | null }): ReactNode {
     { kind: "pick", label: "Show counts", checked: counts === "1", keep: true, onPick: () => setCounts(counts === "1" ? "0" : "1") },
   ];
 
-  const branch = (one: Branch, depth: number, siblings: string[]): ReactNode => {
-    const open = !shut.includes(one.folder.id);
+  const level = (held: { folders: Branch[]; docs: Doc[] }, depth: number): ReactNode => {
+    const folders = held.folders.map((other) => other.folder.id);
+    const files = held.docs.map((other) => other.id);
     return (
-      <li key={one.folder.id}>
-        {row({ kind: "folder", item: one.folder }, depth, { open, count: one.count, siblings })}
-        {open && level(one, depth + 1)}
-      </li>
+      <>
+        {held.folders.map((one) => {
+          const open = !shut.includes(one.folder.id);
+          return (
+            <Fragment key={one.folder.id}>
+              {row({ kind: "folder", item: one.folder }, depth, { open, count: one.count, siblings: folders })}
+              {open && level(one, depth + 1)}
+            </Fragment>
+          );
+        })}
+        {held.docs.map((doc) => row({ kind: "doc", item: doc }, depth, { siblings: files }))}
+      </>
     );
   };
-
-  const level = (held: { folders: Branch[]; docs: Doc[] }, depth: number): ReactNode => (
-    <ul>
-      {held.folders.map((one) => branch(one, depth, held.folders.map((other) => other.folder.id)))}
-      {held.docs.map((doc) => (
-        <li key={doc.id}>{row({ kind: "doc", item: doc }, depth, { siblings: held.docs.map((other) => other.id) })}</li>
-      ))}
-    </ul>
-  );
 
   if (!docs.loaded) return <Skeleton rows={4} />;
   if (docs.failed && docs.docs.length === 0) return <Empty failed action={<Button size="sm" onClick={() => void store.docs.load()}>Retry</Button>}>The documents did not load.</Empty>;
 
   return (
-    <nav aria-label="Documents">
+    <nav aria-label="Documents" className="contents">
       {(["workspace", "private"] as const).map((visibility) => {
         const side = tree(docs.folders.filter((one) => one.visibility === visibility), docs.docs.filter((one) => one.visibility === visibility), chosenSort);
         const root: Place = { parentId: null, visibility };
         return (
-          <section key={visibility} aria-label={SIDE_NAME[visibility]} className="mb-3">
-            <div {...drop(root, null)} className={`group/row relative flex min-h-8 items-center rounded-md pl-2 ${over === visibility ? "outline-2 outline-edge-strong" : ""}`}>
-              <h3 className="min-w-0 flex-1 text-2xs font-semibold text-faint">{SIDE_NAME[visibility]}</h3>
-              <button
-                type="button"
-                aria-label={`New ${SIDE_NAME[visibility].toLowerCase()} document`}
-                title={`New ${SIDE_NAME[visibility].toLowerCase()} document`}
-                onClick={() => create(root)}
-                className="tap press absolute top-1/2 right-10 inline-flex min-h-8 min-w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(pointer:coarse)]:opacity-100 hover:bg-edge hover:text-fg focus-visible:opacity-100 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:right-12"
-              >
-                <Icon as={Plus} size={16} />
-              </button>
-              <RowActions label={`${SIDE_NAME[visibility]} documents`} items={() => listMenu(root)} />
-            </div>
+          <PanelSection
+            key={visibility}
+            title={SIDE_NAME[visibility]}
+            label={SIDE_NAME[visibility]}
+            headDrag={drop(root, null)}
+            over={over === visibility}
+            action={
+              <>
+                <IconButton icon={Plus} label={`New ${SIDE_NAME[visibility].toLowerCase()} document`} onClick={() => create(root)} />
+                <MoreMenu label={`${SIDE_NAME[visibility]} documents`} items={() => listMenu(root)} />
+              </>
+            }
+          >
             {level(side, 0)}
-            {side.folders.length + side.docs.length === 0 && <p className="px-2 py-1 text-xs text-faint">Nothing here yet.</p>}
-          </section>
+            {side.folders.length + side.docs.length === 0 && <PanelNote>Nothing here yet.</PanelNote>}
+          </PanelSection>
         );
       })}
       {naming !== null && (
@@ -364,10 +348,10 @@ function NameFolder({ onName, onClose }: { onName: (name: string) => void; onClo
           event.preventDefault();
           if (name.trim() !== "") onName(name.trim());
         }}
-        className="flex gap-2"
+        className="flex flex-col gap-4"
       >
         <input autoFocus value={name} maxLength={200} onChange={(event) => setName(event.target.value)} aria-label="Folder name" placeholder="Folder name" className={`min-w-0 flex-1 ${FIELD}`} />
-        <Button size="sm" type="submit" tone="primary" disabled={name.trim() === ""}>Create</Button>
+        <KitButton wide kind="finish" type="submit" disabled={name.trim() === ""}>Create</KitButton>
       </form>
     </Modal>
   );

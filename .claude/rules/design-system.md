@@ -9,6 +9,8 @@ paths:
 
 # One control per question
 
+The distances, sizes and standards of the new kit `@reemoat/ui` are `packages/ui/README.md`; this file is the older `bits.tsx` and `ui/kit/`.
+
 Two files of primitives, not a library (Q3.683): `ui/bits.tsx` (`Button`, `IconButton`,
 `TwoStep`, `Dropdown`, `Menu`, the class constants) and `ui/kit/` (the families since).
 **Find the primitive that answers the question; if none does, add one to the kit, never a

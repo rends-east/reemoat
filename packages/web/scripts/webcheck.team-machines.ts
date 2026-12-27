@@ -29,7 +29,7 @@ process.stdout.write("\nthe team page: the machines\n");
   const page = stripComments(srcFile("team/machine/MachinePage.tsx"));
   check("a machine's page leads back to the list and has the same acts", [page.includes("Machines</a>"), page.includes("<MachineMenu")], [true, true]);
   const analytics = stripComments(srcFile("team/usage/AnalyticsPage.tsx"));
-  check("analytics has quiet picks and real tabs", [analytics.includes("<QuietPick"), analytics.includes('role="tablist"'), analytics.includes("<Dropdown")], [true, true, false]);
+  check("analytics has quiet picks and a segmented control for what it shows", [analytics.includes("<QuietPick"), analytics.includes('<Segments label="What to show"'), analytics.includes("<Dropdown")], [true, true, false]);
 }
 
 {

@@ -1,11 +1,11 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http.js";
-import { Button, FIELD } from "../../ui/bits";
+import { Button, FilePick, FormGroup, FormRow, Input, Stack } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { Me } from "../../wire.js";
 import { imageUrl } from "../agents/Avatar.js";
 import { PersonAvatar } from "../parts.js";
-import { SettingRow, SettingsCard, SettingsGroup, type Autosave } from "../settings/kit.js";
+import { SettingsGroup, type Autosave } from "../settings/kit.js";
 import { useAccountApi, useRefusal } from "./bits.js";
 import { setPicture } from "./pictures.js";
 
@@ -25,7 +25,6 @@ async function squared(file: File): Promise<Blob> {
 export function Profile({ me, picture, name, reload, email }: { me: Me; picture: number | null; name: Autosave; reload: () => void; email: ReactNode }): ReactNode {
   const api = useAccountApi();
   const refusal = useRefusal();
-  const chooser = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
   const put = (work: () => Promise<string | null>): void => {
@@ -43,8 +42,7 @@ export function Profile({ me, picture, name, reload, email }: { me: Me; picture:
       )
       .finally(() => setBusy(false));
   };
-  const chosen = (file: File | undefined): void => {
-    if (file === undefined) return;
+  const chosen = (file: File): void => {
     put(async () => {
       const small = await squared(file).catch(() => {
         throw new ApiError(400, "bad_picture", "That picture cannot be read.");
@@ -56,53 +54,49 @@ export function Profile({ me, picture, name, reload, email }: { me: Me; picture:
 
   return (
     <SettingsGroup>
-      <SettingsCard>
-        <SettingRow label="Avatar" note="Press the picture to upload another.">
-          {picture !== null && (
-            <Button
-              size="sm"
-              tone="ghost"
-              disabled={busy}
-              onClick={() =>
-                put(async () => {
-                  await api.removePicture();
-                  return null;
-                })
+      <Stack gap="m">
+        <Stack gap="2xs">
+          <FormGroup note="Press the picture to upload another. Your name is what you sign in with too; it can change three times a day.">
+            <FormRow label="Avatar">
+              {picture !== null && (
+                <Button
+                  size="sm"
+                  kind="quiet"
+                  disabled={busy}
+                  onClick={() =>
+                    put(async () => {
+                      await api.removePicture();
+                      return null;
+                    })
+                  }
+                >
+                  Remove
+                </Button>
+              )}
+              <FilePick label="Upload a picture" accept="image/png,image/jpeg,image/webp" disabled={busy} onPick={chosen}>
+                <PersonAvatar id={me.id} name={me.name} size={48} />
+              </FilePick>
+            </FormRow>
+            <FormRow
+              label="Name"
+              field={
+                <Input
+                  bare
+                  label="Name"
+                  value={name.value}
+                  maxLength={64}
+                  autoComplete="username"
+                  verbatim
+                  onChange={name.change}
+                  onBlur={name.flush}
+                  onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && name.flush()}
+                />
               }
-            >
-              Remove
-            </Button>
-          )}
-          <button type="button" disabled={busy} onClick={() => chooser.current?.click()} aria-label="Upload a picture" title="Upload a picture" className="tap press flex rounded-full disabled:opacity-60">
-            <PersonAvatar id={me.id} name={me.name} size={48} />
-          </button>
-          <input
-            ref={chooser}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            hidden
-            onChange={(event) => {
-              chosen(event.target.files?.[0]);
-              event.target.value = "";
-            }}
-          />
-        </SettingRow>
-        <SettingRow label="Name" note="You sign in with it too. At most three changes a day." htmlFor="profile-name" stacked>
-          <input
-            id="profile-name"
-            value={name.value}
-            maxLength={64}
-            autoComplete="username"
-            autoCapitalize="off"
-            spellCheck={false}
-            onChange={(event) => name.change(event.target.value)}
-            onBlur={name.flush}
-            onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && name.flush()}
-            className={`w-full ${FIELD}`}
-          />
-        </SettingRow>
+            />
+          </FormGroup>
+        </Stack>
         {email}
-      </SettingsCard>
+      </Stack>
     </SettingsGroup>
   );
 }

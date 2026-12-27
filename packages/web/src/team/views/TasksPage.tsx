@@ -1,7 +1,9 @@
+import { Button as KitButton } from "@reemoat/ui";
+import { Text, Segments } from "@reemoat/ui";
 import type { FilterField, ViewDefinition, ViewPlace, ViewQualifier, ViewScope } from "@reemoat/protocol";
 import { BookmarkPlus, ListChecks, ListFilter, Pencil, Pin, PinOff, Plus, SlidersHorizontal, SquarePen, Trash2, X } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, Dropdown, FIELD, Icon, IconButton, tabPill } from "../../ui/bits";
+import { Button, Dropdown, FIELD, Icon, IconButton } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { CHECKBOX } from "../../ui/kit/Field";
 import { Board, type LayoutProps } from "../board/Board";
@@ -163,7 +165,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
         title={
           <>
             {current === null ? (
-              <button type="button" className="tap min-w-0 truncate text-sm font-semibold" onClick={() => place.kind === "project" && go(href.project(place.id))}>{held.title}</button>
+              <button type="button" className="tap flex min-w-0 text-sm font-semibold" onClick={() => place.kind === "project" && go(href.project(place.id))}><span className="truncate">{held.title}</span></button>
             ) : (
               <Dropdown
                 variant="chip"
@@ -183,11 +185,10 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
             type="button"
             aria-pressed={working}
             onClick={() => held.change({ ...definition, filter: working ? { ...definition.filter, rules: definition.filter.rules.filter((rule) => "rules" in rule || rule.field !== "working") } : toggleValue(definition.filter, "working", "true") })}
-            className={`tap press inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap ${working ? "border-brand bg-brand/10 text-brand" : "border-edge text-brand hover:bg-raised"}`}
+            className={`tap press inline-flex min-h-8 items-center gap-1.5 rounded-full bg-live-soft px-2.5 whitespace-nowrap ${working ? "ring-1 ring-brand" : ""}`}
           >
-            <WorkingMark />
-            {busy}
-            <span className="hidden md:inline">{busy === 1 ? "agent working" : "agents working"}</span>
+            <span className="text-live-ink"><WorkingMark /></span>
+            <Text role="small" weight={500}>{busy}<span className="hidden md:inline"> {busy === 1 ? "agent working" : "agents working"}</span></Text>
           </button>
         )}
         <IconButton ref={sliders} icon={SlidersHorizontal} label={`Display: ${LAYOUT_NAME[definition.layout]}`} size={phone ? "bar" : "nav"} haspopup="dialog" expanded={menu === "display"} onClick={() => setMenu(menu === "display" ? null : "display")} />
@@ -196,11 +197,7 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
 
       {place.kind === "mine" && (
         <div className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto overscroll-x-contain border-b border-edge px-3 py-1.5">
-          {TABS.map((one) => (
-            <button key={one} type="button" aria-pressed={tab === one} onClick={() => go(href.mine(one))} className={tabPill(tab === one)}>
-              {TAB_NAME[one]}
-            </button>
-          ))}
+          <Segments label="Mine" items={TABS.map((one) => ({ value: one, label: TAB_NAME[one] }))} value={tab ?? "assigned"} onChange={(next) => go(href.mine(next))} />
         </div>
       )}
       {(definition.filter.rules.length > 0 || changed || ghost !== null) && (
@@ -224,8 +221,8 @@ function Shown({ place, tab, held, saved }: { place: Place; tab: string | null; 
           {changed && view !== undefined && (
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <span role="status" className="text-xs text-muted">{views.conflict === view.id ? "Changed by somebody else." : "View changed."}</span>
-              {mayChange && <Button size="sm" tone="primary" onClick={() => void store.views.patch(view.id, { definition: { ...definition, filter: trimmed(definition.filter) } })}>Save</Button>}
-              <Button size="sm" tone="ghost" onClick={() => store.views.draft(view.id, null)}>Discard</Button>
+              {mayChange && <KitButton kind="secondary" onClick={() => void store.views.patch(view.id, { definition: { ...definition, filter: trimmed(definition.filter) } })}>Save</KitButton>}
+              <KitButton kind="quiet" onClick={() => store.views.draft(view.id, null)}>Discard</KitButton>
             </span>
           )}
         </div>
@@ -287,7 +284,7 @@ function NameForm({ title, action, initial, shared, mine, onSave, onClose }: {
     if (done) onClose();
   };
   return (
-    <Modal title={title} onClose={onClose} footer={<Button size="sm" tone="primary" disabled={off} onClick={() => void save()}>{action}</Button>}>
+    <Modal title={title} onClose={onClose} footer={<Button size="sm" tone="finish" disabled={off} onClick={() => void save()}>{action}</Button>}>
       <label className="flex flex-col gap-1 text-xs font-medium">
         Name
         <input autoFocus value={name} maxLength={80} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => void (event.key === "Enter" && save())} className={FIELD} />

@@ -1,12 +1,11 @@
-import { DayTime } from "../DayTime";
+import { Button as KitButton, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
 import { AlarmClock, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, FIELD, Icon, IconButton } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { AREA, Choice, Labelled, Pick, ScheduleFields } from "../automation/Fields";
+import { Button, Icon, IconButton } from "../../ui/bits";
+import { ScheduleFields } from "../automation/Fields";
 import { blankSchedule, fromCron, ownZone, toCron, untilWords, type Schedule } from "../automation/words";
 import { useApp } from "../context";
-import { AgentAvatar, Modal } from "../parts";
+import { AgentAvatar } from "../parts";
 import type { Chat, ChatWakeBody, ChatWakeup } from "./model";
 import { chatErrorText, chatWakeState, chatWakeWhen, restorable } from "./words";
 
@@ -29,11 +28,11 @@ export function ChatWakeups({ chat, rules }: { chat: Chat; rules: ChatWakeup[] }
         )}
       </div>
       {rules.length > 0 && (
-        <ul className="mt-1 divide-y divide-edge rounded-lg border border-edge">
+        <ul className="mt-1 divide-y divide-edge rounded-lg bg-surface">
           {rules.map((one) => {
             const on = one.state === "active";
             return (
-              <li key={one.id} className="px-3 py-2">
+              <li key={one.id} className="px-3 py-3">
                 <div className="flex min-w-0 items-start gap-2">
                   <AgentAvatar agent={state.agents.find((agent) => agent.id === one.agentId)} size={20} dim={!on} />
                   <div className="min-w-0 flex-1">
@@ -130,39 +129,44 @@ function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | nu
     }
   };
 
+  const pick = (label: string, items: { value: string; label: string }[], value: string, onChange: (next: string) => void): ReactNode => (
+    <FormRow label={label}>
+      <QuietPick label={label} value={value} items={items} onChange={onChange} look="words" align="right" trigger={<span>{items.find((one) => one.value === value)?.label ?? "Choose"}</span>} />
+    </FormRow>
+  );
+  const whens = (old === null ? (Object.keys(HOW) as How[]) : KINDS[old.kind]).map((one) => ({ value: one, label: HOW[one] }));
   return (
-    <Modal
-      title={old === null ? "New wake-up" : "Edit wake-up"}
-      onClose={onClose}
-      footer={
-        <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <Labelled label="To do">
-          {(id) => <textarea {...VERBATIM_FIELD} id={id} rows={3} maxLength={4_000} value={instruction} onChange={(event) => setInstruction(event.target.value)} className={`min-h-20 ${AREA}`} />}
-        </Labelled>
-        <Choice label="When" names={Object.fromEntries((old === null ? (Object.keys(HOW) as How[]) : KINDS[old.kind]).map((one) => [one, HOW[one]])) as Record<How, string>} value={how} onChange={setHow} />
-        {(how === "in" || how === "every") && (
-          <div className="grid grid-cols-2 gap-2">
-            <Labelled label={HOW[how]}>{(id) => <input id={id} type="number" min={1} value={amount} onChange={(event) => setAmount(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}</Labelled>
-            <Pick label="Unit" items={UNIT_ITEMS} value={unit} onChange={(next) => setUnit(next as keyof typeof UNITS)} />
-          </div>
-        )}
-        {how === "at" && <DayTime label="Time" value={at} onChange={setAt} />}
-        {how === "cron" && <ScheduleFields value={schedule} timezone={zone} onChange={setSchedule} onZone={setZone} />}
-        {how === "condition" && (
-          <>
-            <Pick label="Task" items={state.tasks.map((one) => ({ value: one.id, label: `${one.key} ${one.title}` }))} value={task} onChange={setTask} />
-            <Pick label="Until it" items={Object.entries(IS_NAME).map(([value, label]) => ({ value, label }))} value={is} onChange={setIs} />
-          </>
-        )}
-        {(how === "every" || how === "cron" || how === "condition") && old === null && <p className="text-xs text-faint">It gives up after a day.</p>}
-        {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      </div>
-    </Modal>
+    <Dialog title={old === null ? "New wake-up" : "Edit wake-up"} width="md" onClose={onClose}>
+      <DialogHead />
+      <KitForm onSubmit={() => void save()}>
+        <DialogBody>
+          <Stack gap="s">
+            <FormGroup note={(how === "every" || how === "cron" || how === "condition") && old === null ? "It gives up after a day." : undefined}>
+              <FormRow label="To do" field={<TextArea bare verbatim label="To do" maxLength={4_000} rows={3} value={instruction} onChange={setInstruction} />} />
+              {pick("When", whens, how, (next) => setHow(next as How))}
+              {(how === "in" || how === "every") && (
+                <>
+                  <FormRow label={HOW[how]} field={<Input bare verbatim label={HOW[how]} value={amount} onChange={(next) => setAmount(next.replace(/\D/g, ""))} />} />
+                  {pick("Unit", UNIT_ITEMS, unit, (next) => setUnit(next as keyof typeof UNITS))}
+                </>
+              )}
+              {how === "at" && <FormRow label="Time"><DayTime label="Time" value={at} onChange={setAt} /></FormRow>}
+              {how === "condition" && (
+                <>
+                  {pick("Task", state.tasks.map((one) => ({ value: one.id, label: `${one.key} ${one.title}` })), task, setTask)}
+                  {pick("Until it", Object.entries(IS_NAME).map(([value, label]) => ({ value, label })), is, setIs)}
+                </>
+              )}
+            </FormGroup>
+            {how === "cron" && <ScheduleFields value={schedule} timezone={zone} onChange={setSchedule} onZone={setZone} />}
+            {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+          </Stack>
+        </DialogBody>
+        <DialogFoot>
+          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
+          <KitButton kind="finish" type="submit" busy={busy}>Save</KitButton>
+        </DialogFoot>
+      </KitForm>
+    </Dialog>
   );
 }

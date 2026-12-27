@@ -39,7 +39,7 @@ export function AgentAvatar({ agent, size = 24, dim = false }: { agent: Agent | 
     <span
       title={name}
       style={{ width: size, height: size }}
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-raised text-2xs font-semibold text-fg ${dim ? "opacity-50" : ""}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-agent text-2xs font-semibold text-fg ${dim ? "opacity-50" : ""}`}
     >
       {image !== null ? (
         <img src={image} alt="" className="h-full w-full object-cover" />

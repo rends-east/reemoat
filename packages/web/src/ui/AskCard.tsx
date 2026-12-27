@@ -215,7 +215,7 @@ export function AskCard({
           role="dialog"
           aria-labelledby={headingId}
           tabIndex={-1}
-          className="animate-rise pointer-events-auto flex min-h-11 w-full shrink-0 items-center gap-1 rounded-lg border border-edge-strong bg-surface py-1.5 pr-1 pl-3 shadow-2xl outline-none"
+          className="animate-rise pointer-events-auto flex min-h-11 w-full shrink-0 items-center gap-1 rounded-lg bg-(--field) py-1.5 pr-1 pl-3 shadow-2xl outline-none"
         >
           {/* wrap-anywhere, never truncate: nothing an agent asked may be shortened. */}
           <span id={headingId} className="min-w-0 flex-1 text-xs font-medium wrap-anywhere">{title}</span>
@@ -231,7 +231,7 @@ export function AskCard({
           role="dialog"
           aria-labelledby={headingId}
           tabIndex={-1}
-          className={`pointer-events-auto flex w-full ${inline ? "" : `animate-rise ${BOX_MAX[size]} shadow-2xl`} min-h-0 flex-col overflow-hidden rounded-lg border border-edge-strong bg-surface outline-none`}
+          className={`pointer-events-auto flex w-full ${inline ? "" : `animate-rise ${BOX_MAX[size]} shadow-2xl`} min-h-0 flex-col overflow-hidden rounded-lg bg-(--field) outline-none`}
         >
           <div className="flex shrink-0 items-start gap-1 px-3 pt-2.5 pb-2">
             <div className="mt-1 min-w-0 flex-1">
@@ -332,7 +332,7 @@ function OptionRow({
       aria-pressed={option.mark === "one" ? option.chosen === true : undefined}
       // primary applies to rows too, so a decision drawn as rows keeps its one filled control.
       className={`tap relative flex min-h-11 w-full items-start gap-2.5 rounded-md border px-3 py-2 text-left disabled:opacity-40 ${
-        option.primary === true ? "border-brand bg-brand text-on-brand hover:bg-brand/90" : askRowTone(option.chosen === true)
+        option.primary === true ? "border-brand bg-brand text-on-brand hover:bg-brand-hover" : askRowTone(option.chosen === true)
       }`}
     >
       {option.busy === true && (
@@ -413,7 +413,7 @@ function OptionButton({
       title={option.hint !== undefined && option.hint !== null && option.hint !== option.label ? option.hint : undefined}
       className={`tap relative flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium disabled:opacity-40 ${
         option.primary === true
-          ? "bg-brand text-on-brand hover:bg-brand/90"
+          ? "bg-brand text-on-brand hover:bg-brand-hover"
           :
             "border border-edge-strong bg-surface text-fg hover:bg-raised"
       }`}
@@ -452,11 +452,11 @@ export function AskAction({
   const look =
     tone === "primary"
       ?
-        "bg-brand text-on-brand hover:bg-brand/90"
+        "bg-brand text-on-brand hover:bg-brand-hover"
       : tone === "quiet"
         ? "text-muted hover:bg-raised hover:text-fg"
         :
-          "border border-edge-strong text-muted hover:bg-raised hover:text-fg";
+          "text-muted hover:bg-raised hover:text-fg bg-fill";
   return (
     <button
       onClick={onClick}

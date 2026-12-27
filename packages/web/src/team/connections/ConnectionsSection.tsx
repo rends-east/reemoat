@@ -43,7 +43,7 @@ function HowTo({ address }: { address: string | null }): ReactNode {
 
 function Copied({ what, text }: { what: string; text: string }): ReactNode {
   return (
-    <div className="flex min-w-0 items-start gap-1 rounded-lg border border-edge p-2">
+    <div className="flex min-w-0 items-start gap-1 rounded-lg bg-surface p-2">
       <pre className="min-w-0 flex-1 self-center font-mono text-xs whitespace-pre-wrap wrap-anywhere">{text}</pre>
       <CopyButton value={text} label={what} />
     </div>

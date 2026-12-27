@@ -1,3 +1,5 @@
+import { ListLink } from "@reemoat/ui";
+import { Button as KitButton, List, ListRow, Confirm, Stack, Text } from "@reemoat/ui";
 import type { TeamProcess, TeamStep } from "@reemoat/protocol";
 import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -5,7 +7,7 @@ import { Badge, Button, Empty, IconButton, Skeleton } from "../../ui/bits";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { MoreMenu } from "../MoreMenu";
 import { useApp } from "../context";
-import { Modal, PageBody, StatusMark, useStatuses } from "../parts";
+import { PageBody, StatusMark, useStatuses } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
@@ -71,14 +73,14 @@ export function ProcessesPage({ id }: { id: string | null }): ReactNode {
       <SettingsGroup>
         <SettingsCard>
           {state.processes.map((one) => (
-            <a key={one.id} href={href.process(one.id)} className="tap flex min-h-14 flex-wrap items-center gap-x-2 px-4 py-2 first:rounded-t-lg last:rounded-b-lg hover:bg-raised">
+            <ListLink key={one.id} href={href.process(one.id)}>
               <span className="min-w-0 flex-1 basis-40">
                 <span className="block text-sm font-medium wrap-anywhere">{one.name}</span>
                 {one.description !== "" && <span className="block text-xs text-muted wrap-anywhere">{one.description}</span>}
               </span>
               {one.steps.some((step) => step.problem !== null) && <Badge>Needs attention</Badge>}
               <span className="text-xs text-muted">{count(one.steps.length, "step")} · {count(one.projectIds.length, "project")}</span>
-            </a>
+            </ListLink>
           ))}
           {state.processes.length === 0 && <p className="px-4 py-3 text-sm text-muted">No processes yet.</p>}
         </SettingsCard>
@@ -112,6 +114,7 @@ function One({ process }: { process: TeamProcess }): ReactNode {
   return (
     <>
       <PageHeader back={<IconButton icon={ArrowLeft} label="All processes" size="bar" onClick={list} />} title={<span className="truncate">{process.name}</span>}>
+        {change && !editing && <KitButton kind="primary" size="sm" onClick={() => setEditing(true)}>Edit process</KitButton>}
         {change && (!editing || !process.isDefault) && (
           <MoreMenu
             label="Process actions"
@@ -139,29 +142,21 @@ function One({ process }: { process: TeamProcess }): ReactNode {
               ))}
               {!change && " You may read it and not change it."}
             </p>
-            <ol className="flex flex-col gap-2">
+            <List>
               {process.steps.map((step) => (
                 <StepShown key={step.status} process={process} step={step} />
               ))}
-            </ol>
-            {change && <Button size="sm" className="mt-3" onClick={() => setEditing(true)}>Edit process</Button>}
+            </List>
           </>
         )}
       </PageBody>
       {removing && (
-        <Modal
-          title={`Delete ${process.name}?`}
-          onClose={() => setRemoving(false)}
-          footer={
-            <>
-              <Button size="sm" onClick={() => setRemoving(false)}>Cancel</Button>
-              <Button size="sm" tone="primary" onClick={() => void remove()}>Delete</Button>
-            </>
-          }
-        >
-          <p className="text-sm">Its instructions are lost. Tasks and statuses stay.</p>
-          {error !== null && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
-        </Modal>
+        <Confirm title={`Delete ${process.name}?`} confirm="Delete" danger onClose={() => setRemoving(false)} onConfirm={() => void remove()}>
+          <Stack gap="xs">
+            <Text as="p">Its instructions are lost. Tasks and statuses stay.</Text>
+            {error !== null && <p role="alert"><Text tone="danger">{error}</Text></p>}
+          </Stack>
+        </Confirm>
       )}
     </>
   );
@@ -173,21 +168,21 @@ function StepShown({ process, step }: { process: TeamProcess; step: TeamStep }):
   const who = useWho();
   const handled = step.handler.type !== "none";
   const next = step.next ?? (handled && !step.byInstructions ? defaultNext(statuses, process.steps.map((one) => one.status), step.status) : null);
+  const route = (handled || step.next !== undefined || step.back !== undefined)
+    ? `${step.byInstructions ? "Goes on as the instructions say." : next === null ? "" : `Next: ${name(next)}.`}${step.back !== undefined ? ` Back: ${name(step.back)}.` : ""}`.trim()
+    : "";
   return (
-    <li className="rounded-lg border border-edge px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusMark status={step.status} />
-        <h3 className="text-sm font-semibold">{name(step.status)}</h3>
-        <span className="text-xs text-muted">{handled ? handlerWords(step.handler, who) : "Nobody is handed the task"}</span>
-      </div>
-      {step.instructions !== "" && <p className="mt-1 text-sm whitespace-pre-wrap wrap-anywhere">{step.instructions}</p>}
-      {(handled || step.next !== undefined || step.back !== undefined) && (
-        <p className="mt-1 text-xs text-muted">
-          {step.byInstructions ? "Goes on as the instructions say." : next === null ? "" : `Next: ${name(next)}.`}
-          {step.back !== undefined && ` Back: ${name(step.back)}.`}
-        </p>
-      )}
-      {step.problem !== null && <p className="mt-1 text-xs text-danger">{PROBLEM_WORDS[step.problem]}</p>}
-    </li>
+    <ListRow
+      lead={<StatusMark status={step.status} />}
+      title={name(step.status)}
+      aside={handled ? handlerWords(step.handler, who) : "Nobody is handed the task"}
+      note={
+        <>
+          {step.instructions !== "" && <span className="block whitespace-pre-wrap wrap-anywhere">{step.instructions}</span>}
+          {route !== "" && <span className="block">{route}</span>}
+          {step.problem !== null && <Text as="span" role="small" tone="danger">{PROBLEM_WORDS[step.problem]}</Text>}
+        </>
+      }
+    />
   );
 }

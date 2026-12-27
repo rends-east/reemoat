@@ -32,7 +32,7 @@ process.stdout.write("\nthe team page: project, squad, skills, apps, autopilot\n
 
   const squad = source("squads/SquadPage.tsx");
   const newSquad = source("squads/NewSquad.tsx");
-  check("a squad's header is its trail and a menu with Archive…; a role is text until touched", [/<Trail parent="Squads"/.test(squad), /<Trail parent="Squads"/.test(newSquad), /label: "Archive…"[\s\S]*danger: true/.test(squad), /function RoleText/.test(squad), /<IconButton icon=\{Archive\}/.test(squad)], [true, true, true, true, false]);
+  check("a squad's header is its trail and a menu with Archive…; a role is text until touched", [/<Trail parent="Squads"/.test(squad), /<Trail parent="Squads"/.test(newSquad), /label: "Archive…"[\s\S]*danger: true/.test(squad), /function RoleDialog/.test(source("squads/RoleDialog.tsx")), /<IconButton icon=\{Archive\}/.test(squad)], [true, true, true, true, false]);
   check("a squad's members are removed from their own …, and no boxed dropdown is left", [/Remove from the squad/.test(squad), /<RowActions/.test(squad), /\bDropdown\b/.test(squad)], [true, true, false]);
 
   const skills = source("skills/SkillsPage.tsx");
@@ -46,8 +46,13 @@ process.stdout.write("\nthe team page: project, squad, skills, apps, autopilot\n
 
   const auto = source("automation/AutopilotPage.tsx");
   const triggers = source("automation/Triggers.tsx");
-  check("an autopilot's header is its trail, Run now as the one main button, and a menu with Pause or Resume, a line and Archive…", [
-    /<Trail parent="Automation"/.test(auto), /tone="primary"[\s\S]{0,200}Run now/.test(auto), /label: "Pause"/.test(auto), /label: "Resume"/.test(auto), /kind: "line" \},\s*\{ kind: "act", label: "Archive…"/.test(auto), /<IconButton[^>]*icon=\{(Archive|Pause|Play|Zap)\}/.test(auto),
+  // CONTRACT-70: the main act stands after what one fills in, so Run now is in the page's foot, not its header.
+  check("an autopilot's header is its trail and a menu, Run now is the one main button in the foot, and the menu has Pause or Resume, a line and Archive…", [
+    /<Trail parent="Automation"/.test(auto), /<Foot>[\s\S]{0,200}kind="primary"[^>]*>[^<]*Run now/.test(auto), /label: "Pause"/.test(auto), /label: "Resume"/.test(auto), /kind: "line" \},\s*\{ kind: "act", label: "Archive…"/.test(auto), /<IconButton[^>]*icon=\{(Archive|Pause|Play|Zap)\}/.test(auto),
   ], [true, true, true, true, true, false]);
   check("an autopilot's triggers and helpers are rows with a …, and no icon button is left on them", [/<RowActions/.test(triggers), /<RowActions/.test(auto), /<IconButton[^>]*icon=\{(Pencil|Trash2)\}/.test(triggers.slice(triggers.indexOf("function One"), triggers.indexOf("function Address"))), /\bDropdown\b/.test(auto)], [true, true, false, false]);
+
+  // CONTRACT-81 2: what a person decides a program's trust by is shown whole, never cut.
+  const consent = source("connections/ConsentPage.tsx");
+  check("the consent page shows the address, the program and the workspace whole: wrapped, not cut, not in a value slot", [/wrap-anywhere">\{screen\.redirectUri\}/.test(consent), /truncate/.test(consent), /value=\{screen\./.test(consent), /rounded-xl bg-surface/.test(consent)], [true, false, false, false]);
 }

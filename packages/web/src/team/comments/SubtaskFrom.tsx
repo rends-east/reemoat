@@ -1,5 +1,6 @@
+import { Button as KitButton, FootActs } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
-import { Button, FIELD } from "../../ui/bits";
+import { FIELD } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { TwinNotice } from "../board/TwinNotice";
 import { useApp } from "../context";
@@ -46,10 +47,8 @@ export function SubtaskFrom({ comment, onClose }: { comment: Comment; onClose: (
         <input autoFocus value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} aria-label="Title" placeholder="Title (left empty, taken from the comment)" className={FIELD} />
         <p className="text-xs text-muted">The thread is quoted in it, and each links to the other.</p>
         {twin !== null && <TwinNotice twin={twin.twin} onOpen={onClose} onAnyway={() => void make(true)} />}
-        <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" type="submit" tone="primary" disabled={busy}>Create subtask</Button>
-        </div>
+        <KitButton wide kind="finish" type="submit" busy={busy}>Create subtask</KitButton>
+        <FootActs cancel={{ label: "Cancel", onPress: onClose }} />
       </form>
     </Modal>
   );

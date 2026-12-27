@@ -140,7 +140,7 @@ function Ask({ dialog, onClose, onSend }: { dialog: Extract<Pending, { kind: "as
                 </Button>
               </>
             ) : (
-              <Button size="sm" tone="primary" onClick={() => onSend(input)}>Change</Button>
+              <Button size="sm" tone="finish" onClick={() => onSend(input)}>Change</Button>
             )}
           </>
         )

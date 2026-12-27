@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
-import { stripComments } from "./webcheck.source.js";
+import { stripComments, indexCss } from "./webcheck.source.js";
 
 process.stdout.write("\nthe order and the hidden set a machine remembers for its strip\n");
 {
@@ -26,7 +26,7 @@ process.stdout.write("\nthe order and the hidden set a machine remembers for its
     true,
   );
   {
-    const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const css = indexCss();
     const layered = /@layer base \{\s*button \{\s*touch-action: manipulation;/.test(css);
     const bare = /\n button \{\n  touch-action/.test(css.replace(/\r/g, ""));
     check(

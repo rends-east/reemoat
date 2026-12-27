@@ -1,13 +1,13 @@
 import { BarChart3, Bot, Copy, MoreHorizontal, PencilLine, RefreshCw, Trash2, ArrowUpRight } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { ApiError, errorText } from "../../http";
+import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input } from "@reemoat/ui";
 import { Button, DangerButton, Dot, FIELD, Icon, Spinner } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { visibleColumns, type ColumnShape } from "../../ui/kit/tableModel";
-import { Field } from "../../ui/kit/Field";
 import { Table, type Column } from "../../ui/kit/Table";
 import { RuntimeMark } from "../agents/new/StepWhere";
 import { useApp } from "../context";
@@ -272,6 +272,7 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
           <span className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 truncate">{row.name}</span>
             {!row.mine && row.seen?.ownerName != null && <span className="min-w-0 truncate text-xs font-normal text-muted">{row.seen.ownerName}’s</span>}
+            <Dot tone={row.seen?.online === true ? "on" : "off"} />
           </span>
         ),
     },
@@ -330,7 +331,6 @@ export function useMachineBoard(): { view: ReactNode; add: () => void } {
               const to = where(row);
               if (renaming !== row.id && to !== null) go(to);
             }}
-            lead={(row) => <Dot tone={row.seen?.online === true ? "on" : "off"} />}
             groups={others.length > 0 ? [{ key: "yours", name: "Yours", count: yours.length }, { key: "others", name: "Others in this workspace", count: others.length }] : undefined}
             groupOf={(row) => (mine(row) ? "yours" : "others")}
             actions={actions}
@@ -408,8 +408,7 @@ function NameIt({ onMade, onClose }: { onMade: (made: Minted) => void; onClose: 
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
+  const submit = async (): Promise<void> => {
     if (name.trim() === "" || busy) return;
     setBusy(true);
     setError(null);
@@ -422,18 +421,20 @@ function NameIt({ onMade, onClose }: { onMade: (made: Minted) => void; onClose: 
     }
   };
   return (
-    <Modal title="Add a machine" onClose={onClose}>
-      <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-        <Field label="Machine name" hint={`A ${AGENT_HOST_OS} computer your agents are to work on.`} error={error}>
-          {({ id, describedBy }) => (
-            <input id={id} aria-describedby={describedBy} {...VERBATIM_FIELD} autoFocus value={name} onChange={(event) => setName(event.target.value)} className={`${FIELD} w-full`} />
-          )}
-        </Field>
-        <div className="flex justify-end">
-          <Button size="sm" type="submit" tone="primary" disabled={name.trim() === "" || busy}>Get the command</Button>
-        </div>
-      </form>
-    </Modal>
+    <Dialog title="Add a machine" width="sm" onClose={onClose}>
+      <DialogHead />
+      <KitForm onSubmit={() => void submit()}>
+        <DialogBody>
+          <FormGroup note={error ?? `A ${AGENT_HOST_OS} computer your agents are to work on.`}>
+            <FormRow label="Machine name" field={<Input bare verbatim autoFocus label="Machine name" value={name} onChange={setName} />} />
+          </FormGroup>
+        </DialogBody>
+        <DialogFoot>
+          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
+          <KitButton kind="primary" type="submit" busy={busy} disabled={name.trim() === ""}>Get the command</KitButton>
+        </DialogFoot>
+      </KitForm>
+    </Dialog>
   );
 }
 
@@ -585,8 +586,7 @@ function RenameDialog({ machine, onClose, onDone }: { machine: { id: string; nam
   const [value, setValue] = useState(machine.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
+  const submit = async (): Promise<void> => {
     const next = value.trim();
     if (next === "" || busy) return;
     if (next === machine.name) return onClose();
@@ -604,18 +604,20 @@ function RenameDialog({ machine, onClose, onDone }: { machine: { id: string; nam
     }
   };
   return (
-    <Modal title={`Rename ${machine.name}`} onClose={onClose}>
-      <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-        <Field label="Machine name" error={error}>
-          {({ id, describedBy }) => (
-            <input id={id} aria-describedby={describedBy} {...VERBATIM_FIELD} autoFocus value={value} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setValue(event.target.value)} className={`${FIELD} w-full`} />
-          )}
-        </Field>
-        <div className="flex justify-end">
-          <Button size="sm" type="submit" tone="primary" disabled={value.trim() === "" || busy}>Save</Button>
-        </div>
-      </form>
-    </Modal>
+    <Dialog title={`Rename ${machine.name}`} width="sm" onClose={onClose}>
+      <DialogHead />
+      <KitForm onSubmit={() => void submit()}>
+        <DialogBody>
+          <FormGroup note={error ?? undefined}>
+            <FormRow label="Machine name" field={<Input bare verbatim autoFocus label="Machine name" value={value} onChange={setValue} />} />
+          </FormGroup>
+        </DialogBody>
+        <DialogFoot>
+          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
+          <KitButton kind="finish" type="submit" busy={busy} disabled={value.trim() === ""}>Save</KitButton>
+        </DialogFoot>
+      </KitForm>
+    </Dialog>
   );
 }
 

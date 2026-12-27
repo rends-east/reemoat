@@ -24,6 +24,12 @@ export function demoSessions(): SessionDeps {
     pendingPermissions: [{ permissionId: "p1", toolCallId: null, title: "Run the build", raisedAt: Date.now(), rawInput: { command: "pnpm build" }, content: null, options: [{ optionId: "y", name: "Allow", kind: "allow_once" }, { optionId: "n", name: "Deny", kind: "reject_once" }] }],
     pendingElicitations: [],
   } as unknown as SessionSnapshot;
+  const lines = (n: number, word: string): string => Array.from({ length: n }, (_, at) => `${word} ${at + 1}: echo "step ${at + 1} of the long command that has to be read"`).join("\n");
+  const variants: Record<string, SessionSnapshot["pendingPermissions"]> = {
+    many: [{ permissionId: "p1", toolCallId: null, title: "Run the build", raisedAt: Date.now(), rawInput: { command: "pnpm build" }, content: null, options: [{ optionId: "a", name: "Allow once", kind: "allow_once" }, { optionId: "b", name: "Always allow commands that start with pnpm in this folder and its sub folders", kind: "allow_always" }, { optionId: "c", name: "Reject", kind: "reject_once" }] }],
+    none: [{ permissionId: "p1", toolCallId: null, title: "Run the build", raisedAt: Date.now(), rawInput: { command: "pnpm build" }, content: null, options: [{ optionId: "a", name: "Reject once", kind: "reject_once" }, { optionId: "b", name: "Reject always", kind: "reject_always" }] }],
+    long: [{ permissionId: "p1", toolCallId: null, title: "Edit and run", raisedAt: Date.now(), rawInput: { command: lines(30, "line") }, content: [{ type: "diff", path: "src/app.ts", oldText: lines(8, "old"), newText: lines(8, "new") }], options: [{ optionId: "a", name: "Allow once", kind: "allow_once" }, { optionId: "c", name: "Deny", kind: "reject_once" }] }],
+  } as unknown as Record<string, SessionSnapshot["pendingPermissions"]>;
   const send = (frame: unknown): void => socket?.onmessage?.({ data: JSON.stringify(frame) });
   const change = (patch: Partial<SessionSnapshot>): void => {
     Object.assign(session, patch);
@@ -43,6 +49,8 @@ export function demoSessions(): SessionDeps {
       const since = Number(new URL(path, "http://demo").searchParams.get("since"));
       const made: SessionSocket = { onmessage: null, onclose: null, close: () => {} };
       socket = made;
+      const asked = Object.keys(variants).find((name) => window.location.hash.includes(`s_ask_${name}`));
+      if (asked !== undefined) session.pendingPermissions = variants[asked]!;
       window.setTimeout(() => {
         send({ type: "hello", instanceId: "demo", session, firstSeq: 1, lastSeq: events.length, since, gap: false });
         send({ type: "events", events: events.filter((one) => one.seq > since) });

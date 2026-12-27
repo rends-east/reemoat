@@ -1,6 +1,7 @@
+import { FormGroup, FormRow, Input, QuietPick, Segments, TimeField } from "@reemoat/ui";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Dropdown, FIELD, tabPill } from "../../ui/bits";
+import { Button, Dropdown, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { FIELD_LABEL } from "../../ui/kit/Field";
 import { useApp } from "../context";
@@ -8,7 +9,7 @@ import { wakeWords } from "../inbox";
 import type { QuietDraft } from "./form";
 import { DAY_NAMES, SCHEDULE_NAME, toCron, type Schedule, type ScheduleKind } from "./words";
 
-export const AREA = "w-full resize-y rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none [field-sizing:content]";
+export const AREA = "w-full resize-y rounded-md bg-(--field) p-3 text-sm outline-none [field-sizing:content]";
 
 export function Labelled({ label, hint, children }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode }): ReactNode {
   const id = useId();
@@ -23,13 +24,7 @@ export function Labelled({ label, hint, children }: { label: string; hint?: Reac
 
 export function Choice<T extends string>({ label, names, value, onChange }: { label: string; names: Record<T, string>; value: T; onChange: (next: T) => void }): ReactNode {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1">
-      {(Object.keys(names) as T[]).map((one) => (
-        <button key={one} type="button" aria-pressed={value === one} onClick={() => onChange(one)} className={tabPill(value === one)}>
-          {names[one]}
-        </button>
-      ))}
-    </div>
+    <Segments<T> label={label} items={(Object.keys(names) as T[]).map((one) => ({ value: one, label: names[one] }))} value={value} onChange={onChange} />
   );
 }
 
@@ -42,7 +37,7 @@ export function Pick({ label, items, value, onChange, empty }: { label: string; 
   );
 }
 
-const ZONES: readonly string[] = ["UTC", ...Intl.supportedValuesOf("timeZone").filter((one) => one !== "UTC")];
+export const ZONES: readonly string[] = ["UTC", ...Intl.supportedValuesOf("timeZone").filter((one) => one !== "UTC")];
 
 export function ZoneField({ value, onChange }: { value: string; onChange: (next: string) => void }): ReactNode {
   const list = useId();
@@ -65,7 +60,7 @@ export function ZoneField({ value, onChange }: { value: string; onChange: (next:
 const WAIT_MS = 400;
 
 /** The server's next times for a line, asked a moment after the last key. */
-function Preview({ cron, timezone }: { cron: string; timezone: string }): ReactNode {
+function usePreview(cron: string, timezone: string): string {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
   const [answer, setAnswer] = useState<{ times: number[] } | { error: string } | null>(null);
@@ -87,44 +82,41 @@ function Preview({ cron, timezone }: { cron: string; timezone: string }): ReactN
       window.clearTimeout(timer);
     };
   }, [store, w, cron, timezone]);
-  if (answer === null) return <p role="status" className="text-xs text-faint">{cron === "" ? "Write a cron line." : "Working out the next times…"}</p>;
-  if ("error" in answer) return <p role="alert" className="text-xs text-danger">{answer.error}</p>;
-  return (
-    <p role="status" className="text-xs text-muted">
-      {answer.times.length === 0 ? "This never comes within five years." : `Next, your time: ${answer.times.map(wakeWords).join("; ")}`}
-    </p>
-  );
+  if (answer === null) return cron === "" ? "Write a cron line." : "Working out the next times…";
+  if ("error" in answer) return answer.error;
+  return answer.times.length === 0 ? "This never comes within five years." : `Next, your time: ${answer.times.map(wakeWords).join("; ")}.`;
 }
 
-export function ScheduleFields({ value, timezone, onChange, onZone }: { value: Schedule; timezone: string; onChange: (next: Schedule) => void; onZone: (next: string) => void }): ReactNode {
+export function ScheduleFields({ value, timezone, onChange, onZone, lead, note: own }: { lead?: ReactNode; note?: string; value: Schedule; timezone: string; onChange: (next: Schedule) => void; onZone: (next: string) => void }): ReactNode {
   const set = (patch: Partial<Schedule>): void => onChange({ ...value, ...patch });
   const pick = (kind: ScheduleKind): void => set({ kind, ...(kind === "custom" && value.kind !== "custom" && { cron: toCron(value) }) });
+  const note = usePreview(toCron(value), timezone.trim());
+  const minute = String(Number(value.time.slice(3)));
   return (
-    <div className="flex flex-col gap-2">
-      <Choice label="How often" names={SCHEDULE_NAME} value={value.kind} onChange={pick} />
-      <div className="grid gap-2 sm:grid-cols-2">
-        {value.kind === "weekly" && (
-          <Pick label="Day" items={DAY_NAMES.map((name, day) => ({ value: String(day), label: name }))} value={String(value.day)} onChange={(day) => set({ day: Number(day) })} />
-        )}
-        {value.kind === "hourly" && (
-          <Labelled label="Minute of the hour">
-            {(id) => (
-              <input id={id} type="number" min={0} max={59} value={Number(value.time.slice(3))} onChange={(event) => set({ time: `00:${String(Math.min(59, Math.max(0, Math.trunc(Number(event.target.value))))).padStart(2, "0")}` })} className={`w-full min-w-0 ${FIELD}`} />
-            )}
-          </Labelled>
-        )}
-        {(value.kind === "daily" || value.kind === "weekdays" || value.kind === "weekly") && (
-          <Labelled label="Time">{(id) => <input id={id} type="time" value={value.time} onChange={(event) => set({ time: event.target.value })} className={`w-full min-w-0 ${FIELD}`} />}</Labelled>
-        )}
-        {value.kind === "custom" && (
-          <Labelled label="Cron line" hint="Minute, hour, day of month, month, weekday.">
-            {(id) => <input {...VERBATIM_FIELD} id={id} value={value.cron} onChange={(event) => set({ cron: event.target.value })} className={`w-full min-w-0 font-mono ${FIELD}`} />}
-          </Labelled>
-        )}
-        <ZoneField value={timezone} onChange={onZone} />
-      </div>
-      <Preview cron={toCron(value)} timezone={timezone.trim()} />
-    </div>
+    <FormGroup note={[note, own ?? ""].filter((one) => one !== "").join(" ")}>
+      {lead}
+      <FormRow label="Repeats">
+        <QuietPick label="Repeats" value={value.kind} items={(Object.keys(SCHEDULE_NAME) as ScheduleKind[]).map((one) => ({ value: one, label: SCHEDULE_NAME[one] }))} onChange={pick} trigger={<span>{SCHEDULE_NAME[value.kind]}</span>} align="right" look="words" />
+      </FormRow>
+      {value.kind === "weekly" && (
+        <FormRow label="Day">
+          <QuietPick label="Day" value={String(value.day)} items={DAY_NAMES.map((name, day) => ({ value: String(day), label: name }))} onChange={(day) => set({ day: Number(day) })} trigger={<span>{DAY_NAMES[value.day]}</span>} align="right" look="words" />
+        </FormRow>
+      )}
+      {value.kind === "hourly" && (
+        <FormRow
+          label="Minute of the hour"
+          field={<Input bare label="Minute of the hour" value={minute} onChange={(next) => set({ time: `00:${String(Math.min(59, Math.max(0, Math.trunc(Number(next) || 0)))).padStart(2, "0")}` })} />}
+        />
+      )}
+      {(value.kind === "daily" || value.kind === "weekdays" || value.kind === "weekly") && (
+        <FormRow label="Time"><TimeField label="Time" value={value.time} onChange={(time) => set({ time })} /></FormRow>
+      )}
+      {value.kind === "custom" && <FormRow label="Cron line" field={<Input bare verbatim mono label="Cron line" value={value.cron} onChange={(cron) => set({ cron })} />} />}
+      <FormRow label="Time zone">
+        <QuietPick label="Time zone" search value={timezone} items={ZONES.map((one) => ({ value: one, label: one }))} onChange={onZone} trigger={<span>{timezone}</span>} align="right" look="words" />
+      </FormRow>
+    </FormGroup>
   );
 }
 

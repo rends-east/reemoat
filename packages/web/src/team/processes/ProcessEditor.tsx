@@ -1,10 +1,9 @@
+import { Button as KitButton, Checkbox, Foot, FootActs, FormGroup, FormRow, Input, QuietPick, Stack, Swatches, TextArea } from "@reemoat/ui";
 import type { TeamHandlerType, TeamProcess, TeamProcessPlan } from "@reemoat/protocol";
 import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Dropdown, FIELD } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
+import { Button, Dropdown } from "../../ui/bits";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { RowActions } from "../../ui/kit/RowActions";
 import { useApp } from "../context";
@@ -19,7 +18,6 @@ import {
   removable, removeStep, startingSteps, statusOfStep, stepsInput, type DraftStep, type Mapping, type NewStatus,
 } from "./model";
 
-const AREA = "w-full resize-y rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none";
 
 export function ProcessEditor({ process, onDone }: { process: TeamProcess | null; onDone: (madeId: string | null) => void }): ReactNode {
   const { store, state } = useApp();
@@ -126,16 +124,12 @@ export function ProcessEditor({ process, onDone }: { process: TeamProcess | null
       }}
     >
       <p role="status" className="sr-only">{said}</p>
-      <label className="flex flex-col gap-1">
-        <span className={FIELD_LABEL}>Name</span>
-        <input autoFocus={base === null} value={name} maxLength={64} disabled={isDefault} onChange={(event) => setName(event.target.value)} className={`w-full ${FIELD}`} />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className={FIELD_LABEL}>Description</span>
-        <input value={description} maxLength={256} onChange={(event) => setDescription(event.target.value)} className={`w-full ${FIELD}`} />
-      </label>
+      <FormGroup>
+        <FormRow label="Name" field={<Input bare label="Name" autoFocus={base === null} value={name} maxLength={64} disabled={isDefault} onChange={setName} />} />
+        <FormRow label="Description" field={<Input bare label="Description" value={description} maxLength={256} onChange={setDescription} />} />
+      </FormGroup>
       <h2 className="text-sm font-semibold">Steps</h2>
-      <ol className="flex flex-col gap-2">
+      <ol className="flex flex-col gap-6">
         {steps.map((step, at) => (
           <li
             key={refOf(step)}
@@ -147,13 +141,13 @@ export function ProcessEditor({ process, onDone }: { process: TeamProcess | null
               if (dragged !== null) move(dragged, at);
               setDragged(null);
             }}
-            className="rounded-lg border border-edge px-3 py-2"
+            className="flex flex-col gap-2"
           >
             <div
               draggable={!fixedPlace(step)}
               onDragStart={() => setDragged(at)}
               onDragEnd={() => setDragged(null)}
-              className="group/row relative flex flex-wrap items-center gap-2 pr-10"
+              className="group/row relative flex flex-wrap items-center gap-2 px-4 pr-14"
             >
               {step.newStatus === null ? <StatusMark status={step.status} /> : <LabelDot color={step.newStatus.color} />}
               <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">
@@ -192,13 +186,12 @@ export function ProcessEditor({ process, onDone }: { process: TeamProcess | null
       {error !== null && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-danger">
           <span>{error}</span>
-          {stale && <Button size="sm" onClick={() => void latest()}>Discard mine and load the latest</Button>}
         </div>
       )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button size="sm" onClick={() => onDone(null)}>Cancel</Button>
-        <Button size="sm" type="submit" tone="primary" disabled={busy || name.trim() === ""}>{base === null ? "Create process" : "Save"}</Button>
-      </div>
+      <Foot>
+        <KitButton wide kind="finish" type="submit" disabled={name.trim() === ""} busy={busy}>{base === null ? "Create process" : "Save"}</KitButton>
+      </Foot>
+      <FootActs {...(stale && { danger: { label: "Discard mine and load the latest", onPress: () => void latest() } })} cancel={{ label: "Cancel", onPress: () => onDone(null) }} />
       {plan !== null && <MappingDialog plan={plan} into={keys} onClose={() => setPlan(null)} onApply={write} />}
     </form>
   );
@@ -252,50 +245,36 @@ function StepFields({
     }
   };
   const choose = (label: string, items: { value: string; label: string }[], held: string, set: (next: string) => void, disabled = false): ReactNode => (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      <span className={FIELD_LABEL}>{label}</span>
-      {disabled ? (
-        <span className="text-sm text-muted">As the instructions say</span>
-      ) : (
-        <Dropdown variant="chip" label={`${label} for ${words(ref)}`} items={items} value={held} onChange={set} trigger={<span className="max-w-48 truncate">{items.find((one) => one.value === held)?.label ?? handlerWords(step.handler, who)}</span>} />
-      )}
-    </div>
+    <FormRow
+      label={label}
+      {...(disabled && { value: "As the instructions say" })}
+    >
+      {!disabled && <QuietPick look="words" align="right" label={`${label} for ${words(ref)}`} items={items} value={held} onChange={set} trigger={<span className="max-w-48 truncate">{items.find((one) => one.value === held)?.label ?? (label === "Who gets it" ? handlerWords(step.handler, who) : "")}</span>} />}
+    </FormRow>
   );
   return (
-    <div className="mt-2 flex flex-col gap-2">
-      {problem !== null && <p className="text-xs text-danger">{PROBLEM_WORDS[problem]}</p>}
-      {canHand || named ? choose("Who gets it", handlers, value, pick) : <p className="text-xs text-muted">Nobody is handed a task here.</p>}
-      {named && (
-        <label className="flex flex-col gap-1">
-          <span className={FIELD_LABEL}>Instructions</span>
-          <textarea {...VERBATIM_FIELD} rows={3} maxLength={8000} value={step.instructions} onChange={(event) => onChange({ instructions: event.target.value })} className={AREA} />
-        </label>
-      )}
-      {(type === "agent" || type === "squad") && (
-        <label className="flex min-h-9 items-center gap-2 text-sm">
-          <input type="checkbox" className={CHECKBOX} checked={step.byInstructions} onChange={(event) => onChange({ byInstructions: event.target.checked, ...(event.target.checked && { next: "", back: "" }) })} />
-          <span>Where it goes next: as the instructions say</span>
-        </label>
-      )}
-      {named && (
-        <div className="flex flex-wrap gap-3">
-          {choose("Next", others, step.next, (next) => onChange({ next }), step.byInstructions)}
-          {choose("Back", back, step.back, (next) => onChange({ back: next }), step.byInstructions)}
-        </div>
-      )}
-      {named && (
-        <div className="flex flex-col items-start gap-1">
-          <Button size="sm" tone="ghost" onClick={() => void show()}>{brief === null ? "Show what they are told" : "Show it again"}</Button>
-          {brief !== null && brief.of !== asked && <p className="text-xs text-muted">The steps have changed since this was made.</p>}
-          {brief !== null &&
-            (brief.failed ? (
-              <p role="alert" className="text-xs text-danger">{brief.text}</p>
-            ) : (
-              <pre tabIndex={0} aria-label={`What a run in ${words(ref)} is told`} className="max-h-64 w-full overflow-auto rounded-md bg-raised p-3 text-xs whitespace-pre-wrap wrap-anywhere">{brief.text}</pre>
-            ))}
-        </div>
-      )}
-    </div>
+    <Stack gap="xs">
+      {problem !== null && <p className="px-4 text-xs text-danger">{PROBLEM_WORDS[problem]}</p>}
+      <FormGroup>
+        {canHand || named ? choose("Who gets it", handlers, value, pick) : <FormRow label="Nobody is handed a task here." />}
+        {named && <FormRow label="Instructions" field={<TextArea bare verbatim label="Instructions" rows={3} maxLength={8000} value={step.instructions} onChange={(next) => onChange({ instructions: next })} />} />}
+        {(type === "agent" || type === "squad") && (
+          <FormRow label="Where it goes next: as the instructions say">
+            <Checkbox hideLabel label="Where it goes next: as the instructions say" checked={step.byInstructions} onChange={(on) => onChange({ byInstructions: on, ...(on && { next: "", back: "" }) })} />
+          </FormRow>
+        )}
+        {named && choose("Next", others, step.next, (next) => onChange({ next }), step.byInstructions)}
+        {named && choose("Back", back, step.back, (next) => onChange({ back: next }), step.byInstructions)}
+        {named && <FormRow kind="act" label={brief === null ? "Show what they are told" : "Show it again"} onPress={() => void show()} />}
+      </FormGroup>
+      {named && brief !== null && brief.of !== asked && <p className="px-4 text-xs text-muted">The steps have changed since this was made.</p>}
+      {named && brief !== null &&
+        (brief.failed ? (
+          <p role="alert" className="px-4 text-xs text-danger">{brief.text}</p>
+        ) : (
+          <pre tabIndex={0} aria-label={`What a run in ${words(ref)} is told`} className="max-h-64 w-full overflow-auto rounded-tile bg-raised p-4 text-xs whitespace-pre-wrap wrap-anywhere">{brief.text}</pre>
+        ))}
+    </Stack>
   );
 }
 
@@ -329,35 +308,37 @@ function AddStep({
         )}
       </div>
       {making && (
-        <div role="group" aria-label="New status" className="flex w-full flex-wrap items-end gap-2 rounded-lg border border-edge p-3">
-          <label className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
-            <span className={FIELD_LABEL}>Status name</span>
-            <input
-              autoFocus
-              value={name}
-              maxLength={64}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                make();
-              }}
-              className={`w-full ${FIELD}`}
+        <Stack gap="xs">
+          <FormGroup title="New status">
+            <FormRow
+              label="Status name"
+              field={
+                <Input
+                  bare
+                  autoFocus
+                  label="Status name"
+                  value={name}
+                  maxLength={64}
+                  onChange={setName}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    make();
+                  }}
+                />
+              }
+              {...(name.trim() !== "" && taken(name.trim()) && { error: "There is already a status of that name." })}
             />
-          </label>
-          <Dropdown variant="chip" label="Kind" items={CATEGORIES.map((value) => ({ value, label: CATEGORY_NAME[value] }))} value={category} onChange={setCategory} trigger={<span>{CATEGORY_NAME[category]}</span>} />
-          <Dropdown
-            variant="chip"
-            label="Colour"
-            items={LABEL_COLORS.map((value) => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1), adornment: <LabelDot color={value} /> }))}
-            value={color}
-            onChange={setColor}
-            trigger={<LabelDot color={color} />}
-          />
-          <Button size="sm" onClick={make} disabled={name.trim() === "" || taken(name.trim())}>Add</Button>
-          <Button size="sm" tone="ghost" onClick={() => setMaking(false)}>Cancel</Button>
-          {name.trim() !== "" && taken(name.trim()) && <p role="status" className="w-full text-xs text-muted">There is already a status of that name.</p>}
-        </div>
+            <FormRow label="Kind">
+              <QuietPick look="words" align="right" label="Kind" items={CATEGORIES.map((value) => ({ value, label: CATEGORY_NAME[value] }))} value={category} onChange={setCategory} trigger={<span>{CATEGORY_NAME[category]}</span>} />
+            </FormRow>
+            <FormRow label="Colour" long>
+              <Swatches label="Colour" items={LABEL_COLORS.map((value) => ({ value, name: value.charAt(0).toUpperCase() + value.slice(1), color: `var(--color-label-${value})` }))} value={color} onChange={setColor} />
+            </FormRow>
+          </FormGroup>
+          <KitButton wide kind="secondary" onClick={make} disabled={name.trim() === "" || taken(name.trim())}>Add</KitButton>
+          <FootActs cancel={{ label: "Cancel", onPress: () => setMaking(false) }} />
+        </Stack>
       )}
     </div>
   );

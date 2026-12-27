@@ -27,7 +27,7 @@ export function DeleteProject({ project, onClose, onDone }: { project: Project; 
     setChoice(null);
   };
   const option = (value: ProjectTasks, title: string, text: string, off = false): ReactNode => (
-    <label className={`flex gap-2.5 rounded-md border border-edge-strong p-3 ${off ? "text-muted" : ""}`}>
+    <label className={`flex gap-2.5 rounded-md p-3 bg-fill ${off ? "text-muted" : ""}`}>
       <input type="radio" name="project-tasks" className="mt-0.5 shrink-0 accent-current" checked={choice === value} disabled={off} onChange={() => setChoice(value)} />
       <span className="min-w-0">
         <span className="block text-sm font-medium">{title}</span>

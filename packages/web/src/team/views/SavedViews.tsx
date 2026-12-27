@@ -59,7 +59,7 @@ export function SavedViews(): ReactNode {
       <PageHeader title="Views" />
       <PageBody>
         <p className="mb-3 text-sm text-muted">The order and choice here are those of your side panel. Save a new view from any list of tasks.</p>
-        <ul ref={list} className="divide-y divide-edge rounded-lg border border-edge">
+        <ul ref={list} className="divide-y divide-edge rounded-lg bg-surface">
           {shown.map((id) => {
             const index = order.indexOf(id);
             const view = views.views?.find((one) => one.id === id);
@@ -79,7 +79,7 @@ export function SavedViews(): ReactNode {
                 <button type="button" aria-label={`Move ${name}; arrows move it`} {...grip(index)} className="flex h-9 w-6 shrink-0 touch-none items-center justify-center text-faint [@media(pointer:coarse)]:h-11">
                   <Icon as={GripVertical} size={14} />
                 </button>
-                <a href={id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id)} className={`min-h-9 min-w-24 flex-1 truncate py-2 text-sm ${off ? "text-muted" : "font-medium"}`}>{name}</a>
+                <a href={id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id)} className={`flex min-h-9 min-w-24 flex-1 items-center py-3 text-sm ${off ? "text-muted" : "font-medium"}`}><span className="truncate">{name}</span></a>
                 {view?.visibility === "workspace" && <Badge>Shared</Badge>}
                 <IconButton
                   icon={off ? EyeOff : Eye}

@@ -83,7 +83,7 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`animate-sheet pb-safe flex outline-none max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-edge bg-surface shadow-2xl sm:max-h-[84dvh] sm:animate-rise sm:rounded-2xl sm:pb-0 ${
+        className={`animate-sheet pb-safe flex outline-none max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-2xl sm:max-h-[84dvh] sm:animate-rise sm:rounded-2xl sm:pb-0 ${
           wide ? "sm:h-[84dvh] sm:max-w-4xl" : "sm:max-w-xl"
         }`}
       >
@@ -107,7 +107,7 @@ export function Sheet({
           }}
           onKeyDown={keys}
         >
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 sm:px-5">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 sm:px-6">
             {who !== undefined && <div className="flex items-center gap-3 text-sm">{who}</div>}
             {name !== undefined && (
               <input
@@ -137,7 +137,7 @@ export function Sheet({
             {under}
             {chips !== undefined && <div className="flex flex-wrap items-center gap-1.5">{chips}</div>}
           </div>
-          {notes !== undefined && <div className="flex shrink-0 flex-col gap-1.5 px-4 pb-2 text-xs text-muted sm:px-5">{notes}</div>}
+          {notes !== undefined && <div className="flex shrink-0 flex-col gap-1.5 px-4 pb-2 text-xs text-muted sm:px-6">{notes}</div>}
           <div className={SHEET_FOOT}>{foot}</div>
         </form>
       </div>

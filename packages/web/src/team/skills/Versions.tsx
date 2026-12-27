@@ -1,5 +1,6 @@
+import { Segments } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Skeleton, tabPill, TwoStep } from "../../ui/bits";
+import { Button, Skeleton, TwoStep } from "../../ui/bits";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { ago, Modal } from "../parts";
@@ -58,8 +59,7 @@ export function Versions({ skill, restored, onClose }: { skill: SkillFull; resto
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <div role="group" aria-label="What to show" className="flex flex-1 flex-wrap gap-1">
-                  <button type="button" aria-pressed={differences} onClick={() => setDifferences(true)} className={tabPill(differences)}>Differences from now</button>
-                  <button type="button" aria-pressed={!differences} onClick={() => setDifferences(false)} className={tabPill(!differences)}>The whole version</button>
+                  <Segments label="Show" items={[{ value: "diff", label: "Differences from now" }, { value: "whole", label: "The whole version" }]} value={differences ? "diff" : "whole"} onChange={(next) => setDifferences(next === "diff")} />
                 </div>
                 {skill.may.change && chosen.number !== versions[0]?.number && (
                   <TwoStep

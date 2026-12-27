@@ -98,13 +98,13 @@ function Dialog({ machineId, daemon, tasks, onClose }: { machineId: string; daem
               </li>
             ))}
           </ul>
-          <Button size="sm" tone="primary" className="mt-3" onClick={onClose}>Done</Button>
+          <Button size="sm" tone="primary" className="mt-3" onClick={onClose}>Close</Button>
         </div>
       ) : (
         <>
           <p className="mb-2 text-sm">{tasks.length === 1 ? "1 task" : `${tasks.length} tasks`}. Nobody is assigned, nothing starts, and nothing on the machine changes.</p>
           {board !== undefined && (
-            <ul className="mb-3 divide-y divide-edge rounded-lg border border-edge text-xs">
+            <ul className="mb-3 divide-y divide-edge rounded-lg bg-surface text-xs">
               {mapping(tasks, board).map((one) => (
                 <li key={`${one.column} ${one.status}`} className="flex gap-2 px-3 py-1.5">
                   <span className="min-w-0 flex-1 wrap-anywhere">

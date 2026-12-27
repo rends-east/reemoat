@@ -161,7 +161,7 @@ process.stdout.write("\nsession labels\n");
     );
   }
 
-  const bits = stripComments(srcFile("ui/bits.tsx"));
+  const bits = stripComments(srcFile("../../ui/src/menuBox.ts"));
   const cap = /export const MENU_MAX_PX = (\d+);/.exec(bits)?.[1] ?? "";
   const cls = /max-h-(\d+)/.exec(bits)?.[1] ?? "";
   check("the room a menu needs is the height its own class caps it at", cap, String(Number(cls) * 4));

@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
 import { SquadsPage } from "../squads/Squads";
-import { HEADING, SECTION } from "../parts";
+import { Section as KitSection } from "@reemoat/ui";
+import { SECTION } from "../parts";
 import { AgentsPage } from "./Agents";
 import { MembersPage } from "./Members";
 
 export function Section({ title, first = false, children }: { title: string; first?: boolean; children: ReactNode }): ReactNode {
   return (
-    <section aria-label={title} className={first ? "" : SECTION}>
-      <h2 className={`${HEADING} mb-2`}>{title}</h2>
-      {children}
-    </section>
+    <div className={first ? "" : SECTION}>
+      <KitSection title={title}>{children}</KitSection>
+    </div>
   );
 }
 

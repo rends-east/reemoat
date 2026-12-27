@@ -37,6 +37,6 @@ process.stdout.write("\nthe team page: plan limits\n");
   check("the rail opens the plans and only when there is one", [rail.includes("plans === null || plans.length === 0) return null"), rail.includes('aria-label="Plan limits"'), rail.includes('item("Limits"')], [true, true, false]);
   const windows = srcFile("team/usage/PlansWindows.tsx");
   const panel = srcFile("team/usage/PlansPanel.tsx");
-  check("a bar is a meter and the tabs are tabs", [windows.includes('role="meter"'), panel.includes('role="tablist"'), panel.includes('role="tab"'), panel.includes("useDismissible(")], [true, true, true, true]);
+  check("a bar is a meter and whose machines is a segmented control", [windows.includes('role="meter"'), panel.includes('<Segments label="Whose machines"'), panel.includes("useDismissible(")], [true, true, true]);
   check("the machine's page shows them and the feed tells of them", [srcFile("team/machine/Runtimes.tsx").includes("<PlanWindows"), srcFile("team/store.ts").includes('event.kind === "plan.changed"')], [true, true]);
 }

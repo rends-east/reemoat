@@ -1,7 +1,8 @@
-import { BookOpen, MoreHorizontal, Plus, Search, Upload } from "lucide-react";
+import { Button as KitButton, Foot, Form as KitForm, FormGroup, FormRow, Input, SearchInput, Stack, Text, TextArea } from "@reemoat/ui";
+import { BookOpen, MoreHorizontal, Plus, Upload } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, FIELD, Icon, IconButton, SEARCH_FIELD, Skeleton } from "../../ui/bits";
+import { Button, Empty, FIELD, Icon, IconButton, Skeleton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { Table, type Column } from "../../ui/kit/Table";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -59,15 +60,14 @@ export function SkillsPage(): ReactNode {
           <Empty action={<Button size="sm" onClick={newSkill}>New skill</Button>}>A skill is a text, with files beside it, that an agent reads when its work calls for it.</Empty>
         ) : (
           <>
-            <div className="relative mb-3">
-              <Icon as={Search} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-              <input type="search" aria-label="Search skills" placeholder="Search skills…" value={query} onChange={(event) => setQuery(event.target.value)} className={SEARCH_FIELD} />
-            </div>
+            <Stack gap="s">
+              <SearchInput label="Search skills" placeholder="Search skills…" value={query} onChange={setQuery} />
             {found.length === 0 ? (
               <Empty>No skill matches.</Empty>
             ) : (
               <Table label="Skills" columns={COLUMNS} rows={found} rowKey={(skill) => skill.id} lead={() => <Icon as={BookOpen} size={16} className="text-muted" />} href={(skill) => href.skill(skill.id)} rowName={(skill) => skill.name} />
             )}
+            </Stack>
           </>
         )}
       </PageBody>
@@ -184,7 +184,7 @@ function Import({ onClose }: { onClose: () => void }): ReactNode {
             </div>
           ) : (
             <div className="flex justify-end">
-              <Button size="sm" tone="primary" disabled={busy || (from === "archive" ? file === null : url.trim() === "")} onClick={() => void send("fail")}>{busy && from === "address" ? "Reading…" : "Import"}</Button>
+              <Button size="sm" tone="finish" disabled={busy || (from === "archive" ? file === null : url.trim() === "")} onClick={() => void send("fail")}>{busy && from === "address" ? "Reading…" : "Import"}</Button>
             </div>
           )}
         </div>
@@ -222,25 +222,20 @@ export function NewSkill(): ReactNode {
     <>
       <PageHeader title="New skill" />
       <PageBody>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void create();
-          }}
-        >
-          <Field label="Name">{({ id }) => <input id={id} value={name} maxLength={200} onChange={(event) => setName(event.target.value)} className={`w-full ${FIELD}`} />}</Field>
-          <Field label="Description" hint="An agent reads this to decide whether the skill applies.">
-            {({ id, describedBy }) => <input id={id} aria-describedby={describedBy} value={description} maxLength={4000} onChange={(event) => setDescription(event.target.value)} className={`w-full ${FIELD}`} />}
-          </Field>
-          <TextField value={text} onChange={setText} />
-          <Audience value={seen} creator={state.me?.id} onChange={setSeen} />
-          {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-          <div className="flex gap-2">
-            <Button size="sm" type="submit" tone="primary" disabled={busy || name.trim() === ""}>Create</Button>
-            <Button size="sm" onClick={() => go(href.page("team", "skills"))}>Cancel</Button>
-          </div>
-        </form>
+        <KitForm onSubmit={() => void create()}>
+          <Stack gap="s">
+            <FormGroup note="An agent reads the description to decide whether the skill applies.">
+              <FormRow label="Name" field={<Input bare verbatim label="Name" placeholder="Required" maxLength={200} value={name} onChange={setName} />} />
+              <FormRow label="Description" field={<TextArea bare verbatim label="Description" maxLength={4000} value={description} onChange={setDescription} />} />
+            </FormGroup>
+            <TextField value={text} onChange={setText} />
+            <Audience value={seen} creator={state.me?.id} onChange={setSeen} />
+            {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+            <Foot>
+              <KitButton wide kind="finish" type="submit" busy={busy} disabled={name.trim() === ""}>Create</KitButton>
+            </Foot>
+          </Stack>
+        </KitForm>
       </PageBody>
     </>
   );

@@ -61,7 +61,7 @@ export function QueueList({ chat, waiting }: { chat: Chat; waiting: Queue["waiti
               setDragged(null);
             }}
             onDragEnd={() => setDragged(null)}
-            className={`rounded-lg border border-edge bg-surface px-2.5 py-1 has-[textarea:focus]:border-fg ${dragged === message.id ? "opacity-50" : ""}`}
+            className={`rounded-lg bg-surface px-2.5 py-1 has-[textarea:focus]:border-fg ${dragged === message.id ? "opacity-50" : ""}`}
           >
             {editing?.id === message.id ? (
               <>

@@ -146,7 +146,7 @@ export function SignIn({
               <a
                 href={`/v1/google/start?to=${encodeURIComponent(here)}`}
                 aria-disabled={busy}
-                className={`tap press flex min-h-11 items-center justify-center rounded-md border border-edge-strong px-3 text-sm ${busy ? "pointer-events-none text-faint" : ""}`}
+                className={`tap press flex min-h-11 items-center justify-center rounded-md px-3 text-sm bg-fill ${busy ? "pointer-events-none text-faint" : ""}`}
               >
                 Continue with Google
               </a>

@@ -9,7 +9,7 @@ export function Tiles({ tiles }: { tiles: { name: string; value: string; note?: 
   return (
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {tiles.map((one) => (
-        <div key={one.name} className="min-w-0 rounded-lg border border-edge p-3">
+        <div key={one.name} className="min-w-0 rounded-lg bg-surface p-3">
           <dt className="text-2xs text-muted">{one.name}</dt>
           <dd className="text-lg font-semibold wrap-anywhere">{one.value}</dd>
           {one.note !== undefined && <dd className="text-2xs text-faint">{one.note}</dd>}

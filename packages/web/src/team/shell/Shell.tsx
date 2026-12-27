@@ -1,5 +1,6 @@
 import { PanelLeftClose } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Panel } from "@reemoat/ui";
 import { IconButton } from "../../ui/bits";
 import { currentLayers, keysFree, LAYER, useDismissible } from "../../ui/overlay";
 import { useMedia, usePhone, useStored } from "../hooks";
@@ -47,15 +48,9 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const panelWidth = Math.min(PANEL_MAX, Math.max(PANEL_MIN, Number(width) || 248));
 
   const panel = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge pr-2 pl-4">
-        <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{SECTION_NAME[route.section]}</h2>
-        {!phone && <IconButton icon={PanelLeftClose} label="Hide side panel" size="nav" onClick={toggle} />}
-      </div>
-      <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
-        <SidePanel route={route} />
-      </div>
-    </div>
+    <Panel title={SECTION_NAME[route.section]} action={!phone && <IconButton icon={PanelLeftClose} label="Hide side panel" size="nav" onClick={toggle} />}>
+      <SidePanel route={route} />
+    </Panel>
   );
 
   return (
@@ -64,7 +59,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
       <div className="relative flex h-dvh min-h-0 overflow-clip bg-ink pt-[env(safe-area-inset-top)]">
         {!phone && <Rail section={route.section} labelled={false} />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className={`flex min-h-0 flex-1 overflow-hidden bg-surface ${phone ? "" : "mt-2 mr-2 rounded-lg border border-edge"}`}>
+          <div className={`flex min-h-0 flex-1 overflow-hidden ${phone ? "" : "pt-2"}`}>
             {!phone && hasPanel && !collapsed && (
               <>
                 <aside style={{ width: panelWidth }} className="flex min-h-0 shrink-0 flex-col">
@@ -87,18 +82,20 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
                     if (drag.current !== null) setWidth(String(drag.current.width + event.clientX - drag.current.x));
                   }}
                   onPointerUp={() => (drag.current = null)}
-                  className="relative w-px shrink-0 cursor-col-resize touch-none bg-edge after:absolute after:inset-y-0 after:-inset-x-1 hover:bg-edge-strong"
+                  className="relative w-px shrink-0 cursor-col-resize touch-none after:absolute after:inset-y-0 after:-inset-x-1 hover:bg-edge-strong"
                 />
               </>
             )}
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
+            <div className={`flex min-h-0 min-w-0 flex-1 flex-col bg-page ${phone ? "" : "mr-2 overflow-hidden rounded-lg border border-edge"}`}>
+              <main className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</main>
+            </div>
           </div>
           <StatusLine phone={phone} coarse={coarse} />
         </div>
       </div>
       {phone && drawer && (
         <div className={`fixed inset-0 ${LAYER.overlay} flex`}>
-          <div className="animate-drawer flex h-full w-[min(22rem,88vw)] min-w-0 border-r border-edge bg-surface shadow-2xl">
+          <div className="animate-drawer flex h-full w-[min(22rem,88vw)] min-w-0 border-r border-edge bg-ink shadow-2xl">
             <div className="pt-safe pb-safe flex shrink-0 bg-ink">
               <Rail section={route.section} labelled />
             </div>

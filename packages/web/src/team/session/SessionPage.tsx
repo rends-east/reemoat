@@ -334,44 +334,44 @@ function Foot({ connection, session, events, agent, sessionId, down }: {
 
   return (
     <div className={`${COLUMN} pb-safe flex max-h-[75dvh] min-h-0 shrink-0 flex-col gap-2 px-4 pt-1 pb-2`}>
-      {(session.pendingPermissions.length > 0 || questions.length > 0) && (
-        <div className="flex min-h-0 shrink flex-col gap-2 overflow-y-auto">
-          {session.pendingPermissions.map((pending) => (
-            <div key={pending.permissionId} className="shrink-0">
-              <PermissionAsk connection={connection} pending={pending} events={events} agent={agent} />
-            </div>
-          ))}
-          {questions.map((pending) => (
-            <div key={pending.elicitationId} className="shrink-0">
-              <QuestionAsk connection={connection} pending={pending} agent={agent} />
-            </div>
-          ))}
-        </div>
-      )}
-      {queued.length > 0 && <p className="text-xs text-muted">{queued.length} {queued.length === 1 ? "message waits" : "messages wait"} for this turn to end.</p>}
-      {off !== null && (
-        <p className="text-xs text-muted">
-          {off}{" "}
-          {run !== null && run.taskId && state.tasks.some((task) => task.id === run.taskId) && <a className="underline underline-offset-2" href={href.task(run.taskId)}>Open the task</a>}
-        </p>
-      )}
-      {off === null && ended && <p className="text-xs text-muted">This session ended. Saying something takes it up again.</p>}
-      {result?.kind === "sent" && result.note !== null && <p role="status" className="text-xs text-muted">{result.note}</p>}
-      {result !== null && result.kind !== "sent" && <p role="alert" className="text-xs text-danger">{result.message}</p>}
-      <div className="shrink-0 rounded-2xl border border-edge-strong bg-surface p-2 shadow-sm [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
-        <textarea
-          {...VERBATIM_FIELD}
-          rows={1}
-          value={text}
-          disabled={off !== null}
-          readOnly={busy}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
-          }}
-          aria-label="Message"
-          aria-keyshortcuts="Meta+Enter Control+Enter"
-          placeholder={`Message ${agent}…`}
+ {(session.pendingPermissions.length > 0 || questions.length > 0) && (
+ <div className="flex min-h-0 shrink flex-col gap-2 overflow-y-auto">
+ {session.pendingPermissions.map((pending) => (
+ <div key={pending.permissionId} className="shrink-0">
+ <PermissionAsk connection={connection} pending={pending} events={events} agent={agent} />
+ </div>
+ ))}
+ {questions.map((pending) => (
+ <div key={pending.elicitationId} className="shrink-0">
+ <QuestionAsk connection={connection} pending={pending} agent={agent} />
+ </div>
+ ))}
+ </div>
+ )}
+ {queued.length > 0 && <p className="text-xs text-muted">{queued.length} {queued.length === 1 ? "message waits" : "messages wait"} for this turn to end.</p>}
+ {off !== null && (
+ <p className="text-xs text-muted">
+ {off}{" "}
+ {run !== null && run.taskId && state.tasks.some((task) => task.id === run.taskId) && <a className="underline underline-offset-2" href={href.task(run.taskId)}>Open the task</a>}
+ </p>
+ )}
+ {off === null && ended && <p className="text-xs text-muted">This session ended. Saying something takes it up again.</p>}
+ {result?.kind === "sent" && result.note !== null && <p role="status" className="text-xs text-muted">{result.note}</p>}
+ {result !== null && result.kind !== "sent" && <p role="alert" className="text-xs text-danger">{result.message}</p>}
+ <div className="shrink-0 rounded-2xl bg-(--field) p-2 shadow-sm [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
+ <textarea
+ {...VERBATIM_FIELD}
+ rows={1}
+ value={text}
+ disabled={off !== null}
+ readOnly={busy}
+ onChange={(event) => setText(event.target.value)}
+ onKeyDown={(event) => {
+ if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+ }}
+ aria-label="Message"
+ aria-keyshortcuts="Meta+Enter Control+Enter"
+ placeholder={`Message ${agent}…`}
           className="no-focus-ring block max-h-40 w-full resize-none bg-transparent px-2 py-1 text-base outline-none [field-sizing:content] sm:text-sm"
         />
         <div className="mt-1 flex items-center justify-end gap-1.5">

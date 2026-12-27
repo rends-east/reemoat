@@ -25,6 +25,6 @@ export function WorkspaceMark({ workspace, size = "rail" }: { workspace: Workspa
     };
   }, [store, id, etag]);
   const line = size === "line";
-  if (url === null) return <Monogram name={workspace?.name ?? "?"} size="rail" className={`bg-fg text-ink ${line ? "h-5! w-5! rounded-sm! text-2xs!" : ""}`} />;
+  if (url === null) return <Monogram name={workspace?.name ?? "?"} size="rail" className={`bg-brand text-on-brand ${line ? "h-5! w-5! rounded-sm! text-2xs!" : ""}`} />;
   return <img src={url} alt="" className={`shrink-0 object-cover ${line ? "h-5 w-5 rounded-sm" : "h-8 w-8 rounded-md"}`} />;
 }

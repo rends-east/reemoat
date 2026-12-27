@@ -18,7 +18,7 @@ export function DiffView({
   );
 
   return (
-    <div className="overflow-hidden rounded-md border border-edge bg-raised">
+    <div className="overflow-hidden rounded-md bg-raised">
       <div className="flex items-center gap-2 border-b border-edge px-2 py-1">
         {/* Last two segments only: the worktree prefix alone is wider than this header. */}
         <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted">
@@ -40,7 +40,7 @@ export function DiffView({
       ) : (
         <>
           {/* No soft wrap: wrapped code reads as a different file, so long lines scroll inside the box. */}
-          <pre className="max-h-56 overflow-auto overscroll-x-contain bg-surface font-mono text-2xs leading-snug">
+          <pre className="max-h-56 overflow-auto overscroll-x-contain bg-sunken font-mono text-2xs leading-snug">
             <div className="w-max min-w-full">
               {diff.hunks.map((hunk, index) => (
                 <div key={index}>
@@ -100,7 +100,7 @@ function marked(text: string, marks: readonly Mark[] | null, kind: DiffLine["kin
   let at = 0;
   for (const [start, end] of marks) {
     if (end <= start) continue;
-    if (start > at) parts.push(<Drawn key={`s${at}`} text={text.slice(at, start)} />);
+    if (start > at) parts.push(<Drawn key={`s ${at}`} text={text.slice(at, start)} />);
     parts.push(
       <span key={start} className={tint}>
         <Drawn text={text.slice(start, end)} />

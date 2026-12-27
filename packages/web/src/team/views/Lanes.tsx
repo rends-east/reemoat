@@ -192,7 +192,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
       <p role="status" className="sr-only">{said}</p>
       <div ref={drag.scrollerRef} className="board-scroll relative min-h-0 min-w-0 flex-1 overflow-auto">
         <div className="w-max min-w-full">
-          <div className="sticky top-0 z-20 grid gap-2 border-b border-edge bg-surface px-3" style={template}>
+          <div className="sticky top-0 z-20 grid gap-2 border-b border-edge bg-page px-3" style={template}>
             {columns.map((status) => (
               <h2 key={status} className="flex h-9 items-center gap-2 text-xs font-semibold">
                 <StatusMark status={status} />
@@ -221,7 +221,7 @@ export function Lanes({ groups, definition, selection, writes, preset }: LayoutP
                       const limit = limitOf(cell);
                       const target = (drag.carried?.over === cell && drag.carried.from !== cell) || (picked?.to === cell && picked.from !== cell);
                       return (
-                        <div key={status} data-column={cell} aria-label={named(cell)} role="group" className={`flex min-h-16 flex-col gap-2 rounded-lg p-1.5 ${target ? "bg-brand/8 ring-2 ring-brand/35 ring-inset" : "bg-raised/60"}`}>
+                        <div key={status} data-column={cell} aria-label={named(cell)} role="group" className={`flex min-h-16 flex-col gap-2 rounded-xl p-1.5 ${target ? "bg-brand-soft ring-2 ring-live ring-inset" : "bg-sunken"}`}>
                           {all.slice(0, limit).map((task) => (
                             <Card
                               key={task.id}

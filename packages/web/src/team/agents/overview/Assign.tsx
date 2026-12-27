@@ -52,7 +52,7 @@ export function Assign({ agent }: { agent: Agent }): ReactNode {
                   event.currentTarget.parentElement?.querySelector<HTMLElement>("[data-task]")?.focus();
                 }
               }}
-              className="min-h-9 w-full rounded-md border border-edge-strong bg-surface px-3 text-sm outline-none [@media(pointer:coarse)]:min-h-11"
+              className="min-h-9 w-full rounded-md bg-(--field) px-3 text-sm outline-none [@media(pointer:coarse)]:min-h-11"
             />
             <div className="max-h-64 overflow-y-auto" onKeyDown={(event) => {
               const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-task]"));

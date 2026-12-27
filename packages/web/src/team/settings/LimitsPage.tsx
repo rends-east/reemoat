@@ -1,12 +1,12 @@
 import { type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { FIELD } from "../../ui/bits";
+import { FormGroup, FormRow, Input, Switch } from "@reemoat/ui";
 import { QuietSection } from "../automation/QuietSection";
 import { useApp } from "../context";
 import { rightsOf } from "../roles";
 import type { Workspace } from "../types";
 import { LimitsSection } from "../usage/LimitsSection";
-import { Read, SaveMark, SettingRow, SettingsBody, SettingsCard, SettingsGroup, SettingSwitch, useAutosave, useSaveMark, ViewOnly } from "./kit";
+import { Read, SaveMark, SettingsBody, SettingsGroup, useAutosave, useSaveMark, ViewOnly } from "./kit";
 
 export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
   const { store } = useApp();
@@ -33,26 +33,23 @@ export function LimitsPage({ workspace }: { workspace: Workspace }): ReactNode {
       {!rights.settings && <ViewOnly />}
       {(workspace.chainLimit !== undefined || workspace.childDone !== undefined) && (
         <SettingsGroup title="Agents">
-          <SettingsCard>
+          <FormGroup note={[workspace.chainLimit !== undefined ? "How many runs agents may start from one another before a person has to step in, 1 to 100." : "", workspace.childDone !== undefined ? "Start the parent's agent when its subtasks, or a whole stage of them, are done." : ""].filter((one) => one !== "").join(" ")}>
             {workspace.chainLimit !== undefined && (
-              <SettingRow label="Chain limit" note="How many runs agents may start from one another before a person has to step in: 1 to 100." htmlFor="setting-chain">
-                {rights.settings ? (
-                  <input id="setting-chain" type="number" min={1} max={100} value={chain.value} onChange={(event) => chain.change(event.target.value)} onBlur={chain.flush} className={`w-24 ${FIELD}`} />
-                ) : (
-                  <Read>{String(workspace.chainLimit)}</Read>
-                )}
-              </SettingRow>
+              <FormRow label="Chain limit">
+                {rights.settings ? <span className="w-24 [&_input]:text-right"><Input bare label="Chain limit" value={chain.value} onChange={chain.change} onBlur={chain.flush} /></span> : <Read>{String(workspace.chainLimit)}</Read>}
+              </FormRow>
             )}
             {workspace.childDone !== undefined && (
-              <SettingSwitch
-                label="Finished subtasks"
-                note="Start the parent's agent when its subtasks, or a whole stage of them, are done."
-                on={workspace.childDone}
-                disabled={!rights.settings}
-                onChange={(childDone) => void store.act((w) => store.client.patchWorkspace(w, { childDone })).then((done) => (done ? store.rereadWorkspaces() : undefined))}
-              />
+              <FormRow label="Finished subtasks">
+                <Switch
+                  label="Finished subtasks"
+                  on={workspace.childDone}
+                  disabled={!rights.settings}
+                  onChange={(childDone) => void store.act((w) => store.client.patchWorkspace(w, { childDone })).then((done) => (done ? store.rereadWorkspaces() : undefined))}
+                />
+              </FormRow>
             )}
-          </SettingsCard>
+          </FormGroup>
         </SettingsGroup>
       )}
       <QuietSection workspace={workspace} />

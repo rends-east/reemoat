@@ -1,13 +1,11 @@
-import { Building2, Plus, User, Unplug } from "lucide-react";
+import { Building2, User, Unplug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, FIELD, Icon, Skeleton } from "../../ui/bits";
+import { Checkbox, FormGroup, FormRow, List, ListRow, SearchInput, Stack, Text } from "@reemoat/ui";
+import { Button, Empty, Icon, Skeleton } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import { ConfirmAct } from "../settings/kit";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { CHECKBOX } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
-import { Labelled } from "../automation/Fields";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { useGit } from "./hooks";
@@ -49,25 +47,25 @@ export function Installations(): ReactNode {
   };
 
   return (
-    <div className="mb-3">
+    <Stack gap="s">
       {held.installations.length > 0 && (
-        <ul aria-label="GitHub App installations" className="mb-2 divide-y divide-edge rounded-lg border border-edge bg-surface">
+        <List label="GitHub App installations">
           {held.installations.map((one) => (
             <Row key={one.id} installation={one} manages={held.canManage} browse={held.browse} onAdd={() => setAdding(one)} />
           ))}
-        </ul>
+          {held.canManage && held.configured && <FormRow kind="act" label="Connect another account" onPress={busy ? undefined : () => void connect("install")} />}
+          {held.canManage && held.configured && <FormRow kind="act" label="App already installed" onPress={busy ? undefined : () => void connect("existing")} />}
+        </List>
       )}
-      {held.canManage && held.configured && (
+      {held.canManage && held.configured && held.installations.length === 0 && (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" tone={held.installations.length === 0 ? "primary" : "ghost"} disabled={busy} onClick={() => void connect("install")}>
-            {held.installations.length === 0 ? "Connect with GitHub" : "Connect another account"}
-          </Button>
+          <Button size="sm" tone="primary" disabled={busy} onClick={() => void connect("install")}>Connect with GitHub</Button>
           <Button size="sm" tone="ghost" disabled={busy} onClick={() => void connect("existing")}>App already installed</Button>
-          {next !== null && <GoOutside url={next}>Continue to GitHub</GoOutside>}
         </div>
       )}
+      {next !== null && <GoOutside url={next}>Continue to GitHub</GoOutside>}
       {adding !== null && <Picker installation={adding} onClose={() => setAdding(null)} />}
-    </div>
+    </Stack>
   );
 }
 
@@ -88,29 +86,24 @@ function Row({ installation, manages, browse, onAdd }: { installation: Installat
     }
   };
   return (
-    <li className="group/row relative flex flex-wrap items-center gap-2 px-3 py-2 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
-      <span className="flex text-muted">
-        <Icon as={installation.accountType === "Organization" ? Building2 : User} size={14} />
-      </span>
-      <div className="min-w-48 flex-1">
-        <p className="text-sm font-medium wrap-anywhere">{installation.account}</p>
-        <p className="text-xs text-muted">GitHub App{by !== undefined && `, connected by ${by}`}</p>
-        {missing.length > 0 && (
-          <p role="alert" className="text-xs text-danger">
-            Missing permissions: {permissionWords(missing)}.{" "}
-            {installation.permissionsUrl !== undefined && <Outside url={installation.permissionsUrl}>Approve them on GitHub</Outside>}
-          </p>
-        )}
-      </div>
-      {manages && browse && !armed && (
-        <Button size="sm" tone="ghost" onClick={onAdd}>
-          <Plus size={13} aria-hidden />
-          Add repositories
-        </Button>
-      )}
-      {manages && (
-        <RowActions label={`Actions for ${installation.account}`} items={[{ kind: "act", label: "Remove…", danger: true, onPick: () => setArmed(true) }]} />
-      )}
+    <>
+      <ListRow
+        lead={<Icon as={installation.accountType === "Organization" ? Building2 : User} size={14} />}
+        title={installation.account}
+        note={
+          <>
+            GitHub App{by !== undefined && `, connected by ${by}`}
+            {missing.length > 0 && (
+              <span role="alert" className="block text-danger">
+                Missing permissions: {permissionWords(missing)}.{" "}
+                {installation.permissionsUrl !== undefined && <Outside url={installation.permissionsUrl}>Approve them on GitHub</Outside>}
+              </span>
+            )}
+          </>
+        }
+        {...(manages && { menu: <RowActions label={`Actions for ${installation.account}`} items={[{ kind: "act", label: "Remove…", danger: true, onPick: () => setArmed(true) }]} /> })}
+      />
+      {manages && browse && !armed && <FormRow kind="act" label="Add repositories" onPress={onAdd} />}
       {armed && (
         <ConfirmAct
           title="Remove it from this workspace?"
@@ -120,7 +113,7 @@ function Row({ installation, manages, browse, onAdd }: { installation: Installat
           onClose={() => setArmed(false)}
         />
       )}
-    </li>
+    </>
   );
 }
 
@@ -185,38 +178,42 @@ function Picker({ installation, onClose }: { installation: Installation; onClose
       footer={
         <>
           <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={busy || picked.size === 0} onClick={() => void add()}>{picked.size === 0 ? "Add" : `Add ${picked.size}`}</Button>
+          <Button size="sm" tone="finish" disabled={busy || picked.size === 0} onClick={() => void add()}>{picked.size === 0 ? "Add" : `Add ${picked.size}`}</Button>
         </>
       }
     >
-      <Labelled label="Search">
-        {(id) => <input {...VERBATIM_FIELD} autoFocus id={id} type="search" value={search} onChange={(event) => setSearch(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}
-      </Labelled>
-      {error !== null && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
-      <ul className="mt-2 flex flex-col">
-        {found.slice(0, SHOWN).map((one) => {
-          const key = repoKey(addressFor(one));
-          const already = key !== null && listed.has(key);
-          const about = [already ? "listed already" : "", one.private ? "private" : "", one.archived ? "archived" : "", one.description].filter((word) => word !== "");
-          return (
-            <li key={one.fullName}>
-              <label className="flex min-h-9 items-start gap-2 py-1 text-sm">
-                <input type="checkbox" className={CHECKBOX} disabled={already} checked={already || picked.has(one.fullName)} onChange={() => toggle(one.fullName)} />
-                <span className="min-w-0 flex-1 wrap-anywhere">
-                  {one.fullName}
-                  {about.length > 0 && <span className="block text-xs text-muted">{about.join(" · ")}</span>}
-                </span>
-              </label>
-            </li>
-          );
-        })}
-      </ul>
-      {found.length > SHOWN && <p className="mt-1 text-xs text-muted">{found.length - SHOWN} more. Search to narrow them.</p>}
-      {reading ? (
-        <p role="status" className="mt-2 text-xs text-muted">Reading the list from GitHub…</p>
-      ) : (
-        error === null && found.length === 0 && <p className="mt-2 text-sm text-muted">{repos.length === 0 ? "The installation sees no repository." : "None match."}</p>
-      )}
+      <Stack gap="s">
+        <SearchInput label="Search" autoFocus value={search} onChange={setSearch} />
+        {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+        {found.length > 0 && (
+          <FormGroup>
+            {found.slice(0, SHOWN).map((one) => {
+              const key = repoKey(addressFor(one));
+              const already = key !== null && listed.has(key);
+              const about = [already ? "listed already" : "", one.private ? "private" : "", one.archived ? "archived" : "", one.description].filter((word) => word !== "");
+              return (
+                <FormRow
+                  key={one.fullName}
+                  label={
+                    <span className="block wrap-anywhere">
+                      {one.fullName}
+                      {about.length > 0 && <span className="block text-xs text-muted">{about.join(" · ")}</span>}
+                    </span>
+                  }
+                >
+                  <Checkbox hideLabel label={one.fullName} disabled={already} checked={already || picked.has(one.fullName)} onChange={() => toggle(one.fullName)} />
+                </FormRow>
+              );
+            })}
+          </FormGroup>
+        )}
+        {found.length > SHOWN && <Text role="small" tone="muted" as="p">{found.length - SHOWN} more. Search to narrow them.</Text>}
+        {reading ? (
+          <Text role="small" tone="muted" as="p">Reading the list from GitHub…</Text>
+        ) : (
+          error === null && found.length === 0 && <Text role="small" tone="muted" as="p">{repos.length === 0 ? "The installation sees no repository." : "None match."}</Text>
+        )}
+      </Stack>
     </Modal>
   );
 }

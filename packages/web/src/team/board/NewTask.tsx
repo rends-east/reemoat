@@ -1,6 +1,8 @@
+import { Segments } from "@reemoat/ui";
 import { Folder } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { Button, Icon, tabPill } from "../../ui/bits";
+import { Button as KitButton, Inline } from "@reemoat/ui";
+import { Icon } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import type { MenuItem } from "../../ui/kit/ActionMenu";
 import { toast } from "../../ui/Toast";
@@ -48,8 +50,8 @@ function writeDraft(draft: Draft): void {
 
 const FIELD_NAME: Record<CreateField, string> = { status: "Status", project: "Project", priority: "Priority", labels: "Labels", start: "Start date", due: "Due date" };
 
-export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; title?: string; ask?: string }; onClose: () => void }): ReactNode {
-  const { store, state } = useApp();
+export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; labelIds?: string[]; title?: string; ask?: string }; onClose: () => void }): ReactNode {
+  const { store, state, ui } = useApp();
   const [asking, setAsking] = useState(preset.ask !== undefined);
   const [twin, setTwin] = useState<Twin | null>(null);
   const [draft, setDraft] = useState(() => (preset.title === undefined ? readDraft() : { title: preset.title, description: "" }));
@@ -58,10 +60,9 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const [agentId, setAgentId] = useState(preset.agentId ?? "");
   const [projectId, setProjectId] = useState(preset.projectId ?? "");
   const [priority, setPriority] = useState<Priority>("none");
-  const [labelIds, setLabelIds] = useState<string[]>([]);
+  const [labelIds, setLabelIds] = useState<string[]>(preset.labelIds ?? []);
   const [startOn, setStartOn] = useState("");
   const [dueOn, setDueOn] = useState("");
-  const [again, setAgain] = useState(false);
   const [wide, setWide] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bare, setBare] = useState(false);
@@ -133,19 +134,19 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     if ("twin" in made) return setTwin(made);
     store.uploads.sent(slot, files.ids);
     edit({ title: "", description: "" });
-    toast("ok", `${taskKey(made)} created`, { label: "Open", href: href.task(made.id) });
-    if (!again) onClose();
+    toast("ok", `${taskKey(made)} created`, [
+      { label: "Open", href: href.task(made.id) },
+      {
+        label: "Create another",
+        onPress: () => ui.newTask({ status, ...(preset.parentId !== undefined && { parentId: preset.parentId }), ...(project !== undefined && { projectId: project.id }), ...(agentId !== "" && { agentId }), ...(chosen.length > 0 && { labelIds: chosen }), title: "" }),
+      },
+    ]);
+    onClose();
   };
 
   const parent = preset.parentId === undefined ? undefined : state.tasks.find((one) => one.id === preset.parentId);
   const ways = preset.parentId === undefined && (
-    <div role="tablist" aria-label="How to make it" className="flex gap-1">
-      {[false, true].map((one) => (
-        <button key={String(one)} type="button" role="tab" aria-selected={asking === one} onClick={() => setAsking(one)} className={tabPill(asking === one)}>
-          {one ? "Ask an agent" : "Write it"}
-        </button>
-      ))}
-    </div>
+    <Segments label="How to make it" items={[{ value: "write", label: "Write it" }, { value: "ask", label: "Ask an agent" }]} value={asking ? "ask" : "write"} onChange={(next) => setAsking(next === "ask")} />
   );
   if (asking) return <AskAgent tabs={ways} preset={preset} onClose={onClose} />;
 
@@ -206,6 +207,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       {show.start && <DayChip name="Start" value={startOn} onChange={setStartOn} />}
       {show.due && <DayChip name="Due" value={dueOn} onChange={setDueOn} />}
       {hidden.length > 0 && <MoreChip items={hidden} />}
+      <AttachButton chip onPick={attach} disabled={busy} />
     </>
   );
 
@@ -254,21 +256,12 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       }
       foot={
         <>
-          <span className="mr-auto">
-            <AttachButton onPick={attach} disabled={busy} />
-          </span>
-          <button
-            type="button"
-            aria-pressed={again}
-            onClick={() => setAgain(!again)}
-            className={`tap press inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-medium hover:bg-raised [@media(pointer:coarse)]:min-h-11 ${again ? "bg-raised text-fg" : "text-muted"}`}
-          >
-            Create another
-          </button>
-          <Button size="sm" tone="primary" type="submit" disabled={held}>
-            {agent === undefined ? "Create task" : "Create and start"}
-            <span aria-hidden className="text-2xs opacity-70 [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
-          </Button>
+          <KitButton wide kind="finish" type="submit" disabled={held} busy={busy}>
+            <Inline gap="xs">
+              <span>{agent === undefined ? "Create task" : "Create and start"}</span>
+              <span aria-hidden className="text-2xs [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
+            </Inline>
+          </KitButton>
         </>
       }
       over={target.over}

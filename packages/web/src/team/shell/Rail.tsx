@@ -1,4 +1,6 @@
+import { Dot, UnreadCount } from "@reemoat/ui";
 import { useChats } from "../chat/box";
+import { countFigure, navCounts } from "./counts";
 import { BookOpen, FileText, Gauge, Inbox, Keyboard, LogOut, MessageSquare, Monitor, MessagesSquare, Moon, Repeat, Search, Settings, SquarePen, Sun, User, Users } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { subscribeTheme } from "../../theme";
@@ -31,6 +33,7 @@ function hasDraft(): boolean {
   try {
     return window.localStorage.getItem(DRAFT_KEY) !== null;
   } catch {
+    // Storage may be shut; then there is no draft to show.
     return false;
   }
 }
@@ -39,13 +42,16 @@ function hasDraft(): boolean {
 export function Rail({ section, labelled }: { section: Section; labelled: boolean }): ReactNode {
   const { store, ui, state } = useApp();
   const { chats } = useChats(store.chat);
-  const unreadWork = state.inbox?.filter((row) => row.unread).length ?? 0;
-  const unreadChat = section === "chat" ? 0 : (chats?.reduce((sum, chat) => sum + chat.unread, 0) ?? 0);
-  const stuck = state.tasks.some((task) => task.run?.status === "queued" && state.agents.find((agent) => agent.id === task.run?.agentId)?.online === false);
+  const counts = navCounts(state, chats?.reduce((sum, chat) => sum + chat.unread, 0) ?? 0, section);
   const badge = (one: Section): ReactNode => {
-    const count = one === "work" ? unreadWork : one === "chat" ? unreadChat : 0;
-    if (count > 0) return <span className="absolute -top-2 -right-2.5 min-w-4 rounded-full bg-brand px-1 text-center text-2xs font-semibold text-on-brand">{count > 99 ? "99+" : count}</span>;
-    return one === "team" && stuck ? <span title="Runs are waiting for an offline machine" className="absolute top-0 right-0 h-2 w-2 rounded-full bg-brand" /> : null;
+    const count = one === "work" ? counts.work : one === "chat" ? counts.chat : one === "team" ? counts.team : 0;
+    if (count === 0) return null;
+    const words = one === "team" ? `${count} ${count === 1 ? "run waits" : "runs wait"} for an offline machine` : `${count} unread`;
+    return (
+      <span role="img" aria-label={words} title={words} className="absolute -top-2.25 left-3">
+        <UnreadCount tone="nav">{countFigure(count)}</UnreadCount>
+      </span>
+    );
   };
 
   const item = (
@@ -60,7 +66,7 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
       type="button"
       key={label}
       onClick={onClick}
-      aria-label={label}
+      aria-label={hint}
       title={hint}
       aria-current={active ? "page" : undefined}
       className={`tap press relative flex flex-col items-center justify-center gap-0.5 rounded-md ${labelled ? "w-full py-1.5" : `h-9 w-9 ${TAP_GROW_Y}`} ${
@@ -81,7 +87,7 @@ export function Rail({ section, labelled }: { section: Section; labelled: boolea
       {/* The menus at both ends stay outside what scrolls, which would clip them. */}
       <div className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
         {rightsOf(state.workspace?.role).write &&
-          item("New task", SquarePen, () => ui.newTask(), false, hasDraft() ? <span className="absolute -top-0.5 -right-1 h-1.5 w-1.5 rounded-full bg-brand" /> : null)}
+          item("New task", SquarePen, () => ui.newTask(), false, hasDraft() ? <span className="absolute -top-0.5 -right-1"><Dot tone="faint" size={6} /></span> : null, hasDraft() ? "New task, a draft is kept" : "New task")}
         {item("Search", Search, ui.search, false, null, "Search ⌘K")}
         <span className="my-1 h-px w-6 shrink-0 bg-edge" />
         {MAIN.filter(([one]) => (one !== "chat" || rightsOf(state.workspace?.role).chat) && ((one !== "docs" && one !== "automations") || rightsOf(state.workspace?.role).write)).map(([one, icon]) => item(SECTION_NAME[one], icon, () => go(href.section(one)), section === one, badge(one)))}

@@ -1,12 +1,11 @@
-import { Copy, Plus, Unplug } from "lucide-react";
+import { Copy, Unplug } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, FIELD, IconButton, Skeleton } from "../../ui/bits";
+import { Notice, Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Input, List, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
+import { Button, Empty, IconButton, Skeleton } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import { ConfirmAct } from "../settings/kit";
-import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
-import { Choice, Labelled } from "../automation/Fields";
 import { useApp } from "../context";
 import { ago, copy } from "../parts";
 import { useGit } from "./hooks";
@@ -25,7 +24,7 @@ export function Connections(): ReactNode {
   useEffect(() => void store.git.loadConnections(), [store, epoch]);
 
   return (
-    <div>
+    <Stack gap="s">
       <Installations />
       {held === null ? (
         <Skeleton rows={2} />
@@ -33,18 +32,17 @@ export function Connections(): ReactNode {
         <Empty failed action={<Button size="sm" onClick={() => void store.git.loadConnections()}>Retry</Button>}>The connections did not load.</Empty>
       ) : (
         <>
-          {!held.configured && <p role="status" className="mb-2 rounded-md border border-edge-strong px-3 py-2 text-sm">{NOT_CONFIGURED}</p>}
-          {held.connections.length === 0 && (held.configured || !held.canManage) && <p className="mb-2 text-sm text-muted">No token is connected.</p>}
-          {held.connections.map((one) => (
-            <Row key={one.id} connection={one} manages={held.canManage} onReplace={() => setForm(typeof form === "object" && form?.id === one.id ? null : one)} onSecret={setTold} />
-          ))}
-          {told !== null && <Secret told={told} onDone={() => setTold(null)} />}
-          {held.canManage && held.configured && held.connections.length > 0 && form === null && (
-            <Button size="sm" tone="ghost" onClick={() => setForm("new")}>
-              <Plus size={13} aria-hidden />
-              Add a connection
-            </Button>
+          {!held.configured && <Notice>{NOT_CONFIGURED}</Notice>}
+          {held.connections.length === 0 && (held.configured || !held.canManage) && <Text role="small" tone="muted" as="p">No token is connected.</Text>}
+          {held.connections.length > 0 && (
+            <List label="Connections">
+              {held.connections.map((one) => (
+                <Row key={one.id} connection={one} manages={held.canManage} onReplace={() => setForm(typeof form === "object" && form?.id === one.id ? null : one)} onSecret={setTold} />
+              ))}
+              {held.canManage && held.configured && form === null && <FormRow kind="act" label="Add a connection" onPress={() => setForm("new")} />}
+            </List>
           )}
+          {told !== null && <Secret told={told} onDone={() => setTold(null)} />}
           {held.canManage && held.configured && (held.connections.length === 0 || form !== null) && (
             <TokenForm
               key={form === null || form === "new" ? "new" : form.id}
@@ -58,13 +56,14 @@ export function Connections(): ReactNode {
           )}
         </>
       )}
-    </div>
+    </Stack>
   );
 }
 
 function Row({ connection, manages, onReplace, onSecret }: { connection: Connection; manages: boolean; onReplace: () => void; onSecret: (told: Connected | null) => void }): ReactNode {
   const { store, state } = useApp();
   const [armed, setArmed] = useState<"rotate" | "disconnect" | null>(null);
+  const [hook, setHook] = useState(false);
   const { provider } = connection;
   const act = async (work: (w: string) => Promise<void>): Promise<void> => {
     const w = state.workspace?.id;
@@ -78,26 +77,38 @@ function Row({ connection, manages, onReplace, onSecret }: { connection: Connect
     }
   };
   return (
-    <div className="group/row relative mb-2 rounded-lg border border-edge bg-surface px-4 py-3">
-      <p className="pr-8 text-sm wrap-anywhere">
-        <span className="font-medium">{connection.account}</span> on {providerName(provider)} at <Outside url={connection.instanceUrl}>{connection.instanceUrl}</Outside>
-      </p>
-      <p className="text-xs text-muted">{deliveryWords(connection, Date.now(), ago)}</p>
-      {connection.problem !== null && <p role="alert" className="text-xs text-danger">{problemWords(connection.problem, provider)}</p>}
-      <details className="mt-1 text-xs text-muted">
-        <summary className="tap py-1">Webhook set-up</summary>
-        <Hook provider={provider} path={connection.webhookPath} />
-      </details>
-      {manages && (
-        <RowActions
-          label={`Actions for ${connection.account}`}
-          items={[
-            { kind: "act", label: "Replace token…", onPick: onReplace },
-            { kind: "act", label: "New secret…", onPick: () => setArmed("rotate") },
-            { kind: "line" },
-            { kind: "act", label: "Disconnect…", danger: true, onPick: () => setArmed("disconnect") },
-          ]}
-        />
+    <>
+      <ListRow
+        title={
+          <span className="wrap-anywhere">
+            <span className="font-medium">{connection.account}</span> on {providerName(provider)} at <Outside url={connection.instanceUrl}>{connection.instanceUrl}</Outside>
+          </span>
+        }
+        note={
+          <>
+            {deliveryWords(connection, Date.now(), ago)}
+            {connection.problem !== null && <span role="alert" className="block text-danger">{problemWords(connection.problem, provider)}</span>}
+          </>
+        }
+        {...(manages && {
+          menu: (
+            <RowActions
+              label={`Actions for ${connection.account}`}
+              items={[
+                { kind: "act", label: "Replace token…", onPick: onReplace },
+                { kind: "act", label: "New secret…", onPick: () => setArmed("rotate") },
+                { kind: "line" },
+                { kind: "act", label: "Disconnect…", danger: true, onPick: () => setArmed("disconnect") },
+              ]}
+            />
+          ),
+        })}
+      />
+      <FormRow kind="disclosure" label="Webhook set-up" open={hook} onPress={() => setHook(!hook)} />
+      {hook && (
+        <div className="px-4 pb-3">
+          <Hook provider={provider} path={connection.webhookPath} />
+        </div>
       )}
       {armed === "rotate" && (
         <ConfirmAct
@@ -127,7 +138,7 @@ function Row({ connection, manages, onReplace, onSecret }: { connection: Connect
           onClose={() => setArmed(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -161,14 +172,15 @@ function Hook({ provider, path, secret }: { provider: string; path: string; secr
 function Secret({ told, onDone }: { told: Connected; onDone: () => void }): ReactNode {
   const { provider, webhookPath } = told.connection;
   return (
-    <div role="status" className="mb-2 rounded-lg border border-brand px-3 py-2">
-      <p className="mb-1 text-sm font-medium">Copy the secret now: it is not shown again.</p>
-      <Hook provider={provider} path={webhookPath} secret={told.webhookSecret} />
-      <p className="mt-1 text-xs text-muted">
-        {provider === "github" ? "Without a webhook, GitHub is asked every few minutes." : `Without a webhook, nothing is read from ${providerName(provider)}.`}
-      </p>
-      <Button size="sm" className="mt-2" onClick={onDone}>Done</Button>
-    </div>
+    <Notice action={<Button size="sm" onClick={onDone}>Close</Button>}>
+      <Stack gap="xs">
+        <Text weight={500}>Copy the secret now: it is not shown again.</Text>
+        <Hook provider={provider} path={webhookPath} secret={told.webhookSecret} />
+        <Text role="small" tone="muted" as="p">
+          {provider === "github" ? "Without a webhook, GitHub is asked every few minutes." : `Without a webhook, nothing is read from ${providerName(provider)}.`}
+        </Text>
+      </Stack>
+    </Notice>
   );
 }
 
@@ -203,38 +215,36 @@ function TokenForm({ old, onConnected, onCancel }: { old: Connection | null; onC
     }
   };
   return (
-    <form
-      aria-label={old === null ? "New connection" : `New token for ${old.account}`}
-      className="mt-2 flex flex-col gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      {old === null && (
-        <Choice
-          label="Git server"
-          names={PROVIDER_NAME}
-          value={provider}
-          onChange={(next) => {
-            setProvider(next);
-            setError(null);
-          }}
-        />
-      )}
-      {server && old === null && (
-        <Labelled label="Server address" hint={provider === "gitlab" ? "Like https://gitlab.com or your own GitLab." : `The address your ${providerName(provider)} is opened at.`}>
-          {(id) => <input {...VERBATIM_FIELD} id={id} inputMode="url" value={address} onChange={(event) => setAddress(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}
-        </Labelled>
-      )}
-      <Labelled label="Access token" hint={tokenHint(provider)}>
-        {(id) => <input {...VERBATIM_FIELD} id={id} type="password" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}
-      </Labelled>
-      {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      <div className="flex gap-2">
-        <Button size="sm" type="submit" tone="primary" disabled={busy || typed.trim() === "" || (server && address.trim() === "")}>Connect</Button>
-        {onCancel !== null && <Button size="sm" onClick={onCancel}>Cancel</Button>}
-      </div>
-    </form>
+    <Form onSubmit={() => void save()}>
+      <Stack gap="s">
+        <FormGroup {...(server && old === null && { note: provider === "gitlab" ? "Like https://gitlab.com or your own GitLab." : `The address your ${providerName(provider)} is opened at.` })}>
+          {old === null && (
+            <FormRow label="Git server">
+              <QuietPick
+                label="Git server"
+                value={provider}
+                items={(Object.keys(PROVIDER_NAME) as Provider[]).map((one) => ({ value: one, label: PROVIDER_NAME[one] }))}
+                onChange={(next) => {
+                  setProvider(next);
+                  setError(null);
+                }}
+                trigger={<span>{PROVIDER_NAME[provider]}</span>}
+                align="right"
+                look="words"
+              />
+            </FormRow>
+          )}
+          {server && old === null && <FormRow label="Server address" field={<Input bare verbatim label="Server address" type="url" value={address} onChange={setAddress} />} />}
+        </FormGroup>
+        <FormGroup note={tokenHint(provider)}>
+          <FormRow label="Access token" field={<Input bare verbatim label="Access token" type="password" autoComplete="off" value={typed} onChange={setTyped} />} />
+        </FormGroup>
+        {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+        <Foot>
+          <KitButton wide kind="finish" type="submit" busy={busy} disabled={typed.trim() === "" || (server && address.trim() === "")}>Connect</KitButton>
+        </Foot>
+        {onCancel !== null && <FootActs cancel={{ label: "Cancel", onPress: onCancel }} />}
+      </Stack>
+    </Form>
   );
 }

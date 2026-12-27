@@ -1,12 +1,10 @@
 import {
-  Bell, FolderGit2, Gauge, Keyboard, MessagesSquare, Palette, Plug, Search, Server, ServerCog, Settings, SlidersHorizontal, Tags, User, UserCog, Users, Workflow, X, Zap, type LucideIcon,
+  Bell, FolderGit2, Gauge, Keyboard, MessagesSquare, Palette, Plug, Server, ServerCog, Settings, SlidersHorizontal, Tags, User, UserCog, Users, Workflow, Zap, type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { FIELD, Icon, IconButton } from "../../ui/bits";
+import { PanelDetail, PanelNote, PanelRow, PanelSearch, PanelSection } from "@reemoat/ui";
 import { useApp } from "../context";
 import { go, href, useRoute } from "../route";
-import { Row } from "../shell/SidePanel";
-import { WorkspaceMark } from "../shell/WorkspaceMark";
 import { marked } from "../ties";
 import { LockMark } from "./kit";
 import { reveal } from "./reveal";
@@ -55,66 +53,63 @@ export function SettingsMenu(): ReactNode {
   };
   return (
     <>
-      <div className="relative mb-2">
-        <Icon as={Search} size={13} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" />
-        <input
-          type="search"
-          value={query}
-          aria-label="Search settings"
-          placeholder="Search settings"
-          aria-controls="settings-found"
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setCursor(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown") setCursor(Math.min(hits.length - 1, at + 1));
-            else if (event.key === "ArrowUp") setCursor(Math.max(0, at - 1));
-            else if (event.key === "Enter") choose(hits[at]);
-            else if (event.key === "Escape" && query !== "") setQuery("");
-            else return;
-            event.preventDefault();
-          }}
-          className={`w-full pr-8! pl-8! [&::-webkit-search-cancel-button]:hidden ${FIELD}`}
-        />
-        {query !== "" && <span className="absolute top-1/2 right-1 -translate-y-1/2"><IconButton icon={X} label="Clear search" size="sm" onClick={() => setQuery("")} /></span>}
-      </div>
+      <PanelSearch
+        value={query}
+        label="Search settings"
+        placeholder="Search settings"
+        controls="settings-found"
+        clearLabel="Clear search"
+        onChange={(next) => {
+          setQuery(next);
+          setCursor(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") setCursor(Math.min(hits.length - 1, at + 1));
+          else if (event.key === "ArrowUp") setCursor(Math.max(0, at - 1));
+          else if (event.key === "Enter") choose(hits[at]);
+          else if (event.key === "Escape" && query !== "") setQuery("");
+          else return;
+          event.preventDefault();
+        }}
+      />
       {query.trim() !== "" ? (
-        <div id="settings-found">
-          <p role="status" className="px-2 py-1 text-2xs text-faint">{hits.length === 0 ? "No matching settings" : hits.length === 1 ? "1 result" : `${hits.length} results`}</p>
-          <ul>
+        <PanelSection label="Found">
+          <div id="settings-found" className="contents">
+            <PanelNote>{hits.length === 0 ? "No matching settings" : hits.length === 1 ? "1 result" : `${hits.length} results`}</PanelNote>
             {hits.map((hit, index) => (
-              <li key={`${hit.section}/${hit.setting ?? ""}`}>
-                <button type="button" onClick={() => choose(hit)} aria-current={index === at ? "true" : undefined} className={`tap mb-0.5 w-full rounded-md px-2 py-1.5 text-left ${index === at ? "bg-raised" : "hover:bg-raised/60"}`}>
-                  <span className="block text-sm"><Lit text={hit.title} query={query.trim()} /></span>
-                  {hit.note !== "" && <span className="block truncate text-xs text-muted"><Lit text={hit.note} query={query.trim()} /></span>}
-                  <span className="block truncate text-2xs text-faint">{hit.path}</span>
-                </button>
-              </li>
+              <PanelRow
+                key={`${hit.section}/${hit.setting ?? ""}`}
+                onPress={() => choose(hit)}
+                active={index === at}
+                label={<Lit text={hit.title} query={query.trim()} />}
+                detail={
+                  <>
+                    {hit.note !== "" && <PanelDetail><Lit text={hit.note} query={query.trim()} /></PanelDetail>}
+                    <PanelDetail tone="faint">{hit.path}</PanelDetail>
+                  </>
+                }
+              />
             ))}
-          </ul>
-        </div>
+          </div>
+        </PanelSection>
       ) : (
-        <nav aria-label="Settings">
+        <nav aria-label="Settings" className="contents">
           {GROUPS.map((group) => {
             const own = allowed.filter((one) => one.group === group);
             if (own.length === 0) return null;
             return (
-              <div key={group} className="border-t border-edge py-2 first:border-t-0 first:pt-0">
-                {group === "workspace" && workspace !== null ? (
-                  <h3 className="mb-0.5 flex min-h-8 items-center gap-1.5 px-1.5 text-sm font-semibold">
-                    <WorkspaceMark workspace={workspace} size="line" />
-                    <span className="min-w-0 truncate">{workspace.name}</span>
-                  </h3>
-                ) : (
-                  <h3 className="flex min-h-6 items-center px-2 text-2xs font-semibold text-faint">{GROUP_NAME[group]}</h3>
-                )}
+              <PanelSection key={group} title={group === "workspace" && workspace !== null ? workspace.name : GROUP_NAME[group]}>
                 {own.map((section) => (
-                  <Row key={section.id} icon={SECTION_ICON[section.id]} to={href.setting(section.id)} active={route.page === section.id} trailing={lockedFor(section, viewer.role) && <LockMark />}>
-                    {section.label}
-                  </Row>
+                  <PanelRow
+                    key={section.id}
+                    icon={SECTION_ICON[section.id]}
+                    to={href.setting(section.id)}
+                    active={route.page === section.id}
+                    note={lockedFor(section, viewer.role) ? <LockMark /> : undefined}
+                    label={section.label}
+                  />
                 ))}
-              </div>
+              </PanelSection>
             );
           })}
         </nav>

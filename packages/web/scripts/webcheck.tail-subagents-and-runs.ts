@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
-import { stripComments } from "./webcheck.source.js";
+import { stripComments, indexCss } from "./webcheck.source.js";
 import { type BuiltRows, drawn } from "./webcheck.rows.js";
 import {
   MAX_CHILDREN,
@@ -372,7 +372,7 @@ process.stdout.write("\na subagent's work, under the tool call that started it\n
 
   {
 
-    const taskCssEarly = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+    const taskCssEarly = indexCss();
 
     const panelCss = taskCssEarly;
     // The sheet's exit runs on the one sheet clock; sheetMotion.ts's SHEET_MS is pinned to it in webcheck.sheets.ts.

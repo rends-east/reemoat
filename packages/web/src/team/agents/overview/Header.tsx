@@ -1,4 +1,4 @@
-import { Archive, ChevronRight, Copy as CopyGlyph, MessageSquare, MoreHorizontal, MoveRight, PanelRight, Settings } from "lucide-react";
+import { Archive, Copy as CopyGlyph, MessageSquare, MoreHorizontal, MoveRight, PanelRight, Settings } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { IconButton } from "../../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../../ui/kit/ActionMenu";
@@ -7,21 +7,16 @@ import { rightsOf } from "../../roles";
 import { go, href } from "../../route";
 import type { Agent, AgentDetail } from "../../types";
 import { mayOf } from "../model";
+import { Trail } from "@reemoat/ui";
 import { ArchiveDialog, moveToAnotherMachine } from "./acts";
 import { Assign } from "./Assign";
 
 /** "Agents ›" and the agent's name, which is the heading below it until the page is scrolled. */
 export function Crumbs({ name, to }: { name: string | null; to?: string }): ReactNode {
   return (
-    <>
-      <a href={href.section("team")} className="shrink-0 font-normal text-muted hover:text-fg">Agents</a>
-      {name !== null && (
-        <>
-          <ChevronRight size={12} aria-hidden="true" className="shrink-0 text-faint" />
-          {to === undefined ? <span className="truncate">{name}</span> : <a href={to} className="truncate hover:underline">{name}</a>}
-        </>
-      )}
-    </>
+    <Trail parent="Agents" to={href.section("team")}>
+      {name !== null && (to === undefined ? name : <a href={to} className="hover:underline">{name}</a>)}
+    </Trail>
   );
 }
 

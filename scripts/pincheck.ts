@@ -383,6 +383,7 @@ check(
   [],
 );
 
+check("@reemoat/ui names the version the workspace is at", capture(read("packages/ui/package.json"), VERSION_IN_MANIFEST), rootVersion);
 check("@reemoat/team names the version the workspace is at", capture(read("packages/team/package.json"), VERSION_IN_MANIFEST), rootVersion);
 const postgresOf = (path: string): string | null => capture(read(path), /postgres:(\d+)/);
 check("the team stack runs the PostgreSQL major the team server is tested on", postgresOf("deploy/docker/team.yml"), postgresOf("packages/team/scripts/teamcheck.db.ts"));

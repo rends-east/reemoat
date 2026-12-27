@@ -1,6 +1,7 @@
+import { Button as KitButton, FootActs } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Spinner } from "../../ui/bits";
+import { Spinner } from "../../ui/bits";
 import { useApp } from "../context";
 import { go, href } from "../route";
 import { closeOauthReturn, forgetSignIn, keptSignIn, type KeptSignIn, type OauthArrival } from "./oauth";
@@ -57,21 +58,21 @@ export function OauthPage({ arrival }: { arrival: OauthArrival }): ReactNode {
   const back = kept?.where || href.board;
 
   return (
-    <div className="flex h-dvh flex-col items-center justify-center bg-ink p-4">
-      <div className="w-full max-w-sm rounded-xl border border-edge bg-surface p-6 shadow-lg">
+    <div className="flex h-dvh flex-col items-center justify-center bg-page p-4">
+      <div className="w-full max-w-sm rounded-xl bg-surface p-6 shadow-lg">
         <h1 className="mb-2 text-lg font-semibold">{outcome === null ? "Connecting" : outcome.ok ? "Connected" : "Not connected"}</h1>
         {outcome === null ? (
           <Spinner />
         ) : (
           <>
             <p role="status" className="mb-4 text-sm">{outcome.words}</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-4">
               {outcome.ok || kept !== null ? (
-                <Button size="sm" tone="primary" onClick={() => leave(back)}>{outcome.ok ? "Continue" : "Go back"}</Button>
+                <KitButton wide kind="primary" onClick={() => leave(back)}>{outcome.ok ? "Continue" : "Go back"}</KitButton>
               ) : (
-                <Button size="sm" tone="primary" onClick={() => leave(href.apps)}>Begin again</Button>
+                <KitButton wide kind="primary" onClick={() => leave(href.apps)}>Begin again</KitButton>
               )}
-              {!outcome.ok && kept !== null && <Button size="sm" onClick={() => leave(href.apps)}>Begin again</Button>}
+              {!outcome.ok && kept !== null && <FootActs cancel={{ label: "Begin again", onPress: () => leave(href.apps) }} />}
             </div>
           </>
         )}

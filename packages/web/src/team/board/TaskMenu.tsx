@@ -216,7 +216,7 @@ const SHOWN =
 const DOTS = `tap press inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-muted hover:bg-edge hover:text-fg aria-expanded:bg-edge aria-expanded:text-fg [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${SHOWN}`;
 
 /** In a row's flow: with a mouse it has no width until the row is touched, so what stays on show is never covered, and the title is what gives way. */
-const INLINE = "relative z-10 -mr-1 shrink-0 pointer-fine:w-0 pointer-fine:min-w-0 pointer-fine:overflow-hidden pointer-fine:group-hover/row:w-8 pointer-fine:group-hover/row:min-w-8 pointer-fine:group-focus-within/row:w-8 pointer-fine:group-focus-within/row:min-w-8 pointer-fine:aria-expanded:w-8 pointer-fine:aria-expanded:min-w-8";
+const INLINE = "relative z-10 -mr-2 shrink-0 pointer-fine:w-0 pointer-fine:min-w-0 pointer-fine:overflow-hidden pointer-fine:group-hover/row:w-8 pointer-fine:group-hover/row:min-w-8 pointer-fine:group-focus-within/row:w-8 pointer-fine:group-focus-within/row:min-w-8 pointer-fine:aria-expanded:w-8 pointer-fine:aria-expanded:min-w-8";
 
 /** The "…" of a card or a row; it asks the layout's one menu to open at itself. */
 export function TaskDots({ task, open, row = false, inline = false }: { task: Task; open: (task: Task, where: Where) => void; row?: boolean; inline?: boolean }): ReactNode {

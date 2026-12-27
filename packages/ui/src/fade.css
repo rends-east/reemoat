@@ -1,0 +1,29 @@
+/* A single line that does not fit fades over its last 20 instead of ending in "…"; one utility replaces the built-in one, so every `truncate` follows. */
+@keyframes cut-fade {
+  from,
+  to {
+    mask-image: linear-gradient(to var(--cut-to, right), #000 calc(100% - 20px), transparent);
+  }
+}
+
+@utility truncate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip !important;
+  animation: cut-fade linear both;
+  animation-timeline: scroll(self inline);
+  &:dir(rtl) {
+    --cut-to: left;
+  }
+  @media (prefers-contrast: more) {
+    text-overflow: ellipsis !important;
+    animation: none;
+    mask-image: none;
+  }
+}
+
+@supports not (animation-timeline: scroll()) {
+  [data-cut] {
+    mask-image: linear-gradient(to var(--cut-to, right), #000 calc(100% - 20px), transparent);
+  }
+}

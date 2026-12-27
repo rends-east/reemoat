@@ -53,9 +53,9 @@ export function SetupPage({ returned }: { returned: SetupReturn }): ReactNode {
   };
 
   return (
-    <div className="h-dvh overflow-y-auto bg-ink">
+    <div className="h-dvh overflow-y-auto bg-page">
       <main className="mx-auto w-full max-w-sm px-4 pt-10 pb-4">
-        <div className="rounded-xl border border-edge bg-surface p-6 shadow-lg">
+        <div className="rounded-xl bg-surface p-6 shadow-lg">
           <h1 className="mb-2 text-lg font-semibold">Connect GitHub</h1>
           {body()}
         </div>

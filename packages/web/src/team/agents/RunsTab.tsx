@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, DangerButton, Skeleton, TwoStep } from "../../ui/bits";
-import { Square } from "lucide-react";
+import { Confirm, Button as KitButton, Inline, List, ListRow, Stack, Text } from "@reemoat/ui";
+import { Skeleton } from "../../ui/bits";
 import { Retry } from "../automation/Fields";
 import { useApp } from "../context";
 import { ago, duration } from "../parts";
@@ -55,58 +55,53 @@ export function RunsTab({ agent }: { agent: AgentDetail }): ReactNode {
   if (held === null) return failed ? <Retry onRetry={again}>The runs did not load.</Retry> : <Skeleton rows={3} />;
   const unfinished = held.runs.some(open);
   return (
-    <div className="flex flex-col gap-2">
+    <Stack gap="s">
       {mayOf(agent).edit && unfinished && (
-        <TwoStep
-          armed={armed}
-          onArm={setArmed}
-          question="Stop every run of this agent? None can be resumed."
-          act={{ label: "Cancel all", danger: true, icon: Square }}
-          onAct={async () => {
-            if (await store.act((id) => store.client.agent.cancelRuns(id, agent.id))) again();
-          }}
-          rest={
-            <DangerButton icon={Square} size="sm" onClick={() => setArmed(true)}>
-              Cancel all
-            </DangerButton>
-          }
-        />
+        <Inline justify="end">
+          <KitButton size="sm" kind="danger" onClick={() => setArmed(true)}>Cancel all</KitButton>
+        </Inline>
       )}
-      {held.runs.length === 0 ? (
-        <p className="text-sm text-muted">It has not run yet.</p>
-      ) : (
-        <ul className="divide-y divide-edge">
-          {held.runs.map((run) => (
-            <li key={run.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-              <span className="min-w-0 flex-1 basis-40">
-                {run.about === null ? (
-                  <span className="block truncate text-sm text-faint">something you do not see</span>
-                ) : (
-                  <a href={run.about.type === "task" ? href.task(run.about.id) : run.about.type === "chat" ? href.chat(run.about.id) : href.doc(run.about.id)} className="block truncate text-sm underline-offset-2 hover:underline">
-                    {run.about.title || "Untitled"}
-                  </a>
-                )}
-                <span className="block text-2xs text-faint tabular-nums">
+      {armed && (
+        <Confirm
+          title="Stop every run of this agent?"
+          confirm="Cancel all"
+          danger
+          onClose={() => setArmed(false)}
+          onConfirm={() => {
+            setArmed(false);
+            void store.act((id) => store.client.agent.cancelRuns(id, agent.id)).then((done) => done && again());
+          }}
+        >
+          <Text as="p">None can be resumed.</Text>
+        </Confirm>
+      )}
+      <List>
+        {held.runs.length === 0 && <ListRow title={<span className="font-normal text-muted">It has not run yet.</span>} />}
+        {held.runs.map((run) => (
+          <ListRow
+            key={run.id}
+            title={run.about === null ? <span className="text-faint">something you do not see</span> : run.about.title || "Untitled"}
+            {...(run.about !== null && { href: run.about.type === "task" ? href.task(run.about.id) : run.about.type === "chat" ? href.chat(run.about.id) : href.doc(run.about.id) })}
+            note={
+              <>
+                <span className="block tabular-nums">
                   <span className={run.status === "failed" ? "font-medium text-danger" : ""}>{RUN_WORD[run.status]}</span>
                   {` · ${ago(run.queuedAt)}`}
                   {run.startedAt !== null && run.finishedAt !== null && ` · took ${duration(run.finishedAt - run.startedAt)}`}
                   {run.cause !== null && run.cause !== "retry" && ` · ${CAUSE_WORD[run.cause] ?? run.cause.replaceAll("_", " ")}`}
                 </span>
-                {run.about !== null && run.startedAt !== null && run.finishedAt !== null && <span className="block text-2xs text-faint tabular-nums">{runUsageWords(run.usage)}</span>}
-                {run.error !== null && <span className="block text-2xs text-danger wrap-anywhere">{runErrorWords(run.error)}</span>}
-              </span>
-              {run.canStop === true && run.about !== null && open(run) && (
-                <Button size="sm" tone="ghost" onClick={() => void store.cancelRun(run.id).then(again)}>Cancel</Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {held.next !== null && (
-        <span>
-          <Button size="sm" tone="ghost" onClick={() => setPages(pages + 1)}>Show more</Button>
-        </span>
-      )}
-    </div>
+                {run.about !== null && run.startedAt !== null && run.finishedAt !== null && <span className="block tabular-nums">{runUsageWords(run.usage)}</span>}
+                {run.error !== null && <span className="block text-danger wrap-anywhere">{runErrorWords(run.error)}</span>}
+              </>
+            }
+          >
+            {run.canStop === true && run.about !== null && open(run) && (
+              <KitButton size="sm" kind="quiet" onClick={() => void store.cancelRun(run.id).then(again)}>Cancel</KitButton>
+            )}
+          </ListRow>
+        ))}
+      </List>
+      {held.next !== null && <KitButton kind="secondary" wide onClick={() => setPages(pages + 1)}>Show more</KitButton>}
+    </Stack>
   );
 }

@@ -16,7 +16,7 @@ import { autoLine, blockTitle, isMergeRequest, pullNumber, refusalWords, sizeWor
 import type { Pull, TaskPulls } from "./types";
 
 const FIRST = 3;
-const TONE: Record<Tone, string> = { good: "text-brand", bad: "text-danger", warn: "text-fg", quiet: "text-muted", done: "text-muted" };
+const TONE: Record<Tone, string> = { good: "text-add-ink", bad: "text-danger", warn: "text-fg", quiet: "text-muted", done: "text-muted" };
 
 export function PullsBlock({ task }: { task: Task }): ReactNode {
   const { store, state } = useApp();
@@ -56,7 +56,7 @@ export function PullsBlock({ task }: { task: Task }): ReactNode {
         <h2 className="min-w-0 flex-1 text-base font-semibold">{title}</h2>
         {writes && <Button size="sm" tone="ghost" onClick={() => setLinking(true)}>Link by address</Button>}
       </div>
-      <ul className="divide-y divide-edge rounded-lg border border-edge">
+      <ul className="divide-y divide-edge rounded-lg bg-surface">
         {shown.map((pull) => (
           <Row key={pull.id} pull={pull} writes={writes} onUnlink={() => unlink(pull)} />
         ))}
@@ -102,7 +102,7 @@ function Row({ pull, writes, onUnlink }: { pull: Pull; writes: boolean; onUnlink
   const stale = staleWords(pull);
   const size = sizeWords(pull);
   return (
-    <li className="flex flex-wrap items-start gap-x-2 px-3 py-2">
+    <li className="flex flex-wrap items-start gap-x-2 px-3 py-3">
       <span className="mt-0.5 flex">
         <PullMark state={pull.state} merge={merge} />
       </span>

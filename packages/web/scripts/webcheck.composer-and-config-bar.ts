@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
 import { changeCounts, diffLines, formatLocation, hasInput, isTerminal, readInput } from "./webcheck.modules.js";
+import { indexCss } from "./webcheck.source.js";
 
 process.stdout.write("\nthe diff, before and after the fact\n");
 {
@@ -270,7 +271,7 @@ process.stdout.write("\nthe composer's send key\n");
   {
 
     {
-      const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+      const css = indexCss();
       // Each exit needs keyframes of its own: swapping the class on one node never restarts a finished animation.
       check(
         "the sheet's exit has keyframes of its own",
@@ -290,7 +291,7 @@ process.stdout.write("\nthe composer's send key\n");
     }
 
     {
-      const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+      const css = indexCss();
       const rule = /\.config-sheet \{([^}]*)\}/.exec(css)?.[1] ?? "";
       check(
         "rest is a default in the stylesheet rather than a class on the panel",
@@ -364,7 +365,8 @@ process.stdout.write("\narrow keys inside a menu that claims to be one\n");
   ], [null, null]);
   check("and no key at all goes nowhere", nextOptionIndex(null, 1, 4), null);
 
-  const bitsRaw = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
+  const bitsRaw = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8") + readFileSync(new URL("../../ui/src/Pick.tsx", import.meta.url), "utf8");
+  const listRaw = readFileSync(new URL("../../ui/src/listKeys.ts", import.meta.url), "utf8");
   // Comments stripped first: bits.tsx's docblocks quote the very strings counted here.
   const strip = (text: string): string =>
     text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
@@ -374,7 +376,7 @@ process.stdout.write("\narrow keys inside a menu that claims to be one\n");
 
   check("and both can hold focus themselves", (bitsSrc.match(/tabIndex=\{-1\}/g) ?? []).length, 2);
 
-  const listCode = strip(bitsRaw.slice(bitsRaw.indexOf("function focusableRows"), bitsRaw.indexOf("A panel anchored to")));
+  const listCode = strip(listRaw);
   check("the list's focus calls never scroll the page", [
     // Three that move focus for the reader: opening, restoring, and each arrow.
     (listCode.match(/\.focus\(\{ preventScroll: true \}\)/g) ?? []).length,

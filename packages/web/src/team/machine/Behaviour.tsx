@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Dropdown, SwitchRow } from "../../ui/bits";
+import { FormGroup, FormRow, QuietPick, Stack, Switch } from "@reemoat/ui";
 import type { MachineSettingsView, PeerMessagingState } from "../../wire";
 import { Pending, useLoad, useRefusal } from "../account/bits";
 import { useApp } from "../context";
@@ -10,10 +10,10 @@ import { IDLE_CHOICES, idleText } from "./settings";
 
 export function Behaviour({ daemon, machineId, name }: { daemon: MachineDaemon; machineId: string; name: string }): ReactNode {
   return (
-    <div className="flex flex-col gap-3">
+    <Stack gap="s">
       <DaemonSettings daemon={daemon} />
       <Messaging daemon={daemon} machineId={machineId} name={name} />
-    </div>
+    </Stack>
   );
 }
 
@@ -36,32 +36,19 @@ function DaemonSettings({ daemon }: { daemon: MachineDaemon }): ReactNode {
   };
   const locked = settings.runCommandsLocked === true;
   return (
-    <div>
-      <div className="divide-y divide-edge rounded-lg border border-edge">
-        <Dropdown
-          variant="row"
-          title="Idle agents released"
-          subline="Shut down, then resumed where they left off."
-          trigger={idleText(settings.idleReleaseMinutes)}
-          items={IDLE_CHOICES}
-          value={String(settings.idleReleaseMinutes)}
-          onChange={(next) => void save("idleReleaseMinutes", { idleReleaseMinutes: Number(next) })}
-          busy={busy === "idleReleaseMinutes"}
-          disabled={busy !== null}
-        />
+    <Stack gap="xs">
+      <FormGroup note={locked ? "Commands from an agent's message are locked off on that machine by REEMOAT_RUN_COMMANDS." : "Idle agents are shut down, then resumed where they left off."}>
+        <FormRow label="Idle agents released">
+          <QuietPick label="Idle agents released" value={String(settings.idleReleaseMinutes)} items={IDLE_CHOICES} onChange={(next) => void save("idleReleaseMinutes", { idleReleaseMinutes: Number(next) })} busy={busy === "idleReleaseMinutes"} disabled={busy !== null} look="words" align="right" trigger={<span>{idleText(settings.idleReleaseMinutes)}</span>} />
+        </FormRow>
         {settings.runCommands !== undefined && (
-          <SwitchRow
-            title="Run commands from an agent's message"
-            subline={locked ? "Locked off on that machine by REEMOAT_RUN_COMMANDS." : null}
-            on={settings.runCommands && !locked}
-            busy={busy === "runCommands"}
-            disabled={locked || busy !== null}
-            onToggle={() => void save("runCommands", { runCommands: settings.runCommands !== true })}
-          />
+          <FormRow label="Run commands from an agent's message">
+            <Switch label="Run commands from an agent's message" on={settings.runCommands && !locked} busy={busy === "runCommands"} disabled={locked || busy !== null} onChange={() => void save("runCommands", { runCommands: settings.runCommands !== true })} />
+          </FormRow>
         )}
-      </div>
+      </FormGroup>
       {error !== null && <Failed error={error} />}
-    </div>
+    </Stack>
   );
 }
 
@@ -102,29 +89,16 @@ export function Messaging({ daemon, machineId, name }: { daemon: MachineDaemon |
   };
 
   return (
-    <div>
-      <div className="divide-y divide-edge rounded-lg border border-edge">
-        <SwitchRow
-          title="Agents may write to each other"
-          subline={
-            policy.accountOff ? "Off for your whole account." : told?.env === false ? "Switched off on that machine by REEMOAT_PEER_MESSAGES." : "Its agents can message your other sessions."
-          }
-          on={on}
-          busy={busy}
-          disabled={locked || busy}
-          onToggle={() => void save({ agentMessaging: !policy.messaging })}
-        />
-        <SwitchRow
-          title="Keep this machine's agents apart"
-          subline="They message only each other."
-          on={on && policy.isolated}
-          busy={busy}
-          disabled={!on || locked || busy}
-          onToggle={() => void save({ isolated: !policy.isolated })}
-        />
-      </div>
-      {daemon === null && <p className="mt-1 text-xs text-muted">The machine needs to be online to change these.</p>}
+    <Stack gap="xs">
+      <FormGroup note={[policy.accountOff ? "Off for your whole account." : told?.env === false ? "Switched off on that machine by REEMOAT_PEER_MESSAGES." : "Its agents can message your other sessions, or, kept apart, only each other.", daemon === null ? "The machine needs to be online to change these." : ""].filter((one) => one !== "").join(" ")}>
+        <FormRow label="Agents may write to each other">
+          <Switch label="Agents may write to each other" on={on} busy={busy} disabled={locked || busy} onChange={() => void save({ agentMessaging: !policy.messaging })} />
+        </FormRow>
+        <FormRow label="Keep this machine's agents apart">
+          <Switch label="Keep this machine's agents apart" on={on && policy.isolated} busy={busy} disabled={!on || locked || busy} onChange={() => void save({ isolated: !policy.isolated })} />
+        </FormRow>
+      </FormGroup>
       {error !== null && <Failed error={error} />}
-    </div>
+    </Stack>
   );
 }

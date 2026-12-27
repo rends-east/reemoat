@@ -1,10 +1,10 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, FIELD, IconButton, Skeleton, TwoStep } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Form, FormGroup, FormRow, Input, ListRow, Stack, Text, TextArea } from "@reemoat/ui";
+import { Button, Empty, Skeleton, TwoStep } from "../../ui/bits";
+import { IconButton } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
-import { AREA, Labelled } from "../automation/Fields";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { Section } from "../people/TeamPage";
@@ -38,21 +38,12 @@ export function ProjectRepos({ projectId }: { projectId: string }): ReactNode {
       ) : list === "failed" ? (
         <Empty failed action={<Button size="sm" onClick={() => void store.git.loadResources(projectId)}>Retry</Button>}>The repositories did not load.</Empty>
       ) : (
-        <>
-          {list.length === 0 ? (
-            <p className="mb-2 text-sm text-muted">None of its own: agents are told of the workspace's.</p>
-          ) : (
-            <ul className="mb-2 divide-y divide-edge rounded-lg border border-edge">
-              {list.map((one) => (
-                <Row key={one.id} resource={one} onEdit={() => setEditing(one)} onRemove={() => remove(one.id)} />
-              ))}
-            </ul>
-          )}
-          <Button size="sm" onClick={() => setEditing("new")}>
-            <Plus size={13} aria-hidden />
-            Add repository
-          </Button>
-        </>
+        <FormGroup {...(list.length === 0 ? { note: "None of its own: agents are told of the workspace's." } : {})}>
+          {list.map((one) => (
+            <Row key={one.id} resource={one} onEdit={() => setEditing(one)} onRemove={() => remove(one.id)} />
+          ))}
+          <FormRow kind="act" label="Add repository" onPress={() => setEditing("new")} />
+        </FormGroup>
       )}
       {editing !== null && <ResourceForm projectId={projectId} old={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </Section>
@@ -68,24 +59,18 @@ function Row({ resource, onEdit, onRemove }: { resource: Resource; onEdit: () =>
     resource.sparsePaths === null ? "" : `only ${resource.sparsePaths.join(", ")}`,
   ].filter((one) => one !== "");
   return (
-    <li className="flex flex-wrap items-center gap-x-1 px-3 py-2">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm wrap-anywhere">
-          <Outside url={resource.url}>{resource.url}</Outside>
-        </p>
-        {more.length > 0 && <p className="text-xs text-muted wrap-anywhere">{more.join(" · ")}</p>}
-      </div>
-      {!armed && <IconButton icon={Pencil} label={`Edit ${resource.url}`} size="sm" onClick={onEdit} />}
+    <ListRow title={<Outside url={resource.url}>{resource.url}</Outside>} {...(more.length > 0 && { note: more.join(" · ") })}>
+      {!armed && <IconButton icon={Pencil} label={`Edit ${resource.url}`} onClick={onEdit} />}
       <TwoStep
         armed={armed}
         onArm={setArmed}
         question="Remove this repository?"
         act={{ label: "Remove", danger: true, icon: Trash2 }}
         onAct={onRemove}
-        rest={<IconButton icon={Trash2} label={`Remove ${resource.url}`} size="sm" onClick={() => setArmed(true)} />}
+        rest={<IconButton icon={Trash2} label={`Remove ${resource.url}`} onClick={() => setArmed(true)} />}
         className={armed ? "basis-full" : ""}
       />
-    </li>
+    </ListRow>
   );
 }
 
@@ -113,9 +98,9 @@ function ResourceForm({ projectId, old, onClose }: { projectId: string; old: Res
     }
   };
   const field = (key: keyof ResourceDraft, label: string, hint?: string): ReactNode => (
-    <Labelled label={label} hint={hint}>
-      {(id) => <input {...VERBATIM_FIELD} id={id} value={draft[key]} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} className={`w-full min-w-0 ${FIELD}`} />}
-    </Labelled>
+    <FormGroup {...(hint !== undefined && { note: hint })}>
+      <FormRow label={label} field={<Input bare verbatim label={label} value={draft[key]} onChange={(next) => setDraft({ ...draft, [key]: next })} />} />
+    </FormGroup>
   );
   return (
     <Modal
@@ -124,20 +109,22 @@ function ResourceForm({ projectId, old, onClose }: { projectId: string; old: Res
       footer={
         <>
           <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button size="sm" tone="finish" disabled={busy} onClick={() => void save()}>Save</Button>
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        {field("url", "Address", "http, https or SSH.")}
-        {field("label", "What it is")}
-        {field("ref", "Ref", "A branch, tag or commit to work at.")}
-        {field("defaultBranch", "Default branch")}
-        <Labelled label="Only these folders" hint="One a line. Empty for the whole repository.">
-          {(id) => <textarea {...VERBATIM_FIELD} id={id} rows={2} value={draft.paths} onChange={(event) => setDraft({ ...draft, paths: event.target.value })} className={AREA} />}
-        </Labelled>
-        {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      </div>
+      <Form onSubmit={() => void save()}>
+        <Stack gap="s">
+          {field("url", "Address", "http, https or SSH.")}
+          {field("label", "What it is")}
+          {field("ref", "Ref", "A branch, tag or commit to work at.")}
+          {field("defaultBranch", "Default branch")}
+          <FormGroup note="One a line. Empty for the whole repository.">
+            <FormRow label="Only these folders" long field={<TextArea bare verbatim label="Only these folders" rows={2} value={draft.paths} onChange={(paths) => setDraft({ ...draft, paths })} />} />
+          </FormGroup>
+          {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+        </Stack>
+      </Form>
     </Modal>
   );
 }

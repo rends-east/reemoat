@@ -68,7 +68,7 @@ export function ChatPanel({ chat, onJump, onClose }: { chat: Chat; onJump: (mess
         {pins.length === 0 && <p className="text-xs text-faint">Pin a message to keep it at hand.</p>}
         <ul className="flex flex-col gap-1">
           {pins.map((one) => (
-            <li key={one.id} className="flex items-start gap-1 rounded-lg border border-edge px-2 py-1">
+            <li key={one.id} className="flex items-start gap-1 rounded-lg bg-surface px-2 py-1">
               <button type="button" onClick={() => onJump(one.id)} className="tap min-w-0 flex-1 text-left">
                 <span className="block text-2xs text-faint">{one.by === "person" ? "You" : "Agent"}</span>
                 <span className="line-clamp-2 text-xs wrap-anywhere">{quietLine(one) ?? (plain(one.text) || one.files.map((file) => file.name).join(", "))}</span>

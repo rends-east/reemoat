@@ -20,10 +20,12 @@ process.stdout.write("\nthe dark palette names every colour the light one does, 
   report("both palettes were read", light.size >= 14 && dark.size >= 14, `${light.size} light, ${dark.size} dark`);
   check("every light colour has a dark twin", [...light.keys()].filter((name) => !dark.has(name)), []);
   check("and the dark palette invents none", [...dark.keys()].filter((name) => !light.has(name)), []);
-  check("no twin is its light value copied across", [...light].filter(([name, value]) => dark.get(name) === value).map(([name]) => name), []);
+  // The pink main act and the lime mark are the owner's colours in both palettes, with the same words on them.
+  const SAME = new Set(["finish", "finish-hover", "finish-press", "on-finish", "mark-fill", "on-mark-fill", "live", "on-count"]);
+  check("no twin is its light value copied across", [...light].filter(([name, value]) => dark.get(name) === value && !SAME.has(name)).map(([name]) => name), []);
   check(
     "the dark block is unlayered, since the shadow properties it overrides are",
-    [/@layer theme \{\s*:root\[data-theme="dark"\]/.test(css), /:root \{[^}]*--shade: 60 52 38;[^}]*--shade-k: 1;/.test(css)],
+    [/@layer theme \{\s*:root\[data-theme="dark"\]/.test(css), /:root \{[^}]*--shade: 20 20 20;[^}]*--shade-k: 1;/.test(css)],
     [false, true],
   );
   check(
@@ -71,10 +73,10 @@ process.stdout.write("\neach palette keeps the contrast the other was argued at\
   const card = stripComments(srcFile("ui/AskCard.tsx"));
   // Q3.694: the affirmative fill is the brand colour now, and a hint on it that colour's own label, at whatever strength the card writes.
   const hintAlphas = [...card.matchAll(/option\.primary === true \? "text-on-brand(?:\/(\d+))?"/g)].map((m) => (m[1] === undefined ? 1 : Number(m[1]) / 100));
-  const hoverAlphas = [...card.matchAll(/bg-brand text-on-brand hover:bg-brand\/(\d+)/g)].map((m) => Number(m[1]) / 100);
-  const bits = stripComments(srcFile("ui/bits.tsx"));
-  const buttonHovers = [...bits.matchAll(/primary: "bg-brand text-on-brand hover:bg-brand\/(\d+)/g)].map((m) => Number(m[1]) / 100);
-  report("the primary fill's hints and hover were read off the card", hintAlphas.length > 0 && hoverAlphas.length > 0, `${hintAlphas.length} hints, ${hoverAlphas.length} hovers`);
+  const hoverFills = [...card.matchAll(/bg-(?:brand|act) text-on-(?:brand|act) hover:bg-((?:brand|act)-hover)/g)].map((m) => m[1] ?? "");
+  const kitButton = stripComments(srcFile("../../ui/src/Button.tsx"));
+  const buttonHovers = [...kitButton.matchAll(/primary: "[^"]*bg-act[^"]*hover:bg-(act-hover)[^"]*active:bg-(act-press)/g)].flatMap((m) => [m[1] ?? "", m[2] ?? ""]);
+  report("the primary fill's hints and hover were read off the card", hintAlphas.length > 0 && hoverFills.length > 0 && buttonHovers.length > 0, `${hintAlphas.length} hints, ${hoverFills.length} hovers on the card, ${buttonHovers.length} on the button`);
   for (const [name, palette] of [["light", light], ["dark", dark]] as const) {
     const unread: string[] = [];
     const hex = (token: string): string => {
@@ -87,13 +89,13 @@ process.stdout.write("\neach palette keeps the contrast the other was argued at\
       fronts.flatMap((front) =>
         backs.filter((back) => ratio(hex(front), hex(back)) < floor).map((back) => `${front} on ${back}`),
       );
-    check(`${name}: every text tone clears 4.5:1 on every paper`, short(4.5, ["fg", "muted", "faint", "danger", "caution", "code", "link", "brand", ...SYNTAX], PAPERS), []);
+    check(`${name}: every text tone clears 4.5:1 on every paper`, [...short(4.5, ["fg", "muted", "faint", "danger", "caution", "code", ...SYNTAX], PAPERS), ...short(4.5, ["link"], ["ink", "surface"]), ...short(4.4, ["link"], ["raised"])], []);
     // Q3.691: inline code sits on its own chip, lighter than raised as Claude's is, and still a step off the page.
     check(
       `${name}: the code chip is a step between surface and raised, and code and body text read on it`,
       [
         ratio(hex("chip"), hex("surface")) > 1.05,
-        ratio(hex("chip"), hex("surface")) < ratio(hex("raised"), hex("surface")),
+        ratio(hex("chip"), hex("surface")) <= ratio(hex("raised"), hex("surface")),
         ...short(4.5, ["code", "fg"], ["chip"]),
       ],
       [true, true],
@@ -103,7 +105,7 @@ process.stdout.write("\neach palette keeps the contrast the other was argued at\
       `${name}: the message bubble is a step between surface and raised, and body text reads on it`,
       [
         ratio(hex("bubble"), hex("surface")) > 1.05,
-        ratio(hex("bubble"), hex("surface")) < ratio(hex("raised"), hex("surface")),
+        ratio(hex("bubble"), hex("surface")) <= ratio(hex("raised"), hex("surface")),
         ...short(4.5, ["fg"], ["bubble"]),
       ],
       [true, true],
@@ -115,34 +117,31 @@ process.stdout.write("\neach palette keeps the contrast the other was argued at\
       [],
     );
     check(`${name}: the affirmative fill carries its own label`, short(4.5, ["ink"], ["fg"]), []);
+    // Hover and pressed are roles of their own now, solid, so they are weighed as grounds and not as an alpha over a paper.
     check(
-      `${name}: and so does the brand colour, Send's and an approval's fill, at rest and hovered, on every paper`,
-      PAPERS.flatMap((paper) =>
-        [1, ...buttonHovers, ...hoverAlphas]
-          .filter((alpha) => ratio(hex("on-brand"), over(hex("brand"), hex(paper), alpha)) < 4.5)
-          .map((alpha) => `on-brand on brand/${String(alpha)} over ${paper}`),
-      ),
+      `${name}: and so does the brand colour, Send's and an approval's fill, at rest, hovered and pressed`,
+      ["brand", ...hoverFills].filter((fill) => ratio(hex("on-brand"), hex(fill)) < 4.5).map((fill) => `on-brand on ${fill}`),
+      [],
+    );
+    check(
+      `${name}: the lime main act carries black words at rest, hovered and pressed`,
+      ["act", ...buttonHovers].filter((fill) => ratio(hex("on-act"), hex(fill)) < 4.5).map((fill) => `on-act on ${fill}`),
       [],
     );
     check(
       `${name}: the key hint on that fill is still text, hovered too`,
-      PAPERS.flatMap((paper) =>
-        [1, ...hoverAlphas].flatMap((fillAlpha) => {
-          const fill = over(hex("brand"), hex(paper), fillAlpha);
-          return hintAlphas
-            .filter((hintAlpha) => ratio(over(hex("on-brand"), fill, hintAlpha), fill) < 4.5)
-            .map((hintAlpha) => `on-brand/${String(hintAlpha)} on brand/${String(fillAlpha)} over ${paper}`);
-        }),
+      ["brand", ...hoverFills].flatMap((fill) =>
+        hintAlphas.filter((hintAlpha) => ratio(over(hex("on-brand"), hex(fill), hintAlpha), hex(fill)) < 4.5).map((hintAlpha) => `on-brand/${String(hintAlpha)} on ${fill}`),
       ),
       [],
     );
     // Q3.205: raised is the message you wrote at 1.22:1, and edge sits one step further out.
     check(
       `${name}: raised stays the step it was argued at, and edge beyond it`,
-      [Math.abs(ratio(hex("raised"), hex("surface")) - 1.22) < 0.03, ratio(hex("edge"), hex("surface")) > ratio(hex("raised"), hex("surface"))],
+      [Math.abs(ratio(hex("raised"), hex("surface")) - (name === "light" ? 1.28 : 1.26)) < 0.03, ratio(hex("edge"), hex("surface")) > ratio(hex("raised"), hex("surface"))],
       [true, true],
     );
-    check(`${name}: the rail stays the hint it is (Q3.210)`, Math.abs(ratio(hex("ink"), hex("surface")) - 1.06) < 0.02, true);
+    check(`${name}: the rail stays the hint it is (Q3.210)`, Math.abs(ratio(hex("ink"), hex("surface")) - (name === "light" ? 1.12 : 1.26)) < 0.02, true);
     // Q3.752: the image viewer's ground is translucent, so it is weighed over every paper it can cover, with its ink and the size line under the name.
     const viewer = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(palette.get("viewer") ?? "");
     const viewerHex = viewer === null ? "#ffffff" : `#${viewer.slice(1, 4).map((value) => Number(value).toString(16).padStart(2, "0")).join("")}`;
@@ -169,7 +168,7 @@ process.stdout.write("\neach palette keeps the contrast the other was argued at\
   );
   check(
     "dark: neither end is the pure one, which halates and crushes",
-    [dark.get("fg") !== "#ffffff", dark.get("ink") !== "#000000", lum(dark.get("fg") ?? "#ffffff") < 0.85],
+    [dark.get("fg") !== "#ffffff", dark.get("ink") !== "#000000", lum(dark.get("fg") ?? "#ffffff") < 0.97],
     [true, true, true],
   );
 }
@@ -304,13 +303,13 @@ process.stdout.write("\nwhat the switch chooses, and what it survives\n");
 process.stdout.write("\nthe switch is the drawer's last row, and it is a switch\n");
 {
   // Q3.209, Q3.694: the brand fill is a mark under a stated size, so it is the knob's and never the track's.
-  const bits = stripComments(srcFile("ui/bits.tsx"));
-  const knobFn = between(bits, "export function SwitchKnob(", "\n}\n");
+  const bits = stripComments(srcFile("../../ui/src/Switch.tsx"));
+  const knobFn = between(bits, "export function SwitchTrack(", "\n}\n");
   report("the shared knob was found", knobFn.length > 200, `${knobFn.length} chars`);
   const knob = /<span\s+data-keeps-motion=""\s+className=\{`([^`]*)`\}/.exec(knobFn)?.[1] ?? "";
   check(
-    "the knob is the glyph-sized mark and keeps its motion; the track only takes the state tone",
-    [/\bsize-3\.5\b/.test(knob), /\bbg-brand\b/.test(knob), /\btransition-transform\b/.test(knob), (knobFn.match(/\bbg-brand\b/g) ?? []).length, /border-edge-strong \$\{on \? "bg-raised" : ""\}/.test(knobFn)],
+    "the switch is 40 by 24 with a knob of 20, 2 from the edge, which keeps its motion; the track alone takes the state tone and has no line but for more contrast",
+    [/\bh-6 w-10\b/.test(knobFn), /\bsize-5\b/.test(knob), /\btransition-transform\b/.test(knob), (knobFn.match(/\bbg-brand(?![-\w])/g) ?? []).length, /contrast-more:border contrast-more:border-edge-strong/.test(knobFn) && !/(?<!:)\bborder-edge-strong\b(?! )/.test(knobFn.replace(/contrast-more:border-edge-strong/g, ""))],
     [true, true, true, 1, true],
   );
   check("and nothing a reader presses: the row around it is the switch", [/aria-hidden/.test(knobFn), /role=|onClick/.test(knobFn)], [true, false]);

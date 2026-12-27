@@ -1,10 +1,10 @@
 /* This page's own lines and headings; unlayered, so it wins over index.css's theme layer. data-theme is set as index.css expects (Q3.669). */
 :root {
-  --color-edge-strong: #87837e;
+  --color-edge-strong: #777c83;
 }
 
 :root[data-theme="dark"] {
-  --color-edge-strong: #74716d;
+  --color-edge-strong: #8a9099;
 }
 
 .uppercase {

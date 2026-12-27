@@ -1,6 +1,9 @@
-import { ChevronRight, Folder } from "lucide-react";
-import { useState, useSyncExternalStore, type DragEvent, type ReactNode } from "react";
-import { Button, FIELD, Icon, RowAction, RowMenu } from "../../ui/bits";
+import { Folder, FolderPlus, Move, Pencil, Trash2 } from "lucide-react";
+import { Fragment, useState, useSyncExternalStore, type DragEvent, type ReactNode } from "react";
+import { PanelRow, Confirm, Text } from "@reemoat/ui";
+import type { MenuItem } from "../../ui/kit/menuModel";
+import { RowActions } from "../../ui/kit/RowActions";
+import { Button, FIELD, RowAction, RowMenu } from "../../ui/bits";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { rightsOf } from "../roles";
@@ -68,86 +71,60 @@ export const draggedProject = (project: Project, writes: boolean): { draggable: 
   onDragStart: (event) => event.dataTransfer.setData(DRAGGED, project.id),
 });
 
-/** Folders that open and close, then the projects of the same level. */
-export function FolderTree({ projects, row, className = "" }: { projects: Project[]; row: (project: Project, menu: ReactNode) => ReactNode; className?: string }): ReactNode {
+/** Folders that open and close, then the projects of the same level. `row` draws a project at a depth, and is given the menu rows that file it. */
+export function FolderTree({ projects, row }: { projects: Project[]; row: (project: Project, menu: MenuItem[], depth: 0 | 1 | 2 | 3 | 4) => ReactNode }): ReactNode {
   const { state } = useApp();
   const writes = rightsOf(state.workspace?.role).write;
   const { shut, toggle } = useShut(state.workspace?.id ?? "");
   const [asking, setAsking] = useState<Asking | null>(null);
   // A guest is told of no folders.
   const folders = state.folders;
+  const at = (depth: number): 0 | 1 | 2 | 3 | 4 => Math.min(4, depth) as 0 | 1 | 2 | 3 | 4;
   const level = (shelf: Shelf, depth: number): ReactNode => (
     <>
       {shelf.folders.map((branch) => {
         const open = !shut.includes(branch.folder.id);
         return (
-          <li key={branch.folder.id}>
-            <FolderRow folder={branch.folder} depth={depth} open={open} writes={writes} onToggle={() => toggle(branch.folder.id)} ask={setAsking} />
-            {open && <ul>{level(branch, depth + 1)}</ul>}
-          </li>
+          <Fragment key={branch.folder.id}>
+            <FolderRow folder={branch.folder} depth={at(depth)} open={open} writes={writes} onToggle={() => toggle(branch.folder.id)} ask={setAsking} />
+            {open && level(branch, depth + 1)}
+          </Fragment>
         );
       })}
       {shelf.projects.map((project) => (
-        <li key={project.id} style={{ paddingLeft: depth * 12 }}>
-          {row(
-            project,
-            writes && folders.length > 0 && (
-              <RowMenu label={`Folder of ${project.name}`}>
-                {(close) => (
-                  <RowAction
-                    label="Move to folder…"
-                    onClick={() => {
-                      close();
-                      setAsking({ what: "file", project });
-                    }}
-                  />
-                )}
-              </RowMenu>
-            ),
-          )}
-        </li>
+        <Fragment key={project.id}>
+          {row(project, writes && folders.length > 0 ? [{ kind: "act", label: "Move to folder…", icon: Folder, onPick: () => setAsking({ what: "file", project }) }] : [], at(depth))}
+        </Fragment>
       ))}
     </>
   );
   return (
     <>
-      <ul className={className}>{level(shelve(folders, projects), 0)}</ul>
+      {level(shelve(folders, projects), 0)}
       {asking !== null && <FolderDialog asking={asking} onClose={() => setAsking(null)} />}
     </>
   );
 }
 
-function FolderRow({ folder, depth, open, writes, onToggle, ask }: { folder: ProjectFolder; depth: number; open: boolean; writes: boolean; onToggle: () => void; ask: (asking: Asking) => void }): ReactNode {
+function FolderRow({ folder, depth, open, writes, onToggle, ask }: { folder: ProjectFolder; depth: 0 | 1 | 2 | 3 | 4; open: boolean; writes: boolean; onToggle: () => void; ask: (asking: Asking) => void }): ReactNode {
   const drop = useDrop(folder.id);
-  const item = (close: () => void, words: string, asking: Asking): ReactNode => (
-    <RowAction
-      label={words}
-      onClick={() => {
-        close();
-        ask(asking);
-      }}
-    />
-  );
+  const items = (): MenuItem[] => [
+    { kind: "act", label: "New folder inside", icon: FolderPlus, onPick: () => ask({ what: "new", parentId: folder.id }) },
+    { kind: "act", label: "Rename", icon: Pencil, onPick: () => ask({ what: "rename", folder }) },
+    { kind: "act", label: "Move to…", icon: Move, onPick: () => ask({ what: "move", folder }) },
+    { kind: "line" },
+    { kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: () => ask({ what: "delete", folder }) },
+  ];
   return (
-    <div {...(writes ? drop.on : {})} style={{ paddingLeft: depth * 12 }} className={`flex items-center rounded-md ${drop.over ? "outline-2 outline-edge-strong" : ""}`}>
-      <button type="button" aria-expanded={open} onClick={onToggle} className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-raised [@media(pointer:coarse)]:min-h-11">
-        <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
-        <Icon as={Folder} size={14} className="text-muted" />
-        <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-      </button>
-      {writes && (
-        <RowMenu label={`Folder ${folder.name}`}>
-          {(close) => (
-            <>
-              {item(close, "New folder inside", { what: "new", parentId: folder.id })}
-              {item(close, "Rename", { what: "rename", folder })}
-              {item(close, "Move to…", { what: "move", folder })}
-              {item(close, "Delete", { what: "delete", folder })}
-            </>
-          )}
-        </RowMenu>
-      )}
-    </div>
+    <PanelRow
+      expanded={open}
+      open={open}
+      onPress={onToggle}
+      label={folder.name}
+      indent={depth}
+      drop={drop.over}
+      {...(writes && { drag: drop.on, actions: <RowActions label={`Folder ${folder.name}`} items={items} /> })}
+    />
   );
 }
 
@@ -184,7 +161,7 @@ export function FolderDialog({ asking, onClose }: { asking: Asking; onClose: () 
       void done((w) => (asking.what === "new" ? store.client.createProjectFolder(w, name.trim(), asking.parentId) : store.client.renameProjectFolder(w, asking.folder.id, name.trim())));
     };
     return (
-      <Modal title={asking.what === "new" ? "New folder" : "Rename folder"} onClose={onClose} footer={<Button size="sm" tone="primary" disabled={name.trim() === ""} onClick={save}>Save</Button>}>
+      <Modal title={asking.what === "new" ? "New folder" : "Rename folder"} onClose={onClose} footer={<Button size="sm" tone="finish" disabled={name.trim() === ""} onClick={save}>Save</Button>}>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -198,9 +175,9 @@ export function FolderDialog({ asking, onClose }: { asking: Asking; onClose: () 
   }
   if (asking.what === "delete") {
     return (
-      <Modal title={`Delete “${asking.folder.name}”?`} onClose={onClose} footer={<Button size="sm" tone="primary" onClick={() => void done((w) => store.client.deleteProjectFolder(w, asking.folder.id))}>Delete</Button>}>
-        <p className="text-sm">{deleteWords(state.folders, state.projects, asking.folder)}</p>
-      </Modal>
+      <Confirm title={`Delete “${asking.folder.name}”?`} confirm="Delete" danger onClose={onClose} onConfirm={() => void done((w) => store.client.deleteProjectFolder(w, asking.folder.id))}>
+        <Text as="p">{deleteWords(state.folders, state.projects, asking.folder)}</Text>
+      </Confirm>
     );
   }
   const current = asking.what === "move" ? asking.folder.parentId : (asking.project.folderId ?? null);

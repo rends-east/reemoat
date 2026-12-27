@@ -1,23 +1,22 @@
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText } from "../../http.js";
-import { Icon } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { FormGroup, FormRow, Icon, Inline, Text, TextArea } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context.js";
 import { ABOUT_MAX, aboutSaver, type SaveState } from "../aboutSave.js";
-import { SettingsCard, SettingsGroup } from "../settings/kit.js";
+import { SettingsGroup } from "../settings/kit.js";
 
 const SAID: Record<SaveState, ReactNode> = {
   idle: null,
   saving: "Saving…",
   saved: (
-    <span className="inline-flex items-center gap-1">
-      <Icon as={Check} size={12} />
+    <Inline gap="2xs">
+      <Icon as={Check} size={14} />
       Saved
-    </span>
+    </Inline>
   ),
-  failed: <span className="text-danger">Couldn’t save</span>,
+  failed: <Text role="small" tone="danger">Couldn’t save</Text>,
 };
 
 export function AboutYou(): ReactNode {
@@ -45,29 +44,29 @@ export function AboutYou(): ReactNode {
 
   const over = (text?.length ?? 0) > ABOUT_MAX;
   return (
-    <SettingsGroup title="About you" note="Shared automatically with agents you work with." action={<span role="status" className="text-xs text-muted">{SAID[state]}</span>}>
-      <SettingsCard>
-        <div className="p-3">
-          <textarea
-            {...VERBATIM_FIELD}
-            rows={4}
-            value={text ?? ""}
-            disabled={text === null}
-            aria-label="About you"
-            aria-invalid={over}
-            placeholder={lost ? "This did not load. Open the page again." : "For example: what you do, what you know well, how you like answers."}
-            onChange={(event) => {
-              setText(event.target.value);
-              saver.current?.type(event.target.value);
-            }}
-            onBlur={() => void saver.current?.flush()}
-            className="w-full resize-y rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none"
-          />
-          <p className={`mt-1 text-right text-2xs tabular-nums ${over ? "text-danger" : "text-faint"}`}>
-            {text?.length ?? 0}/{ABOUT_MAX}
-          </p>
-        </div>
-      </SettingsCard>
+    <SettingsGroup title="About you" note="Shared automatically with agents you work with." action={<span role="status"><Text role="small" tone="muted">{SAID[state]}</Text></span>}>
+      <FormGroup>
+        <FormRow
+          label={
+            <TextArea
+              bare
+              label="About you"
+              rows={4}
+              maxLength={ABOUT_MAX}
+              value={text ?? ""}
+              disabled={text === null}
+              invalid={over}
+              verbatim
+              placeholder={lost ? "This did not load. Open the page again." : "What you do, what you know well, how you like answers."}
+              onChange={(next) => {
+                setText(next);
+                saver.current?.type(next);
+              }}
+              onBlur={() => void saver.current?.flush()}
+            />
+          }
+        />
+      </FormGroup>
     </SettingsGroup>
   );
 }

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CHECKBOX } from "../../ui/kit/Field";
+import { Checkbox, FormGroup, FormRow, Stack } from "@reemoat/ui";
 import { useApp } from "../context";
 import type { Visibility } from "./types";
 
@@ -15,32 +15,29 @@ export function Audience({ value, creator, onChange }: { value: Seen; creator: s
   const { state } = useApp();
   const people = state.members.filter((one) => one.role !== "guest" && one.userId !== creator);
   const choice = (visibility: Visibility, words: string): ReactNode => (
-    <label className="flex min-h-9 items-center gap-2 text-sm">
-      <input type="radio" name="skill-visibility" className={CHECKBOX} checked={value.visibility === visibility} onChange={() => onChange({ ...value, visibility })} />
-      {words}
-    </label>
+    <FormRow kind="choose" chosen={value.visibility === visibility} label={words} onPress={() => onChange({ ...value, visibility })} />
   );
   return (
-    <fieldset>
-      <legend className="sr-only">Who sees it</legend>
-      {choice("workspace", "Everybody in the workspace")}
-      {choice("members", "Only picked people (its creator and admins always do)")}
+    <Stack gap="s">
+      <FormGroup>
+        {choice("workspace", "Everybody in the workspace")}
+        {choice("members", "Only picked people (its creator and admins always do)")}
+      </FormGroup>
       {value.visibility === "members" && (
-        <div role="group" aria-label="People who see it" className="ml-6 max-h-48 overflow-y-auto">
+        <FormGroup title="People who see it">
           {people.map((one) => (
-            <label key={one.userId} className="flex min-h-9 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className={CHECKBOX}
+            <FormRow key={one.userId} label={one.name || one.email || "Somebody"}>
+              <Checkbox
+                hideLabel
+                label={one.name || one.email || "Somebody"}
                 checked={value.people.includes(one.userId)}
-                onChange={(event) => onChange({ ...value, people: event.target.checked ? [...value.people, one.userId] : value.people.filter((id) => id !== one.userId) })}
+                onChange={(on) => onChange({ ...value, people: on ? [...value.people, one.userId] : value.people.filter((id) => id !== one.userId) })}
               />
-              <span className="min-w-0 truncate">{one.name || one.email || "Somebody"}</span>
-            </label>
+            </FormRow>
           ))}
-          {people.length === 0 && <p className="text-xs text-muted">There is nobody else to pick.</p>}
-        </div>
+          {people.length === 0 && <FormRow label="There is nobody else to pick." />}
+        </FormGroup>
       )}
-    </fieldset>
+    </Stack>
   );
 }

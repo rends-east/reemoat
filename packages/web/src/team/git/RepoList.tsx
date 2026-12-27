@@ -1,11 +1,10 @@
 import { Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, FIELD } from "../../ui/bits";
+import { Form, FormGroup, FormRow, Input, List, ListRow, Stack, Text, TextArea } from "@reemoat/ui";
+import { Button } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import { ConfirmAct } from "../settings/kit";
-import { VERBATIM_FIELD } from "../../ui/composing";
 import { toast } from "../../ui/Toast";
-import { AREA, Labelled } from "../automation/Fields";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import type { Workspace } from "../types";
@@ -23,15 +22,15 @@ export function RepoList({ workspace, writes }: { workspace: Workspace; writes: 
     if (error !== null) toast("error", error);
   };
   return (
-    <div>
+    <Stack gap="s">
       {repos.length === 0 ? (
-        <p className="mb-2 text-sm text-muted">No repositories yet.</p>
+        <Text role="small" tone="muted" as="p">No repositories yet.</Text>
       ) : (
-        <ul className="mb-2 divide-y divide-edge rounded-lg border border-edge bg-surface">
+        <List label="Repositories">
           {repos.map((repo, at) => (
             <Row key={repo.url} repo={repo} writes={writes} onEdit={() => setEditing(at)} onRemove={() => remove(at)} />
           ))}
-        </ul>
+        </List>
       )}
       {writes && (
         <Button size="sm" tone="ghost" onClick={() => setEditing("new")}>
@@ -40,7 +39,7 @@ export function RepoList({ workspace, writes }: { workspace: Workspace; writes: 
         </Button>
       )}
       {editing !== null && <RepoForm workspace={workspace} at={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
-    </div>
+    </Stack>
   );
 }
 
@@ -48,25 +47,25 @@ function Row({ repo, writes, onEdit, onRemove }: { repo: Repo; writes: boolean; 
   const [asking, setAsking] = useState(false);
   const more = [repo.description ?? "", repo.sparsePaths === undefined ? "" : `only ${repo.sparsePaths.join(", ")}`].filter((one) => one !== "");
   return (
-    <li className="group/row relative flex flex-wrap items-center gap-x-1 px-3 py-2 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm wrap-anywhere">
-          <Outside url={repo.url}>{repo.url}</Outside>
-        </p>
-        {more.length > 0 && <p className="text-xs text-muted wrap-anywhere">{more.join(" · ")}</p>}
-      </div>
-      {writes && (
-        <RowActions
-          label={`Actions for ${repo.url}`}
-          items={[
-            { kind: "act", label: "Edit…", onPick: onEdit },
-            { kind: "line" },
-            { kind: "act", label: "Remove…", danger: true, onPick: () => setAsking(true) },
-          ]}
-        />
-      )}
+    <>
+      <ListRow
+        title={<Outside url={repo.url}>{repo.url}</Outside>}
+        {...(more.length > 0 && { note: more.join(" · ") })}
+        {...(writes && {
+          menu: (
+            <RowActions
+              label={`Actions for ${repo.url}`}
+              items={[
+                { kind: "act", label: "Edit…", onPick: onEdit },
+                { kind: "line" },
+                { kind: "act", label: "Remove…", danger: true, onPick: () => setAsking(true) },
+              ]}
+            />
+          ),
+        })}
+      />
       {asking && <ConfirmAct title="Remove it from the list?" words={repo.url} act="Remove" icon={X} onAct={() => void onRemove()} onClose={() => setAsking(false)} />}
-    </li>
+    </>
   );
 }
 
@@ -94,22 +93,24 @@ function RepoForm({ workspace, at, onClose }: { workspace: Workspace; at: number
       footer={
         <>
           <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button size="sm" tone="finish" disabled={busy} onClick={() => void save()}>Save</Button>
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <Labelled label="Address" hint="http, https or SSH.">
-          {(id) => <input {...VERBATIM_FIELD} id={id} value={draft.url} onChange={(event) => setDraft({ ...draft, url: event.target.value })} className={`w-full min-w-0 ${FIELD}`} />}
-        </Labelled>
-        <Labelled label="What it is">
-          {(id) => <input id={id} maxLength={2000} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} className={`w-full min-w-0 ${FIELD}`} />}
-        </Labelled>
-        <Labelled label="Only these folders" hint="One a line. Empty for the whole repository.">
-          {(id) => <textarea {...VERBATIM_FIELD} id={id} rows={2} value={draft.paths} onChange={(event) => setDraft({ ...draft, paths: event.target.value })} className={AREA} />}
-        </Labelled>
-        {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      </div>
+      <Form onSubmit={() => void save()}>
+        <Stack gap="s">
+          <FormGroup note="http, https or SSH.">
+            <FormRow label="Address" field={<Input bare verbatim label="Address" value={draft.url} onChange={(url) => setDraft({ ...draft, url })} />} />
+          </FormGroup>
+          <FormGroup>
+            <FormRow label="What it is" field={<Input bare label="What it is" maxLength={2000} value={draft.description} onChange={(description) => setDraft({ ...draft, description })} />} />
+          </FormGroup>
+          <FormGroup note="One a line. Empty for the whole repository.">
+            <FormRow label="Only these folders" long field={<TextArea bare verbatim label="Only these folders" rows={2} value={draft.paths} onChange={(paths) => setDraft({ ...draft, paths })} />} />
+          </FormGroup>
+          {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+        </Stack>
+      </Form>
     </Modal>
   );
 }

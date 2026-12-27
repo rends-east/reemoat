@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Folder } from "lucide-react";
-import { Button, Icon } from "../../ui/bits";
+import { Button as KitButton, Inline } from "@reemoat/ui";
+import { Icon } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
@@ -65,10 +66,12 @@ export function AskAgent({ tabs, preset, onClose }: { tabs: ReactNode; preset: {
         />
       }
       foot={
-        <Button size="sm" tone="primary" type="submit" disabled={held}>
-          Ask
-          <span aria-hidden className="text-2xs opacity-70 [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
-        </Button>
+        <KitButton wide kind="finish" type="submit" disabled={held} busy={busy}>
+          <Inline gap="xs">
+            <span>Ask</span>
+            <span aria-hidden className="text-2xs [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
+          </Inline>
+        </KitButton>
       }
       onSubmit={() => void ask()}
     />

@@ -1,6 +1,7 @@
+import { Stack, Segments } from "@reemoat/ui";
 import { Ellipsis, Lock, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Empty, Icon, IconButton, tabPill } from "../../ui/bits";
+import { Button, Empty, Icon, IconButton } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
 import { Table } from "../../ui/kit/Table";
 import { LeadChat } from "../checkins/LeadChat";
@@ -52,11 +53,9 @@ export function ProjectsPage(): ReactNode {
       </PageHeader>
       <PageBody wide>
         {greeted !== null && <LeadChat chatId={greeted.chatId} project={greeted.project} onClose={() => setGreeted(null)} />}
+        <Stack gap="s">
         {(shelved > 0 || archived) && (
-          <div role="group" aria-label="Which projects" className="mb-3 flex gap-1">
-            <button type="button" aria-pressed={!archived} onClick={() => setArchived(false)} className={tabPill(!archived)}>Active</button>
-            <button type="button" aria-pressed={archived} onClick={() => setArchived(true)} className={tabPill(archived)}>Archived ({shelved})</button>
-          </div>
+          <Segments label="Which projects" items={[{ value: "active", label: "Active" }, { value: "archived", label: `Archived (${shelved})` }]} value={archived ? "archived" : "active"} onChange={(next) => setArchived(next === "archived")} />
         )}
         {shown.length === 0 && (archived || state.folders.length === 0) ? (
           <Empty action={rights.write && !archived ? <Button size="sm" onClick={() => setMaking(true)}>New project</Button> : undefined}>
@@ -73,6 +72,7 @@ export function ProjectsPage(): ReactNode {
         ) : (
           <ProjectTable projects={shown} />
         )}
+        </Stack>
         {rights.joinPrivate && <Closed />}
       </PageBody>
       {making && <NewProject onClose={() => setMaking(false)} onGreeted={setGreeted} />}
@@ -94,16 +94,22 @@ function Closed(): ReactNode {
   if (hidden.length === 0) return null;
   return (
     <Section title="Private projects you are not in">
-      <ul className="divide-y divide-edge rounded-lg border border-edge">
+      <ul className="divide-y divide-edge rounded-lg bg-surface">
         {hidden.map((project) => (
-          <li key={project.id} className="flex items-center gap-2 px-3 py-2">
-            <Icon as={Lock} size={13} className="text-muted" />
+          <li key={project.id} className="flex items-center gap-2 px-3 py-3">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{project.name}</span>
+              <span className="flex items-center gap-1 text-sm font-medium">
+                <span className="truncate">{project.name}</span>
+                <span className="inline-flex shrink-0">
+                  <Icon as={Lock} size={13} className="text-muted" />
+                  <span className="sr-only">Private</span>
+                </span>
+              </span>
               <span className="block truncate text-xs text-muted">{project.people.map((one) => one.name || one.email).join(", ") || "Nobody"}</span>
             </span>
             <Button
               size="sm"
+              tone="ghost"
               onClick={() =>
                 void store.act((id) => store.client.joinProject(id, project.id)).then(async (done) => {
                   if (!done) return;

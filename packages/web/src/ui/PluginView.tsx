@@ -123,7 +123,7 @@ const Row = memo(function Row({
           {row.tone !== null && <Dot tone={row.tone === "ok" ? "on" : row.tone === "warn" ? "pending" : "off"} />}
           <span className="min-w-0 text-sm break-words">{row.title}</span>
           {row.badge !== null && (
-            <span className="shrink-0 rounded border border-edge px-1 text-2xs text-muted">{row.badge}</span>
+            <span className="shrink-0 rounded px-1 text-2xs text-muted bg-fill">{row.badge}</span>
           )}
         </div>
         {row.subtitle !== null && <p className="text-xs break-words text-muted">{row.subtitle}</p>}

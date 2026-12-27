@@ -1,15 +1,12 @@
-import { DayTime } from "../DayTime";
+import { Button as KitButton, Checkbox, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Switch, Text, TextArea } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Dropdown, FIELD } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { CHECKBOX, FIELD_LABEL } from "../../ui/kit/Field";
 import { agentItems, AssigneeLabel } from "../board/Assign";
 import { useApp } from "../context";
-import { ago, Modal, useStatuses } from "../parts";
+import { ago, useStatuses } from "../parts";
 import { liveStatuses, statusName } from "../statuses";
 import type { Task } from "../types";
-import { AREA, Choice, Labelled, Pick, ScheduleFields } from "./Fields";
+import { ScheduleFields } from "./Fields";
 import { HOW_NAME, wakeBody, wakeDraft, type Unit, type WakeDraft } from "./form";
 import type { Wakeup } from "./types";
 import { EVENT_NAME } from "./words";
@@ -30,7 +27,6 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
   const set = (patch: Partial<WakeDraft>): void => setDraft((held) => ({ ...held, ...patch }));
   const agents = agentItems(state.agents.filter((one) => !one.archived), false).slice(1);
   const waits = draft.how === "event" || draft.how === "condition";
-  const repeats = draft.how === "every" || draft.how === "cron" || (waits && draft.repeat);
 
   const save = async (): Promise<void> => {
     const w = state.workspace?.id;
@@ -51,116 +47,90 @@ export function WakeForm({ task, old, onClose }: { task: Task; old: Wakeup | nul
     }
   };
 
-  const span = (label: string, amount: string, unit: Unit, onAmount: (next: string) => void, onUnit: (next: Unit) => void): ReactNode => (
-    <div className="grid grid-cols-2 gap-2">
-      <Labelled label={label}>{(id) => <input id={id} type="number" min={1} value={amount} onChange={(event) => onAmount(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}</Labelled>
-      <Pick label="Unit" items={units} value={unit} onChange={(next) => onUnit(next as Unit)} />
-    </div>
+  const pick = (label: string, items: { value: string; label: string }[], value: string, onChange: (next: string) => void, shown?: string): ReactNode => (
+    <FormRow label={label}>
+      <QuietPick label={label} value={value} items={items} onChange={onChange} look="words" align="right" trigger={<span>{shown ?? items.find((one) => one.value === value)?.label ?? "Choose"}</span>} />
+    </FormRow>
   );
+  const span = (label: string, amount: string, unit: Unit, onAmount: (next: string) => void, onUnit: (next: Unit) => void): ReactNode => (
+    <>
+      <FormRow label={label} field={<Input bare verbatim type="text" label={label} value={amount} onChange={(next) => onAmount(next.replace(/\D/g, ""))} />} />
+      {pick("Unit", units, unit, (next) => onUnit(next as Unit))}
+    </>
+  );
+  const agent = state.agents.find((one) => one.id === draft.agentId);
+  const live = liveStatuses(statuses);
+  const whens = (Object.keys(HOW_NAME) as (keyof typeof HOW_NAME)[]).map((one) => ({ value: one, label: HOW_NAME[one] }));
+  const byItems = [
+    { value: "", label: "Anyone" },
+    ...state.members.map((one) => ({ value: `actor:${one.userId}`, label: one.name })),
+    ...state.agents.map((one) => ({ value: one.id, label: one.name })),
+    ...(state.runs.get(task.id) ?? []).map((run) => ({ value: `run:${run.id}`, label: `The run of ${state.agents.find((one) => one.id === run.agentId)?.name ?? "an agent"}, ${ago(run.queuedAt)}` })),
+  ];
+  const deadlines = [
+    ...(draft.how === "every" || draft.how === "cron" ? [] : [{ value: "none", label: "None" }]),
+    ...(old?.deadline != null && old.deadline > Date.now() ? [{ value: "keep", label: "As it was set" }] : []),
+    { value: "after", label: "Give up after…" },
+  ];
 
   return (
-    <Modal
-      title={old === null ? "New wake-up" : "Edit wake-up"}
-      onClose={onClose}
-      footer={
-        <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        {old !== null && <p className="text-xs text-muted">Saving starts it afresh: its count goes back to zero and a run still waiting is stopped.</p>}
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className={FIELD_LABEL}>Wake</span>
-          <Dropdown title="Agent" items={agents} value={draft.agentId} onChange={(agentId) => set({ agentId })} trigger={<AssigneeLabel agent={state.agents.find((one) => one.id === draft.agentId)} person={null} />} />
-        </div>
-        <Labelled label="To do">
-          {(id) => <textarea {...VERBATIM_FIELD} id={id} rows={3} value={draft.instruction} onChange={(event) => set({ instruction: event.target.value })} className={`min-h-20 ${AREA}`} />}
-        </Labelled>
-        <Choice label="When" names={HOW_NAME} value={draft.how} onChange={(how) => set({ how })} />
-        {(draft.how === "in" || draft.how === "every") && span(draft.how === "in" ? "In" : "Every", draft.amount, draft.unit, (amount) => set({ amount }), (unit) => set({ unit }))}
-        {draft.how === "at" && (
-          <DayTime label="Time" value={draft.at} onChange={(at) => set({ at })} />
-        )}
-        {draft.how === "cron" && <ScheduleFields value={draft.schedule} timezone={draft.timezone} onChange={(schedule) => set({ schedule })} onZone={(timezone) => set({ timezone })} />}
-        {draft.how === "event" && (
-          <>
-            <fieldset className="grid min-w-0 sm:grid-cols-2">
-              <legend className={FIELD_LABEL}>Any of</legend>
-              {Object.entries(EVENT_NAME).map(([event, name]) => (
-                <label key={event} className="flex min-h-9 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className={CHECKBOX}
-                    checked={draft.events.includes(event)}
-                    onChange={(change) => set({ events: change.target.checked ? [...draft.events, event] : draft.events.filter((one) => one !== event) })}
-                  />
-                  <span className="min-w-0">{name}</span>
-                </label>
-              ))}
-            </fieldset>
-            <Pick
-              label="Done by"
-              items={[
-                { value: "", label: "Anyone" },
-                ...state.members.map((one) => ({ value: `actor:${one.userId}`, label: one.name })),
-                ...state.agents.map((one) => ({ value: one.id, label: one.name })),
-                ...(state.runs.get(task.id) ?? []).map((run) => ({ value: `run:${run.id}`, label: `The run of ${state.agents.find((one) => one.id === run.agentId)?.name ?? "an agent"}, ${ago(run.queuedAt)}` })),
-              ]}
-              value={draft.by}
-              onChange={(by) => set({ by })}
-            />
-          </>
-        )}
-        {draft.how === "condition" && (
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Pick
-              label="Condition"
-              items={Object.entries(FIELD_NAME).map(([value, label]) => ({ value, label }))}
-              value={draft.field}
-              onChange={(field) => set({ field: field as WakeDraft["field"], equals: field === "status" ? "in_review" : field === "pr" ? "checks_finished" : "" })}
-            />
-            {draft.field === "status" && <Pick label="Status" items={[...liveStatuses(statuses).map((one) => ({ value: one.key, label: one.name })), ...(liveStatuses(statuses).some((one) => one.key === draft.equals) ? [] : [{ value: draft.equals, label: statusName(statuses, draft.equals) }])]} value={draft.equals} onChange={(equals) => set({ equals })} />}
-            {draft.field === "pr" && <Pick label="Any linked one" items={Object.entries(PR_NAME).map(([value, label]) => ({ value, label }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
-            {draft.field === "agent" && <Pick label="Agent" items={state.agents.map((one) => ({ value: one.id, label: one.name }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
-            {draft.field === "label" && <Pick label="Label" items={state.labels.map((one) => ({ value: one.id, label: one.name }))} value={draft.equals} onChange={(equals) => set({ equals })} />}
-            {draft.field === "children" && (
-              <Labelled label="Up to stage" hint="Empty for all of them.">
-                {(id) => <input id={id} type="number" min={1} value={draft.stage} onChange={(event) => set({ stage: event.target.value })} className={`w-full min-w-0 ${FIELD}`} />}
-              </Labelled>
+    <Dialog title={old === null ? "New wake-up" : "Edit wake-up"} width="md" onClose={onClose}>
+      <DialogHead />
+      <KitForm onSubmit={() => void save()}>
+        <DialogBody>
+          <Stack gap="s">
+            <FormGroup note={old !== null ? "Saving starts it afresh: its count goes back to zero and a run still waiting is stopped." : undefined}>
+              <FormRow label="Wake">
+                <QuietPick label="Agent" value={draft.agentId} items={agents} onChange={(agentId) => set({ agentId })} look="words" align="right" trigger={<AssigneeLabel agent={agent} person={null} />} />
+              </FormRow>
+              <FormRow label="To do" field={<TextArea bare verbatim label="To do" rows={3} value={draft.instruction} onChange={(instruction) => set({ instruction })} />} />
+            </FormGroup>
+            <FormGroup>
+              {pick("When", whens, draft.how, (how) => set({ how: how as WakeDraft["how"] }))}
+              {(draft.how === "in" || draft.how === "every") && span(draft.how === "in" ? "In" : "Every", draft.amount, draft.unit, (amount) => set({ amount }), (unit) => set({ unit }))}
+              {draft.how === "at" && <FormRow label="Time"><DayTime label="Time" value={draft.at} onChange={(at) => set({ at })} /></FormRow>}
+              {draft.how === "event" &&
+                Object.entries(EVENT_NAME).map(([event, name]) => (
+                  <FormRow key={event} label={name}>
+                    <Checkbox label={name} hideLabel checked={draft.events.includes(event)} onChange={(on) => set({ events: on ? [...draft.events, event] : draft.events.filter((one) => one !== event) })} />
+                  </FormRow>
+                ))}
+              {draft.how === "event" && pick("Done by", byItems, draft.by, (by) => set({ by }))}
+              {draft.how === "condition" && (
+                <>
+                  {pick("Condition", Object.entries(FIELD_NAME).map(([value, label]) => ({ value, label })), draft.field, (field) => set({ field: field as WakeDraft["field"], equals: field === "status" ? "in_review" : field === "pr" ? "checks_finished" : "" }))}
+                  {draft.field === "status" && pick("Status", [...live.map((one) => ({ value: one.key, label: one.name })), ...(live.some((one) => one.key === draft.equals) ? [] : [{ value: draft.equals, label: statusName(statuses, draft.equals) }])], draft.equals, (equals) => set({ equals }))}
+                  {draft.field === "pr" && pick("Any linked one", Object.entries(PR_NAME).map(([value, label]) => ({ value, label })), draft.equals, (equals) => set({ equals }))}
+                  {draft.field === "agent" && pick("Agent", state.agents.map((one) => ({ value: one.id, label: one.name })), draft.equals, (equals) => set({ equals }))}
+                  {draft.field === "label" && pick("Label", state.labels.map((one) => ({ value: one.id, label: one.name })), draft.equals, (equals) => set({ equals }))}
+                  {draft.field === "children" && <FormRow label="Up to stage" field={<Input bare verbatim label="Up to stage" placeholder="All of them" value={draft.stage} onChange={(next) => set({ stage: next.replace(/\D/g, "") })} />} />}
+                  {draft.field === "task" && pick("Task", state.tasks.filter((one) => one.id !== task.id).map((one) => ({ value: one.id, label: `${one.key} ${one.title}` })), draft.task, (one) => set({ task: one }))}
+                  {draft.field === "task" && pick("Until it", Object.entries(IS_NAME).map(([value, label]) => ({ value, label })), draft.is, (is) => set({ is: is as WakeDraft["is"] }))}
+                </>
+              )}
+              {waits && (
+                <FormRow label="Every time, not just once">
+                  <Switch label="Every time, not just once" on={draft.repeat} onChange={(repeat) => set({ repeat })} />
+                </FormRow>
+              )}
+            </FormGroup>
+            {draft.how === "cron" && <ScheduleFields value={draft.schedule} timezone={draft.timezone} onChange={(schedule) => set({ schedule })} onZone={(timezone) => set({ timezone })} />}
+            {draft.how !== "in" && draft.how !== "at" && (
+              <FormGroup>
+                {pick("Deadline", deadlines, draft.deadline, (deadline) => set({ deadline: deadline as WakeDraft["deadline"] }), deadlines.find((one) => one.value === draft.deadline)?.label ?? "None")}
+                {draft.deadline === "after" && span("After", draft.giveUp, draft.giveUpUnit, (giveUp) => set({ giveUp }), (giveUpUnit) => set({ giveUpUnit }))}
+                {draft.deadline !== "none" && pick("At the deadline", Object.entries(AFTER_NAME).map(([value, label]) => ({ value, label })), draft.onDeadline, (onDeadline) => set({ onDeadline: onDeadline as WakeDraft["onDeadline"] }))}
+                <FormRow label="Times at most" field={<Input bare verbatim label="Times at most" placeholder={waits ? "20" : "No limit"} value={draft.maxFires} onChange={(next) => set({ maxFires: next.replace(/\D/g, "") })} />} />
+              </FormGroup>
             )}
-            {draft.field === "task" && (
-              <>
-                <Pick label="Task" items={state.tasks.filter((one) => one.id !== task.id).map((one) => ({ value: one.id, label: `${one.key} ${one.title}` }))} value={draft.task} onChange={(one) => set({ task: one })} />
-                <Pick label="Until it" items={Object.entries(IS_NAME).map(([value, label]) => ({ value, label }))} value={draft.is} onChange={(is) => set({ is: is as WakeDraft["is"] })} />
-              </>
-            )}
-          </div>
-        )}
-        {waits && (
-          <label className="flex min-h-9 items-center gap-2 text-sm">
-            <input type="checkbox" className={CHECKBOX} checked={draft.repeat} onChange={(event) => set({ repeat: event.target.checked })} />
-            <span>Every time, not just once</span>
-          </label>
-        )}
-        {draft.how !== "in" && draft.how !== "at" && (
-          <>
-            <Pick
-              label="Deadline"
-              items={[...(draft.how === "every" || draft.how === "cron" ? [] : [{ value: "none", label: "None" }]), ...(old?.deadline != null && old.deadline > Date.now() ? [{ value: "keep", label: "As it was set" }] : []), { value: "after", label: "Give up after…" }]}
-              value={draft.deadline}
-              onChange={(deadline) => set({ deadline: deadline as WakeDraft["deadline"] })}
-            />
-            {draft.deadline === "after" && span("After", draft.giveUp, draft.giveUpUnit, (giveUp) => set({ giveUp }), (giveUpUnit) => set({ giveUpUnit }))}
-            {draft.deadline !== "none" && <Choice label="At the deadline" names={AFTER_NAME} value={draft.onDeadline} onChange={(onDeadline) => set({ onDeadline })} />}
-            <Labelled label="Times at most" hint={waits ? "Empty for 20." : repeats ? "Empty for no limit." : undefined}>
-              {(id) => <input id={id} type="number" min={1} max={1000} value={draft.maxFires} onChange={(event) => set({ maxFires: event.target.value })} className={`w-full min-w-0 ${FIELD}`} />}
-            </Labelled>
-          </>
-        )}
-        {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      </div>
-    </Modal>
+            {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+          </Stack>
+        </DialogBody>
+        <DialogFoot>
+          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
+          <KitButton kind="finish" type="submit" busy={busy}>Save</KitButton>
+        </DialogFoot>
+      </KitForm>
+    </Dialog>
   );
 }

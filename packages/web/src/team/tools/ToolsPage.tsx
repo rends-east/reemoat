@@ -1,15 +1,15 @@
-import { ChevronLeft, Plus, Terminal, Globe, Trash2 } from "lucide-react";
+import { Confirm, FootActs, List, ListRow, Text } from "@reemoat/ui";
+import { ChevronLeft, Plus, Terminal, Globe } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, DangerButton, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
+import { Button, Empty, Icon, IconButton, Skeleton } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
 import { PageBody } from "../parts";
-import { Section } from "../people/TeamPage";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
-import { ConfirmAct, SettingsBody, SettingsCard, SettingsGroup, ViewOnly } from "../settings/kit";
+import { ConfirmAct, SettingsBody, SettingsGroup, ViewOnly } from "../settings/kit";
 import { KIND_WORDS, refusalWords, usedWords } from "./model";
 import { ServerForm } from "./ServerForm";
 import { ServerShown } from "./ServerShown";
@@ -62,22 +62,17 @@ export function ToolsSection(): ReactNode {
         <Empty>No shared MCP servers</Empty>
       ) : (
         <SettingsGroup title="Shared servers">
-          <SettingsCard>
+          <List>
             {servers.map((server) => (
-              <div key={server.id} className="group/row relative first:rounded-t-lg last:rounded-b-lg hover:bg-raised focus-within:bg-raised">
-                <a href={href.tool(server.id)} className={`tap flex min-h-14 items-center gap-3 px-4 py-2 ${may ? "pr-12" : ""}`}>
-                  <Icon as={server.kind === "command" ? Terminal : Globe} size={16} className="shrink-0 text-muted" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium wrap-anywhere">{server.name}</span>
-                    <span className="block text-xs text-muted">
-                      {KIND_WORDS[server.kind]} · {usedWords(server.agents)}
-                    </span>
-                  </span>
-                </a>
-                {may && <RowActions label={`Actions for ${server.name}`} items={[{ kind: "act", label: "Delete…", danger: true, onPick: () => setDeleting(server) }]} />}
-              </div>
+              <ListRow
+                key={server.id}
+                lead={<Icon as={server.kind === "command" ? Terminal : Globe} size={16} className="text-muted" />}
+                title={<a href={href.tool(server.id)} className="after:absolute after:inset-0 wrap-anywhere">{server.name}</a>}
+                note={`${KIND_WORDS[server.kind]} · ${usedWords(server.agents)}`}
+                {...(may && { menu: <RowActions label={`Actions for ${server.name}`} items={[{ kind: "act", label: "Delete…", danger: true, onPick: () => setDeleting(server) }]} /> })}
+              />
             ))}
-          </SettingsCard>
+          </List>
         </SettingsGroup>
       )}
       {deleting !== null && (
@@ -140,15 +135,16 @@ export function ToolPage({ id }: { id: string }): ReactNode {
               <>
                 <ServerForm key={server.id} server={server} onSaved={() => (setSaved(true), void load())} />
                 <p className="mt-2 text-xs text-muted">A change of what runs or is reached waits for each machine's owner to accept it again. A new name does not.</p>
-                <Section title="Delete">
-                  <p className="mb-2 text-xs text-muted">Every agent loses it.</p>
-                  {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
-                  <TwoStep
-                    armed={armed}
-                    onArm={setArmed}
-                    question={`Delete ${server.name}? This cannot be undone.`}
-                    act={{ label: "Delete", danger: true, icon: Trash2 }}
-                    onAct={async () => {
+                {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+                <FootActs danger={{ label: "Delete the server", onPress: () => setArmed(true) }} />
+                {armed && (
+                  <Confirm
+                    title={`Delete ${server.name}?`}
+                    confirm="Delete"
+                    danger
+                    onClose={() => setArmed(false)}
+                    onConfirm={async () => {
+                      setArmed(false);
                       try {
                         await store.client.tools.remove(w, id);
                         all();
@@ -156,9 +152,10 @@ export function ToolPage({ id }: { id: string }): ReactNode {
                         setError(refusalWords(cause));
                       }
                     }}
-                    rest={<DangerButton icon={Trash2} size="sm" onClick={() => setArmed(true)}>Delete the server</DangerButton>}
-                  />
-                </Section>
+                  >
+                    <Text as="p">Every agent loses it. This cannot be undone.</Text>
+                  </Confirm>
+                )}
               </>
             ) : server.command !== undefined || server.url !== undefined ? (
               <ServerShown server={server} />

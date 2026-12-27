@@ -93,9 +93,9 @@ type Priced = Pick<Numbers, "costUsd" | "priced" | "runs">;
 
 export const partlyPriced = (of: Priced): boolean => of.costUsd !== null && of.priced < of.runs;
 
-export const costShort = (of: Priced): string => (of.costUsd === null ? NO_PRICE : partlyPriced(of) ? `at least ${money(of.costUsd)}` : money(of.costUsd));
+export const costShort = (of: Priced): string => (of.costUsd === null ? NO_PRICE : partlyPriced(of) ? `${money(of.costUsd)}+` : money(of.costUsd));
 
-export const costWords = (of: Priced): string => (partlyPriced(of) ? `${costShort(of)} · price known for ${of.priced} of ${of.runs} runs` : costShort(of));
+export const costWords = (of: Priced): string => (partlyPriced(of) && of.costUsd !== null ? `at least ${money(of.costUsd)} · price known for ${of.priced} of ${of.runs} runs` : costShort(of));
 
 export function timeWords(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;

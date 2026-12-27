@@ -47,7 +47,7 @@ export function MakeTask({ docId, session, from, onClose }: { docId: string; ses
         <p className="text-xs text-muted">The task links back to this document. No agent is started.</p>
         <div className="flex justify-end gap-2">
           <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" type="submit" tone="primary" disabled={busy || title.trim() === ""}>Create task</Button>
+          <Button size="sm" type="submit" tone="finish" disabled={busy || title.trim() === ""}>Create task</Button>
         </div>
       </form>
     </Modal>

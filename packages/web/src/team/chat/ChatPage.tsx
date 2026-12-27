@@ -2,6 +2,7 @@ import { Archive, ChevronLeft, PanelLeftClose, PanelLeftOpen, PanelRight, Pin, P
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, DangerButton, Empty, FIELD, Icon, IconButton, menuRow, Spinner } from "../../ui/bits";
 import { MoreMenu } from "../MoreMenu";
+import { IconButton as KitIconButton, Panel, PanelBody, PanelDetail, PanelRow, PanelScroll, PanelSection, Text, UnreadCount } from "@reemoat/ui";
 import { LAYER } from "../../ui/overlay";
 import { toast } from "../../ui/Toast";
 import { AgentName } from "../agents/AgentLink";
@@ -10,7 +11,7 @@ import { useApp } from "../context";
 import { useStored } from "../hooks";
 import { RowActions } from "../../ui/kit/RowActions";
 import type { MenuItem } from "../../ui/kit/menuModel";
-import { FINGER_ROOM, MORE_AT, TIME_YIELDS } from "../inbox/tone";
+import { MORE_AT } from "../inbox/tone";
 import { ChatPanel } from "./ChatPanel";
 import { SearchField, SearchHits } from "./ChatSearch";
 import { ChannelMark } from "../messengers/marks";
@@ -22,6 +23,7 @@ import { useChats } from "./box";
 import { Conversation, type Target } from "./Conversation";
 import { chatErrorText, quietLine } from "./words";
 import { decomposed } from "../talk";
+import { plainLine } from "../plainLine";
 import { titleOf, type Chat, type Feed } from "./model";
 
 export function ChatPage({ id }: { id: string | null }): ReactNode {
@@ -148,7 +150,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
           {chat !== undefined && panel === "1" && phone && (
             <div className={`fixed inset-0 ${LAYER.overlay} flex justify-end`}>
               <button type="button" aria-label="Close chat details" onClick={() => setPanel("0")} className="animate-scrim flex-1 bg-scrim" />
-              <aside aria-label="Chat details" className="animate-rise pt-safe pb-safe w-[min(20rem,88vw)] overflow-y-auto border-l border-edge bg-surface p-4 shadow-2xl">
+              <aside aria-label="Chat details" className="animate-rise pt-safe pb-safe w-[min(20rem,88vw)] overflow-y-auto border-l border-edge bg-page p-4 shadow-2xl">
                 <ChatPanel
                   key={chat.id}
                   chat={chat}
@@ -173,7 +175,7 @@ export function ChatPage({ id }: { id: string | null }): ReactNode {
               patch(asked, { title: name.trim() });
             }}
           >
-            <input autoFocus aria-label="Chat title" maxLength={200} value={name} onChange={(event) => setName(event.target.value)} className="min-w-0 flex-1 rounded-md border border-edge-strong bg-surface px-2 py-1 text-sm" />
+            <input autoFocus aria-label="Chat title" maxLength={200} value={name} onChange={(event) => setName(event.target.value)} className="min-w-0 flex-1 rounded-md bg-(--field) px-2 py-1 text-sm" />
             <Button size="sm" type="submit">Save</Button>
           </form>
         </Modal>
@@ -239,7 +241,7 @@ function preview(chat: Chat): string {
   if (last.kind === "stopped") return "Stopped";
   if (last.kind === "wakeup") return "Woken by a wake-up";
   if (last.kind === "project_notice") return quietLine({ kind: last.kind, text: last.excerpt }) ?? "";
-  return `${last.by === "person" ? "You: " : ""}${decomposed(last.excerpt).text.replace(/[#*`]/g, "").replace(/\s+/g, " ")}`;
+  return `${last.by === "person" ? "You: " : ""}${plainLine(decomposed(last.excerpt).text)}`;
 }
 
 function ChatList({ menuOf, chats, feeds, open, onNew, onFold }: { menuOf: (of: Chat) => MenuItem[]; chats: Chat[] | null; feeds: ReadonlyMap<string, Feed>; open: string | null; onNew: () => void; onFold?: () => void }): ReactNode {
@@ -250,49 +252,59 @@ function ChatList({ menuOf, chats, feeds, open, onNew, onFold }: { menuOf: (of: 
   const shown = (chats ?? []).filter((chat) => (chat.status === "archived") === archived);
   const head = (
     <>
-      <IconButton icon={SquarePen} label="New chat" size={shell.phone ? "bar" : "nav"} onClick={onNew} />
-      {onFold !== undefined && <IconButton icon={PanelLeftClose} label="Hide chats" size="nav" onClick={onFold} />}
+      <KitIconButton icon={SquarePen} label="New chat" onClick={onNew} />
+      {onFold !== undefined && <KitIconButton icon={PanelLeftClose} label="Hide chats" onClick={onFold} />}
     </>
   );
+  const body = (
+    <>
+          <SearchField value={query} onChange={setQuery} />
+          {query.trim() !== "" ? (
+            <SearchHits query={query.trim()} />
+          ) : (
+            <>
+              <PanelSection label={archived ? "Archived chats" : "Chats"}>
+                {shown.map((chat) => {
+                  const title = titleOf(chat, feeds.get(chat.id));
+                  return (
+                    <PanelRow
+                      key={chat.id}
+                      to={href.chat(chat.id)}
+                      active={chat.id === open}
+                      face={<AgentAvatar agent={state.agents.find((one) => one.id === chat.agentId)} size={32} />}
+                      label={<>{title}{" "}{chat.lead != null && <Text role="small" tone="faint" weight={400}>lead</Text>}</>}
+                      strong={chat.unread > 0}
+                      detail={<PanelDetail>{preview(chat)}</PanelDetail>}
+                      note={
+                        <>
+                          {chat.pinnedAt != null && <span title="Pinned"><span className="sr-only">Pinned</span><Icon as={Pin} size={14} /></span>}
+                          {chat.channel != null && <ChannelMark channel={chat.channel} short />}
+                          <span>{ago(chat.lastAt)}</span>
+                        </>
+                      }
+                      mark={chat.unread > 0 ? <UnreadCount>{chat.unread}</UnreadCount> : undefined}
+                      actions={<RowActions label={`Actions for ${title}`} items={() => menuOf(chat)} className={MORE_AT} />}
+                    />
+                  );
+                })}
+              </PanelSection>
+              {chats !== null && shown.length === 0 && (
+                <Empty action={archived ? undefined : <Button size="sm" onClick={onNew}><Icon as={Plus} size={14} />New chat</Button>}>{archived ? "No archived chats." : "No chats yet."}</Empty>
+              )}
+              <PanelSection label="Archive">
+                <PanelRow icon={Archive} onPress={() => setArchived(!archived)} label={archived ? "Back to chats" : "Archived"} />
+              </PanelSection>
+            </>
+          )}
+    </>
+  );
+  if (!shell.phone) return <Panel title="Chat" action={head}>{body}</Panel>;
   return (
     <>
       <PageHeader title="Chat">{head}</PageHeader>
-      <SearchField value={query} onChange={setQuery} />
-      <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
-        {query.trim() !== "" ? <SearchHits query={query.trim()} /> : <>
-        {shown.map((chat) => {
-          const title = titleOf(chat, feeds.get(chat.id));
-          return (
-            <div key={chat.id} className={`group/row relative rounded-lg ${chat.id === open ? "bg-raised" : "hover:bg-raised/50"}`}>
-              <button type="button" onClick={() => go(href.chat(chat.id))} aria-current={chat.id === open ? "page" : undefined} className={`tap flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left ${FINGER_ROOM}`}>
-                <AgentAvatar agent={state.agents.find((one) => one.id === chat.agentId)} size={32} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    <span data-title className={`min-w-0 truncate text-sm ${chat.unread > 0 ? "font-semibold" : "font-medium"}`}>{title}</span>
-                    {chat.pinnedAt != null && <span title="Pinned" className="shrink-0 text-faint"><span className="sr-only">Pinned</span><Icon as={Pin} size={11} /></span>}
-                    {chat.channel != null && <ChannelMark channel={chat.channel} short />}
-                    {chat.lead != null && <span className="shrink-0 text-2xs text-faint">lead</span>}
-                    <span className={`ml-auto shrink-0 pl-1 text-2xs text-faint ${TIME_YIELDS}`}>{ago(chat.lastAt)}</span>
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="min-w-0 flex-1 truncate text-xs text-muted">{preview(chat)}</span>
-                    {chat.unread > 0 && <span className="min-w-4 shrink-0 rounded-full bg-brand px-1 text-center text-2xs font-semibold text-on-brand">{chat.unread}</span>}
-                  </span>
-                </span>
-              </button>
-              <RowActions label={`Actions for ${title}`} items={() => menuOf(chat)} className={MORE_AT} />
-            </div>
-          );
-        })}
-        {chats !== null && shown.length === 0 && (
-          <Empty action={archived ? undefined : <Button size="sm" onClick={onNew}><Icon as={Plus} size={14} />New chat</Button>}>{archived ? "No archived chats." : "No chats yet."}</Empty>
-        )}
-        <button type="button" aria-pressed={archived} onClick={() => setArchived(!archived)} className="tap mt-1 flex min-h-8 items-center gap-2 px-2.5 text-xs text-muted hover:text-fg">
-          <Icon as={Archive} size={13} />
-          {archived ? "Back to chats" : "Archived"}
-        </button>
-        </>}
-      </div>
+      <PanelScroll>
+        <PanelBody>{body}</PanelBody>
+      </PanelScroll>
     </>
   );
 }

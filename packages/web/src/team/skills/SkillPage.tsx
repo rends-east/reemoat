@@ -1,8 +1,8 @@
-import { ChevronLeft, History, RefreshCw, Trash2 } from "lucide-react";
+import { Button as KitButton, Confirm, Foot, FootActs, Text, List, ListRow, FormGroup, FormRow, Input, TextArea } from "@reemoat/ui";
+import { ChevronLeft, History, RefreshCw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, DangerButton, Empty, FIELD, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
-import { Field } from "../../ui/kit/Field";
+import { Button, Empty, Icon, IconButton, Skeleton } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useNames } from "../comments/names";
 import { touchedWords, useTouched } from "../agents/touched";
@@ -126,7 +126,7 @@ export function SkillPage({ id }: { id: string }): ReactNode {
                 }}
               >
                 {theirs !== null && (
-                  <div role="alert" className="rounded-lg border border-edge-strong p-3">
+                  <div role="alert" className="rounded-lg p-3 bg-fill">
                     <p className="text-sm font-medium">Somebody else saved this skill meanwhile. What you typed is kept.</p>
                     <p className="mb-2 text-xs text-muted">Removed lines are theirs, added lines are yours.</p>
                     <Changes changes={changes({ ...theirs, files: [] }, { ...theirs, ...patchOf(editing), files: [] })} />
@@ -136,22 +136,24 @@ export function SkillPage({ id }: { id: string }): ReactNode {
                     </div>
                   </div>
                 )}
-                <Field label="Name">{({ id: field }) => <input id={field} value={editing.mine.name} maxLength={200} onChange={(event) => type({ name: event.target.value })} className={`w-full ${FIELD}`} />}</Field>
-                <Field label="Description">
-                  {({ id: field }) => <input id={field} value={editing.mine.description} maxLength={4000} onChange={(event) => type({ description: event.target.value })} className={`w-full ${FIELD}`} />}
-                </Field>
+                <FormGroup>
+                  <FormRow label="Name" field={<Input bare verbatim label="Name" placeholder="Required" maxLength={200} value={editing.mine.name} onChange={(name) => type({ name })} />} />
+                  <FormRow label="Description" field={<TextArea bare verbatim label="Description" maxLength={4000} value={editing.mine.description} onChange={(description) => type({ description })} />} />
+                </FormGroup>
                 <TextField value={editing.mine.text} onChange={(text) => type({ text })} />
-                {theirs === null && (
-                  <div className="flex gap-2">
-                    <Button size="sm" type="submit" tone="primary" disabled={!dirty(editing) || busy || editing.mine.name.trim() === ""}>Save</Button>
-                    {dirty(editing) && <Button size="sm" onClick={() => (setError(null), setEditing(editingOf(skill)))}>Discard</Button>}
-                  </div>
+                {theirs === null && dirty(editing) && (
+                  <>
+                    <Foot>
+                      <KitButton wide kind="finish" type="submit" busy={busy} disabled={editing.mine.name.trim() === ""}>Save</KitButton>
+                    </Foot>
+                    <FootActs cancel={{ label: "Discard", onPress: () => (setError(null), setEditing(editingOf(skill))) }} />
+                  </>
                 )}
               </form>
             ) : (
               <>
                 {skill.description !== "" && <p className="mt-3 text-sm wrap-anywhere">{skill.description}</p>}
-                <div className="mt-3 rounded-md border border-edge px-3 py-2 text-sm wrap-anywhere">
+                <div className="mt-3 rounded-md bg-surface px-3 py-2 text-sm wrap-anywhere">
                   <Markdown text={skill.text} finished />
                 </div>
               </>
@@ -162,25 +164,26 @@ export function SkillPage({ id }: { id: string }): ReactNode {
               <Files skill={skill} write={write} reread={reread} />
             </Section>
             <Section title="Who sees it">
-              {skill.may.change ? <Who skill={skill} write={write} /> : <p className="text-sm">{audienceWords(skill)}</p>}
+              {skill.may.change ? <Who skill={skill} write={write} /> : <List><ListRow title={<Text>{audienceWords(skill)}</Text>} /></List>}
             </Section>
-            {skill.may.delete && (
-              <Section title="Delete">
-                <p className="mb-2 text-xs text-muted">Its files and versions go with it, and every agent loses it.</p>
-                <TwoStep
-                  armed={armed}
-                  onArm={setArmed}
-                  question={`Delete ${skill.name}? This cannot be undone.`}
-                  consequence={touchedWords(touched)}
-                  act={{ label: "Delete", danger: true, icon: Trash2 }}
-                  onAct={async () => {
+            {skill.may.delete && <FootActs danger={{ label: "Delete the skill", onPress: () => setArmed(true) }} />}
+            {skill.may.delete && armed && (
+              <Confirm
+                title={`Delete ${skill.name}?`}
+                confirm="Delete"
+                danger
+                onClose={() => setArmed(false)}
+                onConfirm={() => {
+                  void (async () => {
                     await store.client.skills.remove(w, id);
                     void store.loadSkills();
                     go(href.page("team", "skills"));
-                  }}
-                  rest={<DangerButton icon={Trash2} size="sm" onClick={() => setArmed(true)}>Delete the skill</DangerButton>}
-                />
-              </Section>
+                  })();
+                }}
+              >
+                <Text as="p">Its files and versions go with it, and every agent loses it. This cannot be undone.</Text>
+                <Text as="p">{touchedWords(touched)}</Text>
+              </Confirm>
             )}
             {history && <Versions skill={skill} restored={took} onClose={() => setHistory(false)} />}
           </>
@@ -246,7 +249,7 @@ function Who({ skill, write }: { skill: SkillFull; write: (work: () => Promise<S
           >
             Save who sees it
           </Button>
-          <Button size="sm" tone="ghost" onClick={() => setSeen(null)}>Cancel</Button>
+          <Button size="sm" tone="ghost" onClick={() => setSeen(null)}>Undo</Button>
         </div>
       )}
     </>

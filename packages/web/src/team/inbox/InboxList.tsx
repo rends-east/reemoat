@@ -12,12 +12,14 @@ import { filterRows, KIND_NAME, NO_FILTER, noticeWords, ownTime, readFilter, sle
 import { rightsOf } from "../roles";
 import { RowActions } from "../../ui/kit/RowActions";
 import type { MenuIcon, MenuItem } from "../../ui/kit/menuModel";
-import { FINGER_ROOM, MORE_AT, TIME_YIELDS, toneOf } from "./tone";
+import { MORE_AT, toneOf } from "./tone";
 import { requestOfRow } from "../apps/words";
 import { runErrorWords } from "../usage/model";
 import { inboxKeyOf } from "../shortcuts";
-import { ago, Modal } from "../parts";
-import { go, href } from "../route";
+import { ago, AgentAvatar, Modal, PersonAvatar } from "../parts";
+import { plainLine } from "../plainLine";
+import { Button as KitButton, Text, Dot, Inline, List, ListRow, PanelAction, PanelBody, PanelDetail, PanelNote, PanelRow, PanelSection, Segments, Grow } from "@reemoat/ui";
+import { go, href, useRoute } from "../route";
 import type { InboxRow } from "../types";
 
 const RequestDialog = lazy(() => import("../apps/RequestDialog").then((module) => ({ default: module.RequestDialog })));
@@ -51,82 +53,82 @@ export function InboxList({ limit }: { limit?: number }): ReactNode {
   const anyUnread = state.inbox?.some((row) => row.unread) === true;
   const anyRead = state.inbox?.some((row) => !row.unread) === true;
 
+  const tabsAction =
+    tab === "Inbox" ? (
+      <MoreMenu
+        label="Inbox actions"
+        items={[
+          { kind: "act", label: "Mark all read", icon: CheckCheck, disabled: !anyUnread, onPick: () => void store.box.all("read-all") },
+          { kind: "line" },
+          { kind: "act", label: "Archive read", icon: Archive, disabled: !anyRead, onPick: () => void store.box.all("archive-read") },
+          { kind: "act", label: "Archive finished", icon: Archive, disabled: (state.inbox?.length ?? 0) === 0, onPick: () => void store.box.all("archive-completed") },
+          { kind: "act", label: "Archive all", icon: Archive, disabled: (state.inbox?.length ?? 0) === 0, onPick: () => void store.box.all("archive-all") },
+        ]}
+      />
+    ) : undefined;
+
   return (
     <section aria-label="Inbox" ref={section}>
-      <div className="@container mb-1 flex items-center gap-0.5">
-        <div role="tablist" aria-label="Inbox" className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 @min-[216px]:gap-1 overflow-x-auto overscroll-x-contain">
-          {TABS.map((one) => (
-            <button key={one} type="button" role="tab" aria-selected={tab === one} onClick={() => setTab(one)} className={`${tabPill(tab === one)} px-1! @min-[216px]:px-2!`}>
-              {one}
+      <PanelBody>
+        <Inline gap="xs"><Grow><Segments fill size="sm" label="Inbox" items={TABS.map((one) => ({ value: one, label: one }))} value={tab} onChange={setTab} /></Grow>{tabsAction}</Inline>
+        {limit === undefined && (
+          <Inline gap="2xs" wrap>
+            <Dropdown
+              variant="chip"
+              label="Kind"
+              items={[{ value: "", label: "Any kind" }, ...kinds.map((one) => ({ value: one, label: KIND_NAME[one] ?? one }))]}
+              value={filter.kind}
+              onChange={(kind) => setFilter({ kind })}
+              trigger={<span className="truncate">{filter.kind === "" ? "Any kind" : (KIND_NAME[filter.kind] ?? filter.kind)}</span>}
+            />
+            <Dropdown
+              variant="chip"
+              label="Project"
+              items={[{ value: "", label: "Any project" }, ...state.projects.map((one) => ({ value: one.id, label: one.name }))]}
+              value={filter.projectId}
+              onChange={(projectId) => setFilter({ projectId })}
+              trigger={<span className="truncate">{state.projects.find((one) => one.id === filter.projectId)?.name ?? "Any project"}</span>}
+            />
+            <button type="button" aria-pressed={filter.unread} onClick={() => setFilter({ unread: !filter.unread })} className={`${tabPill(filter.unread)} px-2!`}>
+              Unread only
             </button>
-          ))}
-        </div>
-        {tab === "Inbox" && (
-          <MoreMenu
-            label="Inbox actions"
-            size="sm"
-            items={[
-              { kind: "act", label: "Mark all read", icon: CheckCheck, disabled: !anyUnread, onPick: () => void store.box.all("read-all") },
-              { kind: "line" },
-              { kind: "act", label: "Archive read", icon: Archive, disabled: !anyRead, onPick: () => void store.box.all("archive-read") },
-              { kind: "act", label: "Archive finished", icon: Archive, disabled: (state.inbox?.length ?? 0) === 0, onPick: () => void store.box.all("archive-completed") },
-              { kind: "act", label: "Archive all", icon: Archive, disabled: (state.inbox?.length ?? 0) === 0, onPick: () => void store.box.all("archive-all") },
-            ]}
-          />
+          </Inline>
         )}
-      </div>
-      {limit === undefined && (
-        <div className="mb-1 flex flex-wrap items-center gap-1 px-1">
-          <Dropdown
-            variant="chip"
-            label="Kind"
-            items={[{ value: "", label: "Any kind" }, ...kinds.map((one) => ({ value: one, label: KIND_NAME[one] ?? one }))]}
-            value={filter.kind}
-            onChange={(kind) => setFilter({ kind })}
-            trigger={<span className="truncate">{filter.kind === "" ? "Any kind" : (KIND_NAME[filter.kind] ?? filter.kind)}</span>}
-          />
-          <Dropdown
-            variant="chip"
-            label="Project"
-            items={[{ value: "", label: "Any project" }, ...state.projects.map((one) => ({ value: one.id, label: one.name }))]}
-            value={filter.projectId}
-            onChange={(projectId) => setFilter({ projectId })}
-            trigger={<span className="truncate">{state.projects.find((one) => one.id === filter.projectId)?.name ?? "Any project"}</span>}
-          />
-          <button type="button" aria-pressed={filter.unread} onClick={() => setFilter({ unread: !filter.unread })} className={`${tabPill(filter.unread)} px-2!`}>
-            Unread only
-          </button>
-        </div>
-      )}
-      {state.undo !== null && (
-        <div role="status" className="mb-1 flex items-center gap-2 rounded-md border border-edge-strong py-0.5 pr-1 pl-2 text-xs">
-          <span className="min-w-0 flex-1 truncate">{state.undo.words}</span>
-          <Button size="sm" tone="ghost" onClick={state.undo.back}>Undo</Button>
-          <IconButton icon={X} label="Dismiss" size="sm" onClick={() => store.box.dismissUndo()} />
-        </div>
-      )}
-      {rows === null ? (
-        state.inboxFailed ? (
-          <Empty failed action={<Button size="sm" onClick={() => void store.box.load()}>Retry</Button>}>The inbox did not load.</Empty>
+        {state.undo !== null && (
+          <div role="status" className="flex items-center gap-2 rounded-md py-0.5 pr-1 pl-2 text-xs bg-fill">
+            <span className="min-w-0 flex-1 truncate">{state.undo.words}</span>
+            <Button size="sm" tone="ghost" onClick={state.undo.back}>Undo</Button>
+            <IconButton icon={X} label="Dismiss" size="sm" onClick={() => store.box.dismissUndo()} />
+          </div>
+        )}
+        {rows === null ? (
+          state.inboxFailed ? (
+            <Empty failed action={<Button size="sm" onClick={() => void store.box.load()}>Retry</Button>}>The inbox did not load.</Empty>
+          ) : (
+            <Skeleton rows={3} />
+          )
+        ) : rows.length === 0 ? (
+          <PanelNote>{filter.kind === "" && filter.projectId === "" && !filter.unread ? "Nothing here." : "Nothing matches the filters."}</PanelNote>
         ) : (
-          <Skeleton rows={3} />
-        )
-      ) : (
-        <>
-          {rows.map((row) => (
-            <Row key={row.taskId} row={row} tab={tab} onOwnTime={() => setAsked(row)} onWish={() => setWished(row)} />
-          ))}
-          {rows.length === 0 && <p className="px-2 py-2 text-xs text-faint">{filter.kind === "" && filter.projectId === "" && !filter.unread ? "Nothing here." : "Nothing matches the filters."}</p>}
-          {limit !== undefined && all !== null && all.length > limit && (
-            <a href={href.page("work", "inbox")} className="tap flex min-h-8 items-center px-2 text-xs text-muted hover:text-fg">
-              {all.length - limit} more in the inbox
-            </a>
-          )}
-          {tab === "Archive" && limit === undefined && state.archived !== null && state.archived.next !== null && (
-            <Button size="sm" tone="ghost" onClick={() => void store.box.loadArchive(true)}>Show more</Button>
-          )}
-        </>
-      )}
+          limit === undefined ? (
+            <List label="Inbox rows">
+              {rows.map((row) => (
+                <InboxRowView key={row.taskId} row={row} tab={tab} page onOwnTime={() => setAsked(row)} onWish={() => setWished(row)} />
+              ))}
+            </List>
+          ) : (
+          <PanelSection label="Inbox rows">
+            {rows.map((row) => (
+              <InboxRowView key={row.taskId} row={row} tab={tab} onOwnTime={() => setAsked(row)} onWish={() => setWished(row)} />
+            ))}
+            {all !== null && all.length > limit && <PanelRow to={href.page("work", "inbox")} label={`${all.length - limit} more in the inbox`} faint />}
+          </PanelSection>
+          )
+        )}
+        {rows !== null && tab === "Archive" && limit === undefined && state.archived !== null && state.archived.next !== null && (
+          <Button size="sm" tone="ghost" onClick={() => void store.box.loadArchive(true)}>Show more</Button>
+        )}
+      </PanelBody>
       {asked !== null && <OwnTime row={asked} onClose={() => setAsked(null)} />}
       {wished !== null && (
         <Suspense fallback={null}>
@@ -182,8 +184,9 @@ function useInboxKeys(rows: readonly InboxRow[] | null, tab: Tab): RefObject<HTM
   return section;
 }
 
-function Row({ row, tab, onOwnTime, onWish }: { row: InboxRow; tab: Tab; onOwnTime: () => void; onWish: () => void }): ReactNode {
+function InboxRowView({ row, tab, page = false, onOwnTime, onWish }: { row: InboxRow; tab: Tab; page?: boolean; onOwnTime: () => void; onWish: () => void }): ReactNode {
   const { store, state, ui } = useApp();
+  const route = useRoute();
   const names = useNames();
   const title = state.tasks.find((task) => task.id === row.taskId)?.title ?? row.title;
   const tone = toneOf(row.kind);
@@ -198,7 +201,7 @@ function Row({ row, tab, onOwnTime, onWish }: { row: InboxRow; tab: Tab; onOwnTi
     else go(row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentWaiting(row.agentId) : href.task(row.taskId));
     void store.box.open(row);
   };
-  const more = row.snoozedUntil !== null ? `Until ${wakeWords(row.snoozedUntil)}` : failed != null ? runErrorWords(failed) : unfiled?.words !== undefined && unfiled.words !== "" ? unfiled.words : (row.excerpt ?? "");
+  const more = row.snoozedUntil !== null ? `Until ${wakeWords(row.snoozedUntil)}` : failed != null ? runErrorWords(failed) : unfiled?.words !== undefined && unfiled.words !== "" ? unfiled.words : plainLine(row.excerpt ?? "");
   const retryable = unfiled !== null && rightsOf(state.workspace?.role).write;
   const items = (): MenuItem[] => {
     const act = (label: string, icon: MenuIcon, work: () => void): MenuItem => ({ kind: "act", label, icon, onPick: work });
@@ -216,25 +219,50 @@ function Row({ row, tab, onOwnTime, onWish }: { row: InboxRow; tab: Tab; onOwnTi
     out.push({ kind: "line" }, { kind: "act", label: "Delete", icon: Trash2, danger: true, onPick: call(() => store.box.remove(row, tab === "Archive")) });
     return out;
   };
+  const kindWord = row.docId ? "document" : row.autopilotId ? "autopilot" : row.agentId ? "agent" : row.kind === "project_owner_joined" ? "project" : row.key;
+  if (page) {
+    const dest = row.docId ? href.doc(row.docId) : row.autopilotId ? href.autopilot(row.autopilotId) : row.agentId ? href.agentWaiting(row.agentId) : row.kind === "project_owner_joined" && row.projectId ? href.project(row.projectId) : href.task(row.taskId);
+    const marked = fresh || (tone === "request" && tab !== "Archive");
+    return (
+      <ListRow
+        lead={row.actor?.type === "agent" ? <AgentAvatar agent={state.agents.find((one) => one.id === row.actor?.id)} size={28} /> : row.actor != null && row.actor.type !== "system" ? <PersonAvatar id={row.actor.id} name={names.person(row.actor.id)} size={28} /> : undefined}
+        title={title}
+        href={dest}
+        onOpen={open}
+        note={
+          <>
+            <Text as="span" role="small" tone={tone === "failed" ? "danger" : "muted"}>{noticeWords(row, names, state.me?.id)}</Text>
+            {more !== "" && <span className="block" title={more}>{more}</span>}
+            {retryable && <KitButton kind="secondary" size="sm" flush="start" onClick={() => (retry(), void store.box.open(row))}>Try again</KitButton>}
+          </>
+        }
+        aside={ago(row.at)}
+        {...(marked && { mark: <Dot /> })}
+        menu={<RowActions label={`Actions for ${row.key === "" ? title : row.key}`} items={items} />}
+      />
+    );
+  }
   return (
-    <div data-row={row.taskId} className="group/row relative flex items-start gap-2 rounded-md py-1.5 pr-2 pl-2 hover:bg-raised">
-      <button type="button" data-open onClick={open} aria-label={`Open ${row.docId ? "document" : row.autopilotId ? "autopilot" : row.agentId ? "agent" : row.kind === "project_owner_joined" ? "project" : row.key} ${title}${row.unread ? ", unread" : ""}`} className="tap absolute inset-0 rounded-md" />
-      <span aria-hidden="true" className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${fresh || (tone === "request" && tab !== "Archive") ? "bg-brand" : ""}`} />
-      <span className={`pointer-events-none min-w-0 flex-1 ${FINGER_ROOM}`}>
-        <span className="flex items-baseline gap-2">
-          <span data-title className={`min-w-0 flex-1 truncate text-xs ${fresh ? "font-semibold" : ""}`}>{title}</span>
-          <span className={`shrink-0 text-2xs text-faint ${TIME_YIELDS}`}>{ago(row.at)}</span>
-        </span>
-        <span className={`block truncate text-2xs ${tone === "failed" ? "text-danger" : tone === "request" ? "font-medium text-fg" : "text-muted"}`}>{noticeWords(row, names, state.me?.id)}</span>
-        {more !== "" && <span title={more} className="block truncate text-2xs text-faint">{more}</span>}
-        {retryable && (
-          <span className="pointer-events-auto relative -mt-2 -mb-1 -ml-2.5 block [@media(pointer:coarse)]:-mt-3">
-            <Button size="sm" tone="ghost" onClick={() => (retry(), void store.box.open(row))}>Try again</Button>
-          </span>
-        )}
-      </span>
-      <RowActions label={`Actions for ${row.key === "" ? title : row.key}`} items={items} className={MORE_AT} />
-    </div>
+    <PanelRow
+      rowKey={row.taskId}
+      onPress={open}
+      labelAria={`Open ${kindWord} ${title}${row.unread ? ", unread" : ""}`}
+      active={route.page === "task" && route.id === row.taskId}
+      slim
+      mark={fresh || (tone === "request" && tab !== "Archive") ? <Dot /> : undefined}
+      face={row.actor?.type === "agent" ? <AgentAvatar agent={state.agents.find((one) => one.id === row.actor?.id)} size={20} /> : row.actor != null && row.actor.type !== "system" ? <PersonAvatar id={row.actor.id} name={names.person(row.actor.id)} size={20} /> : undefined}
+      label={title}
+      strong={fresh}
+      note={ago(row.at)}
+      detail={
+        <>
+          <PanelDetail tone={tone === "failed" ? "danger" : tone === "request" ? "fg" : "muted"}>{noticeWords(row, names, state.me?.id)}</PanelDetail>
+          {more !== "" && <span title={more}><PanelDetail tone="faint">{more}</PanelDetail></span>}
+        </>
+      }
+      foot={retryable ? <PanelAction onPress={() => (retry(), void store.box.open(row))}>Try again</PanelAction> : undefined}
+      actions={<RowActions label={`Actions for ${row.key === "" ? title : row.key}`} items={items} className={MORE_AT} />}
+    />
   );
 }
 
@@ -249,7 +277,7 @@ function OwnTime({ row, onClose }: { row: InboxRow; onClose: () => void }): Reac
       footer={
         <>
           <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={at === null} onClick={() => (onClose(), void store.box.snooze(row, at!))}>Snooze</Button>
+          <Button size="sm" tone="finish" disabled={at === null} onClick={() => (onClose(), void store.box.snooze(row, at!))}>Snooze</Button>
         </>
       }
     >

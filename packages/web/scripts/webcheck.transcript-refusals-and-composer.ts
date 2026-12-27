@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
-import { srcFile, stripComments } from "./webcheck.source.js";
+import { srcFile, stripComments, indexCss } from "./webcheck.source.js";
 import { TRANSCRIPT_SILENT, acceptsMidTurn, buildTail, canCancelTurn, cancelInFlight, composerPlaceholder, focusWorthKeeping, formatLocation, isTerminal, markKeyNav, needsHuman, permissionDecisions, queuedSeqs, refused, shouldFocusComposer, shouldReleaseComposer, showsInTranscript, showsWorking, stripFence, takeKeyNav, toolSummary, workStartedAt, workingUnprompted } from "./webcheck.modules.js";
 
 process.stdout.write("\nwhat the transcript refuses to draw\n");
@@ -547,7 +547,7 @@ process.stdout.write("\nthe send slot swaps rather than jumps\n");
 {
 
   // One clock: SWAP_MS, the two classes, and the popover's rise it borrows.
-  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const css = indexCss().replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector: string): string =>
     new RegExp(`\\n${selector.replace(/[.*]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
   const swapIn = rule(".swap-in");

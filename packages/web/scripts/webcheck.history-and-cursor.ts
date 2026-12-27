@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
-import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
+import { srcFile, srcFiles, stripComments, indexCss } from "./webcheck.source.js";
 import { hugWidth, sentText, VERBATIM_FIELD } from "./webcheck.modules.js";
 
 // End to end: openSession must seed the socket with what reattachSince answers; the private maps are written through a cast.
@@ -46,7 +46,7 @@ process.stdout.write("\nhistory loads itself, and nothing asks the reader to ret
   check("while something inside it is", /className="select-text\b/.test(bubble), true);
 
   // sel-root makes each block a WebKit selection root so selection gaps are not painted; a flex container between puts the fill back (Q3.638).
-  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  const css = indexCss();
   const selRoot = /\n\.sel-root[^{]*\{[^}]*\}/.exec(css)?.[0] ?? "";
   check("a rule makes a block its own selection root", selRoot !== "", true);
   // column-span, not a transform: a transform adds a stacking context that shifts table borders.

@@ -1080,7 +1080,7 @@ function LoginWizard({
         <div className="mt-1 flex items-start gap-1">
           <pre
             ref={paneRef}
-            className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-surface p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80"
+            className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-sunken p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80"
           >
             {output.length === 0 ? "starting…" : output}
           </pre>
@@ -1320,7 +1320,7 @@ function InstallPane({
           <summary className="tap list-none text-xs text-muted hover:text-fg">What the installer said</summary>
           {gap && <p className="mt-1 text-2xs text-muted">Some earlier output was dropped.</p>}
           <div className="mt-1 flex items-start gap-1">
-            <pre className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-surface p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80">
+            <pre className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-sunken p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80">
               {output}
             </pre>
             <CopyButton value={output} label="the installer’s output" />

@@ -1,3 +1,4 @@
+import { Chip as KitChip, Pill } from "@reemoat/ui";
 import { Download, FileIcon, Paperclip, Play, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { pasteIsText } from "../attach";
@@ -57,11 +58,16 @@ export function useFileTarget(take: ((files: File[]) => void) | null): {
   };
 }
 
-export function AttachButton({ onPick, disabled = false }: { onPick: (files: File[]) => void; disabled?: boolean }): ReactNode {
+/** `chip` is the labelled pill that stands last in a row of chips; without it the icon alone. */
+export function AttachButton({ onPick, disabled = false, chip = false }: { onPick: (files: File[]) => void; disabled?: boolean; chip?: boolean }): ReactNode {
   const input = useRef<HTMLInputElement | null>(null);
   return (
     <>
-      <IconButton icon={Paperclip} label="Attach files" title="Attach files" size="chip" disabled={disabled} onClick={() => input.current?.click()} />
+      {chip ? (
+        <Pill fill icon={Paperclip} disabled={disabled} onClick={() => input.current?.click()}>Attach files</Pill>
+      ) : (
+        <IconButton icon={Paperclip} label="Attach files" title="Attach files" size="chip" disabled={disabled} onClick={() => input.current?.click()} />
+      )}
       <input
         ref={input}
         type="file"
@@ -77,7 +83,7 @@ export function AttachButton({ onPick, disabled = false }: { onPick: (files: Fil
   );
 }
 
-const CHIP = "flex max-w-full min-w-0 items-center gap-1.5 rounded-md border px-2 py-1 text-2xs";
+const CHIP = "flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-2xs";
 
 export function UploadChips({ slot, items }: { slot: string; items: readonly Upload[] }): ReactNode {
   const { store } = useApp();
@@ -171,15 +177,22 @@ function Chip({ file, remove }: { file: TeamFile; remove: ReactNode }): ReactNod
   const kind = playable(file.type);
   const [playing, setPlaying] = useState(false);
   return (
-    <div className={`${CHIP} border-edge/60 bg-surface`}>
-      <Icon as={FileIcon} size={11} className="shrink-0 text-faint" />
-      <bdi className="min-w-0 truncate font-mono">{file.name}</bdi>
-      <span className="shrink-0 text-faint">{formatBytes(file.size)}</span>
-      {kind !== null && <IconButton icon={Play} label={`Play ${file.name}`} size="sm" onClick={() => setPlaying(true)} />}
-      <IconButton icon={Download} label={`Download ${file.name}`} size="sm" onClick={() => void download()} />
-      {remove}
+    <>
+      <KitChip
+        icon={FileIcon}
+        mono
+        acts={
+          <>
+            {kind !== null && <IconButton icon={Play} label={`Play ${file.name}`} size="sm" onClick={() => setPlaying(true)} />}
+            <IconButton icon={Download} label={`Download ${file.name}`} size="sm" onClick={() => void download()} />
+            {remove}
+          </>
+        }
+      >
+        <bdi>{file.name}</bdi> <span className="text-faint">{formatBytes(file.size)}</span>
+      </KitChip>
       {playing && kind !== null && <Player file={file} kind={kind} onClose={() => setPlaying(false)} />}
-    </div>
+    </>
   );
 }
 
@@ -210,7 +223,7 @@ function Picture({ file, remove, full }: { file: TeamFile; remove: ReactNode; fu
           setKeyed(event.detail === 0);
           address().then(setLarge, (cause) => toast("error", fileRefusal(cause)));
         }}
-        className={`tap flex max-w-full items-center justify-center overflow-hidden rounded-md border border-edge bg-raised ${full ? "min-h-24 min-w-32" : "h-24 w-32"}`}
+        className={`tap flex max-w-full items-center justify-center overflow-hidden rounded-md bg-raised ${full ? "min-h-24 min-w-32" : "h-24 w-32"}`}
       >
         {url !== null && (
           <img

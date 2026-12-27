@@ -286,7 +286,7 @@ function Page({ route }: { route: Route }): ReactNode {
 
 function Unknown({ own }: { own: string }): ReactNode {
   return (
-    <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-ink p-6 text-center">
+    <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-page p-6 text-center">
       <h1 className="text-lg font-semibold">No such workspace</h1>
       <p className="max-w-sm text-sm text-muted">It does not exist, or you are not a member of it. Ask its owner for an invitation.</p>
       <Button size="sm" onClick={() => go(href.workspace(own))}>Open your workspace</Button>
@@ -298,7 +298,7 @@ function Loading(): ReactNode {
   return (
     <div aria-busy="true" className="flex h-dvh gap-2 bg-ink p-2">
       <div className="hidden w-12 md:block" />
-      <div className="flex-1 overflow-hidden rounded-lg border border-edge bg-surface">
+      <div className="flex-1 overflow-hidden rounded-lg bg-page">
         <Skeleton rows={5} />
       </div>
     </div>
@@ -310,15 +310,15 @@ function Gate({ store, notice }: { store: TeamStore; notice: string | null }): R
   const state = useTeam(store);
   if (state.phase === "signedout") {
     return (
-      <div className="h-dvh overflow-y-auto bg-ink">
+      <div className="h-dvh overflow-y-auto bg-page">
         <SignIn notice={notice} config={null} />
       </div>
     );
   }
   if (state.phase === "loading") return <Loading />;
   return (
-    <div className="flex h-dvh flex-col items-center justify-center bg-ink p-4">
-      <div className="w-full max-w-sm rounded-xl border border-edge bg-surface p-6 shadow-lg">
+    <div className="flex h-dvh flex-col items-center justify-center bg-page p-4">
+      <div className="w-full max-w-sm rounded-xl bg-surface p-6 shadow-lg">
         {state.phase === "error" && (
           <Empty failed action={<Button size="sm" onClick={() => void store.start()}>Retry</Button>}>{state.error}</Empty>
         )}

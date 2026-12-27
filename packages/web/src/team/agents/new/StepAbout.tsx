@@ -1,18 +1,14 @@
 import type { ReactNode } from "react";
-import { Dropdown, FIELD } from "../../../ui/bits";
-import { VERBATIM_FIELD } from "../../../ui/composing";
-import { CHECKBOX } from "../../../ui/kit/Field";
+import { Checkbox, FormGroup, FormRow, QuietPick, Stack, TextArea } from "@reemoat/ui";
 import type { Agent } from "../../types";
-import { SettingRow, SettingsCard, SettingsGroup } from "../../settings/kit";
-import { AREA, CHOICES, EffortPick, ModelPick, PeoplePick } from "../AgentFields";
+import { CHOICES, ModelRows, PeoplePick } from "../AgentFields";
 import { AvatarFace, AvatarPicker } from "../AvatarPicker";
 import type { Extra } from "../extras";
 import type { AccessChoice, Fields } from "../model";
 import { type AboutProblems, type Draft } from "./steps";
 
-const NAME_ID = "na-name";
-
 export function StepAbout({
+  summary,
   draft,
   face,
   has,
@@ -28,6 +24,7 @@ export function StepAbout({
   onImage,
   onRemove,
 }: {
+  summary: string;
   draft: Draft;
   face: Agent;
   has: boolean;
@@ -49,95 +46,38 @@ export function StepAbout({
   const along = extras.filter((one) => !one.asks);
   const asked = extras.filter((one) => one.asks);
   return (
-    <div className="[&>section:last-child]:mb-0 [&>section]:mb-4">
-      <SettingsGroup>
-        <SettingsCard>
-          <SettingRow label="Picture">
-            <AvatarPicker
-              face={<AvatarFace agent={face} upload={upload?.url ?? null} size={40} />}
-              has={has}
-              onEmoji={onEmoji}
-              onImage={onImage}
-              onRemove={onRemove}
-            />
-          </SettingRow>
-          <SettingRow label="Name" htmlFor={NAME_ID} stacked>
-            <input
-              id={NAME_ID}
-              data-first=""
-              {...VERBATIM_FIELD}
-              aria-invalid={name !== null}
-              aria-describedby={name === null ? undefined : `${NAME_ID}-error`}
-              maxLength={80}
-              placeholder="For example: Reviewer"
-              value={fields.name}
-              onChange={(event) => onFields({ name: event.target.value })}
-              className={`${FIELD} w-full`}
-            />
-            {name !== null && (
-              <p id={`${NAME_ID}-error`} role="alert" className="mt-1.5 text-xs text-danger">
-                {name}
-              </p>
-            )}
-          </SettingRow>
-          <SettingRow label="Description" htmlFor="na-description" stacked>
-            <input id="na-description" maxLength={255} placeholder="What it is for" value={fields.description} onChange={(event) => onFields({ description: event.target.value })} className={`${FIELD} w-full`} />
-          </SettingRow>
-        </SettingsCard>
-      </SettingsGroup>
-      <SettingsGroup title="Instructions">
-        <textarea
-          {...VERBATIM_FIELD}
-          aria-label="Instructions"
-          maxLength={16_000}
-          rows={6}
-          placeholder="What it should do, what to look out for, what to leave alone."
-          value={fields.instructions}
-          onChange={(event) => onFields({ instructions: event.target.value })}
-          className={AREA}
+    <Stack gap="s">
+      <FormGroup>
+        <FormRow label="Picture">
+          <AvatarPicker face={<AvatarFace agent={face} upload={upload?.url ?? null} size={40} />} has={has} onEmoji={onEmoji} onImage={onImage} onRemove={onRemove} />
+        </FormRow>
+        <FormRow
+          label="Name"
+          {...(name !== null && { error: name })}
+          field={<TextArea bare verbatim autoFocus data-first="" rows={1} label="Name" maxLength={80} placeholder="For example: Reviewer" value={fields.name} onChange={(next) => onFields({ name: next.replace(/\s+/g, " ") })} />}
         />
-      </SettingsGroup>
-      <SettingsGroup title="Options">
-        <SettingsCard>
-          <ModelPick fields={fields} may onChange={onFields} place={{ kind: "row", title: "Model" }} />
-          <EffortPick fields={fields} may onChange={onFields} place={{ kind: "row", title: "Effort" }} />
-          <Dropdown
-            variant="row"
-            title="Who may start it"
-            items={CHOICES.map((one) => ({ value: one.value, label: one.name }))}
-            value={who.choice}
-            onChange={(choice) => onWho({ choice, people: who.people })}
-            trigger={CHOICES.find((one) => one.value === who.choice)?.name ?? ""}
-          />
-          {who.choice === "people" && (
-            <div className="px-4 py-2">
-              <PeoplePick people={who.people} invalid={bad} onChange={(people) => onWho({ choice: "people", people })} />
-            </div>
-          )}
-        </SettingsCard>
-      </SettingsGroup>
+        <FormRow label="Description" field={<TextArea bare verbatim label="Description" maxLength={255} placeholder="What it is for" value={fields.description} onChange={(next) => onFields({ description: next })} />} />
+      </FormGroup>
+      <FormGroup title="Instructions">
+        <FormRow label={<TextArea bare verbatim label="Instructions" maxLength={16_000} rows={6} placeholder="What it should do, what to look out for, what to leave alone." value={fields.instructions} onChange={(next) => onFields({ instructions: next })} />} />
+      </FormGroup>
+      <FormGroup title="Options" note={summary}>
+        <ModelRows fields={fields} may onChange={onFields} />
+        <FormRow label="Who may start it" {...(bad && { error: problems.who })}>
+          <QuietPick label="Who may start it" value={who.choice} items={CHOICES.map((one) => ({ value: one.value, label: one.name }))} onChange={(choice) => onWho({ choice, people: who.people })} look="words" align="right" trigger={<span>{CHOICES.find((one) => one.value === who.choice)?.name ?? ""}</span>} />
+        </FormRow>
+        {who.choice === "people" && <FormRow label={<PeoplePick people={who.people} invalid={bad} onChange={(people) => onWho({ choice: "people", people })} />} />}
+      </FormGroup>
       {source !== null && (
-        <SettingsGroup title={`Copied from ${source.name}`}>
-          <SettingsCard>
-            {along.length > 0 && <SettingRow label="Comes along" note={along.map((one) => one.name).join(", ")} />}
-            <SettingRow label="Does not come along" note={`Its environment${source.argsLeft ? " and arguments with hidden values" : ""}.`} />
-            {asked.map((one) => (
-              <label key={one.key} className="tap flex min-h-14 items-center gap-3 px-4 py-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  className={CHECKBOX}
-                  checked={approved.includes(one.key)}
-                  onChange={(event) => onApproved(event.target.checked ? [...approved, one.key] : approved.filter((key) => key !== one.key))}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium wrap-anywhere">{one.name}</span>
-                  <span className="block text-xs text-muted">Not approved yet. Tick to approve it and give it.</span>
-                </span>
-              </label>
-            ))}
-          </SettingsCard>
-        </SettingsGroup>
+        <FormGroup title={`Copied from ${source.name}`} note={`Does not come along: its environment${source.argsLeft ? " and arguments with hidden values" : ""}.`}>
+          {along.length > 0 && <FormRow label="Comes along" value={along.map((one) => one.name).join(", ")} />}
+          {asked.map((one) => (
+            <FormRow key={one.key} label={one.name}>
+              <Checkbox label={`Approve ${one.name}`} hideLabel checked={approved.includes(one.key)} onChange={(on) => onApproved(on ? [...approved, one.key] : approved.filter((key) => key !== one.key))} />
+            </FormRow>
+          ))}
+        </FormGroup>
       )}
-    </div>
+    </Stack>
   );
 }

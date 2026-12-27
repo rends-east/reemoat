@@ -1,3 +1,4 @@
+import { Dot } from "@reemoat/ui";
 import type { ViewDefinition, ViewSort } from "@reemoat/protocol";
 import { ArrowDown, ArrowUp, ChevronRight, EyeOff, MoveLeft, MoveRight } from "lucide-react";
 import { memo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
@@ -41,7 +42,7 @@ const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Ex
   const { task, depth, children, open } = row;
   return (
     <tr
-      className="group/row border-b border-edge hover:bg-raised/60"
+      className="group/row border-b border-edge bg-surface hover:bg-raised"
       onContextMenu={(event) => menuClick(event, (at) => onMenu(task, { at }))}
       onKeyDown={(event) => {
         const anchor = { current: event.currentTarget.querySelector<HTMLElement>("a[data-row]") };
@@ -50,21 +51,25 @@ const Line = memo(function Line({ row, order, fresh, onFold, onMenu }: { row: Ex
     >
       {order.map((id) =>
         id === "title" ? (
-          <td key={id} className="relative truncate px-2 [@media(pointer:coarse)]:pr-12" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
+          <td key={id} className="relative px-2 [@media(pointer:coarse)]:pr-12" style={{ paddingLeft: `${0.5 + depth * 1.25}rem` }}>
             <span className="flex min-h-11 min-w-0 items-center gap-1 sm:min-h-8">
               {children > 0 && (
                 <button type="button" aria-expanded={open} aria-label={`Subtasks of ${taskKey(task)}`} onClick={() => onFold(task.id)} className="tap flex size-5 shrink-0 items-center justify-center">
                   <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
                 </button>
               )}
-              <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className="min-w-0 truncate">{task.title}</a>
-              {fresh && <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
+              <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className="flex min-w-0 flex-1"><span className="truncate">{task.title}</span></a>
               <WakeMark wakeup={task.wakeup} />
+              {fresh && <span title="New activity" className="shrink-0"><Dot tone="mark" size={6} /></span>}
             </span>
-            <TaskDots task={task} open={onMenu} row />
+            <div className="pointer-events-none absolute inset-0 flex">
+              <div className="pointer-events-auto sticky right-1 ml-auto self-center rounded-md bg-surface group-hover/row:bg-raised [@media(pointer:coarse)]:right-0.5">
+                <TaskDots task={task} open={onMenu} />
+              </div>
+            </div>
           </td>
         ) : (
-          <td key={id} className="overflow-hidden px-2 text-xs text-ellipsis whitespace-nowrap">{cell(id, task, looks)}</td>
+          <td key={id} className="truncate px-2 text-xs">{cell(id, task, looks)}</td>
         ),
       )}
     </tr>
@@ -130,7 +135,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
     SORT_OF[id] === definition.sort.key ? (definition.sort.dir === "asc" ? "ascending" : "descending") : undefined;
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1 overflow-auto">
+    <div className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-surface">
       <table className="table-fixed border-collapse text-sm" style={{ width: total }}>
         <colgroup>
           {columns.map((one) => <col key={one.id} style={{ width: widthOf(one.id, one.width) }} />)}
@@ -174,7 +179,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
                   aria-valuenow={widthOf(one.id, one.width)}
                   tabIndex={0}
                   {...grip(one.id, one.width ?? DEFAULT_WIDTH[one.id])}
-                  className="absolute top-0 right-0 h-full w-2 cursor-col-resize touch-none border-r border-edge hover:border-brand focus-visible:border-brand"
+                  className="absolute top-0 right-0 h-full w-2 cursor-col-resize touch-none border-r border-edge hover:border-live focus-visible:border-live"
                 />
               </th>
             ))}
@@ -183,7 +188,7 @@ export function Table({ groups, definition, change, marks, writes }: LayoutProps
         <tbody>
           {shown.map((row) =>
             row.kind === "group" ? (
-              <tr key={`g:${row.key}`} className="border-b border-edge bg-raised/60">
+              <tr key={`g:${row.key}`} className="border-b border-edge bg-raised">
                 <th scope="colgroup" colSpan={columns.length} className="h-9 px-2 text-left text-xs">
                   <span className="flex items-center gap-2">
                     <GroupMark group={definition.group} id={row.key} looks={looks} />

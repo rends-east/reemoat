@@ -330,7 +330,7 @@ process.stdout.write("\nthe one measurement in a text field's chrome\n");
   const { FIELD } = await import("../src/ui/bits.js");
 
   check("the field states a resting height", FIELD.includes("min-h-9"), true);
-  check("and the floor that clears 44px under a thumb", FIELD.includes("[@media(pointer:coarse)]:min-h-11"), true);
+  check("and it is 36 under a thumb too, as a field is: no coarse override", FIELD.includes("pointer:coarse"), false);
   check("with no vertical padding at all", /\bpy-\d/.test(FIELD), false);
   check(
     "and it carries no layout for a caller to fight",

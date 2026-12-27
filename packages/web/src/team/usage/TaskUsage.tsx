@@ -16,7 +16,7 @@ export function TaskUsageBlock({ taskId, runs }: { taskId: string; runs: readonl
   if (usage === null || usage.finished === 0) return null;
   const tokens = usage.tokens;
   return (
-    <section aria-label="Usage" className="mt-4 rounded-lg border border-edge p-3">
+    <section aria-label="Usage" className="mt-4 rounded-lg bg-surface p-3">
       <h2 className="text-sm font-semibold">Usage</h2>
       <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         <dt className="text-muted">Cost</dt>

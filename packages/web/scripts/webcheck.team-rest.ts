@@ -31,14 +31,14 @@ process.stdout.write("\nsaved views: the grip and the menu\n");
 
 process.stdout.write("\nsettings lists: one menu to a row\n");
 {
-  for (const file of ["settings/StatusesSection.tsx", "settings/LabelsSection.tsx", "settings/QuickActionsSection.tsx", "git/RepoList.tsx", "git/Installations.tsx", "tools/ToolsPage.tsx", "messengers/BotCard.tsx"]) {
+  for (const file of ["settings/StatusesSection.tsx", "settings/LabelsSection.tsx", "settings/QuickActionsSection.tsx", "git/RepoList.tsx", "git/Installations.tsx", "tools/ToolsPage.tsx"]) {
     const text = stripComments(srcFile(`team/${file}`));
     check(`${file} stands its row's acts in RowActions`, [text.includes("<RowActions"), text.includes("RowMenu")], [true, false]);
     check(`${file} has no pencil and bin side by side`, /icon=\{Pencil\}[\s\S]{0,300}icon=\{Trash2\}/.test(text), false);
   }
   const bot = stripComments(srcFile("team/messengers/BotCard.tsx"));
-  check("a bot's keys and disconnecting are in its menu, the latter last after a line", /Replace keys…[\s\S]*kind: "line"[\s\S]*Disconnect…/.test(bot), true);
-  check("opening the bot and linking are quiet", [bot.includes("LINK_BUTTON"), bot.includes('"ghost"')], [false, true]);
+  check("a bot's keys and disconnecting are act rows of its card, the latter last", /Replace keys[\s\S]*label="Disconnect"/.test(bot), true);
+  check("opening the bot and linking are quiet words in the card", [bot.includes("LINK_BUTTON"), bot.includes('label="Open the bot"') || bot.includes("Open the bot")], [false, true]);
 }
 
 process.stdout.write("\na day is asked by the calendar\n");
@@ -47,8 +47,8 @@ process.stdout.write("\na day is asked by the calendar\n");
     const text = stripComments(srcFile(`team/${file}`));
     check(`${file} asks no native date and time field`, [text.includes('type="datetime-local"'), text.includes("<DayTime")], [false, true]);
   }
-  const both = stripComments(srcFile("team/DayTime.tsx"));
-  check("the day is the calendar's and the time a native field of the same height", [both.includes("<DayField"), both.includes('type="time"'), (both.match(/\$\{FIELD\}/g) ?? []).length], [true, true, 2]);
+  const both = stripComments(srcFile("../../ui/src/DayTime.tsx"));
+  check("the day is the calendar's and the time two wheels, two capsules of one height, and no native time field", [both.includes("<DayField"), both.includes("<TimeField"), both.includes('type="time"')], [true, true, false]);
 }
 
 process.stdout.write("\nmenus that were cut\n");

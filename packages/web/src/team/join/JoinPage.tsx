@@ -1,6 +1,7 @@
+import { Button as KitButton, FootActs } from "@reemoat/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, LINK, Spinner } from "../../ui/bits";
+import { LINK, Spinner } from "../../ui/bits";
 import { SignIn } from "../../ui/SignIn";
 import { useApp } from "../context";
 import { day, ROLE_NAME } from "../parts";
@@ -74,9 +75,9 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
   };
 
   return (
-    <div className="h-dvh overflow-y-auto bg-ink">
+    <div className="h-dvh overflow-y-auto bg-page">
       <div className="mx-auto w-full max-w-sm px-4 pt-10 pb-4">
-        <div className="rounded-xl border border-edge bg-surface p-6 shadow-lg">{card()}</div>
+        <div className="rounded-xl bg-surface p-6 shadow-lg">{card()}</div>
       </div>
       {/* In a box of its own height, or the form takes a whole screen under the card. */}
       {signedOut && loaded?.kind !== "refused" && (
@@ -105,9 +106,11 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
           <h1 className="text-lg font-semibold">Cannot join</h1>
           <p role="alert" className="mt-2 text-sm">{loaded.text}</p>
           {!signedOut && (
-            <Button size="sm" className="mt-4 w-full" onClick={() => (loaded.slug === undefined ? leave() : void store.enter(loaded.slug))}>
-              {loaded.slug === undefined ? "Back to your workspaces" : "Open the workspace"}
-            </Button>
+            <div className="mt-4">
+              <KitButton wide kind="primary" onClick={() => (loaded.slug === undefined ? leave() : void store.enter(loaded.slug))}>
+                {loaded.slug === undefined ? "Back to your workspaces" : "Open the workspace"}
+              </KitButton>
+            </div>
           )}
         </>
       );
@@ -129,16 +132,14 @@ export function JoinPage({ outside }: { outside: NonNullable<Route["outside"]> }
         {signedOut ? (
           <p className="mt-3 text-sm text-muted">Sign in below to join.</p>
         ) : (
-          <div className="mt-4 flex flex-col gap-2">
+          <div className="mt-4 flex flex-col gap-4">
             {closed === null && (
-              <Button size="sm" tone="primary" disabled={busy} onClick={() => void accept()}>
+              <KitButton wide kind="finish" disabled={busy} busy={busy} onClick={() => void accept()}>
                 Join {workspace.name}
-              </Button>
+              </KitButton>
             )}
             {closed === null && loaded.kind === "invite" && (
-              <Button size="sm" disabled={busy} onClick={() => void decline()}>
-                Decline
-              </Button>
+              <FootActs danger={{ label: "Decline", onPress: () => void decline() }} />
             )}
             <button type="button" onClick={leave} className={`tap min-h-9 text-sm ${LINK}`}>
               Not now

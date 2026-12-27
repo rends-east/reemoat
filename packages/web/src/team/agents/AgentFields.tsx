@@ -1,13 +1,13 @@
-import { Plus, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Button, Dropdown, FIELD, Icon, IconButton } from "../../ui/bits";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { FormGroup, FormRow, Input, QuietPick, Stack, Switch, TextArea } from "@reemoat/ui";
+import { Button, Dropdown, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
-import { CHECKBOX, Field } from "../../ui/kit/Field";
+import { CHECKBOX } from "../../ui/kit/Field";
 import { useApp } from "../context";
 import { SettingRow } from "../settings/kit";
 import type { FolderMode, Machine } from "../types";
 import type { ModelChoice } from "./api";
-import { FolderField } from "./FolderField";
+import { FolderRows } from "./FolderField";
 import type { AccessChoice, Fields } from "./model";
 
 type Change = (patch: Partial<Fields>) => void;
@@ -19,7 +19,7 @@ export const FOLDER_MODES: { value: FolderMode; name: string; about: string }[] 
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-export const AREA = "w-full resize-y rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none read-only:bg-raised";
+export const AREA = "w-full resize-y rounded-md bg-(--field) p-3 text-sm outline-none read-only:bg-raised";
 
 /** The runtime's models as the person's own online machine lists them; null leaves a plain text field. */
 export function useModels(machineId: string, harness: string): ModelChoice[] | null {
@@ -40,72 +40,6 @@ export function useModels(machineId: string, harness: string): ModelChoice[] | n
     };
   }, [store, machineId, asked]);
   return asked && held?.machineId === machineId ? (held.models[harness] ?? null) : null;
-}
-
-export function WhoFields({ fields, may, onChange, autoFocus = false }: { fields: Fields; may: boolean; onChange: Change; autoFocus?: boolean }): ReactNode {
-  return (
-    <>
-      <Field label="Name">
-        {({ id }) => <input id={id} autoFocus={autoFocus} readOnly={!may} maxLength={80} value={fields.name} onChange={(event) => onChange({ name: event.target.value })} className={`${FIELD} w-full`} />}
-      </Field>
-      <Field label="Description">
-        {({ id }) => <input id={id} readOnly={!may} maxLength={255} value={fields.description} onChange={(event) => onChange({ description: event.target.value })} className={`${FIELD} w-full`} />}
-      </Field>
-    </>
-  );
-}
-
-/** `shown` names what the reader may only read: another's machine is not among their own. */
-export function WhereFields({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
-  const { state } = useApp();
-  const mine = state.machines.filter((one) => one.mine);
-  const machine: Machine | undefined = state.machines.find((one) => one.id === fields.machineId);
-  const runtime = machine?.harnesses.find((one) => one.id === fields.harness)?.name ?? (fields.harness || "Choose");
-  return (
-    <>
-      <Field label="Machine">
-        {({ id, labelledBy }) =>
-          may ? (
-            <Dropdown
-              id={id}
-              labelledBy={labelledBy}
-              items={mine.map((one) => ({ value: one.id, label: one.name, description: one.online ? null : "Offline" }))}
-              value={fields.machineId}
-              onChange={(next) => {
-                const harnesses = mine.find((one) => one.id === next)?.harnesses ?? [];
-                onChange({ machineId: next, ...(!harnesses.some((one) => one.id === fields.harness) && { harness: harnesses[0]?.id ?? "" }) });
-              }}
-              trigger={machine?.name ?? "Choose"}
-            />
-          ) : (
-            <p id={id} className="text-sm">{machine?.name ?? "Unknown machine"}</p>
-          )
-        }
-      </Field>
-      <Field label="Runtime">
-        {({ id, labelledBy }) =>
-          may ? (
-            <Dropdown id={id} labelledBy={labelledBy} items={(machine?.harnesses ?? []).map((one) => ({ value: one.id, label: one.name }))} value={fields.harness} onChange={(harness) => onChange({ harness })} trigger={runtime} />
-          ) : (
-            <p id={id} className="text-sm">{runtime}</p>
-          )
-        }
-      </Field>
-      <FolderField machineId={fields.machineId} value={fields.cwd} onChange={(cwd) => onChange({ cwd })} may={may} label="Folder on that machine" />
-      <fieldset className="flex flex-col gap-1" disabled={!may}>
-        <legend className="mb-1 text-xs font-medium">Where it works</legend>
-        {FOLDER_MODES.map((one) => (
-          <label key={one.value} className="flex min-h-9 items-start gap-2 text-sm">
-            <input type="radio" name="folder-mode" className="mt-1 accent-brand" checked={fields.mode === one.value} onChange={() => onChange({ mode: one.value })} />
-            <span>
-              {one.name}
-              <span className="block text-xs text-muted">{one.about}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-    </>
-  );
 }
 
 export type Place = { kind: "row"; title: string } | { kind: "field"; id: string; labelledBy: string };
@@ -176,70 +110,7 @@ export function EffortPick({ fields, may, onChange, place }: { fields: Fields; m
   );
 }
 
-export function ModelFields({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
-  return (
-    <>
-      <Field label="Model" hint="Default is the runtime's own.">
-        {({ id, labelledBy }) => <ModelPick fields={fields} may={may} onChange={onChange} place={{ kind: "field", id, labelledBy }} />}
-      </Field>
-      <Field label="Effort">{({ id, labelledBy }) => <EffortPick fields={fields} may={may} onChange={onChange} place={{ kind: "field", id, labelledBy }} />}</Field>
-    </>
-  );
-}
-
 const RUN_LIMITS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 50];
-
-export function LimitFields({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
-  const offered = RUN_LIMITS.includes(fields.maxRuns) ? RUN_LIMITS : [...RUN_LIMITS, fields.maxRuns].sort((a, b) => a - b);
-  return (
-    <>
-      <Field label="Runs at once">
-        {({ id, labelledBy }) =>
-          may ? (
-            <Dropdown id={id} labelledBy={labelledBy} items={offered.map((one) => ({ value: String(one), label: `${one} at once` }))} value={String(fields.maxRuns)} onChange={(next) => onChange({ maxRuns: Number(next) })} trigger={`${fields.maxRuns} at once`} />
-          ) : (
-            <p id={id} className="text-sm">{fields.maxRuns} at once</p>
-          )
-        }
-      </Field>
-      <label className="flex min-h-9 items-start gap-2 text-sm">
-        <input type="checkbox" className={`mt-0.5 ${CHECKBOX}`} disabled={!may} checked={fields.toolDetails === "restricted"} onChange={(event) => onChange({ toolDetails: event.target.checked ? "restricted" : "everyone" })} />
-        <span>
-          Hide tool details
-          <span className="block text-xs text-muted">What its tools were given and answered is shown only to its owner and admins.</span>
-        </span>
-      </label>
-    </>
-  );
-}
-
-export function StarterFields({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
-  const starters = fields.starters;
-  const set = (at: number, patch: { label?: string; text?: string }): void => onChange({ starters: starters.map((one, i) => (i === at ? { ...one, ...patch } : one)) });
-  return (
-    <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="mb-1 text-xs font-medium">Starters, offered in an empty chat</legend>
-      {starters.map((one, at) => (
-        <div key={at} className="flex min-w-0 items-start gap-2">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <input aria-label={`Label of starter ${at + 1}`} readOnly={!may} maxLength={80} value={one.label} placeholder="Label" onChange={(event) => set(at, { label: event.target.value })} className={`${FIELD} w-full`} />
-            <textarea {...VERBATIM_FIELD} aria-label={`Message of starter ${at + 1}`} readOnly={!may} maxLength={4000} rows={2} value={one.text} placeholder="Message" onChange={(event) => set(at, { text: event.target.value })} className={AREA} />
-          </div>
-          {may && <IconButton icon={X} label={`Remove starter ${at + 1}`} size="sm" onClick={() => onChange({ starters: starters.filter((_, i) => i !== at) })} />}
-        </div>
-      ))}
-      {starters.length === 0 && !may && <p className="text-xs text-faint">None.</p>}
-      {may && starters.length < 3 && (
-        <span>
-          <Button size="sm" onClick={() => onChange({ starters: [...starters, { label: "", text: "" }] })}>
-            <Icon as={Plus} size={13} />
-            Add a starter
-          </Button>
-        </span>
-      )}
-    </fieldset>
-  );
-}
 
 export const CHOICES: { value: AccessChoice; name: string }[] = [
   { value: "me", name: "Only me" },
@@ -248,22 +119,15 @@ export const CHOICES: { value: AccessChoice; name: string }[] = [
 ];
 
 export function AccessPick({ choice, people, onChange }: { choice: AccessChoice; people: readonly string[]; onChange: (choice: AccessChoice, people: string[]) => void }): ReactNode {
-  const name = useId();
   return (
-    <fieldset className="flex flex-col">
-      <legend className="mb-1 text-xs font-medium">Who may start it</legend>
-      {CHOICES.map((one) => (
-        <label key={one.value} className="flex min-h-9 items-center gap-2 text-sm">
-          <input type="radio" name={name} className="accent-brand" checked={choice === one.value} onChange={() => onChange(one.value, [...people])} />
-          {one.name}
-        </label>
-      ))}
-      {choice === "people" && (
-        <div className="ml-6">
-          <PeoplePick people={people} onChange={(next) => onChange(choice, next)} />
-        </div>
-      )}
-    </fieldset>
+    <Stack gap="s">
+      <FormGroup title="Who may start it">
+        {CHOICES.map((one) => (
+          <FormRow key={one.value} kind="choose" chosen={choice === one.value} label={one.name} onPress={() => onChange(one.value, [...people])} />
+        ))}
+      </FormGroup>
+      {choice === "people" && <PeoplePick people={people} onChange={(next) => onChange(choice, next)} />}
+    </Stack>
   );
 }
 
@@ -281,5 +145,121 @@ export function PeoplePick({ people, onChange, invalid = false }: { people: read
       {listed.length === 0 && <p className="text-xs text-muted">There is nobody else to pick.</p>}
       {listed.length > 0 && people.length === 0 && <p className="text-xs text-danger">Pick at least one person.</p>}
     </div>
+  );
+}
+
+/** The settings page's cards: each field a row, a pick as its value, a switch where it is a yes or no. */
+export function AgentRows({ fields, may, secrets, onChange }: { fields: Fields; may: boolean; secrets: boolean; onChange: Change }): ReactNode {
+  const { state } = useApp();
+  const mine = state.machines.filter((one) => one.mine);
+  const machine: Machine | undefined = state.machines.find((one) => one.id === fields.machineId);
+  const runtime = machine?.harnesses.find((one) => one.id === fields.harness)?.name ?? (fields.harness || "Choose");
+  const offered = RUN_LIMITS.includes(fields.maxRuns) ? RUN_LIMITS : [...RUN_LIMITS, fields.maxRuns].sort((a, b) => a - b);
+  const starters = fields.starters;
+  const setStarter = (at: number, patch: { label?: string; text?: string }): void => onChange({ starters: starters.map((one, i) => (i === at ? { ...one, ...patch } : one)) });
+  const mode = FOLDER_MODES.find((one) => one.value === fields.mode);
+  return (
+    <>
+      <FormGroup>
+        <FormRow label="Name" field={<Input bare verbatim label="Name" disabled={!may} maxLength={80} value={fields.name} onChange={(name) => onChange({ name })} />} />
+        <FormRow label="Description" field={<TextArea bare verbatim rows={1} label="Description" disabled={!may} maxLength={255} value={fields.description} onChange={(description) => onChange({ description })} />} />
+      </FormGroup>
+      <FormGroup note={[secrets ? "" : "Machine, runtime, folder and mode belong to its owner.", mode?.about ?? ""].filter((one) => one !== "").join(" ") || undefined}>
+        <FormRow label="Machine">
+          {secrets ? (
+            <QuietPick
+              label="Machine"
+              value={fields.machineId}
+              items={mine.map((one) => ({ value: one.id, label: one.name, description: one.online ? null : "Offline" }))}
+              onChange={(next) => {
+                const harnesses = mine.find((one) => one.id === next)?.harnesses ?? [];
+                onChange({ machineId: next, ...(!harnesses.some((one) => one.id === fields.harness) && { harness: harnesses[0]?.id ?? "" }) });
+              }}
+              trigger={<span>{machine?.name ?? "Choose"}</span>}
+              align="right" look="words"
+            />
+          ) : (
+            <span className="text-muted">{machine?.name ?? "Unknown machine"}</span>
+          )}
+        </FormRow>
+        <FormRow label="Runtime">
+          {secrets ? (
+            <QuietPick label="Runtime" value={fields.harness} items={(machine?.harnesses ?? []).map((one) => ({ value: one.id, label: one.name }))} onChange={(harness) => onChange({ harness })} trigger={<span>{runtime}</span>} align="right" look="words" />
+          ) : (
+            <span className="text-muted">{runtime}</span>
+          )}
+        </FormRow>
+        <FolderRows machineId={fields.machineId} value={fields.cwd} onChange={(cwd) => onChange({ cwd })} may={secrets} label="Folder" />
+        <FormRow label="Where it works">
+          {secrets ? (
+            <QuietPick label="Where it works" value={fields.mode} items={FOLDER_MODES.map((one) => ({ value: one.value, label: one.name }))} onChange={(next) => onChange({ mode: next })} trigger={<span>{mode?.name}</span>} align="right" look="words" />
+          ) : (
+            <span className="text-muted">{mode?.name}</span>
+          )}
+        </FormRow>
+      </FormGroup>
+      <FormGroup note="Default is the runtime's own model.">
+        <ModelRows fields={fields} may={may} onChange={onChange} />
+        <FormRow label="Runs at once">
+          {may ? (
+            <QuietPick label="Runs at once" value={String(fields.maxRuns)} items={offered.map((one) => ({ value: String(one), label: `${one} at once` }))} onChange={(next) => onChange({ maxRuns: Number(next) })} trigger={<span>{fields.maxRuns} at once</span>} align="right" look="words" />
+          ) : (
+            <span className="text-muted">{fields.maxRuns} at once</span>
+          )}
+        </FormRow>
+        <FormRow label="Hide tool details">
+          <Switch label="Hide tool details" on={fields.toolDetails === "restricted"} disabled={!may} onChange={(on) => onChange({ toolDetails: on ? "restricted" : "everyone" })} />
+        </FormRow>
+      </FormGroup>
+      <FormGroup title="Starters" note="Offered in an empty chat. What its tools were given and answered is shown only to its owner and admins when tool details are hidden.">
+        {starters.map((one, at) => (
+          <Fragment key={at}>
+            <FormRow label={`Label ${at + 1}`} field={<Input bare verbatim label={`Label of starter ${at + 1}`} disabled={!may} maxLength={80} placeholder="Label" value={one.label} onChange={(label) => setStarter(at, { label })} />} />
+            <FormRow label="Message" field={<TextArea bare verbatim label={`Message of starter ${at + 1}`} disabled={!may} maxLength={4000} placeholder="Message" value={one.text} onChange={(text) => setStarter(at, { text })} />} />
+            {may && <FormRow kind="act" label={`Remove starter ${at + 1}`} onPress={() => onChange({ starters: starters.filter((_, i) => i !== at) })} />}
+          </Fragment>
+        ))}
+        {may && starters.length < 3 && <FormRow kind="act" label="Add a starter" onPress={() => onChange({ starters: [...starters, { label: "", text: "" }] })} />}
+        {starters.length === 0 && !may && <FormRow label={<span className="text-muted">None.</span>} />}
+      </FormGroup>
+    </>
+  );
+}
+
+/** Model and effort as two rows of a card: a pick, or a typed name where the machine lists none. */
+export function ModelRows({ fields, may, onChange }: { fields: Fields; may: boolean; onChange: Change }): ReactNode {
+  const models = useModels(fields.machineId, fields.harness);
+  const modelName = fields.model === "" ? "Default" : (models?.find((one) => one.id === fields.model)?.name ?? fields.model);
+  const [customModel, setCustomModel] = useState(false);
+  const efforts = fields.effort === "" || EFFORTS.includes(fields.effort) ? EFFORTS : [...EFFORTS, fields.effort];
+  const typedModel = models === null || customModel || (fields.model !== "" && models.every((one) => one.id !== fields.model));
+  return (
+    <>
+        {typedModel ? (
+          <FormRow label="Model" field={<Input bare verbatim mono label="Model" disabled={!may} maxLength={200} placeholder="Default" value={fields.model} onChange={(model) => onChange({ model })} />} />
+        ) : (
+          <FormRow label="Model">
+            {may ? (
+              <QuietPick
+                label="Model"
+                value={fields.model}
+                items={[{ value: "", label: "Default" }, ...(models ?? []).map((one) => ({ value: one.id, label: one.name })), { value: OTHER, label: "Another…" }]}
+                onChange={(next) => (next === OTHER ? setCustomModel(true) : onChange({ model: next }))}
+                trigger={<span>{modelName}</span>}
+                align="right" look="words"
+              />
+            ) : (
+              <span className="text-muted">{modelName}</span>
+            )}
+          </FormRow>
+        )}
+        <FormRow label="Effort">
+          {may ? (
+            <QuietPick label="Effort" value={fields.effort} items={[{ value: "", label: "Default" }, ...efforts.map((one) => ({ value: one, label: one.charAt(0).toUpperCase() + one.slice(1) }))]} onChange={(effort) => onChange({ effort })} trigger={<span>{fields.effort === "" ? "Default" : fields.effort.charAt(0).toUpperCase() + fields.effort.slice(1)}</span>} align="right" look="words" />
+          ) : (
+            <span className="text-muted">{fields.effort === "" ? "Default" : fields.effort.charAt(0).toUpperCase() + fields.effort.slice(1)}</span>
+          )}
+        </FormRow>
+    </>
   );
 }

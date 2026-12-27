@@ -89,17 +89,17 @@ export function RunBlock({ run, answered = false }: { run: Run; answered?: boole
 
   return (
     <InSession machineId={run.machineId} sessionId={run.sessionId}>
-      <div id={run.id} className="rounded-lg border border-edge bg-surface">
+      <div id={run.id} className="rounded-lg bg-surface">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
           <span className="flex min-w-0 items-center gap-2">
             <AgentAvatar agent={agent} size={22} />
             <AgentName agent={rights.write ? agent : undefined} fallback={agent?.name ?? "Agent"} className="truncate text-sm font-medium" />
           </span>
-          <button type="button" aria-expanded={rights.runDetails ? open : undefined} disabled={!rights.runDetails} onClick={() => setOpen(!open)} className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left">
+          <button type="button" aria-expanded={rights.runDetails ? open : undefined} disabled={!rights.runDetails} onClick={() => setOpen(!open)} className="tap flex min-h-8 min-w-0 flex-auto items-center gap-2 text-left">
             {rights.runDetails && <Icon as={ChevronRight} size={14} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />}
             {run.status === "running" ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-brand">
-                <WorkingMark />
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                <span className="text-live-ink"><WorkingMark /></span>
                 {run.cancelling ? "Stopping" : "Working"}
               </span>
             ) : (

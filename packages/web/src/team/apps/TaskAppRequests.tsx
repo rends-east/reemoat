@@ -1,5 +1,5 @@
+import { Dot, FormGroup, FormRow } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button } from "../../ui/bits";
 import { useApp } from "../context";
 import { RequestDialog } from "./RequestDialog";
 import type { TaskRequest } from "./types";
@@ -30,20 +30,20 @@ export function TaskAppRequests({ taskId, seen }: { taskId: string; seen: string
 
   return (
     <section aria-label="App requests" className="mt-6">
-      {held.map((one) => {
-        const agent = state.agents.find((held) => held.id === one.agentId)?.name ?? "An agent";
-        const answers = one.state === "pending" && (one.initiator === state.me?.id || (one.scope === "team" && staff));
-        return (
-          <div key={one.id} className="flex flex-wrap items-center gap-2 py-1 text-sm">
-            <span className="min-w-0 flex-1 wrap-anywhere">
+      <FormGroup>
+        {held.map((one) => {
+          const agent = state.agents.find((held) => held.id === one.agentId)?.name ?? "An agent";
+          const answers = one.state === "pending" && (one.initiator === state.me?.id || (one.scope === "team" && staff));
+          const words = (
+            <span className="wrap-anywhere">
               {agent} asked for {one.server}
               <span className="text-muted">{one.state === "pending" ? (answers ? "" : ", not answered yet") : `, ${ENDED[one.state] ?? one.state}`}</span>
               {one.reason ? <span className="text-muted">: {one.reason}</span> : null}
             </span>
-            {answers && <Button size="sm" onClick={() => setOpen(one)}>Answer</Button>}
-          </div>
-        );
-      })}
+          );
+          return answers ? <FormRow key={one.id} label={words} mark={<Dot />} onPress={() => setOpen(one)} /> : <FormRow key={one.id} label={words} />;
+        })}
+      </FormGroup>
       {open !== null && (
         <RequestDialog
           asked={{ agent: state.agents.find((one) => one.id === open.agentId)?.name ?? "An agent", requestId: open.id, serverId: open.serverId, server: open.server, scope: open.scope, note: open.note }}

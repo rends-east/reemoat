@@ -1,7 +1,8 @@
 import { useEffect, type ReactNode } from "react";
-import { Button, Dropdown, Skeleton } from "../../ui/bits";
+import { FormGroup, FormRow, QuietPick, Stack, Switch } from "@reemoat/ui";
+import { Button, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
-import { SettingRow, SettingsBody, SettingsCard, SettingsGroup, SettingSwitch } from "./kit";
+import { SettingsBody } from "./kit";
 
 const ARCHIVE: readonly (readonly [string, string])[] = [
   ["auto_archive_completed", "I finish or cancel the task"],
@@ -15,8 +16,6 @@ const ARCHIVE: readonly (readonly [string, string])[] = [
   ["auto_archive_on_labels", "I change its labels"],
 ];
 
-const Part = ({ children }: { children: string }): ReactNode => <h3 className="bg-raised/50 px-4 py-1.5 text-2xs font-semibold text-muted first:rounded-t-lg">{children}</h3>;
-
 /** The person's own, in this workspace; a change touches later notifications only. */
 export function NotificationsSection(): ReactNode {
   const { store, state } = useApp();
@@ -26,7 +25,9 @@ export function NotificationsSection(): ReactNode {
   const held = state.preferences;
   /** A kind is "all" or "muted"; what was never chosen is as the server takes it. */
   const choice = (key: string, label: string, unset = "all"): ReactNode => (
-    <SettingSwitch label={label} on={(held?.[key] ?? unset) === "all"} onChange={(on) => void store.box.prefer({ [key]: on ? "all" : "muted" })} />
+    <FormRow label={label}>
+      <Switch label={label} on={(held?.[key] ?? unset) === "all"} onChange={(on) => void store.box.prefer({ [key]: on ? "all" : "muted" })} />
+    </FormRow>
   );
   const others = [{ value: "key_updates", label: "Key updates only" }, { value: "all", label: "All activity" }];
   const chosen = String(held?.["others_issues"] ?? "key_updates");
@@ -39,31 +40,30 @@ export function NotificationsSection(): ReactNode {
         </>
       ) : (
         <>
-          <SettingsGroup title="Inbox" note="Choose which events reach your inbox.">
-            <SettingsCard>
-              <Part>About you</Part>
+          <Stack gap="s">
+            <FormGroup title="About you" note="Choose which events reach your inbox.">
               {choice("assignments", "Assignments")}
               {choice("mentions", "Mentions")}
               {choice("new_issues", "Tasks created in your name")}
-              <Part>Tasks you follow</Part>
-              <SettingRow label="Other people's tasks">
-                <Dropdown label="Other people's tasks" items={others} value={chosen} onChange={(value) => void store.box.prefer({ others_issues: value })} trigger={<span className="truncate">{others.find((one) => one.value === chosen)?.label}</span>} />
-              </SettingRow>
+            </FormGroup>
+            <FormGroup title="Tasks you follow">
+              <FormRow label="Other people's tasks">
+                <QuietPick label="Other people's tasks" value={chosen} items={others} onChange={(value) => void store.box.prefer({ others_issues: value })} look="words" align="right" trigger={<span>{others.find((one) => one.value === chosen)?.label}</span>} />
+              </FormRow>
               {choice("status_changes", "Status changes")}
               {choice("comments", "Comments")}
               {choice("squad_handoffs", "Squad hand-offs", "muted")}
               {choice("updates", "Priority and date changes")}
-              <Part>Agents</Part>
-              {choice("agent_activity", "Failed runs")}
-            </SettingsCard>
-          </SettingsGroup>
-          <SettingsGroup title="Leaving the inbox" note="A task leaves your inbox when you do one of these yourself.">
-            <SettingsCard>
+            </FormGroup>
+            <FormGroup title="Agents">{choice("agent_activity", "Failed runs")}</FormGroup>
+            <FormGroup title="Leaving the inbox" note="A task leaves your inbox when you do one of these yourself.">
               {ARCHIVE.map(([key, label]) => (
-                <SettingSwitch key={key} label={label} on={held[key] === true} onChange={(on) => void store.box.prefer({ [key]: on })} />
+                <FormRow key={key} label={label}>
+                  <Switch label={label} on={held[key] === true} onChange={(on) => void store.box.prefer({ [key]: on })} />
+                </FormRow>
               ))}
-            </SettingsCard>
-          </SettingsGroup>
+            </FormGroup>
+          </Stack>
         </>
       )}
     </SettingsBody>

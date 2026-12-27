@@ -1,3 +1,4 @@
+import { Button as KitButton, Foot, FootActs } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { Button, FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -34,7 +35,8 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
     setBusy(false);
   };
   return (
-    <div className="divide-y divide-edge rounded-lg border border-edge">
+    <>
+    <div className="divide-y divide-edge rounded-lg bg-surface">
       {draft === null ? (
         <div className={ROW}>
           <span className="text-muted">Name</span>
@@ -53,8 +55,6 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
           }}
         >
           <input {...VERBATIM_FIELD} aria-label="Machine name" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} className={`min-w-0 flex-1 basis-40 ${FIELD}`} />
-          <Button type="submit" size="sm" tone="primary" disabled={busy || draft.trim() === ""}>Save</Button>
-          <Button size="sm" disabled={busy} onClick={() => setDraft(null)}>Cancel</Button>
           {error !== null && <p role="alert" className="w-full text-xs text-danger">{error}</p>}
         </form>
       )}
@@ -71,5 +71,14 @@ export function ThisMachine({ machineId, name, linked, health, onRenamed }: { ma
         </div>
       )}
     </div>
+      {draft !== null && (
+        <>
+          <Foot>
+            <KitButton wide kind="finish" disabled={draft.trim() === ""} busy={busy} onClick={() => void rename()}>Save</KitButton>
+          </Foot>
+          <FootActs cancel={{ label: "Cancel", onPress: () => setDraft(null) }} />
+        </>
+      )}
+    </>
   );
 }

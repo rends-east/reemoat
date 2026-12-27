@@ -1,7 +1,8 @@
+import { Dot } from "@reemoat/ui";
 import { ChevronRight, Plus } from "lucide-react";
 import { memo, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { CHECKBOX } from "../../ui/kit/Field";
-import { Badge, Button, Dropdown, Icon, IconButton } from "../../ui/bits";
+import { Button, Dropdown, Icon, IconButton } from "../../ui/bits";
 import { WorkingMark } from "../../ui/Mark";
 import { LAYER } from "../../ui/overlay";
 import { useCardDrag } from "../board/drag";
@@ -42,11 +43,11 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
       onPointerDown={calls === undefined ? undefined : (event) => calls.down(event, task)}
       onContextMenu={calls === undefined ? undefined : (event) => menuClick(event, (at) => calls.menu(task, { at }))}
       className={`group/row relative flex min-h-11 items-center gap-2 border-b border-edge px-3 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
-        selected === true ? "bg-brand/8" : "bg-surface hover:bg-raised/60"
+        selected === true ? "bg-brand-soft" : "bg-surface hover:bg-raised/60"
       }`}
     >
       {selected !== undefined && <input type="checkbox" aria-hidden="true" tabIndex={-1} checked={selected} readOnly className={`pointer-events-none ${CHECKBOX}`} />}
-      <PriorityMark priority={task.priority} />
+      <span className="flex w-4 shrink-0 justify-center"><PriorityMark priority={task.priority} /></span>
       {writes && selected === undefined && calls !== undefined ? (
         <span className="relative z-10 flex shrink-0" onPointerDown={(event) => event.stopPropagation()}>
           <Dropdown<TaskStatus>
@@ -74,7 +75,6 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
         >
           {task.title}
         </button>
-        {fresh && <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
         {task.run?.status === "running" && <WorkingMark />}
         <WakeMark wakeup={task.wakeup} />
       </span>
@@ -85,13 +85,14 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
         </span>
       )}
       <span className="hidden min-w-0 items-center gap-1 md:flex">
-        {project !== undefined && <Badge tone="strong">{project.name}</Badge>}
+        {project !== undefined && <span className="min-w-0 truncate text-2xs font-semibold text-muted">{project.name}</span>}
         {labels.slice(0, 2).map((label) => (
           <LabelChip key={label.id} label={label} />
         ))}
       </span>
       <DueDate task={task} now={Date.now()} />
       <span className="flex w-6 shrink-0 justify-center">{person !== null ? <PersonAvatar name={person} size={20} /> : agent !== undefined ? <AgentAvatar agent={agent} size={20} /> : null}</span>
+      {fresh && <span title="New activity" className="shrink-0"><Dot tone="mark" size={6} /></span>}
       {calls !== undefined && selected === undefined && <TaskDots task={task} open={calls.menu} inline />}
     </div>
   );
@@ -159,7 +160,7 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
         const limit = limitOf(key);
         const name = groupName(group, key, looks);
         return (
-          <section key={key} data-column={key} aria-label={name} className={drag.carried?.over === key && drag.carried.from !== key ? "bg-brand/8 ring-2 ring-brand/35 ring-inset" : ""}>
+          <section key={key} data-column={key} aria-label={name} className={drag.carried?.over === key && drag.carried.from !== key ? "bg-brand-soft ring-2 ring-live ring-inset" : ""}>
             {group !== "none" && (
               <h2 className="sticky top-0 z-20 flex h-9 items-center gap-2 border-b border-edge bg-raised px-2">
                 <button type="button" aria-expanded={open} onClick={() => setShut(open ? [...shut, key] : shut.filter((one) => one !== key))} className="tap flex min-w-0 flex-1 items-center gap-2 text-left">
@@ -182,7 +183,7 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
       })}
       {menu.node}
       {drag.carried !== null && carried !== undefined && (
-        <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 rounded-md border border-brand shadow-lg ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
+        <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 rounded-md border border-live shadow-lg ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <Row task={carried} selected={undefined} fresh={false} writes={false} />
         </div>
       )}

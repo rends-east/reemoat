@@ -17,6 +17,7 @@ process.stdout.write("\nthe team page: writing a new task\n");
   check("a chip says its value, labels as dots and a count", [/`\$\{picked\.length\} labels`/.test(chips), /\$\{name\} \$\{dayText\(day, today\)\}/.test(chips)], [true, true]);
   check("the main button says what happens, with the shortcut inside it", [/agent === undefined \? "Create task" : "Create and start"/.test(task), /\{SHORTCUT\}/.test(task), /"⌘↵" : "Ctrl ↵"/.test(chips)], [true, true, true]);
   check("an empty title never makes the button dead: it marks the field and takes the focus", [/const held = busy \|\| files\.waiting \|\| files\.failed;/.test(task), /setBare\(true\);\s*nameRef\.current\?\.focus\(\)/.test(task)], [true, true]);
-  check("the grey line about starting is gone, and 'Create another' is a pressed-in toggle", [/starts as soon as the task is created/.test(task), /aria-pressed=\{again\}/.test(task)], [false, true]);
+  // CONTRACT-77 6: 'Create another' is offered after, in the toast beside Open, never under the button before.
+  check("the grey line about starting is gone, and 'Create another' stands in the toast after, not under the button", [/starts as soon as the task is created/.test(task), /label: "Create another"/.test(task), /Create another<\/|label: again/.test(task)], [false, true, false]);
   check("the head carries the parent's key for a subtask", /New subtask of \$\{parent === undefined \? "a task" : taskKey\(parent\)\}/.test(task), true);
 }

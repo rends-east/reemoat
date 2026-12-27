@@ -1,3 +1,4 @@
+import { Dot, tapPad } from "@reemoat/ui";
 import { Check, Copy, Hourglass, UserRoundPlus } from "lucide-react";
 import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Badge, Icon, Spinner } from "../../ui/bits";
@@ -58,8 +59,8 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
       data-card={task.id}
       onContextMenu={calls === undefined ? undefined : (event) => menuClick(event, (at) => calls.menu(task, { at }))}
       onPointerDown={calls?.down === undefined ? undefined : (event) => calls.down!(event, task)}
-      className={`group/row group relative shrink-0 rounded-lg border bg-surface p-3 shadow-sm select-none [-webkit-touch-callout:none] ${
-        chosen || selected === true ? "border-brand ring-2 ring-brand/35" : "border-edge hover:border-edge-strong"
+      className={`group/row group relative shrink-0 rounded-lg bg-surface p-3 select-none [-webkit-touch-callout:none] ${
+        chosen || selected === true ? "ring-2 ring-live" : ""
       } ${lifted ? "opacity-40" : ""}`}
     >
       {calls !== undefined && (
@@ -72,11 +73,6 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
           </span>
         )}
         <span className="shrink-0 text-2xs whitespace-nowrap text-faint tabular-nums">{taskKey(task)}</span>
-        {fresh && (
-          <span title="New activity" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand">
-            <span className="sr-only">New activity</span>
-          </span>
-        )}
         <PriorityMark priority={task.priority} />
         <WakeMark wakeup={task.wakeup} />
         {task.waiting && (
@@ -87,8 +83,8 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
         )}
         <span className="min-w-0 flex-1" />
         {running && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-2xs font-medium whitespace-nowrap text-brand transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(pointer:coarse)]:group-hover/row:opacity-100 [@media(pointer:coarse)]:group-focus-within/row:opacity-100">
-            <WorkingMark />
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-2xs font-medium whitespace-nowrap transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(pointer:coarse)]:group-hover/row:opacity-100 [@media(pointer:coarse)]:group-focus-within/row:opacity-100">
+            <span className="text-live-ink"><WorkingMark /></span>
             {task.run?.cancelling ? "Stopping" : "Working"}
           </span>
         )}
@@ -99,6 +95,12 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
           </span>
         )}
         {task.run?.status === "failed" && <span className="shrink-0 text-2xs font-medium whitespace-nowrap text-danger transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(pointer:coarse)]:group-hover/row:opacity-100 [@media(pointer:coarse)]:group-focus-within/row:opacity-100">Run failed</span>}
+        {fresh && (
+          <span title="New activity" className="shrink-0">
+            <Dot tone="mark" size={6} />
+            <span className="sr-only">New activity</span>
+          </span>
+        )}
         {calls !== undefined && selected === undefined && (
           <span className="relative -ml-2 h-5 w-0 shrink-0 [@media(pointer:coarse)]:ml-0 [@media(pointer:coarse)]:w-8">
             <span className="absolute top-1/2 right-0 flex -translate-y-1/2">
@@ -118,7 +120,7 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
       )}
       {(project !== undefined || labels.length > 0) && (
         <div className="mt-2 flex h-5 min-w-0 items-center gap-1 overflow-hidden">
-          {project !== undefined && <span className="min-w-0 shrink truncate rounded-sm bg-raised px-1.5 py-0.5 text-2xs leading-tight font-semibold">{project.name}</span>}
+          {project !== undefined && <span className="min-w-0 shrink truncate text-2xs leading-tight font-semibold text-muted">{project.name}</span>}
           {labels.slice(0, 2).map((label) => (
             <LabelChip key={label.id} label={label} />
           ))}
@@ -140,7 +142,7 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
               value={assigneeOf(task)}
               onChange={(value) => calls.assign(task, value)}
               title={face === null ? "Assign" : undefined}
-              className="-mx-1! min-h-7! px-1!"
+              className={`-mx-1! min-h-7! px-1! relative! ${tapPad(24)}`}
               trigger={
                 face === null ? (
                   <span className="inline-flex size-6 items-center justify-center rounded-full border border-dashed border-edge-strong text-muted">

@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Button, Empty } from "../../ui/bits";
+import { Button, Confirm, Empty, List, ListRow, Stack, Text } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
-import { Pending, ROW, useLoad, useRefusal } from "../account/bits";
+import { Pending, useLoad, useRefusal } from "../account/bits";
 import { useApp } from "../context";
-import { ago, Modal } from "../parts";
+import { ago } from "../parts";
 import type { CallPage, Connection } from "./api";
 import { ACCESS_WORDS, callWords } from "./model";
 
@@ -26,35 +26,24 @@ export function ConnectionList({ w, rows, onEnded }: { w: string | null; rows: r
       },
     );
   };
-  if (rows.length === 0) return <p className="text-sm text-muted">No program is connected.</p>;
+  if (rows.length === 0) return <Text tone="muted" as="p">No program is connected.</Text>;
   return (
     <>
-      <ul>
+      <List look="plain">
         {rows.map((one) => (
-          <li key={one.id} className={ROW}>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium wrap-anywhere">{one.client}</span>
-              <span className="block text-2xs wrap-anywhere text-faint">
-                {[one.person?.name, one.workspace?.name, ACCESS_WORDS[one.access], one.usedAt === null ? "not used yet" : `used ${ago(one.usedAt)}`].filter(Boolean).join(" · ")}
-              </span>
-            </span>
-            <Button size="sm" ariaLabel={`End ${one.client}`} onClick={() => setAsking(one)}>End</Button>
-          </li>
+          <ListRow
+            key={one.id}
+            title={<Text weight={500} wrap>{one.client}</Text>}
+            note={[one.person?.name, one.workspace?.name, ACCESS_WORDS[one.access], one.usedAt === null ? "not used yet" : `used ${ago(one.usedAt)}`].filter(Boolean).join(" · ")}
+          >
+            <Button size="sm" label={`End ${one.client}`} onClick={() => setAsking(one)}>End</Button>
+          </ListRow>
         ))}
-      </ul>
+      </List>
       {asking !== null && (
-        <Modal
-          title={`End ${asking.client}?`}
-          onClose={() => setAsking(null)}
-          footer={
-            <>
-              <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
-              <Button size="sm" tone="primary" onClick={() => end(asking)}>End connection</Button>
-            </>
-          }
-        >
-          <p className="text-sm">It is refused at its next call, and has to be allowed again to come back.</p>
-        </Modal>
+        <Confirm title={`End ${asking.client}?`} confirm="End connection" danger onClose={() => setAsking(null)} onConfirm={() => end(asking)}>
+          <Text as="p">It is refused at its next call, and has to be allowed again to come back.</Text>
+        </Confirm>
       )}
     </>
   );
@@ -86,17 +75,22 @@ export function Calls({ w }: { w: string | null }): ReactNode {
     );
   };
   return (
-    <>
-      <p className="mt-1 text-xs text-muted">The last 30 days, without what was said or read.</p>
-      <ul className="mt-1">
+    <Stack gap="xs">
+      <Text role="small" tone="muted" as="p">The last 30 days, without what was said or read.</Text>
+      <List look="plain">
         {entries.map((one) => (
-          <li key={one.id} className="border-b border-edge py-1.5 last:border-b-0">
-            <span className="block font-mono text-xs wrap-anywhere">{callWords(one)}</span>
-            <span className="block text-2xs wrap-anywhere text-faint">{[w !== null && one.person.name, one.client, ago(one.at), one.targetId].filter(Boolean).join(" · ")}</span>
-          </li>
+          <ListRow
+            key={one.id}
+            title={<Text role="small" mono wrap>{callWords(one)}</Text>}
+            note={[w !== null && one.person.name, one.client, ago(one.at), one.targetId].filter(Boolean).join(" · ")}
+          />
         ))}
-      </ul>
-      {next !== null && <Button size="sm" className="mt-2" disabled={busy} onClick={earlier}>Earlier</Button>}
-    </>
+      </List>
+      {next !== null && (
+        <div>
+          <Button size="sm" disabled={busy} onClick={earlier}>Earlier</Button>
+        </div>
+      )}
+    </Stack>
   );
 }

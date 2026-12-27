@@ -23,6 +23,8 @@ COPY packages/board/package.json ./packages/board/
 COPY packages/cli/package.json ./packages/cli/
 # The team server, a member this image does not run.
 COPY packages/team/package.json ./packages/team/
+# The kit the page imports, a member of the workspace.
+COPY packages/ui/package.json ./packages/ui/
 
 # The gate and not the app: sign-up, mailed links and the legal pages have nowhere else to land (Q4.118).
 # A stage of its own, so that vite never reaches the runtime image.
@@ -30,7 +32,7 @@ COPY packages/team/package.json ./packages/team/
 FROM manifests AS gate
 
 # Never copied from the host: esbuild and rollup link a binary for the platform that installs them.
-RUN pnpm install --frozen-lockfile --filter @reemoat/web
+RUN pnpm install --frozen-lockfile --filter @reemoat/web...
 
 COPY tsconfig.json ./
 COPY packages/web/tsconfig.json packages/web/vite.gate.config.ts packages/web/gate.html ./packages/web/
@@ -40,6 +42,8 @@ COPY packages/web/src ./packages/web/src
 COPY packages/protocol/src ./packages/protocol/src
 # The board package the same way: the app's board, and with it the store the gate shares, read it as source.
 COPY packages/board/src ./packages/board/src
+# The kit, as source: the page imports it and its tokens.css by name.
+COPY packages/ui/src ./packages/ui/src
 # A directory, so a COPY of its own. Without it the build succeeds and the page links two 404s.
 COPY packages/web/public ./packages/web/public
 RUN pnpm --filter @reemoat/web build:gate

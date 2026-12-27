@@ -103,7 +103,7 @@ const COMPONENTS: Parameters<typeof ReactMarkdown>[0]["components"] = {
           hr: () => <hr className="my-3 border-edge" />,
           strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
           table: ({ children }) => (
-            <div className="my-2 overflow-x-auto rounded-md border border-edge">
+            <div className="my-2 overflow-x-auto rounded-md bg-surface">
               <table className="w-full text-left text-xs">{children}</table>
             </div>
           ),

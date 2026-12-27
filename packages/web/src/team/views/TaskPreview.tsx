@@ -14,7 +14,7 @@ export function TaskPreview(): ReactNode {
   useEffect(() => () => showPreview(null), []);
   if (id === null) return null;
   return (
-    <aside aria-label="Task preview" className={`animate-rise pt-safe fixed inset-y-0 right-0 ${LAYER.header} flex w-[min(46rem,100vw)] flex-col border-l border-edge bg-surface shadow-2xl`}>
+    <aside aria-label="Task preview" className={`animate-rise pt-safe fixed inset-y-0 right-0 ${LAYER.header} flex w-[min(46rem,100vw)] flex-col border-l border-edge bg-page shadow-2xl`}>
       <ShellContext.Provider value={{ ...shell, collapsed: false, hasPanel: false }}>
         <TaskPage key={id} id={id} preview={{ onClose: close, onFull: () => go(href.task(id)) }} />
       </ShellContext.Provider>

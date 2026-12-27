@@ -1,8 +1,8 @@
-import { Eye, EyeOff, Plus, X } from "lucide-react";
+import { Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Grow, Inline, Input, Stack, Text } from "@reemoat/ui";
+import { X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, FIELD, Icon, IconButton } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { IconButton } from "../../ui/bits";
 import { useApp } from "../context";
 import type { AgentDetail } from "../types";
 import { envBody, envProblem, envRows, leftEnv, mayOf, mergeEnv, type EnvRow } from "./model";
@@ -83,60 +83,60 @@ export function EnvTab({ agent, active = true }: { agent: AgentDetail; active?: 
   };
 
   if (!mayOf(agent).secrets) {
-    return <p className="text-sm text-muted">{count === 0 ? "No variables are set." : `${count} ${count === 1 ? "variable is" : "variables are"} set.`} Only the owner sees or changes them.</p>;
+    return (
+      <FormGroup note="Only the owner sees or changes them.">
+        <FormRow label={count === 0 ? "No variables are set." : `${count} ${count === 1 ? "variable is" : "variables are"} set.`} />
+      </FormGroup>
+    );
   }
   if (shown === null) {
     return (
-      <div className="flex flex-col items-start gap-2">
-        <p className="text-sm text-muted">{count === 0 ? "No variables are set." : `${count} ${count === 1 ? "variable is" : "variables are"} set. The values are hidden.`}</p>
-        <Button size="sm" disabled={busy} onClick={() => void show()}>
-          <Icon as={Eye} size={13} />
-          Show
-        </Button>
-        {said !== null && <p role="status" className="text-xs text-muted">{said}</p>}
-      </div>
+      <Stack gap="s">
+        <FormGroup {...(count > 0 && { note: "The values are hidden." })}>
+          <FormRow label={count === 0 ? "No variables are set." : `${count} ${count === 1 ? "variable" : "variables"}`} />
+          <FormRow kind="act" label="Show" onPress={busy ? undefined : () => void show()} />
+        </FormGroup>
+        {said !== null && <Text role="small" tone="muted" as="p">{said}</Text>}
+      </Stack>
     );
   }
 
   const problem = envProblem(shown.rows);
   const set = (at: number, patch: Partial<EnvRow>): void => setShown({ ...shown, rows: shown.rows.map((one, i) => (i === at ? { ...one, ...patch } : one)) });
   return (
-    <form
-      autoComplete="off"
-      onSubmit={(event) => {
-        event.preventDefault();
+    <Form
+      onSubmit={() => {
         if (problem === null && !busy) void save(shown);
       }}
-      className="flex flex-col gap-2"
     >
-      <p className="text-xs text-muted">**** keeps the value as it is.</p>
-      {shown.rows.map((row, at) => (
-        <div key={at} className="flex min-w-0 flex-wrap items-center gap-2">
-          <input {...VERBATIM_FIELD} aria-label={`Name of variable ${at + 1}`} readOnly={row.kept} value={row.key} placeholder="NAME" onChange={(event) => set(at, { key: event.target.value })} className={`${FIELD} min-w-0 flex-1 basis-32 font-mono read-only:bg-raised`} />
-          <input {...VERBATIM_FIELD} autoComplete="off" aria-label={row.key === "" ? `Value of variable ${at + 1}` : `Value of ${row.key}`} value={row.value} placeholder="Value" onChange={(event) => set(at, { value: event.target.value, typed: true })} className={`${FIELD} min-w-0 flex-[2] basis-40 font-mono`} />
-          <IconButton
-            icon={X}
-            label={`Remove ${row.key || `variable ${at + 1}`}`}
-            size="sm"
-            onClick={() => setShown({ ...shown, rows: shown.rows.filter((_, i) => i !== at), removed: row.kept ? [...shown.removed, row.key] : shown.removed })}
-          />
-        </div>
-      ))}
-      <span>
-        <Button size="sm" onClick={() => setShown({ ...shown, rows: [...shown.rows, { key: "", value: "", kept: false, typed: true }] })}>
-          <Icon as={Plus} size={13} />
-          Add a variable
-        </Button>
-      </span>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" type="submit" tone="primary" disabled={problem !== null || busy}>Save</Button>
-        <Button size="sm" tone="ghost" onClick={() => setShown(null)}>
-          <Icon as={EyeOff} size={13} />
-          Hide and discard
-        </Button>
-        {problem !== null && <span className="text-xs text-danger">{problem}</span>}
-      </div>
-      {said !== null && <p role="status" className="text-xs text-muted">{said}</p>}
-    </form>
+      <Stack gap="s">
+        <FormGroup note="**** keeps the value as it is.">
+          {shown.rows.map((row, at) => (
+            <FormRow
+              key={at}
+              label={<Input bare verbatim mono label={`Name of variable ${at + 1}`} disabled={row.kept} value={row.key} placeholder="NAME" onChange={(key) => set(at, { key })} />}
+              field={
+                <Inline gap="xs">
+                  <Grow><Input bare verbatim mono autoComplete="off" label={row.key === "" ? `Value of variable ${at + 1}` : `Value of ${row.key}`} value={row.value} placeholder="Value" onChange={(value) => set(at, { value })} /></Grow>
+                  <IconButton
+                    icon={X}
+                    label={`Remove ${row.key || `variable ${at + 1}`}`}
+                    size="sm"
+                    onClick={() => setShown({ ...shown, rows: shown.rows.filter((_, i) => i !== at), removed: row.kept ? [...shown.removed, row.key] : shown.removed })}
+                  />
+                </Inline>
+              }
+            />
+          ))}
+          <FormRow kind="act" label="Add a variable" onPress={() => setShown({ ...shown, rows: [...shown.rows, { key: "", value: "", kept: false, typed: true }] })} />
+        </FormGroup>
+        {problem !== null && <Text role="small" tone="danger" as="p">{problem}</Text>}
+        <Foot>
+          <KitButton wide kind="finish" type="submit" disabled={problem !== null || busy} busy={busy}>Save</KitButton>
+        </Foot>
+        <FootActs cancel={{ label: "Hide and discard", onPress: () => setShown(null) }} />
+        {said !== null && <Text role="small" tone="muted" as="p">{said}</Text>}
+      </Stack>
+    </Form>
   );
 }

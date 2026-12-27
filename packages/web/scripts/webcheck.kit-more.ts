@@ -6,7 +6,7 @@ const days = await import("../src/ui/kit/days.js");
 const { resolvePath, searchItems, searchMenu, tidy, typeahead } = await import("../src/ui/kit/menuModel.js");
 const { phoneColumns, withGroups, hasContent, visibleColumns, widthPx, HIDE_AT, PHONE_AT } = await import("../src/ui/kit/tableModel.js");
 
-const read = (file: string): string => stripComments(srcFile(`ui/kit/${file}`));
+const read = (file: string): string => stripComments(srcFile(["Floating.tsx", "ActionMenu.tsx", "Popover.tsx", "RowActions.tsx", "Table.tsx", "QuietPick.tsx", "DayField.tsx", "Calendar.tsx"].includes(file) ? `../../ui/src/${file}` : `ui/kit/${file}`));
 const view = { width: 1000, height: 800 };
 const size = { width: 200, height: 300 };
 const rect = (left: number, top: number, w = 80, h = 32) => ({ left, top, right: left + w, bottom: top + h });
@@ -157,7 +157,7 @@ process.stdout.write("\nthe kit: what no browser-less run can drive, read off th
     [],
   );
   const table = read("Table.tsx");
-  check("a table's row may be current, lead with a face, have no link and have no menu", [/aria-current=\{current\?\.\(row\) === true/.test(table), /lead\(row\)/.test(table), /string \| null/.test(table), /actions\(row\)\.length > 0/.test(table)], [true, true, true, true]);
+  check("a table's row may be current, lead with a face, have no link and have no menu", [/aria-current=\{current\?\.\(row\) === true/.test(table), /lead\(row\)/.test(table), /string \| null/.test(table), /menu\?\.\(row\) \?\? null/.test(table)], [true, true, true, true]);
   const { keysFree } = await import("../src/ui/overlay.js");
   check("a page's keys are heard under no menu or sheet, and under an ask", [keysFree([]), keysFree([{ id: 1, kind: "ask" }]), keysFree([{ id: 1, kind: "menu" }]), keysFree([{ id: 1, kind: "sheet" }])], [true, true, false, false]);
   const heard = ["App.tsx", "inbox/InboxList.tsx", "shell/Shell.tsx", "docs/DocsPage.tsx", "task/TaskPage.tsx"].map((file) => stripComments(srcFile(`team/${file}`)));

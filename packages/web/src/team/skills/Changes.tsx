@@ -10,7 +10,7 @@ export function Changes({ changes, first = false }: { changes: readonly Change[]
   return (
     <div className="flex flex-col gap-3">
       {changes.map((change) => (
-        <section key={change.path} aria-label={change.path} className="overflow-hidden rounded-md border border-edge">
+        <section key={change.path} aria-label={change.path} className="overflow-hidden rounded-md bg-surface">
           <h3 className="flex flex-wrap gap-x-2 border-b border-edge bg-raised px-2 py-1 text-xs">
             <span className="min-w-0 font-mono wrap-anywhere">{change.path}</span>
             {!first && <span className="text-muted">{WHAT[change.what]}</span>}

@@ -50,7 +50,7 @@ export function AvatarPicker({
         trigger={(open, toggle) => (
           <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="tap press relative inline-flex items-center justify-center rounded-full ring-offset-2 ring-offset-surface hover:ring-2 hover:ring-edge-strong focus-visible:ring-2">
             {face}
-            <span aria-hidden="true" className="absolute right-0 bottom-0 flex h-[18px] w-[18px] items-center justify-center rounded-full border border-edge bg-surface text-muted">
+            <span aria-hidden="true" className="absolute right-0 bottom-0 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-surface text-muted">
               <Icon as={Pencil} size={10} />
             </span>
           </button>

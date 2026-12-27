@@ -1,5 +1,6 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { Skeleton, tabPill } from "../../ui/bits";
+import { Segments } from "@reemoat/ui";
+import { useState, type ReactNode } from "react";
+import { Skeleton } from "../../ui/bits";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import { Choice, Retry } from "../automation/Fields";
 import { useApp } from "../context";
@@ -27,13 +28,6 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
   const read = useAnalytics({ days: Number(days), ...(projectId !== "" && { projectId }), ...(machineId !== null && { machineId }) });
   const projects = [{ value: "", label: "All projects" }, ...state.projects.map((one) => ({ value: one.id, label: one.name }))];
 
-  const arrow = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    const next: keyof typeof TABS = tab === "usage" ? "errors" : "usage";
-    setTab(next);
-    document.getElementById(`analytics-${next}`)?.focus();
-  };
 
   return (
     <>
@@ -41,6 +35,7 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
       <PageBody>
         <div className="flex flex-wrap items-center gap-x-4">
           <QuietPick
+            look="chip"
             label="Period"
             value={days}
             items={PERIODS.map((one) => ({ value: String(one), label: periodName(one) }))}
@@ -48,6 +43,7 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
             trigger={<span className="truncate">{periodName(Number(days))}</span>}
           />
           <QuietPick
+            look="chip"
             label="Project"
             value={projectId}
             items={projects}
@@ -56,13 +52,7 @@ export function AnalyticsPage({ machineId }: { machineId: string | null }): Reac
             trigger={<span className="truncate">{project?.name ?? "All projects"}</span>}
           />
         </div>
-        <div role="tablist" aria-label="What to show" onKeyDown={arrow} className="mt-1 mb-4 flex gap-1">
-          {(Object.keys(TABS) as (keyof typeof TABS)[]).map((one) => (
-            <button key={one} id={`analytics-${one}`} type="button" role="tab" aria-selected={tab === one} aria-controls="analytics-panel" tabIndex={tab === one ? 0 : -1} onClick={() => setTab(one)} className={tabPill(tab === one)}>
-              {TABS[one]}
-            </button>
-          ))}
-        </div>
+        <Segments label="What to show" items={(Object.keys(TABS) as (keyof typeof TABS)[]).map((one) => ({ value: one, label: TABS[one] }))} value={tab} onChange={setTab} />
         <div id="analytics-panel" role="tabpanel" aria-labelledby={`analytics-${tab}`}>
           {read.failed !== null && <Retry onRetry={read.retry}>{read.failed}</Retry>}
           {read.data === null ? (
@@ -126,6 +116,7 @@ function Usage({ data }: { data: Analytics }): ReactNode {
 function Cost({ of }: { of: { costUsd: number | null; priced: number; runs: number } }): ReactNode {
   return (
     <>
+      {of.costUsd !== null && of.priced < of.runs && <span className="sr-only">at least </span>}
       {costShort(of)}
       {of.costUsd !== null && of.priced < of.runs && <span className="block text-faint">price known for {of.priced} of {of.runs} runs</span>}
     </>

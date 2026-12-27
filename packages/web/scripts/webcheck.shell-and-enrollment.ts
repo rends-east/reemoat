@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
-import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
+import { srcFile, srcFiles, stripComments, indexCss } from "./webcheck.source.js";
 
 process.stdout.write("\nwhat this app says while nobody is looking at it\n");
 {
@@ -211,7 +211,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
     offenders.length === 0,
     offenders.length === 0 ? `${files.length} files` : offenders.join(", "),
   );
-  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  const css = indexCss();
   check(
     "and the tokens themselves are gone from @theme",
     RETIRED.filter((name) => new RegExp(`^\\s*--color-${name}:`, "m").test(css)),
@@ -222,7 +222,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
     LIVE.filter((name) => !new RegExp(`^\\s*--color-${name}:`, "m").test(css)),
     [],
   );
-  check("the one exception survives", /--color-danger:\s*#7e362b/.test(css), true);
+  check("the one exception survives", /--color-danger:\s*#b12725/.test(css), true);
 
   const spendsCaution = files.flatMap((file) =>
     (
@@ -262,7 +262,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   check("and it does not see the wire's byte cursor", cursorPattern.test("  cursor: number;"), false);
   check("nor its assignments", [cursorPattern.test("cursor = next;"), cursorPattern.test("cursor?: string;")], [false, false]);
   check("only the named controls change the mouse, and the one rule for the hand", cursorOffenders.sort(), [HAND, ...CURSOR_ALLOWED].sort());
-  const hand = stripped(readFileSync(new URL("../src/index.css", import.meta.url), "utf8")).match(/cursor:[^;]+;/g);
+  const hand = stripped(indexCss()).match(/cursor:[^;]+;/g);
   check("which is one, for what may be pressed", hand, ["cursor" + ": pointer;"]);
   // The utility arm also runs over raw text in src/ and scripts/, since Tailwind's scanner reads comments.
   const rawUtility = new RegExp(`\\bcursor-(?:${CURSOR_VALUES})\\b`);
@@ -282,13 +282,14 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
     [...CURSOR_ALLOWED].sort(),
   );
 
-  // `navigator.clipboard` exists only in a secure context, so only ui/clipboard.ts may name it, and it keeps an execCommand fallback.
-  const clipboardFile = "src/ui/clipboard.ts";
-  const usesClipboardApi = files
-    .filter((file) => /navigator\.clipboard/.test(stripped(readFileSync(file, "utf8"))))
-    .map((file) => file.slice(file.indexOf("/packages/web/") + "/packages/web/".length));
+  // `navigator.clipboard` exists only in a secure context, so only the kit's clipboard.ts may name it, and it keeps an execCommand fallback.
+  const clipboardFile = "packages/ui/src/clipboard.ts";
+  const uiFiles = readdirSync(new URL("../../ui/src/", import.meta.url)).map((name) => new URL(`../../ui/src/${name}`, import.meta.url).pathname);
+  const usesClipboardApi = [...files, ...uiFiles]
+    .filter((file) => /\.(tsx?)$/.test(file) && /navigator\.clipboard/.test(stripped(readFileSync(file, "utf8"))))
+    .map((file) => file.slice(file.indexOf("/packages/") + 1));
   check("the clipboard API is named in one file", usesClipboardApi, [clipboardFile]);
-  const clipboardSrc = readFileSync(new URL("../src/ui/clipboard.ts", import.meta.url), "utf8");
+  const clipboardSrc = readFileSync(new URL("../../ui/src/clipboard.ts", import.meta.url), "utf8");
   check(
     "and that file still carries the insecure-origin fallback",
     /execCommand\("copy"\)/.test(clipboardSrc),
@@ -513,7 +514,7 @@ process.stdout.write("\nhow wide the rail is\n");
     true,
   );
 
-  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  const css = indexCss();
   check("and nothing declares it in a unit that depends on the reader's font size", /--rail-w:\s*[\d.]+r?em/.test(css), false);
   check(
     "the handle is in the one focus rule rather than styling its own",
@@ -524,11 +525,11 @@ process.stdout.write("\nhow wide the rail is\n");
 
 process.stdout.write("\nthe menu, the machines and the build\n");
 {
-  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  const css = indexCss();
   const { shortcutsEnabled } = await import("../src/ui/overlay.js");
 
   check("so a drawer on the stack silences the bare-letter shortcuts", shortcutsEnabled([{ id: 91, kind: "sheet" }]), false);
-  const overlaySrc = stripComments(readFileSync(new URL("../src/ui/overlay.ts", import.meta.url), "utf8"));
+  const overlaySrc = stripComments(readFileSync(new URL("../../ui/src/layers.ts", import.meta.url), "utf8"));
   check(
     "the app behind a sheet goes inert once it has slid, loses the focus at once, and is live again the moment it has gone",
     [
@@ -603,7 +604,7 @@ process.stdout.write("\nthe menu, the machines and the build\n");
   report("the call sweep can see one", /machineTabs\(/.test("machineTabs(groups, view)"), "positive control");
   const client = srcFiles().map((rel) => [rel, stripComments(srcFile(rel))] as const);
   report("every sweep here is over the whole client", client.length > 100, `${client.length} files`);
-  const sheet = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  const sheet = indexCss();
   const tapAt = sheet.indexOf(".tap {");
   const slidesAt = sheet.indexOf(".slides {");
   report("both transition opt-ins were found", tapAt > 0 && slidesAt > 0, `tap at ${String(tapAt)}, slides at ${String(slidesAt)}`);

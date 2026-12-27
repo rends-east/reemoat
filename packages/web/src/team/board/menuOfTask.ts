@@ -212,6 +212,6 @@ export function daySub(key: DayKey, tasks: readonly Task[], today: string, marks
     label,
     icon: key === "startOn" ? CalendarDays : CalendarClock,
     ...(day === null || day === "" ? {} : { value: dayText(day, today) }),
-    items: [{ kind: "custom", label: `${label} date`, render: (close) => marks.calendar(day === null || day === "" ? null : day, (next) => (acts.day(key, next), close()), day === null && tasks.some((task) => task[key] != null)) }],
+    items: [{ kind: "custom", pad: true, label: `${label} date`, render: (close) => marks.calendar(day === null || day === "" ? null : day, (next) => (acts.day(key, next), close()), day === null && tasks.some((task) => task[key] != null)) }],
   };
 }

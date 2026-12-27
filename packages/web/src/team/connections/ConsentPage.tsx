@@ -1,6 +1,7 @@
+import { Button as KitButton, FootActs, FormGroup, FormRow, Stack, Text } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Dropdown, Spinner } from "../../ui/bits";
+import { Dropdown } from "../../ui/bits";
 import { Pending, useLoad, useRefusal } from "../account/bits";
 import { useApp } from "../context";
 import type { ConsentScreen } from "./api";
@@ -21,10 +22,12 @@ export function ConsentPage({ asked }: { asked: Asked }): ReactNode {
     }
   });
   return (
-    <div className="h-dvh overflow-y-auto bg-ink p-4">
-      <div className="mx-auto mt-[8vh] w-full max-w-md rounded-xl border border-edge bg-surface p-5 shadow-lg">
-        <h1 className="mb-3 text-lg font-semibold">Connect a program</h1>
-        {screen.data === null ? <Pending of={screen} /> : <Ask asked={asked} screen={screen.data} />}
+    <div className="h-dvh overflow-y-auto bg-page p-4">
+      <div className="mx-auto mt-[8vh] w-full max-w-md">
+        <Stack gap="m">
+          <Text role="display" as="h1">Connect a program</Text>
+          {screen.data === null ? <Pending of={screen} /> : <Ask asked={asked} screen={screen.data} />}
+        </Stack>
       </div>
     </div>
   );
@@ -57,61 +60,39 @@ function Ask({ asked, screen }: { asked: Asked; screen: ConsentScreen }): ReactN
 
   if (left !== null) {
     return (
-      <>
-        <p role="status" className="text-sm">
-          {left === "allowed" ? "Allowed. Return to the program; this tab can be closed." : "Not connected. This tab can be closed."}
-        </p>
-        <Button size="sm" className="mt-3" onClick={() => window.location.assign("/")}>Open Reemoat</Button>
-      </>
+      <Stack gap="s">
+        <Text as="p">{left === "allowed" ? "Allowed. Return to the program; this tab can be closed." : "Not connected. This tab can be closed."}</Text>
+        <KitButton wide kind="secondary" onClick={() => window.location.assign("/")}>Open Reemoat</KitButton>
+      </Stack>
     );
   }
   const chosen = screen.workspaces.find((one) => one.id === workspace);
   return (
-    <>
-      <dl className="mb-4 grid grid-cols-1 gap-3 text-sm">
-        <div>
-          <dt className="text-xs text-muted">Program, as it calls itself</dt>
-          <dd className="font-medium wrap-anywhere">{screen.client.name}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">You are sent back to</dt>
-          <dd className="font-mono text-xs wrap-anywhere">{screen.redirectUri}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted">Workspace</dt>
-          <dd>
-            {screen.workspaces.length > 1 ? (
-              <Dropdown variant="chip" label="Workspace" items={screen.workspaces.map((one) => ({ value: one.id, label: one.name }))} value={workspace} onChange={setWorkspace} trigger={<span className="text-sm">{chosen?.name}</span>} />
-            ) : (
-              <span className="font-medium wrap-anywhere">{chosen?.name ?? "None"}</span>
-            )}
-          </dd>
-        </div>
-      </dl>
-      <fieldset className="mb-4">
-        <legend className="mb-1 text-xs text-muted">It may</legend>
+    <Stack gap="m">
+      <FormGroup>
+        <FormRow label="Program, as it calls itself" field={<span className="wrap-anywhere">{screen.client.name}</span>} />
+        <FormRow label="You are sent back to" field={<span className="font-mono wrap-anywhere">{screen.redirectUri}</span>} />
+        <FormRow label="Workspace">
+          {screen.workspaces.length > 1 ? (
+            <Dropdown variant="chip" label="Workspace" items={screen.workspaces.map((one) => ({ value: one.id, label: one.name }))} value={workspace} onChange={setWorkspace} trigger={<span className="text-xs">{chosen?.name ?? "None"}</span>} />
+          ) : (
+            <span className="wrap-anywhere">{chosen?.name ?? "None"}</span>
+          )}
+        </FormRow>
+      </FormGroup>
+      <FormGroup title="It may" note="It acts as you, with no more than your rights here. It cannot manage members, keys or secrets, delete, or accept anything.">
         {(["ro", "rw"] as const).map((one) => (
-          <label key={one} className="tap flex min-h-9 items-center gap-2 text-sm">
-            <input type="radio" name="access" checked={access === one} onChange={() => setAccess(one)} />
-            {ACCESS_WORDS[one]}
-          </label>
+          <FormRow key={one} kind="choose" chosen={access === one} label={ACCESS_WORDS[one]} onPress={() => setAccess(one)} />
         ))}
-        <p className="mt-1 text-xs text-muted">
-          It acts as you, with no more than your rights here. It cannot manage members, keys or secrets, delete, or accept anything.
-        </p>
-      </fieldset>
+      </FormGroup>
       {chosen === undefined && (
-        <p role="status" className="mb-3 text-sm text-muted">
-          {screen.pinned === null ? "You are a member of no workspace a program can be connected to." : "It asked for a workspace you cannot connect it to."}
-        </p>
+        <Text tone="muted" as="p">{screen.pinned === null ? "You are a member of no workspace a program can be connected to." : "It asked for a workspace you cannot connect it to."}</Text>
       )}
-      {error !== null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <Button size="sm" disabled={busy} onClick={() => leave(screen.denyTo, "denied")}>Cancel</Button>
-        <Button size="sm" tone="primary" disabled={busy || chosen === undefined} onClick={() => void allow()}>
-          {busy ? <Spinner /> : "Allow"}
-        </Button>
-      </div>
-    </>
+      {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+      <Stack gap="s">
+        <KitButton wide kind="finish" disabled={chosen === undefined} busy={busy} onClick={() => void allow()}>Allow</KitButton>
+        <FootActs cancel={{ label: "Cancel", onPress: () => leave(screen.denyTo, "denied") }} />
+      </Stack>
+    </Stack>
   );
 }

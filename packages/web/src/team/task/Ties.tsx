@@ -1,3 +1,4 @@
+import { ListField } from "@reemoat/ui";
 import { Check, Plus, X } from "lucide-react";
 import { useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Icon, IconButton } from "../../ui/bits";
@@ -44,15 +45,17 @@ export function PickPanel({ label, rows, multi = false, make, typed = false, not
   };
   return (
     <div onKeyDown={onKeyDown} className="flex flex-col gap-1">
-      <input
-        {...VERBATIM_FIELD}
-        type="text"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        aria-label={label}
-        placeholder="Search"
-        className="sticky top-0 min-h-9 w-full rounded-md border border-edge-strong bg-surface px-3 text-sm outline-none [@media(pointer:coarse)]:min-h-11"
-      />
+      <ListField>
+        <input
+          {...VERBATIM_FIELD}
+          type="text"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          aria-label={label}
+          placeholder="Search"
+          className="min-h-9 w-full rounded-md bg-(--field) px-3 text-sm outline-none [@media(pointer:coarse)]:min-h-11"
+        />
+      </ListField>
       <div role="group" aria-label={label}>
         {all.map((row) => (
           <button key={row.key} type="button" data-row="" aria-pressed={multi ? row.checked === true : undefined} onClick={row.onPick} className={ROW}>
@@ -90,7 +93,7 @@ export function TaskPopover({ anchor, label, without, onPick, onClose, note }: {
       },
     }));
   return (
-    <Popover anchor={anchor} label={label} width="22rem" onClose={onClose}>
+    <Popover anchor={anchor} label={label} holds="rows" width="22rem" onClose={onClose}>
       <PickPanel label={label} rows={rows} {...(note === undefined ? {} : { note })} />
     </Popover>
   );
@@ -122,7 +125,7 @@ export function LabelsPopover({ anchor, task, onClose }: { anchor: RefObject<Ele
     };
   };
   return (
-    <Popover anchor={anchor} label="Labels" width="17rem" onClose={onClose}>
+    <Popover anchor={anchor} label="Labels" holds="rows" width="17rem" onClose={onClose}>
       <PickPanel label="Labels" rows={rows} multi make={make} typed />
     </Popover>
   );
@@ -132,7 +135,7 @@ export function LabelsPopover({ anchor, task, onClose }: { anchor: RefObject<Ele
 export function TaskLine({ task, onRemove, removeLabel }: { task: Task; onRemove?: () => void; removeLabel: string }): ReactNode {
   return (
     <div className="group/task relative flex min-h-9 items-center gap-1 [@media(pointer:coarse)]:min-h-11">
-      <a href={href.task(task.id)} className="tap flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 text-sm hover:text-brand">
+      <a href={href.task(task.id)} className="tap flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-0.5 text-sm hover:underline">
         <StatusMark status={task.status} size={13} />
         <span className="shrink-0 text-2xs text-faint tabular-nums">{taskKey(task)}</span>
         <span className={`min-w-0 truncate ${closed(task) ? "text-muted" : ""}`}>{task.title}</span>

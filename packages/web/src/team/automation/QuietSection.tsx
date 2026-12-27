@@ -1,11 +1,11 @@
+import { Button as KitButton, Foot, FootActs, FormGroup, FormRow, QuietPick, Switch, TimeField } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { useApp } from "../context";
-import { Button } from "../../ui/bits";
-import { Panel } from "../settings/kit";
+import { SettingsGroup } from "../settings/kit";
 import { rightsOf } from "../roles";
 import type { Workspace } from "../types";
-import { QuietFields } from "./Fields";
+import { ZONES } from "./Fields";
 import { quietBody, quietDraft, quietProblem, type QuietDraft } from "./form";
 import { quietWords } from "./words";
 
@@ -31,23 +31,36 @@ export function QuietSection({ workspace }: { workspace: Workspace }): ReactNode
     }
   };
 
+  const own = shown.use === "own";
+  const set = (patch: Partial<QuietDraft>): void => setDraft({ ...shown, ...patch });
   return (
-    <Panel title="Quiet hours" note="No schedule fires in these hours; one firing follows when they end. An autopilot may have its own.">
+    <SettingsGroup title="Quiet hours" note="No schedule fires in these hours; one firing follows when they end. An autopilot may have its own.">
       {rightsOf(workspace.role).settings ? (
         <>
-          <QuietFields value={shown} onChange={setDraft} inherit={null} />
+          <FormGroup>
+            <FormRow label="Pause schedules"><Switch label="Pause schedules" on={own} onChange={(on) => set({ use: on ? "own" : "workspace" })} /></FormRow>
+            {own && <FormRow label="From"><TimeField label="From" value={shown.start} onChange={(start) => set({ start })} /></FormRow>}
+            {own && <FormRow label="To"><TimeField label="To" value={shown.end} onChange={(end) => set({ end })} /></FormRow>}
+            {own && (
+              <FormRow label="Time zone">
+                <QuietPick label="Time zone" search value={shown.timezone} items={ZONES.map((one) => ({ value: one, label: one }))} onChange={(timezone) => set({ timezone })} trigger={<span>{shown.timezone}</span>} align="right" look="words" />
+              </FormRow>
+            )}
+          </FormGroup>
           {problem !== null && <p role="alert" className="mt-1 text-xs text-danger">{problem}</p>}
           {error !== null && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
           {changed && (
-            <div className="mt-2 flex gap-2">
-              <Button size="sm" tone="primary" disabled={problem !== null} onClick={() => void save()}>Save</Button>
-              <Button size="sm" tone="ghost" onClick={() => { setDraft(null); setError(null); }}>Cancel</Button>
-            </div>
+            <>
+              <Foot>
+                <KitButton wide kind="finish" disabled={problem !== null} onClick={() => void save()}>Save</KitButton>
+              </Foot>
+              <FootActs cancel={{ label: "Cancel", onPress: () => { setDraft(null); setError(null); } }} />
+            </>
           )}
         </>
       ) : (
         <p className="text-sm">{quietWords(workspace.quiet)}</p>
       )}
-    </Panel>
+    </SettingsGroup>
   );
 }

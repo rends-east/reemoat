@@ -1,16 +1,12 @@
+import { Button as KitButton, Foot, FootActs, Form, FormGroup, FormRow, Input, Stack, Text, TextArea } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
-import { Button, FIELD } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
-import { Field } from "../../ui/kit/Field";
 import { useApp } from "../context";
 import { useAct } from "./hooks";
 import type { App } from "./types";
 import { appBody, appFields, type AppFields } from "./words";
 
-const INPUT = `w-full min-w-0 ${FIELD}`;
-
 /** Makes an app, or changes `app`. The secret is only written and is dropped once saved. */
-export function AppForm({ app, onSaved, onCancel }: { app: App | null; onSaved: (saved: App) => void; onCancel?: () => void }): ReactNode {
+export function AppForm({ app, onSaved, onDelete }: { app: App | null; onSaved: (saved: App) => void; onDelete?: () => void }): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
   const [fields, setFields] = useState<AppFields>(() => appFields(app));
@@ -30,48 +26,36 @@ export function AppForm({ app, onSaved, onCancel }: { app: App | null; onSaved: 
     });
   };
 
-  const text = (label: string, key: keyof AppFields, hint: string, type = "text"): ReactNode => (
-    <Field label={label} hint={hint}>
-      {({ id, describedBy }) => (
-        <input
-          {...VERBATIM_FIELD}
-          id={id}
-          aria-describedby={describedBy}
-          type={type}
-          autoComplete={type === "password" ? "new-password" : "off"}
-          value={fields[key]}
-          onChange={(event) => set({ [key]: event.target.value })}
-          className={key === "name" ? INPUT : `${INPUT} font-mono`}
-        />
-      )}
-    </Field>
+  const [more, setMore] = useState(false);
+  const text = (label: string, key: keyof AppFields, type: "text" | "url" | "password" = "text", mono = false): ReactNode => (
+    <FormRow
+      label={label}
+      field={key === "url" ? <TextArea bare verbatim rows={1} label={label} value={fields[key]} onChange={(next) => set({ [key]: next.replace(/\s+/g, "") })} /> : <Input bare verbatim mono={mono} label={label} type={type} autoComplete={type === "password" ? "new-password" : "off"} value={fields[key]} onChange={(next) => set({ [key]: next })} />}
+    />
   );
+  const secret = app?.clientSecretSet === true ? "Set. It cannot be read again; type to replace it." : "Goes with the client id. It cannot be read again.";
 
   return (
-    <form
-      className="flex flex-col gap-4"
-      autoComplete="off"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-    >
-      {text("Name", "name", "Letters, digits, - and _.")}
-      {text("Address", "url", "The app's public https address for tools.", "url")}
-      <details>
-        <summary className="tap text-sm text-muted">Advanced</summary>
-        <div className="mt-3 flex flex-col gap-4">
-          {text("Client id", "clientId", "Only where the app does not register one by itself.")}
-          {text("Client secret", "clientSecret", app?.clientSecretSet === true ? "Set. It cannot be read again; type to replace it." : "Goes with the client id. It cannot be read again.", "password")}
-        </div>
-      </details>
-      {app !== null && <p className="text-xs text-muted">A new address ends every connected account; people sign in again.</p>}
-      {(wrong ?? error) !== null && <p role="alert" className="text-xs text-danger">{wrong ?? error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" type="submit" tone="primary" disabled={busy || (app !== null && same)}>{app === null ? "Add" : "Save"}</Button>
-        {app !== null && !same && <Button size="sm" onClick={() => (setFields(appFields(app)), setWrong(null))}>Discard</Button>}
-        {onCancel !== undefined && <Button size="sm" tone="ghost" onClick={onCancel}>Cancel</Button>}
-      </div>
-    </form>
+    <Form onSubmit={save}>
+      <Stack gap="s">
+      <FormGroup note={[app !== null ? "A new address ends every connected account; people sign in again." : "", more ? `Client id only where the app does not register one by itself. ${secret}` : ""].filter((one) => one !== "").join(" ") || undefined}>
+        {text("Name", "name")}
+        {text("Address", "url", "url", true)}
+        {more && text("Client id", "clientId", "text", true)}
+        {more && text("Client secret", "clientSecret", "password", true)}
+        <FormRow kind="disclosure" open={more} label="Advanced" onPress={() => setMore(!more)} />
+      </FormGroup>
+      {(wrong ?? error) !== null && <Text role="small" tone="danger" as="p">{wrong ?? error}</Text>}
+      {(app === null || !same) && (
+        <Foot>
+          <KitButton wide kind="finish" type="submit" disabled={busy}>{app === null ? "Add" : "Save"}</KitButton>
+        </Foot>
+      )}
+      <FootActs
+        {...(onDelete !== undefined && { danger: { label: "Delete the app", onPress: onDelete } })}
+        {...(app !== null && !same && { cancel: { label: "Discard", onPress: () => (setFields(appFields(app)), setWrong(null)) } })}
+      />
+      </Stack>
+    </Form>
   );
 }

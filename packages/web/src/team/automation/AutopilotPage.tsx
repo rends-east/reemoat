@@ -1,3 +1,4 @@
+import { Button as KitButton, Foot, FootActs, FormGroup, FormRow } from "@reemoat/ui";
 import { Archive, ArrowLeft, Copy, MoreHorizontal, Pause, Play, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -52,6 +53,7 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
   const { autopilot, triggers } = detail;
   const { id } = autopilot;
   const [archiving, setArchiving] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [fired, setFired] = useState<Firing | null>(null);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -94,12 +96,6 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
         }
       >
         <span className="hidden text-2xs whitespace-nowrap text-muted sm:inline">{STATUS_WORD[autopilot.status]}</span>
-        {writes && autopilot.status === "active" && (
-          <Button size="sm" tone="primary" disabled={busy} onClick={() => void run()}>
-            <Icon as={Zap} size={13} />
-            Run now
-          </Button>
-        )}
         {writes && (
           <>
             <IconButton ref={more} icon={MoreHorizontal} label="Autopilot actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
@@ -116,13 +112,14 @@ function Opened({ detail }: { detail: Detail }): ReactNode {
         )}
         {autopilot.status === "archived" && <p role="status" className="mb-4 rounded-md bg-raised px-3 py-2 text-xs">Archived. It fires no more; its history stays.</p>}
         {!autopilot.may.change && <p className="mb-3 text-xs text-muted">Only its maker, its helpers, an owner or an admin changes this autopilot.</p>}
-        <Settings autopilot={autopilot} writes={writes} />
-        <Section title="Triggers">
-          <Triggers autopilot={autopilot} triggers={triggers} writes={writes} />
-        </Section>
-        <Section title="Helpers">
-          <Helpers autopilot={autopilot} />
-        </Section>
+        <Settings autopilot={autopilot} writes={writes} onDirty={setDirty} />
+        <Triggers autopilot={autopilot} triggers={triggers} writes={writes} />
+        <Helpers autopilot={autopilot} />
+        {writes && autopilot.status === "active" && !dirty && (
+          <Foot>
+            <KitButton wide kind="primary" icon={Zap} busy={busy} onClick={() => void run()}>Run now</KitButton>
+          </Foot>
+        )}
         <Section title="History">
           <Firings autopilotId={id} onOpen={setFired} />
         </Section>
@@ -165,7 +162,7 @@ interface Editing {
   revision: number;
 }
 
-function Settings({ autopilot, writes }: { autopilot: Autopilot; writes: boolean }): ReactNode {
+function Settings({ autopilot, writes, onDirty }: { autopilot: Autopilot; writes: boolean; onDirty: (dirty: boolean) => void }): ReactNode {
   const { store, state } = useApp();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [lost, setLost] = useState<Lost[] | null>(null);
@@ -174,6 +171,7 @@ function Settings({ autopilot, writes }: { autopilot: Autopilot; writes: boolean
   const saved = draftOf(autopilot);
   const draft = editing?.draft ?? saved;
   const dirty = editing !== null && changedFields(editing.base, editing.draft).length > 0;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const problem = draftProblem(draft);
 
   // Back to what was read is no edit, so the server's later words are shown again.
@@ -248,11 +246,12 @@ function Settings({ autopilot, writes }: { autopilot: Autopilot; writes: boolean
       <AutopilotFields draft={draft} writes={writes} onChange={change} />
       {error !== null && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
       {writes && dirty && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" type="submit" tone="primary" disabled={problem !== null || busy}>Save</Button>
-          <Button size="sm" tone="ghost" onClick={discard}>Discard changes</Button>
-          {problem !== null && <span className="text-xs text-danger">{problem}</span>}
-        </div>
+        <>
+          <Foot>
+            <KitButton wide kind="finish" type="submit" busy={busy} disabled={problem !== null}>Save</KitButton>
+          </Foot>
+          <FootActs cancel={{ label: "Discard", onPress: discard }} />
+        </>
       )}
     </form>
   );
@@ -271,35 +270,34 @@ function Helpers({ autopilot }: { autopilot: Autopilot }): ReactNode {
       if (done) void store.automation.open(autopilot.id);
     });
   return (
-    <div>
-      <p className="text-xs text-muted">Made by {name(autopilot.createdBy)}. Helpers may change it too.</p>
-      <ul aria-label="Helpers">
-        {autopilot.collaborators.map((one) => (
-          <li key={one.userId} className="group/row relative -mx-2 flex min-h-9 items-center gap-2 rounded-md px-2 pr-10 hover:bg-raised focus-within:bg-raised">
-            <PersonAvatar name={name(one.userId)} size={20} />
-            <span className="min-w-0 flex-1 truncate text-sm">{name(one.userId)}</span>
-            {may && (
-              <RowActions
-                label={`Actions for ${name(one.userId)}`}
-                items={[{ kind: "act", label: "Remove as helper", icon: X, danger: true, onPick: () => act((w) => store.client.automation.removeHelper(w, autopilot.id, one.userId)) }]}
-              />
-            )}
-          </li>
-        ))}
-      </ul>
-      {autopilot.collaborators.length === 0 && <p className="py-1 text-xs text-faint">No helpers.</p>}
+    <FormGroup title="Helpers" note={`Made by ${name(autopilot.createdBy)}. Helpers may change it too.`}>
+      {autopilot.collaborators.map((one) => (
+        <FormRow
+          key={one.userId}
+          label={<span className="flex min-w-0 items-center gap-2"><PersonAvatar name={name(one.userId)} size={20} /><span className="truncate">{name(one.userId)}</span></span>}
+        >
+          {may && (
+            <RowActions
+              label={`Actions for ${name(one.userId)}`}
+              items={[{ kind: "act", label: "Remove as helper", icon: X, danger: true, onPick: () => act((w) => store.client.automation.removeHelper(w, autopilot.id, one.userId)) }]}
+            />
+          )}
+        </FormRow>
+      ))}
       {may && outside.length > 0 && (
-        <QuietPick
-          look="chip"
-          label="Add a helper"
-          search
-          className="mt-1"
-          items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))}
-          value={null}
-          onChange={(userId) => act((w) => store.client.automation.addHelper(w, autopilot.id, userId))}
-          trigger={<span className="text-xs">Add a helper</span>}
+        <FormRow
+          label={
+            <QuietPick
+              label="Add a helper"
+              search
+              items={outside.map((one) => ({ value: one.userId, label: one.name || (one.email ?? "Somebody") }))}
+              value={null}
+              onChange={(userId) => act((w) => store.client.automation.addHelper(w, autopilot.id, userId))}
+              trigger={<span className="font-semibold">Add a helper</span>}
+            />
+          }
         />
       )}
-    </div>
+    </FormGroup>
   );
 }

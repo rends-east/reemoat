@@ -76,7 +76,7 @@ export function SelfUpdate({ daemon, told }: { daemon: MachineDaemon; told: Mach
   }
   const newer = view.wanted !== null && view.wanted !== view.version;
   return (
-    <div className="divide-y divide-edge rounded-lg border border-edge">
+    <div className="divide-y divide-edge rounded-lg bg-surface">
       <div className={ROW}>
         <span role="status" className="min-w-0 flex-1 wrap-anywhere">{words(view)}</span>
         {view.state === "waiting" && newer && <Button size="sm" disabled={busy} onClick={() => void send({})}>Update now</Button>}

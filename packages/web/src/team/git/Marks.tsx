@@ -1,22 +1,23 @@
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Icon, LINK } from "../../ui/bits";
+import { buttonClasses, Text, type TextTone } from "@reemoat/ui";
 import { blockTitle, isMergeRequest, pullNoun, pullNumber, webUrl } from "./model";
 import type { PullPair, PullState } from "./types";
 
-const STATE: Record<PullState, { icon: typeof GitPullRequest; tone: string; name: string }> = {
-  open: { icon: GitPullRequest, tone: "text-brand", name: "Open" },
-  draft: { icon: GitPullRequestDraft, tone: "text-muted", name: "Draft" },
-  closed: { icon: GitPullRequestClosed, tone: "text-danger", name: "Closed" },
-  merged: { icon: GitMerge, tone: "text-muted", name: "Merged" },
+const STATE: Record<PullState, { icon: typeof GitPullRequest; tone: TextTone; name: string }> = {
+  open: { icon: GitPullRequest, tone: "fg", name: "Open" },
+  draft: { icon: GitPullRequestDraft, tone: "muted", name: "Draft" },
+  closed: { icon: GitPullRequestClosed, tone: "danger", name: "Closed" },
+  merged: { icon: GitMerge, tone: "muted", name: "Merged" },
 };
 
 export function PullMark({ state, size = 14, merge = false }: { state: PullState; size?: number; merge?: boolean }): ReactNode {
   const look = STATE[state] ?? STATE.open;
   const name = `${look.name} ${pullNoun(merge)}`;
   return (
-    <span className={`inline-flex shrink-0 ${look.tone}`} title={name}>
-      <Icon as={look.icon} size={size} />
+    <span className="inline-flex shrink-0" title={name}>
+      <Text tone={look.tone}><Icon as={look.icon} size={size} /></Text>
       <span className="sr-only">{name}</span>
     </span>
   );
@@ -39,7 +40,7 @@ export function GoOutside({ url, children }: { url: string; children: ReactNode 
   const href = webUrl(url);
   if (href === null) return null;
   return (
-    <a href={href} className="tap press inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-sm font-medium text-on-brand hover:bg-brand/90">
+    <a href={href} className={buttonClasses("secondary", "md")}>
       {children}
     </a>
   );

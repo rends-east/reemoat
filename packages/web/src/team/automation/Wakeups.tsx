@@ -1,13 +1,13 @@
-import { AlarmClock, Pencil, Plus, Trash2, Zap } from "lucide-react";
+import { Zap } from "lucide-react";
+import { Confirm, MoreMenu, Switch } from "@reemoat/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Icon, IconButton, Spinner, TwoStep } from "../../ui/bits";
+import { Button, Icon, Spinner } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
 import { wakeWords } from "../inbox";
 import { AgentAvatar, HEADING } from "../parts";
-import { ADD_LINE } from "../task/addLine";
 import { href } from "../route";
 import { OpenSession } from "../session/OpenSession";
 import { RUN_WORD } from "../task/RunBlock";
@@ -38,24 +38,24 @@ export function Wakeups({ task, adding = 0 }: { task: Task; adding?: number }): 
     <>
       {some && (
         <section aria-label="Wake-ups" className="mt-6">
-          <div className="flex items-center gap-2">
-            <Icon as={AlarmClock} size={14} className="text-muted" />
+          <div className="flex items-center gap-2 px-4">
             <h2 className={`min-w-0 flex-1 ${HEADING}`}>Wake-ups</h2>
           </div>
           {rules === "failed" ? (
             <Retry onRetry={() => void reload()}>The wake-ups did not load.</Retry>
           ) : (
-            <ul className="mt-1 divide-y divide-edge rounded-lg border border-edge">
+            <ul className="mt-2 divide-y divide-edge overflow-hidden rounded-sheet bg-surface">
               {rules.map((rule) => (
                 <Rule key={rule.id} task={task} rule={rule} onEdit={() => setForm({ old: rule })} />
               ))}
+              {open && (
+                <li>
+                  <button type="button" onClick={() => setForm({ old: null })} className="tap flex min-h-11 w-full items-center px-4 py-3 text-left text-sm leading-5 font-semibold [@media(hover:hover)]:hover:bg-fill">
+                    Add a wake-up
+                  </button>
+                </li>
+              )}
             </ul>
-          )}
-          {open && (
-            <button type="button" onClick={() => setForm({ old: null })} className={ADD_LINE}>
-              <Icon as={Plus} size={14} />
-              Add a wake-up
-            </button>
           )}
         </section>
       )}
@@ -86,7 +86,7 @@ export function Rule({ task, rule, onEdit, after }: { task: Task; rule: Wakeup; 
   const times = timesWords(rule);
 
   return (
-    <li className="px-3 py-2">
+    <li className="px-4 py-3">
       <div className="flex min-w-0 items-start gap-2">
         <AgentAvatar agent={agent} size={20} dim={kind !== "on"} />
         <div className="min-w-0 flex-1">
@@ -105,11 +105,9 @@ export function Rule({ task, rule, onEdit, after }: { task: Task; rule: Wakeup; 
           </p>
           {rule.problem !== null && <p role="alert" className="text-2xs text-danger wrap-anywhere">{rule.problem}</p>}
         </div>
+        {may && (rule.enabled || open) && <Switch label={`${rule.enabled ? "Turn off" : "Turn on"} this wake-up`} on={rule.enabled} onChange={(on) => (on ? turnOn() : void act((w) => api.disableWakeup(w, rule.id)))} />}
       </div>
-      <div className="mt-1 flex flex-wrap items-center gap-1">
-        {may && rule.enabled && <Button size="sm" tone="ghost" onClick={() => void act((w) => api.disableWakeup(w, rule.id))}>Turn off</Button>}
-        {may && open && undoable(rule, mine, Date.now()) && <Button size="sm" onClick={() => void act((w) => api.restoreWakeup(w, rule.id))}>Undo</Button>}
-        {may && open && !rule.enabled && <Button size="sm" tone="ghost" onClick={turnOn}>Turn on</Button>}
+      <div className="mt-2 flex items-center gap-4">
         {may && open && rule.disabledAt === null && rule.pausedReason !== "loop" && (
           <Button
             size="sm"
@@ -120,22 +118,29 @@ export function Rule({ task, rule, onEdit, after }: { task: Task; rule: Wakeup; 
             Wake now
           </Button>
         )}
-        <Button size="sm" tone="ghost" onClick={() => setRuns(!runs)}>{runs ? "Hide runs" : "Last runs"}</Button>
         <span className="flex-1" />
-        {may && (
-          <>
-            {open && <IconButton icon={Pencil} label="Edit this wake-up" size="sm" onClick={onEdit} />}
-            <TwoStep
-              armed={deleting}
-              onArm={setDeleting}
-              question="Delete this wake-up?"
-              act={{ label: "Delete", danger: true, icon: Trash2 }}
-              onAct={() => act((w) => api.deleteWakeup(w, rule.id))}
-              rest={<IconButton icon={Trash2} label="Delete this wake-up" size="sm" onClick={() => setDeleting(true)} />}
-            />
-          </>
-        )}
+        <MoreMenu
+          label="Wake-up actions"
+          items={() => [
+            { kind: "act", label: runs ? "Hide runs" : "Last runs", onPick: () => setRuns(!runs) },
+            ...(may && open && undoable(rule, mine, Date.now()) ? [{ kind: "act" as const, label: "Undo", onPick: () => void act((w) => api.restoreWakeup(w, rule.id)) }] : []),
+            ...(may && open ? [{ kind: "act" as const, label: "Edit", onPick: onEdit }] : []),
+            ...(may ? [{ kind: "line" as const }, { kind: "act" as const, label: "Delete…", danger: true, onPick: () => setDeleting(true) }] : []),
+          ]}
+        />
       </div>
+      {deleting && (
+        <Confirm
+          title="Delete this wake-up?"
+          confirm="Delete"
+          danger
+          onConfirm={() => {
+            setDeleting(false);
+            void act((w) => api.deleteWakeup(w, rule.id));
+          }}
+          onClose={() => setDeleting(false)}
+        />
+      )}
       {runs && <Runs rule={rule} />}
     </li>
   );

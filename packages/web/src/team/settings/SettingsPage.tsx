@@ -81,13 +81,13 @@ function Frame({ id, label, tab }: { id: SectionId; label: string; tab: string |
     return () => later.forEach((one) => window.clearTimeout(one));
   }, [id]);
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-ink">
+    <div className="flex min-h-0 flex-1 flex-col bg-page">
       <PageHeader
         plain={!down && !phone}
         title={
           (down || phone) && (
             <>
-              <Icon as={SECTION_ICON[id]} size={15} className="text-muted" />
+              {!phone && <Icon as={SECTION_ICON[id]} size={15} className="text-muted" />}
               <span className="truncate">{label}</span>
             </>
           )
@@ -137,7 +137,7 @@ function Content({ id, tab }: { id: SectionId; tab: string | null }): ReactNode 
 export function SettingsAlone({ route }: { route: Route }): ReactNode {
   const { store } = useApp();
   return (
-    <div className="flex h-dvh flex-col bg-surface">
+    <div className="flex h-dvh flex-col bg-page">
       <div className="flex justify-between border-b border-edge px-3 py-2">
         <Button size="sm" onClick={() => go("#/")}>Back</Button>
         <Button size="sm" onClick={() => void store.signOut()}>Sign out</Button>

@@ -62,7 +62,7 @@ export function PluginConsent({
   const asksNothing = rows.every((row) => !row.asks || row.items.length === 0);
 
   return (
-    <div className={names ? "mt-3 rounded-lg border border-edge p-3" : "mt-3"}>
+    <div className={names ? "mt-3 rounded-lg bg-surface p-3" : "mt-3"}>
       {names && (
         <>
           <p className="text-sm text-fg">
@@ -87,7 +87,7 @@ export function PluginConsent({
             <p className="text-xs text-muted">{row.title}</p>
             <ul className="mt-1 space-y-0.5">
               {row.items.map((item, index) => (
-                <li key={`${row.title}-${index}`} className="text-xs text-fg">
+                <li key={`${row.title}- ${index}`} className="text-xs text-fg">
                   · {item}
                 </li>
               ))}
@@ -117,7 +117,7 @@ export function PluginArchiveNote(): ReactNode {
 /** One shell so every consent doubt keeps the same weight; the words stay per screen. */
 export function ConsentDoubt({ title, children }: { title: string; children: ReactNode }): ReactNode {
   return (
-    <div className="mt-3 rounded-lg border border-edge p-3">
+    <div className="mt-3 rounded-lg bg-surface p-3">
       <p className="text-sm text-fg">{title}</p>
       {children}
     </div>

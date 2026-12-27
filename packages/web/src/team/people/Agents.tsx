@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Button, Dot, IconButton, tabPill } from "../../ui/bits";
+import { Dot as KitDot, Segments } from "@reemoat/ui";
+import { Button, Dot, IconButton } from "../../ui/bits";
 import type { MenuItem } from "../../ui/kit/ActionMenu";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import { Table, type Column } from "../../ui/kit/Table";
@@ -37,8 +38,8 @@ function StateCell({ agent }: { agent: Agent }): ReactNode {
   if (state === "archived") return STATE_WORD.archived;
   return (
     <span className="flex items-center gap-2">
-      {state === "working" ? <span aria-hidden="true" className="inline-block h-2 w-2 shrink-0 rounded-full bg-brand" /> : <Dot tone={state === "idle" ? "on" : "off"} />}
       {STATE_WORD[state]}
+      {state === "working" ? <KitDot tone="live" /> : <Dot tone={state === "idle" ? "on" : "off"} />}
     </span>
   );
 }
@@ -163,11 +164,7 @@ export function AgentsPage(): ReactNode {
       <PageHeader title="Agents">{rights.write && <IconButton icon={Plus} label="New agent" size="bar" onClick={ui.newAgent} />}</PageHeader>
       <PageBody wide>
         {rights.write && (
-          <div role="tablist" aria-label="Which agents" className="mb-3 flex gap-1">
-            {pills.map(([id, name]) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={tabPill(tab === id)}>{name}</button>
-            ))}
-          </div>
+          <Segments label="Which agents" items={pills.map(([id, name]) => ({ value: id, label: name }))} value={tab} onChange={setTab} />
         )}
         <Table
           label={tab === "archived" ? "Archived agents" : "Agents"}

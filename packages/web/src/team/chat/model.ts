@@ -1,3 +1,4 @@
+import { plainLine } from "../plainLine";
 import type { Channel } from "../messengers/types";
 import { decomposed, type Mention } from "../talk";
 import type { Question, Run, TeamFile } from "../types";
@@ -135,7 +136,7 @@ export function titleOf(chat: Chat, feed?: Feed): string {
 }
 
 /** A message's words on one line, without the marks of its markdown. */
-export const plain = (text: string): string => decomposed(text).text.replace(/[#*`]/g, "").replace(/\s+/g, " ").trim();
+export const plain = (text: string): string => plainLine(decomposed(text).text);
 
 export const quotable = (one: ChatMessage): boolean => one.error == null && (one.kind === "message" || one.kind === "no_response" || one.kind === "stopped");
 

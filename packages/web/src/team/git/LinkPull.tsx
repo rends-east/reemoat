@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, FIELD } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Form, FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
+import { Button } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
-import { Labelled } from "../automation/Fields";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { linkRefusal, pullNoun } from "./model";
@@ -35,21 +34,18 @@ export function LinkPull({ taskId, merge = false, onClose }: { taskId: string; m
       footer={
         <>
           <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={busy || url.trim() === ""} onClick={() => void save()}>Link</Button>
+          <Button size="sm" tone="finish" disabled={busy || url.trim() === ""} onClick={() => void save()}>Link</Button>
         </>
       }
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
-      >
-        <Labelled label="Address" hint={merge ? "The address of a merge request GitLab has told of." : "Like https://github.com/owner/repository/pull/12"}>
-          {(id) => <input {...VERBATIM_FIELD} autoFocus id={id} inputMode="url" value={url} onChange={(event) => setUrl(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}
-        </Labelled>
-      </form>
-      {error !== null && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
+      <Form onSubmit={() => void save()}>
+        <Stack gap="s">
+          <FormGroup note={merge ? "The address of a merge request GitLab has told of." : "Like https://github.com/owner/repository/pull/12"}>
+            <FormRow label="Address" field={<Input bare verbatim autoFocus label="Address" type="url" value={url} onChange={setUrl} />} />
+          </FormGroup>
+          {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+        </Stack>
+      </Form>
     </Modal>
   );
 }

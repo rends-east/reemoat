@@ -210,7 +210,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
               key={key}
               data-column={key}
               aria-label={name}
-              className={`flex min-h-0 w-[min(18rem,82vw)] shrink-0 flex-col rounded-xl ${target ? "bg-brand/8 ring-2 ring-brand/35 ring-inset" : "bg-raised/60"}`}
+              className={`flex min-h-0 w-[min(18rem,82vw)] shrink-0 flex-col rounded-xl ${target ? "bg-brand-soft ring-2 ring-live ring-inset" : "bg-sunken"}`}
             >
               <h2 className="flex h-11 shrink-0 items-center gap-2 pr-1 pl-3">
                 <GroupMark group={group} id={key} looks={looks} />
@@ -297,6 +297,6 @@ export function Board({ groups, definition, selection, change, writes, preset }:
 
 /** Where the carried card will stand. */
 function Slot(): ReactNode {
-  return <div data-slot aria-hidden="true" className="h-16 shrink-0 rounded-lg border-2 border-dashed border-brand/50" />;
+  return <div data-slot aria-hidden="true" className="h-16 shrink-0 rounded-lg border-2 border-dashed border-live" />;
 }
 

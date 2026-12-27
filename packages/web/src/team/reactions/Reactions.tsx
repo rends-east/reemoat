@@ -1,6 +1,7 @@
+import { pillClasses } from "@reemoat/ui";
 import { SmilePlus } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { FIELD, IconButton, Menu, tabPill } from "../../ui/bits";
+import { FIELD, IconButton, Menu } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { PRESS_MS } from "../../ui/touch";
 import { useNames } from "../comments/names";
@@ -48,7 +49,7 @@ export function Reactions({ reactions, onReact }: { reactions: readonly Reaction
             if (!held.current) toggle(one.emoji);
             held.current = false;
           }}
-          className={`${tabPill(mine(one))} px-2! select-none tabular-nums`}
+          className={`${pillClasses(mine(one))} select-none tabular-nums`}
         >
           {one.emoji} {one.by.length}
         </button>

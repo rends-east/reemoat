@@ -1,10 +1,9 @@
 import { LAYOUT_GROUPS, type ViewDefinition, type ViewGroup, type ViewLayout, type ViewSort } from "@reemoat/protocol";
 import { AlignLeft, ArrowDown, ArrowUp, ChartGantt, Columns3, GitPullRequest, LayoutList, Rows3, Table2 } from "lucide-react";
 import type { ComponentType, ReactNode, RefObject } from "react";
+import { Checkbox, FormRow, Pill, QuietPick as KitPick } from "@reemoat/ui";
 import { Icon, IconButton, menuRow } from "../../ui/bits";
-import { CHECKBOX } from "../../ui/kit/Field";
 import { Popover } from "../../ui/kit/Popover";
-import { QuietPick } from "../../ui/kit/QuietPick";
 import { SMALL_HEADING, StatusMark, useStatuses } from "../parts";
 import { liveStatuses } from "../statuses";
 import type { TaskStatus } from "../types";
@@ -23,7 +22,6 @@ const SORT_ORDER = ["manual", "status", "priority", "startOn", "dueOn", "created
 const NEWEST: ReadonlySet<ViewSort> = new Set(["createdAt", "updatedAt"]);
 
 const ROW = "flex min-h-9 items-center justify-between gap-3 [@media(pointer:coarse)]:min-h-11";
-const CHIP = "tap press inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs [@media(pointer:coarse)]:min-h-11";
 
 export interface ViewRow {
   label: string;
@@ -39,22 +37,12 @@ export function withLayout(definition: ViewDefinition, layout: ViewLayout): View
 }
 
 function Chip({ on, onToggle, disabled = false, children }: { on: boolean; onToggle: () => void; disabled?: boolean; children: ReactNode }): ReactNode {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      disabled={disabled}
-      onClick={onToggle}
-      className={`${CHIP} ${on ? "border-edge-strong bg-raised font-medium text-fg shadow-inner" : "border-dashed border-edge text-muted hover:bg-raised hover:text-fg"} disabled:opacity-60`}
-    >
-      {children}
-    </button>
-  );
+  return <Pill bare selected={on} disabled={disabled} onClick={onToggle}><span className="inline-flex items-center gap-1">{children}</span></Pill>;
 }
 
 function Chips({ label, children }: { label: string; children: ReactNode }): ReactNode {
   return (
-    <div role="group" aria-label={label} className="px-2 pt-3">
+    <div role="group" aria-label={label} className="px-4 pt-3">
       <p aria-hidden="true" className={`${SMALL_HEADING} pb-1.5`}>{label}</p>
       <div className="flex flex-wrap gap-1.5">{children}</div>
     </div>
@@ -101,8 +89,8 @@ export function DisplayMenu({
     </button>
   );
   return (
-    <Popover anchor={anchor} align="right" label="Display" width="20rem" onClose={onClose} initialFocus={(panel) => panel.querySelector<HTMLElement>("[aria-pressed=true]")}>
-      <div role="group" aria-label="Layout" className="grid grid-cols-5 gap-0.5 pb-1">
+    <Popover anchor={anchor} align="right" label="Display" holds="rows" width="20rem" onClose={onClose} initialFocus={(panel) => panel.querySelector<HTMLElement>("[aria-pressed=true]")}>
+      <div role="group" aria-label="Layout" className="grid grid-cols-5 gap-0.5 px-4 pb-1">
         {LAYOUT_ORDER.map((one) => (
           <button
             key={one}
@@ -118,26 +106,26 @@ export function DisplayMenu({
           </button>
         ))}
       </div>
-      <div className="px-2">
+      <div>
         {groups.length > 1 && (
-          <div className={ROW}>
-            <span className="text-sm text-muted">{layout === "lanes" ? "Rows" : "Group by"}</span>
-            <QuietPick
+          <FormRow label={layout === "lanes" ? "Rows" : "Group by"}>
+            <KitPick
               label={layout === "lanes" ? "Rows" : "Group by"}
               value={group}
               align="right"
+              look="words"
               items={groups.map((one) => ({ value: one, label: GROUP_NAME[one] }))}
               onChange={(next) => change({ ...definition, group: next })}
               trigger={<span>{GROUP_NAME[group]}</span>}
             />
-          </div>
+          </FormRow>
         )}
-        <div className={`${ROW} gap-1`}>
-          <span className="flex-1 text-sm text-muted">Sort by</span>
-          <QuietPick
+        <FormRow label="Sort by">
+          <KitPick
             label="Sort by"
             value={sortKey}
             align="right"
+            look="words"
             items={SORT_ORDER.filter((key) => key !== "manual" || manual).map((key) => ({ value: key, label: SORT_NAME[key] }))}
             onChange={(key) => change({ ...definition, sort: { key, dir: NEWEST.has(key) ? "desc" : "asc" } })}
             trigger={<span>{SORT_NAME[sortKey]}</span>}
@@ -150,12 +138,11 @@ export function DisplayMenu({
               onClick={() => change({ ...definition, sort: { key: sort.key, dir: sort.dir === "asc" ? "desc" : "asc" } })}
             />
           )}
-        </div>
+        </FormRow>
         {layout === "table" && (
-          <label className={ROW}>
-            <span className="text-sm text-muted">Subtasks under their parent</span>
-            <input type="checkbox" className={CHECKBOX} checked={definition.subtasks} onChange={() => change({ ...definition, subtasks: !definition.subtasks })} />
-          </label>
+          <div className={`${ROW} px-4`}>
+            <Checkbox label="Subtasks under their parent" checked={definition.subtasks} onChange={(on) => change({ ...definition, subtasks: on })} />
+          </div>
         )}
       </div>
       {statused && (

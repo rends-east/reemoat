@@ -8,7 +8,7 @@ export function GivenList({ given }: { given: Given }): ReactNode {
   const { state } = useApp();
   const tools = given.servers ?? [];
   return (
-    <section aria-label="What the agent was given" className="mt-2 rounded-md border border-edge px-3 py-2 text-xs">
+    <section aria-label="What the agent was given" className="mt-2 rounded-md bg-surface px-3 py-2 text-xs">
       <h4 className="font-semibold">Given to the agent</h4>
       {given.skills.length === 0 && tools.length === 0 && given.not.length === 0 && <p className="text-muted">No skills or tools.</p>}
       {given.skills.length > 0 && (

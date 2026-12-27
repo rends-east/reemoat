@@ -30,7 +30,8 @@ process.stdout.write("\nthe team page: one look\n");
         else if (char === '"' || char === "'" || (depth > 0 && char === "`")) quote = char;
         else if (depth === 0 && char === ">") break;
       }
-      if (!/\ssize=/.test(text.slice(found.index, at))) bare.push(`${file}:${text.slice(0, found.index).split("\n").length}`);
+      // The main act across the column (`wide`) has the one size of the main act and carries none (CONTRACT-77).
+      if (!/\ssize=|\swide\b/.test(text.slice(found.index, at))) bare.push(`${file}:${text.slice(0, found.index).split("\n").length}`);
     }
   }
   check("every Button and DangerButton says its size", bare, []);
@@ -73,7 +74,7 @@ process.stdout.write("\nthe team page: its own lines, light and dark\n");
     if (!valid) continue;
     const papers = ["ink", "surface", "raised"].map((paper) => shared.get(paper) ?? "#000000");
     check(`${name}: the line clears 3:1 on ink, surface and raised`, papers.filter((paper) => ratio(line, paper) < 3), []);
-    check(`${name}: and is softer than the shared one on every paper`, papers.filter((paper) => ratio(line, paper) >= ratio(old, paper)), []);
+    check(`${name}: and is no harder than the shared one on every paper`, papers.filter((paper) => ratio(line, paper) > ratio(old, paper)), []);
   }
   check("team.css keys the dark line on data-theme, as index.css does, and nothing else", [/:root\[data-theme="dark"\]/.test(own), /prefers-color-scheme/.test(own)], [true, false]);
   check("team.css is imported by the page's entry after index.css, and by nothing else", [/import "\.\.\/index\.css";\s*import "\.\/team\.css";/.test(srcFile("team/main.tsx")), /team\.css/.test(srcFile("gate-main.tsx"))], [true, false]);
@@ -90,7 +91,7 @@ process.stdout.write("\nthe team page: a field that saves itself\n");
   );
   check("a timer is set only for what waits, and a draft can drop it", [/after !== null && waiting\.current !== null/.test(kit), /cancel: \(\) =>/.test(kit)], [true, true]);
   check("a failure offers Retry beside its message, and leaving sends what failed once more", [/>Retry<\/Button>/.test(kit), /useEffect\(\(\) => \(\) => flushed\.current\(\), \[\]\)/.test(kit)], [true, true]);
-  check("quiet hours are saved by a Save and a Cancel that stand once they differ, not by the hook", [/useAutosave/.test(quiet), />Save<\/Button>/.test(quiet), />Cancel<\/Button>/.test(quiet), /disabled=\{problem !== null\}/.test(quiet)], [false, true, true, true]);
+  check("quiet hours are saved by a Save and a Cancel that stand once they differ, not by the hook", [/useAutosave/.test(quiet), />Save<\/KitButton>/.test(quiet), /label: "Cancel"/.test(quiet), /disabled=\{problem !== null\}/.test(quiet)], [false, true, true, true]);
   const users = ["team/settings/GeneralPage.tsx", "team/settings/LimitsPage.tsx", "team/account/AccountPage.tsx"].map((file) => [file, stripComments(srcFile(file))] as const);
   check("every page that autosaves draws the mark with its Retry", users.filter(([, text]) => /useAutosave/.test(text) && !/<SaveMark (\{\.\.\.mark\}|state=\{name\.state\} retry=)/.test(text)).map(([file]) => file), []);
 }

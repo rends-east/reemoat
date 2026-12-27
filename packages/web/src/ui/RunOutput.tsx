@@ -51,7 +51,7 @@ export function RunOutput({
 
   const running = phase === "live" && !ended;
   return (
-    <div className="mt-1.5 mb-2 rounded-lg border border-edge">
+    <div className="mt-1.5 mb-2 rounded-lg bg-surface">
       <div className="flex items-start">
         <pre
           ref={box}

@@ -1,3 +1,5 @@
+import { Float, tapPad } from "@reemoat/ui";
+import { Text } from "@reemoat/ui";
 import { AlarmClock, ChevronLeft, ChevronsUpDown, Clock, GitPullRequest, Link2, Maximize2, MoreHorizontal, PanelRight, Search, Trash2, X, Pin, PinOff } from "lucide-react";
 import { Suspense, lazy, type ReactNode, useEffect, useRef, useState } from "react";
 import { Empty, IconButton, Skeleton } from "../../ui/bits";
@@ -153,13 +155,8 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
   ];
 
   const comment = (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-2 sm:px-8">
-      <div className="flex items-end gap-1">
-        {writes && <QuickMenu onRun={(action) => void store.act((w) => store.client.chat.quickOnTask(w, task.id, action.id))} />}
-        <div className="min-w-0 flex-1">
-          <Composer key={task.id} task={task} />
-        </div>
-      </div>
+    <div className="mx-auto w-full max-w-3xl px-4 sm:px-8">
+      <Composer key={task.id} task={task} lead={writes ? <QuickMenu onRun={(action) => void store.act((w) => store.client.chat.quickOnTask(w, task.id, action.id))} /> : undefined} />
     </div>
   );
 
@@ -179,10 +176,10 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
           <button
             type="button"
             onClick={() => document.getElementById(task.run!.id)?.scrollIntoView({ behavior: "smooth", block: "center" })}
-            className="tap inline-flex min-h-8 items-center gap-1.5 rounded-full border border-edge px-2.5 text-xs font-medium whitespace-nowrap text-brand"
+            className={`tap relative inline-flex min-h-8 items-center gap-1.5 rounded-full bg-live-soft px-2.5 whitespace-nowrap ${tapPad(32)}`}
           >
-            <WorkingMark still={task.run?.status !== "running"} />
-            {task.run?.status === "running" ? "Working" : task.run?.status === "waiting_folder" ? "Waiting for folder" : "Queued"}
+            <span className="text-live-ink"><WorkingMark still={task.run?.status !== "running"} /></span>
+            <Text role="small" weight={500}>{task.run?.status === "running" ? "Working" : task.run?.status === "waiting_folder" ? "Waiting for folder" : "Queued"}</Text>
           </button>
         )}
         <IconButton ref={more} icon={MoreHorizontal} label="Task actions" size="nav" expanded={menu} haspopup="menu" onClick={() => setMenu(!menu)} />
@@ -194,7 +191,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
           <div ref={top} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 56)} className="relative min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8">
               {task.status === "blocked" && (
-                <p role="status" className="mb-3 rounded-md border border-edge-strong px-3 py-2 text-sm">This task is waiting: it is marked blocked.</p>
+                <p role="status" className="mb-3 rounded-md px-3 py-2 text-sm bg-fill">This task is waiting: it is marked blocked.</p>
               )}
               <Editable key={`title:${task.id}`} title readOnly={!writes} value={task.title} label="Title" placeholder="Task title" revision={task.textRevision} onSave={(title, base) => store.saveText(task.id, { title }, base)} />
               {!docked && parent !== undefined && (
@@ -214,7 +211,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
                 </a>
               )}
               {task.waiting && !closed(task) && (
-                <p role="status" className="mt-2 rounded-md border border-edge-strong px-3 py-2 text-sm">
+                <p role="status" className="mt-2 rounded-md px-3 py-2 text-sm bg-fill">
                   Waiting{waits.length > 0 ? ` for ${waits.map((one) => one.key).join(", ")}` : " for other tasks"}
                   {task.hiddenBlockers > 0 && `, ${hiddenWords(task.hiddenBlockers, waits.length)}`}.
                   {agentName !== undefined && ` ${agentName} starts when the task is free.`}
@@ -247,9 +244,8 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
               <TaskUsageBlock key={`usage:${task.id}`} taskId={task.id} runs={own} />
               <Activity task={task} runs={own} folded={folded} />
             </div>
-            {!prefs.pinComposer && <div className="pb-safe">{comment}</div>}
+            {prefs.pinComposer ? <Float>{comment}</Float> : <div className="pb-[max(1rem,env(safe-area-inset-bottom))]">{comment}</div>}
           </div>
-          {prefs.pinComposer && <div className="pb-safe shrink-0 border-t border-edge bg-surface pt-2">{comment}</div>}
         </div>
         {docked && (
           <aside aria-label="Properties" className="relative w-80 shrink-0 overflow-y-auto border-l border-edge p-4">
@@ -263,7 +259,7 @@ export function TaskPage({ id, preview }: { id: string; preview?: { onClose: () 
       {!wide && drawer && (
         <div className={`fixed inset-0 ${LAYER.overlay} flex justify-end`}>
           <button type="button" aria-label="Close properties" onClick={() => setDrawer(false)} className="animate-scrim flex-1 bg-scrim" />
-          <aside aria-label="Properties" className="animate-rise pt-safe w-[min(20rem,88vw)] overflow-y-auto border-l border-edge bg-surface p-4 shadow-2xl">
+          <aside aria-label="Properties" className="animate-rise pt-safe w-[min(20rem,88vw)] overflow-y-auto border-l border-edge bg-page p-4 shadow-2xl">
             <div className="mb-2 flex items-center">
               <h2 className="flex-1 text-base font-semibold">Properties</h2>
               <IconButton icon={X} label="Close" size="nav" onClick={() => setDrawer(false)} />

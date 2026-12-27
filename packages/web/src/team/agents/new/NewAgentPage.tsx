@@ -1,7 +1,8 @@
-import { Check, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { ApiError, errorText } from "../../../http";
-import { Button, Empty, Icon, IconButton, Skeleton, Spinner } from "../../../ui/bits";
+import { Button, Empty, IconButton, Skeleton } from "../../../ui/bits";
+import { Button as KitButton, Foot, FootActs, Stack, Steps, Text } from "@reemoat/ui";
 import { useApp } from "../../context";
 import { MachineDialog } from "../../people/Machines";
 import { rightsOf } from "../../roles";
@@ -24,7 +25,7 @@ import {
 import { StepAbout } from "./StepAbout";
 import { StepDone } from "./StepDone";
 import { StepWhere } from "./StepWhere";
-import { aboutProblems, anotherOf, chosenWords, firstMachine, pickMachine, pickRuntime, stepOf, STEPS, whereProblems, withMachine, type Draft, type Step } from "./steps";
+import { aboutProblems, anotherOf, chosenWords, firstMachine, pickMachine, pickRuntime, whereProblems, withMachine, type Draft, type Step } from "./steps";
 
 const toTeam = (): void => go(href.section("team"));
 
@@ -70,23 +71,23 @@ export function NewAgentPage({ sub }: { sub: string | undefined }): ReactNode {
 function Frame({
   title,
   nav,
+  strip,
   heading,
   scroller,
   headingRef,
   onSubmit,
-  summary,
-  actions,
+  foot,
   alert,
   children,
 }: {
   title: string;
   nav?: ReactNode;
+  strip?: ReactNode;
   heading?: string;
   scroller?: RefObject<HTMLDivElement | null>;
   headingRef?: RefObject<HTMLHeadingElement | null>;
   onSubmit?: (event: FormEvent) => void;
-  summary?: string;
-  actions?: ReactNode;
+  foot?: ReactNode;
   alert?: string | null;
   children: ReactNode;
 }): ReactNode {
@@ -96,69 +97,22 @@ function Frame({
         {nav}
       </PageHeader>
       <form noValidate onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
-        <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl px-4 pt-5 sm:px-8">
-            {heading !== undefined && (
-              <h1 ref={headingRef} tabIndex={-1} className="mb-4 text-xl font-semibold outline-none wrap-anywhere">
-                {heading}
-              </h1>
-            )}
-            {children}
+        <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto [--pane-pad:0px]">
+          <div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-4 sm:px-8">
+            <Stack gap="s">
+              {strip}
+              {heading !== undefined && (
+                <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold outline-none wrap-anywhere">
+                  {heading}
+                </h1>
+              )}
+              {children}
+              {alert != null && <Text role="small" tone="danger" as="p">{alert}</Text>}
+              {foot}
+            </Stack>
           </div>
         </div>
-        {alert != null && (
-          <p role="alert" className="shrink-0 border-t border-edge bg-surface px-4 py-2 text-sm text-danger">
-            {alert}
-          </p>
-        )}
-        {actions !== undefined && (
-          <footer className="pb-safe flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-edge bg-surface px-4 pt-3 sm:px-8">
-            <p className="order-first min-w-0 basis-full truncate text-xs text-muted sm:order-none sm:basis-0 sm:flex-1 sm:text-sm">{summary}</p>
-            <div className="ml-auto flex items-center gap-2">{actions}</div>
-          </footer>
-        )}
       </form>
-    </>
-  );
-}
-
-function StepsNav({ step, onGo }: { step: Step; onGo: (step: Step) => void }): ReactNode {
-  return (
-    <>
-      <ol aria-label="Steps" className="hidden items-center gap-1 sm:flex">
-        {STEPS.map((one, at) => {
-          const here = one.n === step;
-          const done = one.n < step;
-          const mark = (
-            <span
-              aria-hidden="true"
-              className={`flex h-5 w-5 items-center justify-center rounded-full text-2xs font-semibold ${here ? "bg-brand text-on-brand" : done ? "bg-raised text-fg" : "border border-edge-strong text-muted"}`}
-            >
-              {done ? <Icon as={Check} size={12} /> : one.n}
-            </span>
-          );
-          const look = `inline-flex min-h-8 items-center gap-1.5 rounded-full px-2 text-xs ${here ? "font-semibold text-fg" : done ? "text-fg" : "text-muted"}`;
-          return (
-            <li key={one.n} className="flex items-center gap-1" {...(here && { "aria-current": "step" as const })}>
-              {at > 0 && <span aria-hidden="true" className="h-px w-4 bg-edge-strong" />}
-              {done && step !== 3 ? (
-                <button type="button" onClick={() => onGo(one.n)} className={`tap press ${look} hover:bg-raised`}>
-                  {mark}
-                  {one.name}
-                </button>
-              ) : (
-                <span className={look}>
-                  {mark}
-                  {one.name}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      <span className="pr-2 text-xs font-normal text-muted sm:hidden">
-        {stepOf(step).name} · {step} of 3
-      </span>
     </>
   );
 }
@@ -178,6 +132,7 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
     upload: null,
     keepSource: sourceImage,
   }));
+  const start = useRef(draft.fields);
   const [picked, setPicked] = useState(source !== null);
   const [tried, setTried] = useState({ where: false, about: false });
   const [busy, setBusy] = useState(false);
@@ -326,39 +281,36 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
   const rights = rightsOf(state.workspace?.role);
   const runtime = machine?.harnesses.find((one) => one.id === fields.harness)?.name ?? "";
   const chosen = chosenWords(fields, mine);
+  const emptied = (key: "cwd" | "name" | "description" | "instructions"): boolean => start.current[key].trim() === "";
+  const filledOf = (keys: ("cwd" | "name" | "description" | "instructions")[]): number => {
+    const open = keys.filter(emptied);
+    return open.length === 0 ? 1 : open.filter((key) => fields[key].trim() !== "").length / open.length;
+  };
+  const whereFilled = filledOf(["cwd"]);
+  const aboutFilled = filledOf(["name", "description", "instructions"]);
 
   return (
     <Frame
       title={title}
-      nav={<StepsNav step={step} onGo={setStep} />}
+      strip={<Steps at={step - 1} steps={[{ name: "Where it runs", filled: whereFilled }, { name: "About it", filled: aboutFilled }]} onGo={(index) => setStep((index + 1) as Step)} />}
       heading={step === 1 ? "Where should it run?" : step === 2 ? "Who is it?" : `${made?.name ?? "The agent"} is ready`}
       scroller={scroller}
       headingRef={heading}
       onSubmit={submit}
-      summary={chosen}
       alert={step === 2 ? error : null}
-      actions={
+      foot={
         <Fragment key={step}>
-          {step === 1 ? (
-            <Button size="sm" type="submit" tone="primary">
-              Next
-            </Button>
-          ) : step === 2 ? (
-            <>
-              <Button size="sm" onClick={() => setStep(1)}>Back</Button>
-              <Button size="sm" type="submit" tone="primary" disabled={busy}>
-                {busy && <Spinner />}
-                Create agent
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button size="sm" onClick={another}>Make another</Button>
-              <Button size="sm" type="submit" tone="primary" className="max-w-56">
-                <span className="truncate">Open {made?.name}</span>
-              </Button>
-            </>
-          )}
+          <Foot>
+            {step === 1 ? (
+              <KitButton wide kind="primary" type="submit">Next</KitButton>
+            ) : step === 2 ? (
+              <KitButton wide kind="finish" type="submit" busy={busy}>Create agent</KitButton>
+            ) : (
+              <KitButton wide kind="primary" type="submit">Open {made?.name}</KitButton>
+            )}
+          </Foot>
+          {step === 2 && <FootActs cancel={{ label: "Back", onPress: () => setStep(1) }} />}
+          {step === 3 && <FootActs cancel={{ label: "Make another", onPress: another }} />}
         </Fragment>
       }
     >
@@ -379,6 +331,7 @@ function Maker({ on, source }: { on: string | undefined; source: AgentDetail | n
       )}
       {step === 2 && (
         <StepAbout
+          summary={chosen}
           draft={draft}
           face={face}
           has={upload !== null || fields.emoji !== "" || (draft.keepSource && sourceImage)}

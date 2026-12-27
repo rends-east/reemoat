@@ -1,6 +1,7 @@
+import { Button as KitButton } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, FIELD } from "../../ui/bits";
+import { FIELD } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { FIELD_LABEL } from "../../ui/kit/Field";
 import { useApp } from "../context";
@@ -65,9 +66,7 @@ export function WorkspaceForm({ onDone }: { onDone: () => void }): ReactNode {
       {field("name", "Name", name, setName, "Workspace name", "", 80)}
       {field("slug", "Address", slug, (next) => setSlug(next.toLowerCase()), suggested(name) || "made from the name", "It appears in links and cannot be changed later.", 48)}
       {field("prefix", "Task prefix", prefix, (next) => setPrefix(next.toUpperCase()), (suggested(name).replaceAll("-", "").slice(0, 4) || "WS").toUpperCase(), "Tasks are numbered like PREFIX-1.", 10)}
-      <Button size="sm" type="submit" tone="primary" disabled={name.trim() === "" || busy}>
-        Create workspace
-      </Button>
+      <KitButton wide kind="finish" type="submit" disabled={name.trim() === ""} busy={busy}>Create workspace</KitButton>
     </form>
   );
 }

@@ -1,3 +1,6 @@
+import { MoreMenu } from "../MoreMenu";
+import type { MenuItem } from "@reemoat/ui";
+import { Button as KitButton, List, ListRow, Section, UnreadCount } from "@reemoat/ui";
 import { BookOpen, Copy, History as HistoryIcon, ListPlus, Lock, MessageSquare, MessageSquarePlus, PencilLine, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
@@ -8,7 +11,7 @@ import { useApp } from "../context";
 import { AttachButton, useFileTarget } from "../fileUi";
 import { fileRefusal } from "../files";
 import { useMedia } from "../hooks";
-import { ago, copy, PageBody, SECTION, SMALL_HEADING } from "../parts";
+import { ago, copy, PageBody } from "../parts";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader, useShell } from "../shell/PageHeader";
@@ -56,27 +59,23 @@ function Landing(): ReactNode {
           {writes && <Button size="sm" tone="primary" onClick={make}>New document</Button>}
         </div>
         {recent.length > 0 && (
-          <section aria-label="Recently changed" className={SECTION}>
-            <h2 className={`${SMALL_HEADING} mb-1`}>Recently changed</h2>
-            <ul className="-mx-3">
+          <Section title="Recently changed">
+            <List>
               {recent.map((doc) => (
-                <li key={doc.id}>
-                  <a href={href.doc(doc.id)} className="tap flex min-h-11 items-center gap-3 rounded-md border-b border-edge px-3 text-sm hover:bg-raised focus-visible:bg-raised">
-                    <span className={`min-w-0 flex-1 truncate ${doc.title === "" ? "text-faint" : ""}`}>{titled(doc.title)}</span>
-                    <span className="hidden shrink-0 text-xs text-muted sm:block">{who(doc.updatedBy, state.members, state.agents)}</span>
-                    <span className="shrink-0 text-xs text-muted tabular-nums">{ago(doc.updatedAt)}</span>
-                  </a>
-                </li>
+                <ListRow
+                  key={doc.id}
+                  title={<a href={href.doc(doc.id)} className={`after:absolute after:inset-0 ${doc.title === "" ? "text-faint" : ""}`}>{titled(doc.title)}</a>}
+                  aside={`${who(doc.updatedBy, state.members, state.agents)} · ${ago(doc.updatedAt)}`}
+                />
               ))}
-            </ul>
-          </section>
+            </List>
+          </Section>
         )}
         {recent.length === 0 && docs.loaded && <p className="mt-6 text-sm text-muted">Nothing is written yet.</p>}
         {listed && (
-          <section aria-label="All documents" className={SECTION}>
-            <h2 className={`${SMALL_HEADING} mb-1`}>All documents</h2>
+          <Section title="All documents">
             <DocTree openId={null} />
-          </section>
+          </Section>
         )}
       </PageBody>
     </>
@@ -262,13 +261,18 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
         {!gone && (
           <>
             <IconButton icon={writing ? BookOpen : PencilLine} label={writing ? "Read (⌘E)" : "Write (⌘E)"} size="nav" onClick={() => setWriting(!writing)} />
-            {!shell.phone && <IconButton icon={ListPlus} label="Create a task from the selection" size="nav" onClick={task} />}
-            <IconButton icon={MessageSquarePlus} label="Comment on the selection or the document" size="nav" onClick={comment} />
             <span className="relative flex">
               <IconButton icon={MessageSquare} label={`Discussions, ${waiting} open`} size="nav" active={panel} onClick={() => setPanel(!panel)} />
-              {waiting > 0 && <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0 min-w-4 rounded-full bg-raised px-1 text-center text-2xs">{waiting}</span>}
+              {waiting > 0 && <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0"><UnreadCount>{waiting}</UnreadCount></span>}
             </span>
-            <IconButton icon={HistoryIcon} label="History" size="nav" onClick={() => setHistory(true)} />
+            <MoreMenu
+              label="Document actions"
+              items={[
+                ...(shell.phone ? [] : ([{ kind: "act", icon: ListPlus, label: "Create a task from the selection", onPick: task }] satisfies MenuItem[])),
+                { kind: "act", icon: MessageSquarePlus, label: "Comment on the selection or the document", onPick: comment },
+                { kind: "act", icon: HistoryIcon, label: "History", onPick: () => setHistory(true) },
+              ]}
+            />
           </>
         )}
       </PageHeader>
@@ -346,7 +350,7 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
                 <div className="mt-1 flex items-center gap-2 text-xs text-muted">
                   <AttachButton onPick={attach} />
                   {uploading > 0 && <span role="status">Uploading {uploading === 1 ? "a file" : `${uploading} files`}…</span>}
-                  {shell.phone && <Button size="sm" tone="ghost" onClick={task}>Task from selection</Button>}
+                  {shell.phone && selection !== null && <KitButton size="sm" kind="quiet" onClick={task}>Task from selection</KitButton>}
                 </div>
               </>
             ) : (
@@ -356,7 +360,7 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
                 ) : (
                   <Rendered content={content} onToggle={gone ? undefined : toggle} onTask={gone ? undefined : fromItem} />
                 )}
-                {shell.phone && !gone && <Button size="sm" tone="ghost" onClick={task}>Task from selection</Button>}
+                {shell.phone && !gone && <KitButton size="sm" kind="quiet" onClick={task}>Task from selection</KitButton>}
               </div>
             )}
           </div>
@@ -398,7 +402,7 @@ function Copied({ title, content, onDrop }: { title: string; content: string; on
       <p className="text-sm font-semibold">Somebody else changed this document.</p>
       <p className="mb-2 text-xs text-muted">The editor now holds their text. Yours is below: carry over what you want, then discard this copy to go on saving.</p>
       <p className="truncate text-xs font-semibold">{titled(title)}</p>
-      <textarea {...VERBATIM_FIELD} readOnly value={content} aria-label="Your text, not saved" className="max-h-60 min-h-20 w-full resize-y rounded-md border border-edge bg-raised p-2 font-mono text-xs [field-sizing:content]" />
+      <textarea {...VERBATIM_FIELD} readOnly value={content} aria-label="Your text, not saved" className="max-h-60 min-h-20 w-full resize-y rounded-md bg-raised p-2 font-mono text-xs [field-sizing:content]" />
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => copy(content === "" ? title : content, "Your text")}>
           <Icon as={Copy} size={12} />

@@ -18,8 +18,8 @@ const Bar = memo(function Bar({ task, first, days, label }: { task: Task; first:
   const end = Math.min(days - 1, daysBetween(first, to));
   const said = from === to ? dayWords(from) : `${dayWords(from)} to ${dayWords(to)}`;
   return (
-    <div className="flex h-9 border-b border-edge [content-visibility:auto] [contain-intrinsic-size:auto_2.25rem]">
-      <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} title={`${taskKey(task)} ${task.title}, ${said}`} className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-edge bg-surface px-2 text-sm hover:bg-raised" style={{ width: label }}>
+    <div className="group/row flex h-9 border-b border-edge bg-surface hover:bg-raised [content-visibility:auto] [contain-intrinsic-size:auto_2.25rem]">
+      <a href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} title={`${taskKey(task)} ${task.title}, ${said}`} className="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-edge bg-surface px-2 text-sm group-hover/row:bg-raised" style={{ width: label }}>
         <StatusMark status={task.status} />
         <span className="hidden w-14 shrink-0 truncate text-2xs text-faint tabular-nums sm:block">{taskKey(task)}</span>
         <span className="min-w-0 flex-1 truncate">{task.title}</span>
@@ -27,7 +27,7 @@ const Bar = memo(function Bar({ task, first, days, label }: { task: Task; first:
       </a>
       <div className="relative shrink-0" style={{ width: days * DAY_WIDTH }}>
         {end >= start && (
-          <span aria-hidden="true" className={`absolute top-2 h-5 rounded-md ${closed(task) ? "bg-edge-strong" : "bg-brand"}`} style={{ left: start * DAY_WIDTH + 1, width: (end - start + 1) * DAY_WIDTH - 2 }} />
+          <span aria-hidden="true" className={`absolute top-2 h-5 rounded-md ${closed(task) ? "bg-edge-strong" : "bg-series-1"}`} style={{ left: start * DAY_WIDTH + 1, width: (end - start + 1) * DAY_WIDTH - 2 }} />
         )}
       </div>
     </div>
@@ -60,7 +60,7 @@ function Head({ span, label, today }: { span: Span; label: number; today: string
         </div>
         <div className="flex h-6">
           {days.map((one) => (
-            <div key={one} className={`flex shrink-0 items-start justify-center text-2xs tabular-nums ${one === today ? "font-bold text-brand" : "text-faint"}`} style={{ width: DAY_WIDTH }}>
+            <div key={one} className={`flex shrink-0 items-start justify-center text-2xs tabular-nums ${one === today ? "rounded-full bg-today font-bold text-fg" : "text-faint"}`} style={{ width: DAY_WIDTH }}>
               {Number(one.slice(8))}
             </div>
           ))}
@@ -100,7 +100,7 @@ export function Gantt({ groups }: LayoutProps): ReactNode {
       <div ref={scroller} className="max-h-[70dvh] min-w-0 overscroll-x-contain overflow-auto border-b border-edge" role="region" aria-label="Dates" tabIndex={0}>
         <div className="relative w-max">
           <Head span={span} label={label} today={today} />
-          <div aria-hidden="true" className="absolute top-11 bottom-0 w-0.5 bg-brand/40" style={{ left: label + (daysBetween(span.first, today) + 0.5) * DAY_WIDTH }} />
+          <div aria-hidden="true" className="absolute top-11 bottom-0 w-0.5 bg-mark" style={{ left: label + (daysBetween(span.first, today) + 0.5) * DAY_WIDTH }} />
           {dated.slice(0, settled ? limit : 20).map((task) => (
             <Bar key={task.id} task={task} first={span.first} days={span.days} label={label} />
           ))}
@@ -118,7 +118,7 @@ export function Gantt({ groups }: LayoutProps): ReactNode {
             Without dates <span className="font-normal text-muted tabular-nums">{undated.length}</span>
           </h2>
           {undated.slice(0, settled ? loose : 10).map((task) => (
-            <a key={task.id} href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className="flex min-h-11 items-center gap-2 border-b border-edge px-2 text-sm hover:bg-raised sm:min-h-9">
+            <a key={task.id} href={href.task(task.id)} onClick={(event) => openFromLink(event, task.id)} data-row={task.id} className="flex min-h-11 items-center gap-2 border-b border-edge bg-surface px-2 text-sm hover:bg-raised sm:min-h-9">
               <StatusMark status={task.status} />
               <span className="hidden w-20 shrink-0 text-2xs text-faint sm:block">{taskKey(task)}</span>
               <span className="min-w-0 flex-1 truncate">{task.title}</span>

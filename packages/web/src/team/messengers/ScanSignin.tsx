@@ -91,7 +91,7 @@ function Scan({ agentId, kind, region, onAgain, onDone }: { agentId: string; kin
     return (
       <div className="flex flex-col items-start gap-3">
         <p role="status" className="text-sm">Connected. The bot listens within half a minute.</p>
-        <Button size="sm" tone="primary" onClick={onDone}>Done</Button>
+        <Button size="sm" tone="primary" onClick={onDone}>Close</Button>
       </div>
     );
   }

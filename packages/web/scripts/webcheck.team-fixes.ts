@@ -161,7 +161,7 @@ process.stdout.write("\nthe team page: the search, a new task and comments\n");
   const menu = source("board/menuOfTask.ts");
   check("a card's menu sets priority and dates, and the right button opens it", [/label: "Priority"/.test(menu), /onContextMenu/.test(card), /daySub\("startOn"/.test(menu)], [true, true, true]);
   const thread = source("comments/Thread.tsx");
-  check("a comment is linked, folded, quoted and names its program", ['label="Copy link"', "Show all", "onReply(selectedIn(body.current))", "via {comment.via.client}"].filter((one) => !thread.includes(one)), []);
+  check("a comment is linked, folded, quoted and names its program", ['label: "Copy link"', "Show all", "onReply(selectedIn(body.current))", "via {comment.via.client}"].filter((one) => !thread.includes(one)), []);
   check("a link to a comment scrolls to it", source("App.tsx").includes("store.box.look(route.id, route.sub)"), true);
   check("a task is pinned from its own page", source("task/TaskPage.tsx").includes('togglePin({ type: "task", id: task.id })'), true);
   const chats = source("chat/ChatPage.tsx");
@@ -177,7 +177,7 @@ process.stdout.write("\nthe team page: wake-ups, copies and what goes with a thi
   check("events of a person or of one run", [filtered("actor:u1"), filtered("run:r1"), filtered("g2")], [{ actor: "u1" }, { runId: "r1" }, { agentId: "g2" }]);
   check("wake-ups across tasks have a page", source("automation/AutomationPage.tsx").includes('page === "wakeups"'), true);
   check("a copy takes skills and servers, asking about unapproved ones", [source("agents/overview/Header.tsx").includes("newAgent({ copy: agent.id })"), /!one\.asks \|\| approved\.includes\(one\.key\)/.test(source("agents/new/NewAgentPage.tsx"))], [true, true]);
-  check("deleting a skill or disconnecting names the agents", [source("skills/SkillPage.tsx"), source("apps/AppAccount.tsx")].map((one) => one.includes("consequence={touchedWords(touched)}")), [true, true]);
+  check("deleting a skill or disconnecting names the agents", [source("skills/SkillPage.tsx"), source("apps/AppAccount.tsx")].map((one) => one.includes("touchedWords(touched)")), [true, true]);
   check("a delivery leads to its firing", source("automation/History.tsx").includes("delivery.fireId!"), true);
   check("a bot is opened where its messenger says where", [botLink("telegram", "@acme_bot"), botLink("lark", "cli_abc"), botLink("slack", "reviewer")], ["https://t.me/acme_bot", "https://applink.feishu.cn/client/bot/open?appId=cli_abc", null]);
   check("video and sound play in the page", [/<video src=\{url\} controls/.test(source("fileUi.tsx")), /<audio src=\{url\} controls/.test(source("fileUi.tsx"))], [true, true]);
@@ -197,4 +197,13 @@ process.stdout.write("\nthe team page: what the server added\n");
   check("a workspace has a picture", source("settings/GeneralPage.tsx").includes("putWorkspacePicture"), true);
   check("a merge moves to any started or done status", /category === "started" \|\| one\.category === "done"/.test(source("git/GithubSwitches.tsx")), true);
   check("squad hand-offs are chosen", source("settings/NotificationsSection.tsx").includes('choice("squad_handoffs"'), true);
+}
+
+process.stdout.write("\nthe strip of steps\n");
+{
+  const strip = stripComments(srcFile("../../ui/src/Steps.tsx"));
+  check("filled is clamped between a quarter and the whole, and a part passed is full", [strip.includes("Math.min(1, Math.max(0.25, step.filled))"), strip.includes("index < at ? 1")], [true, true]);
+  check("a reader is told the step by words, pressable or not", [strip.includes("`Step ${at + 1} of ${count}: "), strip.includes('role="progressbar"'), strip.includes('role="group"')], [true, true, true]);
+  check("nothing moves with reduced motion, and a high contrast strip has no gradient", [strip.includes("motion-reduce:transition-none"), strip.includes("contrast-more:[background-image:none]")], [true, true]);
+  check("no page in team counts its steps in words or numbered circles", [source("agents/new/NewAgentPage.tsx").includes("of 3"), source("agents/new/NewAgentPage.tsx").includes("StepsNav")], [false, false]);
 }

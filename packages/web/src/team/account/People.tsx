@@ -3,13 +3,11 @@ import { useState, type ReactNode } from "react";
 import type { AdminUserRow } from "../../cp.js";
 import { adminMayInvite } from "../../instance.js";
 import { machineLimitChangeNotice, machineLimitProblem } from "../../quota.js";
-import { Badge, Button, RowAction, RowMenu } from "../../ui/bits";
-import { CHECKBOX } from "../../ui/kit/Field";
+import { Badge, FormGroup, FormRow, Inline, Switch, List, ListRow, RowActions, SearchInput, Stack, Text, type MenuItem } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { CreatedUser, Me } from "../../wire.js";
 import { PersonAvatar } from "../parts.js";
-import { Panel } from "../settings/kit.js";
-import { Ask, Pending, ROW, Secret, TextField, useAccountApi, useLoad, useRefusal } from "./bits.js";
+import { Ask, Pending, Secret, TextField, TextRow, useAccountApi, useLoad, useRefusal } from "./bits.js";
 import { findPeople, personActs, personBadge, type PersonAct } from "./words.js";
 import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
 
@@ -17,14 +15,13 @@ const ACT_LABEL: Record<PersonAct, string> = {
   limit: "Machine limit…", invite: "Resend invitation", reset: "Send a password reset link", twoFactorOff: "Turn off the second step", disable: "Switch off", enable: "Switch on", delete: "Delete",
 };
 
-export function People({ me }: { me: Me }): ReactNode {
+export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAdding: (on: boolean) => void }): ReactNode {
   const api = useAccountApi();
   const refusal = useRefusal();
   const users = useLoad(() => api.users());
   const config = useLoad(() => api.config());
   const mail = adminMayInvite(config.data);
   const [query, setQuery] = useState("");
-  const [adding, setAdding] = useState(false);
   const [asking, setAsking] = useState<{ act: "limit" | "delete" | "disable" | "twoFactorOff"; user: AdminUserRow } | null>(null);
   const [owned, setOwned] = useState<Owned[]>([]);
   const shown = findPeople(users.data ?? [], query);
@@ -49,59 +46,53 @@ export function People({ me }: { me: Me }): ReactNode {
   };
 
   return (
-    <Panel>
+    <>
       {users.data === null ? (
         <Pending of={users} />
       ) : (
         <>
-          <div className="mb-2 flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <TextField label="Find a person" type="search" value={query} onChange={setQuery} placeholder="Name or email" />
+          <Stack gap="s">
+            <div className="w-full sm:w-64">
+              <SearchInput label="Find a person" value={query} onChange={setQuery} placeholder="Name or email" />
             </div>
-            <Button size="sm" tone="primary" onClick={() => setAdding(true)}>Add person</Button>
-          </div>
-          {shown.length === 0 && <p className="py-3 text-sm text-muted">Nobody by that.</p>}
-          <ul>
-            {shown.map((user) => {
-              const badge = personBadge(user, mail);
-              const over = (user.machinesOverLimit ?? 0) > 0;
-              return (
-                <li key={user.id} className={`${ROW} flex-nowrap!`}>
-                  <PersonAvatar id={user.id} name={user.name} size={28} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex min-w-0 items-center gap-1.5 text-sm">
-                      <span className="min-w-0 truncate font-medium">{user.name}</span>
-                      {user.id === me.id && <span className="shrink-0 text-2xs text-faint">you</span>}
-                      {badge !== null && <Badge tone="strong">{badge}</Badge>}
-                    </span>
-                    <span className="block truncate text-2xs text-faint">{user.email ?? "No address"}</span>
-                  </span>
-                  <span className={`shrink-0 text-xs tabular-nums ${over ? "font-medium text-fg" : "text-muted"}`} title="Machines, of the limit">
-                    {user.machines ?? 0}
-                    {typeof user.machineLimit === "number" && ` of ${user.machineLimit}`}
-                  </span>
-                  <RowMenu label={`Actions for ${user.name}`}>
-                    {(close) =>
-                      personActs(user, me.id, mail).map((act) => (
-                        <RowAction
-                          key={act}
-                          label={ACT_LABEL[act]}
-                          danger={act === "delete"}
-                          onClick={() => {
-                            close();
-                            press(act, user);
-                          }}
-                        />
-                      ))
+            {shown.length === 0 && <Text tone="muted" as="p">Nobody by that.</Text>}
+            <List>
+              {shown.map((user) => {
+                const badge = personBadge(user, mail);
+                const over = (user.machinesOverLimit ?? 0) > 0;
+                return (
+                  <ListRow
+                    key={user.id}
+                    lead={<PersonAvatar id={user.id} name={user.name} size={28} />}
+                    title={
+                      <Inline gap="xs">
+                        <Text weight={500} truncate>{user.name}</Text>
+                        {user.id === me.id && <Text role="caption" tone="faint">you</Text>}
+                        {badge !== null && <Badge tone="strong">{badge}</Badge>}
+                      </Inline>
                     }
-                  </RowMenu>
-                </li>
-              );
-            })}
-          </ul>
+                    note={user.email ?? "No address"}
+                    menu={
+                      <RowActions
+                        label={`Actions for ${user.name}`}
+                        items={personActs(user, me.id, mail).map((act): MenuItem => ({ kind: "act", label: ACT_LABEL[act], danger: act === "delete", onPick: () => press(act, user) }))}
+                      />
+                    }
+                  >
+                    <span title="Machines, of the limit">
+                      <Text role="small" tone={over ? "fg" : "muted"} weight={over ? 500 : 400}>
+                        {user.machines ?? 0}
+                        {typeof user.machineLimit === "number" && ` of ${user.machineLimit}`}
+                      </Text>
+                    </span>
+                  </ListRow>
+                );
+              })}
+            </List>
+          </Stack>
         </>
       )}
-      {adding && <Add me={me} canInvite={mail} onDone={users.reload} onClose={() => setAdding(false)} />}
+      {adding && <Add me={me} canInvite={mail} onDone={users.reload} onClose={() => onAdding(false)} />}
       {asking?.act === "limit" && <Limit user={asking.user} onDone={users.reload} onClose={() => setAsking(null)} />}
       {asking?.act === "disable" && (
         <Ask
@@ -115,7 +106,7 @@ export function People({ me }: { me: Me }): ReactNode {
             users.reload();
           }}
         >
-          <p className="text-sm text-muted">Every sign-in of theirs ends and they cannot sign in until switched on again.</p>
+          <Text tone="muted" as="p">Every sign-in of theirs ends and they cannot sign in until switched on again.</Text>
         </Ask>
       )}
       {asking?.act === "twoFactorOff" && (
@@ -130,7 +121,7 @@ export function People({ me }: { me: Me }): ReactNode {
             users.reload();
           }}
         >
-          <p className="text-sm text-muted">For somebody locked out. Their authenticator, passkeys and recovery codes go, and every sign-in of theirs ends.</p>
+          <Text tone="muted" as="p">For somebody locked out. Their authenticator, passkeys and recovery codes go, and every sign-in of theirs ends.</Text>
         </Ask>
       )}
       {asking?.act === "delete" && (
@@ -150,11 +141,11 @@ export function People({ me }: { me: Me }): ReactNode {
             users.reload();
           }}
         >
-          <p className="text-sm text-muted">Their sign-ins and keys go and their machines leave this server. This cannot be undone.</p>
+          <Text tone="muted" as="p">Their sign-ins and keys go and their machines leave this server. This cannot be undone.</Text>
           <SoleOwner workspaces={owned} onClose={() => setAsking(null)} />
         </Ask>
       )}
-    </Panel>
+    </>
   );
 }
 
@@ -169,8 +160,8 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
     // With an address the server mails an invitation and no password ever exists.
     if (made.password !== undefined) return <Secret title={`Password for ${made.name}`} value={made.password} note="Shown once. They must change it at first sign-in." onClose={onClose} />;
     return (
-      <Ask title="Invited" label="Done" run={async () => onClose()} onClose={onClose}>
-        <p className="text-sm">{made.mailQueued === false ? "The invitation was not queued: check the mail settings." : `Invitation sent to ${made.email}.`}</p>
+      <Ask title="Invited" label="Close" run={async () => onClose()} onClose={onClose}>
+        <Text as="p">{made.mailQueued === false ? "The invitation was not queued: check the mail settings." : `Invitation sent to ${made.email}.`}</Text>
       </Ask>
     );
   }
@@ -187,15 +178,15 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
         onDone();
       }}
     >
-      <TextField label="Name" value={name} onChange={setName} placeholder="ada" autoFocus />
-      {canInvite && <TextField label="Email" type="email" value={email} onChange={setEmail} placeholder="ada@example.com" hint="Optional. Sends an invitation instead of a password." />}
-      <label className="flex min-h-9 items-start gap-2 text-sm">
-        <input type="checkbox" className={CHECKBOX} checked={isAdmin} onChange={(event) => setIsAdmin(event.target.checked)} />
-        <span>
-          Admin: manages this server, its mail and its people.
-          <span className="block text-xs text-muted">Chosen now or never: identity cannot change it later.</span>
-        </span>
-      </label>
+      <Stack gap="xs">
+        <FormGroup {...(canInvite && { note: "Email is optional: with one, an invitation is sent instead of a password." })}>
+          <TextRow label="Name" value={name} onChange={setName} placeholder="ada" autoFocus />
+          {canInvite && <TextRow label="Email" type="email" value={email} onChange={setEmail} placeholder="ada@example.com" />}
+        </FormGroup>
+        <FormGroup note="Manages this server, its mail and its people. Chosen now or never: identity cannot change it later.">
+          <FormRow label="Admin"><Switch label="Admin" on={isAdmin} onChange={setIsAdmin} /></FormRow>
+        </FormGroup>
+      </Stack>
     </Ask>
   );
 }
@@ -228,10 +219,10 @@ function Limit({ user, onDone, onClose }: { user: AdminUserRow; onDone: () => vo
         value={draft}
         onChange={setDraft}
         error={problem}
-        hint={`Owns ${user.machines ?? 0}. Empty uses the server's default${fallback === undefined ? "" : `, ${fallback}`}.`}
+        hint={`Owns ${user.machines ?? 0}. Empty uses the server's default ${fallback === undefined ? "" : `, ${fallback}`}.`}
         autoFocus
       />
-      {cost !== null && <p role="alert" className="text-sm font-medium">{cost}</p>}
+      {cost !== null && <p role="alert"><Text weight={500}>{cost}</Text></p>}
     </Ask>
   );
 }

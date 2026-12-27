@@ -1,5 +1,6 @@
 import { CalendarDays, Plus } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
+import { FormGroup, FormRow } from "@reemoat/ui";
 import { Icon } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { Calendar } from "../../ui/kit/Calendar";
@@ -10,7 +11,7 @@ import { QuietPick } from "../../ui/kit/QuietPick";
 import { ProjectProcess } from "../processes/ProjectProcess";
 import { SMALL_HEADING } from "../parts";
 import type { ProjectPatch } from "../api";
-import { PropRow } from "../task/PropRow";
+import { CardProps, PropRow } from "../task/PropRow";
 import type { Access, Project } from "../types";
 import { LeadPick, PriorityPick, Progress, READ, StatusPick, type Lead } from "./fields";
 import { ACCESS_NAME, accessItems, late, type ProjectCan } from "./words";
@@ -26,6 +27,7 @@ export function ProjectProps({
   onSave,
   onLead,
   titled = true,
+  tail,
 }: {
   project: Project;
   can: ProjectCan;
@@ -34,21 +36,27 @@ export function ProjectProps({
   onSave: (patch: ProjectPatch) => void;
   onLead: (lead: Lead) => void;
   titled?: boolean;
+  /** Act rows at the end of the card on a phone. */
+  tail?: ReactNode;
 }): ReactNode {
   const today = todayOf(new Date());
   const [menu, setMenu] = useState(false);
   const [picking, setPicking] = useState<"startOn" | "dueOn" | null>(null);
   const adder = useRef<HTMLButtonElement | null>(null);
+  const adderRow = useRef<HTMLDivElement | null>(null);
   const unset: { key: "startOn" | "dueOn"; label: string }[] = [
     ...(project.startOn === null ? [{ key: "startOn" as const, label: "Start" }] : []),
     ...(project.dueOn === null ? [{ key: "dueOn" as const, label: "Due" }] : []),
   ];
   const items: MenuItem[] = unset.map((one) => ({ kind: "act", label: one.label, icon: CalendarDays, onPick: () => setPicking(one.key) }));
   const overdue = late(project, Date.now());
+  const Group = titled ? Fragment : FormGroup;
 
   return (
     <section aria-label="Properties">
       {titled && <p className={`${SMALL_HEADING} mb-1`}>Properties</p>}
+      <CardProps value={!titled}>
+      <Group>
       <PropRow name="Status">
         <StatusPick value={project.status} writes={can.edit} onChange={(status) => onSave({ status })} />
       </PropRow>
@@ -70,9 +78,13 @@ export function ProjectProps({
           <DayField value={project.dueOn} label="Due date" disabled={!can.edit} tone={overdue ? "late" : "normal"} onChange={(dueOn) => onSave({ dueOn })} />
         </PropRow>
       )}
-      <PropRow name="Process">
+      {titled ? (
+        <PropRow name="Process">
+          <ProjectProcess key={project.id} project={project} />
+        </PropRow>
+      ) : (
         <ProjectProcess key={project.id} project={project} />
-      </PropRow>
+      )}
       <PropRow name="Access">
         {access ? (
           <QuietPick<Access>
@@ -93,7 +105,15 @@ export function ProjectProps({
           </span>
         </PropRow>
       )}
-      {can.edit && unset.length > 0 && (
+      {!titled && can.edit && unset.length > 0 && (
+        <div ref={adderRow}>
+          <FormRow kind="act" label="Add" onPress={() => setMenu(!menu)} />
+        </div>
+      )}
+      {!titled && tail}
+      </Group>
+      </CardProps>
+      {titled && can.edit && unset.length > 0 && (
         <div className="mt-1">
           <button
             ref={adder}
@@ -108,12 +128,12 @@ export function ProjectProps({
           </button>
         </div>
       )}
-      {menu && <ActionMenu anchor={adder} label="Add a property" items={items} onClose={() => setMenu(false)} />}
+      {menu && <ActionMenu anchor={titled ? adder : adderRow} label="Add a property" items={items} onClose={() => setMenu(false)} />}
       {picking !== null && (
         <Popover
-          anchor={adder}
+          anchor={titled ? adder : adderRow}
           label={picking === "startOn" ? "Start date" : "Due date"}
-          width="19rem"
+          width="21.25rem"
           initialFocus={(panel) => panel.querySelector<HTMLElement>("[data-cursor='true']")}
           onClose={() => setPicking(null)}
         >

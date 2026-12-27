@@ -1,3 +1,4 @@
+import { useIsAsking } from "../questions/asking";
 import { ArrowUp, Clock, Square, X, Zap } from "lucide-react";
 import { useEffect, useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 import { ApiError } from "../../http";
@@ -23,6 +24,7 @@ export interface ChatInputHandle {
 const newKey = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; agent: Agent | undefined; running: Run | null; onSent: () => void; ref: Ref<ChatInputHandle> }): ReactNode {
+  const asking = useIsAsking();
   const { store, state } = useApp();
   const { drafts, feeds } = useChats(store.chat);
   const w = state.workspace?.id ?? "";
@@ -111,7 +113,7 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
       {drafts.some((one) => one.chatId === chat.id) && !busy && back === null && <p className="mb-1.5 text-xs text-muted">A returned message is waiting. It comes here once the input is empty.</p>}
       {error !== null && <p role="alert" className="mb-1.5 text-xs text-danger">{error}</p>}
       {note && running !== null && <p role="status" className="mb-1.5 text-xs text-muted">{NEXT_NOTE}</p>}
-      <div className={`${target.over ? "bg-raised" : "bg-surface"} rounded-2xl border border-edge-strong p-2 shadow-sm [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg`}>
+      <div className={`${target.over ? "bg-raised" : "bg-surface"} rounded-sheet p-2 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-focus`}>
         {(input.files.length > 0 || uploads.length > 0) && (
           <div className="mb-1.5 flex max-h-[30dvh] flex-col gap-1.5 overflow-y-auto">
             <FileList files={input.files} onTakeOut={(file) => write({ ...input, files: input.files.filter((one) => one.id !== file.id) })} />
@@ -165,9 +167,9 @@ export function ChatInput({ chat, agent, running, onSent, ref }: { chat: Chat; a
           {running !== null && !empty && !intoRun && <IconButton icon={Zap} label="Send now" title="Send now, into the running turn" size="send" shape="round" disabled={held} onClick={() => void send(input, true)} />}
           {running !== null && !empty && intoRun && <IconButton icon={Clock} label="Send after this run" size="send" shape="round" disabled={held} onClick={() => void send(input)} />}
           {running !== null && empty ? (
-            <IconButton icon={Square} label="Stop" size="send" shape="round" tone="primary" disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (workspace, api) => api.stop(workspace, chat.id))} />
+            <IconButton icon={Square} label="Stop" size="send" shape="round" tone={asking ? "plain" : "primary"} disabled={running.cancelling} onClick={() => void store.chat.change(chat.id, (workspace, api) => api.stop(workspace, chat.id))} />
           ) : (
-            <IconButton icon={ArrowUp} label="Send" size="send" shape="round" tone="primary" disabled={held} onClick={() => void send(input, running !== null && intoRun)} />
+            <IconButton icon={ArrowUp} label="Send" size="send" shape="round" tone={asking ? "plain" : "primary"} disabled={held} onClick={() => void send(input, running !== null && intoRun)} />
           )}
         </div>
       </div>

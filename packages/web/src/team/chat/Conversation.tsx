@@ -1,3 +1,4 @@
+import { Badge, Float, tapPad } from "@reemoat/ui";
 import { ArrowDown, ChevronRight, Copy, Pin, PinOff, Reply, RotateCcw, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, COLUMN, Icon, IconButton } from "../../ui/bits";
@@ -149,15 +150,15 @@ export function Conversation({ chat, agent, target, onJump }: { chat: Chat; agen
           ))}
           {queue?.head && <Live run={queue.head.run} agent={agent} />}
         </div>
-      </div>
-      <div className={`${COLUMN} pb-safe relative shrink-0 px-4`}>
+        <Float>
+          <div className={`${COLUMN} relative px-4`}>
         {away && (
           <IconButton
             icon={ArrowDown}
             label="Go to the latest"
             size="chip"
             tone="plain"
-            className="absolute -top-10 left-1/2 -translate-x-1/2"
+            className="absolute -top-14 left-1/2 -translate-x-1/2"
             onClick={() => {
               following.current = true;
               setAway(false);
@@ -172,6 +173,8 @@ export function Conversation({ chat, agent, target, onJump }: { chat: Chat; agen
         ) : (
           <ChatInput ref={input} chat={chat} agent={agent} running={queue?.head?.run ?? chat.run} onSent={() => (following.current = true)} />
         )}
+          </div>
+        </Float>
       </div>
     </>
   );
@@ -208,9 +211,9 @@ function Said({ message, channel, onAnswer, onJump, onQuote, onPin, onRetry }: S
   const quoted = quote === undefined ? null : quote.gone ? (
     <p className="border-l-2 border-edge pl-2 text-xs text-faint">The quoted message is gone</p>
   ) : (
-    <button type="button" onClick={() => onJump(quote.id)} className="tap block max-w-full truncate border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg">
+    <button type="button" onClick={() => onJump(quote.id)} className={`tap relative flex max-w-full border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg ${tapPad(24)}`}><span className="truncate">
       {plain(quote.excerpt ?? "") || "A quoted message"}
-    </button>
+    </span></button>
   );
   // Shown on hover where there is one; a touch screen has them always.
   const acts = "flex items-center gap-0.5 opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100";
@@ -324,12 +327,20 @@ function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode
 
   return (
     <div className="my-4">
-      <p role="status" className={`mb-2 flex items-center gap-2 text-xs font-medium ${running ? "text-brand" : "text-muted"}`}>
-        {running && <WorkingMark />}
-        {run.cancelling ? "Stopping" : RUN_WORD[run.status]}
-        {running && run.startedAt !== null && ` · ${duration(now - run.startedAt)}`}
-        {run.status === "queued" && agent?.online === false && ", waiting for its machine"}
-        {run.status === "waiting_folder" && run.waiting != null && `: ${run.waiting.folder}`}
+      <p role="status" className={`mb-2 flex ${running ? "" : "text-xs font-medium text-muted"}`}>
+        {running ? (
+          <Badge tone="live">
+            <span className="mr-1.5 text-live-ink"><WorkingMark /></span>
+            {run.cancelling ? "Stopping" : RUN_WORD[run.status]}
+            {run.startedAt !== null && ` · ${duration(now - run.startedAt)}`}
+          </Badge>
+        ) : (
+          <>
+            {RUN_WORD[run.status]}
+            {run.status === "queued" && agent?.online === false && ", waiting for its machine"}
+            {run.status === "waiting_folder" && run.waiting != null && `: ${run.waiting.folder}`}
+          </>
+        )}
       </p>
       {run.status === "queued" && agent?.online !== false && <WaitingPlace className="mb-2 text-xs text-muted" />}
       {rows.length > 0 && (

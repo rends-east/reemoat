@@ -1,8 +1,8 @@
-import { Copy, LogOut, Maximize2, Minimize2, Trash2 } from "lucide-react";
+import { Copy, LogOut, Maximize2, Minimize2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, DangerButton, FIELD, IconButton } from "../../ui/bits";
-import { VERBATIM_FIELD } from "../../ui/composing";
+import { Button, DangerButton, FIELD } from "../../ui/bits";
+import { Button as KitButton, Dialog, FootActs, FormGroup, FormRow, TextArea, DialogBody, DialogFoot, DialogHead, Form, IconButton, Input, Stack, Text } from "@reemoat/ui";
 import type { WorkspacePatch } from "../api";
 import { useApp } from "../context";
 import { copy, Modal } from "../parts";
@@ -10,10 +10,9 @@ import { rightsOf } from "../roles";
 import { go, href } from "../route";
 import { WorkspaceMark } from "../shell/WorkspaceMark";
 import type { Workspace } from "../types";
-import { Read, SaveMark, SettingRow, SettingsBody, SettingsCard, SettingsGroup, useAutosave, useSaveMark, ViewOnly } from "./kit";
+import { Read, SaveMark, SettingsBody, SettingsGroup, useAutosave, useSaveMark, ViewOnly } from "./kit";
 
 const PICTURE_BYTES = 256 * 1024;
-const AREA = "w-full resize-y rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none";
 
 export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode {
   const { store, state } = useApp();
@@ -49,94 +48,68 @@ export function GeneralPage({ workspace }: { workspace: Workspace }): ReactNode 
   return (
     <SettingsBody title="General" actions={<SaveMark {...mark} />}>
       {!rights.settings && <ViewOnly />}
-      <SettingsGroup>
-        <SettingsCard>
-          <SettingRow label="Workspace picture">
-            {rights.settings ? <Picture workspace={workspace} /> : <WorkspaceMark workspace={workspace} />}
-          </SettingRow>
-          <SettingRow label="Name" htmlFor="setting-name" stacked>
-            {rights.settings ? (
-              <input id="setting-name" value={name.value} maxLength={80} onChange={(event) => name.change(event.target.value)} onBlur={name.flush} className={`w-full ${FIELD}`} />
-            ) : (
-              <Read>{workspace.name}</Read>
-            )}
-          </SettingRow>
-          {workspace.description !== undefined && (
-            <SettingRow label="Description" htmlFor="setting-description" stacked>
-              {rights.settings ? (
-                <textarea {...VERBATIM_FIELD} id="setting-description" rows={3} maxLength={32_000} value={description.value} onChange={(event) => description.change(event.target.value)} onBlur={description.flush} className={AREA} />
-              ) : (
-                <Read>{workspace.description}</Read>
-              )}
-            </SettingRow>
-          )}
-          <SettingRow label="Address">
-            <code className="text-sm text-muted">{workspace.slug}</code>
-            <IconButton icon={Copy} label="Copy the address" size="sm" onClick={() => copy(workspace.slug, "Address")} />
-          </SettingRow>
-          <SettingRow label="Task prefix" note="The letters in every task's key.">
-            <code className="text-sm text-muted">{workspace.prefix}</code>
-            {rights.settings && <Button size="sm" onClick={() => setPrefixing(true)}>Change prefix…</Button>}
-          </SettingRow>
-        </SettingsCard>
-      </SettingsGroup>
+      <FormGroup>
+        <FormRow label="Workspace picture">{rights.settings ? <Picture workspace={workspace} /> : <WorkspaceMark workspace={workspace} />}</FormRow>
+        {rights.settings ? (
+          <FormRow label="Name" field={<Input bare verbatim label="Name" maxLength={80} value={name.value} onChange={name.change} onBlur={name.flush} />} />
+        ) : (
+          <FormRow label="Name"><Read>{workspace.name}</Read></FormRow>
+        )}
+        {workspace.description !== undefined &&
+          (rights.settings ? (
+            <FormRow label="Description" field={<TextArea bare verbatim label="Description" rows={3} maxLength={32_000} value={description.value} onChange={description.change} onBlur={description.flush} />} />
+          ) : (
+            <FormRow label="Description"><Read>{workspace.description}</Read></FormRow>
+          ))}
+        <FormRow label="Address">
+          <code className="text-sm text-muted">{workspace.slug}</code>
+          <IconButton icon={Copy} label="Copy the address" size="sm" onClick={() => copy(workspace.slug, "Address")} />
+        </FormRow>
+        <FormRow label="Task prefix">
+          <code className="text-sm text-muted">{workspace.prefix}</code>
+          {rights.settings && <KitButton kind="secondary" size="sm" onClick={() => setPrefixing(true)}>Change prefix</KitButton>}
+        </FormRow>
+      </FormGroup>
       {workspace.context !== undefined && (
         <SettingsGroup
           title="Agent context"
           note="What every agent here should know."
           action={<IconButton icon={tall ? Minimize2 : Maximize2} label={tall ? "Make the field shorter" : "Make the field taller"} size="sm" onClick={() => setTall(!tall)} />}
         >
-          {rights.settings ? (
-            <textarea {...VERBATIM_FIELD} aria-label="Agent context" rows={tall ? 22 : 7} maxLength={16_000} value={context.value} onChange={(event) => context.change(event.target.value)} onBlur={context.flush} className={AREA} />
-          ) : (
-            <div className="rounded-lg border border-edge bg-surface px-4 py-3"><Read>{workspace.context}</Read></div>
-          )}
+          <FormGroup>
+            {rights.settings ? (
+              <FormRow label={<TextArea bare verbatim label="Agent context" rows={tall ? 22 : 7} maxLength={16_000} value={context.value} onChange={context.change} onBlur={context.flush} />} />
+            ) : (
+              <FormRow label={<Read>{workspace.context}</Read>} />
+            )}
+          </FormGroup>
         </SettingsGroup>
       )}
-      <SettingsGroup title="Danger zone">
-        <SettingsCard>
-          <SettingRow label="Leave workspace" note={soleOwner ? "You are the only owner. Make somebody else an owner before leaving." : "Your agents here are archived and your runs stopped."}>
-            <DangerButton size="sm" icon={LogOut} disabled={soleOwner} onClick={() => setLeaving(true)}>Leave</DangerButton>
-          </SettingRow>
-          {rights.delete && (
-            <div>
-              <SettingRow label="Delete workspace" note="Every task, project and run of it goes. This cannot be undone.">
-                {!deleting && (
-                  <DangerButton size="sm"
-                    icon={Trash2}
-                    onClick={() => {
-                      setTyped("");
-                      setDeleting(true);
-                    }}
-                  >
-                    Delete…
-                  </DangerButton>
-                )}
-              </SettingRow>
-              {deleting && (
-                <form
-                  className="flex flex-col gap-2 px-4 pb-3"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (typed === workspace.name) void gone((w) => store.client.deleteWorkspace(w, typed));
-                  }}
-                >
-                  <label htmlFor="delete-name" className="text-sm">
-                    To confirm, type <strong>{workspace.name}</strong> below.
-                  </label>
-                  <input {...VERBATIM_FIELD} autoFocus id="delete-name" value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={workspace.name} className={`w-full ${FIELD}`} />
-                  <div className="flex justify-end gap-2">
-                    <Button size="sm" onClick={() => setDeleting(false)}>Cancel</Button>
-                    <DangerButton size="sm" icon={Trash2} disabled={typed !== workspace.name} onClick={() => void gone((w) => store.client.deleteWorkspace(w, typed))}>
-                      Delete workspace
-                    </DangerButton>
-                  </div>
-                </form>
-              )}
-            </div>
-          )}
-        </SettingsCard>
-      </SettingsGroup>
+      {soleOwner ? (
+        <Text role="small" tone="muted" as="p">You are the only owner. Make somebody else an owner before leaving.</Text>
+      ) : (
+        <FormGroup>
+          <FormRow kind="act" label="Leave workspace" onPress={() => setLeaving(true)} />
+        </FormGroup>
+      )}
+      {rights.delete && <FootActs danger={{ label: "Delete workspace", onPress: () => (setTyped(""), setDeleting(true)) }} />}
+      {deleting && (
+        <Dialog title={`Delete ${workspace.name}?`} width="sm" onClose={() => setDeleting(false)}>
+          <DialogHead />
+          <Form onSubmit={() => typed === workspace.name && void gone((w) => store.client.deleteWorkspace(w, typed))}>
+            <DialogBody>
+              <Stack gap="xs">
+                <Text as="p">Every task, project and run of it goes. This cannot be undone. To confirm, type <strong>{workspace.name}</strong> below.</Text>
+                <Input verbatim autoFocus label="Workspace name" value={typed} onChange={setTyped} placeholder={workspace.name} />
+              </Stack>
+            </DialogBody>
+            <DialogFoot>
+              <KitButton kind="quiet" onClick={() => setDeleting(false)}>Cancel</KitButton>
+              <KitButton kind="danger" type="submit" disabled={typed !== workspace.name}>Delete workspace</KitButton>
+            </DialogFoot>
+          </Form>
+        </Dialog>
+      )}
       {prefixing && (
         <Prefix
           workspace={workspace}
@@ -198,7 +171,7 @@ function Prefix({ workspace, onClose, onSave }: { workspace: Workspace; onClose:
       footer={
         <>
           <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={!ready} onClick={() => void save()}>Change to {next === "" ? "…" : next}</Button>
+          <Button size="sm" tone="finish" disabled={!ready} onClick={() => void save()}>Change to {next === "" ? "…" : next}</Button>
         </>
       }
     >

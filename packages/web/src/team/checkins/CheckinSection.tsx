@@ -83,7 +83,7 @@ function Schedule({ projectId }: { projectId: string }): ReactNode {
   };
 
   return (
-    <div className="rounded-lg border border-edge p-3">
+    <div className="rounded-lg bg-surface p-3">
       <Field name="Check-ins">
         <label className="flex min-h-9 items-center gap-2">
           <input type="checkbox" className={CHECKBOX} checked={checkin.enabled} disabled={busy} onChange={(event) => void change({ enabled: event.target.checked })} />

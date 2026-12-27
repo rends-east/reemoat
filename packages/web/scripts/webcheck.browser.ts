@@ -77,7 +77,7 @@ report("there are files to sweep at all", files.length >= 50, `${files.length} m
   check("and it is told to save before it is clicked", /anchor\.download = filename;[\s\S]*anchor\.click\(\);/.test(download), true);
   check("no script gives any element a target", files.filter((f) => /\.target\s*=\s*["'`]|setAttribute\(\s*["'`]target/.test(stripComments(src(f)))), []);
 
-  const clipboard = stripComments(src("ui/clipboard.ts"));
+  const clipboard = stripComments(src("../../ui/src/clipboard.ts"));
   check("the clipboard seam still carries its fallback", /execCommand\("copy"\)/.test(clipboard), true);
   const links = stripComments(src("ui/links.ts"));
   check("the openable scheme list is still exactly three", /new Set\(\["http:", "https:", "mailto:"\]\)/.test(links), true);

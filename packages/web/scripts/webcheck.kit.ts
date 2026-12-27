@@ -1,13 +1,13 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { check, report } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
 
 process.stdout.write("\nthe kit: one dropdown, its label outside it, and a panel as wide as the field\n");
 {
-  const bits = stripComments(srcFile("ui/bits.tsx"));
-  const at = bits.indexOf("export function Dropdown");
+  const bits = stripComments(srcFile("../../ui/src/Pick.tsx"));
+  const at = bits.indexOf("export function LegacyPick");
   const dropdown = at < 0 ? "" : bits.slice(at);
-  const types = bits.slice(bits.indexOf("type DropdownTrigger ="), at < 0 ? 0 : at);
+  const types = bits.slice(bits.indexOf("type PickTrigger ="), bits.indexOf("export type PickProps"));
   const fieldMember = types.slice(types.indexOf('variant?: "field";'), types.indexOf('variant: "icon";'));
   check("the dropdown and its trigger types were found", [dropdown.length > 0, fieldMember.length > 0], [true, true]);
 
@@ -23,18 +23,19 @@ process.stdout.write("\nthe kit: one dropdown, its label outside it, and a panel
   check("and the direction is measured at the tap", /setPlacement\(menuPlacement\(triggerRef\.current\)\)/.test(dropdown), true);
 
   // FIELD and CONTROL are one height written twice, because FIELD's literal is pinned where it is declared.
-  const control = /export const CONTROL = "([^"]*)";/.exec(bits)?.[1] ?? "";
-  const field = /export const FIELD =\s*"([^"]*)";/.exec(bits)?.[1] ?? "";
+  const { FIELD } = await import("../src/ui/bits.js");
+  const control = /(?:export )?const CONTROL = "([^"]*)";/.exec(bits)?.[1] ?? "";
+  const field = FIELD;
   check("CONTROL is FIELD's height, class for class", control.length > 0 && control.split(" ").every((one) => field.split(" ").includes(one)), true);
-  const menuRowBody = bits.slice(bits.indexOf("export function menuRow"), bits.indexOf("export const MENU_HEADING"));
+  const menuRowBody = readFileSync(new URL("../../ui/src/menuRow.ts", import.meta.url), "utf8");
   check(
     "and every popover row and field trigger spends it",
-    [/\$\{CONTROL\}/.test(menuRowBody), /const FIELD_TRIGGER = `[^`]*\$\{CONTROL\}/.test(bits)],
+    [control.split(" ").every((one) => menuRowBody.includes(one)), /const FIELD_TRIGGER = `[^`]*\$\{CONTROL\}/.test(bits)],
     [true, true],
   );
 
   // WebKit does not focus a clicked button, so the element focused at open is the body and focus never came back.
-  check("a closing list gives focus back to its trigger, not to whatever held it", /triggerIn\(box\.current, panel\)/.test(bits), true);
+  check("a closing list gives focus back to its trigger, not to whatever held it", /triggerIn\(box\.current, panel\)/.test(stripComments(srcFile("../../ui/src/listKeys.ts"))), true);
 }
 
 process.stdout.write("\nthe kit: no platform picker, and a label beside its control rather than around it\n");

@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
-import { srcFile, stripComments } from "./webcheck.source.js";
+import { srcFile, stripComments, indexCss } from "./webcheck.source.js";
 
-const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+const css = indexCss();
 const dark = css.slice(css.indexOf(':root[data-theme="dark"]'));
 const tokens = (text: string): Map<string, string> => new Map([...text.matchAll(/--color-([a-z0-9-]+):\s*(#[0-9a-f]{6})/g)].map((m) => [m[1]!, m[2]!]));
 const palettes = { light: tokens(css.slice(0, css.indexOf(':root[data-theme="dark"]'))), dark: new Map([...tokens(css.slice(0, css.indexOf(':root[data-theme="dark"]'))), ...tokens(dark)]) };

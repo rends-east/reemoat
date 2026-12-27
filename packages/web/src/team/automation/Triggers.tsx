@@ -1,4 +1,5 @@
-import { Copy, Pencil, Plus, Power, RefreshCw, Trash2, X } from "lucide-react";
+import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
+import { Copy, Pencil, Power, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
 import { Button, DangerButton, FIELD, Icon, IconButton, TwoStep } from "../../ui/bits";
@@ -7,7 +8,7 @@ import { RowActions } from "../../ui/kit/RowActions";
 import { useApp } from "../context";
 import { wakeWords } from "../inbox";
 import { copy, Modal } from "../parts";
-import { AREA, Choice, Labelled, Pick, ScheduleFields } from "./Fields";
+import { ScheduleFields } from "./Fields";
 import { filterBody, filterDrafts, OP_NAME, type FilterDraft } from "./form";
 import type { Autopilot, Trigger } from "./types";
 import { blankSchedule, fromCron, ownZone, scheduleWords, toCron } from "./words";
@@ -17,25 +18,16 @@ const SOURCE_NAME = { generic: "Any service", github: "GitHub" } as const;
 export function Triggers({ autopilot, triggers, writes }: { autopilot: Autopilot; triggers: Trigger[]; writes: boolean }): ReactNode {
   const [form, setForm] = useState<{ kind: "schedule" | "webhook"; old: Trigger | null } | null>(null);
   return (
-    <div className="flex flex-col">
-      {triggers.length === 0 && <p className="text-sm text-muted">No triggers: it runs only when somebody presses “Run now”.</p>}
-      {triggers.map((trigger) => (
-        <One key={trigger.id} autopilot={autopilot} trigger={trigger} writes={writes} onEdit={() => setForm({ kind: trigger.kind, old: trigger })} />
-      ))}
-      {writes && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          <Button size="sm" tone="ghost" onClick={() => setForm({ kind: "schedule", old: null })}>
-            <Icon as={Plus} size={13} />
-            Schedule
-          </Button>
-          <Button size="sm" tone="ghost" onClick={() => setForm({ kind: "webhook", old: null })}>
-            <Icon as={Plus} size={13} />
-            Webhook
-          </Button>
-        </div>
-      )}
+    <>
+      <FormGroup title="Triggers" note={triggers.length === 0 ? "No triggers: it runs only when somebody presses “Run now”." : undefined}>
+        {triggers.map((trigger) => (
+          <One key={trigger.id} autopilot={autopilot} trigger={trigger} writes={writes} onEdit={() => setForm({ kind: trigger.kind, old: trigger })} />
+        ))}
+        {writes && <FormRow kind="act" label="Add a schedule" onPress={() => setForm({ kind: "schedule", old: null })} />}
+        {writes && <FormRow kind="act" label="Add a webhook" onPress={() => setForm({ kind: "webhook", old: null })} />}
+      </FormGroup>
       {form !== null && <TriggerForm autopilotId={autopilot.id} kind={form.kind} old={form.old} onClose={() => setForm(null)} />}
-    </div>
+    </>
   );
 }
 
@@ -48,7 +40,9 @@ function One({ autopilot, trigger, writes, onEdit }: { autopilot: Autopilot; tri
       if (done) void store.automation.open(autopilot.id);
     });
   return (
-    <div className="group/row relative border-b border-edge py-3 pr-10 last:border-b-0">
+    <FormRow
+      label={
+    <div className="min-w-0 pr-8">
       <div className="min-w-0">
         <p className="truncate text-sm font-medium">
           {name}
@@ -63,6 +57,10 @@ function One({ autopilot, trigger, writes, onEdit }: { autopilot: Autopilot; tri
           <p className="text-2xs text-faint">{trigger.nextRunAt === null ? "No time within five years" : `Next ${wakeWords(trigger.nextRunAt)}`}</p>
         )}
       </div>
+      {trigger.kind === "webhook" && <Address autopilot={autopilot} trigger={trigger} writes={writes} />}
+    </div>
+      }
+    >
       {writes && (
         <>
           <RowActions
@@ -100,8 +98,7 @@ function One({ autopilot, trigger, writes, onEdit }: { autopilot: Autopilot; tri
           )}
         </>
       )}
-      {trigger.kind === "webhook" && <Address autopilot={autopilot} trigger={trigger} writes={writes} />}
-    </div>
+    </FormRow>
   );
 }
 
@@ -199,72 +196,91 @@ function TriggerForm({ autopilotId, kind, old, onClose }: { autopilotId: string;
   };
 
   return (
-    <Modal
-      title={`${old === null ? "New" : "Edit"} ${kind}`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={busy} onClick={() => void save()}>Save</Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <Labelled label="Name" hint="Optional.">
-          {(id) => <input id={id} maxLength={200} value={label} onChange={(event) => setLabel(event.target.value)} className={`w-full min-w-0 ${FIELD}`} />}
-        </Labelled>
-        {kind === "schedule" ? (
-          <ScheduleFields value={schedule} timezone={zone} onChange={setSchedule} onZone={setZone} />
-        ) : (
-          <>
-            {old === null ? <Choice label="Sender" names={SOURCE_NAME} value={source} onChange={setSource} /> : <p className="text-xs text-muted">Sender: {SOURCE_NAME[source]}</p>}
-            <Filters value={filters} onChange={setFilters} />
-          </>
-        )}
-        {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      </div>
-    </Modal>
+    <Dialog title={`${old === null ? "New" : "Edit"} ${kind}`} width="md" onClose={onClose}>
+      <DialogHead />
+      <KitForm onSubmit={() => void save()}>
+        <DialogBody>
+          <Stack gap="s">
+            <FormGroup>
+              <FormRow label="Name" field={<TextArea bare verbatim rows={1} label="Name" placeholder="Optional" maxLength={200} value={label} onChange={(next) => setLabel(next.replace(/\s+/g, " "))} />} />
+              {kind === "webhook" && (
+                <FormRow label="Sender">
+                  {old === null ? (
+                    <QuietPick label="Sender" value={source} items={(Object.keys(SOURCE_NAME) as (keyof typeof SOURCE_NAME)[]).map((one) => ({ value: one, label: SOURCE_NAME[one] }))} onChange={setSource} look="words" align="right" trigger={<span>{SOURCE_NAME[source]}</span>} />
+                  ) : (
+                    <span className="text-muted">{SOURCE_NAME[source]}</span>
+                  )}
+                </FormRow>
+              )}
+            </FormGroup>
+            {kind === "schedule" ? <ScheduleFields value={schedule} timezone={zone} onChange={setSchedule} onZone={setZone} /> : <Filters value={filters} onChange={setFilters} />}
+            {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
+          </Stack>
+        </DialogBody>
+        <DialogFoot>
+          <KitButton kind="quiet" onClick={onClose}>Cancel</KitButton>
+          <KitButton kind="finish" type="submit" busy={busy}>Save</KitButton>
+        </DialogFoot>
+      </KitForm>
+    </Dialog>
   );
 }
 
 function Filters({ value, onChange }: { value: FilterDraft[]; onChange: (next: FilterDraft[]) => void }): ReactNode {
+  const [open, setOpen] = useState<number | null>(null);
   const change = (at: number, patch: Partial<FilterDraft>): void => onChange(value.map((one, index) => (index === at ? { ...one, ...patch } : one)));
-  const input = (label: string, text: string, set: (next: string) => void): ReactNode => (
-    <input {...VERBATIM_FIELD} value={text} onChange={(event) => set(event.target.value)} aria-label={label} placeholder={label} className={`min-w-0 flex-1 basis-32 ${FIELD}`} />
-  );
+  const rule = open === null ? undefined : value[open];
   return (
-    <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="text-xs font-medium">Filters</legend>
-      <p className="text-xs text-faint">With none, every event starts it. With some, an event must match one of them.</p>
-      {value.map((rule, at) => (
-        <div key={at} className="flex flex-col gap-2 rounded-lg border border-edge p-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {input("Event", rule.event, (event) => change(at, { event }))}
-            {input("Action (optional)", rule.action, (action) => change(at, { action }))}
-            <IconButton icon={X} label="Remove this filter" size="sm" onClick={() => onChange(value.filter((_, index) => index !== at))} />
-          </div>
-          {rule.conditions.map((condition, inner) => {
-            const set = (patch: Partial<FilterDraft["conditions"][number]>): void => change(at, { conditions: rule.conditions.map((one, index) => (index === inner ? { ...one, ...patch } : one)) });
-            return (
-              <div key={inner} className="flex flex-col gap-1 border-l border-edge pl-2">
-                <div className="flex flex-wrap items-end gap-2">
-                  {input("Path, such as repository.name", condition.path, (path) => set({ path }))}
-                  <Pick label="Test" items={Object.entries(OP_NAME).map(([op, name]) => ({ value: op, label: name }))} value={condition.op} onChange={(op) => set({ op })} />
-                  <IconButton icon={Trash2} label="Remove this condition" size="sm" onClick={() => change(at, { conditions: rule.conditions.filter((_, index) => index !== inner) })} />
-                </div>
-                {condition.op !== "exists" && (
-                  <textarea {...VERBATIM_FIELD} rows={1} value={condition.values} onChange={(event) => set({ values: event.target.value })} aria-label="Values, one a line" placeholder="Values, one a line" className={AREA} />
-                )}
-              </div>
-            );
-          })}
-          <Button size="sm" tone="ghost" className="self-start" onClick={() => change(at, { conditions: [...rule.conditions, { path: "", op: "equals", values: "" }] })}>Add a condition</Button>
-        </div>
+    <FormGroup title="Filters" note="With none, every event starts it. With some, an event must match one of them.">
+      {value.map((one, at) => (
+        <FormRow
+          key={at}
+          label={one.event === "" ? "New filter" : one.event}
+          value={[one.action, one.conditions.length > 0 ? `${one.conditions.length} ${one.conditions.length === 1 ? "condition" : "conditions"}` : ""].filter((word) => word !== "").join(" · ") || undefined}
+          onPress={() => setOpen(at)}
+        />
       ))}
-      <Button size="sm" className="self-start" onClick={() => onChange([...value, { event: "", action: "", conditions: [] }])}>
-        <Icon as={Plus} size={13} />
-        Add a filter
-      </Button>
-    </fieldset>
+      <FormRow
+        kind="act"
+        label="Add a filter"
+        onPress={() => {
+          onChange([...value, { event: "", action: "", conditions: [] }]);
+          setOpen(value.length);
+        }}
+      />
+      {rule !== undefined && open !== null && (
+        <Dialog title={rule.event === "" ? "New filter" : rule.event} width="md" onClose={() => setOpen(null)}>
+          <DialogHead />
+          <DialogBody>
+            <Stack gap="s">
+              <FormGroup>
+                <FormRow label="Event" field={<TextArea bare verbatim autoFocus rows={1} label="Event" placeholder="Required" value={rule.event} onChange={(event) => change(open, { event: event.replace(/\s+/g, "") })} />} />
+                <FormRow label="Action" field={<Input bare verbatim label="Action" placeholder="Optional" value={rule.action} onChange={(action) => change(open, { action })} />} />
+              </FormGroup>
+              {rule.conditions.map((condition, inner) => {
+                const set = (patch: Partial<FilterDraft["conditions"][number]>): void => change(open, { conditions: rule.conditions.map((each, index) => (index === inner ? { ...each, ...patch } : each)) });
+                return (
+                  <FormGroup key={inner} title={`Condition ${inner + 1}`}>
+                    <FormRow label="Path" field={<TextArea bare verbatim rows={1} label="Path, such as repository.name" placeholder="repository.name" value={condition.path} onChange={(path) => set({ path: path.replace(/\s+/g, "") })} />} />
+                    <FormRow label="Test">
+                      <QuietPick label="Test" value={condition.op} items={Object.entries(OP_NAME).map(([op, name]) => ({ value: op, label: name }))} onChange={(op) => set({ op })} look="words" align="right" trigger={<span>{OP_NAME[condition.op]}</span>} />
+                    </FormRow>
+                    {condition.op !== "exists" && <FormRow label="Values" field={<TextArea bare verbatim label="Values, one a line" placeholder="One a line" value={condition.values} onChange={(values) => set({ values })} />} />}
+                    <FormRow kind="act" label="Remove this condition" onPress={() => change(open, { conditions: rule.conditions.filter((_, index) => index !== inner) })} />
+                  </FormGroup>
+                );
+              })}
+              <FormGroup>
+                <FormRow kind="act" label="Add a condition" onPress={() => change(open, { conditions: [...rule.conditions, { path: "", op: "equals", values: "" }] })} />
+                <FormRow kind="act" label="Remove this filter" onPress={() => (onChange(value.filter((_, index) => index !== open)), setOpen(null))} />
+              </FormGroup>
+            </Stack>
+          </DialogBody>
+          <DialogFoot>
+            <KitButton kind="primary" onClick={() => setOpen(null)}>Done</KitButton>
+          </DialogFoot>
+        </Dialog>
+      )}
+    </FormGroup>
   );
 }

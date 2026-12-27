@@ -333,9 +333,10 @@ process.stdout.write("\na sign-in that is not offered\n");
 
   {
     const bits = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
-    check("the field constant states its height", /export const FIELD =\s*\n?\s*"min-h-9/.test(bits), true);
-    check("and carries no padding for a caller to lose to", /export const FIELD =\s*\n?\s*"[^"]*\bpy-\d/.test(bits), false);
-    check("with the touch floor written down beside it", /export const FIELD =[\s\S]{0,240}\[@media\(pointer:coarse\)\]:min-h-11/.test(bits), true);
+    const { FIELD } = await import("../src/ui/bits.js");
+    check("the field constant states its height", /\bmin-h-9\b/.test(FIELD), true);
+    check("and carries no padding for a caller to lose to", /\bpy-\d/.test(FIELD), false);
+    check("and no touch override: a field is 36 under a thumb", /pointer:coarse/.test(FIELD), false);
     check("and no second field constant to drift from it", /FIELD_SM/.test(bits), false);
 
     check("the key field uses the standard one", /\$\{FIELD\} min-w-0 flex-1 font-mono/.test(panel), true);
@@ -409,13 +410,14 @@ process.stdout.write("\nremoving a saved key asks first\n");
   );
   const bits = stripComments(readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8"));
   const list = stripComments(readFileSync(new URL("../src/ui/kit/List.tsx", import.meta.url), "utf8"));
-  const sm = /\bsm: "([^"]*)"/.exec(bits.slice(bits.indexOf("const BUTTON_SIZE = {")))?.[1] ?? "";
+  const heights = stripComments(readFileSync(new URL("../../ui/src/controlSize.tsx", import.meta.url), "utf8"));
+  const sm = /\bsm: "([^"]*)"/.exec(heights.slice(heights.indexOf("export const CONTROL_H")))?.[1] ?? "";
   const control = /export const CONTROL = "([^"]*)";/.exec(bits)?.[1] ?? "";
   const dangerRow = list.slice(list.indexOf("export function DangerRow("), list.indexOf("export const TWO_STEP_ROW"));
   check(
-    "and both rests reach 44px under a finger",
-    [/\[@media\(pointer:coarse\)\]:min-h-11/.test(sm), /\[@media\(pointer:coarse\)\]:min-h-11/.test(control), /\$\{CONTROL\}/.test(dangerRow)],
-    [true, true, true],
+    "and both rests are one height under a finger as under a mouse (the finger hits a pad)",
+    [/pointer:coarse/.test(sm), /pointer:coarse/.test(control), /\$\{CONTROL\}/.test(dangerRow)],
+    [false, false, true],
   );
 }
 

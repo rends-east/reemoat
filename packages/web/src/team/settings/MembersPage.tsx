@@ -1,12 +1,12 @@
 import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, FIELD, Icon } from "../../ui/bits";
+import { Button, Empty, Inline, SearchInput, Stack } from "@reemoat/ui";
 import { useApp } from "../context";
 import { InviteDialog, PendingInvitations, ShareLink, useInvitations } from "../people/Invites";
 import { MemberRow } from "../people/Members";
 import { rightsOf } from "../roles";
 import { go, href } from "../route";
-import { Segments, SettingsBody, SettingsCard, SettingsGroup, ViewOnly } from "./kit";
+import { Segments, SettingsBody, SettingsCard, ViewOnly } from "./kit";
 
 type Tab = "all" | "members" | "guests" | "invitations" | "links";
 
@@ -32,37 +32,38 @@ export function MembersPage({ tab }: { tab: string | null }): ReactNode {
       wide
       actions={
         rights.people && (
-          <Button size="sm" tone="primary" onClick={() => setInviting(true)}>
-            <Icon as={Plus} size={14} />
-            Invite member
-          </Button>
+          <Button size="sm" kind="primary" icon={Plus} onClick={() => setInviting(true)}>Invite member</Button>
         )
       }
     >
       {!rights.settings && <ViewOnly />}
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div data-head-tabs=""><Stack gap="s">
+      <Inline gap="s" wrap justify="between">
         <Segments<Tab>
           label="Members"
           items={tabs.map((value) => ({ value, label: names[value], ...(count[value] !== undefined && { count: count[value] }) }))}
           value={shown}
           onChange={(next) => go(href.setting("members", next === "all" ? undefined : next))}
         />
-        {listed && <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search name or email" placeholder="Search name or email" className={`ml-auto w-full sm:w-64 ${FIELD}`} />}
-      </div>
+        {listed && (
+          <div className="w-full sm:w-64">
+            <SearchInput label="Search name or email" value={query} onChange={setQuery} placeholder="Search name or email" />
+          </div>
+        )}
+      </Inline>
       {listed &&
         (people.length === 0 ? (
-          <p className="py-4 text-sm text-muted">{needle === "" ? "No members found." : "No members match this search."}</p>
+          <Empty>{needle === "" ? "No members found." : "No members match this search."}</Empty>
         ) : (
-          <SettingsGroup>
-            <SettingsCard>
-              <ul className="divide-y divide-edge">
+          <SettingsCard>
+              <>
                 {people.map((member) => (
                   <MemberRow key={member.userId} member={member} manage />
                 ))}
-              </ul>
-            </SettingsCard>
-          </SettingsGroup>
+              </>
+          </SettingsCard>
         ))}
+      </Stack></div>
       {shown === "invitations" && <PendingInvitations list={invitations.list} onChanged={invitations.load} />}
       {shown === "links" && <ShareLink />}
       {inviting && <InviteDialog onClose={() => setInviting(false)} />}

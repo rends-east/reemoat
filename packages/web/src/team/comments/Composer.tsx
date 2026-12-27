@@ -1,3 +1,4 @@
+import { useIsAsking } from "../questions/asking";
 import { BookOpen, Send, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../http";
@@ -51,6 +52,7 @@ export function Composer({
   onDone,
   autoFocus = false,
   seed = "",
+  lead,
 }: {
   task: Task;
   parentId?: string | null;
@@ -60,7 +62,10 @@ export function Composer({
   autoFocus?: boolean;
   /** Words to quote at the start of the reply. */
   seed?: string;
+  /** What stands inside the box at its left, before the attach button. */
+  lead?: ReactNode;
 }): ReactNode {
+  const asking = useIsAsking();
   const { store, state } = useApp();
   const rights = rightsOf(state.workspace?.role);
   const w = state.workspace?.id ?? "";
@@ -218,7 +223,7 @@ export function Composer({
           <UploadChips slot={slot} items={uploads} />
         </div>
       )}
-      <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-lg border border-edge-strong p-1.5 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg`}>
+      <div className={`${target.over ? "bg-raised" : "bg-surface"} relative flex items-end gap-2 rounded-sheet p-1.5 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-focus`}>
         {found.length > 0 && (
           <div id={listId} role="listbox" aria-label="Mention" className={`absolute inset-x-0 bottom-full mb-1 ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
             {found.map((one, index) => (
@@ -240,6 +245,7 @@ export function Composer({
             ))}
           </div>
         )}
+        {lead}
         <AttachButton onPick={attach} disabled={busy} />
         <textarea
           {...VERBATIM_FIELD}
@@ -261,7 +267,7 @@ export function Composer({
           placeholder={placeholder}
           className="no-focus-ring max-h-40 min-h-8 min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-sm outline-none [field-sizing:content]"
         />
-        <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone="primary" disabled={held} onClick={() => void send()} />
+        <IconButton icon={Send} label={editing === undefined ? "Send" : "Save"} size="chip" tone={asking ? "plain" : "primary"} disabled={held} onClick={() => void send()} />
       </div>
       {(files.waiting || files.failed) && (
         <p role="status" className="mt-1 text-xs text-muted">

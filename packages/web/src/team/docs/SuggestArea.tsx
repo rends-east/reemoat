@@ -63,7 +63,7 @@ export function SuggestArea<O extends Option>({
   return (
     <div className="relative min-w-0 flex-1">
       {found.length > 0 && (
-        <div role="listbox" aria-label="Suggestions" className={`absolute inset-x-0 ${list === "above" ? "bottom-full mb-1" : "sticky bottom-2"} ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
+        <div role="listbox" aria-label="Suggestions" className={`absolute inset-x-0 ${list === "above" ? "bottom-full mb-1" : "sticky bottom-4"} ${MENU_BOX} max-h-[min(16rem,40dvh)]`}>
           {found.map((one, index) => (
             <button
               key={one.key}

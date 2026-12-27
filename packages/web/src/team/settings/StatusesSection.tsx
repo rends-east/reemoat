@@ -1,3 +1,4 @@
+import { List, ListRow, Section, Stack } from "@reemoat/ui";
 import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
@@ -60,7 +61,7 @@ function Editor({ status, category, onClose }: { status: Status | null; category
       footer={
         <>
           <Button size="sm" onClick={onClose}>Cancel</Button>
-          <Button size="sm" tone="primary" disabled={busy || name.trim() === ""} onClick={() => void save()}>{status === null ? "Add" : "Save"}</Button>
+          <Button size="sm" tone="finish" disabled={busy || name.trim() === ""} onClick={() => void save()}>{status === null ? "Add" : "Save"}</Button>
         </>
       }
     >
@@ -77,7 +78,7 @@ function Editor({ status, category, onClose }: { status: Status | null; category
         </label>
         <label className="flex flex-col gap-1">
           <span className={FIELD_LABEL}>Description</span>
-          <textarea {...VERBATIM_FIELD} rows={2} value={description} maxLength={256} onChange={(event) => setDescription(event.target.value)} className="w-full resize-y rounded-md border border-edge-strong bg-surface p-3 text-sm outline-none" />
+          <textarea {...VERBATIM_FIELD} rows={2} value={description} maxLength={256} onChange={(event) => setDescription(event.target.value)} className="w-full resize-y rounded-md bg-(--field) p-3 text-sm outline-none" />
         </label>
         <div className="flex flex-wrap items-end gap-3">
           {status === null && (
@@ -127,49 +128,46 @@ export function StatusList({ writes }: { writes: boolean }): ReactNode {
 
   return (
     <>
-      <p className="mb-3 text-xs text-muted">
+      <p className="px-4 pb-4 text-xs text-muted">
         {writes ? "The built-in ones are fixed. Add your own beside them." : "Only an owner or an admin changes these."}
       </p>
       <p role="status" className="sr-only">{said}</p>
-      {CATEGORIES.map((category) => {
-        const list = live.filter((one) => one.category === category);
-        return (
-          <div key={category} className="mb-3">
-            <h3 className="mb-1 text-sm font-semibold">{CATEGORY_NAME[category]}</h3>
-            <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface">
-              {list.map((status, at) => (
-                <li key={status.key} className="group/row relative flex min-h-11 flex-wrap items-center gap-x-2 px-3 py-1 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
-                  <StatusMark status={status.key} />
-                  <span className="min-w-0 flex-1 py-1">
-                    <span className="block text-sm wrap-anywhere">{status.name}</span>
-                    {(status.description !== "" || (status.parking && !isSystem(status.key))) && (
-                      <span className="block text-xs text-muted wrap-anywhere">
-                        {[status.parking ? "Parking" : "", status.description].filter((one) => one !== "").join(" · ")}
-                      </span>
-                    )}
-                  </span>
-                  {isSystem(status.key) ? (
-                    <span className="text-2xs text-faint">Built in</span>
-                  ) : (
-                    writes && (
-                      <RowActions
-                        label={`Actions for ${status.name}`}
-                        items={[
-                          { kind: "act", label: "Change…", onPick: () => setEditing({ status, category }) },
-                          ...(at > 0 ? ([{ kind: "act", label: "Move up", onPick: () => void move(status, at - 1) }] satisfies MenuItem[]) : []),
-                          ...(at < list.length - 1 ? ([{ kind: "act", label: "Move down", onPick: () => void move(status, at + 1) }] satisfies MenuItem[]) : []),
-                          { kind: "line" },
-                          { kind: "act", label: "Archive…", danger: true, onPick: () => (setError(null), setArchiving(status)) },
-                        ]}
-                      />
-                    )
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
+      <Stack gap="m">
+        {CATEGORIES.map((category) => {
+          const list = live.filter((one) => one.category === category);
+          return (
+            <Section key={category} title={CATEGORY_NAME[category]}>
+              <List>
+                {list.map((status, at) => (
+                  <ListRow
+                    key={status.key}
+                    lead={<StatusMark status={status.key} />}
+                    title={status.name}
+                    {...((status.description !== "" || (status.parking && !isSystem(status.key))) && {
+                      note: [status.parking ? "Parking" : "", status.description].filter((one) => one !== "").join(" · "),
+                    })}
+                    {...(isSystem(status.key) && { aside: "Built in" })}
+                    {...(!isSystem(status.key) && writes && {
+                      menu: (
+                        <RowActions
+                          label={`Actions for ${status.name}`}
+                          items={[
+                            { kind: "act", label: "Change…", onPick: () => setEditing({ status, category }) },
+                            ...(at > 0 ? ([{ kind: "act", label: "Move up", onPick: () => void move(status, at - 1) }] satisfies MenuItem[]) : []),
+                            ...(at < list.length - 1 ? ([{ kind: "act", label: "Move down", onPick: () => void move(status, at + 1) }] satisfies MenuItem[]) : []),
+                            { kind: "line" },
+                            { kind: "act", label: "Archive…", danger: true, onPick: () => (setError(null), setArchiving(status)) },
+                          ]}
+                        />
+                      ),
+                    })}
+                  />
+                ))}
+              </List>
+            </Section>
+          );
+        })}
+      </Stack>
       {error !== null && archiving === null && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
       {writes && (
         <Button size="sm" tone="ghost" onClick={() => setEditing({ status: null, category: "started" })}>

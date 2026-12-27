@@ -1,3 +1,4 @@
+import { ListRow } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { FIELD, LINK } from "../../ui/bits";
 import { Modal } from "../parts";
@@ -24,10 +25,9 @@ export function ShortcutList({ query, first = null }: { query: string; first?: s
     <SettingsGroup key={group} title={group} {...(group === first && { action: <span className="text-2xs text-faint">current page</span> })}>
       <SettingsCard>
         {keys.map(([key, words]) => (
-          <div key={key} className="flex min-h-9 items-center gap-3 px-4 py-1 text-sm">
-            <span className="min-w-0 flex-1">{words}</span>
-            <kbd className="shrink-0 rounded border border-edge bg-raised px-1.5 text-xs text-muted tabular-nums">{key}</kbd>
-          </div>
+          <ListRow key={key} title={words}>
+            <kbd className="shrink-0 rounded bg-raised px-1.5 text-xs text-muted tabular-nums">{key}</kbd>
+          </ListRow>
         ))}
       </SettingsCard>
     </SettingsGroup>

@@ -1,8 +1,9 @@
+import { Segments } from "@reemoat/ui";
 import { X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AgentMark } from "../../ui/AgentIcons";
-import { IconButton, MENU_BOX, tabPill } from "../../ui/bits";
+import { IconButton, MENU_BOX } from "../../ui/bits";
 import { useDismissible } from "../../ui/overlay";
 import { useApp } from "../context";
 import { usePhone } from "../hooks";
@@ -90,28 +91,15 @@ function Body({ plans, onClose }: { plans: readonly PlanSnapshot[]; onClose(): v
   const shown = tab === "mine" ? groups.mine : [...groups.offline, ...groups.shared];
   const names: Record<Tab, string> = { mine: "Mine, online", others: "Others" };
 
-  const arrow = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    const next: Tab = tab === "mine" ? "others" : "mine";
-    setChosen(next);
-    document.getElementById(`${id}-${next}`)?.focus();
-  };
 
   return (
     <>
       {both ? (
-        <div role="tablist" aria-label="Whose machines" onKeyDown={arrow} className="mb-2 flex gap-1">
-          {(["mine", "others"] as const).map((one) => (
-            <button key={one} id={`${id}-${one}`} type="button" role="tab" aria-selected={tab === one} aria-controls={`${id}-panel`} tabIndex={tab === one ? 0 : -1} onClick={() => setChosen(one)} className={tabPill(tab === one)}>
-              {names[one]} <span className="tabular-nums">{count[one]}</span>
-            </button>
-          ))}
-        </div>
+        <Segments label="Whose machines" items={(["mine", "others"] as const).map((one) => ({ value: one, label: `${names[one]} ${count[one]}` }))} value={tab} onChange={setChosen} />
       ) : (
         <Heading>{names[tab]}</Heading>
       )}
-      <div id={`${id}-panel`} role={both ? "tabpanel" : undefined} aria-labelledby={both ? `${id}-${tab}` : undefined}>
+      <div id={`${id}-panel`} role={both ? "tabpanel" : undefined} aria-labelledby={both ? `${id}- ${tab}` : undefined}>
         <Cards tab={tab} groups={groups} now={now} onClose={onClose} />
       </div>
       <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted">
@@ -131,7 +119,7 @@ function Cards({ tab, groups, now, onClose }: { tab: Tab; groups: PlanGroups; no
     <ul className="flex flex-col gap-2">
       {cards.map((card) => (
         <li key={card.key} className={card.machine.online ? "" : "opacity-60"}>
-          <a href={href.machine(card.machine.id)} onClick={onClose} className="block rounded-lg border border-edge px-3 py-2 hover:border-edge-strong">
+          <a href={href.machine(card.machine.id)} onClick={onClose} className="block rounded-lg px-3 py-2 bg-fill">
             <span className="flex items-center gap-2 text-sm">
               <AgentMark agent={card.snapshot.harness} size={14} />
               <span className="min-w-0 truncate">

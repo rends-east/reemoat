@@ -1,8 +1,9 @@
 import { FolderClosed, GripVertical, LayoutGrid, ListChecks, PinOff } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { Icon, IconButton } from "../../ui/bits";
+import { Icon, PanelRow, PanelSection } from "@reemoat/ui";
+import { RowActions } from "../../ui/kit/RowActions";
 import { useApp } from "../context";
-import { go, href, type Route } from "../route";
+import { href, type Route } from "../route";
 import { movedIn } from "./arrange";
 import { useViews } from "./box";
 import { BUILTIN_NAME, isBuiltin } from "./places";
@@ -11,7 +12,7 @@ import { BUILTIN_NAME, isBuiltin } from "./places";
 export function Pinned({ route }: { route: Route }): ReactNode {
   const { store, state } = useApp();
   const views = useViews(store.views);
-  const list = useRef<HTMLUListElement | null>(null);
+  const list = useRef<HTMLDivElement | null>(null);
   const [carried, setCarried] = useState<{ from: number; to: number } | null>(null);
   const tasks = new Map(state.tasks.map((task) => [task.id, task.title]));
   const rows = [...views.pins]
@@ -57,27 +58,27 @@ export function Pinned({ route }: { route: Route }): ReactNode {
     },
   });
   return (
-    <>
-      <h3 className="mt-3 flex min-h-8 items-center px-2 text-2xs font-semibold text-faint">Pinned</h3>
-      <ul ref={list}>
+    <PanelSection title="Pinned">
+      <div ref={list} className="contents">
         {order.map((row, index) => {
           const active = window.location.hash === row.to;
           return (
-            <li key={`${row.pin.type}:${row.pin.id}`} className={`group mb-0.5 flex min-h-8 items-center rounded-md [@media(pointer:coarse)]:min-h-11 ${active ? "bg-raised font-medium" : "hover:bg-raised/60"}`}>
-              <button type="button" aria-label={`Move ${row.name}; arrows move it`} {...grip(index)} className="flex h-8 w-5 shrink-0 touch-none items-center justify-center text-faint">
-                <Icon as={GripVertical} size={12} />
-              </button>
-              <button type="button" onClick={() => go(row.to)} aria-current={active && route.section === "work" ? "page" : undefined} className="tap flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm">
-                <Icon as={row.icon} size={14} className="text-muted" />
-                <span className="truncate">{row.name}</span>
-              </button>
-              <span className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
-                <IconButton icon={PinOff} label={`Unpin ${row.name}`} size="sm" onClick={() => void store.views.togglePin(row.pin)} />
-              </span>
-            </li>
+            <PanelRow
+              key={`${row.pin.type}:${row.pin.id}`}
+              icon={row.icon}
+              label={row.name}
+              to={row.to}
+              active={active && route.section === "work"}
+              handle={
+                <button type="button" aria-label={`Move ${row.name}; arrows move it`} {...grip(index)} className="flex size-8 touch-none items-center justify-center text-faint [@media(pointer:coarse)]:size-11">
+                  <Icon as={GripVertical} size={14} />
+                </button>
+              }
+              actions={<RowActions label={`Actions for ${row.name}`} items={() => [{ kind: "act", label: "Unpin", icon: PinOff, onPick: () => void store.views.togglePin(row.pin) }]} />}
+            />
           );
         })}
-      </ul>
-    </>
+      </div>
+    </PanelSection>
   );
 }

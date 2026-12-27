@@ -1,6 +1,10 @@
+import { Inline, UnreadCount } from "@reemoat/ui";
+import { useChats } from "../chat/box";
+import { countFigure, navCounts } from "./counts";
 import { Menu as MenuGlyph, PanelLeftOpen } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
 import { IconButton } from "../../ui/bits";
+import { PageHeader as UiPageHeader } from "@reemoat/ui";
 import { useApp } from "../context";
 
 export interface ShellState {
@@ -18,12 +22,17 @@ export const useShell = (): ShellState => useContext(ShellContext);
 
 /** The phone's rail is in a drawer, so what waits there is marked on its button. */
 function NavButton({ onClick }: { onClick: () => void }): ReactNode {
-  const { state } = useApp();
-  const unread = state.inbox?.some((row) => row.unread) === true || [...state.elsewhere].some(([id, count]) => id !== state.workspace?.id && count > 0);
+  const { state, store } = useApp();
+  const { chats } = useChats(store.chat);
+  const burger = navCounts(state, chats?.reduce((sum, chat) => sum + chat.unread, 0) ?? 0).burger;
   return (
     <span className="relative flex">
-      <IconButton icon={MenuGlyph} label={unread ? "Open navigation, unread in the inbox" : "Open navigation"} size="bar" onClick={onClick} />
-      {unread && <span aria-hidden="true" className="pointer-events-none absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-brand" />}
+      <IconButton icon={MenuGlyph} label={burger > 0 ? `Open navigation, ${burger} waiting` : "Open navigation"} size="bar" onClick={onClick} />
+      {burger > 0 && (
+        <span aria-hidden="true" className="pointer-events-none absolute -top-1 left-7">
+          <UnreadCount tone="nav">{countFigure(burger)}</UnreadCount>
+        </span>
+      )}
     </span>
   );
 }
@@ -31,13 +40,17 @@ function NavButton({ onClick }: { onClick: () => void }): ReactNode {
 /** One height on every page: the panel's button where needed, the title, then the page's own acts. */
 export function PageHeader({ title, children, back, plain = false }: { title: ReactNode; children?: ReactNode; back?: ReactNode; plain?: boolean }): ReactNode {
   const shell = useShell();
-  return (
-    <header className={`flex h-12 shrink-0 items-center gap-1.5 border-b px-2 sm:px-3 ${plain ? "border-transparent" : "border-edge"}`}>
+  const lead = (
+    <>
       {back}
-      {back === undefined && shell.phone && <NavButton onClick={shell.openDrawer} />}
+      {back === undefined && shell.phone && (
+        <Inline gap="xs">
+          <NavButton onClick={shell.openDrawer} />
+          <span aria-hidden="true" />
+        </Inline>
+      )}
       {!shell.phone && shell.collapsed && shell.hasPanel && <IconButton icon={PanelLeftOpen} label="Show side panel" size="nav" onClick={shell.expand} />}
-      <div className="flex min-w-0 flex-1 items-center gap-2 pl-1 text-sm font-semibold">{title}</div>
-      <div className="flex shrink-0 items-center gap-1">{children}</div>
-    </header>
+    </>
   );
+  return <UiPageHeader lead={lead} title={title} acts={children} plain={plain} />;
 }

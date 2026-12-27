@@ -6,6 +6,7 @@ import { googleErrorText, googleProof, googleReturn, spendGoogleProof } from "..
 import { errorText } from "../../http.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
 import { Badge, Button, LINK, RowAction, RowMenu } from "../../ui/bits";
+import { Inline, ListRow, Text } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import type { Me } from "../../wire.js";
 import { passkeyCancelled, passkeysSupported } from "../../webauthn.js";
@@ -14,7 +15,7 @@ import { QrCode } from "../messengers/QrCode.js";
 import { day } from "../parts.js";
 import { SettingRow, SettingsCard, SettingsGroup } from "../settings/kit.js";
 import { href } from "../route.js";
-import { Ask, ROW, Secret, TextField, useAccountApi } from "./bits.js";
+import { Ask, Secret, TextField, useAccountApi } from "./bits.js";
 
 interface Shared {
   security: Security;
@@ -24,9 +25,11 @@ interface Shared {
 
 /** Google is another site's address, so it is a link to follow rather than a place the page sends you. */
 const Away = ({ url }: { url: string }): ReactNode => (
-  <a href={url} rel="noreferrer" className={`tap text-sm ${LINK}`}>
-    Continue at Google
-  </a>
+  <Text>
+    <a href={url} rel="noreferrer" className={`tap ${LINK}`}>
+      Continue at Google
+    </a>
+  </Text>
 );
 
 /** What the person is asked for before a change to how they get in: the second factor once there is one. */
@@ -83,18 +86,15 @@ function Prove({
   };
 
   return (
-    <Ask title={title} label={label} words={errorText} ready={ready && given} {...(danger && { danger: Trash2 })} onClose={onClose} run={() => act(proof())}>
+    <Ask title={title} label={label} {...(mode === "password" && { username: me.name })} words={errorText} ready={ready && given} {...(danger && { danger: Trash2 })} onClose={onClose} run={() => act(proof())}>
       {children}
       {mode === "password" && (
-        <>
-          <input type="text" name="username" autoComplete="username" value={me.name} readOnly tabIndex={-1} className="sr-only" />
-          <TextField label="Your password" type="password" autoComplete="current-password" value={typed} onChange={setTyped} />
-        </>
+        <TextField label="Your password" type="password" autoComplete="current-password" value={typed} onChange={setTyped} />
       )}
       {(mode === "totp" || mode === "recovery") && (
         <>
           <TextField label={mode === "totp" ? "Code from your authenticator app" : "Recovery code"} autoComplete="one-time-code" value={typed} onChange={setTyped} />
-          <div className="flex flex-wrap gap-2">
+          <Inline gap="xs" wrap>
             {methods.includes("passkey") && (passkeysSupported() || extras !== null) && <Button size="sm" disabled={!ready} onClick={withPasskey}>Confirm with a passkey</Button>}
             {totp && (
               <Button
@@ -107,16 +107,16 @@ function Prove({
                 {recovery ? "Use the authenticator app" : "Use a recovery code"}
               </Button>
             )}
-          </div>
+          </Inline>
         </>
       )}
       {mode === "google" &&
         (confirmed !== null ? (
-          <p className="text-sm text-muted">Confirmed with Google.</p>
+          <Text tone="muted" as="p">Confirmed with Google.</Text>
         ) : (
           <div>{away === null ? <Button size="sm" onClick={withGoogle}>Confirm with Google</Button> : <Away url={away} />}</div>
         ))}
-      {error !== null && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {error !== null && <p role="alert"><Text tone="danger">{error}</Text></p>}
     </Ask>
   );
 }
@@ -178,9 +178,9 @@ function Authenticator({ security, me, reload }: Shared): ReactNode {
           }}
         >
           <QrCode text={enrolling.uri} label="Code for your authenticator app" />
-          <p className="text-xs text-muted">
-            Or type this key into the app: <span className="font-mono wrap-anywhere text-fg">{enrolling.secret}</span>
-          </p>
+          <Text role="small" tone="muted" as="p">
+            Or type this key into the app: <Text role="small" mono wrap>{enrolling.secret}</Text>
+          </Text>
           <TextField label="The six digits it shows" autoComplete="one-time-code" value={code} onChange={setCode} autoFocus />
         </Ask>
       )}
@@ -222,24 +222,26 @@ function Passkeys({ security, me, reload }: Shared): ReactNode {
         }}>Add passkey</Button>
       </SettingRow>
       {list.length > 0 && (
-        <ul className="px-4">
+        <>
           {list.map((one) => (
-            <li key={one.id} className={ROW}>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{one.name}</span>
-                <span className="block text-2xs text-faint">
+            <ListRow
+              key={one.id}
+              title={<Text truncate>{one.name}</Text>}
+              note={
+                <>
                   added {day(one.createdAt)}
                   {one.lastUsedAt === null ? " · not used yet" : ` · last used ${ageText(Date.now() - one.lastUsedAt)} ago`}
-                </span>
-              </span>
+                </>
+              }
+            >
               <Button size="sm" onClick={() => {
                 setName(one.name);
                 setRenaming(one.id);
               }}>Rename</Button>
               <Button size="sm" onClick={() => setRemoving(one.id)}>Remove</Button>
-            </li>
+            </ListRow>
           ))}
-        </ul>
+        </>
       )}
       {adding && (
         <Prove title="Add a passkey" label="Add passkey" security={security} me={me} ready={name.trim() !== ""} onClose={() => setAdding(false)} run={async (proof) => {
@@ -268,7 +270,7 @@ function Passkeys({ security, me, reload }: Shared): ReactNode {
           toast("ok", "Passkey removed.");
           reload();
         }}>
-          <p className="text-sm text-muted">It stops working here. Delete it from your device or password manager too.</p>
+          <Text tone="muted" as="p">It stops working here. Delete it from your device or password manager too.</Text>
         </Prove>
       )}
       {codes !== null && <Codes codes={codes} onClose={() => setCodes(null)} />}
@@ -358,7 +360,7 @@ export function SecuritySections(shared: Shared): ReactNode {
       note={on ? "Signing in asks for a second step: your app, a passkey or a recovery code." : undefined}
       action={
         on && (
-          <span className="flex items-center gap-2">
+          <Inline gap="xs">
             <Badge tone="strong">On</Badge>
             <RowMenu label="Two-step verification">
               {(close) => (
@@ -372,7 +374,7 @@ export function SecuritySections(shared: Shared): ReactNode {
                 />
               )}
             </RowMenu>
-          </span>
+          </Inline>
         )
       }
     >
@@ -387,7 +389,7 @@ export function SecuritySections(shared: Shared): ReactNode {
           setOff(false);
           reload();
         }}>
-          <p className="text-sm text-muted">The authenticator app, your passkeys and the recovery codes go.</p>
+          <Text tone="muted" as="p">The authenticator app, your passkeys and the recovery codes go.</Text>
         </Prove>
       )}
     </SettingsGroup>

@@ -16,7 +16,7 @@ export function QuickMenu({ onRun, disabled = false }: { onRun: (action: QuickAc
     <>
       <IconButton ref={button} icon={SquareSlash} label="Quick actions" size="chip" expanded={open} haspopup="dialog" disabled={disabled} onClick={() => setOpen(!open)} />
       {open && (
-        <Popover anchor={button} label="Quick actions" width="16rem" onClose={() => setOpen(false)}>
+        <Popover anchor={button} label="Quick actions" holds="rows" width="16rem" onClose={() => setOpen(false)}>
           <Actions
             onRun={(action) => {
               setOpen(false);

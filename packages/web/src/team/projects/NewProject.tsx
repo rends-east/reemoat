@@ -125,9 +125,9 @@ export function NewProject({ onClose, onGreeted }: { onClose: () => void; onGree
       foot={
         <>
           <span className="mr-auto" />
-          <Button size="sm" tone="primary" type="submit" disabled={busy}>
+          <Button size="sm" tone="finish" type="submit" disabled={busy}>
             Create project
-            <span aria-hidden className="text-2xs opacity-70 [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
+            <span aria-hidden className="text-2xs [@media(pointer:coarse)]:hidden">{SHORTCUT}</span>
           </Button>
         </>
       }

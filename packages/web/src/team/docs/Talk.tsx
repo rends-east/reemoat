@@ -1,7 +1,8 @@
+import { Segments } from "@reemoat/ui";
 import { Check, RotateCcw, Send, Square, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Icon, IconButton, tabPill, TwoStep } from "../../ui/bits";
+import { Button, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useNames } from "../comments/names";
 import { useApp } from "../context";
@@ -58,21 +59,16 @@ export function Talk({
   }, [focus, all, store]);
 
   return (
-    <aside aria-label="Discussions" className="absolute inset-0 z-10 flex min-h-0 flex-col bg-surface lg:static lg:w-80 lg:shrink-0 lg:border-l lg:border-edge">
+    <aside aria-label="Discussions" className="absolute inset-0 z-10 flex min-h-0 flex-col bg-page lg:static lg:w-80 lg:shrink-0 lg:border-l lg:border-edge">
       <div className="flex shrink-0 items-center gap-1 border-b border-edge px-2 py-1.5">
-        <div role="tablist" aria-label="Discussions" className="flex min-w-0 flex-1 gap-1">
-          <button type="button" role="tab" aria-selected={!done} onClick={() => setDone(false)} className={tabPill(!done)}>
-            Open {roots.filter((one) => one.resolved === null).length}
-          </button>
-          <button type="button" role="tab" aria-selected={done} onClick={() => setDone(true)} className={tabPill(done)}>
-            Resolved {roots.filter((one) => one.resolved !== null).length}
-          </button>
+        <div className="min-w-0 flex-1">
+          <Segments label="Discussions" items={[{ value: "open", label: `Open ${roots.filter((one) => one.resolved === null).length}` }, { value: "done", label: `Resolved ${roots.filter((one) => one.resolved !== null).length}` }]} value={done ? "done" : "open"} onChange={(next) => setDone(next === "done")} />
         </div>
         <IconButton icon={X} label="Close discussions" size="sm" onClick={onClose} />
       </div>
       <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
         {latest.map((run) => (
-          <div key={run.id} className="mb-2 flex items-center gap-2 rounded-md border border-edge px-2 py-1 text-xs">
+          <div key={run.id} className="mb-2 flex items-center gap-2 rounded-md bg-surface px-2 py-1 text-xs">
             <AgentAvatar agent={state.agents.find((one) => one.id === run.agentId)} size={20} />
             <span className={`min-w-0 flex-1 wrap-anywhere ${run.status === "failed" ? "text-danger" : "text-muted"}`}>
               {names.agent(run.agentId)}{" "}
@@ -118,7 +114,7 @@ function ThreadBox({ docId, content, root, replies, onShow }: { docId: string; c
   const resolve = (on: boolean): void => void store.docs.act((w) => store.client.docs.resolve(w, docId, root.id, on)).then(() => store.docs.loadTalk(docId));
   const target = [root, ...replies].find((one) => one.id === replying);
   return (
-    <article className="mb-2 rounded-lg border border-edge p-2">
+    <article className="mb-2 rounded-lg bg-surface p-2">
       {root.quote !== null &&
         (found === null ? (
           <p className="mb-2 border-l-2 border-edge pl-2 text-xs text-faint wrap-anywhere">
@@ -126,7 +122,7 @@ function ThreadBox({ docId, content, root, replies, onShow }: { docId: string; c
             The text has changed.
           </p>
         ) : (
-          <button type="button" onClick={() => onShow(found.start, found.end)} title="Show in the text" className="tap mb-2 block w-full border-l-2 border-brand pl-2 text-left text-xs text-muted hover:text-fg">
+          <button type="button" onClick={() => onShow(found.start, found.end)} title="Show in the text" className="tap mb-2 block w-full border-l-2 border-edge-strong pl-2 text-left text-xs text-muted hover:text-fg">
             <span className="line-clamp-3 wrap-anywhere">{root.quote}</span>
           </button>
         ))}
@@ -252,7 +248,7 @@ function Write({
   };
   return (
     <>
-      <div className="flex items-end gap-1 rounded-lg border border-edge-strong p-1 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
+      <div className="flex items-end gap-1 rounded-lg bg-(--field) p-1 [&:has(textarea:focus-visible)]:outline-2 [&:has(textarea:focus-visible)]:outline-offset-2 [&:has(textarea:focus-visible)]:outline-fg">
         <SuggestArea<Person>
           value={draft.text}
           autoFocus={autoFocus}

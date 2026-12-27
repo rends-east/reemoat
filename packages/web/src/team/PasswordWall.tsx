@@ -1,3 +1,4 @@
+import { Button as KitButton } from "@reemoat/ui";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { changePasswordError, passwordProblem, passwordProblemText } from "../account";
 import { Button, FIELD } from "../ui/bits";
@@ -36,7 +37,7 @@ export function PasswordWall({ store }: { store: TeamStore }): ReactNode {
   };
 
   return (
-    <div className="h-dvh overflow-y-auto bg-ink">
+    <div className="h-dvh overflow-y-auto bg-page">
       <GateCard
         title="Choose your own password"
         lead="This account was created for you with a temporary password. It has to be replaced before you can go any further."
@@ -60,9 +61,9 @@ export function PasswordWall({ store }: { store: TeamStore }): ReactNode {
           ))}
           {problem !== null && <p className="mt-2 text-sm text-muted">{passwordProblemText(problem)}</p>}
           {error !== null && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-          <Button size="sm" type="submit" tone="primary" disabled={!ready} className="mt-4 w-full">
-            {busy ? "Setting…" : "Set my password"}
-          </Button>
+          <div className="mt-4">
+            <KitButton wide kind="finish" type="submit" disabled={!ready} busy={busy}>Set my password</KitButton>
+          </div>
         </form>
       </GateCard>
     </div>

@@ -74,5 +74,10 @@ await import("./webcheck.harness-and-systems.js");
 await import("./webcheck.typography.js");
 await import("./webcheck.kit.js");
 await import("./webcheck.theme.js");
+await import("./webcheck.ui.js");
+await import("./webcheck.ui-space.js");
+await import("./webcheck.ui-controls.js");
+await import("./webcheck.ui-colours.js");
+await import("./webcheck.finish.js");
 
 finish();

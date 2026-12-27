@@ -1,5 +1,6 @@
+import { Segments } from "@reemoat/ui";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Button, Empty, Skeleton, tabPill } from "../../ui/bits";
+import { Button, Empty, Skeleton } from "../../ui/bits";
 import { useNames } from "../comments/names";
 import { PinnedComments, Thread } from "../comments/Thread";
 import { useApp } from "../context";
@@ -66,11 +67,7 @@ export function Activity({ task, runs, folded }: { task: Task; runs: Run[]; fold
     <section aria-label="Activity" className="mt-6 border-t border-edge pt-4">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className={`mr-1 ${HEADING}`}>Activity</h2>
-        {(["all", "comments", "events"] as const).map((one) => (
-          <button key={one} type="button" aria-pressed={filter === one} onClick={() => setFilter(one)} className={tabPill(filter === one)}>
-            {one === "all" ? "All" : one === "comments" ? "Comments" : "Events"}
-          </button>
-        ))}
+        <Segments label="Activity" items={[{ value: "all", label: "All" }, { value: "comments", label: "Comments" }, { value: "events", label: "Events" }]} value={filter} onChange={setFilter} />
       </div>
       <PinnedComments task={task} comments={(entries ?? []).flatMap((one) => (one.type === "comment" ? [one.comment] : []))} />
       {entries === undefined && failed ? (

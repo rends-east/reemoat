@@ -32,5 +32,5 @@
   // `lib: ["ES2023"]` with `types: ["node"]` and no DOM — correct for everything
   // that runs under `tsx`, and unable to compile a line that mentions `window`.
   // The web package carries its own config; `pnpm typecheck` runs both.
-  "exclude": ["packages/web"]
+  "exclude": ["packages/web", "packages/ui"]
 }

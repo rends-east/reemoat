@@ -72,7 +72,7 @@ export function LinkDialog({ bot, links, onClose, onLinked }: { bot: Bot; links:
       {done !== null ? (
         <div className="flex flex-col items-start gap-3">
           <p role="status" className="text-sm">Linked: {done.accountName || `your ${name} account`} can now write to this agent.</p>
-          <Button size="sm" tone="primary" onClick={onClose}>Done</Button>
+          <Button size="sm" tone="primary" onClick={onClose}>Close</Button>
         </div>
       ) : error !== null ? (
         <p role="alert" className="text-sm text-danger">{error}</p>
@@ -87,7 +87,7 @@ export function LinkDialog({ bot, links, onClose, onLinked }: { bot: Bot; links:
             <p role="alert" className="text-sm text-danger">This code has run out.</p>
           ) : (
             <>
-              <div className="flex max-w-full items-center gap-2 rounded-lg border border-edge bg-raised py-1 pr-1 pl-3">
+              <div className="flex max-w-full items-center gap-2 rounded-lg bg-raised py-1 pr-1 pl-3">
                 <code className="font-mono text-lg font-semibold wrap-anywhere">{linkCommand(code.code)}</code>
                 <IconButton icon={Copy} label="Copy the message" size="nav" onClick={() => copy(linkCommand(code.code), "Message")} />
               </div>
@@ -97,7 +97,7 @@ export function LinkDialog({ bot, links, onClose, onLinked }: { bot: Bot; links:
           )}
           <div className="flex flex-wrap items-center gap-3">
             {bot.kind === "telegram" && bot.handle !== "" && (
-              <a href={`https://t.me/${encodeURIComponent(bot.handle)}`} target="_blank" rel="noreferrer" className={`tap inline-flex items-center gap-1 text-sm ${LINK}`}>
+              <a href={`https://t.me/ ${encodeURIComponent(bot.handle)}`} target="_blank" rel="noreferrer" className={`tap inline-flex items-center gap-1 text-sm ${LINK}`}>
                 Open in Telegram
                 <Icon as={ExternalLink} size={13} />
               </a>

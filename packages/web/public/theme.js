@@ -12,5 +12,5 @@
   var scheme = document.querySelector('meta[name="color-scheme"]');
   if (scheme) scheme.setAttribute("content", theme);
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#11100e" : "#f9f8f6");
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#16191d" : "#f2f2f2");
 })();

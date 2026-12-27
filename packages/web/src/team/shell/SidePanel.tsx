@@ -1,12 +1,14 @@
-import { AlertCircle, BarChart3, Blocks, ChevronRight, FolderCog, Inbox, LayoutGrid, Lock, Plus, Repeat, SlidersHorizontal, Sparkles, UserRound, Users, Monitor } from "lucide-react";
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { AlarmClock, AlertCircle, BarChart3, Blocks, FolderCog, Inbox, LayoutGrid, Lock, Plus, Repeat, SlidersHorizontal, Sparkles, UserRound, Users, Monitor, Webhook, Hand } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Icon, IconButton, PanelNote, PanelRow, PanelSection } from "@reemoat/ui";
 import { useAuto } from "../automation/hooks";
 import { groupAutopilots } from "../automation/words";
-import { Icon, IconButton } from "../../ui/bits";
+import type { MenuItem } from "../../ui/kit/menuModel";
 import { useApp } from "../context";
 import { DocTree } from "../docs/DocTree";
 import { SettingsMenu } from "../settings/SettingsMenu";
 import { draggedProject, FolderTree } from "../projects/FolderTree";
+import { RowActions } from "../../ui/kit/RowActions";
 import { InboxList } from "../inbox/InboxList";
 import { SquadMark } from "../board/Assign";
 import { newSquad } from "../squads/Squads";
@@ -20,49 +22,6 @@ import { Pinned } from "../views/Pinned";
 import { BUILTIN, BUILTIN_NAME, isBuiltin } from "../views/places";
 import { closed as finishedTask } from "../ties";
 
-function Title({ children, action, to, active = false }: { children: ReactNode; action?: ReactNode; to?: string; active?: boolean }): ReactNode {
-  return (
-    <div className="mt-3 flex min-h-8 items-center gap-2 px-2 first:mt-0">
-      <h3 className="min-w-0 flex-1 truncate text-2xs font-semibold text-faint">
-        {to === undefined ? children : <a href={to} aria-current={active ? "page" : undefined} className={`tap block truncate hover:text-fg ${active ? "text-fg" : ""}`}>{children}</a>}
-      </h3>
-      {action}
-    </div>
-  );
-}
-
-export function Row({
-  icon,
-  lead,
-  children,
-  to,
-  active = false,
-  trailing,
-}: {
-  icon?: ComponentType<{ size?: number | string; className?: string }>;
-  lead?: ReactNode;
-  children: ReactNode;
-  to: string;
-  active?: boolean;
-  trailing?: ReactNode;
-}): ReactNode {
-  return (
-    <button
-      type="button"
-      onClick={() => go(to)}
-      aria-current={active ? "page" : undefined}
-      className={`tap mb-0.5 flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm [@media(pointer:coarse)]:min-h-11 ${
-        active ? "bg-raised font-medium" : "hover:bg-raised/60"
-      }`}
-    >
-      {icon !== undefined && <Icon as={icon} size={15} className="text-muted" />}
-      {lead}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {trailing}
-    </button>
-  );
-}
-
 const soon = href.page;
 
 export function SidePanel({ route }: { route: Route }): ReactNode {
@@ -72,9 +31,9 @@ export function SidePanel({ route }: { route: Route }): ReactNode {
   if (route.section === "automations") return <AutomationPanel route={route} />;
   if (route.section === "docs") return <DocTree openId={route.page === "d" ? route.id : null} />;
   return (
-    <Row to={soon(route.section, "")} active={route.page === ""}>
-      Overview
-    </Row>
+    <PanelSection>
+      <PanelRow to={soon(route.section, "")} active={route.page === ""} label="Overview" />
+    </PanelSection>
   );
 }
 
@@ -84,20 +43,15 @@ function AutomationPanel({ route }: { route: Route }): ReactNode {
   useEffect(() => void store.automation.load(), [store]);
   return (
     <>
-      <Row icon={Repeat} to={href.section("automations")} active={route.page === ""}>All autopilots</Row>
+      <PanelSection>
+        <PanelRow icon={Repeat} to={href.section("automations")} active={route.page === ""} label="All autopilots" />
+      </PanelSection>
       {groupAutopilots(auto.list ?? []).map((group) => (
-        <div key={group.title}>
-          <Title>{group.title}</Title>
+        <PanelSection key={group.title} title={group.title}>
           {group.items.map((one) => (
-            <Row
-              key={one.id}
-              to={href.autopilot(one.id)}
-              active={route.id === one.id}
-            >
-              {one.title}
-            </Row>
+            <PanelRow key={one.id} icon={one.triggerKinds.includes("schedule") ? AlarmClock : one.triggerKinds.includes("webhook") ? Webhook : Hand} to={href.autopilot(one.id)} active={route.id === one.id} label={one.title} />
           ))}
-        </div>
+        </PanelSection>
       ))}
     </>
   );
@@ -105,7 +59,7 @@ function AutomationPanel({ route }: { route: Route }): ReactNode {
 
 /** A project lists its first few open tasks here; the board holds the rest. */
 const SHOWN = 20;
-const SHOWN_ROWS = 8;
+const SHOWN_ROWS = 5;
 
 function WorkPanel({ route }: { route: Route }): ReactNode {
   const { store, state, ui } = useApp();
@@ -119,60 +73,56 @@ function WorkPanel({ route }: { route: Route }): ReactNode {
     <>
       <Pinned route={route} />
       {route.page === "inbox" ? (
-        <Row icon={Inbox} to={href.page("work", "inbox")} active>Inbox</Row>
+        <PanelSection label="Inbox">
+          <PanelRow icon={Inbox} to={href.page("work", "inbox")} active label="Inbox" />
+        </PanelSection>
       ) : (
-        <div className="mt-3">
-          <InboxList limit={SHOWN_ROWS} />
-        </div>
+        <InboxList limit={SHOWN_ROWS} />
       )}
-      <Title action={<IconButton icon={SlidersHorizontal} label="Manage views" size="sm" onClick={() => go(href.page("work", "saved"))} />}>Views</Title>
-      {listed.map((id) => {
-        const builtin = isBuiltin(id);
-        const to = id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id);
-        const active = id === "all" ? route.page === "" : id === "mine" ? route.page === "mine" : route.page === "views" && route.id === id;
-        return (
-          <Row key={id} icon={id === "mine" ? UserRound : LayoutGrid} to={to} active={active}>
-            {builtin ? BUILTIN_NAME[id] : views.views?.find((one) => one.id === id)?.name}
-          </Row>
-        );
-      })}
-      <Title>Projects</Title>
-      <FolderTree
-        projects={projects}
-        row={(project, menu) => {
-        const open = !closed.includes(project.id);
-        const own = state.tasks.filter((task) => task.projectId === project.id && !finishedTask(task));
-        return (
-          <div {...draggedProject(project, writes)}>
-            <div className="flex items-center">
-              <button
-                type="button"
-                aria-expanded={open}
-                onClick={() => setClosed(open ? [...closed, project.id] : closed.filter((one) => one !== project.id))}
-                className="tap flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-raised"
-              >
-                <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
-                <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                {project.access === "private" && <Icon as={Lock} size={11} className="text-faint" />}
-                <span className="text-2xs text-faint tabular-nums">{own.length}</span>
-              </button>
-              <IconButton icon={LayoutGrid} label={`Tasks of ${project.name}`} size="sm" active={route.page === "of" && route.id === project.id} onClick={() => go(href.projectTasks(project.id))} />
-              {writes && <IconButton icon={Plus} label={`New task in ${project.name}`} size="sm" onClick={() => ui.newTask({ projectId: project.id })} />}
-              {menu}
-            </div>
-            {open &&
-              own.slice(0, SHOWN).map((task) => (
-                <Row key={task.id} to={href.task(task.id)} active={current(task)} lead={<span className="ml-4 flex"><StatusMark status={task.status} size={12} /></span>}>
-                  {task.title}
-                </Row>
-              ))}
-            {open && own.length > SHOWN && <p className="ml-6 px-2 py-1 text-2xs text-faint">{own.length - SHOWN} more on the board</p>}
-          </div>
-        );
-        }}
-      />
-      {projects.length === 0 && <p className="px-2 py-1 text-xs text-faint">No projects yet.</p>}
-      <Row icon={FolderCog} to={soon("work", "projects")} active={route.page === "projects"}>{writes ? "Manage projects" : "All projects"}</Row>
+      <PanelSection title="Views" action={<IconButton icon={SlidersHorizontal} label="Manage views" onClick={() => go(href.page("work", "saved"))} />}>
+        {listed.map((id) => {
+          const builtin = isBuiltin(id);
+          const to = id === "all" ? href.board : id === "mine" ? href.mine() : href.view(id);
+          const active = id === "all" ? route.page === "" : id === "mine" ? route.page === "mine" : route.page === "views" && route.id === id;
+          return <PanelRow key={id} icon={id === "mine" ? UserRound : LayoutGrid} to={to} active={active} label={builtin ? BUILTIN_NAME[id] : views.views?.find((one) => one.id === id)?.name} />;
+        })}
+      </PanelSection>
+      <PanelSection title="Projects">
+        <FolderTree
+          projects={projects}
+          row={(project, folderItems, depth) => {
+            const open = !closed.includes(project.id);
+            const own = state.tasks.filter((task) => task.projectId === project.id && !finishedTask(task));
+            const items = (): MenuItem[] => [
+              { kind: "act", label: "Tasks", icon: LayoutGrid, onPick: () => go(href.projectTasks(project.id)) },
+              ...folderItems,
+            ];
+            return (
+              <>
+                <PanelRow
+                  expanded={open}
+                  open={open}
+                  onPress={() => setClosed(open ? [...closed, project.id] : closed.filter((one) => one !== project.id))}
+                  label={project.name}
+                  note={project.access === "private" ? <Icon as={Lock} size={14} /> : undefined}
+                  count={own.length}
+                  indent={depth}
+                  drag={draggedProject(project, writes)}
+                  {...(writes && { add: { label: `New task in ${project.name}`, onPress: () => ui.newTask({ projectId: project.id }) } })}
+                  actions={<RowActions label={`Actions for ${project.name}`} items={items} />}
+                />
+                {open &&
+                  own.slice(0, SHOWN).map((task) => (
+                    <PanelRow key={task.id} to={href.task(task.id)} active={current(task)} slim face={<StatusMark status={task.status} size={12} />} label={task.title} indent={Math.min(4, depth + 1) as 0 | 1 | 2 | 3 | 4} />
+                  ))}
+                {open && own.length > SHOWN && <PanelNote role="none">{own.length - SHOWN} more on the board</PanelNote>}
+              </>
+            );
+          }}
+        />
+        {projects.length === 0 && <PanelNote>No projects yet.</PanelNote>}
+        <PanelRow icon={FolderCog} to={soon("work", "projects")} active={route.page === "projects"} label={writes ? "Manage projects" : "All projects"} />
+      </PanelSection>
     </>
   );
 }
@@ -182,53 +132,56 @@ function TeamPanel({ route }: { route: Route }): ReactNode {
   const waiting = state.tasks.filter((task) => task.status === "in_review" || task.status === "blocked");
   const working = state.tasks.filter((task) => isActive(task.run) && task.run?.status === "running");
   const writes = rightsOf(state.workspace?.role).write;
-  const count = (value: number | string): ReactNode => <span className="text-2xs text-faint tabular-nums">{value}</span>;
   const online = state.machines.filter((one) => one.online).length;
   const agentsHere = route.page === "" || (route.page === "agents" && route.id === null);
   return (
     <>
-      {waiting.length > 0 && <Title>Needs attention</Title>}
-      {waiting.map((task) => (
-        <Row key={task.id} icon={AlertCircle} to={href.task(task.id)}>{task.title}</Row>
-      ))}
-      {working.length > 0 && <Title>Working now</Title>}
-      {working.map((task) => (
-        <Row key={task.id} to={href.task(task.id)} lead={<AgentAvatar agent={state.agents.find((one) => one.id === task.run?.agentId)} size={20} />}>{task.title}</Row>
-      ))}
-      <Title to={href.page("team", "agents")} active={agentsHere} action={writes && <IconButton icon={Plus} label="New agent" size="sm" onClick={ui.newAgent} />}>Agents</Title>
-      {state.agents.filter((one) => one.archived !== true).map((agent) => (
-        <Row
-          key={agent.id}
-          to={writes ? href.agent(agent.id) : href.section("team")}
-          active={route.page === "agents" && route.id === agent.id}
-          lead={<AgentAvatar agent={agent} size={20} dim={!agent.online} />}
-          trailing={!agent.online && <span className="text-2xs text-faint">offline</span>}
-        >
-          {agent.name}
-        </Row>
-      ))}
-      {state.agents.length === 0 && <p className="px-2 py-1 text-xs text-faint">No agents yet.</p>}
-      {writes && (
-        <>
-          <Title to={href.page("team", "squads")} active={route.page === "squads" && route.id === null} action={<IconButton icon={Plus} label="New squad" size="sm" onClick={newSquad} />}>Squads</Title>
-          {state.squads.map((squad) => (
-            <Row key={squad.id} to={href.squad(squad.id)} active={route.page === "squads" && route.id === squad.id} lead={<SquadMark size={15} />}>
-              {squad.name}
-            </Row>
+      {waiting.length > 0 && (
+        <PanelSection title="Needs attention">
+          {waiting.map((task) => (
+            <PanelRow key={task.id} icon={AlertCircle} to={href.task(task.id)} label={task.title} />
           ))}
-          {state.squads.length === 0 && <p className="px-2 py-1 text-xs text-faint">No squads yet.</p>}
-        </>
+        </PanelSection>
       )}
-      <Title>Resources</Title>
-      <Row icon={Users} to={href.page("team", "people")} active={route.page === "people"} trailing={count(state.members.length)}>Members</Row>
+      {working.length > 0 && (
+        <PanelSection title="Working now">
+          {working.map((task) => (
+            <PanelRow key={task.id} to={href.task(task.id)} slim face={<AgentAvatar agent={state.agents.find((one) => one.id === task.run?.agentId)} size={16} />} label={task.title} />
+          ))}
+        </PanelSection>
+      )}
+      <PanelSection title="Agents" to={href.page("team", "agents")} active={agentsHere} action={writes && <IconButton icon={Plus} label="New agent" onClick={ui.newAgent} />}>
+        {state.agents.filter((one) => one.archived !== true).map((agent) => (
+          <PanelRow
+            key={agent.id}
+            to={writes ? href.agent(agent.id) : href.section("team")}
+            active={route.page === "agents" && route.id === agent.id}
+            slim face={<AgentAvatar agent={agent} size={16} dim={!agent.online} />}
+            note={agent.online ? undefined : "offline"}
+            label={agent.name}
+          />
+        ))}
+        {state.agents.length === 0 && <PanelNote>No agents yet.</PanelNote>}
+      </PanelSection>
       {writes && (
-        <>
-          <Row icon={Sparkles} to={soon("team", "skills")} active={route.page === "skills"} trailing={state.skills === null ? undefined : count(state.skills.length)}>Skills</Row>
-          <Row icon={Blocks} to={href.apps} active={route.page === "apps"}>Apps</Row>
-          <Row icon={Monitor} to={soon("team", "runtimes")} active={route.page === "runtimes" || route.page === "machines"} trailing={count(`${online} online`)}>Machines</Row>
-          <Row icon={BarChart3} to={href.analytics()} active={route.page === "analytics"}>Analytics</Row>
-        </>
+        <PanelSection title="Squads" to={href.page("team", "squads")} active={route.page === "squads" && route.id === null} action={<IconButton icon={Plus} label="New squad" onClick={newSquad} />}>
+          {state.squads.map((squad) => (
+            <PanelRow key={squad.id} to={href.squad(squad.id)} active={route.page === "squads" && route.id === squad.id} slim face={<SquadMark size={16} />} label={squad.name} />
+          ))}
+          {state.squads.length === 0 && <PanelNote>No squads yet.</PanelNote>}
+        </PanelSection>
       )}
+      <PanelSection title="Resources">
+        <PanelRow icon={Users} to={href.page("team", "people")} active={route.page === "people"} count={state.members.length} label="Members" />
+        {writes && (
+          <>
+            <PanelRow icon={Sparkles} to={soon("team", "skills")} active={route.page === "skills"} count={state.skills?.length} label="Skills" />
+            <PanelRow icon={Blocks} to={href.apps} active={route.page === "apps"} label="Apps" />
+            <PanelRow icon={Monitor} to={soon("team", "runtimes")} active={route.page === "runtimes" || route.page === "machines"} count={`${online} online`} label="Machines" />
+            <PanelRow icon={BarChart3} to={href.analytics()} active={route.page === "analytics"} label="Analytics" />
+          </>
+        )}
+      </PanelSection>
     </>
   );
 }

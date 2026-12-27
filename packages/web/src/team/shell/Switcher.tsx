@@ -1,3 +1,5 @@
+import { UnreadCount } from "@reemoat/ui";
+import { countFigure, navCounts } from "./counts";
 import { Check, Link2, Mail, Pin, PinOff, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Icon, IconButton, Menu, menuRow } from "../../ui/bits";
@@ -13,7 +15,7 @@ export function Switcher(): ReactNode {
   const current = state.workspace;
   const waiting = state.invitations.length;
   const unreadIn = (id: string): boolean => id !== current?.id && (state.elsewhere.get(id) ?? 0) > 0;
-  const elsewhere = state.workspaces.some((one) => unreadIn(one.id));
+  const counts = navCounts(state, 0);
   return (
     <Menu
       panelClassName="w-72"
@@ -25,11 +27,15 @@ export function Switcher(): ReactNode {
             toggle();
           }}
           aria-expanded={open}
-          aria-label={`Workspace: ${current?.name ?? "none"}${waiting > 0 ? ", an invitation waits" : ""}${elsewhere ? ", unread in another workspace" : ""}`}
+          aria-label={`Workspace: ${current?.name ?? "none"}${counts.workspaces > 0 ? `, ${counts.workspaces} waiting` : ""}`}
           className="tap press relative mb-1 rounded-md"
         >
           <WorkspaceMark workspace={current} />
-          {(waiting > 0 || elsewhere) && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-ink bg-brand" />}
+          {counts.workspaces > 0 && (
+            <span role="img" aria-label={`${counts.workspaces} waiting in the workspaces`} className="absolute top-0 right-0 translate-x-1/2 -translate-y-1/2">
+              <UnreadCount tone="nav">{countFigure(counts.workspaces)}</UnreadCount>
+            </span>
+          )}
         </button>
       )}
     >
@@ -47,7 +53,11 @@ export function Switcher(): ReactNode {
                 className={`${menuRow("center")} min-w-0 flex-1 hover:bg-raised`}
               >
                 <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-                {unreadIn(workspace.id) && <span title="Unread in the inbox" className="h-2 w-2 shrink-0 rounded-full bg-brand" />}
+                {unreadIn(workspace.id) && (
+                  <span role="img" aria-label={`${state.elsewhere.get(workspace.id) ?? 0} unread`} className="shrink-0">
+                    <UnreadCount tone="nav">{countFigure(state.elsewhere.get(workspace.id) ?? 0)}</UnreadCount>
+                  </span>
+                )}
                 {workspace.id === current?.id && <Icon as={Check} size={14} />}
               </button>
               {rightsOf(workspace.role).pin && (
@@ -74,7 +84,7 @@ export function Switcher(): ReactNode {
             >
               <Icon as={Mail} size={14} />
               <span className="min-w-0 flex-1 truncate">{invitation.workspace.name}</span>
-              <span className="text-2xs text-brand">View</span>
+              <span className="text-2xs hover:underline underline-offset-3">View</span>
             </button>
           ))}
           <div className="my-1 h-px bg-edge" />

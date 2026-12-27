@@ -127,6 +127,6 @@ process.stdout.write("\nthe team page: a key's end, scope and workspace\n");
 
   const page = stripComments(srcFile("team/account/AccountPage.tsx"));
   check("ninety days is chosen when the form opens", page.includes('setEnds("90")'), true);
-  check("an ended key says so in the danger colour", /key\.expired && <span className="[^"]*text-danger">Ended/.test(page), true);
+  check("an ended key says so in the danger colour", /key\.expired && <Text [^>]*tone="danger"[^>]*>Ended/.test(page), true);
   check("a key held to a workspace is made through the team server", /`\/workspaces\/\$\{[^}]+\}\/keys`/.test(srcFile("team/account/api.ts")), true);
 }

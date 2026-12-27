@@ -1,4 +1,5 @@
 import { call } from "../api";
+import { demoLaunches } from "./demo";
 
 export type LaunchState = "starting" | "running" | "exited" | "stopped" | "unreachable";
 export type LaunchAction = "start" | "stop" | "restart" | "logs";
@@ -58,6 +59,7 @@ export interface LaunchApi {
 }
 
 export function realLaunches(): LaunchApi {
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "1") return demoLaunches();
   const ws = (w: string): string => `/workspaces/${encodeURIComponent(w)}`;
   const at = (w: string, t: string): string => `${ws(w)}/tasks/${encodeURIComponent(t)}/launches`;
   return {

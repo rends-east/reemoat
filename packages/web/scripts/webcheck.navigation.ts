@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
-import { stripComments } from "./webcheck.source.js";
+import { stripComments, indexCss } from "./webcheck.source.js";
 
 // mdast drops the delimiter character, so the plugin reads it from the source at position.start.offset; hand-built trees make the offsets a claim.
 
@@ -149,7 +149,7 @@ process.stdout.write("\nwhat a navigation moves\n");
 {
 
   // Every animating view-transition rule is keyed on data-nav, so a width gate at equal specificity overrules it by source order.
-  const transitionCss = readFileSync(new URL("../src/index.css", import.meta.url), "utf8").replace(
+  const transitionCss = indexCss().replace(
     /\/\*[\s\S]*?\*\//g,
     "",
   );

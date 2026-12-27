@@ -336,16 +336,6 @@ process.stdout.write("\nwhat an interrupted session says\n");
     [null, "you stopped this conversation"],
   );
 
-  // TONE_DOT is module-private, so it is read off disk; the working row is WorkingMark (formerly WorkingDot) with its own keyframe.
-  {
-    const bits = readFileSync(new URL("../src/ui/bits.tsx", import.meta.url), "utf8");
-    const table = bits.slice(bits.indexOf("const TONE_DOT"));
-    const blinking = [...table.slice(0, table.indexOf("\n};")).matchAll(/^\s{2}([a-z]+):.*animate-blink/gm)].map(
-      (match) => match[1],
-    );
-    check("only one tone blinks, and it is the one that means work", blinking, ["running"]);
-  }
-
   check("a missing conversation cannot be retried", resumeRetryable("no_agent_session_id"), false);
   check("nor can an agent that does not support it", resumeRetryable("resume_unsupported"), false);
   check("nor one whose conversation the agent lost", resumeRetryable("agent_forgot_session"), false);

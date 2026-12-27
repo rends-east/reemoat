@@ -1,4 +1,5 @@
 import { LogOut, Trash2, KeyRound } from "lucide-react";
+import { FormGroup, FormRow, Inline, ListRow, Stack, Text } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
 import { ageText, deleteAccountError, orderKeys, passwordProblem, passwordProblemText, PASSWORD_MIN, thisBrowsersKey } from "../../account.js";
 import { clearSession, currentCredential } from "../../cp.js";
@@ -92,14 +93,12 @@ export function AccessPage({ tab }: { tab: string | null }): ReactNode {
   return (
     <SettingsBody title="Developer access" note="How programs outside this page act as you.">
       {!guest && (
-        <div className="mb-6">
-          <Segments<AccessTab>
-            label="Developer access"
-            items={[{ value: "programs", label: "Connected programs" }, { value: "log", label: "Log" }, { value: "keys", label: "API keys" }]}
-            value={shown}
-            onChange={(next) => go(href.setting("access", next === "programs" ? undefined : next))}
-          />
-        </div>
+        <Segments<AccessTab>
+          label="Developer access"
+          items={[{ value: "programs", label: "Connected programs" }, { value: "log", label: "Log" }, { value: "keys", label: "API keys" }]}
+          value={shown}
+          onChange={(next) => go(href.setting("access", next === "programs" ? undefined : next))}
+        />
       )}
       {shown === "programs" && (
         <>
@@ -112,9 +111,7 @@ export function AccessPage({ tab }: { tab: string | null }): ReactNode {
       {shown === "log" && (
         <>
           {rights.settings && (
-            <div className="mb-3">
-              <Segments label="Whose calls" items={[{ value: "mine", label: "Mine" }, { value: "workspace", label: "Workspace" }]} value={whose} onChange={setWhose} />
-            </div>
+            <Segments label="Whose calls" items={[{ value: "mine", label: "Mine" }, { value: "workspace", label: "Workspace" }]} value={whose} onChange={setWhose} />
           )}
           <Panel>
             <Calls key={whose} w={whose === "workspace" && rights.settings ? workspace!.id : null} />
@@ -139,18 +136,14 @@ function Email({ me, config, reload }: { me: Me; config: InstanceConfig | null; 
   };
   return (
     <>
-      <SettingRow
-        label="Email"
-        stacked
-        note={!mail ? "This server cannot send mail." : unconfirmed ? "Open the link we sent to confirm it." : held === null ? "Needed to reset your own password." : "Where a password reset goes."}
-      >
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="min-w-0 truncate text-sm text-muted">{held ?? "No address"}</span>
+      <FormGroup note={!mail ? "This server cannot send mail." : unconfirmed ? "Open the link we sent to confirm it." : held === null ? "Needed to reset your own password." : "Where a password reset goes."}>
+        <FormRow label="Email">
+          <Text tone="muted" truncate>{held ?? "No address"}</Text>
           {unconfirmed && <Badge tone="strong">unconfirmed</Badge>}
           {mail && unconfirmed && <Button size="sm" onClick={() => open(held)}>Send the link again</Button>}
           {mail && <Button size="sm" onClick={() => open("")}>{held === null ? "Add address" : "Change"}</Button>}
-        </div>
-      </SettingRow>
+        </FormRow>
+      </FormGroup>
       {asking && (
         <Ask
           title={held === null ? "Add an address" : "Email address"}
@@ -199,6 +192,7 @@ function Password({ me, reload }: { me: Me; reload: () => void }): ReactNode {
           title={first ? "Set a password" : "Change password"}
           label={first ? "Set password" : "Change password"}
           me={me}
+          username={me.name}
           ready={next !== "" && again !== "" && problem === null}
           onClose={() => setAsking(false)}
           run={async (current) => {
@@ -210,7 +204,7 @@ function Password({ me, reload }: { me: Me; reload: () => void }): ReactNode {
         >
           <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={setNext} hint={problem === null ? `At least ${PASSWORD_MIN} characters.` : passwordProblemText(problem)} autoFocus />
           <TextField label="New password again" type="password" autoComplete="new-password" value={again} onChange={setAgain} />
-          {!first && <p className="text-xs text-muted">Changing it signs out other devices.</p>}
+          {!first && <Text role="small" tone="muted" as="p">Changing it signs out other devices.</Text>}
         </Ask>
       )}
     </>
@@ -230,7 +224,7 @@ function Sessions({ me }: { me: Me }): ReactNode {
         <Pending of={rows} />
       ) : (
         <SettingsCard>
-          {rows.data.length === 0 && <p className="px-4 py-3 text-sm text-muted">Signed in with an API key: there is nothing to end.</p>}
+          {rows.data.length === 0 && <ListRow title={<Text tone="muted">Signed in with an API key: there is nothing to end.</Text>} />}
           {rows.data.map((row) => (
             <SessionRow key={row.id} row={row} onEnd={() => setEnding(row.id)} />
           ))}
@@ -255,7 +249,7 @@ function Sessions({ me }: { me: Me }): ReactNode {
             rows.reload();
           }}
         >
-          <p className="text-sm text-muted">It has to sign in again with the password.</p>
+          <Text tone="muted" as="p">It has to sign in again with the password.</Text>
         </Ask>
       )}
     </SettingsGroup>
@@ -265,19 +259,21 @@ function Sessions({ me }: { me: Me }): ReactNode {
 function SessionRow({ row, onEnd }: { row: SessionRecord; onEnd: () => void }): ReactNode {
   const place = sessionPlace(row);
   return (
-    <div className="group/row relative flex min-h-14 items-center gap-3 px-4 py-2.5 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-2 text-sm">
-          <span className="min-w-0 truncate font-medium" title={row.userAgent ?? undefined}>{sessionName(row)}</span>
+    <ListRow
+      title={
+        <Inline gap="xs">
+          <span className="min-w-0 truncate" title={row.userAgent ?? undefined}>{sessionName(row)}</span>
           {row.current && <Badge tone="strong">this device</Badge>}
-        </span>
-        <span className="block truncate text-2xs text-faint">
-          {place !== null && <span className="font-mono">{place} · </span>}
+        </Inline>
+      }
+      note={
+        <>
+          {place !== null && <Text role="small" mono>{place} · </Text>}
           {row.current ? "in use" : `last used ${shortDuration(Math.max(0, Date.now() - row.lastSeenAt))} ago`}
-        </span>
-      </span>
-      {!row.current && <RowActions label={`Actions for ${sessionName(row)}`} items={[{ kind: "act", label: "Sign out…", danger: true, onPick: onEnd }]} />}
-    </div>
+        </>
+      }
+      menu={!row.current && <RowActions label={`Actions for ${sessionName(row)}`} items={[{ kind: "act", label: "Sign out…", danger: true, onPick: onEnd }]} />}
+    />
   );
 }
 
@@ -334,28 +330,32 @@ function Keys({ me }: { me: Me }): ReactNode {
         <Pending of={keys} />
       ) : (
         <SettingsCard>
-          {keys.data.length === 0 && <p className="px-4 py-3 text-sm text-muted">No keys yet.</p>}
+          {keys.data.length === 0 && <ListRow title={<Text tone="muted">No keys yet.</Text>} />}
           {keys.data.map((key) => (
-            <div key={key.id} className="group/row relative flex min-h-14 items-center gap-3 px-4 py-2.5 pr-12 hover:bg-raised/60 focus-within:bg-raised/60">
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-sm ${key.revokedAt === null ? "" : "text-faint line-through"}`}>{key.name}</span>
-                <span className="block text-2xs text-faint">
-                  {keyOpens(key.scopes)} · {key.workspaceId === null ? "all workspaces" : (workspaces[key.workspaceId] ?? "another workspace")}
-                  {key.expiresAt === null ? " · no end" : !key.expired && ` · ends ${day(key.expiresAt)}`}
-                </span>
-                <span className="block text-2xs text-faint">
-                  <span className="font-mono">rk_{key.prefix}…</span> · made {day(key.createdAt)}
-                  {typeof key.lastUsedAt === "number" && ` · last used ${day(key.lastUsedAt)}`}
-                  {mine(key) && " · this browser"}
-                </span>
-              </span>
-              {key.expired && <span className="text-xs font-medium text-danger">Ended</span>}
-              {key.revokedAt === null ? <RowActions label={`Actions for ${key.name}`} items={[{ kind: "act", label: "Revoke…", danger: true, onPick: () => setRevoking(key) }]} /> : <Badge>revoked</Badge>}
-            </div>
+            <ListRow
+              key={key.id}
+              title={<Text tone={key.revokedAt === null ? "fg" : "faint"} truncate>{key.revokedAt === null ? key.name : <s>{key.name}</s>}</Text>}
+              note={
+                <Stack gap="none">
+                  <Text role="caption" tone="faint" truncate>
+                    {keyOpens(key.scopes)} · {key.workspaceId === null ? "all workspaces" : (workspaces[key.workspaceId] ?? "another workspace")}
+                    {key.expiresAt === null ? " · no end" : !key.expired && ` · ends ${day(key.expiresAt)}`}
+                  </Text>
+                  <Text role="caption" tone="faint" truncate>
+                    <Text role="caption" tone="faint" mono>rk_{key.prefix}…</Text> · made {day(key.createdAt)}
+                    {typeof key.lastUsedAt === "number" && ` · last used ${day(key.lastUsedAt)}`}
+                    {mine(key) && " · this browser"}
+                  </Text>
+                </Stack>
+              }
+              menu={key.revokedAt === null ? <RowActions label={`Actions for ${key.name}`} items={[{ kind: "act", label: "Revoke…", danger: true, onPick: () => setRevoking(key) }]} /> : <Badge>revoked</Badge>}
+            >
+              {key.expired && <Text role="small" tone="danger" weight={500}>Ended</Text>}
+            </ListRow>
           ))}
         </SettingsCard>
       )}
-      {live >= MAX_KEYS && <p className="mt-2 text-xs text-muted">{`${MAX_KEYS} of ${MAX_KEYS}; revoke one first.`}</p>}
+      {live >= MAX_KEYS && <Text role="small" tone="muted" as="p">{`${MAX_KEYS} of ${MAX_KEYS}; revoke one first.`}</Text>}
       {asking && (
         <Ask
           title="New API key"
@@ -415,10 +415,10 @@ function Delete({ me }: { me: Me }): ReactNode {
             await store.signOut();
           }}
         >
-          <p className="text-sm">
+          <Text as="p">
             This deletes the account {me.name}, its sign-ins and API keys, and takes its machines off this server. You can no longer open any of its workspaces.
             Conversations and files stay on those machines. It cannot be undone.
-          </p>
+          </Text>
           <SoleOwner workspaces={owned} onClose={() => setAsking(false)} />
         </Ask>
       )}
