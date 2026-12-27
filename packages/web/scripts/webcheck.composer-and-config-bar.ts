@@ -78,6 +78,20 @@ process.stdout.write("\nthe diff, before and after the fact\n");
   const appended = diffLines("a\n", "a\nb\n");
   check("a trailing newline is not a line", [appended.added, appended.removed], [1, 0]);
 
+  const terminated = diffLines("a\nb", "a\nb\n", 24);
+  check("terminating the fragment replaces its last line", shape(terminated), [[" a", "-b", "+b"]]);
+  check("the final newline is visible on an otherwise identical pair", terminated.trailingNewline, "added");
+  check("no phantom blank line at the end", terminated.hunks[0]?.lines.map((l) => [l.oldNo, l.newNo]), [
+    [24, 24],
+    [25, null],
+    [null, 25],
+  ]);
+  const stripped = diffLines("x\r\n", "x");
+  check("removing CRLF counts one replacement", [stripped.added, stripped.removed, stripped.trailingNewline], [1, 1, "removed"]);
+  check("adding a real blank line is still an insertion", shape(diffLines("x\n", "x\n\n")), [[" x", "+"]]);
+  check("creating a file does not report a newline edit", diffLines(null, "x\n").trailingNewline, undefined);
+  check("an ordinary append has no newline notice", appended.trailingNewline, undefined);
+
   const long = diffLines(null, Array.from({ length: 70 }, (_, i) => `line ${i}`).join("\n"));
   check("an over-long diff is clipped", long.hunks[0]?.lines.length, 60);
   check("and says how much it is not showing", long.omitted, 10);

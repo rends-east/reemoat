@@ -42,6 +42,8 @@ export interface FileDiff {
   /** Nothing lined up: both sides are shown whole. */
   wholeFile: boolean;
   omitted: number;
+  /** A change to the terminator of the supplied text, which may be just a fragment. */
+  trailingNewline?: "added" | "removed";
   /** Test this rather than the counts, or "cannot say" renders as "nothing changed". */
   unavailable: "truncated" | null;
 }
@@ -146,7 +148,11 @@ export function diffLines(oldText: string | null, newText: string, startLine = 1
   markPairs(lines);
   // Tested on the result rather than on whether the LCS ran.
   const nothingAligned = aligned === null || !aligned.some((op) => op.kind === "same");
-  return assemble(lines, added, removed, head === 0 && tail === 0 && nothingAligned);
+  const diff = assemble(lines, added, removed, head === 0 && tail === 0 && nothingAligned);
+  if (oldText && newText && oldText.endsWith("\n") !== newText.endsWith("\n")) {
+    diff.trailingNewline = newText.endsWith("\n") ? "added" : "removed";
+  }
+  return diff;
 }
 
 /** Memoised per event because the transcript reads it on every streamed token. null means truncated, not zero. */
@@ -180,16 +186,13 @@ export function totalCounts(
   return { added, removed, unknown };
 }
 
-/** A trailing newline ends the last line rather than adding one, and an empty string is no lines (codex sends a delete as empty newText). */
+/** Keep the terminator for alignment so "x" and "x\n" differ without inventing an empty row. */
 function splitLines(text: string): string[] {
-  if (text === "") return [];
-  const lines = text.split("\n");
-  if (lines.length > 1 && lines.at(-1) === "") lines.pop();
-  return lines;
+  return text.match(/[^\n]+\n?|\n/g) ?? [];
 }
 
 function line(kind: DiffLine["kind"], oldNo: number | null, newNo: number | null, text: string): DiffLine {
-  return { kind, oldNo, newNo, text, marks: null };
+  return { kind, oldNo, newNo, text: text.replace(/\r?\n$/, ""), marks: null };
 }
 
 function assemble(lines: readonly DiffLine[], added: number, removed: number, wholeFile: boolean): FileDiff {

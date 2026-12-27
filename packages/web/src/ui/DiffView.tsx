@@ -51,6 +51,11 @@ export function DiffView({
               ))}
             </div>
           </pre>
+          {diff.trailingNewline && (
+            <p className="border-t border-edge px-2 py-1 text-2xs text-muted">
+              trailing newline {diff.trailingNewline}
+            </p>
+          )}
           {diff.omitted > 0 && (
             <p className="border-t border-edge px-2 py-1 text-2xs text-faint">
               … {diff.omitted} more changed line{diff.omitted === 1 ? "" : "s"}
