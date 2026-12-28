@@ -1,3 +1,4 @@
+import { describeError } from "./http.js";
 import { IDLE_PARK_SWEEP_MS } from "./registry.js";
 
 const SLEPT_SWEEPS = 2;
@@ -17,12 +18,15 @@ export interface IdleParkOptions {
   /** Reported so an operator can tell a parked agent from a crashed one. */
   onParked?: (ids: readonly string[]) => void;
   onAbandoned?: (ids: readonly string[]) => void;
+  /** A sweep that threw: said once, and again only after it has passed. */
+  onWarning?: (detail: string) => void;
 }
 
 export class IdleParking {
   private timer: { cancel: () => void } | null = null;
   private stopped: Promise<void> | null = null;
   private running = false;
+  private readonly failing = new Set<string>();
   private lastTick: number;
   private awakeSince: number | null = null;
 
@@ -74,12 +78,12 @@ export class IdleParking {
     if (!this.running) {
       this.running = true;
       // One try each: a throw in one sweep must not cost the other its turn.
-      await sweep(async () => {
+      await this.sweep("parking idle sessions", async () => {
         if (!(this.options.enabled?.() ?? true)) return;
         const parked = await this.options.park();
         if (parked.length > 0) this.options.onParked?.(parked);
       });
-      await sweep(() => {
+      await this.sweep("giving up on wedged turns", () => {
         if (!(this.options.reapEnabled?.() ?? true)) return;
         const abandoned = this.options.reap?.(this.awakeSince) ?? [];
         if (abandoned.length > 0) this.options.onAbandoned?.(abandoned);
@@ -88,12 +92,16 @@ export class IdleParking {
     }
     this.arm();
   }
-}
 
-async function sweep(run: () => void | Promise<void>): Promise<void> {
-  try {
-    await run();
-  } catch {
-    // Housekeeping: the next sweep is a minute away, and a throw here would stop the timer arming.
+  /** A throw here would stop the timer arming. */
+  private async sweep(name: string, run: () => void | Promise<void>): Promise<void> {
+    try {
+      await run();
+      this.failing.delete(name);
+    } catch (error) {
+      if (this.failing.has(name)) return;
+      this.failing.add(name);
+      this.options.onWarning?.(`${name} failed: ${describeError(error)}`);
+    }
   }
 }
