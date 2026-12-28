@@ -633,7 +633,8 @@ export class LocalRuntime implements SessionRuntime {
 
   async alive(handle: AgentHandle | null): Promise<Liveness> {
     if (handle?.kind !== "local") return "dead";
-    return isAlive(handle.pid);
+    if (process.platform === "win32") return isAlive(handle.pid);
+    return handle.pid > 1 ? isAlive(-handle.pid) : "dead";
   }
 
   /** Fenced on boot time only, so pids that wrap within a boot are not caught; not awaited, so a kill is reported unconfirmed. */
@@ -670,15 +671,12 @@ export class LocalRuntime implements SessionRuntime {
 }
 
 function killGroup(pid: number | null, signal: NodeJS.Signals, fallback: () => void): void {
-  if (pid == null) return;
+  if (pid == null || pid <= 1) return;
   try {
-    process.kill(-pid, signal);
+    if (process.platform === "win32") fallback();
+    else process.kill(-pid, signal);
   } catch {
-    try {
-      fallback();
-    } catch {
-      // Already gone, or never started.
-    }
+    // Already gone, or never started; on POSIX never fall back to kill(pid) (recycled non-leader).
   }
 }
 
