@@ -1,16 +1,17 @@
-import { Folder, FolderPlus, Move, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Folder, FolderPlus, Move, Pencil, Trash2 } from "lucide-react";
 import { Fragment, useState, useSyncExternalStore, type DragEvent, type ReactNode } from "react";
-import { PanelRow, Confirm, Text } from "@reemoat/ui";
+import { PanelItem, PanelRow, Confirm, Text, useReorder, type Pressable } from "@reemoat/ui";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { RowActions } from "../../ui/kit/RowActions";
-import { Button, FIELD, RowAction, RowMenu } from "../../ui/bits";
+import { Button, FIELD } from "../../ui/bits";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { rightsOf } from "../roles";
 import type { Project, ProjectFolder } from "../types";
 import { deleteWords, flat, readShut, shelve, writeShut, type Shelf } from "./folders";
+import { ordered, withShelf } from "./order";
 
-/** What a dragged project carries. */
+/** What a dragged project carries on the projects page, which still drags by the platform. */
 const DRAGGED = "application/x-reemoat-project";
 
 const storage = (): Storage | null => (typeof window === "undefined" ? null : window.localStorage);
@@ -71,8 +72,26 @@ export const draggedProject = (project: Project, writes: boolean): { draggable: 
   onDragStart: (event) => event.dataTransfer.setData(DRAGGED, project.id),
 });
 
-/** Folders that open and close, then the projects of the same level. `row` draws a project at a depth, and is given the menu rows that file it. */
-export function FolderTree({ projects, row }: { projects: Project[]; row: (project: Project, menu: MenuItem[], depth: 0 | 1 | 2 | 3 | 4) => ReactNode }): ReactNode {
+export interface ProjectRowParts {
+  menu: MenuItem[];
+  depth: 0 | 1 | 2 | 3 | 4;
+  drag: Pressable;
+  /** Where the carried row would go, said in its note place; null while it is not carried or not over a place. */
+  heldOver: string | null;
+}
+
+/** Folders that open and close, then the projects of the same level in the person's order. `row` draws a project at a depth, and is given what moves it. */
+export function FolderTree({
+  projects,
+  order,
+  onOrder,
+  row,
+}: {
+  projects: Project[];
+  order: readonly string[];
+  onOrder: (next: string[]) => void;
+  row: (project: Project, parts: ProjectRowParts) => ReactNode;
+}): ReactNode {
   const { state } = useApp();
   const writes = rightsOf(state.workspace?.role).write;
   const { shut, toggle } = useShut(state.workspace?.id ?? "");
@@ -91,11 +110,7 @@ export function FolderTree({ projects, row }: { projects: Project[]; row: (proje
           </Fragment>
         );
       })}
-      {shelf.projects.map((project) => (
-        <Fragment key={project.id}>
-          {row(project, writes && folders.length > 0 ? [{ kind: "act", label: "Move to folder…", icon: Folder, onPick: () => setAsking({ what: "file", project }) }] : [], at(depth))}
-        </Fragment>
-      ))}
+      <Shelved projects={ordered(shelf.projects, order)} order={order} onOrder={onOrder} depth={at(depth)} writes={writes} filing={writes && folders.length > 0} ask={setAsking} row={row} />
     </>
   );
   return (
@@ -106,8 +121,56 @@ export function FolderTree({ projects, row }: { projects: Project[]; row: (proje
   );
 }
 
+/** The projects of one folder: they move among themselves, and onto a folder or the heading to be filed. */
+function Shelved({ projects, order, onOrder, depth, writes, filing, ask, row }: {
+  projects: Project[];
+  order: readonly string[];
+  onOrder: (next: string[]) => void;
+  depth: 0 | 1 | 2 | 3 | 4;
+  writes: boolean;
+  filing: boolean;
+  ask: (asking: Asking) => void;
+  row: (project: Project, parts: ProjectRowParts) => ReactNode;
+}): ReactNode {
+  const { store, state } = useApp();
+  const folders = state.folders;
+  const ids = projects.map((one) => one.id);
+  const put = (next: readonly string[]): void => onOrder(withShelf(order, next));
+  const reorder = useReorder({
+    ids,
+    folds: true,
+    enabled: writes,
+    onMove: put,
+    onDropOn: (id, target) => {
+      const held = projects.find((one) => one.id === id);
+      if (held === undefined || (held.folderId ?? "") === target) return;
+      void store.changeFolders((w) => store.client.fileProject(w, id, target === "" ? null : target));
+    },
+  });
+  return (
+    <>
+      {projects.map((project, index) => {
+        const step = (by: -1 | 1): void => put(ids.map((_, at) => ids[at === index ? index + by : at === index + by ? index : at]!));
+        const menu: MenuItem[] = [
+          ...(filing ? ([{ kind: "act", label: "Move to folder…", icon: Folder, onPick: () => ask({ what: "file", project }) }] satisfies MenuItem[]) : []),
+          ...(writes
+            ? ([
+                { kind: "act", label: "Move up", icon: ArrowUp, disabled: index === 0, onPick: () => step(-1) },
+                { kind: "act", label: "Move down", icon: ArrowDown, disabled: index === projects.length - 1, onPick: () => step(1) },
+              ] satisfies MenuItem[])
+            : []),
+        ];
+        return (
+          <PanelItem key={project.id} drag={reorder.item(project.id)}>
+            {row(project, { menu, depth, drag: reorder.press(project.id), heldOver: reorder.dragging === project.id && reorder.over !== null ? (reorder.over === "" ? "out of folders" : `to ${folders.find((one) => one.id === reorder.over)?.name ?? ""}`) : null })}
+          </PanelItem>
+        );
+      })}
+    </>
+  );
+}
+
 function FolderRow({ folder, depth, open, writes, onToggle, ask }: { folder: ProjectFolder; depth: 0 | 1 | 2 | 3 | 4; open: boolean; writes: boolean; onToggle: () => void; ask: (asking: Asking) => void }): ReactNode {
-  const drop = useDrop(folder.id);
   const items = (): MenuItem[] => [
     { kind: "act", label: "New folder inside", icon: FolderPlus, onPick: () => ask({ what: "new", parentId: folder.id }) },
     { kind: "act", label: "Rename", icon: Pencil, onPick: () => ask({ what: "rename", folder }) },
@@ -122,30 +185,8 @@ function FolderRow({ folder, depth, open, writes, onToggle, ask }: { folder: Pro
       onPress={onToggle}
       label={folder.name}
       indent={depth}
-      drop={drop.over}
-      {...(writes && { drag: drop.on, actions: <RowActions label={`Folder ${folder.name}`} items={items} /> })}
+      {...(writes && { dropId: folder.id, actions: <RowActions label={`Folder ${folder.name}`} items={items} /> })}
     />
-  );
-}
-
-/** The one menu that makes a first folder. */
-export function NewFolderMenu(): ReactNode {
-  const [asking, setAsking] = useState(false);
-  return (
-    <>
-      <RowMenu label="Project list">
-        {(close) => (
-          <RowAction
-            label="New folder"
-            onClick={() => {
-              close();
-              setAsking(true);
-            }}
-          />
-        )}
-      </RowMenu>
-      {asking && <FolderDialog asking={{ what: "new", parentId: null }} onClose={() => setAsking(false)} />}
-    </>
   );
 }
 

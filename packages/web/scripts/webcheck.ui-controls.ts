@@ -35,7 +35,7 @@ process.stdout.write("\nthe kit's controls, layers and marks: what a source chec
   check("an invalid input is drawn by aria-invalid alone", /aria-invalid:text-danger/.test(read("Input.tsx")), true);
 
   const dialog = read("Dialog.tsx");
-  check("a dialog is 400, 560 or 720, a sheet from the foot on a phone, 24 inside and 16 on a phone", [/sm: "sm:max-w-\[25rem\]", md: "sm:max-w-\[35rem\]", lg: "sm:max-w-\[45rem\]"/.test(dialog), /items-end/.test(dialog), /p-4 pb-8 sm:p-6 sm:pb-8/.test(dialog), /gap-4/.test(dialog)], [true, true, true, true]);
+  check("a dialog is 400, 560 or 720, a sheet from the foot on a phone, 24 inside and 16 on a phone", [/sm: "sm:max-w-\[25rem\]", md: "sm:max-w-\[35rem\]", lg: "sm:max-w-\[45rem\]"/.test(dialog), /items-end/.test(dialog), /p-bar-4 pb-8 sm:p-bar-6 sm:pb-8/.test(dialog), /gap-4/.test(dialog)], [true, true, true, true]);
   check("its foot is at the right", /DialogFoot[\s\S]*justify-end/.test(dialog), true);
   check("a dialog is one layer, with Escape, a kept Tab and the focus given back", [/useDialog\(onClose, panel\)/.test(dialog), /useDismissible\("sheet"/.test(read("useDialog.ts"))], [true, true]);
 

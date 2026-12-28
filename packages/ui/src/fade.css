@@ -27,3 +27,8 @@
     mask-image: linear-gradient(to var(--cut-to, right), #000 calc(100% - 20px), transparent);
   }
 }
+
+/* A folded text's last line melts (Cut.tsx). */
+@utility melt-foot {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+}

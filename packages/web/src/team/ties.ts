@@ -18,6 +18,7 @@ export const REFUSALS: Record<string, string> = {
   task_has_duplicates: "Other tasks are duplicates of this one, so it cannot be marked as a duplicate itself.",
   active_duplicate: "There is an open task of this name.",
   run_not_queued: "That run is no longer waiting, so it was not handed over.",
+  task_cycle: "That would make tasks wait on or contain themselves.",
   target_already_pending: "That agent already has a run waiting here.",
   run_not_finished: "That run has not finished, so its log stays.",
   already_answered: "That question was already answered.",
@@ -59,10 +60,10 @@ export function positionFor(column: readonly Task[], id: string, above: string |
   return own.length === 0 ? 0 : Math.min(...own) - 1;
 }
 
-/** Subtasks by stage, those with none last, each in board order. */
+/** Subtasks by stage, those with none last; inside one by number, so a new one stands at the bottom. */
 export function stages(children: readonly Task[]): { stage: number | null; tasks: Task[] }[] {
   const found = new Map<number | null, Task[]>();
-  for (const task of [...children].sort(byPosition)) found.set(task.stage, [...(found.get(task.stage) ?? []), task]);
+  for (const task of [...children].sort((a, b) => a.number - b.number)) found.set(task.stage, [...(found.get(task.stage) ?? []), task]);
   return [...found.entries()].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity)).map(([stage, tasks]) => ({ stage, tasks }));
 }
 
@@ -81,6 +82,42 @@ export function under(tasks: readonly Task[], id: string): Set<string> {
   return found;
 }
 
+/** Stops the writes the server's `requireNoCircle` would refuse: would `id` wait on, or contain, itself among these? */
+export function circles(tasks: readonly Task[], id: string): boolean {
+  const held = new Map(tasks.map((one) => [one.id, one]));
+  const self = held.get(id);
+  if (self === undefined) return false;
+  const above = new Set<string>();
+  for (let up = self.parentId; up !== null && !above.has(up); up = held.get(up)?.parentId ?? null) above.add(up);
+  if (above.has(id)) return true;
+  const below = under(tasks, id);
+  if (self.blockedBy.some((one) => above.has(one) || below.has(one))) return true;
+  if (tasks.some((one) => one.blockedBy.some((other) => (below.has(one.id) && above.has(other)) || (above.has(one.id) && below.has(other))))) return true;
+  const siblings = new Map<string, Task[]>();
+  for (const one of tasks) if (one.parentId !== null && one.stage !== null) siblings.set(one.parentId, [...(siblings.get(one.parentId) ?? []), one]);
+  const next = (one: Task): string[] => [...one.blockedBy, ...(one.parentId === null || one.stage === null ? [] : (siblings.get(one.parentId) ?? []).filter((other) => other.stage! < one.stage!).map((other) => other.id))];
+  const seen = new Set<string>();
+  for (const queue = next(self); queue.length > 0; ) {
+    const at = queue.pop()!;
+    if (at === id) return true;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    const one = held.get(at);
+    if (one !== undefined) queue.push(...next(one));
+  }
+  return false;
+}
+
+/** May `waiter` come to wait for `blocker`? */
+export function mayWait(tasks: readonly Task[], waiter: string, blocker: string): boolean {
+  if (waiter === blocker) return false;
+  return !circles(tasks.map((one) => (one.id === waiter ? { ...one, blockedBy: [...one.blockedBy, blocker] } : one)), waiter);
+}
+
+/** What a task waits for because its stage comes later than theirs. */
+export const stageWaits = (tasks: readonly Task[], task: Task): Task[] =>
+  task.parentId === null || task.stage === null ? [] : tasks.filter((one) => one.parentId === task.parentId && one.stage !== null && one.stage < task.stage!).sort((a, b) => a.stage! - b.stage! || a.number - b.number);
+
 export const blocking = (tasks: readonly Task[], id: string): Task[] => tasks.filter((one) => one.blockedBy.includes(id));
 
 export const hiddenWords = (hidden: number, shown: number): string => `${shown > 0 ? "and " : ""}${hidden} more you cannot see`;
@@ -98,7 +135,7 @@ export const overdue = (task: Pick<Task, "dueOn" | "status" | "category">, now: 
 
 export function dayWords(day: string): string {
   const [year, month, date] = day.split("-").map(Number) as [number, number, number];
-  return new Date(year, month - 1, date).toLocaleDateString("en", { month: "short", day: "numeric" });
+  return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 export const labelsOf = (task: Pick<Task, "labelIds">, labels: readonly Label[]): Label[] => labels.filter((one) => task.labelIds.includes(one.id));

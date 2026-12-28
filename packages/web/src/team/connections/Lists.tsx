@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from "react";
-import { Button, Confirm, Empty, List, ListRow, Stack, Text } from "@reemoat/ui";
+import { useEffect, useState, type ReactNode } from "react";
+import { Button, Confirm, Inline, List, ListRow, QuietPick, Segments, Stack, Text, FormRow } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import { Pending, useLoad, useRefusal } from "../account/bits";
 import { useApp } from "../context";
-import { ago } from "../parts";
-import type { CallPage, Connection } from "./api";
-import { ACCESS_WORDS, callWords } from "./model";
+import { ago, taskKey } from "../parts";
+import { href } from "../route";
+import { Panel } from "../settings/kit";
+import type { CallPage, Connection, LogAsk } from "./api";
+import { ACCESS_WORDS, callWords, type LogShown } from "./model";
 
 /** One's own connections, or with `w` everybody's in that workspace. */
 export function ConnectionList({ w, rows, onEnded }: { w: string | null; rows: readonly Connection[]; onEnded: () => void }): ReactNode {
@@ -26,10 +28,10 @@ export function ConnectionList({ w, rows, onEnded }: { w: string | null; rows: r
       },
     );
   };
-  if (rows.length === 0) return <Text tone="muted" as="p">No program is connected.</Text>;
+  if (rows.length === 0) return <List><ListRow title={<Text tone="muted">No program is connected.</Text>} /></List>;
   return (
     <>
-      <List look="plain">
+      <List>
         {rows.map((one) => (
           <ListRow
             key={one.id}
@@ -51,20 +53,41 @@ export function ConnectionList({ w, rows, onEnded }: { w: string | null; rows: r
 
 /** Thirty days of calls, without their contents. */
 export function Calls({ w }: { w: string | null }): ReactNode {
-  const { store } = useApp();
+  const [shown, setShown] = useState<LogShown>("all");
+  const [client, setClient] = useState("");
+  const [programs, setPrograms] = useState<readonly string[]>([]);
+  const only = { ...(shown === "writes" && { writes: true }), ...(shown === "failed" && { failed: true }), ...(client !== "" && { client }) };
+  const items = [{ value: "", label: "Any program" }, ...programs.map((one) => ({ value: one, label: one }))];
+  return (
+    <Stack gap="s">
+      <Inline gap="xs" wrap justify="between">
+        <Segments<LogShown> label="Which calls" items={[{ value: "all", label: "All" }, { value: "writes", label: "Writes" }, { value: "failed", label: "Failed" }]} value={shown} onChange={setShown} />
+        {programs.length > 1 && <QuietPick label="Program" value={client} items={items} onChange={setClient} look="words" trigger={<span>{client === "" ? "Any program" : client}</span>} />}
+      </Inline>
+      <Lines key={`${shown} ${client}`} w={w} only={only} onPrograms={setPrograms} />
+    </Stack>
+  );
+}
+
+function Lines({ w, only, onPrograms }: { w: string | null; only: LogAsk; onPrograms: (clients: readonly string[]) => void }): ReactNode {
+  const { store, state } = useApp();
   const refusal = useRefusal();
-  const first = useLoad(() => store.client.connections.log(w, null));
+  const first = useLoad(() => store.client.connections.log(w, null, only));
   const [more, setMore] = useState<CallPage | null>(null);
   const [busy, setBusy] = useState(false);
-  if (first.data === null) return <Pending of={first} />;
+  const clients = first.data?.clients;
+  useEffect(() => {
+    if (clients !== undefined) onPrograms(clients);
+  }, [clients]);
+  if (first.data === null) return <Panel><Pending of={first} /></Panel>;
   const entries = [...first.data.entries, ...(more?.entries ?? [])];
   const next = more === null ? first.data.next : more.next;
-  if (entries.length === 0) return <Empty>Nothing in the last 30 days.</Empty>;
+  if (entries.length === 0) return <List><ListRow title={<Text tone="muted">Nothing in the last 30 days.</Text>} /></List>;
   const earlier = (): void => {
     setBusy(true);
-    void store.client.connections.log(w, next).then(
+    void store.client.connections.log(w, next, only).then(
       (page) => {
-        setMore({ entries: [...(more?.entries ?? []), ...page.entries], next: page.next });
+        setMore({ ...page, entries: [...(more?.entries ?? []), ...page.entries] });
         setBusy(false);
       },
       (cause: unknown) => {
@@ -75,22 +98,34 @@ export function Calls({ w }: { w: string | null }): ReactNode {
     );
   };
   return (
-    <Stack gap="xs">
-      <Text role="small" tone="muted" as="p">The last 30 days, without what was said or read.</Text>
-      <List look="plain">
-        {entries.map((one) => (
-          <ListRow
-            key={one.id}
-            title={<Text role="small" mono wrap>{callWords(one)}</Text>}
-            note={[w !== null && one.person.name, one.client, ago(one.at), one.targetId].filter(Boolean).join(" · ")}
-          />
-        ))}
-      </List>
-      {next !== null && (
-        <div>
-          <Button size="sm" disabled={busy} onClick={earlier}>Earlier</Button>
-        </div>
-      )}
-    </Stack>
+    <List>
+        {entries.map((one) => {
+          const task = state.tasks.find((held) => held.id === one.targetId);
+          const failed = one.outcome !== "ok";
+          return (
+            <ListRow
+              key={one.id}
+              title={
+                <span title={one.tool}>
+                  <Text as="span" tone={failed ? "danger" : "fg"} wrap>{callWords(one)}</Text>
+                  {task !== undefined && (
+                    <>
+                      {" · "}
+                      <a href={href.task(task.id)} className="underline">{taskKey(task)}</a>
+                    </>
+                  )}
+                </span>
+              }
+              note={
+                <>
+                  {[w !== null && one.person.name, one.client, ago(one.at)].filter(Boolean).join(" · ")}
+                  {failed && one.reason !== null && <Text as="p" role="small" tone="danger" wrap>{one.reason}</Text>}
+                </>
+              }
+            />
+          );
+        })}
+      {next !== null && <FormRow kind="act" label="Earlier" onPress={() => !busy && earlier()} />}
+    </List>
   );
 }

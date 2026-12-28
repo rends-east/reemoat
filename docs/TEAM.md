@@ -93,6 +93,11 @@ A task has a title, a description, a status, a priority, labels, dates, a projec
 of: an agent, a person, or a squad. A workspace can add its own statuses and processes. A process says, per status, who
 a task is handed to and with what instructions. Both are under Settings › Processes & statuses.
 
+A workspace can also give its tasks properties of its own: a choice from a list, a number, a date, text, a checkbox, a
+person or a link, at most 20 at a time. Owners and admins define them under Settings › Labels & properties; whoever may
+change a task sets their values, and views filter, group and sort by them. Agents read them in their brief and set them
+by name.
+
 A **run** is one turn of one agent. It is queued on the server and claimed by the agent's machine when that machine has a
 free slot (4 by default on the daemon). Only one run of a task, chat or document per agent is out at a time. Runs wait
 for their folder if another run holds it. What happens to them:
@@ -179,9 +184,47 @@ use is switched on by the owner of the agent's machine. All bots are under Setti
 
 ## Code hosts
 
-Connect GitHub, GitLab, Gitea or Forgejo, with a token or, for GitHub, with an app the server's operator set up. Pull
-requests are linked to tasks, checks are shown, and a merged pull request can complete its task. The host calls the
-server's webhook address, so for that part the server must be reachable from the host. This is Settings › Code.
+Three things, and each does one job.
+
+- **The list of repositories** (the workspace's, or a project's own) tells agents where the code is. Reemoat clones
+  nothing by itself.
+- **An account** reads pull requests and checks: a GitHub account connected through the server's GitHub app, or a token for
+  GitHub, GitLab, Gitea or Forgejo. The repositories the workspace lists are followed through the account that sees them,
+  on every host; a token follows only those. A GitHub account connected through the app has all it sees followed, the
+  listed ones first, up to 100. A project's own list is not followed by a token, since any member writes it. An account
+  never writes to a repository from the server.
+- **The machine's own git** clones and pushes, with the keys and credentials of whoever owns the machine. A token
+  connected here gives an agent nothing.
+
+### Who an agent works as on GitHub
+
+A workspace chooses, under Settings › Code: the server's GitHub app (the default), or the machine's own git.
+
+As the app, a run's agent clones, pushes and opens pull requests under the app's bot account, `<app>[bot]`, which also
+signs its commits where the run's starter chose no name or email. The machine is given a key that lives an hour and opens
+only the repositories that this run is told of (the project's own, else the workspace's), that the workspace's own list
+under Settings › Code also names, and that its connected accounts cover, to write code and pull requests and nothing else. The key is ended when the run is over. A run of a
+messenger group's chat is given none. A project's own list is written by any member, so one it names and the workspace
+does not list stays with the machine's git.
+
+The app must be allowed `contents: write` and `pull_requests: write`: an app made from the page asks for both. One that
+only reads is changed on its permissions page by an admin of the server, and then each account's owner approves the
+change on GitHub. Until then agents there work with the machine's git.
+
+`workflows` is not asked for, so GitHub refuses a push by the app that changes a file under `.github/workflows`.
+
+With the machine's git, and for Gitea, GitLab, Forgejo and GitHub by token always, the agent works as whoever owns the
+machine, with their keys. Repositories on a GitHub server of your own are among these.
+
+A listed repository is shown as followed, waiting to be asked, not seen by its account, failing, or without an account.
+Pull requests are linked to tasks by the task's code, by a run's branch or by hand, checks are shown, and a merged pull
+request can complete its task. The workspace's switches for this act on every host alike.
+
+The server asks each host every two minutes, or every fifteen once the host has sent a webhook in the last day; a webhook
+only makes the news quicker, and none is needed. A first look takes the open pull requests and whatever was closed or
+merged after the account was connected. A host inside your network is reached only where
+an admin of the server has allowed its address, on the page or in `REEMOAT_TEAM_GIT_ALLOW`. Each workspace connects its
+accounts and tokens under Settings › Code.
 
 ## Documents
 
@@ -207,7 +250,8 @@ agent in the workspace; a guest sees none.
 Another program that speaks the tool protocol can work in your workspaces at `<address>/mcp`, or `<address>/w/<slug>/mcp`
 for one workspace. It signs in through a consent screen (read, or read and write), or uses a personal key. It can do what
 you can do, within the consent, and never members, keys, secrets or deletion. You see your connections and their log and
-can end them, under Settings › Developer access, where keys are made too. This needs `REEMOAT_TEAM_PUBLIC_URL`.
+can end them, under Settings › Developer access, where keys are made too. The log holds the last 30 days of calls,
+without what was said or read. This needs `REEMOAT_TEAM_PUBLIC_URL`.
 
 A personal key has a name and, if chosen, an end (the page offers 90 days), a scope (everything, or the tools to read, or to read
 and write) and one workspace it is held to. `docs/TEAM-API.md` says what each closes.
@@ -238,6 +282,12 @@ programs that only start local tool servers. Run `reemoat --help` for every opti
 See [The team server on one computer](../deploy/README.md#the-team-server-on-one-computer) for `deploy/team.sh`, the
 reverse proxy and backups. In that stack a code host app's private key goes in the settings file as
 `REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY`, on one line with `\n` for each line break.
+GitHub no longer needs those variables. An admin of the server presses `Set up` under Settings › Server settings ›
+GitHub and GitHub makes the app from what the server sends it; this needs `REEMOAT_TEAM_SECRET_KEY` and `REEMOAT_TEAM_PUBLIC_URL`. Variables that are all set
+still win over an app made this way.
+The app is made once for the server and is public, so whoever owns or administers a workspace connects a GitHub account or
+organisation of their own under Settings › Code. An installation counts only in the workspace where somebody proved to manage it, and one made by
+a stranger from the app's page on GitHub does nothing here.
  Choose the public address before the first start: machines and tokens carry it.
 
 ## Updating
@@ -271,7 +321,7 @@ Variables the team server reads, then those of the daemon, the deploy script and
 | `REEMOAT_TEAM_TRUSTED_PROXY_HOPS` | `0` | Proxies of yours in front, 0 to 8, for `x-forwarded-*` |
 | `REEMOAT_TEAM_WORKSPACE_CREATION` | `everyone` | Who may create a workspace: `everyone` or `admins` |
 | `REEMOAT_TEAM_WORKSPACES_PER_PERSON` | `0` | How many workspaces one person may create; `0` is no limit |
-| `REEMOAT_TEAM_GIT_ALLOW` | none | `host[:port]` and address ranges, comma separated, that code host connections may reach besides the public internet |
+| `REEMOAT_TEAM_GIT_ALLOW` | none | `host[:port]` and address ranges, comma separated, that code host connections may reach besides the public internet. An admin of the server adds more on the page, without a restart |
 | `REEMOAT_TEAM_GITHUB_API_URL` | public service | API address, for a self-hosted code host |
 | `REEMOAT_TEAM_GITHUB_WEB_URL` | public service | Web address, likewise |
 | `REEMOAT_TEAM_GITHUB_APP_ID` | none | Your app's id |
@@ -295,13 +345,14 @@ run events (what the agent said and which tools it called), outcomes and usage. 
 session to that machine's owner, so it can read that traffic too; it is not end-to-end encrypted. Secrets are sealed with
 the secret key where there is one; a webhook's signing secret is only ever kept sealed. A webhook's address key and a
 command tool server's arguments are stored as they are, with or without it. Whoever runs the server can read all of it.
+The keys a run works on GitHub with are made by the server and held in its memory only, never stored.
 Of each agent program's plan a machine says the plan's name, the share used of each window, when it resets and any credit
 balance, never the account's name, address or sign-in.
 What a person writes under "About you" is kept too. Only they read it back through the API, but it goes into the brief of
 the runs and chat turns they start, so the owner of the machine that runs one reads it. It is deleted with the account.
 
 It never: reads a machine's folders by itself; starts an agent except as the queue says; writes a person's sign-in
-credential to its database (it asks identity and remembers the answer for at most 10 seconds); gives an agent an app's token; or follows
+credential to its database (it asks identity and remembers the answer for at most 10 seconds); gives an agent a connected app's token; or follows
 a redirect with a code host key attached.
 
 The change feed keeps 7 days; a page or script further behind reads the workspace again. Run events are not pruned.

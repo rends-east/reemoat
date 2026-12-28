@@ -3,12 +3,12 @@ import type pg from "pg";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
-import { ask, fields, GitFailure, word } from "./gitapi.js";
+import { ask, fields, GitFailure, items, repoName, word } from "./gitapi.js";
 import type { GitApp } from "./gitapp.js";
 import type { GitOutside } from "./gitoutside.js";
 import { pullsChanged } from "./gitpulls.js";
-import { repoOf } from "./gitrepos.js";
-import { hostOf, instanceOf, isServer, whoAmI, type ServerKind } from "./gitservers.js";
+import { bare, coveringOf, namedBy } from "./gitrepos.js";
+import { hostOf, instanceOf, isServer, listedRepo, listRepos, whoAmI, type Listed, type ServerKind } from "./gitservers.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { need, requireSight } from "./sight.js";
@@ -61,23 +61,113 @@ export function openSecret(git: Git, row: pg.QueryResultRow, field: "git_token" 
 
 export const openToken = (git: Git, row: pg.QueryResultRow): string | null => openSecret(git, row, "git_token");
 
+const listedUrls = async (db: pg.PoolClient | pg.Pool, workspaceId: string): Promise<string[]> =>
+  ((await db.query("SELECT repos FROM workspaces WHERE id = $1", [workspaceId])).rows[0]?.repos as { url: string }[] | undefined)?.map((one) => one.url) ?? [];
+
+const connectionsOf = async (db: pg.PoolClient | pg.Pool, workspaceId: string): Promise<pg.QueryResultRow[]> =>
+  (await db.query("SELECT * FROM git_connections WHERE workspace_id = $1 ORDER BY created_at, id", [workspaceId])).rows;
+
+/** A connection of this workspace that has the host and port of an http address is another server than GitHub on one name. */
+function onHub(git: Git, url: string, connections: pg.QueryResultRow[]): boolean {
+  if (namedBy(url)?.host !== git.host) return false;
+  const covered = coveringOf(url, connections);
+  return covered === null || covered.connection.instance_url === git.webUrl || !URL.canParse(url) || new URL(url).host !== new URL(covered.connection.instance_url).host;
+}
+
+/** The listed repositories of the GitHub this server reads, `owner/name` in lower case. */
+export async function hubListed(git: Git, workspaceId: string): Promise<string[]> {
+  const connections = await connectionsOf(git.pool, workspaceId);
+  const found = (await listedUrls(git.pool, workspaceId)).flatMap((url) => {
+    const named = onHub(git, url, connections) ? namedBy(url) : null;
+    return named === null ? [] : (repoName(named.path)?.toLowerCase() ?? []);
+  });
+  return [...new Set(found)];
+}
+
+/** The listed repositories of one connection, in lower case. */
+export async function listedOn(db: pg.PoolClient | pg.Pool, connection: pg.QueryResultRow): Promise<string[]> {
+  const connections = await connectionsOf(db, connection.workspace_id);
+  const found = (await listedUrls(db, connection.workspace_id)).flatMap((url) => {
+    const covered = coveringOf(url, connections);
+    return covered !== null && covered.connection.id === connection.id ? [covered.repo.toLowerCase()] : [];
+  });
+  return [...new Set(found)];
+}
+
 /** What its token may read: the workspace's own list and its open pull requests, never a project's resources, which any member adds. */
-export async function watched(db: pg.PoolClient | pg.Pool, connection: pg.QueryResultRow, host: string): Promise<{ repos: string[]; more: boolean }> {
-  const listed = await db.query(
-    "SELECT r.value->>'url' AS url FROM workspaces w, json_array_elements(w.repos) r WHERE w.id = $1",
-    [connection.workspace_id],
-  );
+export async function watched(db: pg.PoolClient | pg.Pool, connection: pg.QueryResultRow): Promise<{ repos: string[]; more: boolean }> {
   const kept = await db.query("SELECT DISTINCT repo_key FROM pulls WHERE workspace_id = $1 AND via = $2 AND state IN ('open', 'draft') ORDER BY repo_key", [connection.workspace_id, connection.id]);
-  const repos = new Set<string>();
-  for (const row of listed.rows) {
-    const named = repoOf(row.url);
-    if (named !== null && named.host === host) repos.add(named.repo);
-  }
+  const repos = new Set(await listedOn(db, connection));
   for (const row of kept.rows) repos.add(row.repo_key);
   return { repos: [...repos].slice(0, WATCHED_MAX), more: repos.size > WATCHED_MAX };
 }
 
-async function viewOf(db: pg.PoolClient, git: Git, row: pg.QueryResultRow): Promise<Record<string, unknown>> {
+export interface Covered {
+  url: string;
+  name: string;
+  host: string;
+  provider: string | null;
+  source: { kind: "installation" | "connection"; id: string; account: string } | null;
+  state: "followed" | "waiting" | "unseen" | "failing" | "none";
+}
+
+/** Each listed repository with the account it is followed through, and how that goes. */
+export async function coverage(db: pg.PoolClient, git: Git, workspaceId: string): Promise<Covered[]> {
+  const connections = await connectionsOf(db, workspaceId);
+  const installed = git.app.browses ? (await db.query("SELECT * FROM git_installations WHERE workspace_id = $1 ORDER BY created_at, id", [workspaceId])).rows : [];
+  const held = async (table: "git_repos" | "git_installation_repos", id: string, repo: string): Promise<pg.QueryResultRow | undefined> =>
+    (await db.query(`SELECT mark, problem FROM ${table} WHERE connection_id = $1 AND repo = $2`, [id, repo])).rows[0];
+  const out: Covered[] = [];
+  for (const url of await listedUrls(db, workspaceId)) {
+    const named = namedBy(url);
+    const one: Covered = { url: bare(url), name: named?.path ?? url, host: named?.shown ?? "", provider: null, source: null, state: "none" };
+    out.push(one);
+    const hub = onHub(git, url, connections);
+    let row: pg.QueryResultRow | undefined;
+    let repo = "";
+    let kind: "installation" | "connection" = "connection";
+    if (hub) {
+      one.provider = "github";
+      repo = repoName(named?.path)?.toLowerCase() ?? "";
+      const asked: { row: pg.QueryResultRow; held: pg.QueryResultRow | undefined }[] = [];
+      for (const each of repo === "" ? [] : installed) asked.push({ row: each, held: await held("git_installation_repos", each.id, repo) });
+      const owner = repo.split("/")[0];
+      row = (asked.find((each) => each.held?.mark != null && each.held.problem === null) ?? asked.find((each) => String(each.row.account).toLowerCase() === owner) ?? asked.find((each) => each.held !== undefined))?.row;
+      if (row !== undefined) kind = "installation";
+      else if (repo !== "") row = connections.find((each) => each.instance_url === git.webUrl);
+    } else {
+      const covered = coveringOf(url, connections);
+      if (covered !== null) {
+        [row, repo] = [covered.connection, covered.repo.toLowerCase()];
+        one.name = covered.repo;
+        one.provider = covered.connection.provider;
+      }
+    }
+    if (row === undefined) continue;
+    one.source = { kind, id: row.id, account: row.account };
+    if (kind === "connection") one.host = hostOf(row.instance_url);
+    const seen = await held(kind === "installation" ? "git_installation_repos" : "git_repos", row.id, repo);
+    if (row.problem !== null || (kind === "connection" && openToken(git, row) === null)) one.state = "failing";
+    else if (seen !== undefined && seen.problem !== null) one.state = /^bad_answer (401|403|404)$/.test(seen.problem) ? "unseen" : "failing";
+    else one.state = seen === undefined || seen.mark === null ? "waiting" : "followed";
+  }
+  return out;
+}
+
+export const coveredBy = (covered: Covered[], id: string): number => covered.filter((one) => one.source?.id === id).length;
+
+export async function listRepositories(git: Git, workspaceId: string, actor: Actor): Promise<{ repositories: Covered[] }> {
+  return transaction(
+    git.pool,
+    async (db) => {
+      need(await actorSight(db, workspaceId, actor), "owner", "admin", "member");
+      return { repositories: await coverage(db, git, workspaceId) };
+    },
+    reading,
+  );
+}
+
+async function viewOf(db: pg.PoolClient, git: Git, row: pg.QueryResultRow, covered: Covered[] | null = null): Promise<Record<string, unknown>> {
   const time = (value: unknown): number | null => (value === null ? null : Number(value));
   const unreadable = openSecret(git, row, "git_token") === null || openSecret(git, row, "git_hook") === null;
   const repo = (await db.query("SELECT problem FROM git_repos WHERE connection_id = $1 AND problem IS NOT NULL ORDER BY repo LIMIT 1", [row.id])).rows[0]?.problem ?? null;
@@ -91,6 +181,7 @@ async function viewOf(db: pg.PoolClient, git: Git, row: pg.QueryResultRow): Prom
     lastDeliveryAt: time(row.last_delivery_at),
     lastPolledAt: time(row.last_polled_at),
     problem: unreadable ? "secret_unreadable" : (row.problem ?? (row.too_many ? "too_many_repos" : repo)),
+    repositories: coveredBy(covered ?? (await coverage(db, git, row.workspace_id)), row.id),
   };
 }
 
@@ -100,9 +191,9 @@ export async function listConnections(git: Git, workspaceId: string, actor: Acto
     async (db) => {
       const sight = await actorSight(db, workspaceId, actor);
       need(sight, "owner", "admin", "member");
-      const { rows } = await db.query("SELECT * FROM git_connections WHERE workspace_id = $1 ORDER BY created_at, id", [workspaceId]);
+      const covered = await coverage(db, git, workspaceId);
       const connections: unknown[] = [];
-      for (const row of rows) connections.push(await viewOf(db, git, row));
+      for (const row of await connectionsOf(db, workspaceId)) connections.push(await viewOf(db, git, row, covered));
       return { connections, configured: git.vault.keyed, canManage: actor.run === null && (sight.role === "owner" || sight.role === "admin") };
     },
     reading,
@@ -140,11 +231,43 @@ async function accountAt(git: Git, provider: ServerKind | "github", instanceUrl:
     if (account === "") throw new GitFailure("bad_answer", 200);
     return account;
   } catch (error) {
-    if (!(error instanceof GitFailure)) throw error;
-    if (error.reason === "unauthorized" || (error.reason === "bad_answer" && error.status === 403)) throw new Refusal(400, "token_refused", "the server refused that token");
-    if (error.reason === "address_not_allowed") throw new Refusal(400, "address_not_allowed", "that address is not one this server may reach");
-    if (error.reason === "untrusted_certificate") throw new Refusal(502, "untrusted_certificate", "the server's certificate is not trusted");
-    throw new Refusal(502, "unreachable", `the server could not be asked: ${error.message}`);
+    throw refusalOf(error);
+  }
+}
+
+const tokenRefused = (): Refusal => new Refusal(400, "token_refused", "the server refused that token");
+
+function refusalOf(error: unknown): unknown {
+  if (!(error instanceof GitFailure)) return error;
+  if (error.reason === "unauthorized" || (error.reason === "bad_answer" && error.status === 403)) return tokenRefused();
+  if (error.reason === "address_not_allowed") return new Refusal(400, "address_not_allowed", "that address is not one this server may reach");
+  if (error.reason === "untrusted_certificate") return new Refusal(502, "untrusted_certificate", "the server's certificate is not trusted");
+  return new Refusal(502, "unreachable", `the server could not be asked: ${error.message}`);
+}
+
+/** One page of what a connection's token sees now; nothing is stored. */
+export async function connectionRepos(git: Git, workspaceId: string, userId: string, id: string, page: number, perPage: number): Promise<Record<string, unknown>> {
+  const row = await transaction(
+    git.pool,
+    async (db) => {
+      need(await requireSight(db, workspaceId, userId), "owner", "admin");
+      return (await db.query("SELECT * FROM git_connections WHERE id = $1 AND workspace_id = $2", [id, workspaceId])).rows[0];
+    },
+    reading,
+  );
+  if (row === undefined) throw notFound();
+  const token = openToken(git, row);
+  if (token === null) throw tokenRefused();
+  try {
+    let read: { repositories: Listed[]; total: number | null; more: boolean };
+    if (row.provider === "github") {
+      const answer = await ask(git.apiUrl, `/user/repos?sort=full_name&per_page=${perPage}&page=${page}`, token);
+      const found = items(answer.body);
+      read = { repositories: found.flatMap((one) => listedRepo("github", git.webUrl, one) ?? []), total: null, more: found.length >= perPage };
+    } else read = await listRepos(git.outside, row.provider, row.instance_url, token, page, perPage);
+    return { repositories: read.repositories, repositorySelection: "all", total: read.total, nextPage: read.more ? page + 1 : null };
+  } catch (error) {
+    throw refusalOf(error);
   }
 }
 

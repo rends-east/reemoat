@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
 /** Agents' env and arguments at rest: AES-256-GCM bound to workspace, agent and field; with no key, stored plain. */
 
@@ -11,7 +11,7 @@ export class Unopenable extends Error {
   }
 }
 
-export type SecretField = "env" | "args" | "git_token" | "git_hook" | "server_env" | "server_url" | "server_headers" | "app_secret" | "app_account" | "app_signin" | "bot" | "trigger_secret";
+export type SecretField = "env" | "args" | "git_token" | "git_hook" | "server_env" | "server_url" | "server_headers" | "app_secret" | "app_account" | "app_signin" | "bot" | "trigger_secret" | "github_app";
 
 export class Vault {
   private constructor(private readonly key: Buffer | null) {}
@@ -27,6 +27,12 @@ export class Vault {
     const read = Buffer.from(text, "base64");
     if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(text) || read.length !== 32) throw new Error("REEMOAT_TEAM_SECRET_KEY must be 32 bytes in base64");
     return new Vault(read);
+  }
+
+  /** A signature under the secret key, for what is signed before there is any other secret. */
+  sign(purpose: string, payload: string): string {
+    if (this.key === null) throw new Unopenable();
+    return createHmac("sha256", this.key).update(`reemoat-${purpose}\n${payload}`).digest("base64url");
   }
 
   seal(workspaceId: string, agentId: string, field: SecretField, value: unknown): string {

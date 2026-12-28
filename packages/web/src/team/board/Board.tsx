@@ -1,3 +1,4 @@
+import { keysOf, matches, pressOf } from "../shortcuts";
 import type { ViewDefinition, ViewSection } from "@reemoat/protocol";
 import { EyeOff, ListChecks, MoreHorizontal, Plus } from "lucide-react";
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -7,9 +8,9 @@ import { useApp } from "../context";
 import { useCardPulls } from "../git/hooks";
 import { HandlerMark } from "../processes/HandlerMark";
 import { statusName } from "../statuses";
-import type { Task, TaskStatus } from "../types";
+import type { Task } from "../types";
 import { useLooks, useStable } from "../views/context";
-import { FIRST_DRAW, GroupMark, groupName, useSettled } from "../views/groups";
+import { FIRST_DRAW, GroupMark, groupName, newIn, useSettled } from "../views/groups";
 import { isManual, sortedBy, useMove } from "../views/move";
 import type { Selection } from "../views/selection";
 import { assigneeOf, useAssign } from "./Assign";
@@ -39,9 +40,9 @@ export function Board({ groups, definition, selection, change, writes, preset }:
   const [more, setMore] = useState<Readonly<Record<string, number>>>({});
   const settled = useSettled();
   const group = definition.group;
-  const pulls = useCardPulls(definition.card.includes("pulls"));
+  const pulls = useCardPulls();
   const manual = isManual(definition);
-  const sortWords = sortedBy(definition);
+  const sortWords = sortedBy(definition, looks.properties);
   const lanes = groups.map((one) => one.key);
   const held = useMemo(() => new Map(groups.map((one) => [one.key, one.tasks])), [groups]);
   const own = (key: string): Task[] => held.get(key) ?? [];
@@ -103,7 +104,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
       event.stopPropagation();
       return;
     }
-    if (writes && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "a") {
+    if (writes && pressOf(event.nativeEvent) === keysOf("selectAll")) {
       event.preventDefault();
       return selection.add(drawnIds());
     }
@@ -113,16 +114,16 @@ export function Board({ groups, definition, selection, change, writes, preset }:
       if (writes && event.shiftKey) selection.extend(id, task.id);
       focusCard(id);
     };
-    if (event.key === "x" && writes) {
+    if (matches("select", event.nativeEvent) && writes) {
       selection.toggle(task.id);
-    } else if (event.key === "m" && writes && !selecting) {
+    } else if (matches("move", event.nativeEvent) && writes && !selecting) {
       setPicked({ id: task.id, from: home, to: home });
       setSaid("Card picked up. Left and right choose a column, up and down move within it, Enter drops it, Escape cancels.");
     } else {
       const column = own(home);
       const at = column.findIndex((one) => one.id === task.id);
-      if (event.key === "ArrowDown" || event.key === "j") reach(column[at + 1]?.id);
-      else if (event.key === "ArrowUp" || event.key === "k") reach(column[at - 1]?.id);
+      if (event.key === "ArrowDown" || matches("next", event.nativeEvent)) reach(column[at + 1]?.id);
+      else if (event.key === "ArrowUp" || matches("prev", event.nativeEvent)) reach(column[at - 1]?.id);
       else if (sideways !== 0) {
         for (let index = lanes.indexOf(home) + sideways; index >= 0 && index < lanes.length; index += sideways) {
           const next = own(lanes[index]!);
@@ -169,7 +170,6 @@ export function Board({ groups, definition, selection, change, writes, preset }:
     },
     menu: (task, where) => menu.open(task, where),
   });
-  const description = definition.card.includes("description");
 
   return (
     <>
@@ -198,13 +198,12 @@ export function Board({ groups, definition, selection, change, writes, preset }:
           const carriedHere = target ? carriedTask : undefined;
           // Before which card drawn the carried one would stand; the lifted card keeps its own place meanwhile.
           const others = drawn.filter((one) => one.id !== carriedHere?.id);
-          const found = carriedHere === undefined ? -1 : !manual ? dropIndex(others, carriedHere, definition.sort) : carried === null ? 0 : Math.min(carried.index, others.length);
+          const found = carriedHere === undefined ? -1 : !manual ? dropIndex(others, carriedHere, definition.sort, looks.properties) : carried === null ? 0 : Math.min(carried.index, others.length);
           // Back over its own place there is nothing to open: the faded card is already standing there.
           const slot = found === drawn.findIndex((one) => one.id === carriedHere?.id) ? -1 : found;
           const before = slot < 0 ? undefined : others[slot]?.id;
           const name = named(key);
-          const create =
-            group === "status" ? { ...preset, status: key as TaskStatus } : group === "project" ? (key === "none" ? {} : { projectId: key }) : looks.agents.has(key) ? { ...preset, agentId: key } : preset;
+          const create = newIn(group, key, looks, preset);
           return (
             <section
               key={key}
@@ -217,7 +216,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                 <span className="truncate text-xs font-semibold">{name}</span>
                 <span className="text-xs text-muted tabular-nums">{all.length}</span>
                 {carried?.over === key && !manual && <span className="truncate text-2xs text-muted">ordered by {sortWords}</span>}
-                {group === "status" && preset.projectId !== undefined && <HandlerMark projectId={preset.projectId} status={key} />}
+                {group === "status" && <HandlerMark projectId={preset.projectId} status={key} />}
                 <span className="flex-1" />
                 <Menu align="right" panelClassName="w-48" trigger={(open, toggle) => <IconButton icon={MoreHorizontal} label={`${name} column`} size="nav" expanded={open} onClick={toggle} />}>
                   {(close) => (
@@ -259,7 +258,6 @@ export function Board({ groups, definition, selection, change, writes, preset }:
                     {task.id === before && <Slot />}
                     <Card
                       task={task}
-                      description={description}
                       pulls={pulls.get(task.id)}
                       lifted={drag.carried?.id === task.id}
                       chosen={picked?.id === task.id}
@@ -287,7 +285,7 @@ export function Board({ groups, definition, selection, change, writes, preset }:
       {drag.carried !== null && carriedTask !== undefined && (
         <div ref={drag.ghost} aria-hidden="true" className={`pointer-events-none fixed top-0 left-0 ${LAYER.overlay}`} style={{ width: drag.carried.width }}>
           <div className="animate-lift rounded-lg">
-            <Card task={carriedTask} description={description} pulls={pulls.get(carriedTask.id)} />
+            <Card task={carriedTask} pulls={pulls.get(carriedTask.id)} />
           </div>
         </div>
       )}

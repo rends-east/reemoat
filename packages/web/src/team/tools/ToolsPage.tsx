@@ -1,19 +1,24 @@
-import { Confirm, FootActs, List, ListRow, Text } from "@reemoat/ui";
-import { ChevronLeft, Plus, Terminal, Globe } from "lucide-react";
+import { Button as KitButton, Confirm, FootActs, FormGroup, FormRow, List, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
+import { Plus, Terminal, Globe } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Empty, Icon, IconButton, Skeleton } from "../../ui/bits";
+import { Button, Empty, Icon, Skeleton } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
 import { toast } from "../../ui/Toast";
+import { AgentName } from "../agents/AgentLink";
+import { mayOf } from "../agents/model";
 import { useApp } from "../context";
-import { PageBody } from "../parts";
 import { go, href } from "../route";
-import { PageHeader } from "../shell/PageHeader";
 import { ConfirmAct, SettingsBody, SettingsGroup, ViewOnly } from "../settings/kit";
+import { SubPage } from "../settings/SubPage";
 import { KIND_WORDS, refusalWords, usedWords } from "./model";
 import { ServerForm } from "./ServerForm";
 import { ServerShown } from "./ServerShown";
 import type { Server } from "./types";
+import type { Agent } from "../types";
+
+/** What deleting really takes. */
+const lost = (agents: number): string => (agents === 0 ? "This cannot be undone." : `${agents === 1 ? "1 agent loses it" : `${agents} agents lose it`}. This cannot be undone.`);
 
 const writes = (role: string | undefined): boolean => role === "owner" || role === "admin";
 const all = (): void => go(href.setting("mcp"));
@@ -45,13 +50,9 @@ export function ToolsSection(): ReactNode {
   return (
     <SettingsBody
       title="Shared MCP tools"
-      note="After adding a server, assign it from an agent's Tools tab."
       actions={
         may && (
-          <Button size="sm" tone="primary" onClick={add}>
-            <Icon as={Plus} size={14} />
-            Add server
-          </Button>
+          <KitButton size="sm" kind="primary" icon={Plus} onClick={add}>Add server</KitButton>
         )
       }
     >
@@ -78,7 +79,7 @@ export function ToolsSection(): ReactNode {
       {deleting !== null && (
         <ConfirmAct
           title={`Delete ${deleting.name}?`}
-          words="Every agent loses it. This cannot be undone."
+          words={lost(deleting.agents)}
           act="Delete"
           onAct={() => void store.client.tools.remove(state.workspace?.id ?? "", deleting.id).then(load, (cause: unknown) => toast("error", refusalWords(cause)))}
           onClose={() => setDeleting(null)}
@@ -88,21 +89,18 @@ export function ToolsSection(): ReactNode {
   );
 }
 
-const back = <IconButton icon={ChevronLeft} label="All tool servers" size="nav" onClick={all} />;
+const library = { back: href.setting("mcp"), name: "Shared MCP tools" };
 
 export function NewTool(): ReactNode {
   const { state } = useApp();
   return (
-    <>
-      <PageHeader title="New tool server" back={back} />
-      <PageBody>
+    <SubPage title="New tool server" {...library}>
         {writes(state.workspace?.role) ? (
           <ServerForm server={null} onSaved={(saved) => go(href.tool(saved.id))} onCancel={all} />
         ) : (
           <Empty>Only the workspace's owner and admins add tool servers to the library.</Empty>
         )}
-      </PageBody>
-    </>
+    </SubPage>
   );
 }
 
@@ -111,30 +109,39 @@ export function ToolPage({ id }: { id: string }): ReactNode {
   const w = state.workspace?.id ?? "";
   const { servers, failed, load } = useLibrary();
   const [armed, setArmed] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const server = servers?.find((one) => one.id === id);
   const may = writes(state.workspace?.role);
+  const [given, setGiven] = useState<string[]>([]);
+  const readGiven = async (): Promise<void> => {
+    if (server === undefined || server.agentId !== null) return;
+    try {
+      setGiven(await store.client.tools.agents(w, id));
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+      else toast("error", refusalWords(cause));
+    }
+  };
+  useEffect(() => void readGiven(), [store, w, id, server?.agents, server?.agentId, state.extensionTick]);
+  const holders = state.agents.filter((one) => given.includes(one.id));
+  const foreign = holders.some((one) => one.owner?.id !== state.me?.id);
 
   return (
-    <>
-      <PageHeader title={<span className="truncate">{server?.name ?? "Tool server"}</span>} back={back} />
-      <PageBody>
+    <SubPage title={server?.name ?? "Tool server"} {...library}>
         {servers === null ? (
           failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
         ) : server === undefined ? (
           <Empty>There is no such server. It may have been deleted.</Empty>
         ) : (
           <>
-            <h1 className="text-xl font-semibold wrap-anywhere">{server.name}</h1>
-            <p className="mb-4 text-xs text-muted">
+            <p className="text-xs text-muted">
               {KIND_WORDS[server.kind]} · {usedWords(server.agents)}
             </p>
-            {saved && <p role="status" className="mb-3 text-sm">Saved.</p>}
+            {server.agentId === null && <Holders server={server} holders={holders} may={may} onChange={() => (void readGiven(), void load())} />}
             {may ? (
               <>
-                <ServerForm key={server.id} server={server} onSaved={() => (setSaved(true), void load())} />
-                <p className="mt-2 text-xs text-muted">A change of what runs or is reached waits for each machine's owner to accept it again. A new name does not.</p>
+                <ServerForm key={server.id} server={server} onSaved={() => (toast("ok", "Saved"), void load())} />
+                {foreign && <Text role="small" tone="muted" as="p">Its owner accepts a change again.</Text>}
                 {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
                 <FootActs danger={{ label: "Delete the server", onPress: () => setArmed(true) }} />
                 {armed && (
@@ -153,7 +160,7 @@ export function ToolPage({ id }: { id: string }): ReactNode {
                       }
                     }}
                   >
-                    <Text as="p">Every agent loses it. This cannot be undone.</Text>
+                    <Text as="p">{lost(server.agents)}</Text>
                   </Confirm>
                 )}
               </>
@@ -164,7 +171,33 @@ export function ToolPage({ id }: { id: string }): ReactNode {
             )}
           </>
         )}
-      </PageBody>
-    </>
+    </SubPage>
+  );
+}
+
+/** Those that have it, and the next thing one wants after adding it. */
+function Holders({ server, holders, may, onChange }: { server: Server; holders: Agent[]; may: boolean; onChange: () => void }): ReactNode {
+  const { store, state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const held = new Set(holders.map((one) => one.id));
+  const spare = state.agents.filter((one) => !one.archived && !held.has(one.id) && mayOf(one).edit);
+  const act = (work: () => Promise<unknown>): void =>
+    void work().then(onChange, (cause: unknown) => (ApiError.isApiError(cause) && cause.status === 401 ? store.signedOut() : toast("error", refusalWords(cause))));
+  if (holders.length === 0 && (!may || spare.length === 0)) return null;
+  return (
+    <Stack gap="xs">
+      <FormGroup title="Agents">
+        {holders.map((agent) => (
+          <FormRow key={agent.id} label={<AgentName agent={agent} className="truncate" />}>
+            {may && mayOf(agent).edit && <KitButton kind="secondary" size="sm" flush="end" onClick={() => act(() => store.client.tools.take(w, agent.id, server.id))}>Take off</KitButton>}
+          </FormRow>
+        ))}
+        {may && spare.length > 0 && (
+          <FormRow label="Give to an agent">
+            <QuietPick look="words" align="right" label="Give to an agent" items={spare.map((one) => ({ value: one.id, label: one.name }))} value={null} onChange={(value) => act(() => store.client.tools.put(w, value, server.id))} trigger={<span>Choose</span>} />
+          </FormRow>
+        )}
+      </FormGroup>
+    </Stack>
   );
 }

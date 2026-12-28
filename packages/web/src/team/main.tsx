@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { watchBar } from "@reemoat/ui";
 import "../index.css";
 import "./team.css";
 import { installTheme } from "../theme";
@@ -28,6 +29,7 @@ const store = TeamStore.create(demo ? createDemoClient(Number(new URLSearchParam
 provideSignIn(store);
 void store.start();
 
+watchBar();
 createRoot(root).render(
   <StrictMode>
     <RootErrorBoundary>

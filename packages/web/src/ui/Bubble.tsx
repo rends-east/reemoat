@@ -54,7 +54,7 @@ export function UserBubble({
           {/* `sel-root` on the box is what stops WebKit's gap fill (Q3.638). */}
           {/* `hug.ts` joins a line's text nodes. `pre-wrap` keeps every space and break, `wrap-anywhere` breaks a long token. */}
           {text.trim().length > 0 && (
-            <div className="select-text text-sm whitespace-pre-wrap text-fg wrap-anywhere">
+            <div className="md-read select-text text-sm whitespace-pre-wrap text-fg wrap-anywhere">
               {text}
             </div>
           )}

@@ -86,7 +86,7 @@ export const tokenWords = (tokens: Tokens | null): string => (tokens === null ? 
 /** A known cost is never written as nought. */
 export function money(usd: number): string {
   if (usd < 0.01) return "under $0.01";
-  return `$${usd.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `$${new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(usd)}`;
 }
 
 type Priced = Pick<Numbers, "costUsd" | "priced" | "runs">;

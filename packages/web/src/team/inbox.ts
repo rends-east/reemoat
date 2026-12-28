@@ -1,7 +1,8 @@
 /** The inbox in words and times; no React, so the checks can run it. */
 import { actorName, type Names } from "./talk";
 import type { InboxRow } from "./types";
-import { zoneOf } from "./prefs.js";
+import { zoneOf, today, zoneTime } from "./prefs.js";
+import { localDay } from "./ties.js";
 
 /** What happened, said about the newest notice of a row. */
 export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, names: Names, me: string | undefined): string {
@@ -23,7 +24,7 @@ export function noticeWords(row: Pick<InboxRow, "kind" | "actor" | "details">, n
     case "assignee_changed":
       return to === null ? by("unassigned it", "Unassigned") : by(`assigned it to ${whom(to)}`, `Assigned to ${whom(to)}`);
     case "task_created":
-      return by("created it in your name", "Created in your name");
+      return to === "project" ? by("created it", "New in a project you follow") : by("created it in your name", "Created in your name");
     case "mentioned":
       return by("mentioned you", "You were mentioned");
     case "app_request":
@@ -67,13 +68,24 @@ export type Sleep = "hour" | "tomorrow" | "week";
 
 export const SLEEP_NAME: Record<Sleep, string> = { hour: "For an hour", tomorrow: "Until tomorrow", week: "Until next week" };
 
-/** Tomorrow and next week (Monday) begin at 9 in the morning, local time. */
+/** Tomorrow and next week (Monday) begin at 9 in the morning, on the reader's clock. */
 export function sleepUntil(choice: Sleep, now: number): number {
   if (choice === "hour") return now + 3_600_000;
-  const day = new Date(now);
-  day.setDate(day.getDate() + (choice === "tomorrow" ? 1 : (8 - day.getDay()) % 7 || 7));
-  day.setHours(9, 0, 0, 0);
-  return day.getTime();
+  const day = new Date(`${today(now)}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + (choice === "tomorrow" ? 1 : (8 - day.getUTCDay()) % 7 || 7));
+  return zoneTime(`${day.toISOString().slice(0, 10)}T09:00`);
+}
+
+/** The moment a snooze means, short: the day near by name, else by date. */
+export function sleepWords(at: number, now: number): string {
+  const day = localDay(at);
+  const name =
+    day === localDay(now)
+      ? "Today"
+      : day === localDay(now + 86_400_000)
+        ? "Tomorrow"
+        : new Date(at).toLocaleDateString("en", at - now < 7 * 86_400_000 ? { weekday: "short", timeZone: zoneOf() } : { month: "short", day: "numeric", timeZone: zoneOf() });
+  return `${name}, ${new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf() }).replace(/^0(?=\d)/, "")}`;
 }
 
 export const wakeWords = (at: number): string => new Date(at).toLocaleString("en", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zoneOf() });
@@ -113,7 +125,7 @@ export const filterQuery = (filter: InboxFilter): string =>
   `${filter.kind === "" ? "" : `&kind=${encodeURIComponent(filter.kind)}`}${filter.projectId === "" ? "" : `&projectId=${encodeURIComponent(filter.projectId)}`}${filter.unread ? "&unread=1" : ""}`;
 
 export const KIND_NAME: Record<string, string> = {
-  assigned: "Assigned to you", unassigned: "Unassigned from you", assignee_changed: "Assignee changes", task_created: "Created in your name", mentioned: "Mentions",
+  assigned: "Assigned to you", unassigned: "Unassigned from you", assignee_changed: "Assignee changes", task_created: "New tasks", mentioned: "Mentions",
   app_request: "App requests", agent_approval: "Approvals", doc_mentioned: "Mentions in documents", doc_comment: "Document comments", new_comment: "Comments",
   status_changed: "Status changes", priority_changed: "Priority changes", start_date_changed: "Start dates", due_date_changed: "Due dates", task_failed: "Failed runs",
   autopilot_paused: "Paused autopilots", snoozed: "Back from snooze", project_owner_joined: "Owners joining projects",

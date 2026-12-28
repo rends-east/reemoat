@@ -1,6 +1,6 @@
 import { ApiError } from "../http.js";
 import type { AdminUserRow, ApiKeyRecord, Proof, Security, SettingsAnswer } from "../cp.js";
-import type { ConfigField } from "../instance.js";
+import { domainsProblem, type ConfigField } from "../instance.js";
 import type { Me, SessionRecord } from "../wire.js";
 import type { AccountApi } from "./account/api.js";
 import { ME } from "./demoData.js";
@@ -35,16 +35,29 @@ export function demoAccount(): AccountApi {
     ["smtp.security", "starttls"], ["smtp.username", "post@example.com"], ["smtp.password", "secret"], ["mail.from", "post@example.com"], ["mail.public_url", "https://team.example.com"],
   ]);
   const KEYS = ["machines.per_user", "registration.enabled", "registration.email_domains", "mail.from", "mail.public_url", "smtp.host", "smtp.port", "smtp.security", "smtp.username", "smtp.password"];
+  // `?mail=none`: no mail set, and the public address comes from the environment.
+  const env = new Map<string, string>();
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mail") === "none") {
+    for (const key of [...stored.keys()]) if (/^(smtp|mail)\./.test(key)) stored.delete(key);
+    env.set("mail.public_url", "https://team.example.com");
+  }
+  const read = (key: string): string | undefined => stored.get(key) ?? env.get(key);
+  const missing = (): string[] => [
+    ...(["smtp.host", "mail.from"] as const).filter((key) => read(key) === undefined).map((key) => `${key} is not set`),
+    ...(read("mail.public_url") === undefined ? ["mail.public_url is not set, so links in messages would have nowhere to point"] : []),
+    ...(read("smtp.username") === undefined ? ["smtp.username is not set — most servers want the full mailbox address"] : []),
+    ...(read("smtp.password") === undefined ? ["smtp.password is not set"] : []),
+  ];
   const settings = (): SettingsAnswer => ({
     settings: KEYS.map((key): ConfigField => {
       const secret = key === "smtp.password";
-      const value = stored.get(key);
-      return { key, secret, value: secret ? null : (value ?? null), ...(secret && { set: value !== undefined }), source: value === undefined ? "unset" : "database", envName: key.toUpperCase().replace(".", "_"), envSet: false };
+      const value = read(key);
+      const source = stored.has(key) ? "database" : env.has(key) ? "environment" : "unset";
+      return { key, secret, value: secret ? null : (value ?? null), ...(secret && { set: value !== undefined }), source, envName: key.toUpperCase().replace(".", "_"), envSet: env.has(key) };
     }),
-    mail: { configured: stored.has("smtp.host"), problems: stored.has("smtp.host") ? [] : ["smtp.host is not set"] },
-    registration: { enabled: stored.get("registration.enabled") === "true", requiresEmail: stored.has("smtp.host") },
+    mail: { configured: missing().length === 0, problems: missing() },
+    registration: { enabled: stored.get("registration.enabled") === "true", requiresEmail: missing().length === 0 },
   });
-  let minted = false;
   let serial = 0;
   let totp = false;
   let recoveryLeft = 0;
@@ -73,7 +86,7 @@ export function demoAccount(): AccountApi {
 
   return {
     me: async () => ({ ...me }),
-    config: async () => ({ registration: stored.get("registration.enabled") === "true" ? "open" : "off", email: stored.has("smtp.host"), source: null, catalogue: null, legal: false }),
+    config: async () => ({ registration: stored.get("registration.enabled") === "true" ? "open" : "off", email: missing().length === 0, source: null, catalogue: null, legal: false }),
     sessions: async () => sessions.map((one) => ({ ...one })),
     revokeSession: async (id, current) => {
       prove(current);
@@ -131,16 +144,18 @@ export function demoAccount(): AccountApi {
     clearMachineLimit: async (id) => limited(userOf(id), 5, "default"),
     settings: async () => settings(),
     saveSettings: async (patch) => {
+      const wrong = domainsProblem(patch.set?.["registration.email_domains"] ?? "");
+      if (wrong !== null) throw new ApiError(400, "bad_request", "registration.email_domains takes domains, such as example.com");
       for (const [key, value] of Object.entries(patch.set ?? {})) stored.set(key, value);
       for (const key of patch.clear ?? []) stored.delete(key);
       return settings();
     },
-    testMail: async (to) => ({ to: to ?? me.email ?? "" }),
-    hasProvisioningKey: async () => minted,
-    mintProvisioningKey: async () => {
-      minted = true;
-      return { key: "rpk_demo-provisioning-key" };
+    testMail: async (to) => {
+      const address = to ?? me.email ?? "";
+      if (!/^[^@\s]+@[^@\s]+$/.test(address)) throw new ApiError(400, "bad_request", "that is not an email address");
+      return { id: `mail_${(serial += 1)}`, to: address };
     },
+    mailOutcome: async () => ({ sent: true, error: null }),
     security: async (): Promise<Security> => ({
       hasPassword: true,
       twoFactor: { available: true, on: factor(), totp, recoveryLeft: factor() ? recoveryLeft : 0, methods: [...(totp ? ["totp"] : []), ...(passkeys.length > 0 ? ["passkey"] : []), ...(factor() ? ["recovery"] : [])] },

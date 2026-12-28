@@ -56,6 +56,9 @@
   /* edge is decorative; edge-strong is a control's only boundary (3:1, WCAG 1.4.11). */
   --color-edge: #dadada;
   --color-edge-strong: #777c83;
+  --color-bar: rgb(39 44 51 / 0.18);
+  --color-bar-held: rgb(39 44 51 / 0.34);
+  --color-bar-drag: #e0e0e0;
 
   --color-fg: #1b1f24;
   --color-muted: #535961;
@@ -351,6 +354,9 @@
   --color-raised: #363c44;
   --color-edge: #3f454e;
   --color-edge-strong: #8a9099;
+  --color-bar: rgb(255 255 255 / 0.16);
+  --color-bar-held: rgb(255 255 255 / 0.32);
+  --color-bar-drag: #404040;
   --color-fg: #f5f7f9;
   --color-muted: #c0c4cb;
   --color-faint: #a8adb5;
@@ -428,4 +434,148 @@
 /* Selected text takes the soft blue ground in both palettes. */
 ::selection {
   background: var(--color-brand-soft);
+}
+
+/* Appearance: a person's choices for this device, as attributes on the root (team/account/look.ts, public/theme.js). Unlayered, over the scale above. */
+:root {
+  --text-touch: 0rem;
+}
+@media (pointer: coarse) {
+  :root {
+    --text-touch: 0.125rem;
+  }
+}
+:root[data-text="12"] {
+  --text-ui: 0.75rem;
+}
+:root[data-text="13"] {
+  --text-ui: 0.8125rem;
+}
+:root[data-text="15"] {
+  --text-ui: 0.9375rem;
+}
+:root[data-text="16"] {
+  --text-ui: 1rem;
+}
+:root[data-text] {
+  --text-2xs: calc(var(--text-ui) + -0.125rem + var(--text-touch));
+  --text-2xs--line-height: calc(var(--text-ui) + -0.125rem + 0.375rem + var(--text-touch));
+  --text-xs: calc(var(--text-ui) + -0.0625rem + var(--text-touch));
+  --text-xs--line-height: calc(var(--text-ui) + -0.0625rem + 0.4375rem + var(--text-touch));
+  --text-sm: calc(var(--text-ui) + 0rem + var(--text-touch));
+  --text-sm--line-height: calc(var(--text-ui) + 0rem + 0.5rem + var(--text-touch));
+  --text-base: calc(var(--text-ui) + 0.0625rem + var(--text-touch));
+  --text-base--line-height: calc(var(--text-ui) + 0.0625rem + 0.625rem + var(--text-touch));
+  --text-lg: calc(var(--text-ui) + 0.25rem + var(--text-touch));
+  --text-lg--line-height: calc(var(--text-ui) + 0.25rem + 0.5625rem + var(--text-touch));
+  --text-xl: calc(var(--text-ui) + 0.5rem + var(--text-touch));
+  --text-xl--line-height: calc(var(--text-ui) + 0.5rem + 0.5rem + var(--text-touch));
+}
+
+/* Reading text: descriptions, comments and chat (`.md-read`), the interface's size until chosen. */
+:root {
+  --read-base: var(--text-sm);
+}
+:root[data-read="12"] {
+  --read-size: calc(0.75rem + var(--text-touch));
+}
+:root[data-read="13"] {
+  --read-size: calc(0.8125rem + var(--text-touch));
+}
+:root[data-read="14"] {
+  --read-size: calc(0.875rem + var(--text-touch));
+}
+:root[data-read="15"] {
+  --read-size: calc(0.9375rem + var(--text-touch));
+}
+:root[data-read="16"] {
+  --read-size: calc(1rem + var(--text-touch));
+}
+:root[data-read="17"] {
+  --read-size: calc(1.0625rem + var(--text-touch));
+}
+:root[data-read="18"] {
+  --read-size: calc(1.125rem + var(--text-touch));
+}
+:root[data-lines="compact"] {
+  --read-lead: 0.25rem;
+}
+:root[data-lines="relaxed"] {
+  --read-lead: 0.8125rem;
+}
+:root:is([data-read], [data-lines], [data-text]) .md-read {
+  --text-2xs: calc(var(--read-size, var(--read-base)) + -0.125rem);
+  --text-2xs--line-height: calc(var(--read-size, var(--read-base)) + -0.125rem + var(--read-lead, 0.5rem));
+  --text-xs: calc(var(--read-size, var(--read-base)) + -0.0625rem);
+  --text-xs--line-height: calc(var(--read-size, var(--read-base)) + -0.0625rem + var(--read-lead, 0.5rem));
+  --text-sm: calc(var(--read-size, var(--read-base)) + 0rem);
+  --text-sm--line-height: calc(var(--read-size, var(--read-base)) + 0rem + var(--read-lead, 0.5rem));
+  --text-base: calc(var(--read-size, var(--read-base)) + 0.0625rem);
+  --text-base--line-height: calc(var(--read-size, var(--read-base)) + 0.0625rem + var(--read-lead, 0.5rem));
+  --text-lg: calc(var(--read-size, var(--read-base)) + 0.25rem);
+  --text-lg--line-height: calc(var(--read-size, var(--read-base)) + 0.25rem + var(--read-lead, 0.5rem));
+  --text-xl: calc(var(--read-size, var(--read-base)) + 0.5rem);
+  --text-xl--line-height: calc(var(--read-size, var(--read-base)) + 0.5rem + var(--read-lead, 0.5rem));
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+:root[data-width="wide"] {
+  --container-3xl: 64rem;
+}
+:root[data-width="full"] {
+  --container-3xl: 86rem;
+}
+
+:root[data-mono="menlo"] {
+  --font-mono: Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+:root[data-mono="courier"] {
+  --font-mono: "Courier Prime", "Courier New", Courier, monospace;
+}
+
+/* Rows and cards: `data-dense` marks a row of the kit, `data-card` a task, `data-panel-row` the side panel. Under a finger nothing goes below 44. */
+@media (pointer: fine) {
+  :root[data-density="compact"] :is([data-dense], [data-card]) {
+    min-height: 2rem;
+    padding-block: 0.375rem;
+  }
+  :root[data-density="compact"] [data-panel-row] > [data-open] {
+    min-height: 1.75rem;
+    padding-block: 0.25rem;
+  }
+}
+:root[data-density="comfortable"] :is([data-dense], [data-card]) {
+  padding-block: 1rem;
+}
+:root[data-density="comfortable"] [data-panel-row] > [data-open] {
+  min-height: 2.5rem;
+  padding-block: 0.625rem;
+}
+
+/* More contrast: asked for here, or by the system. */
+:root[data-contrast="more"] {
+  --color-muted: var(--color-fg);
+  --color-faint: color-mix(in srgb, var(--color-fg) 84%, var(--color-surface));
+  --color-edge: var(--color-edge-strong);
+}
+:root[data-contrast="more"] :is(input, textarea).border-transparent {
+  border-color: var(--color-edge-strong);
+}
+@media (prefers-contrast: more) {
+  :root,
+  :root[data-theme="dark"] {
+    --color-muted: var(--color-fg);
+    --color-faint: color-mix(in srgb, var(--color-fg) 84%, var(--color-surface));
+    --color-edge: var(--color-edge-strong);
+  }
+}
+
+@custom-variant contrast-more {
+  @media (prefers-contrast: more) {
+    @slot;
+  }
+  :root[data-contrast="more"] & {
+    @slot;
+  }
 }

@@ -1,30 +1,12 @@
 import type { ReactNode } from "react";
 import { LAYER } from "./layers.js";
 
-/** A popover's box with no height of its own, for a caller that states one; everything else takes MENU_PANEL's cap. */
-export const MENU_BOX = `${LAYER.menu} overflow-y-auto overscroll-contain rounded-lg border border-edge bg-surface p-1 shadow-lg`;
+/** The box of a list a field keeps beside itself, with no height of its own. */
+export const MENU_BOX = `${LAYER.menu} menu-scroll overscroll-contain rounded-lg border border-edge bg-surface p-1 shadow-lg`;
 
-export const MENU_PANEL = `${MENU_BOX} max-h-72`;
-
-/** Must match MENU_PANEL's 18rem height cap. */
+/** The tallest a list stands: 18rem. */
 export const MENU_MAX_PX = 288;
 
-/** Bounded by the nearest scrolling ancestor, not the viewport, because an overflowing panel grows that scroller. */
-export function menuPlacement(trigger: Element | null, needed: number = MENU_MAX_PX): "up" | "down" {
-  if (trigger === null) return "down";
-  const rect = trigger.getBoundingClientRect();
-  let floor = window.innerHeight;
-  for (let node = trigger.parentElement; node !== null; node = node.parentElement) {
-    if (node === document.body || node === document.documentElement) break;
-    const overflow = window.getComputedStyle(node).overflowY;
-    // overlay is WebKit's and scrolls exactly like auto.
-    if (overflow === "auto" || overflow === "scroll" || overflow === "overlay") {
-      floor = Math.min(floor, node.getBoundingClientRect().bottom);
-      break;
-    }
-  }
-  return floor - rect.bottom < needed ? "up" : "down";
-}
 /** A menu opened at a point: down and right of it, pushed back inside the window rather than flipped (Q3.759). */
 export function menuSpot(
   at: { x: number; y: number },
@@ -51,7 +33,11 @@ export interface DropdownItem<T> {
   /** On a disabled item this is the refusal, so it stays at full strength. */
   description?: string | null;
   group?: string | null;
+  /** A hairline above it: another family of choices starts here. */
+  line?: boolean;
   /** Unusable but still listed; a disabled item owes a description saying why. */
   disabled?: boolean;
   adornment?: ReactNode;
+  /** A small mark after the words. */
+  end?: ReactNode;
 }

@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText } from "../../http.js";
-import { FormGroup, FormRow, Icon, Inline, Text, TextArea } from "@reemoat/ui";
+import { FormGroup, FormRow, Icon, Inline, Reserve, Text, TextArea } from "@reemoat/ui";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context.js";
 import { ABOUT_MAX, aboutSaver, type SaveState } from "../aboutSave.js";
@@ -18,6 +18,11 @@ const SAID: Record<SaveState, ReactNode> = {
   ),
   failed: <Text role="small" tone="danger">Couldn’t save</Text>,
 };
+
+/** The count is said only near the end. */
+const COUNT_FROM = 1800;
+
+const WIDEST = [<Text role="small">{SAID.saving}</Text>, <Text role="small">{SAID.saved}</Text>];
 
 export function AboutYou(): ReactNode {
   const { store } = useApp();
@@ -44,7 +49,12 @@ export function AboutYou(): ReactNode {
 
   const over = (text?.length ?? 0) > ABOUT_MAX;
   return (
-    <SettingsGroup title="About you" note="Shared automatically with agents you work with." action={<span role="status"><Text role="small" tone="muted">{SAID[state]}</Text></span>}>
+    <SettingsGroup title="About you" note="Shared automatically with agents you work with." action={
+      <Inline gap="s">
+        {(text?.length ?? 0) >= COUNT_FROM && <Text role="small" tone={over ? "danger" : "muted"}>{`${text?.length ?? 0} / ${ABOUT_MAX}`}</Text>}
+        <Reserve widest={WIDEST}><span role="status"><Text role="small" tone="muted">{SAID[state]}</Text></span></Reserve>
+      </Inline>
+    }>
       <FormGroup>
         <FormRow
           label={

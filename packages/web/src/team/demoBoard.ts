@@ -5,7 +5,7 @@ import { closed, positionFor, sortedLabels } from "./ties";
 import { statusOf, type Status } from "./statuses";
 import type { Label, Task, TaskStatus } from "./types";
 
-type BoardCalls = Pick<TeamClient, "moveTask" | "deleteTask" | "labels" | "createLabel" | "patchLabel" | "deleteLabel" | "search">;
+type BoardCalls = Pick<TeamClient, "moveTask" | "deleteTask" | "labels" | "createLabel" | "patchLabel" | "deleteLabel" | "labelTasks" | "search">;
 
 interface World {
   tasks: Task[];
@@ -13,11 +13,12 @@ interface World {
   touch(task: Task): WrittenTask;
   changed(task: Task): void;
   statuses(): readonly Status[];
+  living(values: Task["properties"]): Task["properties"];
   publish(event: { kind: "task.deleted" | "label.deleted"; data: { id: string } } | { kind: "label.created" | "label.changed"; data: Label }): void;
 }
 
 /** Order, ties, labels and search, by the plainest of the server's rules. */
-export function demoBoard({ tasks, find, touch, changed, publish, statuses }: World): {
+export function demoBoard({ tasks, find, touch, changed, publish, statuses, living }: World): {
   calls: BoardCalls;
   shown(task: Task): Task;
   all(): Task[];
@@ -41,7 +42,7 @@ export function demoBoard({ tasks, find, touch, changed, publish, statuses }: Wo
       const waiting =
         task.blockedBy.some((id) => !done(byId.get(id))) ||
         (task.stage !== null && (kids.get(task.parentId) ?? []).some((one) => one.stage !== null && one.stage < task.stage! && !done(one)));
-      return { ...task, category: statusOf(statuses(), task.status).category, waiting, children: { total: children.length, closed: children.filter(done).length } };
+      return { ...task, properties: living(task.properties), category: statusOf(statuses(), task.status).category, waiting, children: { total: children.length, closed: children.filter(done).length } };
     };
   };
   const shown = (task: Task): Task => indexed()(task);
@@ -106,6 +107,7 @@ export function demoBoard({ tasks, find, touch, changed, publish, statuses }: Wo
         publish({ kind: "label.changed", data: { ...found } });
         return { ...found };
       },
+      labelTasks: async (_w, id) => (label(id), tasks.filter((task) => task.labelIds.includes(id)).length),
       deleteLabel: async (_w, id) => {
         labels.splice(labels.indexOf(label(id)), 1);
         for (const task of tasks) task.labelIds = task.labelIds.filter((one) => one !== id);

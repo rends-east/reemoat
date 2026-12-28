@@ -1,5 +1,6 @@
 /** Comments, mentions and history in words; no React, so the checks can run it. */
-import { dayText, todayOf } from "../ui/kit/days";
+import { today as todayIn } from "./prefs";
+import { dayText } from "../ui/kit/days";
 import { failureWords } from "./usage/model";
 import { skippedWords } from "./processes/model";
 import type { Comment, HistoryEvent, MentionType, Outcome, Run, TimelineEntry } from "./types";
@@ -115,6 +116,38 @@ export function pickedSkills(text: string): { id: string; name: string }[] {
 
 /** For drawing: a mention is its name in bold, since its address opens nothing. */
 export const shownText = (text: string): string => outsideCode(text, (part) => part.replace(LINK, (_all, name: string) => `**@${name}**`));
+
+// Code, links and bare addresses, inside which a key is part of something else.
+const UNLINKED = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|!?\[(?:[^\[\]]|\[[^\]]*\])*\]\([^)]*\)|<[^>\s]+>|[a-z][a-z0-9+.-]*:\/\/\S+|\bwww\.\S+)/i;
+
+/** A known task's key standing alone becomes a link to it, which is drawn with its title. */
+export function linkTasks(text: string, hrefOf: (key: string) => string | null): string {
+  return text
+    .split(UNLINKED)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(/(?<![\p{L}\p{N}_\-/#.@\\])[A-Z][A-Z0-9]{0,9}-\d+(?![\p{L}\p{N}_\-/])/gu, (key) => {
+            const to = hrefOf(key);
+            return to === null ? key : `[${key}](${to})`;
+          }),
+    )
+    .join("");
+}
+
+/** The tasks an `@` offers once two letters are typed: by key, then by a word of the title. */
+export function offeredTasks<T extends { key: string; title: string }>(tasks: readonly T[], query: string): T[] {
+  const needle = query.toLowerCase();
+  if (needle.length < 2) return [];
+  const keyed = tasks.filter((one) => one.key.toLowerCase().includes(needle));
+  return [...keyed, ...tasks.filter((one) => !keyed.includes(one) && one.title.toLowerCase().includes(needle))].slice(0, 5);
+}
+
+/** Puts a task's key in place of what was typed. */
+export function insertKey(draft: Draft, at: { start: number; query: string }, key: string): { draft: Draft; caret: number } {
+  const head = `${draft.text.slice(0, at.start)}${key} `;
+  return { draft: { ...draft, text: head + draft.text.slice(at.start + 1 + at.query.length).replace(/^ /, "") }, caret: head.length };
+}
 
 /** The same key while the same thing is sent again, a new one once it says something else. */
 export function keyed(draft: Draft, sending: string, fresh: () => string): Draft {
@@ -292,25 +325,31 @@ export function eventWords(event: HistoryEvent, names: Names): string {
     case "status":
       if (data["source"] === "mapping" && from !== null && to !== null) return `${who} moved it from ${names.status(from)} to ${names.status(to)} with a change of process. Nobody was started.`;
       if (data["source"] === "pr_automation" && to !== null) return `${mergedWords(data["pulls"])} moved it to ${names.status(to)}`;
-      return from === null || to === null ? `${who} changed the status` : `${who} moved it from ${names.status(from)} to ${names.status(to)}`;
+      return from === null || to === null ? `${who} changed the status` : `${who} changed status from ${names.status(from)} to ${names.status(to)}`;
     case "agent":
-      return to === null ? `${who} unassigned it` : `${who} assigned it to ${names.agent(to)}`;
+    case "person": {
+      if (to === null) return `${who} removed the assignee`;
+      if (to === event.actor.id) return `${who} assigned it to themselves`;
+      return `${who} assigned it to ${event.kind === "agent" ? names.agent(to) : names.person(to)}`;
+    }
     case "title":
-      return to === null ? `${who} renamed it` : `${who} renamed it to “${to}”`;
+      if (to === null) return `${who} renamed it`;
+      return from === null ? `${who} renamed it to “${to}”` : `${who} renamed it from “${from}” to “${to}”`;
     case "description":
       return `${who} edited the description`;
     case "project":
       // A side is absent where there was no project, or one the reader does not see.
-      if (to !== null) return `${who} moved it to ${names.project(to)}`;
-      return from === null ? `${who} changed the project` : `${who} moved it out of ${names.project(from)}`;
+      if (to !== null) return `${who} moved it to the project ${names.project(to)}`;
+      return from === null ? `${who} changed the project` : `${who} removed it from the project ${names.project(from)}`;
     case "retried":
       return `${who} retried a run`;
     case "run_cancelled":
       return `${who} stopped a run`;
-    case "priority":
-      return to === null ? `${who} changed the priority` : `${who} set the priority to ${to}`;
-    case "person":
-      return to === null ? `${who} took it from ${from === null ? "a person" : names.person(from)}` : `${who} gave it to ${names.person(to)}`;
+    case "priority": {
+      const word = (value: string): string => PRIORITY_WORD[value] ?? value;
+      if (to === null) return `${who} changed the priority`;
+      return from === null ? `${who} set the priority to ${word(to)}` : `${who} changed priority from ${word(from)} to ${word(to)}`;
+    }
     case "parent":
       if (to !== null) return `${who} made it a subtask of ${names.task(to)}`;
       return from === null ? `${who} changed the parent` : `${who} took it out of ${names.task(from)}`;
@@ -318,17 +357,34 @@ export function eventWords(event: HistoryEvent, names: Names): string {
       return typeof data["to"] === "number" ? `${who} put it in stage ${data["to"]}` : `${who} removed its stage`;
     case "blockers":
       return changed(who, data, names.task, "made it wait for", "stopped it waiting for", "changed what it waits for");
+    case "property": {
+      const name = typeof data["name"] === "string" ? data["name"] : "a property";
+      const to = typeof data["to"] === "string" ? data["to"] : null;
+      return to === null ? `${who} cleared ${name}` : `${who} set ${name} to ${data["type"] === "date" ? dayText(to, todayIn()) : to}`;
+    }
     case "labels":
-      return changed(who, data, names.label, "added", "removed", "changed the labels");
+      return changed(who, data, names.label, "added label", "removed label", "changed the labels");
     case "dates": {
-      const today = todayOf(new Date());
-      const set = (data["to"] ?? {}) as { startOn?: unknown; dueOn?: unknown };
-      const words = [typeof set.startOn === "string" ? `start ${dayText(set.startOn, today)}` : "", typeof set.dueOn === "string" ? `due ${dayText(set.dueOn, today)}` : ""].filter((one) => one !== "");
-      return words.length === 0 ? `${who} removed the dates` : `${who} set the dates: ${words.join(", ")}`;
+      const sides = (["startOn", "dueOn"] as const).filter((side) => (dateOf(data["from"], side) ?? null) !== (dateOf(data["to"], side) ?? null));
+      return `${who} ${sides.length === 0 ? "changed the dates" : sides.map((side) => dateWords(data, side)).join(" and ")}`;
     }
     default:
       return `${who} changed ${event.kind.replaceAll("_", " ")}`;
   }
+}
+
+const PRIORITY_WORD: Record<string, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
+
+const dateOf = (side: unknown, key: "startOn" | "dueOn"): string | null => {
+  const value = typeof side === "object" && side !== null ? (side as Record<string, unknown>)[key] : null;
+  return typeof value === "string" ? value : null;
+};
+
+/** What became of one of the two dates, without who did it. */
+export function dateWords(data: unknown, side: "startOn" | "dueOn"): string {
+  const to = dateOf((data as Record<string, unknown> | null)?.["to"], side);
+  const name = side === "startOn" ? "start date" : "due date";
+  return to === null ? `removed the ${name}` : `set the ${name} to ${dayText(to, todayIn())}`;
 }
 
 const pullName = (data: Record<string, unknown>): string =>
@@ -392,9 +448,8 @@ export function feedItems(entries: readonly TimelineEntry[], runs: readonly Run[
   ].sort((a, b) => a.at - b.at);
 }
 
-/** Work passed inside a squad: the history's lines of it, and a system line nobody answered. */
-export const isHandoff = (item: Item): boolean =>
-  item.kind === "event" ? item.event.kind === "squad_handoff" || item.event.kind === "squad_decision" : item.kind === "thread" && item.thread.root.system?.code === "squad_handoff" && item.thread.replies.length === 0;
+/** The filter is drawn only when both of what it tells apart are there: comments, and events or runs. */
+export const showsActivityFilter = (items: readonly Pick<Item, "kind">[]): boolean => items.some((one) => one.kind === "thread") && items.some((one) => one.kind !== "thread");
 
 export function upsertComment(entries: readonly TimelineEntry[], comment: Comment): TimelineEntry[] {
   const known = entries.some((one) => one.type === "comment" && one.comment.id === comment.id);

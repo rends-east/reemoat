@@ -110,6 +110,10 @@ export function demoTools({ owns, publish }: {
       }
       publish({ kind: "server.deleted", data: { id } });
     },
+    agents: async (_w, id) => {
+      held(id);
+      return [...links].filter(([, list]) => list.some((one) => one.serverId === id)).map(([agentId]) => agentId);
+    },
     links: async (_w, a) => (links.get(a) ?? []).map((link) => linkOf(a, link)).sort((x, y) => x.name.localeCompare(y.name)),
     put: async (_w, a, s, enabled) => {
       const link = links.get(a)?.find((one) => one.serverId === s) ?? give(a, held(s));

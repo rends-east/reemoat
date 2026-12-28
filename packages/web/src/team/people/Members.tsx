@@ -5,14 +5,14 @@ import { Dropdown } from "../../ui/bits";
 import type { MenuItem } from "../../ui/kit/menuModel";
 import { useApp } from "../context";
 import { Table, type Column } from "../../ui/kit/Table";
-import { Modal, PageBody, PersonAvatar, ProjectChecks, ROLE_NAME } from "../parts";
+import { day, Modal, PageBody, PersonAvatar, ProjectChecks, ROLE_NAME } from "../parts";
 import { memberActions, rightsOf } from "../roles";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
-import { ConfirmAct } from "../settings/kit";
+import { ConfirmAct, useAct, useServer, type Report } from "../settings/kit";
 import type { Member, Role } from "../types";
 
-export function MemberRow({ member, chosen: opened = false, manage = false }: { member: Member; chosen?: boolean; manage?: boolean }): ReactNode {
+export function MemberRow({ member, chosen: opened = false, manage = false, report = () => {} }: { member: Member; chosen?: boolean; manage?: boolean; report?: Report }): ReactNode {
   const row = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     if (opened) row.current?.scrollIntoView({ block: "center" });
@@ -26,14 +26,17 @@ export function MemberRow({ member, chosen: opened = false, manage = false }: { 
   const [chosen, setChosen] = useState<string[]>([]);
   const name = member.name || member.email || "Somebody";
   const theirs = state.projects.filter((project) => member.projects?.includes(project.id));
+  const server = useServer();
+  const [fault, act] = useAct(report);
 
   const after = (done: boolean): void => {
     if (done) void store.refreshPeople();
   };
+  const changed = (work: (w: string) => Promise<unknown>): void => void act(() => server(() => work(state.workspace?.id ?? ""))).then(after);
   const choose = (role: Role): void => {
     if (role === member.role) return;
     if (role === "guest") return place();
-    void store.act((w) => store.client.changeMember(w, member.userId, role)).then(after);
+    changed((w) => store.client.changeMember(w, member.userId, role));
   };
   const place = (): void => {
     setChosen(member.projects ?? []);
@@ -41,9 +44,7 @@ export function MemberRow({ member, chosen: opened = false, manage = false }: { 
   };
   const save = (): void => {
     setPlacing(false);
-    void store
-      .act((w) => (member.role === "guest" ? store.client.setGuestProjects(w, member.userId, chosen) : store.client.changeMember(w, member.userId, "guest", chosen)))
-      .then(after);
+    changed((w) => (member.role === "guest" ? store.client.setGuestProjects(w, member.userId, chosen) : store.client.changeMember(w, member.userId, "guest", chosen)));
   };
 
   const menu =
@@ -69,8 +70,10 @@ export function MemberRow({ member, chosen: opened = false, manage = false }: { 
         }
         note={
           <Stack gap="none">
-            <Text role="small" tone="muted" truncate>{member.email ?? "No address"}</Text>
-            {member.role === "guest" && theirs.length > 0 && <Text role="caption" tone="faint" truncate>{theirs.map((one) => one.name).join(", ")}</Text>}
+            <Text role="small" tone="muted" truncate>
+              {[member.email ?? "No address", `Joined ${day(member.joinedAt)}`, ...(member.role === "guest" && theirs.length > 0 ? [theirs.map((one) => one.name).join(", ")] : [])].join(" · ")}
+            </Text>
+            {fault !== null && <Text role="small" tone="danger" wrap>{fault}</Text>}
           </Stack>
         }
         current={opened}
@@ -111,7 +114,7 @@ export function MemberRow({ member, chosen: opened = false, manage = false }: { 
           }
         >
           <Stack gap="s">
-            {member.role !== "guest" && <Text as="p">A guest only reads the projects named here. Their agents are archived and their runs stopped.</Text>}
+            {member.role !== "guest" && <Text as="p">Sees and comments in the projects named here. Their agents are archived and their runs stopped.</Text>}
             <ProjectChecks projects={state.projects} chosen={chosen} onChange={setChosen} />
           </Stack>
         </Modal>

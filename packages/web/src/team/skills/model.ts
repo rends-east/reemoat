@@ -42,6 +42,10 @@ const WHY: Record<string, string> = {
   too_large: "it is too large",
 };
 
+/** A reason that is a whole sentence, so it is not said as "Left out: …, because …". */
+export const GITHUB_UNAVAILABLE = "GitHub's App did not answer, so the machine's git was used";
+export const GITHUB_GIT_TOO_OLD = "The machine's git is older than 2.32, so it worked by its own keys";
+
 export const whyWords = (why: string): string => WHY[why] ?? why.replaceAll("_", " ");
 
 const SKIPPED: Record<string, string> = {

@@ -5,12 +5,15 @@ import { request as httpsRequest } from "node:https";
 import { extname, join, sep } from "node:path";
 import { pipeline } from "node:stream";
 import { acceptsGzip, errorEnvelope, type ErrorStatus } from "../../../src/http.js";
+import { APP_PATH } from "./gitsetup.js";
 import { Refusal } from "./refusal.js";
 
 export interface FrontOptions {
   identityUrl: string;
   /** The built page's folder; null serves none. */
   pageDir: string | null;
+  /** The one other origin the page may post a form to: the code host's. */
+  formTarget?: string;
   /** How many proxies of the owner's stand in front; 0 believes no x-forwarded-*. */
   trustedProxyHops: number;
   onWarning: (message: string) => void;
@@ -36,13 +39,12 @@ const HOST = /^[\w.~:[\]-]{1,255}$/;
 const MAX_ADDRESS_CHARS = 64;
 const ANSWER_MS = 60_000;
 
-const PAGE_HEADERS = {
-  "content-security-policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+const pageHeaders = (formTarget: string | undefined): Record<string, string> => ({
+  "content-security-policy": `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self'${formTarget === undefined ? "" : ` ${new URL(formTarget).origin}`}; frame-ancestors 'none'`,
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",
-};
+});
 
 const TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
@@ -123,11 +125,12 @@ export class Front {
     private readonly onRenamed: (credential: string) => void,
     private readonly beforeDeletion: NonNullable<FrontOptions["beforeDeletion"]>,
     private readonly onDeleted: NonNullable<FrontOptions["onDeleted"]>,
+    private readonly headers: Record<string, string>,
   ) {}
 
   static async create(options: FrontOptions): Promise<Front> {
     const page = options.pageDir === null ? null : await realpath(options.pageDir);
-    return new Front(new URL(options.identityUrl), page, options.trustedProxyHops, options.onWarning, options.onRenamed ?? (() => {}), options.beforeDeletion ?? (async () => null), options.onDeleted ?? (async () => {}));
+    return new Front(new URL(options.identityUrl), page, options.trustedProxyHops, options.onWarning, options.onRenamed ?? (() => {}), options.beforeDeletion ?? (async () => null), options.onDeleted ?? (async () => {}), pageHeaders(options.formTarget));
   }
 
   handle(request: IncomingMessage, response: ServerResponse): void {
@@ -178,7 +181,7 @@ export class Front {
 
   private async file(path: string, request: IncomingMessage, response: ServerResponse): Promise<boolean> {
     if (this.page === null) return false;
-    const segments = path === "/" || path === SETUP_PATH || path === CONSENT_PATH ? ["team.html"] : path.slice(1).split("/");
+    const segments = path === "/" || path === SETUP_PATH || path === APP_PATH || path === CONSENT_PATH ? ["team.html"] : path.slice(1).split("/");
     if (segments.some((segment) => segment === "" || segment.startsWith("."))) return false;
     const name = (segments.at(-1) as string).toLowerCase();
     if (name.endsWith(".map") || name.endsWith(".map.gz")) return false;
@@ -187,7 +190,7 @@ export class Front {
     const packed = acceptsGzip(request.headers["accept-encoding"] as string | undefined) ? await this.within(`${plain.path}.gz`) : null;
     const sent = packed ?? plain;
     response.writeHead(200, {
-      ...PAGE_HEADERS,
+      ...this.headers,
       "content-type": TYPES[extname(name)] ?? "application/octet-stream",
       "content-length": sent.size,
       "cache-control": segments[0] === "assets" ? "public, max-age=31536000, immutable" : "no-cache",

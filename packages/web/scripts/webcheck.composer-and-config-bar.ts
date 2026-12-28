@@ -374,15 +374,11 @@ process.stdout.write("\narrow keys inside a menu that claims to be one\n");
   check("both panels take the keys", (bitsSrc.match(/onKeyDown=\{onKeyDown\}/g) ?? []).length, 2);
   check("and neither reaches for a global listener", /window\.addEventListener\("keydown"/.test(bitsSrc), false);
 
-  check("and both can hold focus themselves", (bitsSrc.match(/tabIndex=\{-1\}/g) ?? []).length, 2);
+  check("and their layer can hold focus itself", /tabIndex=\{-1\}/.test(strip(readFileSync(new URL("../../ui/src/Floating.tsx", import.meta.url), "utf8"))), true);
 
   const listCode = strip(listRaw);
   check("the list's focus calls never scroll the page", [
-    // Three that move focus for the reader: opening, restoring, and each arrow.
     (listCode.match(/\.focus\(\{ preventScroll: true \}\)/g) ?? []).length,
-    // And one that does not: the body fallback, with nothing to reveal.
     (listCode.match(/\.focus\(\)/g) ?? []).length,
-    (listCode.match(/document\.body\.focus\(\)/g) ?? []).length,
-  ], [3, 1, 1]);
-  check("and a trigger that did not survive falls back like Sheet's", /back\.isConnected/.test(listCode), true);
+  ], [1, 0]);
 }

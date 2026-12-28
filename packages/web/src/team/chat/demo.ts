@@ -14,6 +14,7 @@ export interface DemoChatDeps {
   deleted(chatId: string): void;
   ran(runId: string, last: number): void;
   stepMs: number;
+  agentName?(id: string): string | undefined;
   /** The agent that leads a project, and the project's name. */
   lead?(projectId: string): { agentId: string; title: string } | null;
   comment?(taskId: string, text: string): Promise<void>;
@@ -191,6 +192,7 @@ export function demoChat(deps: DemoChatDeps): ChatApi {
     changed: deps.changed,
     id,
     ...(deps.comment !== undefined && { comment: deps.comment }),
+    ...(deps.agentName !== undefined && { agentName: deps.agentName }),
     send: (c, text) => api.send("", c, { text, key: id("key") }),
   });
 

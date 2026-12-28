@@ -24,7 +24,8 @@ export function demoMessengers(deps: DemoMessengersDeps): MessengersApi {
   const id = (prefix: string): string => `${prefix}_demo_m${(n += 1)}`;
   const may = { remove: true, groups: true };
   const bots: Bot[] = [
-    { id: "b_demo_telegram", kind: "telegram", agentId: "g_builder", name: "Builder", handle: "acme_builder_bot", status: "active", groups: true, link: "connected", problem: null, installedBy: deps.me, linked: true, may },
+    { id: "b_demo_telegram", kind: "telegram", agentId: "g_scout", name: "Scout", handle: "acme_scout_bot", status: "active", groups: true, link: "connected", problem: null, installedBy: deps.me, linked: true, may },
+    { id: "b_demo_scout_slack", kind: "slack", agentId: "g_scout", name: "Scout", handle: "scout", status: "active", groups: false, link: "connected", problem: null, installedBy: deps.me, linked: false, may },
     { id: "b_demo_slack", kind: "slack", agentId: "g_reviewer", name: "Reviewer", handle: "reviewer", status: "active", groups: false, link: "failing", problem: "keys_rejected", installedBy: deps.me, linked: false, may },
   ];
   let links: AccountLink[] = [{ id: "l_demo", botId: "b_demo_telegram", accountName: "Rin (@rin)", at: Date.now() - 48 * HOUR }];
@@ -49,7 +50,8 @@ export function demoMessengers(deps: DemoMessengersDeps): MessengersApi {
 
   return {
     list: async () => ({ configured: true, kinds: KINDS, bots: bots.map(view) }),
-    connect: async (_w, agentId, kind, keys) => {
+    connect: async (_w, agentId, kind, keys, replace = false) => {
+      if (!replace && bots.some((one) => one.agentId === agentId && one.kind === kind && one.status === "active")) throw new ApiError(409, "bot_exists", "this agent has a bot of that kind");
       if (Object.values(keys).some((value) => value.startsWith("bad"))) throw new ApiError(400, "keys_rejected", "the messenger rejected these keys");
       return view(put(agentId, kind, "Demo"));
     },

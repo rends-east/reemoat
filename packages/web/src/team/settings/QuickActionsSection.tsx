@@ -1,177 +1,204 @@
-import { Button as KitButton, List, ListRow, SearchInput, Text, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, QuietPick, TextArea } from "@reemoat/ui";
-import { Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Button, DangerButton, Icon } from "../../ui/bits";
-import { RowActions } from "../../ui/kit/RowActions";
-import type { MenuItem } from "../../ui/kit/menuModel";
+import { Button, carried, Confirm, Empty, Foot, FootActs, FormGroup, FormRow, Grip, GrowArea, Input, List, ListRow, QuietPick, RowActions, SearchInput, Stack, Text, useReorder, type MenuItem } from "@reemoat/ui";
+import { Plus } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ApiError } from "../../http";
+import { VERBATIM_FIELD } from "../../ui/composing";
 import type { QuickAction, QuickBody } from "../chat/model";
+import { placeAt, useQuickActions, useRunnerName } from "../chat/quick";
 import { chatErrorText } from "../chat/words";
 import { useApp } from "../context";
-import { Modal } from "../parts";
+import { Runner } from "../processes/HandlerMark";
 import { rightsOf } from "../roles";
+import { go, href } from "../route";
+import { dayWords, localDay } from "../ties";
 import { SettingsBody } from "./kit";
+import { SubPage } from "./SubPage";
 
 const SCOPE = { private: "Just me", public: "Team" } as const;
+const page = (id: string): string => href.setting("quick-actions", id);
+const times = (n: number): string => `${n} ${n === 1 ? "time" : "times"}`;
 
 export function QuickActions(): ReactNode {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
   const staff = rightsOf(state.workspace?.role).settings;
-  const [actions, setActions] = useState<QuickAction[]>([]);
-  const [editing, setEditing] = useState<QuickAction | "new" | null>(null);
+  const { actions, error: unread, load } = useQuickActions();
   const [deleting, setDeleting] = useState<QuickAction | null>(null);
   const [query, setQuery] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async (): Promise<void> => {
-    try {
-      setActions(await store.client.chat.quickActions(w));
-    } catch (cause) {
-      setError(chatErrorText(cause));
-    }
-  }, [store, w]);
-  useEffect(() => void load(), [load]);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [moved, setMoved] = useState<{ of: QuickAction[]; to: QuickAction[] } | null>(null);
+  const runner = useRunnerName();
+  // Drawn where it was put until the server's list arrives.
+  const all = actions === null ? [] : moved?.of === actions ? moved.to : actions;
+  const needle = query.trim().toLowerCase();
+  const shown = all.filter((one) => `${one.title} ${one.text}`.toLowerCase().includes(needle));
+  const may = (one: QuickAction): boolean => one.visibility === "private" || staff;
+  const live = shown.filter((one) => one.status === "active");
 
-  const act = async (work: () => Promise<unknown>): Promise<boolean> => {
-    setError(null);
+  const act = async (work: () => Promise<unknown>): Promise<void> => {
+    setFailed(null);
     try {
       await work();
-      return true;
     } catch (cause) {
-      setError(chatErrorText(cause));
-      return false;
-    } finally {
-      await load();
+      setFailed(chatErrorText(cause));
     }
+    await load();
   };
-  const swap = (list: readonly QuickAction[], at: number, to: number): void =>
-    void act(async () => {
-      await store.client.chat.changeQuick(w, list[at]!.id, { position: list[to]!.position });
-      await store.client.chat.changeQuick(w, list[to]!.id, { position: list[at]!.position });
-    });
-  const runsAs = ({ target }: QuickAction): string =>
-    target === null ? "No agent" : target.type === "agent" ? (state.agents.find((one) => one.id === target.id)?.name ?? "An agent") : `Squad ${state.squads.find((one) => one.id === target.id)?.name ?? ""}`;
-  const needle = query.trim().toLowerCase();
-  const shown = [...actions.filter((one) => one.visibility === "public"), ...actions.filter((one) => one.visibility === "private")].filter((one) => `${one.title} ${one.text}`.toLowerCase().includes(needle));
+  const move = (one: QuickAction, to: number): void => {
+    const from = live.indexOf(one);
+    if (to < 0 || to >= live.length || to === from) return;
+    const next = [...shown];
+    next.splice(from, 1);
+    next.splice(to, 0, one);
+    setMoved({ of: actions!, to: next });
+    void act(() => store.client.chat.changeQuick(w, one.id, { position: placeAt(live, from, to) }));
+  };
+  const ids = live.map((one) => one.id);
+  const reorder = useReorder({
+    ids,
+    enabled: needle === "",
+    grip: true,
+    onMove: (next) => {
+      const id = carried(ids, next);
+      const one = live.find((each) => each.id === id);
+      if (one !== undefined && may(one)) move(one, next.indexOf(one.id));
+    },
+  });
 
   return (
-    <SettingsBody
-      title="Quick actions"
-      note="Short requests offered beside a chat's input and on a task. Pressing one sends its words."
-      wide
-      actions={
-        <Button size="sm" tone="primary" onClick={() => setEditing("new")}>
-          <Icon as={Plus} size={14} />
-          New quick action
-        </Button>
-      }
-    >
-      <SearchInput label="Search quick actions" placeholder="Search quick actions" value={query} onChange={setQuery} />
-      {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
-      {shown.length === 0 ? (
-        <Text tone="muted" as="p">{actions.length === 0 ? "No quick actions yet" : "No matching quick actions"}</Text>
-      ) : (
-        <List>
-          {shown.map((one) => {
-            const may = one.visibility === "private" || staff;
-            const list = actions.filter((other) => other.visibility === one.visibility);
-            const at = list.indexOf(one);
-            return (
-              <ListRow
-                key={one.id}
-                title={one.title}
-                note={
-                  <>
-                    <span className="block truncate">{one.text}</span>
-                    <span className="block truncate">{runsAs(one)} · {SCOPE[one.visibility]}</span>
-                  </>
-                }
-                {...(may && {
-                  menu: (
-                    <RowActions
-                      label={`Actions for ${one.title}`}
-                      items={[
-                        { kind: "act", label: "Edit…", onPick: () => setEditing(one) },
-                        ...(at > 0 ? ([{ kind: "act", label: "Move up", onPick: () => swap(list, at, at - 1) }] satisfies MenuItem[]) : []),
-                        ...(at < list.length - 1 ? ([{ kind: "act", label: "Move down", onPick: () => swap(list, at, at + 1) }] satisfies MenuItem[]) : []),
-                        { kind: "line" },
-                        { kind: "act", label: "Delete…", danger: true, onPick: () => setDeleting(one) },
-                      ]}
-                    />
-                  ),
-                })}
-              />
-            );
-          })}
-        </List>
-      )}
-      {editing !== null && (
-        <Form
-          key={editing === "new" ? "new" : editing.id}
-          old={editing === "new" ? null : editing}
-          staff={staff}
-          onCancel={() => setEditing(null)}
-          onSave={async (body) => {
-            const done = await act(() => (editing === "new" ? store.client.chat.createQuick(w, body) : store.client.chat.changeQuick(w, editing.id, body)));
-            if (done) setEditing(null);
-          }}
-        />
-      )}
+    <SettingsBody title="Quick actions" wide actions={<Button size="sm" kind="primary" icon={Plus} onClick={() => go(page("new"))}>New quick action</Button>}>
+      <Stack gap="s">
+        <div className="w-full sm:w-64">
+          <SearchInput label="Search quick actions" placeholder="Search quick actions" value={query} onChange={setQuery} />
+        </div>
+        {(failed ?? unread) !== null && <p role="alert"><Text role="small" tone="danger">{failed ?? unread}</Text></p>}
+        {actions !== null && shown.length === 0 && <Empty>{actions.length === 0 ? "No quick actions yet" : "No matching quick actions"}</Empty>}
+        {shown.length > 0 && (
+          <List label="Quick actions">
+            {shown.map((one) => {
+              const at = live.indexOf(one);
+              const archived = one.status === "archived";
+              const carries = may(one) && !archived && needle === "";
+              const items: MenuItem[] = [
+                { kind: "act", label: "Edit", onPick: () => go(page(one.id)) },
+                ...(archived
+                  ? ([{ kind: "act", label: "Restore", onPick: () => void act(() => store.client.chat.changeQuick(w, one.id, { status: "active" })) }] satisfies MenuItem[])
+                  : ([
+                      { kind: "act", label: "Move up", disabled: at === 0, onPick: () => move(one, at - 1) },
+                      { kind: "act", label: "Move down", disabled: at === live.length - 1, onPick: () => move(one, at + 1) },
+                      { kind: "act", label: "Archive", onPick: () => void act(() => store.client.chat.changeQuick(w, one.id, { status: "archived" })) },
+                    ] satisfies MenuItem[])),
+                { kind: "line" },
+                { kind: "act", label: "Delete…", danger: true, onPick: () => setDeleting(one) },
+              ];
+              return (
+                <div key={one.id} {...reorder.item(one.id)}>
+                  <ListRow
+                    marker={false}
+                    {...(may(one) && { href: page(one.id) })}
+                    lead={<Grip {...(carries && { label: `Move ${one.title}; arrows move it`, press: reorder.press(one.id), onStep: (by: number) => move(one, at + by) })} />}
+                    title={archived ? <Text tone="muted">{one.title}</Text> : one.title}
+                    note={<span className="block truncate">{[archived ? "Archived" : one.visibility === "private" ? SCOPE.private : "", one.text].filter((part) => part !== "").join(" · ")}</span>}
+                    menu={may(one) ? <RowActions label={`Actions for ${one.title}`} items={items} /> : <span className="absolute" />}
+                  >
+                    {one.target !== null && (
+                      <span className="relative" title={`Runs as ${runner(one)!}`}>
+                        <Runner handler={one.target} />
+                      </span>
+                    )}
+                    {one.uses > 0 && (
+                      <span className="relative" {...(one.usedAt !== null && { title: `Last used ${dayWords(localDay(one.usedAt))}` })}>
+                        <Text role="small" tone="muted">{times(one.uses)}</Text>
+                      </span>
+                    )}
+                  </ListRow>
+                </div>
+              );
+            })}
+          </List>
+        )}
+      </Stack>
       {deleting !== null && (
-        <Modal
-          title={`Delete ${deleting.title}?`}
-          onClose={() => setDeleting(null)}
-          footer={
-            <>
-              <Button size="sm" onClick={() => setDeleting(null)}>Cancel</Button>
-              <DangerButton size="sm" icon={Trash2} onClick={() => void act(() => store.client.chat.removeQuick(w, deleting.id)).then(() => setDeleting(null))}>Delete</DangerButton>
-            </>
-          }
-        >
-          <p className="text-sm">It is offered no more.</p>
-        </Modal>
+        <Confirm title={`Delete ${deleting.title}?`} confirm="Delete" danger onClose={() => setDeleting(null)} onConfirm={() => void act(() => store.client.chat.removeQuick(w, deleting.id)).then(() => setDeleting(null))}>
+          <Text as="p">It is offered no more.</Text>
+        </Confirm>
       )}
     </SettingsBody>
   );
 }
 
-function Form({ old, staff, onSave, onCancel }: { old: QuickAction | null; staff: boolean; onSave: (body: QuickBody) => Promise<void>; onCancel: () => void }): ReactNode {
+export function QuickActionPage({ id }: { id: string }): ReactNode {
   const { state } = useApp();
+  const staff = rightsOf(state.workspace?.role).settings;
+  const { actions, error } = useQuickActions();
+  const old = actions?.find((one) => one.id === id) ?? null;
+  const gone = id !== "new" && (old === null || (old.visibility === "public" && !staff));
+  if (id !== "new" && actions === null && error === null) return null;
+  if (gone) {
+    return (
+      <SubPage title="Quick action" back={href.setting("quick-actions")} name="Quick actions">
+        <Empty>{error ?? "This quick action is not here."}</Empty>
+      </SubPage>
+    );
+  }
+  return <Editing key={id} old={old} staff={staff} />;
+}
+
+function Editing({ old, staff }: { old: QuickAction | null; staff: boolean }): ReactNode {
+  const { store, state } = useApp();
+  const w = state.workspace?.id ?? "";
   const [title, setTitle] = useState(old?.title ?? "");
   const [text, setText] = useState(old?.text ?? "");
   const [visibility, setVisibility] = useState<keyof typeof SCOPE>(old?.visibility ?? "private");
   const [target, setTarget] = useState(old?.target == null ? "" : `${old.target.type}:${old.target.id}`);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ field: "runs" | "text"; words: string } | null>(null);
   const items = [
     { value: "", label: "No agent" },
-    ...state.agents.filter((one) => !one.archived).map((one) => ({ value: `agent:${one.id}`, label: one.name })),
-    ...state.squads.map((one) => ({ value: `squad:${one.id}`, label: `Squad ${one.name}` })),
+    ...state.agents.filter((one) => !one.archived).map((one) => ({ value: `agent:${one.id}`, label: one.name, adornment: <Runner handler={{ type: "agent", id: one.id }} /> })),
+    ...state.squads.map((one) => ({ value: `squad:${one.id}`, label: `Squad ${one.name}`, adornment: <Runner handler={{ type: "squad", id: one.id }} /> })),
   ];
-  const save = (): void => {
+  const leave = (): void => go(href.setting("quick-actions"));
+  const save = async (): Promise<void> => {
     const [type, id] = target.split(":");
-    void onSave({ title: title.trim(), text: text.trim(), visibility, target: target === "" ? null : { type: type as "agent" | "squad", id: id! } });
+    const body: QuickBody = { title: title.trim(), text: text.trim(), visibility, target: target === "" ? null : { type: type as "agent" | "squad", id: id! } };
+    setBusy(true);
+    setError(null);
+    try {
+      await (old === null ? store.client.chat.createQuick(w, body) : store.client.chat.changeQuick(w, old.id, body));
+      leave();
+    } catch (cause) {
+      setError({ field: ApiError.isApiError(cause) && cause.code === "invocation_not_allowed" ? "runs" : "text", words: chatErrorText(cause) });
+    }
+    setBusy(false);
   };
   return (
-    <Dialog title={old === null ? "New quick action" : "Edit quick action"} width="sm" onClose={onCancel}>
-      <DialogHead />
-      <KitForm onSubmit={save}>
-        <DialogBody>
+    <SubPage title={old === null ? "New quick action" : "Edit quick action"} back={href.setting("quick-actions")} name="Quick actions">
+        <Stack gap="s">
           <FormGroup>
-            <FormRow label="Name" field={<TextArea bare verbatim autoFocus rows={1} label="Name" placeholder="Required" maxLength={32} value={title} onChange={(next) => setTitle(next.replace(/\s+/g, " "))} />} />
-            <FormRow label="Runs as">
-              <QuietPick label="Runs as" value={target} items={items} onChange={setTarget} look="words" align="right" trigger={<span>{items.find((one) => one.value === target)?.label ?? "No agent"}</span>} />
+            <FormRow label="Name" field={<Input bare label="Name" autoFocus={old === null} placeholder="Required" maxLength={32} value={title} onChange={setTitle} />} />
+            <FormRow label="Runs as" {...(error?.field === "runs" && { error: error.words })}>
+              <QuietPick look="words" align="right" label="Runs as" value={target} items={items} onChange={(next) => (setError(null), setTarget(next))} trigger={<span>{items.find((one) => one.value === target)?.label ?? "No agent"}</span>} />
             </FormRow>
             {staff && (
               <FormRow label="Who can use it">
-                <QuietPick label="Who can use it" value={visibility} items={(Object.keys(SCOPE) as (keyof typeof SCOPE)[]).map((one) => ({ value: one, label: SCOPE[one] }))} onChange={setVisibility} look="words" align="right" trigger={<span>{SCOPE[visibility]}</span>} />
+                <QuietPick look="words" align="right" label="Who can use it" value={visibility} items={(Object.keys(SCOPE) as (keyof typeof SCOPE)[]).map((one) => ({ value: one, label: SCOPE[one] }))} onChange={setVisibility} trigger={<span>{SCOPE[visibility]}</span>} />
               </FormRow>
             )}
-            <FormRow label="Prompt" field={<TextArea bare verbatim label="Prompt" placeholder="Required" maxLength={4_000} rows={4} value={text} onChange={setText} />} />
           </FormGroup>
-        </DialogBody>
-        <DialogFoot>
-          <KitButton kind="quiet" onClick={onCancel}>Cancel</KitButton>
-          <KitButton kind="finish" type="submit" disabled={title.trim() === "" || text.trim() === ""}>Save</KitButton>
-        </DialogFoot>
-      </KitForm>
-    </Dialog>
+          <FormGroup title="Prompt">
+            <FormRow
+              whole
+              label="Prompt"
+              field={<GrowArea {...VERBATIM_FIELD} look="bare" least={8} most="none" aria-label="Prompt" placeholder="Required" maxLength={4_000} value={text} onChange={(event) => (setError(null), setText(event.target.value))} />}
+              {...(error?.field === "text" && { error: error.words })}
+            />
+          </FormGroup>
+          <Foot>
+            <Button wide kind="finish" busy={busy} disabled={title.trim() === "" || text.trim() === ""} onClick={() => void save()}>Save</Button>
+          </Foot>
+          <FootActs cancel={{ label: "Cancel", onPress: leave }} />
+        </Stack>
+    </SubPage>
   );
 }

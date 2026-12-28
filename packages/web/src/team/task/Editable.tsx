@@ -1,5 +1,5 @@
-import { Button as KitButton } from "@reemoat/ui";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button as KitButton, Inline, ProseArea, ProseBox, ProseRead, Stack, Text, GrowArea } from "@reemoat/ui";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import { IconButton } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
@@ -7,21 +7,8 @@ import { Markdown } from "../../ui/Markdown";
 import type { TextNow, TextSaved } from "../texts";
 
 const SAVE_AFTER_MS = 1500;
-/** The one box the description is read and edited in, so that the first line stays where it was. */
-const PROSE = "-mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1 text-base wrap-anywhere";
-
-function scroller(node: HTMLElement): HTMLElement | null {
-  for (let up = node.parentElement; up !== null; up = up.parentElement) if (/(auto|scroll)/.test(getComputedStyle(up).overflowY)) return up;
-  return null;
-}
-
-function fit(node: HTMLTextAreaElement): void {
-  const holder = scroller(node);
-  const kept = holder?.scrollTop ?? 0;
-  node.style.height = "auto";
-  node.style.height = `${node.scrollHeight}px`;
-  if (holder !== null) holder.scrollTop = kept;
-}
+/** The description's box stands 8 out on each side, so that its words stand under the title's. */
+const BOX = "-ml-2 w-[calc(100%+0.5rem)]";
 
 /** Where in the raw words a press on the drawn ones fell, when the text around it says so; else null. */
 function caretFor(value: string, x: number, y: number): number | null {
@@ -41,6 +28,7 @@ export function Editable({
   label,
   placeholder,
   title = false,
+  draw,
   readOnly = false,
   revision,
   onSave,
@@ -49,6 +37,8 @@ export function Editable({
   label: string;
   placeholder: string;
   title?: boolean;
+  /** How the words are written out before they are drawn: links, mentions. */
+  draw?: (text: string) => string;
   readOnly?: boolean;
   /** Of the words as they are now; the one typing began over goes with the save. */
   revision?: number;
@@ -64,19 +54,35 @@ export function Editable({
   const base = useRef(revision);
   const refused = useRef(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
-  useLayoutEffect(() => {
-    const node = field.current;
-    if (node !== null && !title) fit(node);
-  }, [draft, value, editing, title]);
-  useEffect(() => {
-    if (title) return;
-    const refit = (): void => {
-      if (field.current !== null) fit(field.current);
-    };
-    window.addEventListener("resize", refit);
-    return () => window.removeEventListener("resize", refit);
-  }, [title]);
+  const [failed, setFailed] = useState(false);
+  // What last failed is not sent again by the pause alone.
+  const tried = useRef<string | null>(null);
+  const stored = useRef(value);
+  stored.current = value;
   const caret = useRef<number | null>(null);
+  const read = useRef<HTMLDivElement | null>(null);
+  // The drawn words' height when editing began: the box never stands lower than it.
+  const drawn = useRef(0);
+  const pressing = useRef(false);
+  const leaving = useRef<(() => void) | null>(null);
+  const begin = (): void => {
+    drawn.current = read.current?.getBoundingClientRect().height ?? 0;
+    setEditing(true);
+  };
+  const shown = draw === undefined ? value : draw(value);
+  useEffect(() => {
+    if (!editing) return undefined;
+    const down = (): void => void (pressing.current = true);
+    const up = (): void => void (pressing.current = false);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, [editing]);
   useLayoutEffect(() => {
     const node = field.current;
     if (!editing || node === null || title) return;
@@ -88,7 +94,15 @@ export function Editable({
 
   const send = async (next: string): Promise<void> => {
     const saved = await save.current(title ? next.trim() : next, base.current);
-    if (saved === null || saved === undefined) return;
+    if (saved === undefined) return;
+    // Nothing typed is lost to a failure: the words go back into the field, with a way to try again.
+    if (saved === null) {
+      tried.current = next;
+      setFailed(true);
+      setDraft((typed) => typed ?? next);
+      return;
+    }
+    setFailed(false);
     if ("revision" in saved) {
       base.current = saved.revision;
       return;
@@ -117,10 +131,40 @@ export function Editable({
     if (keep && mine !== null) void send(mine);
   };
 
+  // The box keeps its height until the press that took the focus has ended, so that it lands where it was aimed.
+  const leave = (): void => {
+    const done = (): void => {
+      leaving.current?.();
+      leaving.current = null;
+      setEditing(false);
+      finish.current();
+    };
+    let timer: number | undefined;
+    const later = (): void => void (timer = window.setTimeout(done, 0));
+    if (pressing.current) window.addEventListener("pointerup", later, { capture: true, once: true });
+    else timer = window.setTimeout(done, 300);
+    leaving.current = () => {
+      window.removeEventListener("pointerup", later, true);
+      window.clearTimeout(timer);
+    };
+  };
+  const finish = useRef(commit);
+  finish.current = commit;
+  useEffect(() => () => leaving.current?.(), []);
+
+  // A page left while typing raises no blur, so what stands in the field is sent from here.
+  useEffect(
+    () => () => {
+      const next = latest.current;
+      if (next !== null && !refused.current && next !== stored.current && !(title && next.trim() === "")) void save.current(title ? next.trim() : next, base.current);
+    },
+    [title],
+  );
+
   useEffect(() => {
     if (title || draft === null || theirs !== null) return;
     const timer = window.setTimeout(() => {
-      if (latest.current !== null && latest.current !== value) void send(latest.current);
+      if (latest.current !== null && latest.current !== value && latest.current !== tried.current) void send(latest.current);
     }, SAVE_AFTER_MS);
     return () => window.clearTimeout(timer);
   }, [draft, title, value, theirs]);
@@ -128,62 +172,80 @@ export function Editable({
   if (readOnly) {
     if (title) return <h1 className="py-1 text-xl font-semibold wrap-anywhere">{value}</h1>;
     return value === "" ? null : (
-      <div className={PROSE}>
-        <Markdown text={value} finished />
+      <div className={BOX}>
+        <ProseRead>
+          <Markdown text={shown} finished />
+        </ProseRead>
       </div>
     );
   }
 
   if (!title && !editing && draft === null) {
     return (
-      <div
-        // A press on the words edits them; one on a link, or the end of a selection, does not.
-        onClick={(event) => {
-          if ((event.target as HTMLElement).closest("a, button") || !(window.getSelection()?.isCollapsed ?? true)) return;
-          caret.current = caretFor(value, event.clientX, event.clientY);
-          setEditing(true);
-        }}
-        className={`${PROSE} group/prose relative hover:bg-raised`}
-      >
-        {value === "" ? <p className="text-faint">{placeholder}</p> : <Markdown text={value} finished />}
+      <div ref={read} className={`${BOX} group/prose relative`}>
+        <ProseRead
+          // A press on the words edits them; one on a link, or the end of a selection, does not.
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest("a, button") || !(window.getSelection()?.isCollapsed ?? true)) return;
+            caret.current = caretFor(value, event.clientX, event.clientY);
+            begin();
+          }}
+        >
+          {value === "" ? <p className="text-faint">{placeholder}</p> : <Markdown text={shown} finished />}
+        </ProseRead>
         <span className="absolute top-1 right-1 opacity-0 group-hover/prose:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:hidden">
-          <IconButton icon={Pencil} label={`Edit ${label.toLowerCase()}`} size="sm" onClick={() => setEditing(true)} />
+          <IconButton icon={Pencil} label={`Edit ${label.toLowerCase()}`} size="sm" onClick={begin} />
         </span>
       </div>
     );
   }
 
-  return (
-    <div>
-      <textarea
-        {...VERBATIM_FIELD}
-        rows={1}
-        maxLength={title ? 500 : undefined}
-        value={draft ?? value}
-        aria-label={label}
-        placeholder={placeholder}
-        onChange={(event) => {
-          if (latest.current === null) base.current = revision;
-          setDraft(event.target.value);
-        }}
-        onBlur={() => {
-          setEditing(false);
-          commit();
-        }}
-        onKeyDown={(event) => {
-          if (title && event.key === "Enter") {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-        }}
-        ref={field}
-        style={title ? { fontSize: "var(--text-xl)", lineHeight: "var(--text-xl--line-height)" } : undefined}
-        className={
-          title
-            ? "-mx-2 block w-[calc(100%+1rem)] resize-none rounded-md border border-transparent bg-transparent px-2 py-1 text-xl font-semibold outline-none [field-sizing:content] hover:border-edge focus:border-edge-strong"
-            : `${PROSE} resize-none overflow-hidden bg-raised leading-[inherit] outline-none`
+  const words = draft ?? value;
+  const typing = {
+    value: words,
+    "aria-label": label,
+    placeholder,
+    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => {
+      if (latest.current === null) base.current = revision;
+      setDraft(event.target.value);
+    },
+    onFocus: () => {
+      leaving.current?.();
+      leaving.current = null;
+    },
+    onBlur: () => (title ? commit() : leave()),
+    onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (title && event.key === "Enter") {
+        event.preventDefault();
+        event.currentTarget.blur();
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        // A title is put back as it was; a description is kept and saved by leaving.
+        if (title) {
+          latest.current = null;
+          setDraft(null);
+          setFailed(false);
         }
-      />
+        event.currentTarget.blur();
+      }
+    },
+  };
+
+  return (
+    <Stack gap="2xs">
+      {title ? (
+        <div className="-ml-2">
+          <GrowArea {...VERBATIM_FIELD} {...typing} look="title" maxLength={500} ref={field} />
+        </div>
+      ) : (
+        <div className={BOX}>
+          <ProseBox text={words} from={drawn.current}>
+            <ProseArea {...VERBATIM_FIELD} {...typing} ref={field} />
+          </ProseBox>
+        </div>
+      )}
       {theirs !== null ? (
         <div role="alert" className="mt-1 rounded-md px-3 py-2 bg-fill">
           <p className="text-sm font-medium">{label} changed by somebody meanwhile</p>
@@ -191,10 +253,10 @@ export function Editable({
             {[
               ["Theirs", title ? theirs.title : theirs.description],
               ["Yours", draft ?? ""],
-            ].map(([who, words]) => (
+            ].map(([who, said]) => (
               <div key={who} className="min-w-0 rounded-md bg-raised px-2 py-1">
                 <dt className="text-2xs text-muted">{who}</dt>
-                <dd className="max-h-40 overflow-y-auto text-sm whitespace-pre-wrap wrap-anywhere">{words === "" ? "(empty)" : words}</dd>
+                <dd className="max-h-40 overflow-y-auto text-sm whitespace-pre-wrap wrap-anywhere">{said === "" ? "(empty)" : said}</dd>
               </div>
             ))}
           </dl>
@@ -204,16 +266,26 @@ export function Editable({
           </div>
         </div>
       ) : (
-        !title &&
-        draft !== null &&
-        draft !== value && (
-          <div className="mt-1 flex items-center gap-2 text-xs text-muted">
-            Not saved yet
-            <KitButton kind="secondary" onClick={commit}>Save now</KitButton>
-            <KitButton kind="quiet" onClick={() => setDraft(null)}>Discard</KitButton>
+        failed &&
+        draft !== null && (
+          <div role="alert">
+            <Inline gap="xs" controls="sm">
+              <Text role="small" tone="muted">Not saved</Text>
+              <KitButton kind="secondary" size="sm" onClick={commit}>Try again</KitButton>
+              <KitButton
+                kind="quiet"
+                size="sm"
+                onClick={() => {
+                  setFailed(false);
+                  setDraft(null);
+                }}
+              >
+                Discard
+              </KitButton>
+            </Inline>
           </div>
         )
       )}
-    </div>
+    </Stack>
   );
 }

@@ -18,7 +18,8 @@ import { go, href, shareable, useRoute } from "../route";
 import { closed, marked } from "../ties";
 import { useAllowed } from "../processes/hooks";
 import { useViews } from "../views/box";
-import { SECTION_ICON, useViewer } from "../settings/SettingsMenu";
+import { openSetting, SECTION_ICON, useViewer } from "../settings/SettingsMenu";
+import { searchSettings } from "../settings/searchIndex";
 import { sectionsFor } from "../settings/sections";
 import type { Priority, Task } from "../types";
 import { byRank, rank, rankProjects, readRecent } from "../views/recent";
@@ -305,6 +306,11 @@ export function Palette({ onClose }: { onClose: () => void }): ReactNode {
       );
       const commands = byRank([...actions, ...places], (one) => one.name, needle);
       add(commands.map((one) => one.one), commands[0]?.rank ?? 9);
+      const settings = searchSettings(needle, viewer, state.workspace?.name ?? "Workspace").filter((hit) => hit.setting !== null).slice(0, 6);
+      add(
+        settings.map((hit) => ({ id: `set:${hit.section}/${hit.setting}`, group: "Settings", lead: <Icon as={SECTION_ICON[hit.section]} size={14} />, label: hit.title, hint: hit.path, run: () => openSetting(hit) })),
+        rank(settings[0]?.title ?? "", needle) ?? 8,
+      );
       const chats = byRank(chatList ?? [], (one) => titleOf(one), needle).slice(0, 5);
       add(
         chats.map(({ one }) => ({ id: one.id, group: "Chats", lead: <Icon as={Search} size={14} />, label: titleOf(one), hint: "Chat", run: () => go(href.chat(one.id)) })),

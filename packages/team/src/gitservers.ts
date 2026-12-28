@@ -1,9 +1,9 @@
 import type pg from "pg";
-import { fields, GitFailure, items, word, type Fields, type PullData, type PullState } from "./gitapi.js";
+import { fields, GitFailure, items, repoName, word, type Fields, type PullData, type PullState } from "./gitapi.js";
 import type { Git } from "./gitconnections.js";
 import type { GitOutside } from "./gitoutside.js";
 import { applyPull, pullsChanged, type Checks } from "./gitpulls.js";
-import { repoOf } from "./gitrepos.js";
+import { coveringOf, pathName } from "./gitrepos.js";
 import type { Unit } from "./feed.js";
 import { badRequest } from "./refusal.js";
 
@@ -54,10 +54,6 @@ export async function whoAmI(outside: GitOutside, provider: ServerKind, instance
   return account;
 }
 
-/** Nested groups and all; it goes into a path only encoded. */
-const pathName = (value: unknown): string | null =>
-  typeof value === "string" && value.length <= 500 && /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+){1,20}$/.test(value) && !/(^|\/)\.{1,2}(\/|$)/.test(value) ? value : null;
-
 const moment = (value: unknown): number | null => {
   const read = typeof value === "string" ? Date.parse(value) : Number.NaN;
   return Number.isNaN(read) ? null : read;
@@ -97,10 +93,11 @@ function gitlabPull(body: Fields): PullData | null {
   };
 }
 
-function giteaPull(body: Fields): PullData | null {
-  const one = fields(body["pull_request"]);
+/** The one shape a hook's `pull_request`, a list and a reading of one are written in. */
+function giteaPull(value: unknown, repository: unknown): PullData | null {
+  const one = fields(value);
   const head = fields(one["head"]);
-  const repo = pathName(fields(body["repository"])["full_name"]);
+  const repo = pathName(repository);
   const number = whole(one["number"]);
   const updatedAt = moment(one["updated_at"]);
   const url = web(one["html_url"]);
@@ -130,9 +127,40 @@ function giteaPull(body: Fields): PullData | null {
   };
 }
 
+/** A merge request as the API writes it, which is not how a hook does. */
+function gitlabListed(one: Fields, asked: string): PullData | null {
+  const number = whole(one["iid"]);
+  const updatedAt = moment(one["updated_at"]);
+  const url = web(one["web_url"]);
+  if (number === undefined || number < 1 || updatedAt === null || url === null) return null;
+  // Its full name keeps the case the address it was asked by has lost.
+  const full = word(fields(one["references"])["full"]).split("!")[0] ?? "";
+  const repo = full.toLowerCase() === asked ? full : asked;
+  const title = word(one["title"]);
+  const draft = one["draft"] === true || one["work_in_progress"] === true || /^draft:/i.test(title);
+  const state: PullState = one["state"] === "merged" ? "merged" : one["state"] === "closed" ? "closed" : draft ? "draft" : "open";
+  return {
+    repo,
+    number,
+    title,
+    body: word(one["description"], BODY_MAX),
+    state,
+    url,
+    branch: word(one["source_branch"]),
+    headSha: word(one["sha"], 64),
+    // A fork's name is not said here.
+    headRepo: one["source_project_id"] === one["target_project_id"] ? repo : null,
+    author: word(fields(one["author"])["username"]),
+    createdAt: moment(one["created_at"]) ?? updatedAt,
+    updatedAt,
+    mergedAt: moment(one["merged_at"]),
+    closedAt: moment(one["closed_at"]),
+  };
+}
+
 type Result = "passed" | "failed" | "running";
 
-interface Check {
+export interface Check {
   repo: string;
   sha: string;
   name: string;
@@ -142,25 +170,33 @@ interface Check {
   at: number;
 }
 
-function gitlabCheck(body: Fields): Check | null {
-  const one = fields(body["object_attributes"]);
-  const repo = pathName(fields(body["project"])["path_with_namespace"]);
+function gitlabPipeline(one: Fields, repo: string, finished: unknown): Check | null {
   const sha = word(one["sha"], 64);
   const id = whole(one["id"]);
   const status = word(one["status"], 40);
-  if (repo === null || sha === "" || id === undefined || status === "") return null;
+  if (sha === "" || id === undefined || status === "") return null;
   const result: Result = status === "success" || status === "skipped" ? "passed" : status === "failed" || status === "canceled" ? "failed" : "running";
-  return { repo, sha, name: "pipeline", result, rank: id, at: result === "running" ? 0 : (moment(one["finished_at"]) ?? 0) };
+  return { repo, sha, name: "pipeline", result, rank: id, at: result === "running" ? 0 : (moment(finished) ?? 0) };
+}
+
+function gitlabCheck(body: Fields): Check | null {
+  const one = fields(body["object_attributes"]);
+  const repo = pathName(fields(body["project"])["path_with_namespace"]);
+  return repo === null ? null : gitlabPipeline(one, repo, one["finished_at"]);
+}
+
+/** A status as a hook says it in `state` and a listing in `status`. */
+function giteaStatus(one: Fields, repo: string, sha: string, said: unknown, now: number): Check | null {
+  const state = word(said, 40);
+  if (sha === "" || state === "") return null;
+  const result: Result = state === "success" || state === "warning" || state === "skipped" ? "passed" : state === "failure" || state === "error" ? "failed" : "running";
+  const at = moment(one["updated_at"]) ?? moment(one["created_at"]) ?? now;
+  return { repo, sha, name: word(one["context"], 200), result, rank: at, at };
 }
 
 function giteaCheck(body: Fields, now: number): Check | null {
   const repo = pathName(fields(body["repository"])["full_name"]);
-  const sha = word(body["sha"], 64);
-  const state = word(body["state"], 40);
-  if (repo === null || sha === "" || state === "") return null;
-  const result: Result = state === "success" || state === "warning" || state === "skipped" ? "passed" : state === "failure" || state === "error" ? "failed" : "running";
-  const at = moment(body["updated_at"]) ?? moment(body["created_at"]) ?? now;
-  return { repo, sha, name: word(body["context"], 200), result, rank: at, at };
+  return repo === null ? null : giteaStatus(body, repo, word(body["sha"], 64), body["state"], now);
 }
 
 /** A pull request's checks as the words held for its head make them; none leaves it with none. */
@@ -179,7 +215,7 @@ async function recompute(unit: Unit, connectionId: string, pull: pg.QueryResultR
   for (const link of links.rows) pullsChanged(unit, pull.workspace_id, link.task_id);
 }
 
-async function applyCheck(unit: Unit, connection: pg.QueryResultRow, check: Check): Promise<void> {
+export async function applyCheck(unit: Unit, connection: pg.QueryResultRow, check: Check): Promise<void> {
   const key = [connection.id, check.repo.toLowerCase(), check.sha, check.name];
   const old = (await unit.db.query("SELECT * FROM git_checks WHERE connection_id = $1 AND repo_key = $2 AND sha = $3 AND name = $4", key)).rows[0];
   if (old !== undefined) {
@@ -214,7 +250,7 @@ export function eventOf(provider: string, headers: Headers, body: Fields, now: n
   }
   const event = headers.get("x-gitea-event") ?? headers.get("x-forgejo-event") ?? "";
   if (event.startsWith("pull_request")) {
-    const pull = giteaPull(body);
+    const pull = giteaPull(body["pull_request"], fields(body["repository"])["full_name"]);
     return pull === null ? null : { pull, system: false };
   }
   const check = event === "status" ? giteaCheck(body, now) : null;
@@ -223,12 +259,11 @@ export function eventOf(provider: string, headers: Headers, body: Fields, now: n
 
 /** A hook of the whole server speaks of every project: it counts for a listed one that our key reads. */
 export async function systemAllowed(git: Git, connection: pg.QueryResultRow, token: string | null, repo: string): Promise<boolean | "unknown"> {
-  const host = hostOf(connection.instance_url);
-  const listed = await git.pool.query("SELECT r.value->>'url' AS url FROM workspaces w, json_array_elements(w.repos) r WHERE w.id = $1", [connection.workspace_id]);
-  const wanted = `${portless(host)}/${repo.toLowerCase()}`;
-  const named = listed.rows.some((row) => {
-    const one = repoOf(row.url);
-    return one !== null && `${one.host}/${one.repo}` === wanted;
+  const { rows: connections } = await git.pool.query("SELECT * FROM git_connections WHERE workspace_id = $1 ORDER BY created_at, id", [connection.workspace_id]);
+  const listed = (await git.pool.query("SELECT repos FROM workspaces WHERE id = $1", [connection.workspace_id])).rows[0]?.repos as { url: string }[] | undefined;
+  const named = (listed ?? []).some((one) => {
+    const covered = coveringOf(one.url, connections);
+    return covered !== null && covered.connection.id === connection.id && covered.repo.toLowerCase() === repo.toLowerCase();
   });
   if (!named) return false;
   if (token === null) return "unknown";
@@ -245,6 +280,86 @@ export async function applyEvent(unit: Unit, git: Git, connection: pg.QueryResul
   if ("check" in event) return applyCheck(unit, connection, event.check);
   const pull = await applyPull(unit, connection.workspace_id, hostOf(connection.instance_url), event.pull, connection.id, git.tell, { provider: connection.provider });
   await recompute(unit, connection.id, pull);
+}
+
+const LIST_BYTES = 10 * 1024 * 1024;
+export const PER_PAGE = 50;
+
+const projectOf = (connection: pg.QueryResultRow, repo: string): string =>
+  `${apiOf(connection.provider, connection.instance_url)}/${connection.provider === "gitlab" ? `projects/${encodeURIComponent(repo)}` : `repos/${repo}`}`;
+
+/** Whether the server says more follows, or a full page does. */
+const followed = (headers: Record<string, unknown>, read: number, size: number): boolean => /rel="next"/.test(String(headers["link"] ?? "")) || read >= size;
+
+export async function listPulls(outside: GitOutside, connection: pg.QueryResultRow, token: string, repo: string, page: number): Promise<{ pulls: PullData[]; more: boolean }> {
+  const gitlab = connection.provider === "gitlab";
+  const query = gitlab ? `merge_requests?state=all&scope=all&order_by=updated_at&sort=desc&per_page=${PER_PAGE}` : `pulls?state=all&sort=recentupdate&limit=${PER_PAGE}`;
+  const answer = await outside.page(`${projectOf(connection, repo)}/${query}&page=${page}`, keyed(connection.provider, token), LIST_BYTES);
+  const read = items(answer.body);
+  const pulls = read.map((one) => (gitlab ? gitlabListed(one, repo) : giteaPull(one, fields(fields(one["base"])["repo"])["full_name"] ?? repo)));
+  return { pulls: pulls.filter((one): one is PullData => one !== null), more: followed(answer.headers, read.length, PER_PAGE) };
+}
+
+export async function readPull(outside: GitOutside, connection: pg.QueryResultRow, token: string, repo: string, number: number, ms?: number): Promise<PullData | null> {
+  const gitlab = connection.provider === "gitlab";
+  const one = fields(await outside.read(`${projectOf(connection, repo)}/${gitlab ? "merge_requests" : "pulls"}/${number}`, keyed(connection.provider, token), ms));
+  const data = gitlab ? gitlabListed(one, repo) : giteaPull(one, fields(fields(one["base"])["repo"])["full_name"] ?? repo);
+  return data !== null && data.number === number ? data : null;
+}
+
+/** What the server says of a pull request's head now: each commit status, or GitLab's newest pipeline of it. */
+export async function readChecks(outside: GitOutside, connection: pg.QueryResultRow, token: string, pull: pg.QueryResultRow, now: number): Promise<Check[]> {
+  const repo = pull.repo_key as string;
+  const sha = pull.head_sha as string;
+  if (connection.provider === "gitlab") {
+    const read = items(await outside.read(`${projectOf(connection, repo)}/merge_requests/${pull.number}/pipelines`, keyed(connection.provider, token)));
+    const newest = read.filter((one) => one["sha"] === sha).sort((a, b) => Number(b["id"]) - Number(a["id"]))[0];
+    const check = newest === undefined ? null : gitlabPipeline(newest, repo, newest["updated_at"]);
+    return check === null ? [] : [check];
+  }
+  const said = fields(await outside.read(`${projectOf(connection, repo)}/commits/${encodeURIComponent(sha)}/status?limit=${PER_PAGE}`, keyed(connection.provider, token)));
+  return items(said["statuses"]).flatMap((one) => giteaStatus(one, repo, sha, one["status"], now) ?? []);
+}
+
+export interface Listed {
+  fullName: string;
+  htmlUrl: string;
+  cloneUrl: string;
+  sshUrl: string;
+  description: string;
+  private: boolean;
+  archived: boolean;
+  defaultBranch: string;
+}
+
+/** One page of what a token sees. Its addresses are made of ours: a server at home may call itself something else. */
+export function listedRepo(provider: string, instanceUrl: string, one: Fields): Listed | null {
+  const gitlab = provider === "gitlab";
+  const name = (gitlab ? pathName : repoName)(one[gitlab ? "path_with_namespace" : "full_name"]);
+  if (name === null) return null;
+  return {
+    fullName: name,
+    htmlUrl: `${instanceUrl}/${name}`,
+    cloneUrl: `${instanceUrl}/${name}.git`,
+    sshUrl: word(one[gitlab ? "ssh_url_to_repo" : "ssh_url"]),
+    description: word(one["description"]),
+    private: gitlab ? one["visibility"] !== "public" : one["private"] === true,
+    archived: one["archived"] === true,
+    defaultBranch: word(one["default_branch"]),
+  };
+}
+
+/** Gitea and Forgejo answer at most 50 a page. */
+export async function listRepos(outside: GitOutside, provider: ServerKind, instanceUrl: string, token: string, page: number, perPage: number): Promise<{ repositories: Listed[]; total: number | null; more: boolean }> {
+  const gitlab = provider === "gitlab";
+  const size = gitlab ? perPage : Math.min(perPage, PER_PAGE);
+  const query = gitlab ? `projects?membership=true&order_by=path&sort=asc&per_page=${size}` : `user/repos?limit=${size}`;
+  const answer = await outside.page(`${apiOf(provider, instanceUrl)}/${query}&page=${page}`, keyed(provider, token), LIST_BYTES);
+  const read = items(answer.body);
+  const said = String(answer.headers[gitlab ? "x-total" : "x-total-count"] ?? "");
+  const total = /^\d{1,9}$/.test(said) ? Number(said) : null;
+  const more = /rel="next"/.test(String(answer.headers["link"] ?? "")) || (total === null ? read.length >= size : page * size < total);
+  return { repositories: read.flatMap((one) => listedRepo(provider, instanceUrl, one) ?? []), total, more };
 }
 
 /** GitLab says no size in a hook. Null leaves what is held. */

@@ -1,4 +1,4 @@
-import { Dot, tapPad } from "@reemoat/ui";
+import { CardFacts, Dot, Stack, tapPad } from "@reemoat/ui";
 import { Check, Copy, Hourglass, UserRoundPlus } from "lucide-react";
 import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { Badge, Icon, Spinner } from "../../ui/bits";
@@ -10,6 +10,9 @@ import { CardPulls } from "../git/Marks";
 import type { PullPair } from "../git/types";
 import { nameOf, useLooks } from "../views/context";
 import { isActive, type Task } from "../types";
+import { today as todayIn } from "../prefs";
+import { ValueMark } from "../properties/marks";
+import { valueWords } from "../properties/model";
 import { WakeMark } from "../squads/marks";
 import { assigneeItems, assigneeOf } from "./Assign";
 import { menuClick, menuKey, TaskDots, type Where } from "./TaskMenu";
@@ -25,8 +28,7 @@ export interface CardCalls {
 
 interface CardProps {
   task: Task;
-  description: boolean;
-  /** Where the view shows them on the card. */
+  /** Every pull request of the task, shown whenever there is one. */
   pulls?: readonly PullPair[] | undefined;
   lifted?: boolean;
   /** Picked up by the keyboard. */
@@ -42,7 +44,7 @@ interface CardProps {
   writes?: boolean;
 }
 
-export const Card = memo(function Card({ task, description, pulls, lifted = false, chosen = false, selected, fresh = false, original = null, calls, writes = false }: CardProps): ReactNode {
+export const Card = memo(function Card({ task, pulls, lifted = false, chosen = false, selected, fresh = false, original = null, calls, writes = false }: CardProps): ReactNode {
   const looks = useLooks();
   const agentId = isActive(task.run) ? task.run?.agentId : task.agentId;
   const agent = agentId == null ? undefined : looks.agents.get(agentId);
@@ -110,7 +112,6 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
         )}
       </div>
       <p className="mt-1 line-clamp-3 text-sm font-medium wrap-anywhere">{task.title}</p>
-      {description && task.description !== "" && <p className="mt-1 line-clamp-2 text-xs text-muted">{task.description}</p>}
       {pulls !== undefined && <CardPulls pulls={pulls} />}
       {task.duplicateOf !== null && (
         <p className="mt-1 flex min-w-0 items-center gap-1 text-2xs text-muted">
@@ -118,52 +119,74 @@ export const Card = memo(function Card({ task, description, pulls, lifted = fals
           <span className="truncate">{original === null ? "Duplicate" : `Duplicate of ${original}`}</span>
         </p>
       )}
-      {(project !== undefined || labels.length > 0) && (
-        <div className="mt-2 flex h-5 min-w-0 items-center gap-1 overflow-hidden">
-          {project !== undefined && <span className="min-w-0 shrink truncate text-2xs leading-tight font-semibold text-muted">{project.name}</span>}
-          {labels.slice(0, 2).map((label) => (
-            <LabelChip key={label.id} label={label} />
-          ))}
-          {labels.length > 2 && <Badge>+{labels.length - 2}</Badge>}
-        </div>
-      )}
-      <div className="mt-2 flex min-h-7 items-center gap-2">
-        {!writes || calls === undefined ? (
-          <>
-            {face}
-            {squad !== undefined && <span className="min-w-0 flex-1 truncate text-xs text-muted">{squad.name}</span>}
-          </>
-        ) : (
-          <span className="relative flex min-w-0 shrink items-center" onPointerDown={(event) => event.stopPropagation()}>
-            <QuietPick
-              label="Assignee"
-              search
-              items={assigneeItems(looks.agentList, looks.memberList, true, true, looks.squadList)}
-              value={assigneeOf(task)}
-              onChange={(value) => calls.assign(task, value)}
-              title={face === null ? "Assign" : undefined}
-              className={`-mx-1! min-h-7! px-1! relative! ${tapPad(24)}`}
-              trigger={
-                face === null ? (
-                  <span className="inline-flex size-6 items-center justify-center rounded-full border border-dashed border-edge-strong text-muted">
-                    <Icon as={UserRoundPlus} size={14} />
-                  </span>
-                ) : (
-                  <>
-                    {face}
-                                        <span className="truncate text-xs" title={squad === undefined ? undefined : `${squad.name}, led by ${looks.agents.get(squad.leaderId)?.name ?? "an agent"}`}>
-                      {person ?? squad?.name ?? agent?.name}
-                    </span>
-                  </>
-                )
-              }
-            />
-          </span>
-        )}
-        <span className="min-w-0 flex-1" />
-        <DueDate task={task} now={Date.now()} />
-        {task.children.total > 0 && <ProgressRing done={task.children.closed} total={task.children.total} />}
+      <div className="mt-2">
+        <Stack gap="xs">
+          {(project !== undefined || labels.length > 0) && (
+            <div className="flex h-5 min-w-0 items-center gap-2 overflow-hidden">
+              {project !== undefined && <span className="min-w-0 shrink truncate text-2xs leading-tight font-semibold text-muted">{project.name}</span>}
+              {labels.slice(0, 2).map((label) => (
+                <LabelChip key={label.id} label={label} />
+              ))}
+              {labels.length > 2 && <Badge>+{labels.length - 2}</Badge>}
+            </div>
+          )}
+          <CardValues task={task} />
+          <div className="flex min-h-7 items-center gap-2">
+            {!writes || calls === undefined ? (
+              <>
+                {face}
+                {squad !== undefined && <span className="min-w-0 flex-1 truncate text-xs text-muted">{squad.name}</span>}
+              </>
+            ) : (
+              <span className="relative flex min-w-0 shrink items-center" onPointerDown={(event) => event.stopPropagation()}>
+                <QuietPick
+                  label="Assignee"
+                  search
+                  items={assigneeItems(looks.agentList, looks.memberList, true, true, looks.squadList)}
+                  value={assigneeOf(task)}
+                  onChange={(value) => calls.assign(task, value)}
+                  title={face === null ? "Assign" : undefined}
+                  className={`-mx-1! min-h-7! px-1! relative! ${tapPad(24)}`}
+                  trigger={
+                    face === null ? (
+                      <span className="inline-flex size-6 items-center justify-center rounded-full border border-dashed border-edge-strong text-muted">
+                        <Icon as={UserRoundPlus} size={14} />
+                      </span>
+                    ) : (
+                      <>
+                        {face}
+                                            <span className="truncate text-xs" title={squad === undefined ? undefined : `${squad.name}, led by ${looks.agents.get(squad.leaderId)?.name ?? "an agent"}`}>
+                          {person ?? squad?.name ?? agent?.name}
+                        </span>
+                      </>
+                    )
+                  }
+                />
+              </span>
+            )}
+            <span className="min-w-0 flex-1" />
+            <DueDate task={task} now={Date.now()} />
+            {task.children.total > 0 && <ProgressRing done={task.children.closed} total={task.children.total} />}
+          </div>
+        </Stack>
       </div>
     </article>
   );
 });
+
+/** The properties the view shows on its cards, those the task has. */
+function CardValues({ task }: { task: Task }): ReactNode {
+  const looks = useLooks();
+  const set = looks.cardFields.flatMap((property) => (task.properties?.[property.id] === undefined ? [] : [{ property, value: task.properties[property.id]! }]));
+  if (set.length === 0) return null;
+  const members = [...looks.memberList];
+  const today = todayIn();
+  return (
+    <CardFacts
+      items={set.map(({ property, value }) => {
+        const words = property.type === "checkbox" ? (value === true ? property.name : `Not ${property.name}`) : valueWords(property, value, members, today);
+        return { key: property.id, mark: <ValueMark property={property} value={value} members={members} size={12} />, words, title: `${property.name}: ${words}` };
+      })}
+    />
+  );
+}

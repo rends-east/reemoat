@@ -13,3 +13,17 @@ export function movedIn<T>(list: readonly T[], from: number, to: number): T[] {
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
 }
+
+/** `Untitled view`, then `Untitled view 2` and on, the first that is not a name already. */
+export function untitledName(taken: readonly string[]): string {
+  const base = "Untitled view";
+  let next = 1;
+  while (taken.includes(next === 1 ? base : `${base} ${next}`)) next += 1;
+  return next === 1 ? base : `${base} ${next}`;
+}
+
+/** The ids with the one at `id` moved by `by`; the same list where it cannot go. */
+export function steppedIn(list: readonly string[], id: string, by: -1 | 1): string[] {
+  const at = list.indexOf(id);
+  return movedIn(list, at, at + by);
+}

@@ -69,7 +69,7 @@ export function HandoffDialog({
         </label>
       )}
       <Disclosure first label="What they are told">
-        <pre tabIndex={0} aria-label="What they are told" className="max-h-60 overflow-auto rounded-md bg-raised p-3 text-xs whitespace-pre-wrap wrap-anywhere">{handoff.brief}</pre>
+        <pre tabIndex={0} aria-label="What they are told" className="max-h-60 overflow-auto rounded-md bg-raised p-bar-3 text-xs whitespace-pre-wrap wrap-anywhere">{handoff.brief}</pre>
       </Disclosure>
     </Modal>
   );

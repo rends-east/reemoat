@@ -1,5 +1,6 @@
 import { localDay } from "./ties";
-import type { Agent, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, ProjectFolder, Run, RunEvent, Task, TaskStatus } from "./types";
+import { seedRuns } from "./task/demoRuns";
+import type { Agent, Comment, HistoryEvent, Label, LabelColor, Machine, Priority, Project, ProjectFolder, PropertyValues, Run, RunEvent, Task, TaskStatus, TeamProperty } from "./types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -135,16 +136,19 @@ function makeRun(id: string, n: number, agentId: string, status: Run["status"], 
 }
 
 export const RUNS: Run[] = [
+  makeRun("r_quiet3", 3, "g_reviewer", "succeeded", 20 * HOUR, 13 * 60_000, { cause: "wakeup", usage: { models: [{ model: "claude-opus-5-1", input: 3_100, output: 700, cacheRead: 41_000, cacheWrite: 2_000 }], costUsd: 0.08 } }),
+  makeRun("r_said3", 3, "g_reviewer", "succeeded", 2.2 * HOUR, 9 * 60_000, { cause: "comment", text: "One thing to watch: a replayed tool call must not run twice.", usage: { models: [{ model: "claude-opus-5-1", input: 5_200, output: 1_400, cacheRead: 96_000, cacheWrite: 5_000 }], costUsd: 0.21 } }),
   makeRun("r_fail3", 3, "g_builder", "failed", 28 * HOUR, 6 * 60_000, {
+    cause: "assign",
     text: "partial",
     error: { code: "agent_exited", message: "The agent's process exited before the turn finished." },
     usage: { models: [{ model: "claude-opus-5-1", input: 6_100, output: 1_900, cacheRead: 74_000, cacheWrite: 12_000 }], costUsd: 0.19 },
   }),
-  makeRun("r_live3", 3, "g_builder", "running", 4 * 60_000, null),
+  makeRun("r_live3", 3, "g_builder", "running", 4 * 60_000, null, { cause: "comment", triggerCommentId: "c_1" }),
   makeRun("r_done7", 7, "g_reviewer", "succeeded", 5 * HOUR, 11 * 60_000, {
     usage: { models: [{ model: "", input: 4_200, output: 3_100, cacheRead: 88_000, cacheWrite: 6_400 }], costUsd: null },
     text: "Limit is in place: 10 attempts a minute per address, with a test for the 429.",
-    given: { instructions: true, skills: [{ id: "sk_review", revision: 2 }], not: [{ name: "Deploy checklist", why: "not_accepted" }] },
+    given: { instructions: true, skills: [{ id: "sk_review", revision: 2 }], not: [{ name: "Deploy checklist", why: "not_accepted" }, ...(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("github") === "read" ? [{ name: "GitHub", why: "github_unavailable" }] : [])] },
   }),
   makeRun("r_done4", 4, "g_builder", "succeeded", 2 * DAY, 9 * 60_000, { text: "Stored the last acknowledged sequence beside the session.", usage: { models: [{ model: "claude-opus-5-1", input: 18_400, output: 9_600, cacheRead: 412_000, cacheWrite: 31_000 }], costUsd: 0.84 } }),
   makeRun("r_wait5", 5, "g_builder", "waiting_folder", 3 * 60_000, null, { startedAt: null, waiting: { folder: "reemoat", by: "Reviewer" }, sessionId: null }),
@@ -160,6 +164,25 @@ const LABEL_COLOR: LabelColor[] = ["blue", "green", "orange", "purple", "red", "
 
 export const demoLabels = (): Label[] =>
   [...new Set(SEEDS.flatMap((seed) => seed.labels ?? []))].sort().map((name, index) => ({ id: `l_${name}`, name, color: LABEL_COLOR[index % LABEL_COLOR.length]! }));
+
+const own = (id: string, name: string, type: TeamProperty["type"], position: number, extra: Partial<TeamProperty> = {}): TeamProperty => ({ id, name, type, options: [], position, archived: false, ...extra });
+
+export const DEMO_PROPERTIES: TeamProperty[] = [
+  own("pr_severity", "Severity", "select", 0, { options: [{ id: "o_low", name: "Low", color: "gray" }, { id: "o_medium", name: "Medium", color: "orange" }, { id: "o_high", name: "High", color: "red" }] }),
+  own("pr_estimate", "Estimate", "number", 1),
+  own("pr_customer", "Customer", "text", 2),
+  own("pr_page", "Customer's page", "link", 3),
+  own("pr_sprint", "Sprint", "number", 4, { archived: true }),
+];
+
+const PROPERTY_VALUES: Record<number, PropertyValues> = {
+  1: { pr_severity: "o_low", pr_estimate: 2 },
+  3: { pr_severity: "o_high", pr_estimate: 5, pr_customer: "Northwind", pr_page: "https://northwind.example.com/account", pr_sprint: 14 },
+  7: { pr_severity: "o_high", pr_estimate: 3 },
+  9: { pr_severity: "o_medium", pr_customer: "Acme Freight", pr_page: "https://acme.example.com/" },
+  10: { pr_estimate: 1, pr_sprint: 14 },
+  14: { pr_severity: "o_medium", pr_estimate: 8 },
+};
 
 export function tasks(): Task[] {
   return SEEDS.map((seed) => {
@@ -187,6 +210,7 @@ export function tasks(): Task[] {
       hiddenBlockers: 0,
       waiting: false,
       labelIds: (seed.labels ?? []).map((name) => `l_${name}`),
+      properties: { ...PROPERTY_VALUES[seed.n] },
       startOn: null,
       dueOn: seed.due === undefined ? null : localDay(T0 + seed.due * DAY),
       position: seed.n,
@@ -231,6 +255,8 @@ export function seedEvents(): Map<string, RunEvent[]> {
   const answered = (run: string): { kind: string; data: unknown } => text(RUNS.find((one) => one.id === run)!.text ?? "", "z");
   const ended = { kind: "turn_end", data: { stopReason: "end_turn", usage: null } };
   return new Map([
+    make("r_quiet3", [call("q1", "read", "Read src/session/resume.ts"), call("q2", "search", "Search for replay( across src"), call("q3", "execute", "Run pnpm typecheck"), ended]),
+    make("r_said3", [call("s1", "read", "Read src/session/registry.ts"), answered("r_said3"), ended]),
     make("r_live3", LIVE_SCRIPT.slice(0, 3)),
     make("r_fail3", [call("f1", "read", "Read src/session/resume.ts"), answered("r_fail3")]),
     make("r_done7", [
@@ -261,7 +287,7 @@ export const COMMENTS: Comment[] = [
     parentId: "c_1", editedAt: T0 - 24 * HOUR, subtaskIds: [taskId(4)], reactions: [{ emoji: "👍", by: [{ type: "person", id: ME }, { type: "agent", id: "g_builder" }] }],
   }),
   said("c_s", { type: "system", id: "system" }, 24 * HOUR, "", { parentId: "c_1", kind: "system", system: { code: "run_failed", runId: "r_fail3", detail: { code: "agent_exited", message: "the agent's process exited" } } }),
-  said("c_4", reviewer, 2 * HOUR, "One thing to watch: a replayed tool call must not run twice.", { kind: "progress_update" }),
+  said("c_4", reviewer, 2 * HOUR, "One thing to watch: a replayed tool call must not run twice.", { kind: "progress_update", runId: "r_said3" }),
   said("c_q", builder, 70 * 60_000, "Which way should a restarted turn be shown?", {
     question: { question: "Which way should a restarted turn be shown?", options: ["A divider in the transcript", "A badge on the turn", "Nothing"], multiple: false, note: "The divider takes one more event kind.", agentId: "g_builder", answer: null },
   }),
@@ -276,8 +302,21 @@ export const COMMENTS: Comment[] = [
 
 export const HISTORY: (HistoryEvent & { taskId: string })[] = [
   { type: "event", id: "h_1", taskId: taskId(3), at: T0 - 3 * DAY, kind: "created", actor: rin, data: {} },
-  { type: "event", id: "h_2", taskId: taskId(3), at: T0 - 28 * HOUR, kind: "agent", actor: rin, data: { from: null, to: "g_builder" } },
+  { type: "event", id: "h_p1", taskId: taskId(3), at: T0 - 2.9 * DAY, kind: "priority", actor: rin, data: { from: "none", to: "medium" } },
+  { type: "event", id: "h_p2", taskId: taskId(3), at: T0 - 2.8 * DAY, kind: "priority", actor: rin, data: { from: "medium", to: "high" } },
+  { type: "event", id: "h_l1", taskId: taskId(3), at: T0 - 2.4 * DAY, kind: "labels", actor: mira, data: { from: [], to: ["l_reliability"] } },
+  { type: "event", id: "h_l2", taskId: taskId(3), at: T0 - 2.4 * DAY + 60_000, kind: "labels", actor: mira, data: { from: ["l_reliability"], to: ["l_reliability", "l_sessions"] } },
+  { type: "event", id: "h_o1", taskId: taskId(3), at: T0 - 2.2 * DAY, kind: "property", actor: rin, data: { propertyId: "pr_severity", name: "Severity", type: "select", from: null, to: "High" } },
+  { type: "event", id: "h_b", taskId: taskId(3), at: T0 - 2 * DAY, kind: "status", actor: rin, data: { from: "backlog", to: "todo" } },
+  { type: "event", id: "h_2", taskId: taskId(3), at: T0 - 29 * HOUR, kind: "agent", actor: rin, data: { from: null, to: "g_builder" } },
+  { type: "event", id: "h_q1", taskId: taskId(3), at: T0 - 22 * HOUR, kind: "description", actor: mira, data: {} },
+  { type: "event", id: "h_q2", taskId: taskId(3), at: T0 - 21 * HOUR, kind: "dates", actor: rin, data: { from: { startOn: null, dueOn: null }, to: { startOn: null, dueOn: localDay(T0 + 2 * DAY) } } },
+  { type: "event", id: "h_r1", taskId: taskId(3), at: T0 - 6 * HOUR, kind: "title", actor: mira, data: { from: "Resume sessions after a restart", to: "Resume an interrupted turn after the daemon restarts" } },
+  { type: "event", id: "h_r2", taskId: taskId(3), at: T0 - 5.8 * HOUR, kind: "priority", actor: rin, data: { from: "high", to: "medium" } },
+  { type: "event", id: "h_r3", taskId: taskId(3), at: T0 - 5.7 * HOUR, kind: "priority", actor: rin, data: { from: "medium", to: "urgent" } },
   { type: "event", id: "h_3", taskId: taskId(3), at: T0 - 5 * 60_000, kind: "status", actor: rin, data: { from: "todo", to: "in_progress" } },
   { type: "event", id: "h_4", taskId: taskId(16), at: T0 - 19 * DAY, kind: "created", actor: rin, data: {} },
   { type: "event", id: "h_5", taskId: taskId(16), at: T0 - 18 * DAY, kind: "duplicate", actor: rin, data: { to: taskId(15) } },
 ];
+
+seedRuns(RUNS, HISTORY);

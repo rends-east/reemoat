@@ -1,11 +1,11 @@
 import { CalendarDays, Plus } from "lucide-react";
+import { today as todayIn } from "../prefs";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { FormGroup, FormRow } from "@reemoat/ui";
 import { Icon } from "../../ui/bits";
 import { ActionMenu, type MenuItem } from "../../ui/kit/ActionMenu";
 import { Calendar } from "../../ui/kit/Calendar";
 import { DayField } from "../../ui/kit/DayField";
-import { todayOf } from "../../ui/kit/days";
 import { Popover } from "../../ui/kit/Popover";
 import { QuietPick } from "../../ui/kit/QuietPick";
 import { ProjectProcess } from "../processes/ProjectProcess";
@@ -39,7 +39,7 @@ export function ProjectProps({
   /** Act rows at the end of the card on a phone. */
   tail?: ReactNode;
 }): ReactNode {
-  const today = todayOf(new Date());
+  const today = todayIn();
   const [menu, setMenu] = useState(false);
   const [picking, setPicking] = useState<"startOn" | "dueOn" | null>(null);
   const adder = useRef<HTMLButtonElement | null>(null);

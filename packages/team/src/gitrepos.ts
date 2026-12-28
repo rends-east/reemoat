@@ -27,30 +27,91 @@ export interface GithubSettings {
   autoLink: boolean;
   sidebar: boolean;
   mergeStatus: string;
+  /** Missing means the App. */
+  agentsAs?: "app" | "machine";
 }
 
-/** The host and `owner/name`, lower case, of an http, ssh or short ssh address; null for any other. */
-export function repoOf(url: string): { host: string; repo: string } | null {
-  let host: string;
-  let path: string;
+/** An http, ssh or short ssh address taken apart, its path's case kept; null for any other. */
+function placeOf(url: string): { web: boolean; authority: string; host: string; path: string } | null {
+  let [web, authority, host, path] = [false, "", "", ""];
   const short = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(\S+)$/.exec(url);
   if (short !== null) [host, path] = [short[1] as string, short[2] as string];
   else {
     try {
       const parsed = new URL(url);
       if (!["http:", "https:", "ssh:", "git:"].includes(parsed.protocol)) return null;
-      [host, path] = [parsed.hostname, parsed.pathname];
+      [web, authority, host, path] = [parsed.protocol.startsWith("http"), parsed.host, parsed.hostname, parsed.pathname];
     } catch {
       return null;
     }
   }
   const repo = path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
-  return host !== "" && repo !== "" ? { host: host.toLowerCase(), repo: repo.toLowerCase() } : null;
+  return host !== "" && repo !== "" ? { web, authority: authority.toLowerCase(), host: host.toLowerCase(), path: repo } : null;
 }
+
+/** The host and `owner/name`, lower case. */
+export function repoOf(url: string): { host: string; repo: string } | null {
+  const at = placeOf(url);
+  return at === null ? null : { host: at.host, repo: at.path.toLowerCase() };
+}
+
+/** Nested groups and all; it goes into a path only encoded. */
+export const pathName = (value: unknown): string | null =>
+  typeof value === "string" && value.length <= 500 && /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+){1,20}$/.test(value) && !/(^|\/)\.{1,2}(\/|$)/.test(value) ? value : null;
+
+/** The repository's name on the server at `instanceUrl`, case kept; null for an address of another. The port is not weighed. */
+export function repoOn(url: string, instanceUrl: string): string | null {
+  const at = placeOf(url);
+  const server = new URL(instanceUrl);
+  if (at === null || at.host !== server.hostname.toLowerCase()) return null;
+  const folder = at.web ? server.pathname.replace(/^\/+|\/+$/g, "") : "";
+  if (folder === "") return pathName(at.path);
+  return at.path.toLowerCase().startsWith(`${folder.toLowerCase()}/`) ? pathName(at.path.slice(folder.length + 1)) : null;
+}
+
+/** The host name decides; of several, the one whose port is the http address's too, else the oldest, as they are given. */
+export function coveringOf<T extends pg.QueryResultRow>(url: string, connections: T[]): { connection: T; repo: string } | null {
+  const found = connections.flatMap((connection) => {
+    const repo = repoOn(url, connection.instance_url);
+    // Only GitLab has groups within groups.
+    return repo === null || (connection.provider !== "gitlab" && repo.split("/").length !== 2) ? [] : [{ connection, repo }];
+  });
+  const at = placeOf(url);
+  const exact = at?.web === true ? found.filter((one) => new URL(one.connection.instance_url).host.toLowerCase() === at.authority) : [];
+  // The longer folder is the nearer one.
+  return exact.sort((a, b) => b.connection.instance_url.length - a.connection.instance_url.length)[0] ?? found[0] ?? null;
+}
+
+/** `owner/name` as the address spells it, and the host. */
+export function namedBy(url: string): { host: string; shown: string; path: string } | null {
+  const at = placeOf(url);
+  // Only an http address's port is the server's own.
+  return at === null ? null : { host: at.host, shown: at.web ? at.authority : at.host, path: at.path };
+}
+
+/** A name or password in an address; `git@host:path` and `ssh://git@` name only the login. */
+function holdsSecret(url: string): boolean {
+  if (!URL.canParse(url) || !url.includes("://")) return false;
+  const { protocol, username, password } = new URL(url);
+  return password !== "" || (protocol !== "ssh:" && username !== "");
+}
+
+/** One stored before that was refused: its password never reaches a prompt. */
+export function bare(url: string): string {
+  return /^https?:/i.test(url) ? url.replace(/^(https?:\/\/)[^/?#]*@/i, "$1") : url;
+}
+
+const keyOf = (url: string): string => {
+  const at = repoOf(url);
+  return at === null ? url : `${at.host}/${at.repo}`;
+};
+
+const listedTwice = (): Refusal => new Refusal(409, "repo_listed", "that repository is listed already");
 
 function address(value: unknown): string {
   const url = typeof value === "string" ? clean(value).trim() : "";
   if (url === "" || url.length > URL_MAX || /\s/.test(url) || repoOf(url) === null) throw badRequest("url must be an http, https or ssh address of a repository");
+  if (holdsSecret(url)) throw badRequest("url must not hold a name and password");
   return url;
 }
 
@@ -76,7 +137,7 @@ function paths(value: unknown): string[] | null {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The whole list; a repeated address is dropped. */
+/** The whole list; one repository stands in it once, however it is spelled. */
 export function reposOf(value: unknown): Repo[] {
   if (!Array.isArray(value) || value.length > REPOS_MAX) throw badRequest(`repos is a list of at most ${REPOS_MAX}`);
   const held = new Map<string, Repo>();
@@ -85,22 +146,28 @@ export function reposOf(value: unknown): Repo[] {
     const url = address(one["url"]);
     const description = words(one["description"], "description", TEXT_MAX);
     const sparse = paths(one["sparsePaths"]);
-    if (!held.has(url)) held.set(url, { url, ...(description === null ? {} : { description }), ...(sparse === null ? {} : { sparsePaths: sparse }) });
+    if (held.has(keyOf(url))) throw listedTwice();
+    held.set(keyOf(url), { url, ...(description === null ? {} : { description }), ...(sparse === null ? {} : { sparsePaths: sparse }) });
   }
   return [...held.values()];
 }
 
 /** Replaced whole; what is not said is as it was at first. */
 export function githubOf(value: unknown): GithubSettings {
-  if (!isObject(value)) throw badRequest("github is {enabled, autoLink, sidebar, mergeStatus}");
+  if (!isObject(value)) throw badRequest("github is {enabled, autoLink, sidebar, mergeStatus, agentsAs}");
   const on = (key: string): boolean => {
     const read = value[key] ?? true;
     if (typeof read !== "boolean") throw badRequest(`github.${key} must be true or false`);
     return read;
   };
   const status = value["mergeStatus"] ?? "done";
-  return { enabled: on("enabled"), autoLink: on("autoLink"), sidebar: on("sidebar"), mergeStatus: typeof status === "string" && STATUS_KEY.test(status) ? status : "none" };
+  if (typeof status !== "string" || !STATUS_KEY.test(status)) throw badMergeStatus();
+  const as = value["agentsAs"] ?? undefined;
+  if (as !== undefined && as !== "app" && as !== "machine") throw badRequest('github.agentsAs is "app" or "machine"');
+  return { enabled: on("enabled"), autoLink: on("autoLink"), sidebar: on("sidebar"), mergeStatus: status, ...(as === undefined ? {} : { agentsAs: as }) };
 }
+
+export const badMergeStatus = (): Refusal => new Refusal(400, "bad_merge_status", "mergeStatus is a started or done status, or none");
 
 /** Whether a merge may move a task there: a live status of work begun or done, the workspace's own too, but not `blocked`. */
 export async function mayMoveTo(db: pg.PoolClient, workspaceId: string, key: string): Promise<boolean> {
@@ -111,21 +178,28 @@ export async function settingsOf(db: pg.PoolClient, workspaceId: string): Promis
   return (await db.query("SELECT prefix, github FROM workspaces WHERE id = $1", [workspaceId])).rows[0] as { prefix: string; github: GithubSettings };
 }
 
-/** What a run is told of where the code is: the project's repositories, else the workspace's. */
-export async function repoLines(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<string[]> {
+/** The project's repositories, else the workspace's. */
+async function toldOf(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<Record<string, unknown>[]> {
   const own =
     projectId === null
       ? []
       : (await db.query('SELECT url, ref, default_branch AS "defaultBranch", sparse_paths AS "sparsePaths", label AS description FROM project_resources WHERE project_id = $1 ORDER BY ord', [projectId])).rows;
   const listed = own.length > 0 ? own : ((await db.query("SELECT repos FROM workspaces WHERE id = $1", [workspaceId])).rows[0].repos as Record<string, unknown>[]);
-  return listed.map((one) => {
+  return listed;
+}
+
+export const repoUrls = async (db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<string[]> => (await toldOf(db, workspaceId, projectId)).map((one) => String(one["url"]));
+
+/** What a run is told of where the code is. */
+export async function repoLines(db: pg.PoolClient, workspaceId: string, projectId: string | null): Promise<string[]> {
+  return (await toldOf(db, workspaceId, projectId)).map((one) => {
     const more = [
       one["description"] ? String(one["description"]) : "",
       one["ref"] ? `at ${String(one["ref"])}` : "",
       one["defaultBranch"] ? `default branch ${String(one["defaultBranch"])}` : "",
       Array.isArray(one["sparsePaths"]) ? `only ${one["sparsePaths"].join(", ")}` : "",
     ].filter((part) => part !== "");
-    return `- ${String(one["url"])}${more.length === 0 ? "" : ` (${more.join("; ")})`}`;
+    return `- ${bare(String(one["url"]))}${more.length === 0 ? "" : ` (${more.join("; ")})`}`;
   });
 }
 
@@ -169,11 +243,13 @@ const COLUMNS: [string, string, (value: unknown) => unknown][] = [
 
 /** The same repository at the same ref, under one name or another, is the same resource. */
 async function unrepeated(unit: Unit, projectId: string, id: string): Promise<void> {
-  const twice = await unit.db.query(
-    "SELECT 1 FROM project_resources a JOIN project_resources b ON b.project_id = a.project_id AND b.id <> a.id AND b.url = a.url AND b.ref IS NOT DISTINCT FROM a.ref WHERE a.id = $1 AND a.project_id = $2",
-    [id, projectId],
-  );
-  if (twice.rowCount !== 0) throw new Refusal(409, "resource_exists", "the project has that repository already");
+  const { rows } = await unit.db.query("SELECT id, url, ref FROM project_resources WHERE project_id = $1", [projectId]);
+  const own = rows.find((row) => row.id === id);
+  if (own === undefined) return;
+  const twin = rows.find((row) => row.id !== id && row.ref === own.ref && keyOf(row.url) === keyOf(own.url));
+  if (twin === undefined) return;
+  if (twin.url === own.url) throw new Refusal(409, "resource_exists", "the project has that repository already");
+  throw listedTwice();
 }
 
 async function changing<T>(feed: Feed, workspaceId: string, userId: string, projectId: string, work: (unit: Unit) => Promise<T>): Promise<T> {

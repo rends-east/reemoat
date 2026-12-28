@@ -4,7 +4,8 @@ import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { enter } from "./feed.js";
 import { ask, fields, GitFailure, items, word, type Fields } from "./gitapi.js";
-import { gitChanged, type Git } from "./gitconnections.js";
+import { coverage, coveredBy, gitChanged, type Covered, type Git } from "./gitconnections.js";
+import { settingsOf } from "./gitrepos.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { need, requireSight } from "./sight.js";
 
@@ -15,10 +16,13 @@ const PROOF_MS = 10 * 60_000;
 const SPARE_MS = 5 * 60_000;
 const VERIFY_MS = 15_000;
 const MISSING_WAIT_MS = 2_000;
-const MISSING_KEPT_MS = 60_000;
+const PERMISSIONS_KEPT_MS = 10_000;
+const ABOUT_KEPT_MS = 60_000;
 const PAGES = 20;
 const reading = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 const NEEDED = ["metadata", "pull_requests", "checks", "statuses"];
+/** What an agent's key is asked for to write. */
+const WRITES = ["contents", "pull_requests"];
 
 export interface AppSettings {
   appId?: string | null;
@@ -39,6 +43,26 @@ interface Missing {
   permissionsUrl?: string;
 }
 
+interface Permitted {
+  permissions: Fields;
+  url: string;
+}
+
+interface About {
+  permissions: Fields;
+  owner: string;
+  organization: boolean;
+}
+
+/** What the App itself does not ask to write; an installation can allow no more than it asks. */
+export const appLacks = (about: About | null): string[] => (about === null ? [] : WRITES.filter((name) => about.permissions[name] !== "write"));
+
+export function permissionsPage(git: Git, about: About | null): string | undefined {
+  if (about === null || appLacks(about).length === 0 || (about.organization && about.owner === "")) return undefined;
+  const at = about.organization ? `/organizations/${encodeURIComponent(about.owner)}` : "";
+  return `${git.webUrl}${at}/settings/apps/${encodeURIComponent(git.app.slug)}/permissions`;
+}
+
 interface Signed {
   w: string;
   u: string;
@@ -55,48 +79,74 @@ interface Choice {
   avatarUrl: string;
 }
 
-export class GitApp {
-  private readonly tokens = new Map<number, Held>();
-  private readonly missed = new Map<number, { at: number; said: Missing }>();
+interface Armed {
+  settings: AppSettings;
+  key: KeyObject | null;
+}
 
-  private constructor(
-    private readonly settings: AppSettings,
-    private readonly key: KeyObject | null,
-  ) {}
+const parsed = (settings: AppSettings): Armed => {
+  const pem = settings.privateKey?.trim();
+  return { settings, key: pem ? createPrivateKey(pem.includes("\n") ? pem : pem.replace(/\\n/g, "\n")) : null };
+};
+
+const whole = ({ settings: { appId, slug, clientId, clientSecret, webhookSecret }, key }: Armed): boolean =>
+  !!appId && key !== null && !!slug && !!clientId && !!clientSecret && !!webhookSecret;
+
+export class GitApp {
+  private armed: Armed;
+  private readonly tokens = new Map<number, Held>();
+  private readonly permitted = new Map<number, { at: number; said: Permitted }>();
+  private said: { at: number; about: About } | null = null;
+  private bot: { slug: string; id: number } | null = null;
+
+  private constructor(private readonly variables: Armed) {
+    this.armed = variables;
+  }
 
   /** A key that does not parse stops the start. */
   static create(settings: AppSettings | undefined): GitApp {
-    const pem = settings?.privateKey?.trim();
-    let key: KeyObject | null = null;
-    if (pem) {
-      try {
-        key = createPrivateKey(pem.includes("\n") ? pem : pem.replace(/\\n/g, "\n"));
-      } catch {
-        throw new Error("REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY is not a private key in PEM");
-      }
+    try {
+      return new GitApp(parsed(settings ?? {}));
+    } catch {
+      throw new Error("REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY is not a private key in PEM");
     }
-    return new GitApp(settings ?? {}, key);
+  }
+
+  /** The App made from the page, which counts unless the variables are whole; throws for a key that does not parse. */
+  adopt(stored: AppSettings | null): void {
+    this.armed = stored === null || whole(this.variables) ? this.variables : parsed(stored);
+    this.tokens.clear();
+    this.permitted.clear();
+    this.said = null;
+  }
+
+  get fromSettings(): boolean {
+    return whole(this.variables);
+  }
+
+  get slug(): string {
+    return this.armed.settings.slug ?? "";
   }
 
   get browses(): boolean {
-    return !!this.settings.appId && this.key !== null;
+    return !!this.armed.settings.appId && this.armed.key !== null;
   }
 
   get connects(): boolean {
-    const { slug, clientId, clientSecret, webhookSecret } = this.settings;
-    return this.browses && !!slug && !!clientId && !!clientSecret && !!webhookSecret;
+    return whole(this.armed);
   }
 
   get webhookSecret(): string | null {
-    return this.settings.webhookSecret || null;
+    return this.armed.settings.webhookSecret || null;
   }
 
   jwt(now: number): string {
-    if (this.key === null || !this.settings.appId) throw new GitFailure("unauthorized");
+    const { key, settings } = this.armed;
+    if (key === null || !settings.appId) throw new GitFailure("unauthorized");
     const part = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString("base64url");
     const seconds = Math.floor(now / 1_000);
-    const said = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iat: seconds - 60, exp: seconds + 540, iss: this.settings.appId })}`;
-    return `${said}.${sign("sha256", Buffer.from(said), this.key).toString("base64url")}`;
+    const said = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iat: seconds - 60, exp: seconds + 540, iss: settings.appId })}`;
+    return `${said}.${sign("sha256", Buffer.from(said), key).toString("base64url")}`;
   }
 
   /** One token an installation, asked for once however many wait for it. */
@@ -129,7 +179,7 @@ export class GitApp {
   }
 
   private mac(kind: string, payload: string): string {
-    return createHmac("sha256", this.settings.webhookSecret ?? "").update(`reemoat-git-${kind}\n${payload}`).digest("base64url");
+    return createHmac("sha256", this.armed.settings.webhookSecret ?? "").update(`reemoat-git-${kind}\n${payload}`).digest("base64url");
   }
 
   seal(kind: "state" | "proof", value: Signed): string {
@@ -138,7 +188,7 @@ export class GitApp {
   }
 
   open(kind: "state" | "proof", text: unknown, now: number): Signed | null {
-    if (typeof text !== "string" || text.length > 20_000 || !this.settings.webhookSecret) return null;
+    if (typeof text !== "string" || text.length > 20_000 || !this.armed.settings.webhookSecret) return null;
     const [payload = "", mac = ""] = text.split(".");
     const [given, wanted] = [Buffer.from(mac), Buffer.from(this.mac(kind, payload))];
     if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return null;
@@ -151,43 +201,77 @@ export class GitApp {
   }
 
   installUrl(web: string, state: string): string {
-    return `${web}/apps/${encodeURIComponent(this.settings.slug ?? "")}/installations/new?state=${encodeURIComponent(state)}`;
+    return `${web}/apps/${encodeURIComponent(this.armed.settings.slug ?? "")}/installations/new?state=${encodeURIComponent(state)}`;
   }
 
   authorizeUrl(web: string, state: string): string {
-    return `${web}/login/oauth/authorize?client_id=${encodeURIComponent(this.settings.clientId ?? "")}&state=${encodeURIComponent(state)}`;
+    return `${web}/login/oauth/authorize?client_id=${encodeURIComponent(this.armed.settings.clientId ?? "")}&state=${encodeURIComponent(state)}`;
   }
 
   async userToken(git: Git, code: string, ms: number): Promise<string> {
-    const body = { client_id: this.settings.clientId, client_secret: this.settings.clientSecret, code };
+    const body = { client_id: this.armed.settings.clientId, client_secret: this.armed.settings.clientSecret, code };
     const token = fields((await ask(git.webUrl, "/login/oauth/access_token", null, { method: "POST", body, ms })).body)["access_token"];
     if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token)) throw new GitFailure("unauthorized");
     return token;
   }
 
   async revoke(git: Git, token: string): Promise<void> {
-    const basic = `Basic ${Buffer.from(`${this.settings.clientId}:${this.settings.clientSecret}`).toString("base64")}`;
-    await ask(git.apiUrl, `/applications/${encodeURIComponent(this.settings.clientId ?? "")}/token`, null, { method: "DELETE", body: { access_token: token }, authorization: basic }).catch(() => {
+    const basic = `Basic ${Buffer.from(`${this.armed.settings.clientId}:${this.armed.settings.clientSecret}`).toString("base64")}`;
+    await ask(git.apiUrl, `/applications/${encodeURIComponent(this.armed.settings.clientId ?? "")}/token`, null, { method: "DELETE", body: { access_token: token }, authorization: basic }).catch(() => {
       git.onWarning("git: a person's sign-in could not be revoked");
     });
   }
 
-  /** Waits two seconds at most and says nothing where GitHub does not. */
-  async missing(git: Git, installationId: number): Promise<Missing> {
+  /** What an installation allows now; waits two seconds at most. */
+  async permissions(git: Git, installationId: number): Promise<Permitted> {
     const now = git.feed.now();
-    const kept = this.missed.get(installationId);
-    if (kept !== undefined && kept.at > now - MISSING_KEPT_MS) return kept.said;
+    const kept = this.permitted.get(installationId);
+    if (kept !== undefined && kept.at > now - PERMISSIONS_KEPT_MS) return kept.said;
+    const read = fields((await ask(git.apiUrl, `/app/installations/${installationId}`, this.jwt(now), { ms: MISSING_WAIT_MS })).body);
+    const said: Permitted = { permissions: fields(read["permissions"]), url: word(read["html_url"]) };
+    this.permitted.set(installationId, { at: now, said });
+    return said;
+  }
+
+  /** Says nothing where GitHub does not. */
+  async missing(git: Git, installationId: number, writes: string[] = []): Promise<Missing> {
     try {
-      const read = fields((await ask(git.apiUrl, `/app/installations/${installationId}`, this.jwt(now), { ms: MISSING_WAIT_MS })).body);
-      const given = fields(read["permissions"]);
-      const lacking = NEEDED.filter((name) => given[name] !== "read" && given[name] !== "write");
-      const url = word(read["html_url"]);
-      const said: Missing = lacking.length === 0 ? {} : { missingPermissions: lacking, ...(/^https?:\/\//.test(url) ? { permissionsUrl: url } : {}) };
-      this.missed.set(installationId, { at: now, said });
-      return said;
+      const { permissions, url } = await this.permissions(git, installationId);
+      const lacking = [...new Set([...writes.filter((name) => permissions[name] !== "write"), ...NEEDED.filter((name) => permissions[name] !== "read" && permissions[name] !== "write")])];
+      return lacking.length === 0 ? {} : { missingPermissions: lacking, ...(/^https?:\/\//.test(url) ? { permissionsUrl: url } : {}) };
     } catch (error) {
       if (!(error instanceof GitFailure)) throw error;
       return {};
+    }
+  }
+
+  /** The App's own permissions and owner; null where GitHub does not say in two seconds. */
+  async about(git: Git): Promise<About | null> {
+    const now = git.feed.now();
+    if (this.said !== null && this.said.at > now - ABOUT_KEPT_MS) return this.said.about;
+    try {
+      const read = fields((await ask(git.apiUrl, "/app", this.jwt(now), { ms: MISSING_WAIT_MS })).body);
+      const owner = fields(read["owner"]);
+      const about: About = { permissions: fields(read["permissions"]), owner: word(owner["login"], 200), organization: owner["type"] === "Organization" };
+      this.said = { at: now, about };
+      return about;
+    } catch (error) {
+      if (!(error instanceof GitFailure)) throw error;
+      return null;
+    }
+  }
+
+  /** The number of the App's bot account, which its commit address is made of. */
+  async botId(git: Git, token: string | null): Promise<number | null> {
+    const slug = this.slug;
+    if (this.bot?.slug === slug) return this.bot.id;
+    try {
+      const id = numberOf(fields((await ask(git.apiUrl, `/users/${encodeURIComponent(`${slug}[bot]`)}`, token, { ms: MISSING_WAIT_MS })).body)["id"]);
+      if (id !== null) this.bot = { slug, id };
+      return id;
+    } catch (error) {
+      if (!(error instanceof GitFailure)) throw error;
+      return null;
     }
   }
 }
@@ -207,9 +291,17 @@ export function accountOf(value: unknown): { account: string; accountType: strin
   };
 }
 
-const installationView = (row: pg.QueryResultRow, staff: boolean): Record<string, unknown> => ({
+const installationView = (git: Git, row: pg.QueryResultRow, staff: boolean, covered: Covered[]): Record<string, unknown> => ({
   id: row.id,
-  ...(staff ? { installationId: Number(row.installation_id) } : {}),
+  ...(staff
+    ? {
+        installationId: Number(row.installation_id),
+        settingsUrl: `${git.webUrl}${row.account_type === "Organization" ? `/organizations/${encodeURIComponent(row.account)}` : ""}/settings/installations/${row.installation_id}`,
+        lastPolledAt: row.last_polled_at === null ? null : Number(row.last_polled_at),
+        problem: row.problem,
+      }
+    : {}),
+  repositories: coveredBy(covered, row.id),
   account: row.account,
   accountType: row.account_type,
   avatarUrl: row.avatar_url,
@@ -251,9 +343,12 @@ async function bindIn(git: Git, workspaceId: string, userId: string, choice: Cho
       await gitChanged(unit, workspaceId);
       unit.due();
     }
-    return { connected: installationView((await heldRow(unit.db, workspaceId, choice.installationId)) as pg.QueryResultRow, true) };
+    return { connected: installationView(git, (await heldRow(unit.db, workspaceId, choice.installationId)) as pg.QueryResultRow, true, await coverage(unit.db, git, workspaceId)) };
   });
 }
+
+const connected = async (git: Git, workspaceId: string, row: pg.QueryResultRow): Promise<Record<string, unknown>> =>
+  installationView(git, row, true, await transaction(git.pool, (db) => coverage(db, git, workspaceId), reading));
 
 /** Time left of the fifteen seconds a proof of ownership has. */
 const within = (deadline: number): number => {
@@ -336,7 +431,7 @@ export async function finishSetup(git: Git, userId: string, body: Record<string,
     },
     reading,
   );
-  if (held !== undefined) return { connected: installationView(held, true) };
+  if (held !== undefined) return { connected: await connected(git, workspaceId, held) };
   const code = body["code"];
   if (typeof code !== "string" || !/^[\x21-\x7e]{1,400}$/.test(code)) {
     if (state.again === true) throw new Refusal(400, "missing_authorization", "GitHub did not say who you are");
@@ -352,7 +447,7 @@ export async function finishSetup(git: Git, userId: string, body: Record<string,
   const left = found.filter((one) => !have.has(one.installationId));
   if (left.length === 0) {
     const first = await heldRow(git.pool, workspaceId);
-    return first === undefined ? { installUrl: git.app.installUrl(git.webUrl, git.app.stateFor(now, workspaceId, userId)) } : { connected: installationView(first, true) };
+    return first === undefined ? { installUrl: git.app.installUrl(git.webUrl, git.app.stateFor(now, workspaceId, userId)) } : { connected: await connected(git, workspaceId, first) };
   }
   if (left.length === 1) return bindIn(git, workspaceId, userId, left[0] as Choice);
   const proof = git.app.seal("proof", { w: workspaceId, u: userId, exp: git.feed.now() + PROOF_MS, choices: left.slice(0, 50) });
@@ -370,21 +465,35 @@ export async function bindChoice(git: Git, userId: string, body: Record<string, 
   return bindIn(git, proof.w, userId, choice);
 }
 
-export async function listInstallations(git: Git, workspaceId: string, actor: Actor): Promise<Record<string, unknown>> {
-  const { rows, staff } = await transaction(
+export async function listInstallations(git: Git, workspaceId: string, actor: Actor, admin = false): Promise<Record<string, unknown>> {
+  const { rows, staff, covered, as } = await transaction(
     git.pool,
     async (db) => {
       const sight = await actorSight(db, workspaceId, actor);
       need(sight, "owner", "admin", "member");
       const staff = actor.run === null && (sight.role === "owner" || sight.role === "admin");
-      return { rows: (await db.query(`${INSTALLATIONS} ORDER BY i.created_at, i.id`, [workspaceId])).rows, staff };
+      const as: "app" | "machine" = (await settingsOf(db, workspaceId)).github.agentsAs ?? "app";
+      return { rows: (await db.query(`${INSTALLATIONS} ORDER BY i.created_at, i.id`, [workspaceId])).rows, staff, covered: await coverage(db, git, workspaceId), as };
     },
     reading,
   );
+  const configured = git.app.browses && git.app.slug !== "";
+  const about = configured ? await git.app.about(git) : null;
+  const lacks = appLacks(about);
+  const writes = as === "app" && about !== null ? WRITES.filter((name) => !lacks.includes(name)) : [];
   const installations = await Promise.all(
-    rows.map(async (row) => ({ ...installationView(row, staff), ...(staff && git.app.browses ? await git.app.missing(git, Number(row.installation_id)) : {}) })),
+    rows.map(async (row) => ({ ...installationView(git, row, staff, covered), ...(staff && git.app.browses ? await git.app.missing(git, Number(row.installation_id), writes) : {}) })),
   );
-  return { installations, configured: git.app.connects, browse: git.app.browses, canManage: staff };
+  // Where GitHub says nothing of an installation it is not ready.
+  const writing = (row: pg.QueryResultRow): Promise<boolean> =>
+    git.app.permissions(git, Number(row.installation_id)).then(
+      ({ permissions }) => WRITES.every((name) => permissions[name] === "write"),
+      () => false,
+    );
+  const ready = as === "app" && about !== null && lacks.length === 0 && (await Promise.all(rows.map(writing))).includes(true);
+  const page = admin ? permissionsPage(git, about) : undefined;
+  const agents = { as, bot: `${git.app.slug}[bot]`, ready, appLacks: lacks, ...(page === undefined ? {} : { permissionsUrl: page }) };
+  return { installations, ...(configured ? { agents } : {}), configured: git.app.connects, browse: git.app.browses, canManage: staff };
 }
 
 /** One page of what an installation sees now; nothing is stored. */

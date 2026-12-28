@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { propertyLine } from "./properties.js";
 import { repoLines, settingsOf } from "./gitrepos.js";
 import { sightOf, taskCondition } from "./sight.js";
 import { squadBlock } from "./squads.js";
@@ -54,7 +55,7 @@ async function codeLines(db: pg.PoolClient, row: pg.QueryResultRow): Promise<str
 
 export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Promise<string> {
   const comments = await planLines(db, row.plan);
-  const task = [row.instructions, `Task #${row.number}: ${row.title}`, row.description, ...(await codeLines(db, row))];
+  const task = [row.instructions, `Task #${row.number}: ${row.title}`, row.description, await propertyLine(db, row.workspace_id, row.task_id), ...(await codeLines(db, row))];
   if (comments.length > 0) task.push("Comments to answer, oldest first:", ...comments);
   const files = await fileLines(db, row.task_id);
   if (files.length > 0) task.push(["Files on this task (team_file_get fetches one by its id):", ...files].join("\n"));
@@ -74,9 +75,9 @@ export async function promptFor(db: pg.PoolClient, row: pg.QueryResultRow): Prom
   // A squad's run has its status line in the squad's part.
   const plain = squad === null && board === null;
   const status = answers
-    ? `Reply with team_comment and replyTo ${row.trigger_id}.${plain ? " If you change the work, set in_progress when you start and in_review when it is ready, with team_task_update." : ""}`
+    ? `Reply with team_comment and replyTo ${row.trigger_id}.${plain ? " If you change the work, set in_progress with team_task_update when you start. When it is ready, FIRST write the result on the task with team_comment (what was done, what was checked, what is left; no story of the work), THEN set in_review." : ""}`
     : plain
-      ? "Set the status with team_task_update: in_progress when you start the work, in_review when a person should look at it."
+      ? "Set the status with team_task_update: in_progress when you start the work. When it is ready for a person to look at, FIRST write the result on the task with team_comment (what was done, what was checked, what is left; no story of the work), THEN set in_review."
       : "";
   const own = board === null ? await ownStatuses(db, row.workspace_id) : [];
   const more = own.length === 0 ? "" : `This workspace also has these statuses (key: name, category): ${own.map((one) => `${one.key}: ${one.name}, ${one.category}`).join("; ")}.`;

@@ -1,4 +1,5 @@
 /** What the forms hold and what they send; no React, so the checks can run it. */
+import { zoneInput, zoneTime } from "../prefs";
 import type { AutopilotBody } from "./api";
 import type { Autopilot, AutopilotMode, Condition, FilterRule, Quiet, Wakeup } from "./types";
 import { squadOfValue, squadValue } from "../squads/words";
@@ -187,8 +188,7 @@ export interface WakeDraft {
 }
 
 export function localTime(at: number): string {
-  const date = new Date(at);
-  return new Date(at - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  return zoneInput(at);
 }
 
 function inUnits(seconds: number): { amount: string; unit: Unit } {
@@ -245,7 +245,7 @@ export function wakeBody(draft: WakeDraft, old: Wakeup | null): AutopilotBody | 
     if (span === null) return "Choose a time from one minute to a year.";
     body[draft.how === "in" ? "inSeconds" : "everySeconds"] = span;
   } else if (draft.how === "at") {
-    const at = new Date(draft.at).getTime();
+    const at = zoneTime(draft.at);
     if (!Number.isFinite(at)) return "Choose a time.";
     body["at"] = at;
   } else if (draft.how === "cron") {

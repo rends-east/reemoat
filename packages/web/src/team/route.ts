@@ -59,6 +59,12 @@ export function nameAddresses(slug: string | null): void {
 
 export const at = (path: string, slug: string | null = current): string => (slug === null ? `#/${path}` : `#/w/${slug}/${path}`);
 
+/** To another address in place of this one, which "back" then skips. */
+export function redirect(hash: string): void {
+  window.history.replaceState(null, "", hash);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
 export const href = {
   get board(): string {
     return at("work");
@@ -78,7 +84,7 @@ export const href = {
   squad: (id: string): string => at(`team/squads/${id}`),
   person: (id: string): string => at(`team/people/${id}`),
   /** A section of the settings, and the tab or item inside it. */
-  setting: (section: string, tab?: string): string => at(tab === undefined ? `settings/${section}` : `settings/${section}/${tab}`),
+  setting: (section: string, tab?: string, row?: string): string => at(["settings", section, tab, row].filter((one) => one !== undefined).join("/")),
   get account(): string {
     return at("settings/profile");
   },

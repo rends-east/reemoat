@@ -49,6 +49,16 @@ export interface Label {
   name: string;
 }
 
+export type PropertyValue = string | number | boolean;
+
+export interface Property {
+  id: string;
+  name: string;
+  type: "select" | "number" | "date" | "text" | "checkbox" | "person" | "link";
+  options: { id: string; name: string }[];
+  archived: boolean;
+}
+
 export interface Run {
   id: string;
   taskId: string | null;
@@ -84,6 +94,8 @@ export interface Task {
   squadId: string | null;
   projectId: string | null;
   labelIds: string[];
+  /** What is set, by the property's id; a server without them leaves it out. */
+  properties?: Record<string, PropertyValue>;
   dueOn: string | null;
   /** The newest run. */
   run: Run | null;

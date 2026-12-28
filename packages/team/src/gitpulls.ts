@@ -3,14 +3,14 @@ import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { moveByPulls } from "./edits.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
-import { ask, pullOf, repoName, type PullData } from "./gitapi.js";
-import { openToken, watched, type Git } from "./gitconnections.js";
-import { mayMoveTo, settingsOf, type GithubSettings } from "./gitrepos.js";
+import { ask, GitFailure, pullOf, repoName, type PullData } from "./gitapi.js";
+import { listedOn, openToken, watched, type Git } from "./gitconnections.js";
+import { mayMoveTo, pathName, settingsOf, type GithubSettings } from "./gitrepos.js";
 import { processOf } from "./boards.js";
-import { portless } from "./gitservers.js";
+import { applyEvent, hostOf, portless, readPull } from "./gitservers.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
-import { badRequest, newId, notFound } from "./refusal.js";
+import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, taskCondition, type Sight } from "./sight.js";
 import { heldTask } from "./tasks.js";
 import { isFinal } from "./statuses.js";
@@ -94,7 +94,8 @@ export interface AutoComplete {
 export async function autoComplete(db: pg.PoolClient, workspaceId: string, taskId: string, settings: GithubSettings): Promise<AutoComplete> {
   const task = (await db.query("SELECT status, category, project_id, pr_auto_complete_disabled AS off FROM tasks WHERE id = $1 AND workspace_id = $2", [taskId, workspaceId])).rows[0];
   const pulls = (await db.query("SELECT p.id, p.state FROM pull_links l JOIN pulls p ON p.id = l.pull_id WHERE l.task_id = $1 ORDER BY p.created_at, p.id", [taskId])).rows;
-  const target = settings.mergeStatus !== "none" && (await mayMoveTo(db, workspaceId, settings.mergeStatus)) ? settings.mergeStatus : null;
+  const muted = !settings.enabled && pulls.length > 0;
+  const target = !muted && settings.mergeStatus !== "none" && (await mayMoveTo(db, workspaceId, settings.mergeStatus)) ? settings.mergeStatus : null;
   const said = (state: AutoComplete["state"]): AutoComplete => ({ state, pullIds: pulls.map((row) => row.id as string), targetStatus: target, enabled: target !== null, issueDisabled: task.off });
   if (pulls.length === 0) return said("none");
   if (isFinal(task.category)) return said("terminal");
@@ -149,8 +150,7 @@ async function runTasks(db: pg.PoolClient, pull: pg.QueryResultRow): Promise<Set
 async function reconcile(unit: Unit, pull: pg.QueryResultRow, ambiguous = false): Promise<string[]> {
   const workspaceId = pull.workspace_id as string;
   const { prefix, github } = await settingsOf(unit.db, workspaceId);
-  // The GitHub switches are GitHub's alone.
-  if (pull.provider === "github" && (!github.enabled || !github.autoLink)) return [];
+  if (!github.enabled || !github.autoLink) return [];
   const numbers = ambiguous ? [] : namedIn(prefix, pull.title, pull.branch, pull.body);
   const named = await unit.db.query("SELECT id FROM tasks WHERE workspace_id = $1 AND number = ANY($2)", [workspaceId, numbers]);
   const byText = new Set(named.rows.map((row) => row.id as string));
@@ -244,8 +244,8 @@ export async function applyPull(
   await queueCheck(unit.db, pull.id, unit.now());
   if (differs || moved.length > 0) for (const taskId of new Set([...linked, ...moved])) pullsChanged(unit, workspaceId, taskId);
   else unit.due();
-  // A merge seen while GitHub is off is kept and never acted on.
-  if (provider !== "github" || (await settingsOf(unit.db, workspaceId)).github.enabled) {
+  // A merge seen while pull requests are off is kept and never acted on.
+  if ((await settingsOf(unit.db, workspaceId)).github.enabled) {
     const first = pull.state === "merged" && !merged;
     for (const taskId of new Set([...moved, ...(first ? linked : [])])) judgeLater(unit, workspaceId, taskId, tell);
   }
@@ -283,11 +283,11 @@ export async function headMoved(db: pg.PoolClient, run: pg.QueryResultRow): Prom
 
 async function autoLink(db: pg.PoolClient, workspaceId: string, github: GithubSettings): Promise<{ active: boolean; reason: string | null }> {
   const { rows } = await db.query(
-    "SELECT provider FROM git_connections WHERE workspace_id = $1 UNION ALL SELECT 'github' FROM git_installations WHERE workspace_id = $1",
+    "SELECT 1 FROM git_connections WHERE workspace_id = $1 UNION ALL SELECT 1 FROM git_installations WHERE workspace_id = $1",
     [workspaceId],
   );
   if (rows.length === 0) return { active: false, reason: "no_integration" };
-  return (github.enabled && github.autoLink) || rows.some((row) => row.provider !== "github") ? { active: true, reason: null } : { active: false, reason: "disabled" };
+  return github.enabled && github.autoLink ? { active: true, reason: null } : { active: false, reason: "disabled" };
 }
 
 async function taskAnswer(db: pg.PoolClient, sight: Sight, taskId: string, now: number): Promise<Record<string, unknown>> {
@@ -384,7 +384,7 @@ function addressed(git: Git, url: string): { repo: string; number: number } | nu
 
 /** The keys that may be tried for a repository nobody has told of: only one whose workspace lists it. */
 async function keyFor(git: Git, workspaceId: string, repo: string): Promise<{ token: string; via: string } | null> {
-  const lists = async (row: pg.QueryResultRow): Promise<boolean> => (await watched(git.pool, row, git.host)).repos.includes(repo.toLowerCase());
+  const lists = async (row: pg.QueryResultRow): Promise<boolean> => (await watched(git.pool, row)).repos.includes(repo.toLowerCase());
   const owner = repo.split("/")[0]?.toLowerCase();
   const installed = (await git.pool.query("SELECT * FROM git_installations WHERE workspace_id = $1 AND lower(account) = $2 ORDER BY created_at, id", [workspaceId, owner])).rows[0];
   if (installed !== undefined && git.app.browses && (await lists(installed))) {
@@ -413,21 +413,42 @@ async function fetched(git: Git, workspaceId: string, repo: string, number: numb
   }
 }
 
-/** The address of a pull request on a connected server, as its copy would hold it; null for any other. */
-async function elsewhere(db: pg.PoolClient, workspaceId: string, url: string): Promise<string | null> {
-  const { rows } = await db.query("SELECT instance_url FROM git_connections WHERE workspace_id = $1 AND provider <> 'github'", [workspaceId]);
-  for (const row of rows) {
-    const at = new URL(row.instance_url);
+interface Elsewhere {
+  connection: pg.QueryResultRow;
+  repo: string;
+  number: number;
+}
+
+/** `repo/pulls/N` or `repo/-/merge_requests/N` of a connected server's address; null for any other. */
+async function elsewhere(db: pg.PoolClient, workspaceId: string, url: string): Promise<Elsewhere | null> {
+  const { rows } = await db.query("SELECT * FROM git_connections WHERE workspace_id = $1 AND provider <> 'github' ORDER BY created_at, id", [workspaceId]);
+  for (const connection of rows) {
+    const at = new URL(connection.instance_url);
     let given: URL;
     try {
       given = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `${at.protocol}//${url}`);
     } catch {
       return null;
     }
-    const match = /^(.+?\/(?:pulls|-\/merge_requests)\/\d{1,9})(\/.*)?$/.exec(given.pathname);
-    if (given.host === at.host && match !== null && `${given.pathname}/`.startsWith(`${at.pathname.replace(/\/+$/, "")}/`)) return `${given.host}${match[1]}`;
+    const folder = `${at.pathname.replace(/\/+$/, "")}/`;
+    if (given.host !== at.host || !given.pathname.startsWith(folder)) continue;
+    const match = /^(.+?)\/(?:pulls|-\/merge_requests)\/(\d{1,9})(\/.*)?$/.exec(given.pathname.slice(folder.length));
+    const repo = match === null ? null : (connection.provider === "gitlab" ? pathName : repoName)(match[1]);
+    if (match !== null && repo !== null) return { connection, repo, number: Number(match[2]) };
   }
   return null;
+}
+
+/** One nobody told of, read through the connection that covers its listed repository. */
+async function readElsewhere(git: Git, { connection, repo, number }: Elsewhere): Promise<PullData | null> {
+  const token = openToken(git, connection);
+  if (token === null || !(await listedOn(git.pool, connection)).includes(repo.toLowerCase())) return null;
+  try {
+    return await readPull(git.outside, connection, token, repo, number, LOOK_MS);
+  } catch (error) {
+    if (!(error instanceof GitFailure)) throw error;
+    return null;
+  }
 }
 
 export async function linkPull(git: Git, workspaceId: string, actor: Actor, taskId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -439,20 +460,25 @@ export async function linkPull(git: Git, workspaceId: string, actor: Actor, task
   if (pullId === undefined && named === null && other === null) throw badRequest("that is not a pull request's address");
   const find = async (db: pg.PoolClient): Promise<pg.QueryResultRow | undefined> => {
     if (typeof pullId === "string") return (await db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND id = $2", [workspaceId, pullId])).rows[0];
-    if (named === null) return (await db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND lower(regexp_replace(url, '^https?://', '')) = lower($2) AND provider <> 'github'", [workspaceId, other])).rows[0];
-    const at = [workspaceId, git.host, named.repo.toLowerCase(), named.number];
+    const at = named === null ? [workspaceId, hostOf(other!.connection.instance_url), other!.repo.toLowerCase(), other!.number] : [workspaceId, git.host, named.repo.toLowerCase(), named.number];
     return (await db.query("SELECT * FROM pulls WHERE workspace_id = $1 AND host = $2 AND repo_key = $3 AND number = $4", at)).rows[0];
   };
   const known = await git.feed.write(async (unit) => {
     await held(unit, workspaceId, actor, taskId);
     return (await find(unit.db)) !== undefined;
   });
-  const asked = known || named === null || typeof pullId === "string" ? null : await fetched(git, workspaceId, named.repo, named.number);
-  if (!known && asked === null) throw notFound();
+  if (!known && typeof pullId === "string") throw notFound();
+  const asked = known || named === null ? null : await fetched(git, workspaceId, named.repo, named.number);
+  const told = known || other === null ? null : await readElsewhere(git, other);
+  if (!known && asked === null && told === null) throw new Refusal(404, "pull_not_seen", "that pull request cannot be read: its repository is not listed, or no account sees it");
   return git.feed.write(async (unit) => {
     const sight = await held(unit, workspaceId, actor, taskId);
     let pull = await find(unit.db);
     if (pull === undefined && asked !== null) pull = await applyPull(unit, workspaceId, git.host, asked.data, asked.via, git.tell);
+    if (pull === undefined && told !== null && other !== null) {
+      await applyEvent(unit, git, other.connection, { pull: told, system: false });
+      pull = await find(unit.db);
+    }
     if (pull === undefined) throw notFound();
     await linkIn(unit, workspaceId, actor, taskId, pull, git.tell);
     return taskAnswer(unit.db, sight, taskId, unit.now());

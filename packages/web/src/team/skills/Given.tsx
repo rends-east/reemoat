@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useApp } from "../context";
 import { href } from "../route";
-import { whyWords } from "./model";
+import { GITHUB_GIT_TOO_OLD, GITHUB_UNAVAILABLE, whyWords } from "./model";
 import type { Given } from "./types";
 
 export function GivenList({ given }: { given: Given }): ReactNode {
@@ -30,7 +30,7 @@ export function GivenList({ given }: { given: Given }): ReactNode {
         <ul className="text-muted">
           {given.not.map((one) => (
             <li key={`${one.name}:${one.why}`} className="wrap-anywhere">
-              Left out: {one.name}, because {whyWords(one.why)}
+              {one.why === "github_unavailable" ? GITHUB_UNAVAILABLE : one.why === "git_too_old" ? GITHUB_GIT_TOO_OLD : `Left out: ${one.name}, because ${whyWords(one.why)}`}
             </li>
           ))}
         </ul>

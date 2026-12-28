@@ -44,6 +44,9 @@ credentials, SSH keys and network. **In a run started by the server, every permi
 itself**, and a question it asks its user is cancelled: nobody is there to answer. So letting somebody start an agent is
 letting them use your account on that computer. A worktree keeps conversations apart; it confines nothing.
 
+- Where a workspace has agents work on GitHub as the server's app, a machine whose agent runs there holds, for the run,
+  a key that writes code and pull requests in that run's repositories. It lives an hour at most and is ended when the run
+  is over. The agent can read it.
 - The daemon dials the server; nothing dials the machine. A machine kept to its own computer opens no link at all.
 - The server's release number makes a machine run that tag of its own `origin`, so whoever can tag there runs code on it;
   `REEMOAT_SELF_UPDATE=off` turns this off.
@@ -84,6 +87,11 @@ the password.
   database. Without it, environment and arguments are stored plain and the features that hold credentials are refused.
 - Stored plain either way: a webhook's address key and a command tool server's arguments.
 - Whoever runs the server has the key, so sealing protects a copy of the database, not against the operator.
+- The server holds the GitHub app's private key, so whoever breaks into the server can write code and pull requests in
+  every repository every account connected to it lets the app see, not only read them. Where an account has not approved
+  writing, or the app does not ask for it, they cannot. A run's key is kept in memory only.
+- As the app, any member's run may write only to the repositories an owner or admin listed for the workspace. A
+  repository that only a project names is given no key.
 - Calls to remote tool servers and apps are made by the server; the agent is given neither their address nor their token.
   A command tool server runs on the machine and gets its environment.
 - An agent's environment values and secret-looking arguments, 8 characters or longer, are masked out of what its run
@@ -99,8 +107,8 @@ The page is served by the team server with a content policy that runs only its o
 it connect only to its own origin and `raw.githubusercontent.com` (plugin manifests). Images come from the origin,
 `blob:` and `data:`. TLS is your own proxy's; without it, everything travels in the clear.
 
-The server fetches an address that a person typed only after checking that it is public (or, for a code host, listed in
-`REEMOAT_TEAM_GIT_ALLOW`), and follows no redirect with a secret attached. Webhooks are checked against their address key,
+The server fetches an address that a person typed only after checking that it is public (or, for a code host, on the list of
+`REEMOAT_TEAM_GIT_ALLOW` or the one an admin of the server keeps on the page), and follows no redirect with a secret attached. Webhooks are checked against their address key,
 and their signature where one is set, before they act. Messengers are dialled out to.
 
 `curl … | sh` of the installer runs whatever that address serves, with no signature to check it against. Read it first.

@@ -30,7 +30,7 @@ import { TextWrites, twinOf, type TextSaved, type Twin } from "./texts";
 import { upsertComment } from "./talk";
 import { processRefusal } from "./processes/model";
 import { marking, positionFor, REFUSALS, sortedLabels } from "./ties";
-import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, ProjectFolder, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace } from "./types";
+import type { Agent, Comment, FeedEvent, Label, LabelColor, Machine, Member, Outcome, OwnMachine, OwnInvitation, Project, ProjectFolder, Run, RunEvent, Task, TeamFile, TimelineEntry, Workspace, PropertyValue, TeamProperty } from "./types";
 
 export interface TeamState extends InboxState {
   phase: "loading" | "signedout" | "noworkspace" | "error" | "ready";
@@ -71,6 +71,8 @@ export interface TeamState extends InboxState {
   projects: Project[];
   folders: ProjectFolder[];
   labels: Label[];
+  /** Living and archived; the counts are as last read. */
+  properties: TeamProperty[];
   /** All of them, archived too, in column order; the seven until read. */
   statuses: readonly Status[];
   /** Those this person may read; null until read. */
@@ -93,7 +95,7 @@ export interface TeamState extends InboxState {
 const WORKSPACE_KEY = "reemoat.team.workspace";
 
 const EMPTY: TeamState = {
-  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], mayCreate: true, workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, planTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], folders: [], labels: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
+  phase: "loading", error: null, passwordOwed: false, me: null, workspaces: [], mayCreate: true, workspace: null, tasks: [], agents: [], squads: [], squadTick: 0, skills: null, skillsFailed: false, skillTick: 0, extensionTick: 0, serverTick: 0, appTick: 0, agentTicks: new Map(), runTick: 0, limitsTick: 0, planTick: 0, messengerTick: 0, checkinTick: 0, machines: [], members: [], projects: [], folders: [], labels: [], properties: [], statuses: SYSTEM, processes: null, processesFailed: false, deleted: new Set(), ...NO_INBOX, invitations: [], peopleTick: 0,
   runs: new Map(), events: new Map(), talk: new Map(), files: new Map(), outcomes: new Map(), live: false,
 };
 
@@ -299,11 +301,11 @@ export class TeamStore {
     }
     try {
       const w = workspace.id;
-      const [list, agents, machines, members, projects, labels, statuses] = await Promise.all([
-        this.client.tasks(w), this.client.agents(w), this.client.machines(w), this.client.members(w), this.client.projects(w), this.client.labels(w), this.client.statuses(w),
+      const [list, agents, machines, members, projects, labels, statuses, properties] = await Promise.all([
+        this.client.tasks(w), this.client.agents(w), this.client.machines(w), this.client.members(w), this.client.projects(w), this.client.labels(w), this.client.statuses(w), this.client.properties(w),
       ]);
       if (generation !== this.generation) return;
-      this.set({ phase: "ready", tasks: list.tasks, agents, machines: withProgramNames(machines), members, projects, labels, statuses });
+      this.set({ phase: "ready", tasks: list.tasks, agents, machines: withProgramNames(machines), members, projects, labels, statuses, properties });
       this.views.statusesRead();
       void this.loadFolders();
       void this.loadSquads();
@@ -561,6 +563,16 @@ export class TeamStore {
     if (reread && this.grouping) this.stale = true;
     else if (reread) void this.refreshTasks();
     if (event.kind === "task.changed" && this.state.files.has(event.data.id)) void this.loadFiles(event.data.id);
+  }
+
+  /** Read again for the counts, which the feed leaves out. */
+  async loadProperties(): Promise<void> {
+    const w = this.state.workspace?.id;
+    if (w === undefined) return;
+    await this.guard(async () => {
+      const properties = await this.client.properties(w);
+      if (w === this.state.workspace?.id) this.set({ properties });
+    });
   }
 
   /** Quiet on failure: the pickers then offer none. */
@@ -840,8 +852,9 @@ export class TeamStore {
     const w = this.state.workspace?.id;
     const before = this.state.tasks.find((task) => task.id === id);
     if (w === undefined || before === undefined) return;
-    const { start: _start, ...shown } = this.marked(this.assigned(patch));
-    this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, updatedAt: Date.now() }) });
+    const { start: _start, properties, ...shown } = this.marked(this.assigned(patch));
+    const set = Object.entries({ ...before.properties, ...properties }).filter((one): one is [string, PropertyValue] => one[1] !== null);
+    this.set({ tasks: upsert(this.state.tasks, { ...before, ...shown, ...(properties !== undefined && { properties: Object.fromEntries(set) }), updatedAt: Date.now() }) });
     try {
       await this.written(await this.client.patchTask(w, id, patch));
     } catch (cause) {

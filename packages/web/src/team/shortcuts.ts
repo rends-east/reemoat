@@ -1,47 +1,144 @@
-/** The page's keys, as they are heard and as the help lists them; no React, so the checks can run it. */
-import { isBareKey, type KeyLike } from "../keys";
+/** The page's keys as one table by action, heard and listed from it alone; no React, so the checks can run it. */
+import { isBareKey, keyLetter, type KeyLike } from "@reemoat/ui";
 
-export type TaskKey = "status" | "assignee" | "priority" | "labels" | "due" | "reply" | "quote";
+export type TaskKey = "status" | "assignee" | "priority" | "labels" | "due" | "project" | "copyLink" | "copyKey" | "reply" | "quote";
 export type InboxKey = "archive" | "done" | "unfollow" | "snooze" | "unread" | "down" | "up" | "undo";
+export type ActionId =
+  | "search" | "newTask" | "panel" | "help" | "find" | "properties" | "back" | "forward" | "docWrite" | "docSave"
+  | "goInbox" | "goChat" | "goMine" | "goTasks" | "goProjects" | "goTeam" | "goDocs"
+  | "next" | "prev" | "select" | "move" | "left" | "right" | "open" | "selectAll" | "send" | "cancel"
+  | TaskKey
+  | Exclude<InboxKey, "down" | "up">;
 
-const TASK_KEYS: Record<string, TaskKey> = { s: "status", a: "assignee", p: "priority", l: "labels", r: "reply", q: "quote" };
-const INBOX_KEYS: Record<string, InboxKey> = { e: "archive", d: "done", h: "snooze", u: "unread", j: "down", k: "up", z: "undo" };
-
-/** By the letter alone: Shift makes its own two, and nothing else. */
-export function taskKeyOf(event: KeyLike): TaskKey | null {
-  if (!isBareKey(event)) return null;
-  const key = event.key.toLowerCase();
-  if (event.shiftKey === true) return key === "d" ? "due" : null;
-  return TASK_KEYS[key] ?? null;
+export interface Action {
+  id: ActionId;
+  group: string;
+  words: string;
+  /** Steps parted by a space, each as `pressOf` says it. */
+  keys: string;
+  /** A second group it is listed in. */
+  also?: string;
 }
+
+const PAGE = "Anywhere";
+const LISTS = "Boards and lists";
+const TASK = "In a task";
+const INBOX = "In the inbox";
+
+const act = (group: string) => (id: ActionId, words: string, keys: string, also?: string): Action => ({ id, group, words, keys, ...(also !== undefined && { also }) });
+const page = act(PAGE);
+const list = act(LISTS);
+const task = act(TASK);
+const inbox = act(INBOX);
+
+export const ACTIONS: readonly Action[] = [
+  page("search", "Search and commands", "mod+k"),
+  page("newTask", "New task", "c"),
+  page("panel", "Side panel", "mod+b"),
+  page("goInbox", "Inbox", "g i"),
+  page("goChat", "Chat", "g c"),
+  page("goMine", "My tasks", "g m"),
+  page("goTasks", "All tasks", "g t"),
+  page("goProjects", "Projects", "g p"),
+  page("goTeam", "Team", "g a"),
+  page("goDocs", "Documents", "g d"),
+  page("back", "Back", "mod+["),
+  page("forward", "Forward", "mod+]"),
+  page("send", "Send", "mod+enter"),
+  page("cancel", "Close or cancel", "escape"),
+  page("help", "Keyboard shortcuts", "?"),
+  list("next", "Next task", "j", INBOX),
+  list("prev", "Previous task", "k", INBOX),
+  list("select", "Select", "x"),
+  list("selectAll", "Select all", "mod+a"),
+  list("move", "Pick up and move", "m"),
+  list("left", "Column to the left", "arrowleft"),
+  list("right", "Column to the right", "arrowright"),
+  list("open", "Open the task", "enter"),
+  task("status", "Status", "s", LISTS),
+  task("assignee", "Assignee", "a", LISTS),
+  task("priority", "Priority", "p", LISTS),
+  task("labels", "Labels", "l", LISTS),
+  task("due", "Due date", "shift+d", LISTS),
+  task("project", "Move to project", "shift+p", LISTS),
+  task("copyLink", "Copy link", "shift+l", LISTS),
+  task("copyKey", "Copy number", "mod+.", LISTS),
+  task("reply", "Reply", "r"),
+  task("quote", "Quote the selection", "q"),
+  task("find", "Find in the task", "mod+f"),
+  task("properties", "Properties", "mod+/"),
+  inbox("archive", "Archive", "e"),
+  inbox("done", "Done and archive", "d"),
+  inbox("unfollow", "Unfollow and archive", "shift+e"),
+  inbox("snooze", "Snooze", "h"),
+  inbox("unread", "Read or unread", "u"),
+  inbox("undo", "Undo", "z"),
+  act("Documents")("docWrite", "Write or read", "mod+e"),
+  act("Documents")("docSave", "Save now", "mod+s"),
+];
+
+export const keysOf = (id: ActionId): string => ACTIONS.find((one) => one.id === id)!.keys;
+
+const MODIFIERS = new Set(["shift", "meta", "control", "alt", "altgraph", "capslock", "os", "fn"]);
+
+/** One press as the table spells it, `mod` being ⌘ or Ctrl; null while composing or for a modifier alone. */
+export function pressOf(event: KeyLike): string | null {
+  if (!isBareKey({ key: event.key, ...(event.isComposing !== undefined && { isComposing: event.isComposing }), ...(event.keyCode !== undefined && { keyCode: event.keyCode }) })) return null;
+  const raw = keyLetter(event);
+  const name = raw === " " ? "space" : raw;
+  if (MODIFIERS.has(name)) return null;
+  const mod = event.metaKey === true || event.ctrlKey === true;
+  const alt = event.altKey === true;
+  // A symbol already says whether Shift made it.
+  const shift = event.shiftKey === true && (/^[a-z]$/.test(name) || name.length > 1 || mod || alt);
+  return `${mod ? "mod+" : ""}${alt ? "alt+" : ""}${shift ? "shift+" : ""}${name}`;
+}
+
+export function matches(id: ActionId, event: KeyLike): boolean {
+  const press = pressOf(event);
+  return press !== null && press === keysOf(id);
+}
+
+export const actionFor = <T extends ActionId>(event: KeyLike, ids: readonly T[]): T | null => {
+  const press = pressOf(event);
+  return press === null ? null : (ids.find((id) => keysOf(id) === press) ?? null);
+};
+
+/** A chord with ⌘ or Ctrl is heard while typing too. */
+export const chorded = (id: ActionId): boolean => keysOf(id).startsWith("mod+");
+
+export const TASK_KEYS: readonly TaskKey[] = ["status", "assignee", "priority", "labels", "due", "project", "copyLink", "copyKey", "reply", "quote"];
+const INBOX_ACTIONS = ["archive", "done", "unfollow", "snooze", "unread", "next", "prev", "undo"] as const;
+
+export const taskKeyOf = (event: KeyLike): TaskKey | null => actionFor(event, TASK_KEYS);
 
 export function inboxKeyOf(event: KeyLike): InboxKey | null {
-  if (!isBareKey(event)) return null;
-  const key = event.key.toLowerCase();
-  if (event.shiftKey === true) return key === "e" ? "unfollow" : null;
-  return INBOX_KEYS[key] ?? null;
+  const found = actionFor(event, INBOX_ACTIONS);
+  return found === "next" ? "down" : found === "prev" ? "up" : found;
 }
+
+export const apple = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+const NAMED: Record<string, string> = { enter: "↵", escape: "Esc", space: "Space", backspace: "⌫", arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓" };
+
+/** One cap for each key, a list for each step. */
+export function capsOf(keys: string, mac = apple()): string[][] {
+  if (keys === "") return [];
+  const signs: Record<string, string> = mac ? { mod: "⌘", alt: "⌥", shift: "⇧" } : { mod: "Ctrl", alt: "Alt", shift: "Shift" };
+  return keys.split(" ").map((step) => {
+    const parts = step.split(/\+(?!$)/);
+    return parts.map((part) => signs[part] ?? NAMED[part] ?? (part.length === 1 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)));
+  });
+}
+
+export const wordsOfKeys = (keys: string, mac = apple()): string => capsOf(keys, mac).map((caps) => caps.join(mac ? "" : " ")).join(" then ");
+
+/** The words with their key after them, as a tooltip says them. */
+export const hinted = (words: string, id: ActionId): string => (keysOf(id) === "" ? words : `${words} ${wordsOfKeys(keysOf(id))}`);
 
 export const quoted = (text: string): string => text.trim().split("\n").map((line) => `> ${line}`).join("\n");
 
-export const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
-  [
-    "Anywhere",
-    [
-      ["⌘/Ctrl K", "Search and commands"], ["C", "New task"], ["⌘/Ctrl B", "Side panel"], ["G then I", "Inbox"], ["G then C", "Chat"],
-      ["G then M", "My tasks"], ["G then T", "All tasks"], ["G then P", "Projects"], ["G then A", "Team"], ["G then D", "Documents"], ["?", "Keyboard shortcuts"],
-    ],
-  ],
-  ["Boards and lists", [["J / K", "Next, previous task"], ["X", "Select"], ["M", "Pick up and move"]]],
-  [
-    "In a task",
-    [
-      ["S", "Status"], ["A", "Assignee"], ["P", "Priority"], ["L", "Labels"], ["Shift D", "Due date"], ["R", "Reply"], ["Q", "Quote the selection"],
-      ["⌘/Ctrl F", "Find in the task"], ["⌘/Ctrl /", "Properties"],
-    ],
-  ],
-  [
-    "In the inbox",
-    [["J / K", "Next, previous"], ["E", "Archive"], ["D", "Done and archive"], ["Shift E", "Unfollow and archive"], ["H", "Snooze"], ["U", "Read or unread"], ["Z", "Undo"]],
-  ],
-];
+/** What the help and the settings list, by group: the key as this computer writes it, the words, the key as the table has it. */
+export const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string, string])[]])[] = [...new Set(ACTIONS.map((one) => one.group))].map(
+  (group) => [group, ACTIONS.filter((one) => one.group === group || one.also === group).map((one) => [wordsOfKeys(one.keys), one.words, one.keys] as const)] as const,
+);

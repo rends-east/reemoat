@@ -16,7 +16,7 @@ export function demoViews(me: string, tasks: readonly Task[], publish: (event: T
     made("v_dates", "Release dates", "private", me, { layout: "gantt", group: "none", sort: { key: "dueOn", dir: "asc" } }),
   ];
   let pins: TeamPin[] = [{ type: "view", id: "v_urgent", position: 1 }];
-  let preferences: ViewPreferences = { order: [], hidden: [] };
+  let preferences: ViewPreferences = { order: [], hidden: [], projects: [] };
   let serial = 0;
   const find = (id: string): TeamView => {
     const found = views.find((one) => one.id === id);
@@ -59,7 +59,7 @@ export function demoViews(me: string, tasks: readonly Task[], publish: (event: T
     },
     preferences: async () => preferences,
     savePreferences: async (_w, next) => {
-      preferences = next;
+      preferences = { ...next, projects: next.projects ?? preferences.projects };
       publish({ kind: "view_preferences.changed", data: {} });
       return preferences;
     },

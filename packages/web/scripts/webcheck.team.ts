@@ -284,9 +284,9 @@ process.stdout.write("\nthe team page: comments, history and runs as a page\n");
   check("a refused call names them as typed", talk.systemWords({ code: "mention_refused", targets: ["Bo", "Cy"] }, null), "Could not call Bo, Cy.");
   const event = (kind: string, data: unknown): Parameters<typeof talk.eventWords>[0] => ({ type: "event", id: "h", at: 0, kind, actor: { type: "person", id: "u" }, data });
   check("history reads as sentences", [talk.eventWords(event("status", { from: "todo", to: "done" }), names), talk.eventWords(event("agent", { to: "g" }), names), talk.eventWords(event("agent", { from: "g", to: null }), names)], [
-    "Rin moved it from TODO to DONE", "Rin assigned it to Ada", "Rin unassigned it",
+    "Rin changed status from TODO to DONE", "Rin assigned it to Ada", "Rin removed the assignee",
   ]);
-  check("a project not named is not guessed at", [talk.eventWords(event("project", { from: "p" }), names), talk.eventWords(event("project", {}), names)], ["Rin moved it out of Web", "Rin changed the project"]);
+  check("a project not named is not guessed at", [talk.eventWords(event("project", { from: "p" }), names), talk.eventWords(event("project", {}), names)], ["Rin removed it from the project Web", "Rin changed the project"]);
   check("each outcome is said, a refusal with its reason", [talk.outcomeWords({ status: "coalesced", reason: null }, "Ada"), talk.outcomeWords({ status: "blocked", reason: "chain_limit" }, "Ada", true)], [
     "Added to Ada's waiting run", "Ada will not start: the chain of runs reached the workspace's limit",
   ]);
@@ -457,6 +457,7 @@ process.stdout.write("\nthe team page: order, ties and labels\n");
     projects: async () => [],
     labels: async () => [],
     statuses: async () => [],
+    properties: async () => [],
     subscribe: () => () => {},
     moveTask: async () => {
       throw new ApiError(409, "order_changed", "no");
@@ -1185,7 +1186,7 @@ process.stdout.write("\nthe team page: views, their filter, columns, dates, rece
   ]);
   const dated = split([one("a", { startOn: "2026-05-01", dueOn: "2026-05-05" }), one("b")]);
   check("undated ones are apart, and the days cover the bars", [dated.dated.length, dated.undated.length, spanOf(dated.dated, "2026-05-03")], [1, 1, { first: "2026-04-28", days: 11 }]);
-  check("views stand in the person's order, the rest after", [arranged(["all", "mine", "v"], { order: ["v", "all"], hidden: [] }), movedIn([1, 2, 3], 0, 2)], [["v", "all", "mine"], [2, 3, 1]]);
+  check("views stand in the person's order, the rest after", [arranged(["all", "mine", "v"], { order: ["v", "all"], hidden: [], projects: [] }), movedIn([1, 2, 3], 0, 2)], [["v", "all", "mine"], [2, 3, 1]]);
   check("rank: exact, start, word, inside", ["abc", "abcd", "x abc", "xabc", "no"].map((name) => rank(name, "abc")), [0, 1, 2, 3, null]);
   const projects = [
     { name: "Old relay", status: "in_progress", archived: true }, { name: "Relay", status: "completed", archived: false }, { name: "Web", status: "in_progress", archived: false, description: "talks to the relay" },
@@ -1479,10 +1480,19 @@ process.stdout.write("\nthe team page: pull requests and the code settings\n");
   check("each refusal of the set-up has words", ["invalid_state", "bad_installation_id", "missing_authorization", "installation_not_authorized", "verification_failed", "github_not_configured", "forbidden", "not_found"].filter((code) => s.setupWords(new ApiError(400, code, "raw")) === "raw"), []);
   check("a state names its workspace, and anything else none", [s.workspaceOf(`${btoa('{"w":"w_1"}')}.mac`), s.workspaceOf("nonsense")], ["w_1", null]);
 
-  check("each server's refusal has words naming it", [g.refusalWords(new ApiError(400, "token_refused", "raw"), "gitea"), g.refusalWords(new ApiError(400, "address_not_allowed", "raw"), "gitlab").includes("REEMOAT_TEAM_GIT_ALLOW"), ["untrusted_certificate", "unreachable", "instance_exists"].filter((code) => g.refusalWords(new ApiError(409, code, "raw"), "forgejo") === "raw")], ["Gitea refused that token.", true, []]);
-  check("a connection's problem may be its address", g.problemWords("address_not_allowed", "gitlab").includes("REEMOAT_TEAM_GIT_ALLOW"), true);
+  check("each server's refusal has words naming it", [g.refusalWords(new ApiError(400, "token_refused", "raw"), "gitea"), g.refusalWords(new ApiError(400, "address_not_allowed", "raw"), "gitlab").includes("REEMOAT"), ["untrusted_certificate", "unreachable", "instance_exists"].filter((code) => g.refusalWords(new ApiError(409, code, "raw"), "forgejo") === "raw")], ["Gitea refused that token.", false, []]);
+  check("an address not allowed names who may allow it, never a variable", g.problemWords("address_not_allowed", "gitlab"), `${g.NOT_ALLOWED} ${g.ASK_ADMIN}`);
   check("the events to tick differ", [g.hookOf("gitlab").secretName, g.hookOf("gitlab").events, g.hookOf("forgejo").events], ["Secret token", ["Merge request events", "Pipeline events"], ["Pull request", "Status"]]);
-  check("only GitHub is asked without a hook", [g.deliveryWords({ lastDeliveryAt: null, provider: "gitea" }, 0, String).includes("until Gitea sends"), g.deliveryWords({ lastDeliveryAt: null }, 0, String).includes("every few minutes")], [true, true]);
+  check("no delivery yet is no fault", g.deliveryWords({ lastDeliveryAt: null }, String), "Not yet");
+  const listed = (state: string, provider: string | null, account: string | null, host: string): any => ({ url: "", name: "a/b", host, provider, state, source: account === null ? null : { kind: "connection", id: "c", account } });
+  check(
+    "a listed repository says through whom it is seen, or why it is not",
+    [listed("followed", "github", "rends", "github.com"), listed("waiting", "gitea", "lake", "git.home.lan"), listed("unseen", "github", "rends", "github.com"), listed("failing", "gitlab", "bot", "git.lab"), listed("none", null, null, "codeberg.org")].map((one) => Object.values(g.repoLine(one))),
+    [["GitHub · rends", false], ["Gitea · git.home.lan", false], ["rends does not see it", true], ["bot is not working", true], ["No account for codeberg.org", false]],
+  );
+  check("a repository is named by its owner and name, however it is spelled", ["https://git.home.lan:3000/lake/Shop.git", "git@github.com:a/B.git", "ssh://git@h.test/grp/sub/x"].map(g.repoName), ["lake/Shop", "a/B", "grp/sub/x"]);
+  check("words are searched, an address is taken", ["shop", "a/b", "https://x.test/a/b", "git@x.test:a/b"].map(g.looksLikeAddress), [false, false, true, true]);
+  check("what an admin allows is the host and port alone", ["http://10.0.0.5:3000/git", "https://git.home.lan", "nonsense"].map(g.allowEntryOf), ["10.0.0.5:3000", "git.home.lan:443", null]);
   check("a server's address is checked before it is sent", ["https://git.example.com/gitlab", "git.example.com", "https://u:p@x.test", "https://x.test/?a=1"].map((one) => "url" in g.addressOf(one)), [true, false, false, false]);
   const lab = { url: "https://lab.test/a/b/-/merge_requests/3" };
   check("GitLab's are merge requests, with their own mark", [g.isMergeRequest(lab), g.pullNumber(true, 3), g.blockTitle([lab]), g.blockTitle([lab, { url: "https://github.com/a/b/pull/1" }])], [true, "!3", "Merge requests", "Pull requests"]);
@@ -1695,7 +1705,7 @@ process.stdout.write("\nthe team page: usage, limits and their words\n");
   check("the stand-in's days add up to its totals", usage.addNumbers(read.series), read.totals);
   check("and part of its cost is not known", usage.partlyPriced(read.totals), true);
   const task = await demo.usage.task("w", "t_demo03");
-  check("a task's usage counts its ended runs", [task.finished, task.reported, task.costUsd], [1, 1, 0.19]);
+  check("a task's usage counts its ended runs", [task.finished, task.reported, task.costUsd], [3, 3, 0.48]);
 }
 
 process.stdout.write("\nthe team page: messengers, their words and the QR code\n");

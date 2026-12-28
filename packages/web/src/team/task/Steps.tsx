@@ -113,7 +113,7 @@ function Tool({ node }: { node: ToolNode }): ReactNode {
 }
 
 function Block({ text }: { text: string }): ReactNode {
-  return <pre className="max-h-64 overflow-auto rounded-md bg-sunken px-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere">{text}</pre>;
+  return <pre className="max-h-64 overflow-auto rounded-md bg-sunken px-bar-2 py-1.5 font-mono text-2xs leading-snug whitespace-pre-wrap wrap-anywhere">{text}</pre>;
 }
 
 function Group({ node }: { node: GroupNode }): ReactNode {

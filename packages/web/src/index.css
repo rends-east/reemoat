@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "../../ui/src/tokens.css";
 @import "../../ui/src/fade.css";
+@import "../../ui/src/scroll.css";
 @source "../../ui/src";
 
 /* RAIL_DEFAULT, in px because AppShell writes px (webcheck asserts). */
@@ -98,14 +99,16 @@ body {
 /* 16px stops iOS focus zoom; unlayered on purpose so it beats text-sm. */
 input,
 textarea,
-select {
+select,
+[data-field-twin] {
   font-size: max(16px, 1em);
 }
 
 @media (pointer: fine) {
   input,
   textarea,
-  select {
+  select,
+  [data-field-twin] {
     font-size: revert-layer;
   }
 }
@@ -135,19 +138,68 @@ kbd {
   word-break: normal;
 }
 
-@media (pointer: fine) {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-edge-strong) transparent;
+/* A property of its own, so that the bar's colour can melt; `bar.ts` sets `data-bar` on the box a person scrolls. */
+@property --thumb {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+/* In @layer base, so that `no-scrollbar` and any part may take the bar away. */
+@layer base {
+  @media (pointer: fine) {
+    * {
+      scrollbar-width: thin;
+      --thumb: transparent;
+      scrollbar-color: var(--thumb) transparent;
+    }
+    [data-bar="on"] {
+      --thumb: var(--color-bar);
+      transition: --thumb 80ms;
+    }
+    [data-bar="held"] {
+      --thumb: var(--color-bar-held);
+      transition: --thumb 80ms;
+    }
+    /* Under the pointer or pressed, Chromium draws its own stronger shade of this (alpha ignored); this pale one comes out like `held`. */
+    [data-bar="drag"] {
+      --thumb: var(--color-bar-drag);
+      transition: --thumb 80ms;
+    }
+    [data-bar="off"] {
+      transition: --thumb 400ms;
+    }
+    @media (prefers-contrast: more) {
+      *,
+      [data-bar] {
+        --thumb: var(--color-edge-strong);
+      }
+    }
   }
 }
 
-/* No overscroll rule here: a board column wears it, and a sideways swipe over its cards has to reach the board. */
-.no-scrollbar {
-  scrollbar-width: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
+/* A WebKit with no `scrollbar-color` gets a drawn bar, and only where the system's bar takes room (`bar.ts`). */
+@supports not (scrollbar-color: red blue) {
+  @layer base {
+    :where(:root[data-bars="take"]) :where(:not([data-bar-probe])) {
+      scrollbar-width: auto;
+    }
+    :where(:root[data-bars="take"]) :where(:not([data-bar-probe]))::-webkit-scrollbar {
+      width: 11px;
+      height: 11px;
+      background: transparent;
+    }
+    :where(:root[data-bars="take"]) :where(:not([data-bar-probe]))::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 9999px;
+      background: var(--thumb);
+      background-clip: content-box;
+    }
+    /* Nothing darkens a thumb under the pointer here. */
+    :root [data-bar="drag"] {
+      --thumb: var(--color-bar-held);
+    }
+  }
 }
 
 /* The board's sideways bar is its way right for a mouse with no sideways wheel: drawn always and wide enough to grab (Q3.745). */
@@ -161,13 +213,13 @@ kbd {
 }
 .board-scroll::-webkit-scrollbar-track {
   margin-inline: 20px;
-  border-radius: 9999px;
-  background: var(--color-raised);
+  background: transparent;
 }
 .board-scroll::-webkit-scrollbar-thumb {
-  border: 3px solid var(--color-raised);
+  border: 3px solid transparent;
   border-radius: 9999px;
-  background: var(--color-edge-strong);
+  background-clip: padding-box;
+  background-color: var(--color-bar);
 }
 .board-scroll::-webkit-scrollbar:vertical {
   width: 6px;
@@ -177,11 +229,18 @@ kbd {
     width: 0;
   }
 }
-.board-scroll::-webkit-scrollbar-thumb:vertical {
-  border: 1px solid transparent;
-}
 .board-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--color-muted);
+  background-color: var(--color-bar-held);
+}
+/* The upright one comes and goes like every other bar. */
+.board-scroll::-webkit-scrollbar-thumb:vertical {
+  border-width: 1px;
+  background-color: var(--thumb);
+}
+@media (prefers-contrast: more) {
+  .board-scroll::-webkit-scrollbar-thumb {
+    background-color: var(--color-edge-strong);
+  }
 }
 
 /* Hidden because the thin scrollbar rule on * disables ::-webkit-scrollbar styling; AgentStrip draws its own fading thumb. */
@@ -209,10 +268,6 @@ kbd {
 .edge-fade.is-cut {
   opacity: 1;
   transition-duration: 100ms;
-}
-
-.scroll-stable {
-  scrollbar-gutter: stable;
 }
 
 .hljs-comment,

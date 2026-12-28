@@ -37,6 +37,7 @@ export function Button({
   title,
   label,
   href,
+  external = false,
   expanded,
   haspopup,
   solid = false,
@@ -58,6 +59,8 @@ export function Button({
   label?: string;
   /** A link that is drawn as a button; it cannot be busy or off. */
   href?: string;
+  /** The link opens beside this page and gets no hold on it. */
+  external?: boolean;
   expanded?: boolean;
   haspopup?: "menu" | "listbox" | "dialog";
   /** The act that destroys, in a `Confirm`: a danger ground with the main act's words. */
@@ -91,7 +94,7 @@ export function Button({
   );
   if (href !== undefined) {
     return (
-      <a href={href} title={whole} aria-label={label} data-danger={kind === "danger" ? "" : undefined} data-main={kind === "primary" || kind === "finish" || solid ? "" : undefined} className={classes} onClick={onClick}>
+      <a href={href} {...(external && { target: "_blank", rel: "noreferrer noopener" })} title={whole} aria-label={label} data-danger={kind === "danger" ? "" : undefined} data-main={kind === "primary" || kind === "finish" || solid ? "" : undefined} className={classes} onClick={onClick}>
         {inside}
       </a>
     );

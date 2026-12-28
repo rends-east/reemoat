@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { check } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
 
@@ -25,8 +26,8 @@ process.stdout.write("\nthe team page: a hint stands beside its thing, never ove
 
 process.stdout.write("\nthe team page: a sideways swipe over a column moves the board\n");
 {
-  const css = stripComments(srcFile("index.css"));
-  const rule = (name: string): string => new RegExp(`\\.${name} \\{([^}]*)\\}`).exec(css)?.[1] ?? "missing";
+  const css = stripComments(`${srcFile("index.css")}\n${readFileSync(new URL("../../ui/src/scroll.css", import.meta.url), "utf8")}`);
+  const rule = (name: string): string => new RegExp(`(?:\\.|@utility )${name} \\{([^}]*)\\}`).exec(css)?.[1] ?? "missing";
   check("hiding a scrollbar holds no gesture", /overscroll/.test(rule("no-scrollbar")), false);
   check("the board itself does not hand it to the browser's history", /overscroll-behavior-x: contain/.test(rule("board-scroll")), true);
   const column = source("board/Board.tsx").split("\n").find((line) => line.includes("no-scrollbar") && line.includes("overflow-y-auto")) ?? "missing";

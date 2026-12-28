@@ -1,4 +1,5 @@
 import { BarChart3, Bot, Copy, MoreHorizontal, PencilLine, RefreshCw, Trash2, ArrowUpRight } from "lucide-react";
+import { zoneOf } from "../prefs";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AGENT_HOST_OS, enrollmentExpiryText, installCommand } from "../../enrollment";
 import { ApiError, errorText } from "../../http";
@@ -509,7 +510,7 @@ function Waiting({ minted, onAgain, onAgent, onClose }: { minted: Minted; onAgai
               Copy
             </Button>
             <span className="text-xs text-muted">
-              Single use, good until {new Date(ticket.expiresAt).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit" })} ({enrollmentExpiryText(ticket.expiresAt, now)}). Shown once.
+              Single use, good until {new Date(ticket.expiresAt).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", timeZone: zoneOf() })} ({enrollmentExpiryText(ticket.expiresAt, now)}). Shown once.
             </span>
           </div>
           <p role="status" className="flex items-center gap-2 text-sm text-muted">

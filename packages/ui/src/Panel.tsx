@@ -1,8 +1,7 @@
 import { tapPad } from "./tapGrow.js";
-import { ACT_WORD } from "./ActWord.js";
 import { pillClasses } from "./Pill.js";
 import { ChevronRight, Plus, Search, X } from "lucide-react";
-import { useId, type ComponentType, type DragEventHandler, type KeyboardEventHandler, type ReactNode } from "react";
+import { useId, type ComponentType, type HTMLAttributes, type KeyboardEventHandler, type ReactNode } from "react";
 import { ControlLine } from "./controlSize.js";
 import { Icon } from "./Icon.js";
 
@@ -27,7 +26,7 @@ export function Panel({ title, action, children }: { title: string; action?: Rea
 
 /** The scrolling part of a column: 8 at the sides and the foot, 16 under the head. */
 export function PanelScroll({ children }: { children: ReactNode }): ReactNode {
-  return <div className="relative min-h-0 flex-1 overflow-y-auto px-2 pt-4 pb-2">{children}</div>;
+  return <div className="relative min-h-0 flex-1 overflow-y-auto px-bar-2 pt-4 pb-2">{children}</div>;
 }
 
 /** The body of a panel that has its head elsewhere (the drawer, a list beside a page). */
@@ -65,40 +64,55 @@ export function PanelTabs({ label, tabs, value, onChange, action }: { label: str
 /** A heading at 16, as high as its line, rows 4 below it. `action` stands beside the heading and makes it no higher. */
 export function PanelSection({
   title,
+  lead,
   count,
   action,
+  more,
   to,
   active = false,
   label,
   headDrag,
+  dropId,
   over = false,
   children,
 }: {
   title?: string;
+  /** A row of controls in the heading's place, drawn as it is and always whole. */
+  lead?: ReactNode;
   count?: number | string;
   action?: ReactNode;
+  /** Seen on hover and focus, and always under a finger: the "…" of the heading. */
+  more?: ReactNode;
   to?: string;
   active?: boolean;
   label?: string;
+  /** The heading as a place a dragged row may be let go on: its `data-drop`. */
+  dropId?: string;
   /** The heading as a place something may be let go on. */
   headDrag?: Drag;
   over?: boolean;
-  children: ReactNode;
+  children?: ReactNode;
 }): ReactNode {
   return (
     <section aria-label={label ?? title} className="flex min-w-0 flex-col gap-y-1">
-      {title !== undefined && (
-        <div {...headDrag} className={`relative flex h-[18px] items-center gap-x-2 rounded-md px-2 ${over ? "outline-2 outline-edge-strong" : ""}`}>
+      {lead}
+      {title !== undefined && lead === undefined && (
+        <div {...headDrag} data-drop={dropId} className={`group/head relative flex h-[18px] items-center gap-x-2 rounded-md px-2 data-[over]:outline-2 data-[over]:outline-edge-strong ${over ? "outline-2 outline-edge-strong" : ""}`}>
           <h3 className="min-w-0 truncate text-2xs font-semibold text-faint">
             {to === undefined ? title : (
               <a href={to} aria-current={active ? "page" : undefined} className={`tap block hover:text-fg ${active ? "text-fg" : ""}`}><span className="block truncate">{title}</span></a>
             )}
           </h3>
           {count !== undefined && <span className="text-2xs text-faint tabular-nums">{count}</span>}
-          {action !== undefined && <div className="absolute inset-y-0 right-0 z-10 flex items-center [&>*]:shrink-0">{action}</div>}
+          {(action !== undefined || more !== undefined) && (
+            <div className="absolute inset-y-0 right-0 z-10 flex items-center [&>*]:shrink-0">
+              {more !== undefined && <span className="flex opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100 group-has-[[aria-expanded=true]]/head:opacity-100 [@media(pointer:coarse)]:opacity-100">{more}</span>}
+              {action}
+            </div>
+          )}
         </div>
       )}
-      <div role="list" className="flex min-w-0 flex-col gap-y-1">{children}</div>
+      {children !== null && children !== undefined && <div role="list" className="flex min-w-0 flex-col gap-y-1">{children}</div>}
     </section>
   );
 }
@@ -106,7 +120,16 @@ export function PanelSection({
 /** 8 at the panel's side, 16 more a level. */
 const indented = (level: number): { paddingLeft: number } => ({ paddingLeft: 8 + 16 * level });
 
-type Drag = { draggable?: boolean; onDragStart?: DragEventHandler; onDragEnd?: DragEventHandler; onDragOver?: DragEventHandler; onDragLeave?: DragEventHandler; onDrop?: DragEventHandler };
+type Drag = HTMLAttributes<HTMLDivElement> & { draggable?: boolean; "data-dragging"?: "" };
+
+/** What `useReorder` moves: one item of a list, which may be a row and what stands under it. */
+export function PanelItem({ drag, children }: { drag: Record<string, unknown>; children: ReactNode }): ReactNode {
+  return (
+    <div role="none" {...drag} className="min-w-0">
+      {children}
+    </div>
+  );
+}
 
 /** One row, its text at 40: a 16 place for icon or mark is always kept. The title is one line; `detail` lines use the whole width. */
 export function PanelRow({
@@ -127,13 +150,14 @@ export function PanelRow({
   drop = false,
   actions,
   add,
-  handle,
+  act,
+  title,
+  dropId,
   face,
   slim = false,
   drag,
   rowKey,
   labelAria,
-  foot,
   edit,
 }: {
   icon?: IconType;
@@ -156,34 +180,43 @@ export function PanelRow({
   actions?: ReactNode;
   /** The row's "+": the same place as "…", one step left of it. */
   add?: { label: string; onPress: () => void };
+  /** One act on hover, in the dot's place and left of "…"; `touch: false` leaves it to the "…" under a finger. */
+  act?: { icon: IconType; label: string; onPress: () => void; touch?: boolean };
+  /** What a cut row says whole, on hover. */
+  title?: string;
+  /** The row as a place a dragged row may be let go on: its `data-drop`. */
+  dropId?: string;
   /** A person or an agent: 32 wide in the place, the text at 56 with its lines beside it. Only a conversation list asks. */
   face?: ReactNode;
   /** The face stands in the glyph's own column (a 20 face over 16), so the words begin where the menu's words do. */
   slim?: boolean;
-  /** Takes the mark's place while the row is pointed at, and always under a finger. */
-  handle?: ReactNode;
   drag?: Drag;
   rowKey?: string;
   labelAria?: string;
-  /** What is its own control stands under the text, at its start. */
-  foot?: ReactNode;
   /** A name being typed takes the link's place. */
   edit?: ReactNode;
 }): ReactNode {
+  const here: { icon: IconType; label: string; onPress: () => void; touch?: boolean } | undefined = act ?? (add === undefined ? undefined : { icon: Plus, ...add });
   const two = detail !== undefined;
   const tall = two && (face === undefined || slim);
   const folds = expanded !== undefined;
   const place = face ?? (folds ? <Icon as={ChevronRight} size={16} /> : icon !== undefined ? <Icon as={icon} size={16} /> : undefined);
-  const yields = "group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[aria-expanded=true]]/row:opacity-0 [@media(pointer:coarse)]:opacity-100";
-  const room = add !== undefined ? "[@media(pointer:coarse)]:pr-20" : actions !== undefined ? "[@media(pointer:coarse)]:pr-12" : "";
+  const yields = "group-hover/row:max-w-0 group-hover/row:overflow-hidden group-hover/row:opacity-0 group-focus-within/row:max-w-0 group-focus-within/row:overflow-hidden group-focus-within/row:opacity-0 group-has-[[aria-expanded=true]]/row:max-w-0 group-has-[[aria-expanded=true]]/row:overflow-hidden group-has-[[aria-expanded=true]]/row:opacity-0 [@media(pointer:coarse)]:max-w-none [@media(pointer:coarse)]:opacity-100";
+  const clear =
+    here !== undefined
+      ? "group-hover/row:max-w-[calc(100%-3.5rem)] group-focus-within/row:max-w-[calc(100%-3.5rem)] group-has-[[aria-expanded=true]]/row:max-w-[calc(100%-3.5rem)] [@media(pointer:coarse)]:max-w-full"
+      : actions !== undefined
+        ? "group-hover/row:max-w-[calc(100%-1.75rem)] group-focus-within/row:max-w-[calc(100%-1.75rem)] group-has-[[aria-expanded=true]]/row:max-w-[calc(100%-1.75rem)] [@media(pointer:coarse)]:max-w-full"
+        : "";
+  const room = here !== undefined && here.touch !== false ? "[@media(pointer:coarse)]:pr-20" : actions !== undefined ? "[@media(pointer:coarse)]:pr-12" : "";
   const body = (
     <>
-      <span data-face={face !== undefined ? "" : undefined} className={`flex shrink-0 items-center justify-center text-muted ${face !== undefined && !slim ? "size-8" : "h-[22px] w-4"} ${folds ? `transition-transform ${expanded ? "rotate-90" : ""}` : ""} ${handle !== undefined ? "group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(pointer:coarse)]:opacity-0" : ""}`}>{place}</span>
+      <span data-face={face !== undefined ? "" : undefined} className={`flex shrink-0 items-center justify-center text-muted ${face !== undefined && !slim ? "size-8" : "h-[22px] w-4"} ${folds ? `transition-transform ${expanded ? "rotate-90" : ""}` : ""}`}>{place}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-x-2">
-          <span data-title className={`min-w-0 flex-1 truncate text-sm ${strong ? "font-semibold" : active ? "font-medium" : ""} ${faint ? "text-faint" : ""}`}>{label}</span>
+          <span data-title className={`min-w-0 flex-1 truncate text-sm ${clear} ${strong ? "font-semibold" : active ? "font-medium" : ""} ${faint ? "text-faint" : ""}`}>{label}</span>
           {(note !== undefined || (!two && (count !== undefined || mark !== undefined))) && (
-            <span data-note="" className={`flex shrink-0 items-center gap-x-2 text-2xs text-faint tabular-nums ${actions !== undefined || add !== undefined ? yields : ""}`}>
+            <span data-note="" className={`flex shrink-0 items-center gap-x-2 text-2xs text-faint tabular-nums ${actions !== undefined || here !== undefined ? yields : ""}`}>
               {note}
               {!two && count}
               {!two && mark}
@@ -206,47 +239,37 @@ export function PanelRow({
       </span>
     </>
   );
-  const classes = `tap flex w-full min-w-0 gap-x-2 rounded-md pr-2 text-left ${face !== undefined && !slim ? "items-center py-2" : tall ? (foot !== undefined ? "items-start pt-2" : "items-start py-2") : "min-h-8 items-center [@media(pointer:coarse)]:min-h-11"} ${room}`;
+  const classes = `tap flex w-full min-w-0 gap-x-2 rounded-md pr-2 text-left ${face !== undefined && !slim ? "items-center py-2" : tall ? "items-start py-2" : "min-h-8 items-center [@media(pointer:coarse)]:min-h-11"} ${room}`;
   const hover = "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(pointer:coarse)]:opacity-100";
   return (
     <div
       role="listitem"
       data-row={rowKey}
       data-panel-row=""
+      data-drop={dropId}
       {...drag}
-      className={`group/row relative rounded-md ${active ? "bg-raised" : "hover:bg-raised"} ${drop ? "outline-2 outline-edge-strong" : ""}`}
+      className={`group/row relative rounded-md data-[dragging]:bg-surface data-[dragging]:shadow-lg data-[over]:outline-2 data-[over]:outline-edge-strong ${active ? "bg-raised" : "hover:bg-raised"} ${drop ? "outline-2 outline-edge-strong" : ""}`}
     >
-      {handle !== undefined && <div className={`absolute top-0 bottom-0 left-2 z-10 flex w-4 items-center justify-center ${hover}`}>{handle}</div>}
       {edit !== undefined ? (
         <div style={indented(indent)} className="flex min-h-8 items-center pr-2 [@media(pointer:coarse)]:min-h-11">{edit}</div>
       ) : to !== undefined ? (
-        <a href={to} style={indented(indent)} data-open aria-label={labelAria} aria-current={active ? "page" : undefined} className={classes}>{body}</a>
+        <a href={to} style={indented(indent)} data-open aria-label={labelAria} title={title} aria-current={active ? "page" : undefined} className={classes}>{body}</a>
       ) : (
-        <button type="button" style={indented(indent)} data-open aria-label={labelAria} onClick={onPress} aria-expanded={open} aria-current={active ? "page" : undefined} className={classes}>{body}</button>
+        <button type="button" style={indented(indent)} data-open aria-label={labelAria} title={title} onClick={onPress} aria-expanded={open} aria-current={active ? "page" : undefined} className={classes}>{body}</button>
       )}
-      {foot !== undefined && <div className="pr-2 pb-2 pl-8 pt-1">{foot}</div>}
-      {add !== undefined && (
+      {here !== undefined && (
         <button
           type="button"
-          aria-label={add.label}
-          title={add.label}
-          onClick={add.onPress}
-          className={`tap press absolute top-1/2 right-8 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:bg-edge hover:text-fg focus-visible:opacity-100 [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:right-11 ${hover}`}
+          aria-label={here.label}
+          title={here.label}
+          onClick={here.onPress}
+          className={`tap press absolute top-1/2 right-8 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:bg-edge hover:text-fg focus-visible:opacity-100 [@media(pointer:coarse)]:size-11 [@media(pointer:coarse)]:right-11 ${here.touch === false ? "[@media(pointer:coarse)]:hidden " : ""}group-data-[dragging]/row:hidden ${hover}`}
         >
-          <Icon as={Plus} size={16} />
+          <Icon as={here.icon} size={16} />
         </button>
       )}
-      {actions !== undefined && <div className="pointer-events-none absolute inset-y-0 left-0 -right-1 [&>*]:pointer-events-auto">{actions}</div>}
+      {actions !== undefined && <div className="pointer-events-none absolute inset-y-0 left-0 right-[min(0px,calc(var(--bar,0px)-4px))] group-data-[dragging]/row:hidden [&>*]:pointer-events-auto">{actions}</div>}
     </div>
-  );
-}
-
-/** A text button under a row's text, at the text's start. */
-export function PanelAction({ children, onPress }: { children: ReactNode; onPress: () => void }): ReactNode {
-  return (
-    <button type="button" onClick={onPress} className={`tap relative rounded-md text-xs ${ACT_WORD} [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-3 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-['']`}>
-      {children}
-    </button>
   );
 }
 
@@ -256,9 +279,9 @@ export function PanelDetail({ children, tone = "muted" }: { children: ReactNode;
   return <span className={`block truncate text-xs ${colour}`}>{children}</span>;
 }
 
-/** What a list says when it has nothing, or what stands under it: one small sentence, at the heading's 16. */
-export function PanelNote({ children, role = "status" }: { children: ReactNode; role?: "status" | "alert" | "none" }): ReactNode {
-  return <p role={role === "none" ? undefined : role} className={`px-2 text-xs ${role === "alert" ? "text-danger" : "text-faint"}`}>{children}</p>;
+/** What a list says when it has nothing, or what stands under it: one small sentence, at the heading's 16; `row` is as high as a row with its words where a row's begin. */
+export function PanelNote({ children, role = "status", row = false }: { children: ReactNode; role?: "status" | "alert" | "none"; row?: boolean }): ReactNode {
+  return <p role={role === "none" ? undefined : role} className={`text-xs ${row ? "flex min-h-8 items-center pr-2 pl-8 [@media(pointer:coarse)]:min-h-11" : "px-2"} ${role === "alert" ? "text-danger" : "text-faint"}`}>{children}</p>;
 }
 
 /** A row that is a name being typed: the same place, the same height. */
@@ -266,6 +289,7 @@ export function PanelRename({ value, label, max, onDone, onCancel }: { value: st
   return (
     <input
       autoFocus
+      onFocus={(event) => event.currentTarget.select()}
       defaultValue={value}
       maxLength={max}
       aria-label={label}

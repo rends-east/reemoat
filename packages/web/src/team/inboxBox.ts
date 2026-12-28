@@ -20,9 +20,10 @@ export interface InboxState {
   /** Of the tasks somebody has opened. */
   followers: ReadonlyMap<string, Follower[]>;
   preferences: Preferences | null;
+  preferencesFailed: boolean;
 }
 
-export const NO_INBOX: InboxState = { inbox: null, snoozed: [], archived: null, inboxFailed: false, focus: null, undo: null, marks: new Set(), elsewhere: new Map(), followers: new Map(), preferences: null };
+export const NO_INBOX: InboxState = { inbox: null, snoozed: [], archived: null, inboxFailed: false, focus: null, undo: null, marks: new Set(), elsewhere: new Map(), followers: new Map(), preferences: null, preferencesFailed: false };
 
 export interface InboxDeps {
   client: TeamClient;
@@ -44,6 +45,8 @@ export class InboxBox {
   private marking = false;
   private markAgain = false;
   private wake: ReturnType<typeof setTimeout> | undefined;
+  /** Changes of a preference not yet answered, which a read must not take back. */
+  private sending: Preferences[] = [];
 
   private constructor(private readonly deps: InboxDeps) {}
 
@@ -155,6 +158,11 @@ export class InboxBox {
   /** Sends the task's page to a comment. */
   look(taskId: string, commentId: string): void {
     this.deps.set({ focus: { taskId, commentId } });
+  }
+
+  /** Sends the task's page to a run's line or comment, as `placeOf` names it. */
+  point(taskId: string, place: { commentId?: string; runId?: string }): void {
+    this.deps.set({ focus: { taskId, ...place } });
   }
 
   /** One action of the person's; a refusal is said in words. `undo` is offered once it is done. */
@@ -290,12 +298,13 @@ export class InboxBox {
     });
   }
 
-  async subscription(taskId: string, what: Subscribing): Promise<boolean> {
+  /** `userId` adds or takes off somebody else; without it, the person themselves. */
+  async subscription(taskId: string, what: Subscribing, userId?: string): Promise<boolean> {
     const w = this.w;
     if (w === undefined) return false;
     let done = false;
     try {
-      await this.deps.client.changeSubscription(w, taskId, what);
+      await this.deps.client.changeSubscription(w, taskId, what, userId);
       done = true;
     } catch (cause) {
       this.deps.refused(cause);
@@ -304,17 +313,42 @@ export class InboxBox {
     return done;
   }
 
-  loadPreferences(): Promise<void> {
-    return this.quietly(async (w) => ({ preferences: await this.deps.client.preferences(w) }));
-  }
-
-  async prefer(patch: Preferences): Promise<void> {
+  async loadPreferences(): Promise<void> {
     const w = this.w;
     if (w === undefined) return;
+    this.deps.set({ preferencesFailed: false });
     try {
-      const preferences = await this.deps.client.patchPreferences(w, patch);
-      if (w === this.w) this.deps.set({ preferences });
+      const held = await this.deps.client.preferences(w);
+      if (w === this.w) this.deps.set({ preferences: Object.assign({}, held, ...this.sending) as Preferences });
     } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) this.deps.signedOut();
+      else if (w === this.w) this.deps.set({ preferencesFailed: true });
+    }
+  }
+
+  /** Shown at once; taken back, and said, where the server refuses it. */
+  async prefer(patch: Preferences): Promise<void> {
+    const w = this.w;
+    const before = this.deps.get().preferences;
+    if (w === undefined || before === null) return;
+    this.sending.push(patch);
+    this.deps.set({ preferences: { ...before, ...patch } });
+    const done = (): void => void this.sending.splice(this.sending.indexOf(patch), 1);
+    try {
+      const held = await this.deps.client.patchPreferences(w, patch);
+      done();
+      if (w === this.w) this.deps.set({ preferences: Object.assign({}, held, ...this.sending) as Preferences });
+    } catch (cause) {
+      done();
+      const now = this.deps.get().preferences;
+      if (w === this.w && now !== null) {
+        const back = { ...now };
+        for (const key of Object.keys(patch)) {
+          if (before[key] === undefined) delete back[key];
+          else back[key] = before[key];
+        }
+        this.deps.set({ preferences: Object.assign(back, ...this.sending) as Preferences });
+      }
       this.deps.refused(cause);
     }
   }

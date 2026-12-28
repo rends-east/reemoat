@@ -11,6 +11,7 @@ import { dropConsents } from "./mcpauth.js";
 import { erasePrivate } from "./docruns.js";
 import { unassign } from "./edits.js";
 import { forget } from "./inbox.js";
+import { dropPersonProperties } from "./properties.js";
 import { forgetPerson } from "./messengers/hooks.js";
 import { enter, FEED_LEFT, FEED_ROLE, type Feed, type Unit } from "./feed.js";
 import { addPeople, announceProject, heldProject } from "./projects.js";
@@ -24,6 +25,7 @@ export interface Member {
   name: string;
   email: string | null;
   role: Role;
+  joinedAt: number;
   /** A guest's alone. */
   projects?: string[];
 }
@@ -36,12 +38,12 @@ export interface Tell {
 }
 
 const SELECT =
-  'SELECT m.user_id AS "userId", COALESCE(e.name, \'\') AS name, e.email, m.role, ' +
+  'SELECT m.user_id AS "userId", COALESCE(e.name, \'\') AS name, e.email, m.role, m.created_at AS "joinedAt", ' +
   "ARRAY(SELECT pp.project_id FROM project_people pp JOIN projects p ON p.id = pp.project_id WHERE p.workspace_id = m.workspace_id AND pp.user_id = m.user_id) AS projects " +
   "FROM members m LEFT JOIN people e ON e.id = m.user_id WHERE m.workspace_id = $1";
 
 function memberOf(row: pg.QueryResultRow): Member {
-  const member: Member = { userId: row.userId, name: row.name, email: row.email, role: row.role };
+  const member: Member = { userId: row.userId, name: row.name, email: row.email, role: row.role, joinedAt: Number(row.joinedAt) };
   if (row.role === "guest") member.projects = row.projects;
   return member;
 }
@@ -165,6 +167,7 @@ async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member
   await requireAnotherOwner(unit.db, workspaceId, member);
   await depart(unit, workspaceId, member.userId, tell);
   await unassign(unit, workspaceId, member.userId);
+  await dropPersonProperties(unit, workspaceId, member.userId);
   await forget(unit, workspaceId, member.userId);
   await unplace(unit, workspaceId, member.userId);
   await dropPersonViews(unit, workspaceId, member.userId, true);

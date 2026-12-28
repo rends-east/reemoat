@@ -44,7 +44,7 @@ process.stdout.write("\nthe team page: the search of the settings\n");
   const found = (query: string, role: "owner" | "guest" | undefined, admin = false): string[] => searchSettings(query, { role, admin }, "Acme").map((one) => `${one.section}:${one.title}`);
   check("a setting is found by its words", found("quiet", "owner"), ["limits:Quiet hours"]);
   check("with where it stands", searchSettings("prefix", { role: "owner", admin: false }, "Acme").map((one) => one.path), ["Acme › General"]);
-  check("only what may be opened", [found("quiet", "guest"), found("people", "owner"), found("people", "owner", true).includes("people:People"), found("inbox", undefined)], [[], [], true, []]);
+  check("only what may be opened", [found("quiet", "guest"), found("people", "owner").filter((one) => one.startsWith("people:")), found("people", "owner", true).includes("people:People"), found("task prefix", undefined)], [[], [], true, []]);
   check("a guest is offered the keys alone", [found("connected programs", "guest"), found("api keys", "guest")], [[], ["access:API keys"]]);
   check("nothing typed finds nothing", found("  ", "owner"), []);
   check("nothing says it is coming", srcFiles().filter((one) => one.startsWith("team/settings/") && /coming soon|\bcoming\b/i.test(srcFile(one))), []);

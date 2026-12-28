@@ -85,7 +85,15 @@ export async function views(w: World): Promise<void> {
   await api(bob, "PUT", "/pins/order", { pins: [{ type: "task", id: open.id }, { type: "task", id: hid.id }] });
   check("they are put in order, and off", [await pins(bob), (await api(bob, "DELETE", `/pins/task/${open.id}`)).status, (await api(bob, "DELETE", `/pins/task/${open.id}`)).status, await pins(bob)], [[open.id, hid.id], 204, 204, [hid.id]]);
   await api(bob, "PUT", "/view-preferences", { order: ["mine", shared.id, "nonsense"], hidden: ["working"] });
-  check("the order of one's views is kept, the unknown dropped", [(await api(bob, "GET", "/view-preferences")).body, (await api(ann, "GET", "/view-preferences")).body.hidden], [{ order: ["mine", shared.id], hidden: ["working"] }, []]);
+  check("the order of one's views is kept, the unknown dropped", [(await api(bob, "GET", "/view-preferences")).body, (await api(ann, "GET", "/view-preferences")).body.hidden], [{ order: ["mine", shared.id], hidden: ["working"], projects: [] }, []]);
+  const plain = (await api(bob, "POST", "/projects", { name: "plain" })).body.id;
+  const order = async (who: Person): Promise<unknown> => (await api(who, "GET", "/view-preferences")).body.projects;
+  await api(bob, "PUT", "/view-preferences", { order: ["mine"], hidden: [], projects: [closed, plain, "nonsense"] });
+  await api(ann, "PUT", "/view-preferences", { order: [], hidden: [], projects: [closed, plain] });
+  check("projects stand in one's own order, the unseen dropped", [await order(bob), await order(ann), await order(cat)], [[closed, plain], [plain], []]);
+  await api(bob, "PUT", "/view-preferences", { order: ["working"], hidden: [] });
+  check("a page that knows nothing of projects leaves their order", (await api(bob, "GET", "/view-preferences")).body, { order: ["working"], hidden: [], projects: [closed, plain] });
+  check("an order that is no list is refused", (await api(bob, "PUT", "/view-preferences", { order: [], hidden: [], projects: "x" })).status, 400);
 
   // A comment held up.
   const comment = (await api(bob, "POST", `/tasks/${open.id}/comments`, { text: "keep this" })).body.comment.id;
@@ -101,6 +109,9 @@ export async function views(w: World): Promise<void> {
   const told = JSON.stringify(feed.got);
   check("her feed has the shared one and no word of the rest", [told.includes(shared.id), told.includes(mine.id), told.includes(inClosed.id), told.includes("SECRETVIEW"), told.includes("pins.changed")], [true, false, false, false, false]);
   await api(ann, "PATCH", `/members/${cat.id}`, { role: "guest", projects: [(await api(ann, "POST", "/projects", { name: "for guests" })).body.id] });
+  const listed = (await api(ann, "GET", "/projects")).body.projects.map((one: any) => one.id) as string[];
+  await api(cat, "PUT", "/view-preferences", { order: ["mine", shared.id], hidden: [], projects: listed });
+  check("a guest's own order holds what a guest sees", [(await api(cat, "GET", "/view-preferences")).body.order, (await api(cat, "GET", "/view-preferences")).body.projects.length], [["mine"], 1]);
   check("a guest has no views and makes none", [(await api(cat, "GET", "/views")).body.views, (await api(cat, "POST", "/views", { name: "x", scope: "workspace", definition })).status], [[], 403]);
   await api(ann, "DELETE", `/members/${bob.id}`);
   check("one who leaves leaves the shared ones", await names(ann), ["Shared 2"]);

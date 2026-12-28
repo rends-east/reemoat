@@ -155,6 +155,8 @@ async function appOf(w: World, hub: Fake, db: pg.Client, said: unknown[], key: R
   const user = (login: string, id: number, type = "User"): unknown => ({ login, id, type, avatar_url: "https://a.b/x.png" });
   const installs = [{ id: 100, account: user("ann", 1), suspended_at: null }, { id: 200, account: user("acme", 50, "Organization"), suspended_at: null }, { id: 300, account: user("big", 60, "Organization"), suspended_at: null }];
   const repos: Record<number, { id: number; full_name: string }[]> = { 100: [{ id: 1, full_name: "ann/own" }], 200: [{ id: 2, full_name: "acme/shop" }, { id: 3, full_name: "acme/site" }], 300: [{ id: 4, full_name: "big/open" }, { id: 5, full_name: "big/CLOSEDREPO" }] };
+  const eves = { id: 400, account: user("eve", 9), suspended_at: null };
+  repos[400] = [{ id: 6, full_name: "eve/own" }];
   let mints = 0;
   let gone = false;
   const badJwt: string[] = [];
@@ -173,7 +175,7 @@ async function appOf(w: World, hub: Fake, db: pg.Client, said: unknown[], key: R
     const who = people[token.replace(`${OAUTH}-`, "")];
     if (who !== undefined) {
       if (url.pathname === "/user") return [200, { ...who, type: "User" }];
-      const seen = who.login === "ann" ? installs : [installs[2]];
+      const seen = who.login === "ann" ? installs : [installs[2], eves];
       if (url.pathname === "/user/installations") return [200, { total_count: seen.length, installations: seen }];
       const id = Number(/^\/user\/installations\/(\d+)\/repositories$/.exec(url.pathname)?.[1]);
       const mine = id === 300 ? repos[300]!.slice(0, 1) : (repos[id] ?? []);
@@ -229,6 +231,16 @@ async function appOf(w: World, hub: Fake, db: pg.Client, said: unknown[], key: R
   check("and links in the workspace that holds it", await linked(), [1]);
   await deliver("pull_request", pull(2, 300, `${prefix}-${task.number} b`));
   check("another installation's word does not", await linked(), [1]);
+  // The App is public: another person of this server connects an account of their own, and a stranger installs it anywhere.
+  const own = await setup(eve, { state: stateOf((await start(eve, evil, "existing")).body.url), code: "code-eve" });
+  const held400 = (await call(ann, "GET", `/workspaces/${ws}/git/installations`)).body.installations.map((one: any) => one.account);
+  check("another connects an account of their own, seen in their workspace alone", [own.body.connected?.account, held400, (await call(ann, "GET", `/workspaces/${evil}/git/installations`)).status], ["eve", ["acme"], 404]);
+  await deliver("pull_request", pull(3, 400, `${prefix}-${task.number} c`));
+  check("and their pull request, naming a task elsewhere, reaches none of it", await linked(), [1]);
+  const rows = async (): Promise<unknown> => (await db.query("SELECT (SELECT count(*) FROM pulls)::int AS pulls, (SELECT count(*) FROM git_installations)::int AS held, (SELECT count(*) FROM git_rechecks)::int AS again")).rows[0];
+  const before777 = await rows();
+  const strange = { id: 777, account: user("stranger", 77) };
+  check("a stranger's installation is answered and leaves nothing", [await deliver("installation", { action: "created", installation: strange }), await deliver("pull_request", pull(4, 777, `${prefix}-${task.number} d`)), await deliver("installation", { action: "deleted", installation: strange }), await rows()], [202, 202, 202, before777]);
   const there = async (): Promise<number> => (await db.query("SELECT 1 FROM git_installations WHERE installation_id = 200")).rowCount ?? 0;
   await deliver("installation", { action: "deleted", installation: installs[1] });
   await sleep(500);

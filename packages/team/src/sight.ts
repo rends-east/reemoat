@@ -276,6 +276,9 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
     case "label.created":
     case "label.changed":
     case "label.deleted":
+    case "property.created":
+    case "property.changed":
+    case "property.deleted":
       return { kind, data };
     default:
       return HIDDEN;

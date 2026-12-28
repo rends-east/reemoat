@@ -24,20 +24,20 @@ process.stdout.write("\nsaved views: the grip and the menu\n");
   const views = stripComments(srcFile("team/views/SavedViews.tsx"));
   check("a row has the eye and the menu", [views.includes("<RowActions"), views.includes("Hide ${name} from the side panel")], [true, true]);
   check("the menu holds the acts, the destroying one last after a line", /Move down[\s\S]*kind: "line"[\s\S]*Delete…/.test(views), true);
-  check("rename and pin are in the menu", [views.includes("Rename or share…"), views.includes('"Unpin" : "Pin"')], [true, true]);
+  check("rename is in the menu and a view is not pinned", [views.includes("Rename or share…"), views.includes("togglePin")], [true, false]);
   check("a row is moved by its grip and by the arrows", [views.includes("GripVertical"), views.includes('"ArrowUp"'), views.includes("Move up")], [true, true, true]);
   check("no row of small icon buttons is left", /IconButton[^\n]*(Pencil|Trash2|ArrowUp)/.test(views), false);
 }
 
 process.stdout.write("\nsettings lists: one menu to a row\n");
 {
-  for (const file of ["settings/StatusesSection.tsx", "settings/LabelsSection.tsx", "settings/QuickActionsSection.tsx", "git/RepoList.tsx", "git/Installations.tsx", "tools/ToolsPage.tsx"]) {
+  for (const file of ["settings/StatusesSection.tsx", "settings/LabelsSection.tsx", "settings/QuickActionsSection.tsx", "tools/ToolsPage.tsx"]) {
     const text = stripComments(srcFile(`team/${file}`));
     check(`${file} stands its row's acts in RowActions`, [text.includes("<RowActions"), text.includes("RowMenu")], [true, false]);
     check(`${file} has no pencil and bin side by side`, /icon=\{Pencil\}[\s\S]{0,300}icon=\{Trash2\}/.test(text), false);
   }
   const bot = stripComments(srcFile("team/messengers/BotCard.tsx"));
-  check("a bot's keys and disconnecting are act rows of its card, the latter last", /Replace keys[\s\S]*label="Disconnect"/.test(bot), true);
+  check("a bot's keys and disconnecting are act rows of its card, the latter last", /New keys[\s\S]*<DangerRow[^\n]*>Disconnect</.test(bot), true);
   check("opening the bot and linking are quiet words in the card", [bot.includes("LINK_BUTTON"), bot.includes('label="Open the bot"') || bot.includes("Open the bot")], [false, true]);
 }
 
@@ -57,7 +57,7 @@ process.stdout.write("\nmenus that were cut\n");
   check("the quick actions stand in a popover that takes the room there is", [quick.includes("<Popover"), quick.includes("max-h-[50dvh]")], [true, false]);
   const help = stripComments(srcFile("team/shell/HelpMenu.tsx"));
   check("the help menu is the shared menu", [help.includes("<ActionMenu"), help.includes("createPortal")], [true, false]);
-  const inbox = stripComments(srcFile("team/inbox/InboxList.tsx"));
+  const inbox = stripComments(srcFile("team/inbox/InboxSwitch.tsx"));
   const chat = stripComments(srcFile("team/chat/ChatPage.tsx"));
   check("the inbox and chat header menus are the shared one", [inbox.includes("<MoreMenu"), chat.includes("<MoreMenu"), /<Menu\b/.test(inbox + chat)], [true, true, false]);
 }

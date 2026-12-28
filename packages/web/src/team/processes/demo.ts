@@ -24,7 +24,7 @@ type Handed = Pick<Task, "agentId" | "personId" | "squadId">;
 
 const step = (status: string, handler: TeamStep["handler"] = { type: "none" }, instructions = "", extra: Partial<TeamStep> = {}): TeamStep => ({ status, handler, instructions, problem: null, ...extra });
 
-export function demoProcesses(world: World): { api: ProcessApi; handOff(task: Task, status: string): Handed | null; allows(projectId: string | null, status: string): void } {
+export function demoProcesses(world: World): { all(): TeamProcess[]; api: ProcessApi; handOff(task: Task, status: string): Handed | null; allows(projectId: string | null, status: string): void } {
   const own: TeamProcess[] = [
     {
       id: "pr_app", name: "App releases", description: "Built by an agent, tried by a person, read by another agent.", isDefault: false, ownerId: world.me,
@@ -75,6 +75,11 @@ export function demoProcesses(world: World): { api: ProcessApi; handOff(task: Ta
         ...(next !== undefined && { next }), ...(back !== undefined && { back }), ...(one.byInstructions === true && { byInstructions: true }),
       });
     });
+    for (const one of input) {
+      if (one.handler.type === "none") continue;
+      const status = one.newStatus ?? statusOf(world.statuses(), one.status!);
+      if (status.parking === true || status.category === "done" || status.category === "closed") throw new ApiError(400, "invalid_process", `nobody is handed a task in ${one.status ?? one.newStatus!.name}`);
+    }
     for (const key of ["todo", "done", "cancelled"]) if (!steps.some((one) => one.status === key)) steps.push(step(key));
     return steps;
   };
@@ -210,6 +215,7 @@ export function demoProcesses(world: World): { api: ProcessApi; handOff(task: Ta
   };
 
   return {
+    all,
     api,
     handOff: (task, status) => judge(task.projectId, status)?.handed ?? null,
     allows: (projectId, status) => {

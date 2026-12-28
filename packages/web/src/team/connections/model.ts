@@ -67,14 +67,34 @@ export function consentRefusal(code: string, message: string): string {
 
 export interface Snippets {
   command: string;
+  codex: string;
+  cursor: string;
   json: string;
 }
 
+const file = (server: object): string => JSON.stringify({ mcpServers: { reemoat: server } }, null, 2);
+
 export const snippets = (address: string): Snippets => ({
   command: `claude mcp add --transport http reemoat ${address}`,
-  json: JSON.stringify({ mcpServers: { reemoat: { type: "http", url: address } } }, null, 2),
+  codex: `[mcp_servers.reemoat]\nurl = "${address}"`,
+  cursor: file({ url: address }),
+  json: file({ type: "http", url: address }),
 });
 
-const OUTCOME: Record<string, string> = { ok: "done", error: "failed", denied: "refused" };
+/** A new key as it is used: the command line's two variables, or for the tools alone a set-up with the key in it. */
+export function keyUse(everything: boolean, server: string, address: string, key: string): string {
+  return everything ? `export REEMOAT_SERVER=${server}\nexport REEMOAT_API_KEY=${key}` : file({ type: "http", url: address, headers: { Authorization: `Bearer ${key}` } });
+}
 
-export const callWords = (entry: { tool: string; write: boolean; outcome: string }): string => `${entry.tool} · ${entry.write ? "write" : "read"} · ${OUTCOME[entry.outcome] ?? entry.outcome}`;
+const TOOL_WORDS: Record<string, string> = {
+  list_workspaces: "List workspaces", search: "Search", get_project: "Read a project", list_tasks: "List tasks", get_task: "Read a task",
+  list_docs: "List documents", get_doc: "Read a document", list_agents: "List agents", list_members: "List members", create_task: "Create a task",
+  update_task: "Change a task", add_comment: "Add a comment", create_doc: "Create a document", edit_doc: "Edit a document", "resources/read": "Read a resource",
+};
+
+/** What was asked, in words; a tool this page does not know keeps its own name. */
+export const toolWords = (tool: string): string => TOOL_WORDS[tool] ?? tool;
+
+export const callWords = (entry: { tool: string; outcome: string; write?: boolean }): string => `${toolWords(entry.tool)}${entry.outcome === "denied" ? " · refused" : entry.outcome === "error" ? " · failed" : ""}`;
+
+export type LogShown = "all" | "writes" | "failed";

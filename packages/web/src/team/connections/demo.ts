@@ -1,6 +1,7 @@
 import { ApiError } from "../../http";
 import type { CallEntry, Connection, ConnectionsApi } from "./api";
 import { safeReturn } from "./model";
+import { taskId } from "../demoData";
 
 const DAY = 86_400_000;
 const PAGE = 8;
@@ -15,10 +16,12 @@ export function demoConnections(options: { me: string; workspaces: () => Promise
     { connection: { id: "g_3", client: "Editor on the laptop", access: "rw", connectedAt: now - 5 * DAY, usedAt: now - DAY }, mine: false, person: "Mira", at: 0 },
   ];
   const TOOLS: [string, boolean, CallEntry["outcome"]][] = [["list_tasks", false, "ok"], ["get_task", false, "ok"], ["add_comment", true, "ok"], ["create_task", true, "denied"], ["get_doc", false, "error"]];
+  const WHY: Record<string, string> = { denied: "this connection only reads", error: "no such document" };
+  const tasks = [null, taskId(1), taskId(3), null, null];
   const entries: CallEntry[] = Array.from({ length: 20 }, (_, at) => {
     const [tool, write, outcome] = TOOLS[at % TOOLS.length]!;
     const mira = at % 7 === 3;
-    return { id: 100 - at, at: now - at * 2_700_000, person: { id: mira ? "u_mira" : me, name: mira ? "Mira" : me }, client: mira ? "Editor on the laptop" : "Desk assistant", tool, write, outcome, targetId: null, workspaceId: "w_demo" };
+    return { id: 100 - at, at: now - at * 2_700_000, person: { id: mira ? "u_mira" : me, name: mira ? "Mira" : me }, client: mira ? "Editor on the laptop" : at % 5 === 2 ? "Report builder" : "Desk assistant", tool, write, outcome, reason: WHY[outcome] ?? null, targetId: tasks[at % tasks.length]!, workspaceId: "w_demo" };
   });
   const gone = (): ApiError => new ApiError(404, "not_found", "no such thing");
   return {
@@ -51,10 +54,13 @@ export function demoConnections(options: { me: string; workspaces: () => Promise
       if (found === undefined) throw gone();
       held = held.filter((one) => one !== found);
     },
-    log: async (w, before) => {
-      const all = entries.filter((one) => (w !== null || one.person.id === me) && (before === null || one.id < before));
+    log: async (w, before, only = {}) => {
+      const seen = entries.filter((one) => w !== null || one.person.id === me);
+      const all = seen.filter(
+        (one) => (before === null || one.id < before) && (only.writes !== true || one.write) && (only.failed !== true || one.outcome !== "ok") && (only.client === undefined || one.client === only.client),
+      );
       const shown = all.slice(0, PAGE);
-      return { entries: shown, next: all.length > PAGE ? shown.at(-1)!.id : null };
+      return { entries: shown, next: all.length > PAGE ? shown.at(-1)!.id : null, clients: [...new Set(seen.map((one) => one.client))].sort() };
     },
   };
 }

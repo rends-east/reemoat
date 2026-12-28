@@ -1,6 +1,6 @@
-import { Check, ChevronDown, Copy, CornerDownRight, Link2, ListPlus, Pencil, Pin, PinOff, RotateCcw, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Circle, Copy, CornerDownRight, Link2, ListPlus, Pencil, Pin, PinOff, RotateCcw, ScrollText, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Confirm, MoreMenu } from "@reemoat/ui";
+import { Confirm, EventLine, FoldedPost, FootLine, Inline, Line, Lines, MoreMenu, Post, PostCard, Text, type MenuItem, Cut } from "@reemoat/ui";
 import { Badge, Button, Icon, IconButton } from "../../ui/bits";
 import { Markdown } from "../../ui/Markdown";
 import { useApp } from "../context";
@@ -13,9 +13,13 @@ import { href, shareable } from "../route";
 import type { TeamStore } from "../store";
 import { AgentName } from "../agents/AgentLink";
 import { SkillChips } from "../skills/Chips";
-import { actorName, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
-import type { Comment, Task } from "../types";
-import { Composer, dropEdit } from "./Composer";
+import { actorName, linkTasks, outcomeWords, shownText, systemWords, type Thread as Held } from "../talk";
+import type { Comment, Run, Task } from "../types";
+import { LogWindow } from "../task/LogWindow";
+import { stamp } from "../task/feed";
+import { hasLog, plainWords } from "../task/model";
+import { useCollapsed, useFoldRound } from "./collapsed";
+import { Composer, dropEdit, heldReply } from "./Composer";
 import { InRunsSession } from "../session/RunLink";
 import { useNames } from "./names";
 import { QuestionCard } from "../questions/QuestionCard";
@@ -26,16 +30,26 @@ export function SystemLine({ comment }: { comment: Comment }): ReactNode {
   const { state } = useApp();
   const names = useNames();
   const run = [...state.runs.values()].flat().find((one) => one.id === comment.system?.runId);
+  const agent = run === undefined ? undefined : state.agents.find((one) => one.id === run.agentId);
+  const words = comment.system === null ? comment.text : systemWords(comment.system, run === undefined ? null : names.agent(run.agentId));
   return (
-    <p id={comment.id} className="flex items-start gap-2 px-1 text-xs text-muted">
-      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-edge-strong" />
-      <span className="min-w-0 flex-1 wrap-anywhere">
-        {comment.system === null ? comment.text : systemWords(comment.system, run === undefined ? null : names.agent(run.agentId))}
-      </span>
-      <span className="shrink-0 text-faint">{ago(comment.createdAt)}</span>
-    </p>
+    <EventLine id={comment.id} mark={agent === undefined ? <Icon as={Circle} size={12} /> : <AgentAvatar agent={agent} size={16} />} at={<Age at={comment.createdAt} />} title={words}>
+      {words}
+    </EventLine>
   );
 }
+
+/** After "Show less": the comment's head, where the fold left it above the window. */
+function headBack(from: HTMLElement, id: string): void {
+  let scroller = from.parentElement;
+  while (scroller !== null && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  requestAnimationFrame(() => {
+    const post = document.getElementById(id);
+    if (post !== null && scroller !== null && post.getBoundingClientRect().top < scroller.getBoundingClientRect().top) post.scrollIntoView({ block: "start" });
+  });
+}
+
+const Age = ({ at }: { at: number }): ReactNode => <span title={stamp(at)}>{ago(at)}</span>;
 
 /** Past this a comment is shown folded. */
 export const isLong = (text: string): boolean => text.length > 1500 || text.split("\n").length > 20;
@@ -47,134 +61,157 @@ function selectedIn(element: HTMLElement | null): string {
   return selection.toString().trim();
 }
 
-function Said({ task, comment, onReply }: { task: Task; comment: Comment; onReply: (quote: string) => void }): ReactNode {
+function Said({ task, comment, onReply, thread, onFold }: { task: Task; comment: Comment; onReply: (quote: string) => void; thread?: MenuItem; /** Of the comment that heads a thread. */ onFold?: () => void }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const [editing, setEditing] = useState(false);
   const [armed, setArmed] = useState(false);
   const [splitting, setSplitting] = useState(false);
+  const [log, setLog] = useState<Run | null>(null);
   const [whole, setWhole] = useState(false);
   const prefs = usePrefs();
   const body = useRef<HTMLDivElement>(null);
+  // Pressing "…" may drop the selection, so it is read as the press begins.
+  const picked = useRef("");
   const focused = state.focus?.commentId === comment.id;
   useEffect(() => {
     if (focused) setWhole(true);
   }, [focused]);
-  if (comment.kind === "system") return <SystemLine comment={comment} />;
-  if (comment.deleted) return <p id={comment.id} className="text-xs text-faint italic">This comment was deleted.</p>;
+  const fold = onFold === undefined ? undefined : <IconButton icon={ChevronDown} label="Collapse thread" size="sm" onClick={onFold} />;
+  if (comment.kind === "system") return <Post id={comment.id} face={<Icon as={Circle} size={12} />} head={<Text role="small" tone="muted" truncate>{comment.system === null ? comment.text : systemWords(comment.system, null)}</Text>} />;
+  if (comment.deleted) return <Post id={comment.id} face={<Icon as={Trash2} size={14} />} head={<Text role="small" tone="faint">This comment was deleted.</Text>} acts={fold} />;
   const rights = rightsOf(state.workspace?.role);
   const mine = comment.author.type === "person" && comment.author.id === state.me?.id;
   const author = actorName(comment.author, names);
+  const agent = comment.author.type === "agent" ? state.agents.find((one) => one.id === comment.author.id) : undefined;
   const outcomes = state.outcomes.get(comment.id) ?? [];
   const long = prefs.foldLong && isLong(comment.text);
-  const reactions = <Reactions reactions={comment.reactions ?? []} onReact={(emoji, given) => void store.react(task.id, comment.id, emoji, given)} />;
+  const run = comment.author.type === "agent" && rights.runDetails ? (state.runs.get(task.id) ?? []).find((one) => one.id === comment.runId && hasLog(one)) : undefined;
+  const keys = new Map(state.tasks.map((one) => [one.key, href.task(one.id)]));
+  const react = (emoji: string, given: boolean): void => void store.react(task.id, comment.id, emoji, given);
+  const items = (): MenuItem[] => [
+    ...(rights.write ? [{ kind: "act" as const, label: "Reply", icon: CornerDownRight, onPick: () => onReply(picked.current || selectedIn(body.current)) }] : []),
+    { kind: "act", label: "Copy text", icon: Copy, onPick: () => copy(comment.text, "Text") },
+    { kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(shareable(`${href.task(task.id)}/${comment.id}`), "Link") },
+    ...(rights.write ? [{ kind: "act" as const, label: "Make a subtask", icon: ListPlus, onPick: () => setSplitting(true) }] : []),
+    ...(rights.write ? [{ kind: "act" as const, label: comment.pinned ? "Unpin" : "Pin", icon: comment.pinned ? PinOff : Pin, onPick: () => void pin(store, task.id, comment) }] : []),
+    ...(mine ? [{ kind: "act" as const, label: "Edit", icon: Pencil, onPick: () => setEditing(true) }] : []),
+    ...(thread === undefined ? [] : [thread]),
+    ...(mine || rights.people ? [{ kind: "line" as const }, { kind: "act" as const, label: "Delete…", icon: Trash2, danger: true, onPick: () => setArmed(true) }] : []),
+  ];
   return (
-    <div id={comment.id} className="flex gap-2.5">
-      {comment.author.type === "agent" ? <AgentAvatar agent={state.agents.find((one) => one.id === comment.author.id)} /> : <PersonAvatar name={author} />}
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          {comment.author.type === "agent" ? <AgentName agent={state.agents.find((one) => one.id === comment.author.id)} fallback={author} className="font-semibold" /> : <span className="font-semibold">{author}</span>}
-          <span className="text-2xs text-faint">{ago(comment.createdAt)}</span>
-          {comment.editedAt !== null && <span className="text-2xs text-faint">edited</span>}
-          {comment.via !== undefined && <span className="text-2xs text-faint">via {comment.via.client}</span>}
-          {comment.kind === "progress_update" && <Badge>Progress</Badge>}
-        </p>
-        {editing ? (
-          <div className="mt-1">
-            <Composer task={task} parentId={comment.parentId} editing={comment} placeholder="Edit the comment" onDone={() => setEditing(false)} autoFocus />
-            <Button
-              size="sm"
-              tone="ghost"
-              onClick={() => {
-                dropEdit(store, state.workspace?.id ?? "", task.id, comment.id);
-                setEditing(false);
-              }}
-            >
-              Cancel edit
-            </Button>
-          </div>
-        ) : comment.question !== undefined ? (
-          <QuestionCard asked={comment.question} onAnswer={(choices, text) => store.answerQuestion(task.id, comment.id, choices, text)} />
-        ) : (
-          <div ref={body} className="text-sm wrap-anywhere">
-            <div className={long && !whole ? "max-h-60 overflow-hidden" : undefined}>
-              <InRunsSession runId={comment.runId}>
-                <Markdown text={shownText(comment.text)} finished />
-              </InRunsSession>
-            </div>
-            {long && (
-              <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)} className="tap mt-1 text-xs text-muted underline underline-offset-2">
-                {whole ? "Show less" : "Show all"}
-              </button>
-            )}
-          </div>
-        )}
-        {!editing && <SkillChips text={comment.text} className="mt-1" />}
-        {!editing && (
-          <div className="mt-1 empty:hidden">
-            <FileList files={readFiles(comment.files)} full={prefs.images === "full"} />
-          </div>
-        )}
-        {(comment.subtaskIds?.length ?? 0) > 0 && (
-          <ul className="mt-1 flex flex-col">
-            {state.tasks
-              .filter((one) => comment.subtaskIds?.includes(one.id))
-              .map((one) => (
-                <li key={one.id} className="text-xs text-muted wrap-anywhere">
-                  Subtask made:{" "}
-                  <a href={href.task(one.id)} className="underline underline-offset-2 hover:text-fg">
-                    {one.key} {one.title}
-                  </a>
-                </li>
-              ))}
-          </ul>
-        )}
-        {!editing && (comment.reactions?.length ?? 0) > 0 && <div className="mt-1">{reactions}</div>}
-        {outcomes.length > 0 && (
-          <ul className="mt-1 flex flex-col gap-0.5">
-            {outcomes.map((one) => (
-              <li key={one.id} className={`text-2xs ${one.status === "blocked" ? "text-danger" : "text-muted"}`}>
-                {outcomeWords(one, names.agent(one.id))}
+    <Post
+      id={comment.id}
+      face={comment.author.type === "agent" ? <AgentAvatar agent={agent} size={20} /> : <PersonAvatar name={author} size={20} />}
+      head={
+        <>
+          {comment.author.type === "agent" ? <AgentName agent={agent} fallback={author} reach className="max-w-40 min-w-0 font-semibold" /> : <span className="max-w-40 min-w-0 truncate font-semibold" title={author}>{author}</span>}
+          <span className="shrink-0 text-2xs text-faint">
+            <span title={[stamp(comment.createdAt), ...(comment.kind === "progress_update" ? ["Progress"] : []), ...(comment.via === undefined ? [] : [`via ${comment.via.client}`])].join(" · ")}>{ago(comment.createdAt)}</span>
+          </span>
+          {comment.editedAt !== null && <span className="shrink-0 text-2xs text-faint">edited</span>}
+          {comment.via !== undefined && <span className="hidden shrink-0 text-2xs text-faint sm:inline">via {comment.via.client}</span>}
+          {comment.kind === "progress_update" && (
+            <span className="hidden shrink-0 sm:inline">
+              <Badge>Progress</Badge>
+            </span>
+          )}
+        </>
+      }
+      mark={run === undefined ? undefined : <IconButton icon={ScrollText} label="Full log" size="sm" onClick={() => setLog(run)} />}
+      acts={
+        <Inline gap="2xs" controls="sm">
+          <Reactions only="add" reactions={comment.reactions ?? []} onReact={react} />
+          <span onPointerDownCapture={() => void (picked.current = selectedIn(body.current))}>
+            <MoreMenu label={`More for ${author}'s comment`} items={items} />
+          </span>
+          {fold}
+        </Inline>
+      }
+    >
+      {editing ? (
+        <div>
+          <Composer task={task} parentId={comment.parentId} editing={comment} placeholder="Edit the comment" onDone={() => setEditing(false)} autoFocus />
+          <Button
+            size="sm"
+            tone="ghost"
+            onClick={() => {
+              dropEdit(store, state.workspace?.id ?? "", task.id, comment.id);
+              setEditing(false);
+            }}
+          >
+            Cancel edit
+          </Button>
+        </div>
+      ) : comment.question !== undefined ? (
+        <QuestionCard asked={comment.question} onAnswer={(choices, text) => store.answerQuestion(task.id, comment.id, choices, text)} />
+      ) : (
+        <div ref={body} className="text-sm wrap-anywhere">
+          <Cut on={long && !whole}>
+            <InRunsSession runId={comment.runId}>
+              <Markdown text={linkTasks(shownText(comment.text), (key) => keys.get(key) ?? null)} finished />
+            </InRunsSession>
+          </Cut>
+          {long && (
+            <button type="button" aria-expanded={whole} onClick={(event) => { setWhole(!whole); if (whole) headBack(event.currentTarget, comment.id); }} className="tap mt-1 text-xs text-muted underline underline-offset-2">
+              {whole ? "Show less" : "Show all"}
+            </button>
+          )}
+        </div>
+      )}
+      {!editing && <SkillChips text={comment.text} className="mt-1" />}
+      {!editing && (
+        <div className="mt-1 empty:hidden">
+          <FileList files={readFiles(comment.files)} full={prefs.images === "full"} readOnly />
+        </div>
+      )}
+      {(comment.subtaskIds?.length ?? 0) > 0 && (
+        <ul className="mt-1 flex flex-col">
+          {state.tasks
+            .filter((one) => comment.subtaskIds?.includes(one.id))
+            .map((one) => (
+              <li key={one.id} className="text-xs text-muted wrap-anywhere">
+                Subtask made:{" "}
+                <a href={href.task(one.id)} className="underline underline-offset-2 hover:text-fg">
+                  {one.key} {one.title}
+                </a>
               </li>
             ))}
-          </ul>
-        )}
-        {!editing && (
-          <div className="-ml-1.5 flex flex-wrap items-center">
-            {(comment.reactions?.length ?? 0) === 0 && reactions}
-            <IconButton icon={CornerDownRight} label={`Reply to ${author}`} size="sm" onClick={() => onReply(selectedIn(body.current))} />
-            <MoreMenu
-              label={`More for ${author}'s comment`}
-              items={() => [
-                { kind: "act", label: "Copy text", icon: Copy, onPick: () => copy(comment.text, "Text") },
-                { kind: "act", label: "Copy link", icon: Link2, onPick: () => copy(shareable(`${href.task(task.id)}/${comment.id}`), "Link") },
-                ...(rights.write ? [{ kind: "act" as const, label: "Make a subtask", icon: ListPlus, onPick: () => setSplitting(true) }] : []),
-                ...(rights.write ? [{ kind: "act" as const, label: comment.pinned ? "Unpin comment" : "Pin comment", icon: comment.pinned ? PinOff : Pin, onPick: () => void pin(store, task.id, comment) }] : []),
-                ...(mine ? [{ kind: "act" as const, label: "Edit comment", icon: Pencil, onPick: () => setEditing(true) }] : []),
-                ...(mine || rights.people ? [{ kind: "line" as const }, { kind: "act" as const, label: "Delete…", icon: Trash2, danger: true, onPick: () => setArmed(true) }] : []),
-              ]}
-            />
-            {armed && (
-              <Confirm
-                title="Delete this comment?"
-                confirm="Delete"
-                danger
-                onClose={() => setArmed(false)}
-                onConfirm={() => {
-                  setArmed(false);
-                  void store.act((w) => store.client.deleteComment(w, comment.id)).then((done) => {
-                    if (done) void store.loadTalk(task.id);
-                  });
-                }}
-              >
-                Runs it started are withdrawn.
-              </Confirm>
-            )}
-          </div>
-        )}
-        {splitting && <SubtaskFrom comment={comment} onClose={() => setSplitting(false)} />}
-      </div>
-    </div>
+        </ul>
+      )}
+      {!editing && (comment.reactions?.length ?? 0) > 0 && (
+        <div className="mt-1">
+          <Reactions only="chips" reactions={comment.reactions ?? []} onReact={react} />
+        </div>
+      )}
+      {outcomes.length > 0 && (
+        <ul className="mt-1 flex flex-col gap-0.5">
+          {outcomes.map((one) => (
+            <li key={one.id} className={`text-2xs ${one.status === "blocked" ? "text-danger" : "text-muted"}`}>
+              {outcomeWords(one, names.agent(one.id))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {armed && (
+        <Confirm
+          title="Delete this comment?"
+          confirm="Delete"
+          danger
+          onClose={() => setArmed(false)}
+          onConfirm={() => {
+            setArmed(false);
+            void store.act((w) => store.client.deleteComment(w, comment.id)).then((done) => {
+              if (done) void store.loadTalk(task.id);
+            });
+          }}
+        >
+          Runs it started are withdrawn.
+        </Confirm>
+      )}
+      {splitting && <SubtaskFrom comment={comment} onClose={() => setSplitting(false)} />}
+      {log !== null && <LogWindow run={log} onClose={() => setLog(null)} />}
+    </Post>
   );
 }
 
@@ -185,107 +222,148 @@ async function pin(store: TeamStore, taskId: string, comment: Comment): Promise<
   });
 }
 
+/** A comment's words on one line. */
+function lineOf(comment: Comment): string {
+  if (comment.deleted) return "This comment was deleted.";
+  if (comment.system !== null) return systemWords(comment.system, null);
+  return plainWords(shownText(comment.question?.question ?? comment.text).replace(/\*\*(@[^*]+)\*\*/g, "$1"));
+}
+
+const face = (comment: Comment, name: string, agents: readonly { id: string }[]): ReactNode =>
+  comment.author.type === "agent" ? <AgentAvatar agent={agents.find((one) => one.id === comment.author.id) as Parameters<typeof AgentAvatar>[0]["agent"]} size={20} /> : <PersonAvatar name={name} size={20} />;
+
 /** The task's pinned comments, above the discussion and in its order. */
 export function PinnedComments({ task, comments }: { task: Task; comments: readonly Comment[] }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
   const pinned = comments.filter((one) => one.pinned != null && !one.deleted).sort((a, b) => a.createdAt - b.createdAt);
   if (pinned.length === 0) return null;
+  const writes = rightsOf(state.workspace?.role).write;
   return (
-    <section aria-label="Pinned comments" className="mb-3 flex flex-col gap-2">
-      {pinned.map((comment) => (
-        <div key={comment.id} className="flex items-start gap-2 rounded-lg bg-sunken p-2">
-          <Icon as={Pin} size={13} className="mt-1 shrink-0 text-muted" />
-          <div className="min-w-0 flex-1">
-            <button type="button" className="tap text-xs font-semibold" onClick={() => document.getElementById(comment.id)?.scrollIntoView({ block: "center" })}>
-              {actorName(comment.author, names)}
-            </button>
-            <div className="max-h-32 overflow-y-auto text-sm wrap-anywhere">
-              <Markdown text={shownText(comment.text)} finished />
-            </div>
-            <SkillChips text={comment.text} />
-          </div>
-          {rightsOf(state.workspace?.role).write && <IconButton icon={PinOff} label="Unpin comment" size="sm" onClick={() => void pin(store, task.id, comment)} />}
-        </div>
-      ))}
+    <section aria-label="Pinned comments">
+      <Lines>
+        {pinned.map((comment) => {
+          const name = actorName(comment.author, names);
+          const words = lineOf(comment);
+          return (
+            <Line
+              key={comment.id}
+              lead={<Icon as={Pin} size={14} className="text-muted" />}
+              onPress={() => store.box.point(task.id, { commentId: comment.id })}
+              title={
+                <>
+                  <span className="flex shrink-0 items-center">{face(comment, name, state.agents)}</span>
+                  <span className="max-w-[35%] shrink-0 truncate font-semibold" title={name}>{name}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted" title={words}>{words}</span>
+                </>
+              }
+              {...(writes && { more: <IconButton icon={PinOff} label="Unpin comment" size="sm" onClick={() => void pin(store, task.id, comment)} /> })}
+              end={
+                <span className="text-2xs text-faint">
+                  <Age at={comment.createdAt} />
+                </span>
+              }
+            />
+          );
+        })}
+      </Lines>
     </section>
   );
 }
 
-export function Thread({ task, thread, folded }: { task: Task; thread: Held; folded: boolean }): ReactNode {
+export function Thread({ task, thread }: { task: Task; thread: Held }): ReactNode {
   const { store, state } = useApp();
   const names = useNames();
-  const [replying, setReplying] = useState<{ id: string; quote: string } | null>(null);
-  const [opened, setOpened] = useState(false);
+  const collapsed = useCollapsed(task.id);
+  const round = useFoldRound();
   const { root, replies } = thread;
   const rights = rightsOf(state.workspace?.role);
   const all = [root, ...replies];
-  const wanted = all.some((one) => one.id === state.focus?.commentId);
-  useEffect(() => {
-    if (wanted) setOpened(true);
-  }, [wanted]);
   // A thread has one resolution, the newest; it may sit on a reply.
   const resolved = all.filter((one) => one.resolved !== null).sort((a, b) => b.resolved!.at - a.resolved!.at)[0];
+  const [replying, setReplying] = useState<{ id: string; quote: string; focus: boolean } | null>(() => {
+    const held = rights.write && resolved === undefined ? all.find((one) => !one.deleted && heldReply(task.id, one.id)) : undefined;
+    return held === undefined ? null : { id: held.id, quote: "", focus: false };
+  });
+  // What a link pointed into, or a press opened: for this visit, until threads are collapsed again.
+  const [peek, setPeek] = useState<number | null>(null);
+  const [unsettled, setUnsettled] = useState<number | null>(null);
+  const wanted = all.some((one) => one.id === state.focus?.commentId);
+  useEffect(() => {
+    if (!wanted) return;
+    setPeek(round);
+    setUnsettled(round);
+  }, [wanted]);
 
   const resolve = (comment: Comment, on: boolean): void =>
     void store.act(async (w) => {
       await store.client.resolveComment(w, comment.id, on);
+      setUnsettled(null);
       await store.loadTalk(task.id);
     });
 
   if (root.kind === "system" && replies.length === 0) return <SystemLine comment={root} />;
-  if (resolved !== undefined && !opened) {
-    const authors = [...new Set(all.filter((one) => !one.deleted && one.kind !== "system").map((one) => actorName(one.author, names)))];
+  const shut = collapsed.has(root.id) && peek !== round;
+  const open = resolved !== undefined && unsettled === round;
+  if (resolved !== undefined && !open) {
+    const said = all.filter((one) => !one.deleted && one.kind !== "system");
+    const authors = [...new Set(said.map((one) => actorName(one.author, names)))];
+    const words = `${said.length} resolved ${said.length === 1 ? "comment" : "comments"} from ${authors.join(", ")}`;
     return (
-      <button type="button" onClick={() => setOpened(true)} className="tap flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-muted hover:bg-raised bg-fill">
-        <Icon as={Check} size={13} />
-        <span className="min-w-0 flex-1 truncate">
-          Resolved · {all.length} {all.length === 1 ? "comment" : "comments"} · {authors.join(", ")}
-        </span>
-        <Icon as={ChevronDown} size={13} />
-      </button>
+      <PostCard>
+        <FootLine expanded={false} lead={<Icon as={Check} size={14} />} words={<span title={words}>{words}</span>} trail={<Icon as={ChevronRight} size={14} />} onPress={() => {
+          collapsed.set(root.id, false);
+          setUnsettled(round);
+        }} />
+      </PostCard>
     );
   }
-  const shut = folded && !opened && replies.length > 0;
+  if (shut) {
+    const name = root.deleted ? "Deleted" : actorName(root.author, names);
+    return (
+      <PostCard>
+        <FoldedPost
+          id={root.id}
+          face={root.deleted ? <Icon as={Trash2} size={14} /> : face(root, name, state.agents)}
+          name={name}
+          at={<Age at={root.createdAt} />}
+          words={lineOf(root)}
+          {...(replies.length > 0 && { note: `${replies.length} ${replies.length === 1 ? "reply" : "replies"}` })}
+          onPress={() => {
+            collapsed.set(root.id, false);
+            setPeek(null);
+          }}
+        />
+      </PostCard>
+    );
+  }
   const target = all.find((one) => one.id === replying?.id);
+  const resolution: MenuItem | undefined =
+    rights.write && !root.deleted
+      ? resolved === undefined
+        ? { kind: "act", label: "Resolve thread", icon: Check, onPick: () => resolve(root, true) }
+        : { kind: "act", label: "Reopen thread", icon: RotateCcw, onPick: () => resolve(resolved, false) }
+      : undefined;
+  const fold = (): void => {
+    setPeek(null);
+    collapsed.set(root.id, true);
+  };
+  const reply = (id: string) => (quote: string): void => setReplying({ id, quote, focus: true });
   return (
-    <article className="rounded-sheet bg-surface p-4 [--field:var(--color-fill)]">
-      <Said task={task} comment={root} onReply={(quote) => setReplying({ id: root.id, quote })} />
-      {shut ? (
-        <button type="button" onClick={() => setOpened(true)} className="tap ml-8 flex min-h-8 items-center gap-1 text-xs text-muted hover:text-fg">
-          <Icon as={ChevronDown} size={13} />
-          {replies.length} {replies.length === 1 ? "reply" : "replies"}
-        </button>
-      ) : (
-        replies.length > 0 && (
-          <div className="mt-3 flex flex-col gap-3 border-t border-edge pt-3">
-            {replies.map((reply) => (
-              <Said key={reply.id} task={task} comment={reply} onReply={(quote) => setReplying({ id: reply.id, quote })} />
-            ))}
-          </div>
-        )
-      )}
-      {rights.write && !root.deleted && (
-        <div className="mt-1">
-          {resolved === undefined ? (
-            <Button size="sm" tone="ghost" onClick={() => resolve(root, true)}>
-              <Icon as={Check} size={13} />
-              Resolve thread
-            </Button>
-          ) : (
-            <Button size="sm" tone="ghost" onClick={() => resolve(resolved, false)}>
-              <Icon as={RotateCcw} size={13} />
-              Reopen thread
-            </Button>
-          )}
-        </div>
-      )}
-      {target !== undefined && (
-        <div className="mt-2 ml-8">
-          <Composer key={`${target.id}:${replying!.quote}`} seed={replying!.quote} task={task} parentId={target.id} placeholder="Write a reply…" onDone={() => setReplying(null)} autoFocus />
+    <PostCard>
+      {resolved !== undefined && <FootLine expanded lead={<Icon as={Check} size={14} />} words="Resolved" trail={<span className="text-xs font-semibold text-fg">Collapse</span>} onPress={() => setUnsettled(null)} />}
+      <Said task={task} comment={root} thread={resolution} onReply={reply(root.id)} onFold={fold} />
+      {replies.map((one) => <Said key={one.id} task={task} comment={one} onReply={reply(one.id)} />)}
+      {target !== undefined ? (
+        <div className="px-4 py-2">
+          <Composer key={`${target.id}:${replying!.quote}`} seed={replying!.quote} task={task} parentId={target.id} placeholder="Write a reply…" onDone={() => setReplying(null)} autoFocus={replying!.focus} />
           <Button size="sm" tone="ghost" onClick={() => setReplying(null)}>Close</Button>
         </div>
+      ) : (
+        rights.write && resolved === undefined && !root.deleted && (
+          <FootLine lead={<PersonAvatar name={state.me?.name ?? "You"} size={20} />} words="Leave a reply…" onPress={() => setReplying({ id: root.id, quote: "", focus: true })} />
+        )
       )}
-    </article>
+    </PostCard>
   );
 }

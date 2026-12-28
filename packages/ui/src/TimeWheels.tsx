@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { keyLetter } from "./keys.js";
 
 const ROW = 36;
 const reduced = (): boolean => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -71,7 +72,7 @@ function Wheel({ label, rows, current, onPick, show, narrow = false }: { label: 
             if (next !== undefined && next !== current) onPick(next);
           }, 120);
         }}
-        className="no-focus-ring relative h-full outline-none snap-y snap-mandatory overflow-y-auto overscroll-contain [mask-image:linear-gradient(transparent,black_30%,black_70%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="no-focus-ring relative h-full outline-none snap-y snap-mandatory no-scrollbar overflow-y-auto overscroll-contain [mask-image:linear-gradient(transparent,black_30%,black_70%,transparent)]"
       >
         <div aria-hidden="true" className="h-18 shrink-0" />
         {rows.map((one) => (
@@ -99,9 +100,10 @@ export function TimeWheels({ value, onChange, label }: { value: string; onChange
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (twelve && /^[apAP]$/.test(event.key)) {
+    const letter = keyLetter(event.nativeEvent);
+    if (twelve && (letter === "a" || letter === "p")) {
       event.preventDefault();
-      onChange(joinTime((hour % 12) + (event.key.toLowerCase() === "p" ? 12 : 0), minute));
+      onChange(joinTime((hour % 12) + (letter === "p" ? 12 : 0), minute));
       return;
     }
     if (!/^\d$/.test(event.key)) return;

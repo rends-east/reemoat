@@ -16,6 +16,7 @@ export const CHAT_WORDS: Record<string, string> = {
   not_restorable: "This wake-up can no longer be brought back.",
   too_many_pins: "At most 5 agents can be pinned. Unpin one first.",
   too_many_actions: "A workspace has at most 30 active quick actions.",
+  other_target: "This action calls somebody else than the agent of this chat.",
   target_gone: "What this action calls is gone. Change the action in Settings.",
   not_waiting: "That message is no longer waiting.",
   search_too_slow: "That search took too long. Try fewer or rarer words.",

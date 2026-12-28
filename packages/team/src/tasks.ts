@@ -1,7 +1,9 @@
+import type { PropertyValues } from "@reemoat/protocol";
 import type pg from "pg";
 import { actorSight, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import type { Unit } from "./feed.js";
+import { propertiesOf } from "./properties.js";
 import { notFound } from "./refusal.js";
 import { runOf, stampStop, type Run } from "./runs.js";
 import { requireSight, seenRun, seenTask, taskCondition, taskSeer, visibleProjects, type Sight } from "./sight.js";
@@ -36,6 +38,8 @@ export interface TaskBase {
   projectId: string | null;
   stage: number | null;
   labelIds: string[];
+  /** What is set of the living properties, by their ids. */
+  properties: PropertyValues;
   startOn: string | null;
   dueOn: string | null;
   position: number;
@@ -63,6 +67,7 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
   const labels = new Map<string, string[]>(ids.map((id) => [id, []]));
   for (const row of named.rows) labels.get(row.task_id)?.push(row.id);
   const links = await linksOf(db, ids);
+  const properties = await propertiesOf(db, ids);
   const reactions = await reactionsOf(db, "task_id", ids);
   const rules = await db.query(
     "SELECT task_id, CASE WHEN bool_or(enabled) THEN 'planned' WHEN bool_or(disabled_at IS NULL AND paused_reason IS NOT NULL) THEN 'paused' END AS wakeup FROM wakeups WHERE task_id = ANY($1) GROUP BY task_id",
@@ -90,6 +95,7 @@ export async function loadRows(db: pg.PoolClient, prefix: string, rows: pg.Query
       projectId: row.project_id,
       stage: row.stage,
       labelIds: labels.get(row.id) as string[],
+      properties: properties.get(row.id) as PropertyValues,
       startOn: row.start_on,
       dueOn: row.due_on,
       position: row.position,

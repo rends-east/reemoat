@@ -15,7 +15,7 @@ export function demoLaunches(): LaunchApi {
   let held = make();
   const done = (action: LaunchCommand["action"], name: string, output?: string): LaunchCommand => ({ id: `c_${Math.random().toString(36).slice(2, 8)}`, action, status: "succeeded", error: "", machineId: "m_studio", repo: "app", name, ...(output !== undefined && { output }) });
   return {
-    read: async () => structuredClone(held),
+    read: async (_w, taskId) => (taskId === "t_demo03" ? structuredClone(held) : { launches: [], declared: [], pending: [], failed: [] }),
     start: async (_w, _t, which) => {
       held = { ...held, launches: [...held.launches, { id: `l_${which.name}`, machineId: "m_studio", machineName: "studio", runId: which.runId, source: "config", repo: which.repo, name: which.name, label: "Storybook", url: "http://localhost:6006", state: "running", detail: "", excerpt: "", controllable: true, canControl: true, pending: null }], declared: [] };
       return done("start", which.name);

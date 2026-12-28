@@ -23,6 +23,15 @@ export async function listLabels(pool: pg.Pool, workspaceId: string, actor: Acto
   });
 }
 
+/** Every task that carries it, a private project's too: a bare number, so nothing of them is told. */
+export async function labelledTasks(pool: pg.Pool, workspaceId: string, actor: Actor, labelId: string): Promise<number> {
+  return transaction(pool, async (db) => {
+    need(await actorSight(db, workspaceId, actor), "owner", "admin", "member");
+    if ((await db.query("SELECT 1 FROM labels WHERE id = $1 AND workspace_id = $2", [labelId, workspaceId])).rowCount === 0) throw notFound();
+    return (await db.query("SELECT count(*)::int AS n FROM task_labels WHERE label_id = $1", [labelId])).rows[0].n as number;
+  });
+}
+
 async function requireFree(unit: Unit, workspaceId: string, name: string, except: string): Promise<void> {
   const taken = await unit.db.query("SELECT 1 FROM labels WHERE workspace_id = $1 AND folded = $2 AND id <> $3", [workspaceId, name.toLowerCase(), except]);
   if (taken.rowCount !== 0) throw new Refusal(409, "label_exists", "there is a label of that name");

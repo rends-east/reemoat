@@ -14,3 +14,15 @@
   var meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", theme === "dark" ? "#16191d" : "#f2f2f2");
 })();
+// How this device draws the team page (team/account/look.ts writes it); the tokens read these attributes.
+(function () {
+  try {
+    var look = JSON.parse(window.localStorage.getItem("reemoat.team.look")) || {};
+    var keys = { text: "14", read: "same", lines: "default", width: "standard", density: "default", mono: "system", contrast: "system" };
+    for (var key in keys) {
+      if (typeof look[key] === "string" && /^[a-z0-9]+$/.test(look[key]) && look[key] !== keys[key]) document.documentElement.setAttribute("data-" + key, look[key]);
+    }
+  } catch (e) {
+    // Storage refused or not what the page writes: the page as it comes.
+  }
+})();

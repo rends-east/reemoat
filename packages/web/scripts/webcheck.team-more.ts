@@ -58,7 +58,7 @@ process.stdout.write("\nthe team page: asking an agent, runs handed over and log
   const done = (await demo.task("w", "t_demo07")).runs.find((one) => one.status === "succeeded")!;
   const cleared = await demo.clearLog("w", done.id);
   check("a cleared log is empty and says who", [(await demo.runEvents("w", done.id, 0)).events.length, cleared.logCleared?.by, cleared.text === done.text], [0, "Rin", true]);
-  check("clearing is asked first", /question="Clear the log of this run\?/.test(source("task/RunBlock.tsx")), true);
+  check("clearing is asked first", /title="Clear the log of this run\?"/.test(source("task/LogWindow.tsx")), true);
 }
 
 process.stdout.write("\nthe team page: following, reactions, subtasks of comments and questions\n");

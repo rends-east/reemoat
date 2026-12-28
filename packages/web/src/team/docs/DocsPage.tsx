@@ -1,6 +1,8 @@
+import { isTypingInto } from "../../keys";
+import { actionFor, chorded, hinted } from "../shortcuts";
 import { MoreMenu } from "../MoreMenu";
 import type { MenuItem } from "@reemoat/ui";
-import { Button as KitButton, Card, FormGroup, FormRow, List, ListRow, Section, Text, UnreadCount } from "@reemoat/ui";
+import { Button as KitButton, Card, FormGroup, FormRow, List, ListRow, Section, Text, UnreadCount, GrowArea, Reserve } from "@reemoat/ui";
 import { BookOpen, Copy, History as HistoryIcon, ListPlus, Lock, MessageSquare, MessageSquarePlus, PencilLine, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Empty, Icon, IconButton, Skeleton, TwoStep } from "../../ui/bits";
@@ -55,7 +57,7 @@ function Landing(): ReactNode {
       <PageHeader title="Documents" />
       <PageBody>
         <div className="flex flex-col items-start gap-3">
-          <p className="text-sm text-muted">Write things down once, for people and agents to read, comment on and turn into tasks.</p>
+          {recent.length === 0 && docs.loaded && <p className="text-sm text-muted">Write things down once, for people and agents to read, comment on and turn into tasks.</p>}
           {writes && <Button size="sm" tone="primary" onClick={make}>New document</Button>}
         </div>
         {recent.length > 0 && (
@@ -157,10 +159,11 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
   }, [state.focus, id]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (!(event.metaKey || event.ctrlKey) || (event.key !== "e" && event.key !== "s")) return;
+      const what = actionFor(event, ["docWrite", "docSave"]);
+      if (what === null || (isTypingInto(event.target) && !chorded(what))) return;
       event.preventDefault();
       if (!keysFree(currentLayers())) return;
-      if (event.key === "e") setWriting((now) => !now);
+      if (what === "docWrite") setWriting((now) => !now);
       else void store.docs.session(id)?.retry();
     };
     window.addEventListener("keydown", onKey);
@@ -257,14 +260,16 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
         }
       >
         {!gone && (
-          <span role="status" className={`text-2xs whitespace-nowrap ${session.state === "saved" || session.state === "saving" ? "text-faint" : "font-semibold text-danger"}`}>
-            {stateWords(session)}
-          </span>
+          <Reserve widest={[<Text role="caption">Not saved yet</Text>]}>
+            <span role="status" className={`text-2xs whitespace-nowrap ${session.state === "saved" || session.state === "saving" ? "text-faint" : "font-semibold text-danger"}`}>
+              {stateWords(session)}
+            </span>
+          </Reserve>
         )}
         {session.state === "error" && <Button size="sm" onClick={() => void session.retry()}>Retry</Button>}
         {!gone && (
           <>
-            <IconButton icon={writing ? BookOpen : PencilLine} label={writing ? "Read (⌘E)" : "Write (⌘E)"} size="nav" onClick={() => setWriting(!writing)} />
+            <IconButton icon={writing ? BookOpen : PencilLine} label={writing ? "Read" : "Write"} title={hinted(writing ? "Read" : "Write", "docWrite")} size="nav" onClick={() => setWriting(!writing)} />
             <span className="relative flex">
               <IconButton icon={MessageSquare} label={`Discussions, ${waiting} open`} size="nav" active={panel} onClick={() => setPanel(!panel)} />
               {waiting > 0 && <span aria-hidden="true" className="pointer-events-none absolute top-0 right-0"><UnreadCount>{waiting}</UnreadCount></span>}
@@ -282,7 +287,7 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
       </PageHeader>
       <div className="relative flex min-h-0 flex-1">
         <div data-scroll className="relative min-h-0 min-w-0 flex-1 overflow-y-auto" {...target.handlers}>
-          <div className={`mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 ${target.over ? "bg-raised" : ""}`}>
+          <div className={`mx-auto w-full max-w-3xl px-bar-4 py-5 sm:px-bar-8 ${target.over ? "bg-raised" : ""}`}>
             {session.problem !== null && <p role="alert" className="mb-2 text-xs text-danger">{session.problem} Your text is kept here.</p>}
             {session.unkept && session.dirty && <p role="alert" className="mb-2 text-xs text-danger">This device could not keep a draft. Keep this tab open until the text is saved.</p>}
             {gone && (
@@ -311,46 +316,51 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
                 {meta.visibility === "private" ? "Private" : "Shared"} · changed {ago(meta.updatedAt)}
               </p>
             )}
-            <textarea
-              {...VERBATIM_FIELD}
-              rows={1}
-              maxLength={300}
-              autoFocus={fresh.current}
-              readOnly={gone}
-              value={session.title}
-              aria-label="Title"
-              placeholder="Untitled"
-              onChange={(event) => session.edit({ title: event.target.value.replaceAll("\n", " ") })}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                setWriting(true);
-                window.setTimeout(() => area.current?.focus());
-              }}
-              className="-mx-2 mb-2 block w-[calc(100%+1rem)] resize-none rounded-md border border-transparent bg-transparent px-2 py-1 text-xl font-semibold outline-none [field-sizing:content] hover:border-edge focus:border-edge-strong"
-            />
+            <div className="-ml-2 mb-2">
+              <GrowArea
+                {...VERBATIM_FIELD}
+                look="title"
+                maxLength={300}
+                autoFocus={fresh.current}
+                readOnly={gone}
+                value={session.title}
+                aria-label="Title"
+                placeholder="Untitled"
+                onChange={(event) => session.edit({ title: event.target.value.replaceAll("\n", " ") })}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  setWriting(true);
+                  window.setTimeout(() => area.current?.focus());
+                }}
+              />
+            </div>
             {writing && !gone ? (
               <>
-                <SuggestArea
-                  areaRef={area}
-                  value={content}
-                  list="below"
-                  aria-label="Text"
-                  placeholder="Write in Markdown. @ names people, agents and documents, # names tasks."
-                  trigger={triggerAt}
-                  options={(at) => offeredIn(state, docs.docs, at)}
-                  onText={(text) => session.edit({ content: text })}
-                  onPick={(one, at) => {
-                    const head = `${content.slice(0, at.start)}${one.insert} `;
-                    session.edit({ content: head + content.slice(at.start + 1 + at.query.length).replace(/^ /, "") });
-                    return head.length;
-                  }}
-                  onSelect={(event) => {
-                    const { selectionStart: start, selectionEnd: end, value } = event.currentTarget;
-                    setSelection(start === end ? null : { start, end, text: value.slice(start, end).trim() });
-                  }}
-                  className="no-focus-ring -mx-2 block min-h-[50dvh] w-[calc(100%+1rem)] resize-none rounded-md border border-transparent bg-transparent px-2 py-1 font-mono text-sm leading-[22px] outline-none [field-sizing:content] focus:border-edge-strong"
-                />
+                <div className="-ml-2">
+                  <SuggestArea
+                    areaRef={area}
+                    value={content}
+                    list="below"
+                    aria-label="Text"
+                    placeholder="Write in Markdown. @ names people, agents and documents, # names tasks."
+                    trigger={triggerAt}
+                    options={(at) => offeredIn(state, docs.docs, at)}
+                    onText={(text) => session.edit({ content: text })}
+                    onPick={(one, at) => {
+                      const head = `${content.slice(0, at.start)}${one.insert} `;
+                      session.edit({ content: head + content.slice(at.start + 1 + at.query.length).replace(/^ /, "") });
+                      return head.length;
+                    }}
+                    onSelect={(event) => {
+                      const { selectionStart: start, selectionEnd: end, value } = event.currentTarget;
+                      setSelection(start === end ? null : { start, end, text: value.slice(start, end).trim() });
+                    }}
+                    look="mono"
+                    least="half"
+                    most="none"
+                  />
+                </div>
                 <div className="mt-1 flex items-center gap-2 text-xs text-muted">
                   <AttachButton onPick={attach} />
                   {uploading > 0 && <span role="status">Uploading {uploading === 1 ? "a file" : `${uploading} files`}…</span>}
@@ -370,7 +380,7 @@ function Editing({ id, session }: { id: string; session: DocSession }): ReactNod
           </div>
         </div>
         {wide && !panel && headings.length >= 3 && (
-          <nav aria-label="Outline" className="w-52 shrink-0 overflow-y-auto border-l border-edge p-3">
+          <nav aria-label="Outline" className="w-52 shrink-0 overflow-y-auto border-l border-edge p-bar-3">
             {headings.map((one) => (
               <button
                 key={one.line}
@@ -406,7 +416,9 @@ function Copied({ title, content, onDrop }: { title: string; content: string; on
       <p className="text-sm font-semibold">Somebody else changed this document.</p>
       <p className="mb-2 text-xs text-muted">The editor now holds their text. Yours is below: carry over what you want, then discard this copy to go on saving.</p>
       <p className="truncate text-xs font-semibold">{titled(title)}</p>
-      <textarea {...VERBATIM_FIELD} readOnly value={content} aria-label="Your text, not saved" className="max-h-60 min-h-20 w-full resize-y rounded-md bg-raised p-2 font-mono text-xs [field-sizing:content]" />
+      <div className="rounded-md bg-raised">
+        <GrowArea {...VERBATIM_FIELD} look="mono" least={3} most={12} readOnly value={content} aria-label="Your text, not saved" />
+      </div>
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => copy(content === "" ? title : content, "Your text")}>
           <Icon as={Copy} size={12} />

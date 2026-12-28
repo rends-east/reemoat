@@ -1,5 +1,6 @@
+import { ApiError } from "../http";
 import type { TeamClient } from "./api";
-import { ME } from "./demoData";
+import { ME, taskId } from "./demoData";
 import type { Follower, InboxRow, Preferences, Task } from "./types";
 
 type Calls = Pick<TeamClient, "inbox" | "snoozedInbox" | "archivedInbox" | "inboxRow" | "inboxAll" | "removeRow" | "snooze" | "unsnooze" | "readTask" | "unreadTasks" | "inboxSummary" | "subscribers" | "changeSubscription" | "preferences" | "patchPreferences">;
@@ -9,9 +10,11 @@ const HOUR = 3_600_000;
 export type DemoInbox = Calls & { filed(task: Task, agentId: string): void };
 
 export function demoInbox(tasks: Task[], changed: (taskId: string | null) => void, subscribed: (taskId: string) => void): DemoInbox {
-  const left = new Set<string>();
+  /** Who follows each task somebody looked at; the maker does until they say otherwise. */
+  const following = new Map<string, Set<string>>([[taskId(3), new Set([ME, "u_mira"])]]);
+  const held = (id: string): Set<string> => following.get(id) ?? following.set(id, new Set([ME])).get(id)!;
   let preferences: Preferences = {
-    assignments: "all", status_changes: "muted", comments: "all", mentions: "all", updates: "all", agent_activity: "all", new_issues: "all", others_issues: "key_updates",
+    assignments: "all", status_changes: "muted", comments: "all", mentions: "all", updates: "all", agent_activity: "all", new_issues: "all", own_issues: "all", reactions: "all", others_issues: "key_updates",
     auto_archive_completed: true, auto_archive_on_agent_trigger: true,
   };
   const made = (ago: number, task: Task | undefined, kind: string, agentId: string, extra: Partial<InboxRow>): InboxRow[] =>
@@ -76,14 +79,22 @@ export function demoInbox(tasks: Task[], changed: (taskId: string | null) => voi
     unsnooze: async (_w, taskId, read) => edit(taskId, () => true, { snoozedUntil: null, ...(read && { unread: false }) }),
     unreadTasks: async () => [...marks],
     inboxSummary: async () => [],
-    subscribers: async (_w, taskId): Promise<Follower[]> => (left.has(taskId) ? [] : [{ userId: ME, reason: "creator", delivery: "all" }]),
-    changeSubscription: async (_w, taskId, what) => {
-      if (what === "subscribe" || what === "unsubscribe/undo") left.delete(taskId);
-      else left.add(taskId);
-      subscribed(taskId);
+    subscribers: async (_w, id): Promise<Follower[]> => [...held(id)].map((userId) => ({ userId, reason: userId === ME ? "creator" : "manual", delivery: "all" })),
+    changeSubscription: async (_w, id, what, userId = ME) => {
+      const on = what === "subscribe" || what === "unsubscribe/undo";
+      const below = what === "unsubscribe/subtree" ? tasks.filter((one) => one.parentId === id).map((one) => one.id) : [];
+      for (const one of [id, ...below]) if (on) held(one).add(userId);
+      else held(one).delete(userId);
+      subscribed(id);
     },
     preferences: async () => ({ ...preferences }),
-    patchPreferences: async (_w, patch) => ({ ...(preferences = { ...preferences, ...patch }) }),
+    patchPreferences: async (_w, patch) => {
+      for (const [key, value] of Object.entries(patch)) {
+        const taken = key.startsWith("auto_archive_") ? typeof value === "boolean" : Object.hasOwn(preferences, key) || key === "squad_handoffs" ? (key === "others_issues" ? ["key_updates", "all"] : ["all", "muted"]).includes(value as string) : false;
+        if (!taken) throw new ApiError(400, "invalid_request", "there is no such preference or value");
+      }
+      return { ...(preferences = { ...preferences, ...patch }) };
+    },
     readTask: async (_w, taskId) => {
       marks.delete(taskId);
       if (rows.some((row) => row.taskId === taskId && row.unread && awake(row))) edit(taskId, awake, { unread: false });

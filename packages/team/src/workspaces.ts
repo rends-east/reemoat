@@ -7,7 +7,7 @@ import { enter, FEED_DELETED, type Feed, type Unit } from "./feed.js";
 import type { Quiet } from "./autopilots.js";
 import { discard } from "./files.js";
 import { gitChanged } from "./gitconnections.js";
-import { mayMoveTo, type GithubSettings, type Repo } from "./gitrepos.js";
+import { badMergeStatus, mayMoveTo, type GithubSettings, type Repo } from "./gitrepos.js";
 import { TOLD } from "./notify.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
 import { need, seenWorkspace, sightOf } from "./sight.js";
@@ -124,7 +124,8 @@ export async function changeWorkspace(feed: Feed, workspaceId: string, userId: s
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
     need(sight, "owner", "admin");
-    if (change.github !== undefined && !(await mayMoveTo(unit.db, workspaceId, change.github.mergeStatus))) change.github = { ...change.github, mergeStatus: "none" };
+    const moveTo = change.github?.mergeStatus ?? "none";
+    if (moveTo !== "none" && !(await mayMoveTo(unit.db, workspaceId, moveTo))) throw badMergeStatus();
     const { rows } = await unit.db.query(
       "UPDATE workspaces SET name = COALESCE($2, name), description = COALESCE($3, description), context = COALESCE($4, context), prefix = COALESCE($5, prefix), chain_limit = COALESCE($6, chain_limit), child_done = COALESCE($7, child_done), quiet = CASE WHEN $8 THEN $9::json ELSE quiet END, repos = COALESCE($10::json, repos), github = COALESCE($11::json, github) " +
         'WHERE id = $1 RETURNING id, name, slug, prefix, description, context, chain_limit AS "chainLimit", child_done AS "childDone", quiet, repos, github',
@@ -185,6 +186,8 @@ export async function eraseWorkspace(feed: Feed, unit: Unit, store: Store | null
     "child_starts WHERE workspace_id = $1",
     "task_labels WHERE workspace_id = $1",
     "labels WHERE workspace_id = $1",
+    "task_properties WHERE workspace_id = $1",
+    "properties WHERE workspace_id = $1",
     "task_blockers WHERE workspace_id = $1",
     "comment_keys WHERE workspace_id = $1",
     "reactions WHERE workspace_id = $1",

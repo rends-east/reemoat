@@ -25,6 +25,6 @@ process.stdout.write("\nthe team page: launches of a task\n");
   check("the feed's word reaches whoever shows the task, until it leaves", told, ["t1"]);
   const section = srcFile("team/launches/LaunchesSection.tsx");
   check("the command and whose machine are shown before a start", [section.includes("{starting.start}"), section.includes("ownerWords(")], [true, true]);
-  check("an opened address gets no hold on this page", section.includes('rel="noreferrer noopener"'), true);
-  check("the task page places the section and the feed tells it", [srcFile("team/task/TaskPage.tsx").includes("<LaunchesSection"), srcFile("team/store.ts").includes("launchChanged(event.data.taskId)")], [true, true]);
+  check("an opened address gets no hold on this page", [section.includes("href={url} external"), srcFile("../../ui/src/Button.tsx").includes('rel: "noreferrer noopener"')], [true, true]);
+  check("the task page places the section and the feed tells it", [srcFile("team/task/TaskPage.tsx").includes("<TaskPanel") && srcFile("team/task/Panel.tsx").includes("<LaunchesSection"), srcFile("team/store.ts").includes("launchChanged(event.data.taskId)")], [true, true]);
 }

@@ -162,7 +162,7 @@ function Json({ label, value }: { label: string; value: unknown }): ReactNode {
           Copy
         </Button>
       </div>
-      <pre className="max-h-64 overflow-auto rounded-md bg-raised p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{text}</pre>
+      <pre className="max-h-64 overflow-auto rounded-md bg-raised p-bar-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{text}</pre>
     </section>
   );
 }

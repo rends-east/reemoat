@@ -10,12 +10,12 @@ export function Split({ side, docked, children }: { side: ReactNode; docked: boo
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto max-md:flex-none max-md:overflow-visible">
         {children}
         {!docked && (
-          <div className="mx-auto w-full max-w-3xl px-4 pb-8 sm:px-8 sm:pb-12 xl:px-10">
+          <div className="mx-auto w-full max-w-3xl px-bar-4 pb-8 sm:px-bar-8 sm:pb-12 xl:px-bar-10">
             <div className="border-t border-edge pt-4">{side}</div>
           </div>
         )}
       </div>
-      {docked && <aside aria-label="Properties" className="w-72 shrink-0 overflow-y-auto border-l border-edge p-4 max-md:w-full max-md:overflow-visible max-md:border-t max-md:border-l-0">{side}</aside>}
+      {docked && <aside aria-label="Properties" className="w-72 shrink-0 overflow-y-auto border-l border-edge p-bar-4 max-md:w-full max-md:overflow-visible max-md:border-t max-md:border-l-0">{side}</aside>}
     </div>
   );
 }

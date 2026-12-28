@@ -31,7 +31,7 @@ export function MappingDialog({ plan, into, onApply, onClose }: { plan: TeamProc
       }
     >
       <p className="text-sm">
-        {plan.affected === 1 ? "1 task is" : `${plan.affected} tasks are`} in a status that goes. Moving them starts nobody.
+        {plan.affected === 1 ? "1 task is" : `${plan.affected} tasks are`} in a status that goes. Moving {plan.affected === 1 ? "it" : "them"} starts nobody.
       </p>
       <ul className="mt-3 flex flex-col gap-2">
         {plan.required.map((one) => (

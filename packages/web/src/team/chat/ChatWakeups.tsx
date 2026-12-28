@@ -1,4 +1,5 @@
 import { Button as KitButton, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Text, TextArea } from "@reemoat/ui";
+import { zoneInput, zoneTime } from "../prefs";
 import { AlarmClock, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, Icon, IconButton } from "../../ui/bits";
@@ -78,15 +79,13 @@ type How = keyof typeof HOW;
 /** An edit keeps the kind, so it offers only the ways of that kind. */
 const KINDS: Record<ChatWakeup["kind"], How[]> = { at: ["in", "at"], check: ["every", "cron"], condition: ["condition"] };
 
-const local = (at: number): string => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-
 function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | null; onClose: () => void }): ReactNode {
   const { store, state } = useApp();
   const [instruction, setInstruction] = useState(old?.instruction ?? "");
   const [how, setHow] = useState<How>(old === null ? "in" : old.kind === "at" ? "at" : old.kind === "condition" ? "condition" : old.cron === null ? "every" : "cron");
   const [amount, setAmount] = useState(old?.seconds != null ? String(Math.round(old.seconds / 60)) : "30");
   const [unit, setUnit] = useState<keyof typeof UNITS>("minutes");
-  const [at, setAt] = useState(local(old?.nextAt ?? Date.now() + 3_600_000));
+  const [at, setAt] = useState(zoneInput(old?.nextAt ?? Date.now() + 3_600_000));
   const [schedule, setSchedule] = useState<Schedule>(old?.cron != null ? fromCron(old.cron) : blankSchedule());
   const [zone, setZone] = useState(old?.timezone ?? ownZone());
   const [task, setTask] = useState(old?.condition?.task ?? "");
@@ -104,7 +103,7 @@ function ChatWakeForm({ chat, old, onClose }: { chat: Chat; old: ChatWakeup | nu
       return { ...base, ...(how === "in" ? { inSeconds: seconds } : { everySeconds: seconds }) };
     }
     if (how === "at") {
-      const when = new Date(at).getTime();
+      const when = zoneTime(at);
       return Number.isFinite(when) && when > Date.now() ? { ...base, at: when } : "Pick a time in the future.";
     }
     if (how === "cron") return { ...base, cron: toCron(schedule), timezone: zone };

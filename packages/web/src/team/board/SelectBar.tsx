@@ -1,8 +1,8 @@
 import { ChevronDown, Trash2 } from "lucide-react";
+import { today as todayIn } from "../prefs";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, DangerButton, Icon } from "../../ui/bits";
 import { ActionMenu } from "../../ui/kit/ActionMenu";
-import { todayOf } from "../../ui/kit/days";
 import { useApp } from "../context";
 import { mayDeleteTask } from "../DeleteTask";
 import type { Task } from "../types";
@@ -11,8 +11,10 @@ import { assigneeSub, daySub, labelsSub, prioritySub, projectSub, statusSub, typ
 import { BATCH_MAX } from "./select";
 import { menuLists, menuMarks } from "./TaskMenu";
 import { useBatch } from "./useBatch";
+import { propertyItems } from "../properties/batch";
+import { living } from "../properties/model";
 
-const KINDS = ["Status", "Priority", "Assignee", "Project", "Labels", "Start", "Due"] as const;
+const KINDS = ["Status", "Priority", "Assignee", "Project", "Labels", "Start", "Due", "Set property"] as const;
 type Kind = (typeof KINDS)[number];
 
 /** What is done to the tasks chosen on the board: each button opens the menu's own list for them. */
@@ -22,6 +24,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
   const [which, setWhich] = useState<{ kind: Kind; anchor: RefObject<Element | null> } | null>(null);
   const buttons = useRef(new Map<Kind, { current: HTMLSpanElement | null }>());
   const n = chosen.length;
+  const properties = living(state.properties);
   const off = batch.busy || n === 0 || n > BATCH_MAX;
   const deletable = chosen.filter((task) => mayDeleteTask(task, state.workspace?.role, state.me?.id)).length;
 
@@ -36,7 +39,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
     labels: (add, drop) => void send({}, add, drop),
     day: (key, day) => void send(key === "startOn" ? { startOn: day } : { dueOn: day }),
   };
-  const today = todayOf(new Date());
+  const today = todayIn();
   const lists = menuLists(state, chosen);
   const marks = menuMarks(today);
   const sub = (kind: Kind) =>
@@ -45,6 +48,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
     : kind === "Assignee" ? assigneeSub(chosen, lists, marks, acts)
     : kind === "Project" ? projectSub(chosen, lists, acts)
     : kind === "Labels" ? labelsSub(chosen, lists, marks, acts)
+    : kind === "Set property" ? { items: propertyItems(properties, chosen, state.members, (id, value) => void send({ properties: { [id]: value } })), search: false }
     : daySub(kind === "Start" ? "startOn" : "dueOn", chosen, today, marks, acts);
   const opened = which === null ? null : sub(which.kind);
 
@@ -58,7 +62,7 @@ export function SelectBar({ chosen, shown, onAll, onDone }: { chosen: Task[]; sh
         </div>
         {n > BATCH_MAX && <p role="alert" className="text-xs text-danger">Up to {BATCH_MAX} tasks can be changed at once. Take {n - BATCH_MAX} off the selection.</p>}
         <div className="no-scrollbar -mx-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain px-3">
-          {KINDS.map((kind) => {
+          {KINDS.filter((kind) => kind !== "Set property" || properties.length > 0).map((kind) => {
             let held = buttons.current.get(kind);
             if (held === undefined) buttons.current.set(kind, (held = { current: null }));
             const ref = held;

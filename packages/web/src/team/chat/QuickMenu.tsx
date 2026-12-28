@@ -1,15 +1,15 @@
 import { SquareSlash } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { IconButton, LINK, menuRow } from "../../ui/bits";
 import { Popover } from "../../ui/kit/Popover";
-import { useApp } from "../context";
 import { href } from "../route";
+import { Runner } from "../processes/HandlerMark";
 import type { QuickAction } from "./model";
-import { chatErrorText } from "./words";
+import { useQuickActions, useRunnerName } from "./quick";
 import { SMALL_HEADING } from "../parts";
 
-/** The workspace's and one's own quick actions; pressing one sends its words. */
-export function QuickMenu({ onRun, disabled = false }: { onRun: (action: QuickAction) => void; disabled?: boolean }): ReactNode {
+/** The workspace's and one's own quick actions; in a chat only those its agent can run. */
+export function QuickMenu({ onRun, disabled = false, agentId }: { onRun: (action: QuickAction) => void; disabled?: boolean; agentId?: string }): ReactNode {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);
   return (
@@ -18,6 +18,7 @@ export function QuickMenu({ onRun, disabled = false }: { onRun: (action: QuickAc
       {open && (
         <Popover anchor={button} label="Quick actions" holds="rows" width="16rem" onClose={() => setOpen(false)}>
           <Actions
+            agentId={agentId}
             onRun={(action) => {
               setOpen(false);
               onRun(action);
@@ -29,28 +30,24 @@ export function QuickMenu({ onRun, disabled = false }: { onRun: (action: QuickAc
   );
 }
 
-function Actions({ onRun }: { onRun: (action: QuickAction) => void }): ReactNode {
-  const { store, state } = useApp();
-  const w = state.workspace?.id ?? "";
-  const [actions, setActions] = useState<QuickAction[] | { error: string } | null>(null);
-  useEffect(() => {
-    store.client.chat.quickActions(w).then(setActions, (cause) => setActions({ error: chatErrorText(cause) }));
-  }, [store, w]);
+function Actions({ onRun, agentId }: { onRun: (action: QuickAction) => void; agentId: string | undefined }): ReactNode {
+  const { actions, error } = useQuickActions();
+  const runner = useRunnerName();
+  if (error !== null) return <p role="alert" className="px-2.5 py-2 text-xs text-danger">{error}</p>;
   if (actions === null) return <p className="px-2.5 py-2 text-xs text-muted">Loading…</p>;
-  if (!Array.isArray(actions)) return <p role="alert" className="px-2.5 py-2 text-xs text-danger">{actions.error}</p>;
-  const active = actions.filter((one) => one.status === "active");
+  const active = actions.filter((one) => one.status === "active" && (agentId === undefined || one.target === null || (one.target.type === "agent" && one.target.id === agentId)));
   return (
     <>
       <p className={`${SMALL_HEADING} px-2.5 py-1.5`}>Quick actions</p>
       {active.map((one) => (
-        <button key={one.id} type="button" title={one.text} onClick={() => onRun(one)} className={`${menuRow("center")} hover:bg-raised`}>
+        <button key={one.id} type="button" title={runner(one) === null ? one.text : `Runs as ${runner(one)!}`} onClick={() => onRun(one)} className={`${menuRow("center")} hover:bg-raised`}>
           <span className="min-w-0 flex-1 truncate">{one.title}</span>
-          {one.visibility === "private" && <span className="text-2xs text-faint">yours</span>}
+          {one.target !== null && <Runner handler={one.target} />}
         </button>
       ))}
       {active.length === 0 && (
         <p className="px-2.5 py-1 text-xs text-muted">
-          None yet. <a href={href.section("settings")} className={LINK}>Add one in Settings</a>.
+          None yet. <a href={href.setting("quick-actions")} className={LINK}>Add one in Settings</a>.
         </p>
       )}
     </>

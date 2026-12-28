@@ -1,0 +1,78 @@
+/* A scrollbar moves nothing: what scrolls keeps the bar's room, so these replace the built-in utilities and every use follows. */
+@utility overflow-y-auto {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+@utility overflow-y-scroll {
+  overflow-y: scroll;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+@utility overflow-auto {
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+/* One axis alone turns the other to `auto`, which grows a second bar for a pixel: the other is held shut. */
+@utility overflow-x-auto {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* No overscroll rule here: a board column wears it, and a sideways swipe over its cards has to reach the board. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* A menu reserves nothing until it has to scroll (`holdBar` marks it then), so a short one is not lopsided. */
+@utility menu-scroll {
+  overflow-y: auto;
+  &[data-scrolls] {
+    scrollbar-gutter: stable;
+    padding-inline-end: max(0px, calc(--spacing(1) - var(--bar, 0px)));
+  }
+}
+
+/* The end padding of a scroller already holds its bar (`--bar`, bar.ts); `px-bar-` and `p-bar-` give the other sides the whole step. */
+@utility pe-bar-* {
+  padding-inline-end: max(0px, calc(--spacing(--value(number)) - var(--bar, 0px)));
+}
+@utility px-bar-* {
+  padding-inline-start: --spacing(--value(number));
+  padding-inline-end: max(0px, calc(--spacing(--value(number)) - var(--bar, 0px)));
+}
+@utility p-bar-* {
+  padding: --spacing(--value(number));
+  padding-inline-end: max(0px, calc(--spacing(--value(number)) - var(--bar, 0px)));
+}
+
+/* A drawn WebKit bar (index.css) keeps no room until it overflows, so there an upright box says `scroll`; its empty strip is unseen. */
+/* Not nested in the utilities above: Tailwind's own `overflow-y-auto` comes after them and would win. */
+@supports not (scrollbar-color: red blue) {
+  @layer utilities {
+    :where(:root[data-bars="take"]) {
+      & .overflow-y-auto,
+      & .overflow-auto,
+      & .menu-scroll[data-scrolls] {
+        overflow-y: scroll;
+      }
+      /* These come last, so what a breakpoint takes back is said again. */
+      @media (width < 48rem) {
+        & .max-md\:overflow-y-auto {
+          overflow-y: scroll;
+        }
+        & .max-md\:overflow-visible {
+          overflow-y: visible;
+        }
+      }
+      @media (width >= 48rem) {
+        & .md\:overflow-y-auto {
+          overflow-y: scroll;
+        }
+      }
+    }
+  }
+}

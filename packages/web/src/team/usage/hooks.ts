@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, errorText } from "../../http";
 import { useApp } from "../context";
 import type { AnalyticsQuery } from "./api";
-import type { Analytics, LimitsRead, TaskUsage } from "./model";
+import type { Analytics, LimitsRead } from "./model";
 import type { PlanSnapshot } from "./plans";
 import { rightsOf } from "../roles";
 import { currentZone } from "../prefs";
@@ -53,13 +53,6 @@ export function useAnalytics(query: Omit<AnalyticsQuery, "tz">, enabled = true):
   const tz = readerZone();
   const key = enabled && w !== undefined ? [w, query.days, tz, query.projectId ?? "", query.machineId ?? ""].join(" ") : null;
   return useRead(key, state.runTick, AGAIN_MS, () => store.client.usage.analytics(w!, { ...query, tz }));
-}
-
-export function useTaskUsage(taskId: string, finished: string, enabled: boolean): Read<TaskUsage> {
-  const { store, state } = useApp();
-  const w = state.workspace?.id;
-  const key = enabled && w !== undefined ? `${w} ${taskId} ${finished}` : null;
-  return useRead(key, 0, 0, () => store.client.usage.task(w!, taskId));
 }
 
 /** Null until read, and for a guest, who is told nothing of plans. */

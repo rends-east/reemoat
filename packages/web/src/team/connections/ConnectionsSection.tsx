@@ -1,49 +1,43 @@
-import { type ReactNode } from "react";
-import { CopyButton } from "../../ui/kit/CopyButton";
+import { CopyButton, Segments, Stack, Text } from "@reemoat/ui";
+import { useState, type ReactNode } from "react";
 import { Pending, useLoad } from "../account/bits";
 import { useApp } from "../context";
 import { Panel } from "../settings/kit";
 import { ConnectionList } from "./Lists";
-import { snippets } from "./model";
+import { snippets, type Snippets } from "./model";
 
 /** On one's own account page. */
 export function ConnectionsSection(): ReactNode {
   const { store } = useApp();
   const list = useLoad(() => store.client.connections.list(null));
+  if (list.data === null) return <Panel><Pending of={list} /></Panel>;
   return (
-    <Panel title="Connected programs" note="Programs connected to your account.">
-      {list.data === null ? (
-        <Pending of={list} />
-      ) : (
-        <>
-          <HowTo address={list.data.address} />
-          <div className="mt-4">
-            <ConnectionList w={null} rows={list.data.connections} onEnded={list.reload} />
-          </div>
-        </>
-      )}
-    </Panel>
+    <>
+      {list.data.connections.length > 0 && <ConnectionList w={null} rows={list.data.connections} onEnded={list.reload} />}
+      <Panel title="Connect a program">
+        <HowTo address={list.data.address} />
+      </Panel>
+    </>
   );
 }
+
+const PROGRAMS: { value: keyof Snippets; label: string }[] = [{ value: "command", label: "Claude" }, { value: "codex", label: "Codex" }, { value: "cursor", label: "Cursor" }, { value: "json", label: "JSON" }];
 
 function HowTo({ address }: { address: string | null }): ReactNode {
-  if (address === null) return <p className="text-sm text-muted">This server has no public address set for programs outside, so none can be connected.</p>;
-  const { command, json } = snippets(address);
+  const [program, setProgram] = useState<keyof Snippets>("command");
+  if (address === null) return <Text tone="muted" as="p">This server has no public address set for programs outside, so none can be connected.</Text>;
   return (
-    <div>
-      <p className="mb-1 text-sm">To connect one, give it this address. Your browser then opens and asks you.</p>
+    <Stack gap="xs">
       <Copied what="the address" text={address} />
-      <p className="mt-2 mb-1 text-xs text-muted">In a terminal</p>
-      <Copied what="the command" text={command} />
-      <p className="mt-2 mb-1 text-xs text-muted">For a program set up by a file</p>
-      <Copied what="the JSON" text={json} />
-    </div>
+      <Segments label="Set-up for" items={PROGRAMS} value={program} onChange={setProgram} />
+      <Copied what={`the set-up for ${PROGRAMS.find((one) => one.value === program)!.label}`} text={snippets(address)[program]} />
+    </Stack>
   );
 }
 
-function Copied({ what, text }: { what: string; text: string }): ReactNode {
+export function Copied({ what, text }: { what: string; text: string }): ReactNode {
   return (
-    <div className="flex min-w-0 items-start gap-1 rounded-lg bg-surface p-2">
+    <div className="flex min-w-0 items-start gap-1 rounded-lg bg-page p-2">
       <pre className="min-w-0 flex-1 self-center font-mono text-xs whitespace-pre-wrap wrap-anywhere">{text}</pre>
       <CopyButton value={text} label={what} />
     </div>

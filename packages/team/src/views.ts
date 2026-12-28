@@ -4,6 +4,7 @@ import type pg from "pg";
 import { actorSight, enterActor, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
 import { enter, type Feed, type Unit } from "./feed.js";
+import { listPropertyShapes } from "./properties.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { guest, need, taskCondition, visibleProjects, type Sight } from "./sight.js";
 import { catalogue, liveStatuses } from "./statuses.js";
@@ -217,6 +218,7 @@ export async function viewTasks(pool: pg.Pool, workspaceId: string, actor: Actor
       const statuses = (await liveStatuses(db, workspaceId)).map((one) => one.key);
       const applied = applyView(tasks, view.definition, {
         statuses,
+        properties: await listPropertyShapes(db, workspaceId),
         me: actor.userId,
         myAgents: await ids("SELECT a.id FROM agents a JOIN machines h ON h.id = a.machine_id WHERE a.workspace_id = $1 AND h.owner_id = $2"),
         projects: projects.filter((one) => shown.has(one.id)) as { id: string; status: string }[],
@@ -255,7 +257,7 @@ const ENTRIES_MAX = 500;
 
 async function preferencesOf(db: pg.PoolClient, workspaceId: string, userId: string): Promise<ViewPreferences> {
   const held = (await db.query("SELECT data FROM view_preferences WHERE workspace_id = $1 AND user_id = $2", [workspaceId, userId])).rows[0]?.data;
-  return { order: [], hidden: [], ...held };
+  return { order: [], hidden: [], projects: [], ...held };
 }
 
 export const readViewPreferences = (pool: pg.Pool, workspaceId: string, userId: string): Promise<ViewPreferences> =>
@@ -273,14 +275,17 @@ function entries(value: unknown, what: string): string[] {
   return [...new Set(value as string[])];
 }
 
-/** Written whole; ids of nothing the person has are dropped. */
+/** Written whole; ids of nothing the person has are dropped. A body without `projects` leaves the held order of them. */
 export async function writeViewPreferences(feed: Feed, workspaceId: string, userId: string, wanted: Record<string, unknown>): Promise<ViewPreferences> {
   const order = entries(wanted["order"], "order");
   const hidden = entries(wanted["hidden"], "hidden");
+  const projects = wanted["projects"] === undefined ? null : entries(wanted["projects"], "projects");
   return feed.write(async (unit) => {
     const sight = await enter(unit, workspaceId, userId);
     const known = new Set<string>([...BUILTIN_VIEWS, ...(await listViewRows(unit.db, sight, { userId, run: null })).map((row) => row.id as string)]);
-    const data = { order: order.filter((id) => known.has(id)), hidden: hidden.filter((id) => known.has(id)) };
+    const seen = await visibleProjects(unit.db, sight);
+    const held = projects === null ? (await preferencesOf(unit.db, workspaceId, userId)).projects : projects;
+    const data = { order: order.filter((id) => known.has(id)), hidden: hidden.filter((id) => known.has(id)), projects: held.filter((id) => seen.has(id)) };
     await unit.db.query("INSERT INTO view_preferences (workspace_id, user_id, data) VALUES ($1, $2, $3) ON CONFLICT (workspace_id, user_id) DO UPDATE SET data = $3", [
       workspaceId,
       userId,

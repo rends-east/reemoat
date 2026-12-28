@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 
 import {
   TEAM_ERROR_MESSAGE_MAX_CHARS,
@@ -22,7 +22,7 @@ import {
   TEAM_USAGE_MODELS_MAX,
 } from "@reemoat/protocol";
 
-import type { AgentId } from "../acp/agents.js";
+import { agentEnv, type AgentId } from "../acp/agents.js";
 import type { AgentHandle } from "../events.js";
 import { describeError } from "../http.js";
 import { Mask } from "../mask.js";
@@ -31,6 +31,7 @@ import { ModelNotPinnedError } from "../session.js";
 import { Outgoing, runEvent, Said, storable } from "./events.js";
 import { RunServers } from "./ext.js";
 import type { Given } from "./given.js";
+import { gitVersion, readsRunConfig, RunGithub } from "./github.js";
 import type { FinishedRuns, KeptRun } from "./finished.js";
 import { FolderError, type Folders, type FolderStay, type FolderWait, type Handover, type KeptCopy } from "./folders.js";
 import { descendants, killPids } from "./killtree.js";
@@ -127,6 +128,7 @@ interface Run {
   /** What was written for the agent. */
   given: TeamRunGiven | null;
   servers: RunServers | null;
+  github: RunGithub | null;
   finish: Finish | null;
   sent: Sent | null;
   cancelled: boolean;
@@ -155,12 +157,13 @@ function keptRun(kept: KeptRun): Run {
 }
 
 function newRun(claimed: TeamClaimedRun): Run {
-  const mask = Mask.of(claimed.settings, (claimed.servers ?? []).flatMap((one) => Object.values(one.env ?? {})));
+  const env = (claimed.servers ?? []).flatMap((one) => Object.values(one.env ?? {}));
+  const mask = claimed.github === true ? Mask.keyed(claimed.settings, env) : Mask.of(claimed.settings, env);
   return {
     claimed,
     mask,
     outgoing: new Outgoing(mask),
-    said: new Said(mask),
+    said: new Said(mask, claimed.task === null && claimed.doc === undefined),
     managed: null,
     session: null,
     refusals: [],
@@ -177,6 +180,7 @@ function newRun(claimed: TeamClaimedRun): Run {
     started: false,
     given: null,
     servers: null,
+    github: null,
     finish: null,
     sent: null,
     cancelled: false,
@@ -619,6 +623,8 @@ export class TeamRunner {
         return null;
       });
       if (laid === null || run.cancelled || this.closing) return;
+      run.github = await this.signIn(run, stay.cwd);
+      if (run.cancelled || this.closing) return;
       managed = await this.open(run, stay.cwd);
       if (run.cancelled || this.closing) return;
       const short = await this.effort(managed, claimed.settings?.effort ?? null);
@@ -637,7 +643,7 @@ export class TeamRunner {
       }
       run.revoke = this.tools?.grant(managed.id, { ...(claimed.task === null ? {} : { run: claimed.run }), token: claimed.token, workspace: claimed.workspace, task: claimed.task?.id ?? null, ...(claimed.chat === undefined ? {} : { chat: claimed.chat.id, channel: claimed.chat.channel === true }), ...(claimed.doc === undefined ? {} : { doc: claimed.doc.id }), ...(claimed.checkin === undefined ? {} : { checkin: claimed.checkin.project }), folder: stay.cwd, ...(run.mask === null ? {} : { mask: (body: unknown) => run.mask!.value(body) }) }) ?? null;
       this.changed();
-      const prompt = [stay.notice, claimed.prompt, laid.note, this.told(run), claimed.chat?.channel === true ? CHANNEL_NOTE : null].filter((part) => part !== null && part !== "").join("\n\n");
+      const prompt = [stay.notice, claimed.prompt, laid.note, this.told(run), run.github?.note ?? null, claimed.chat?.channel === true ? CHANNEL_NOTE : null].filter((part) => part !== null && part !== "").join("\n\n");
       end = await this.follow(run, managed, prompt);
       text = run.said.final;
       if (end.outcome === "succeeded" && !run.cancelled && !this.closing) {
@@ -655,6 +661,8 @@ export class TeamRunner {
           await this.release(managed);
           // Whoever takes the conversation up later starts it without them.
           managed.setRunSettings(null);
+          managed.setRunAuthor(null);
+          managed.setRunGithub(null);
           managed.setRunServers(null);
           killPids(tree);
           this.stopping.delete(managed.id);
@@ -665,6 +673,8 @@ export class TeamRunner {
       }
       try {
         await run.servers?.close();
+        // Or a renewal under way writes into the folder being removed.
+        await run.github?.close();
         this.files?.remove(claimed.run);
       } catch (error) {
         this.warn(`team run ${claimed.run}: could not remove what it was given: ${describeError(error)}`);
@@ -706,6 +716,35 @@ export class TeamRunner {
     return laid;
   }
 
+  /** The agent's way into GitHub as the server's App; null leaves it the machine's own git. */
+  private async signIn(run: Run, cwd: string): Promise<RunGithub | null> {
+    const { claimed } = run;
+    const [files, tools, mask] = [this.files, this.tools, run.mask];
+    if (claimed.github !== true || files === null || tools === null || mask === null) return null;
+    if (!readsRunConfig(await gitVersion())) {
+      run.given?.not.push({ name: "GitHub", why: "git_too_old" });
+      return null;
+    }
+    try {
+      return await RunGithub.start({
+        folder: join(await files.folder(claimed.run), "github"),
+        cwd,
+        ask: (signal) => tools.github(claimed, signal),
+        secret: (key) => mask.add(key),
+        env: { ...agentEnv(), ...claimed.settings?.env },
+        signal: run.abort.signal,
+        clock: this.clock,
+        onWarning: (detail) => this.warn(`team run ${claimed.run}: ${detail}`),
+      });
+    } catch (error) {
+      if (!run.abort.signal.aborted) {
+        run.given?.not.push({ name: "GitHub", why: "github_unavailable" });
+        this.warn(`team run ${claimed.run}: no keys to GitHub: ${mask.text(describeError(error))}`);
+      }
+      return null;
+    }
+  }
+
   /** Records what the agent was launched with, and answers what its prompt is to say of the rest. */
   private told(run: Run): string {
     const offered = new Set(run.servers?.offered ?? []);
@@ -742,10 +781,15 @@ export class TeamRunner {
   private async open(run: Run, cwd: string): Promise<ManagedSession> {
     const { claimed } = run;
     const earlier = claimed.resume === null ? undefined : this.registry.get(claimed.resume);
+    const github = run.github === null || run.mask === null ? null : { env: run.github.env, mask: run.mask };
+    // Where the starter chose nobody, what the App pushes is signed as the App.
+    const author = claimed.author?.name || claimed.author?.email ? claimed.author : (run.github?.bot ?? null);
     if (earlier !== undefined) {
       await this.stopping.get(earlier.id);
       if (earlier.resumable && earlier.agent === claimed.harness && (await real(earlier.requestedCwd)) === (await real(cwd))) {
         earlier.setRunSettings(claimed.settings ?? null);
+        earlier.setRunAuthor(author);
+        earlier.setRunGithub(github);
         earlier.setRunServers(run.servers);
         earlier.teamChannel = claimed.chat?.channel === true;
         try {
@@ -753,15 +797,17 @@ export class TeamRunner {
           return earlier;
         } catch (error) {
           const why = describeError(error);
-          this.warn(`${earlier.id}: not resumed for team run ${claimed.run}: ${Mask.of(claimed.settings)?.text(why) ?? why}`);
+          this.warn(`${earlier.id}: not resumed for team run ${claimed.run}: ${run.mask?.text(why) ?? why}`);
           earlier.setRunSettings(null);
+          earlier.setRunAuthor(null);
+          earlier.setRunGithub(null);
           earlier.setRunServers(null);
           void this.release(earlier);
         }
       }
     }
     // The folder is already the one to work in, a copy or not: the daemon's own worktrees stay out of it.
-    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, teamChannel: claimed.chat?.channel === true, runSettings: claimed.settings ?? null, runServers: run.servers });
+    return this.registry.create({ agent: claimed.harness as AgentId, cwd, worktree: "never", origin: "team", teamRun: true, teamChat: claimed.chat !== undefined, teamDoc: claimed.doc !== undefined, teamChannel: claimed.chat?.channel === true, runSettings: claimed.settings ?? null, runAuthor: author, runGithub: github, runServers: run.servers });
   }
 
   private follow(run: Run, managed: ManagedSession, prompt: string, limitMs?: number): Promise<TurnEnd> {

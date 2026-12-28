@@ -1,16 +1,13 @@
-import { Copy, Link2, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, errorText } from "../../http";
-import { Button, Dropdown, Icon, IconButton } from "../../ui/bits";
+import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { Button as KitButton, Checkbox, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, Input, Stack, Text } from "@reemoat/ui";
-import { copy, day, ROLE_NAME } from "../parts";
+import { Button as KitButton, CopyButton, Dialog, DialogBody, DialogFoot, DialogHead, Form, FormGroup, FormRow, IconButton, Input, ListRow, QuietPick, Stack, Text } from "@reemoat/ui";
+import { copy, day, ProjectChecks, ROLE_NAME } from "../parts";
 import { href, shareable } from "../route";
 import type { Invitation, Link, Role } from "../types";
-import { Panel, SettingsCard, SettingsGroup } from "../settings/kit";
-
-/** A dropdown beside fields and buttons takes their height. */
-const TALL = "flex [&>button]:min-h-11";
+import { ConfirmAct, SettingsCard, SettingsGroup, useServer } from "../settings/kit";
 
 const roleItems = (roles: readonly Role[]) => roles.map((role) => ({ value: role, label: ROLE_NAME[role] }));
 
@@ -24,7 +21,7 @@ const INVITE_REFUSAL: Record<string, string> = {
 const ROLE_WORDS: Record<Exclude<Role, "owner">, string> = {
   admin: "Manage members and settings",
   member: "Create and work on tasks",
-  guest: "Views and comments on the projects shared with them. Can't run agents.",
+  guest: "Sees and comments in the projects named here",
 };
 
 export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
@@ -41,28 +38,38 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
     if (!ready) return;
     setError(null);
     try {
-      setMade(await store.client.invite(w, email.trim(), role, role === "guest" ? chosen : undefined));
+      const invited: Invitation & { mailed?: boolean } = await store.client.invite(w, email.trim(), role, role === "guest" ? chosen : undefined);
       await store.refreshPeople();
+      setMade(invited);
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
       else setError((ApiError.isApiError(cause) ? INVITE_REFUSAL[cause.code] : undefined) ?? errorText(cause));
     }
   };
 
+  // A letter that went needs no second press; the dialog closes on a word.
+  const sent = made !== null && made.mailed === true;
+  useEffect(() => {
+    if (!sent || made === null) return;
+    toast("ok", `A letter was sent to ${made.email}.`);
+    onClose();
+  }, [sent]);
+
   if (made !== null) {
+    if (sent) return null;
     return (
-      <Dialog title="Invite member" onClose={onClose}>
+      <Dialog title="Invite member" still onClose={onClose}>
         <DialogHead />
         <DialogBody>
           <div role="status">
-            {made.mailed === true ? (
-              <p className="text-sm">A letter was sent to {made.email}.</p>
-            ) : (
-              <>
-                <p className="text-sm">No letter was sent. Give {made.email} this link:</p>
-                <CopyRow value={shareable(href.invite(made.id))} what="Link" />
-              </>
-            )}
+            <Stack gap="xs">
+              <Text as="p">No letter was sent. Give {made.email} this link:</Text>
+              <FormGroup>
+                <FormRow label={<span className="block truncate font-mono text-xs">{shareable(href.invite(made.id))}</span>}>
+                  <CopyButton value={shareable(href.invite(made.id))} label="the link" />
+                </FormRow>
+              </FormGroup>
+            </Stack>
           </div>
         </DialogBody>
         <DialogFoot>
@@ -72,7 +79,7 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
     );
   }
   return (
-    <Dialog title="Invite member" onClose={onClose}>
+    <Dialog title="Invite member" still onClose={onClose}>
       <DialogHead />
       <Form onSubmit={() => void submit()}>
         <DialogBody>
@@ -96,18 +103,7 @@ export function InviteDialog({ onClose }: { onClose: () => void }): ReactNode {
                 />
               ))}
             </FormGroup>
-            {role === "guest" &&
-              (state.projects.length === 0 ? (
-                <Text tone="muted">There is no project to give a guest. Make one first.</Text>
-              ) : (
-                <FormGroup title="Projects this guest sees">
-                  {state.projects.map((project) => (
-                    <FormRow key={project.id} label={project.name}>
-                      <Checkbox hideLabel label={project.name} checked={chosen.includes(project.id)} onChange={(on) => setChosen(on ? [...chosen, project.id] : chosen.filter((one) => one !== project.id))} />
-                    </FormRow>
-                  ))}
-                </FormGroup>
-              ))}
+            {role === "guest" && <ProjectChecks projects={state.projects} chosen={chosen} onChange={setChosen} />}
             {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
           </Stack>
         </DialogBody>
@@ -132,40 +128,53 @@ export function useInvitations(may: boolean): { list: Invitation[]; load: () => 
 }
 
 export function PendingInvitations({ list, onChanged }: { list: readonly Invitation[]; onChanged: () => Promise<void> }): ReactNode {
-  const { store } = useApp();
-  if (list.length === 0) return <FormGroup><FormRow label={<Text tone="muted">No pending invitations.</Text>} /></FormGroup>;
+  const { store, state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const server = useServer();
+  // A withdrawn row keeps its place while the page is up, so the next one does not slide under the pointer.
+  const [withdrawn, setWithdrawn] = useState<readonly Invitation[]>([]);
+  const [asking, setAsking] = useState<Invitation | null>(null);
+  const [fault, setFault] = useState<{ id: string; words: string } | null>(null);
+  const rows = [...list.filter((one) => !withdrawn.some((gone) => gone.id === one.id)), ...withdrawn].sort((a, b) => a.createdAt - b.createdAt);
+  if (rows.length === 0) return <FormGroup><FormRow label={<Text tone="muted">No pending invitations.</Text>} /></FormGroup>;
+  const run = async (one: Invitation, work: () => Promise<unknown>): Promise<boolean> => {
+    const refused = await server(work);
+    setFault(refused === null ? null : { id: one.id, words: refused });
+    await onChanged();
+    return refused === null;
+  };
+  const withdraw = async (one: Invitation): Promise<void> => {
+    if (await run(one, () => store.client.withdrawInvitation(w, one.id))) setWithdrawn((held) => [...held, one]);
+  };
+  const again = (one: Invitation): void =>
+    void run(one, async () => {
+      const made: Invitation & { mailed?: boolean } = await store.client.invite(w, one.email, one.role, one.projects);
+      toast("ok", made.mailed === true ? `A letter was sent to ${made.email}.` : "Invited again. No letter was sent: copy the link.");
+    });
   return (
-    <SettingsGroup>
-      <SettingsCard>
-        {list.map((one) => (
-          <div key={one.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
-            <span className="min-w-0 flex-1 basis-40">
-              <span className="block truncate text-sm">{one.email}</span>
-              <span className="block text-xs text-muted">{ROLE_NAME[one.role]} · Sent {day(one.createdAt)} · Expires {day(one.expiresAt)}</span>
-            </span>
-            <span className="ml-auto flex items-center gap-1">
-              <Button size="sm" tone="ghost" onClick={() => copy(shareable(href.invite(one.id)), "Link")}>
-                <Icon as={Copy} size={13} />
-                Copy link
-              </Button>
-              <IconButton icon={X} label={`Withdraw the invitation to ${one.email}`} size="sm" onClick={() => void store.act((id) => store.client.withdrawInvitation(id, one.id)).then(onChanged)} />
-            </span>
-          </div>
-        ))}
-      </SettingsCard>
-    </SettingsGroup>
-  );
-}
-
-function CopyRow({ value, what }: { value: string; what: string }): ReactNode {
-  return (
-    <div className="mt-1 flex items-center gap-2">
-      <code className="min-w-0 flex-1 truncate text-xs">{value}</code>
-      <Button size="sm" onClick={() => copy(value, what)}>
-        <Icon as={Copy} size={13} />
-        Copy
-      </Button>
-    </div>
+    <SettingsCard>
+      {rows.map((one) => {
+        const gone = withdrawn.some((held) => held.id === one.id);
+        const words = gone ? "Withdrawn" : one.expired === true ? `${ROLE_NAME[one.role]} · Expired` : `${ROLE_NAME[one.role]} · Sent ${day(one.createdAt)} · Expires ${day(one.expiresAt)}`;
+        return (
+          <ListRow key={one.id} title={one.email} note={fault?.id === one.id ? <Text role="small" tone="danger">{fault.words}</Text> : words}>
+            {!gone && (
+              <>
+                {one.expired === true ? (
+                  <KitButton size="sm" kind="quiet" onClick={() => again(one)}>Invite again</KitButton>
+                ) : (
+                  <KitButton size="sm" kind="quiet" onClick={() => copy(shareable(href.invite(one.id)), "Link")}>Copy link</KitButton>
+                )}
+                <IconButton icon={X} label={`Withdraw the invitation to ${one.email}`} size="sm" onClick={() => (one.expired === true ? void withdraw(one) : setAsking(one))} />
+              </>
+            )}
+          </ListRow>
+        );
+      })}
+      {asking !== null && (
+        <ConfirmAct title="Withdraw the invitation?" words={`${asking.email} can no longer join by it.`} act="Withdraw" onAct={() => void withdraw(asking)} onClose={() => setAsking(null)} />
+      )}
+    </SettingsCard>
   );
 }
 
@@ -173,60 +182,75 @@ const LIVES = [
   { value: "24", label: "1 day" },
   { value: "168", label: "7 days" },
   { value: "720", label: "30 days" },
-  { value: "", label: "Never expires" },
+  { value: "never", label: "Never expires" },
 ];
 const USES = [
   { value: "1", label: "One use" },
   { value: "10", label: "10 uses" },
-  { value: "", label: "Any number of uses" },
+  { value: "any", label: "Any number of uses" },
 ];
 
-/** One live link to a workspace; a new one ends the old. */
-export function ShareLink(): ReactNode {
+export function useShareLink(may: boolean): { link: Link | null; set: (link: Link | null) => void; load: () => Promise<void> } {
   const { store, state } = useApp();
   const w = state.workspace?.id ?? "";
-  const [link, setLink] = useState<Link | null>(null);
+  const [link, set] = useState<Link | null>(null);
+  const load = useCallback(async (): Promise<void> => {
+    if (may) await store.act(async (id) => set((await store.client.links(id))[0] ?? null));
+  }, [store, may]);
+  useEffect(() => void load(), [load, w, state.peopleTick]);
+  return { link, set, load };
+}
+
+/** One live link to a workspace; a new one ends the old. */
+export function ShareLink({ held }: { held: ReturnType<typeof useShareLink> }): ReactNode {
+  const { store, state } = useApp();
+  const w = state.workspace?.id ?? "";
+  const server = useServer();
+  const { link } = held;
   const [role, setRole] = useState<Role>("member");
   const [hours, setHours] = useState("168");
-  const [uses, setUses] = useState("");
-
-  const load = useCallback(async (): Promise<void> => {
-    await store.act(async (id) => setLink((await store.client.links(id))[0] ?? null));
-  }, [store]);
-  useEffect(() => void load(), [load, w, state.peopleTick]);
+  const [uses, setUses] = useState("any");
+  const [asking, setAsking] = useState<"revoke" | "replace" | null>(null);
+  const [fault, setFault] = useState<string | null>(null);
 
   const spent = link !== null && ((link.expiresAt !== null && link.expiresAt <= Date.now()) || link.usesLeft === 0);
-  const picker = (label: string, items: { value: string; label: string }[], value: string, onChange: (next: string) => void): ReactNode => (
-    <Dropdown className={TALL} label={label} items={items} value={value} onChange={onChange} trigger={<span>{items.find((one) => one.value === value)?.label}</span>} />
+  const make = async (): Promise<void> =>
+    setFault(await server(async () => held.set(await store.client.createLink(w, { role, ...(hours !== "never" && { hours: Number(hours) }), ...(uses !== "any" && { uses: Number(uses) }) }))));
+  const revoke = async (): Promise<void> => {
+    setFault(await server(() => store.client.revokeShareLink(w)));
+    await held.load();
+  };
+  const picker = <T extends string>(label: string, items: readonly { value: T; label: string }[], value: T, onChange: (next: T) => void): ReactNode => (
+    <FormRow label={label}>
+      <QuietPick label={label} items={items} value={value} onChange={onChange} trigger={<span>{items.find((one) => one.value === value)?.label}</span>} align="right" look="words" />
+    </FormRow>
   );
 
   return (
-    <Panel title="Invite link" note="Anybody with the link joins; a new one ends the old.">
+    <Stack gap="l">
       {link !== null && (
-        <div className="mb-3 rounded-lg bg-surface px-3 py-2">
-          <p className="text-xs text-muted">
-            {spent ? "This link no longer works." : `Anybody with it joins as ${ROLE_NAME[link.role]}.`} {link.expiresAt === null ? "Never expires" : `Expires ${day(link.expiresAt)}`}
-            {link.usesLeft === null ? "" : ` · ${link.usesLeft} ${link.usesLeft === 1 ? "use" : "uses"} left`}
-          </p>
-          {!spent && <CopyRow value={shareable(href.join(link.code))} what="Link" />}
-          <Button size="sm" tone="ghost" className="mt-1" onClick={() => void store.act((id) => store.client.revokeShareLink(id)).then(load)}>
-            Revoke link
-          </Button>
-        </div>
+        <FormGroup {...(spent && { note: "This link no longer works." })}>
+            {!spent && (
+              <FormRow label={<span className="block truncate font-mono text-xs">{shareable(href.join(link.code))}</span>}>
+                <CopyButton value={shareable(href.join(link.code))} label="the link" />
+              </FormRow>
+            )}
+            <FormRow label="Joins as" value={ROLE_NAME[link.role]} />
+            <FormRow label="Expires" value={link.expiresAt === null ? "Never" : day(link.expiresAt)} />
+            {link.usesLeft !== null && <FormRow label="Uses left" value={String(link.usesLeft)} />}
+            <FormRow kind="act" label={<Text tone="danger">Revoke link</Text>} onPress={() => setAsking("revoke")} />
+        </FormGroup>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Dropdown<Role> className={TALL} label="Role" items={roleItems(["admin", "member"])} value={role} onChange={setRole} trigger={<span>{ROLE_NAME[role]}</span>} />
-        {picker("Lifetime", LIVES, hours, setHours)}
-        {picker("Uses", USES, uses, setUses)}
-        <Button size="sm"
-          onClick={() =>
-            void store.act(async (id) => setLink(await store.client.createLink(id, { role, ...(hours !== "" && { hours: Number(hours) }), ...(uses !== "" && { uses: Number(uses) }) })))
-          }
-        >
-          <Icon as={Link2} size={14} />
-          {link === null ? "Create link" : "Replace link"}
-        </Button>
-      </div>
-    </Panel>
+      <SettingsGroup {...(link !== null && { title: "New link" })}>
+        <FormGroup {...(fault !== null && { note: fault })}>
+          {picker<Role>("Role", roleItems(["admin", "member"]), role, setRole)}
+          {picker("Lifetime", LIVES, hours, setHours)}
+          {picker("Uses", USES, uses, setUses)}
+          <FormRow kind="act" label={link === null ? "Create link" : "Replace link"} onPress={() => (link === null ? void make() : setAsking("replace"))} />
+        </FormGroup>
+      </SettingsGroup>
+      {asking === "revoke" && <ConfirmAct title="Revoke the link?" words="Nobody can join by it any more." act="Revoke" onAct={() => void revoke()} onClose={() => setAsking(null)} />}
+      {asking === "replace" && <ConfirmAct title="Replace the link?" words="The old link stops working." act="Replace" onAct={() => void make()} onClose={() => setAsking(null)} />}
+    </Stack>
   );
 }

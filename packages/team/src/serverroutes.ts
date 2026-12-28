@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import type { Actor } from "./actor.js";
 import type { Gateway } from "./gateway.js";
 import { badRequest, notFound } from "./refusal.js";
-import { acceptServer, agentServers, changeServer, createServer, deleteServer, listServers, putServer, serverFields, takeServer, type Servers } from "./servers.js";
+import { acceptServer, agentServers, changeServer, createServer, deleteServer, listServers, putServer, serverAgents, serverFields, takeServer, type Servers } from "./servers.js";
 
 export interface ServerRoutes extends Servers {
   gateway: Gateway;
@@ -40,6 +40,8 @@ export function serverRoutes(app: Hono<any>, options: ServerRoutes): void {
     await deleteServer(options, await member(c), actor(c), server(c));
     return c.body(null, 204);
   });
+
+  app.get(`${all}/:v/agents`, async (c) => c.json({ agents: await serverAgents(options, await member(c), actor(c), server(c)) }));
 
   app.get(given, async (c) => c.json({ links: await agentServers(options, await member(c), actor(c), agent(c)) }));
   app.put(`${given}/:v`, async (c) => {

@@ -143,6 +143,8 @@ export type SmtpSecurity = (typeof SMTP_SECURITIES)[number];
 export const SMTP_AUTHS = ["plain", "login", "none"] as const;
 export type SmtpAuth = (typeof SMTP_AUTHS)[number];
 
+const DOMAIN = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[\p{L}\p{N}-]{2,63}$/u;
+
 /** The refusal sentence, or `null`. Values are strings only, so a GET answers exactly what was PUT. */
 export function checkSettingValue(key: SettingKey, value: string): string | null {
   if (value.length > 2048) return `${key} is too long`;
@@ -201,8 +203,10 @@ export function checkSettingValue(key: SettingKey, value: string): string | null
       const checked = checkEmailAddress(value);
       return checked.ok ? null : `${key}: ${checked.message}`;
     }
-    // Free text, listed rather than a default arm so a key added to SETTING_KEYS fails to compile here.
+    // A slip here would shut everybody out of signing up, since a domain is compared whole.
     case "registration.email_domains":
+      return parseEmailDomains(value).every((domain) => DOMAIN.test(domain)) ? null : "registration.email_domains takes domains, such as example.com";
+    // Free text, listed rather than a default arm so a key added to SETTING_KEYS fails to compile here.
     case "mail.from_name":
     case "smtp.host":
     case "smtp.username":

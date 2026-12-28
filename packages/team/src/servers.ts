@@ -170,6 +170,18 @@ export function listServers(servers: Servers, workspaceId: string, actor: Actor,
   });
 }
 
+/** Who has a server, for whoever may see the library. */
+export function serverAgents(servers: Servers, workspaceId: string, actor: Actor, serverId: string): Promise<string[]> {
+  return read(servers.pool, async (db) => {
+    const sight = await requireSight(db, workspaceId, actor.userId);
+    if (guest(sight)) throw forbidden();
+    const server = await serverRow(db, workspaceId, serverId);
+    if (server.agent_id !== null) await mayWrite(db, sight, actor.userId, server.agent_id);
+    const { rows } = await db.query("SELECT l.agent_id FROM agent_servers l JOIN agents a ON a.id = l.agent_id WHERE l.server_id = $1 ORDER BY lower(a.name), a.id", [serverId]);
+    return rows.map((row) => row.agent_id as string);
+  });
+}
+
 async function checkAddress(servers: Servers, url: string): Promise<void> {
   try {
     await servers.outside.check(url);

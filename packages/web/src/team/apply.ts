@@ -1,7 +1,7 @@
 import { toldAgent } from "./agents/model";
 import { upsertComment } from "./talk";
 import { filledTask, sortedLabels } from "./ties";
-import type { Agent, FeedEvent, Label, Member, Project, ProjectFolder, Run, Task, TimelineEntry, Workspace } from "./types";
+import type { Agent, FeedEvent, Label, Member, Project, ProjectFolder, Run, Task, TeamProperty, TimelineEntry, Workspace } from "./types";
 
 export interface Held {
   workspace: Workspace | null;
@@ -12,6 +12,7 @@ export interface Held {
   projects: Project[];
   folders?: ProjectFolder[];
   labels: Label[];
+  properties?: TeamProperty[];
   /** Deleted while the page was open, so that the page of one can say so. */
   deleted: ReadonlySet<string>;
   runs: Map<string, Run[]>;
@@ -122,6 +123,17 @@ export function applyEvent(held: Held, event: FeedEvent): Applied {
       return { patch: without(held, (task) => task.id === event.data.id) };
     case "task.deleted":
       return { patch: { ...without(held, (task) => task.id === event.data.id), deleted: new Set(held.deleted).add(event.data.id) } };
+    case "property.created":
+    case "property.changed": {
+      const known = held.properties?.find((one) => one.id === event.data.id);
+      // The feed leaves the counts out, so those last read stay.
+      const next = { ...known, ...event.data, options: event.data.options.map((option) => ({ ...known?.options.find((one) => one.id === option.id), ...option })) };
+      // A restored one's values are not on the tasks held here.
+      const restored = known?.archived === true && !event.data.archived;
+      return { patch: { properties: upsert(held.properties ?? [], next) }, ...(restored && { reread: true as const }) };
+    }
+    case "property.deleted":
+      return { patch: { properties: (held.properties ?? []).filter((one) => one.id !== event.data.id) } };
     case "label.created":
     case "label.changed":
       return { patch: { labels: sortedLabels(upsert(held.labels, event.data)) } };

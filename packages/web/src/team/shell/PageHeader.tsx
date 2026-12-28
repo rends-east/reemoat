@@ -1,3 +1,4 @@
+import { hinted } from "../shortcuts";
 import { Inline, UnreadCount } from "@reemoat/ui";
 import { useChats } from "../chat/box";
 import { countFigure, navCounts } from "./counts";
@@ -49,7 +50,7 @@ export function PageHeader({ title, children, back, plain = false }: { title: Re
           <span aria-hidden="true" />
         </Inline>
       )}
-      {!shell.phone && shell.collapsed && shell.hasPanel && <IconButton icon={PanelLeftOpen} label="Show side panel" size="nav" onClick={shell.expand} />}
+      {!shell.phone && shell.collapsed && shell.hasPanel && <IconButton icon={PanelLeftOpen} label="Show side panel" title={hinted("Show side panel", "panel")} size="nav" onClick={shell.expand} />}
     </>
   );
   return <UiPageHeader lead={lead} title={title} acts={children} plain={plain} />;

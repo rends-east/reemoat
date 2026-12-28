@@ -1,3 +1,4 @@
+import { openSetting } from "../settings/SettingsMenu";
 import { Segments } from "@reemoat/ui";
 import { Folder } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -16,7 +17,10 @@ import { DRAFT_KEY } from "../shell/Rail";
 import { CREATE_FIELDS, usePrefs, type CreateField } from "../prefs";
 import { statusName } from "../statuses";
 import { href } from "../route";
-import type { Priority, TaskStatus } from "../types";
+import type { Priority, PropertyValues, TaskStatus } from "../types";
+import { TYPE_ICON } from "../properties/marks";
+import { living } from "../properties/model";
+import { PropertyChip } from "../properties/Value";
 import { squadOfValue } from "../squads/words";
 import type { Twin } from "../texts";
 import { AskAgent } from "./AskAgent";
@@ -50,7 +54,7 @@ function writeDraft(draft: Draft): void {
 
 const FIELD_NAME: Record<CreateField, string> = { status: "Status", project: "Project", priority: "Priority", labels: "Labels", start: "Start date", due: "Due date" };
 
-export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; labelIds?: string[]; title?: string; ask?: string }; onClose: () => void }): ReactNode {
+export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; parentId?: string; projectId?: string; agentId?: string; labelIds?: string[]; title?: string; ask?: string; properties?: PropertyValues }; onClose: () => void }): ReactNode {
   const { store, state, ui } = useApp();
   const [asking, setAsking] = useState(preset.ask !== undefined);
   const [twin, setTwin] = useState<Twin | null>(null);
@@ -63,6 +67,10 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const [labelIds, setLabelIds] = useState<string[]>(preset.labelIds ?? []);
   const [startOn, setStartOn] = useState("");
   const [dueOn, setDueOn] = useState("");
+  const [values, setValues] = useState<PropertyValues>(preset.properties ?? {});
+  const [added, setAdded] = useState<readonly string[]>([]);
+  const properties = living(state.properties);
+  const set = Object.fromEntries(Object.entries(values).filter(([id]) => properties.some((one) => one.id === id)));
   const [wide, setWide] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bare, setBare] = useState(false);
@@ -73,7 +81,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
   const projects = state.projects.filter((one) => !one.archived);
   const project = projects.find((one) => one.id === projectId);
   const allowed = useAllowed(project?.id);
-  const statusItems = useStatusItems(allowed);
+  const statusItems = useStatusItems(allowed, projectId === "" ? null : projectId);
   const status = allowed.some((one) => one.key === picked) ? picked : "todo";
   const step = project === undefined || agentId !== "" ? undefined : processFor(state.processes, state.projects, project.id)?.steps.find((one) => one.status === status);
   const handedTo = useStepWords(project?.id, step);
@@ -128,6 +136,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       ...(chosen.length > 0 && { labelIds: chosen }),
       ...(startOn !== "" && { startOn }),
       ...(dueOn !== "" && { dueOn }),
+      ...(Object.keys(set).length > 0 && { properties: set }),
     });
     setBusy(false);
     if (made === null) return;
@@ -138,7 +147,7 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
       { label: "Open", href: href.task(made.id) },
       {
         label: "Create another",
-        onPress: () => ui.newTask({ status, ...(preset.parentId !== undefined && { parentId: preset.parentId }), ...(project !== undefined && { projectId: project.id }), ...(agentId !== "" && { agentId }), ...(chosen.length > 0 && { labelIds: chosen }), title: "" }),
+        onPress: () => ui.newTask({ status, ...(preset.parentId !== undefined && { parentId: preset.parentId }), ...(project !== undefined && { projectId: project.id }), ...(agentId !== "" && { agentId }), ...(chosen.length > 0 && { labelIds: chosen }), ...(Object.keys(set).length > 0 && { properties: set }), title: "" }),
       },
     ]);
     onClose();
@@ -155,6 +164,28 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
     label: FIELD_NAME[one],
     onPick: () => setExtra([...extra, one]),
   }));
+  const unset = properties.filter((one) => values[one.id] === undefined && !added.includes(one.id));
+  if (unset.length > 0 && hidden.length > 0) hidden.push({ kind: "line" });
+  hidden.push(
+    ...unset.map((one): MenuItem => ({
+      kind: "act",
+      label: one.name,
+      icon: TYPE_ICON[one.type],
+      onPick: () => {
+        setAdded([...added, one.id]);
+        if (one.type === "checkbox") setValues((now) => ({ ...now, [one.id]: true }));
+      },
+    })),
+  );
+  if (hidden.length > 0) hidden.push({ kind: "line" });
+  hidden.push({
+    kind: "act",
+    label: "Choose fields",
+    onPick: () => {
+      onClose();
+      openSetting({ section: "preferences", setting: "Fields shown when creating a task" });
+    },
+  });
   const chips = (
     <>
       {show.status && (
@@ -204,9 +235,23 @@ export function NewTask({ preset, onClose }: { preset: { status?: TaskStatus; pa
         />
       )}
       {show.labels && state.labels.length > 0 && <LabelsChip labels={state.labels} chosen={chosen} onChange={setLabelIds} />}
-      {show.start && <DayChip name="Start" value={startOn} onChange={setStartOn} />}
-      {show.due && <DayChip name="Due" value={dueOn} onChange={setDueOn} />}
-      {hidden.length > 0 && <MoreChip items={hidden} />}
+      {show.start && <DayChip name="Start" value={startOn} onChange={setStartOn} open={extra.includes("start")} />}
+      {show.due && <DayChip name="Due" value={dueOn} onChange={setDueOn} open={extra.includes("due")} />}
+      {properties.filter((one) => values[one.id] !== undefined || added.includes(one.id)).map((one) => (
+        <PropertyChip
+          key={one.id}
+          property={one}
+          value={values[one.id]}
+          asked={added.includes(one.id) && values[one.id] === undefined && one.type !== "checkbox"}
+          onChange={(next) =>
+            setValues((now) => {
+              const { [one.id]: _gone, ...rest } = now;
+              return next === null ? rest : { ...rest, [one.id]: next };
+            })
+          }
+        />
+      ))}
+      <MoreChip items={hidden} />
       <AttachButton chip onPick={attach} disabled={busy} />
     </>
   );

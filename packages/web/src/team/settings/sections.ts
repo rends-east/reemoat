@@ -32,7 +32,7 @@ export const SECTIONS: readonly SettingsSection[] = [
   { id: "members", group: "workspace", label: "Members", locks: true },
   { id: "limits", group: "workspace", label: "Agents & limits", locks: true },
   { id: "processes", group: "tasks", label: "Processes & statuses" },
-  { id: "labels", group: "tasks", label: "Labels" },
+  { id: "labels", group: "tasks", label: "Labels & properties" },
   { id: "quick-actions", group: "tasks", label: "Quick actions" },
   { id: "code", group: "integrations", label: "Code", locks: true },
   { id: "messaging", group: "integrations", label: "Messaging" },

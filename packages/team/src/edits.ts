@@ -13,6 +13,7 @@ import { attach, discard } from "./files.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { progressed } from "./projects.js";
+import { resolveProperties, setProperties } from "./properties.js";
 import { forgetProject, actionsOf, autoArchive, changed, created, TOLD } from "./notify.js";
 import { pullsChanged } from "./gitpulls.js";
 import { filed } from "./quick.js";
@@ -48,6 +49,8 @@ export interface TaskChange {
   stage?: number | null;
   blockedBy?: string[];
   labelIds?: string[];
+  /** By a property's id or name; null clears, and one not named stays. */
+  properties?: Record<string, unknown>;
   startOn?: string | null;
   dueOn?: string | null;
   /** Of a change only; it cancels the task. */
@@ -266,6 +269,7 @@ export async function createTaskIn(
   );
   if (wanted.blockedBy !== undefined) await block(unit, sight, id, wanted.blockedBy);
   if (wanted.labelIds !== undefined) await labelled(unit, workspaceId, id, wanted.labelIds);
+  if (wanted.properties !== undefined) await setProperties(unit, workspaceId, id, wanted.properties);
   if (wanted.prAutoCompleteDisabled === true) await unit.db.query("UPDATE tasks SET pr_auto_complete_disabled = true WHERE id = $1", [id]);
   if (parentId !== null || wanted.blockedBy !== undefined) await requireNoCircle(unit.db, id);
   if (wanted.fromCommentId !== undefined) await unit.db.query("UPDATE tasks SET from_comment = $2 WHERE id = $1", [id, wanted.fromCommentId]);
@@ -417,6 +421,7 @@ async function apply(
   );
   const blockers = change.blockedBy === undefined ? null : await block(unit, sight, taskId, change.blockedBy);
   const labels = change.labelIds === undefined ? null : await labelled(unit, workspaceId, taskId, change.labelIds);
+  const properties = change.properties === undefined ? [] : await setProperties(unit, workspaceId, taskId, change.properties);
   if (parentId !== before.parent_id || stage !== before.stage || blockers !== null) await requireNoCircle(unit.db, taskId);
 
   const who = system === undefined ? authorOf(actor) : { type: "system" as const, id: "system" };
@@ -439,6 +444,7 @@ async function apply(
   await said(stage !== before.stage, "stage", { from: before.stage, to: stage });
   await said(differ(blockers), "blockers", { ...blockers });
   await said(differ(labels), "labels", { ...labels });
+  for (const one of properties) await said(true, "property", { ...one });
   await said(original !== before.duplicate_of, "duplicate", { from: before.duplicate_of, to: original });
   await said(startOn !== before.start_on || dueOn !== before.due_on, "dates", { from: { startOn: before.start_on, dueOn: before.due_on }, to: { startOn, dueOn } });
   const unwanted = change.prAutoCompleteDisabled !== undefined && change.prAutoCompleteDisabled !== before.pr_auto_complete_disabled;
@@ -598,6 +604,7 @@ async function erase(unit: Unit, store: Store | null, sight: Sight, actor: Actor
     "wakes WHERE task_id = $1",
     "child_starts WHERE task_id = $1",
     "task_labels WHERE task_id = $1",
+    "task_properties WHERE task_id = $1",
     "task_blockers WHERE task_id = $1 OR blocker_id = $1",
     "tasks WHERE id = $1",
   ]) {
@@ -692,6 +699,7 @@ export async function changeTasks(feed: Feed, workspaceId: string, actor: Actor,
     if (change.projectId !== undefined) await requireProject(unit, sight, change.projectId);
     const labels = [...new Set([...add, ...remove])];
     if ((await unit.db.query("SELECT 1 FROM labels WHERE workspace_id = $1 AND id = ANY($2)", [workspaceId, labels])).rowCount !== labels.length) throw notFound();
+    if (change.properties !== undefined) await resolveProperties(unit.db, workspaceId, change.properties);
     if (change.status === undefined) return 0;
     await requireStatus(unit.db, workspaceId, change.status);
     const { rows } = await unit.db.query("SELECT min(position) AS low FROM tasks WHERE workspace_id = $1 AND status = $2 AND NOT id = ANY($3)", [workspaceId, change.status, batch.ids]);

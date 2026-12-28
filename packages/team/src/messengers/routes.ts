@@ -62,7 +62,7 @@ export function messengerRoutes<E extends Env>(app: Hono<E>, asked: MessengerRou
   app.post(M, async (c) => {
     const workspaceId = await member(c);
     const wanted = await body(c);
-    const { bot, made } = await connectBot(ctx, workspaceId, me(c), text(wanted["agentId"], "agentId"), text(wanted["kind"], "kind"), wanted["keys"]);
+    const { bot, made } = await connectBot(ctx, workspaceId, me(c), text(wanted["agentId"], "agentId"), text(wanted["kind"], "kind"), wanted["keys"], wanted["replace"] === true);
     return c.json(bot, made ? 201 : 200);
   });
   app.post(`${M}/signins`, async (c) => {

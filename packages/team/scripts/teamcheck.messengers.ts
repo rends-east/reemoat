@@ -90,7 +90,8 @@ async function talking(w: World, tg: Telegram, db: pg.Client, go: (ms: number) =
   const elsewhere = await w.call(dan, "POST", `/workspaces/${away}/messengers`, { agentId: far, kind: "telegram", keys: { bot_token: TOKEN } });
   check("nor another workspace's, whose name is not told", [code(elsewhere), JSON.stringify(elsewhere.body).includes(ws)], [[409, "bot_taken_elsewhere"], false]);
   box2.close();
-  check("the same bot again on its agent only takes the keys anew", [(await connect(ann, ada)).status, (await api(ann, "GET", "/messengers")).body.bots.length], [200, 1]);
+  const replaced = await api(ann, "POST", "/messengers", { agentId: ada, kind: "telegram", keys: { bot_token: TOKEN }, replace: true });
+  check("the agent's bot is not put aside unasked, and takes the keys anew when asked", [code(await connect(ann, ada)), replaced.status, (await api(ann, "GET", "/messengers")).body.bots.length], [[409, "bot_exists"], 200, 1]);
 
   // Who writes.
   const B = { id: 501, name: "Bob" };

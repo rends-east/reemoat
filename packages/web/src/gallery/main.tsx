@@ -1,6 +1,6 @@
 import { StrictMode, useState, type ComponentType, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { Checkbox, Inline, Text } from "@reemoat/ui";
+import { Checkbox, Inline, Text, watchBar } from "@reemoat/ui";
 import "../index.css";
 
 type Family = { default: ComponentType; title?: string };
@@ -41,4 +41,5 @@ function Page(): ReactNode {
 
 const root = document.getElementById("root");
 if (root === null) throw new Error("no #root");
+watchBar();
 createRoot(root).render(<StrictMode><Page /></StrictMode>);

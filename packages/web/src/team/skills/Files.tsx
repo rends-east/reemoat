@@ -102,7 +102,7 @@ export function Files({ skill, write, reread }: { skill: SkillFull; write: Write
                   (binary ? (
                     <p className="pb-2 text-xs text-muted">A binary file. It is not shown as text.</p>
                   ) : (
-                    <pre className="sel-root mb-2 max-h-80 overflow-auto rounded-md bg-raised px-2 py-1 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+                    <pre className="sel-root mb-2 max-h-80 overflow-auto rounded-md bg-raised px-bar-2 py-1 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
                       <Drawn text={file.content} />
                     </pre>
                   ))}

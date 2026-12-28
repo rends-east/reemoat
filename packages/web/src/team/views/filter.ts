@@ -1,9 +1,11 @@
 /** Changing a view's filter and saying it in words; no React, so the checks can run it. */
+import { today as todayIn } from "../prefs";
 import {
   FILTER_DUES, FILTER_PROJECT_STATUSES, FILTER_RELATIONS, FILTER_SPANS, VIEW_LIMITS, VIEW_PRIORITIES,
-  type FilterCondition, type FilterField, type FilterGroup, type FilterValue, type ViewFilter,
+  type FilterCondition, type FilterField, type FilterGroup, type FilterValue, type PropField, type ViewFilter, propId,
 } from "@reemoat/protocol";
-import { dayText, todayOf } from "../../ui/kit/days";
+import { dayText } from "../../ui/kit/days";
+import type { TeamProperty } from "../types";
 import { liveStatuses, SYSTEM, type Status } from "../statuses";
 
 export const FIELD_NAME: Record<FilterField, string> = {
@@ -11,7 +13,13 @@ export const FIELD_NAME: Record<FilterField, string> = {
   due: "Due", created: "Created", updated: "Updated", projectStatus: "Project status", working: "Agent working", unread: "Unread",
 };
 
-export const INVERTIBLE: ReadonlySet<FilterField> = new Set(["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due"]);
+const own = (field: string, named?: Named): TeamProperty | undefined => named?.properties?.find((one) => one.id === propId(field));
+
+export const fieldName = (field: FilterField | PropField, named?: Named): string => own(field, named)?.name ?? (FIELD_NAME as Readonly<Record<string, string>>)[field] ?? "Property";
+
+const INVERTED: ReadonlySet<string> = new Set<FilterField>(["status", "priority", "creator", "label", "assignee", "project", "projectStatus", "relation", "due"]);
+
+export const invertible = (field: FilterField | PropField): boolean => propId(field) !== null || INVERTED.has(field);
 
 const WORD: Record<string, string> = {
   in_progress: "In progress", cancelled: "Cancelled",
@@ -28,6 +36,8 @@ export interface Named {
   labels: readonly { id: string; name: string }[];
   /** Left out, the seven. */
   statuses?: readonly Status[];
+  /** Archived ones too, so that a condition kept on one is still named. */
+  properties?: readonly TeamProperty[];
 }
 
 export interface Choice {
@@ -38,8 +48,17 @@ export interface Choice {
 const fixed = (values: readonly string[]): Choice[] => values.map((value) => ({ value, label: WORD[value] ?? value }));
 const person = (one: Named["members"][number]): Choice => ({ value: one.userId, label: one.name || one.email || "Somebody" });
 
-export function choices(field: FilterField, named: Named): Choice[] {
-  switch (field) {
+export function choices(field: FilterField | PropField, named: Named): Choice[] {
+  if (propId(field) !== null) {
+    const property = own(field, named);
+    const none: Choice = { value: "none", label: "No value" };
+    if (property === undefined) return [none];
+    if (property.type === "select") return [...property.options.map((one) => ({ value: one.id, label: one.name })), none];
+    if (property.type === "person") return [...named.members.map(person), none];
+    if (property.type === "checkbox") return [{ value: "true", label: "Yes" }, { value: "false", label: "No" }, none];
+    return [none];
+  }
+  switch (field as FilterField) {
     case "status": return liveStatuses(named.statuses ?? SYSTEM).map((one) => ({ value: one.key, label: one.name }));
     case "priority": return fixed(VIEW_PRIORITIES);
     case "projectStatus": return fixed(FILTER_PROJECT_STATUSES);
@@ -66,17 +85,28 @@ export function spanWords(span: { from: string; to: string }, today: string): st
   return from !== "" ? `from ${from}` : to !== "" ? `until ${to}` : "";
 }
 
-export function conditionWords(condition: FilterCondition, named: Named, today: string = todayOf(new Date())): string {
+export function numberWords({ from, to }: { from: string; to: string }): string {
+  if (from !== "" && to !== "") return from === to ? from : `${from} to ${to}`;
+  return from !== "" ? `${from} or more` : to !== "" ? `${to} or less` : "";
+}
+
+export function conditionWords(condition: FilterCondition, named: Named, today: string = todayIn()): string {
   const all = condition.field === "status" ? (named.statuses ?? SYSTEM).map((one) => ({ value: one.key, label: one.name })) : choices(condition.field, named);
   const known = new Map(all.map((one) => [one.value, one.label]));
-  const said = condition.values.map((value) => (spanValue(value) ? spanWords(value, today) : (known.get(value) ?? "Unknown")));
+  const property = own(condition.field, named);
+  const free = property?.type === "text" || property?.type === "link";
+  const said = condition.values.map((value) => {
+    if (spanValue(value)) return property?.type === "number" ? numberWords(value) : spanWords(value, today);
+    return known.get(value) ?? (free ? value : "Unknown");
+  });
   const shown = said.length > 3 ? `${said.slice(0, 3).join(", ")} and ${said.length - 3} more` : said.join(", ");
-  return `${FIELD_NAME[condition.field]}${condition.not === true ? " is not" : ":"} ${shown}`;
+  if (property !== undefined && condition.not === true && condition.values.length === 1 && condition.values[0] === "none") return `${property.name} is set`;
+  return `${fieldName(condition.field, named)}${condition.not === true ? " is not" : free && !condition.values.includes("none") ? " has" : ":"} ${shown}`;
 }
 
 export const isGroup = (rule: FilterCondition | FilterGroup): rule is FilterGroup => "rules" in rule;
 
-export function ruleWords(rule: FilterCondition | FilterGroup, named: Named, today: string = todayOf(new Date())): string {
+export function ruleWords(rule: FilterCondition | FilterGroup, named: Named, today: string = todayIn()): string {
   if (!isGroup(rule)) return conditionWords(rule, named, today);
   const inner = rule.rules.filter((one) => one.values.length > 0).map((one) => conditionWords(one, named, today));
   return `${rule.match === "any" ? "Any of" : "All of"}: ${inner.join("; ") || "nothing yet"}`;
@@ -91,7 +121,7 @@ export function toggled(condition: FilterCondition, value: string): FilterCondit
 }
 
 /** The quick menu's change: the one plain condition of a field, at the top level. */
-export function toggleValue(filter: ViewFilter, field: FilterField, value: string): ViewFilter {
+export function toggleValue(filter: ViewFilter, field: FilterField | PropField, value: string): ViewFilter {
   const at = filter.rules.findIndex((rule) => !isGroup(rule) && rule.field === field);
   if (at < 0) return conditionCount(filter) >= VIEW_LIMITS.conditions ? filter : { ...filter, rules: [...filter.rules, { field, values: [value] }] };
   const next = toggled(filter.rules[at] as FilterCondition, value);
@@ -103,7 +133,7 @@ export function withRule(filter: ViewFilter, index: number, rule: FilterConditio
   return { ...filter, rules };
 }
 
-export const chosenValues = (filter: ViewFilter, field: FilterField): ReadonlySet<FilterValue> =>
+export const chosenValues = (filter: ViewFilter, field: FilterField | PropField): ReadonlySet<FilterValue> =>
   new Set(filter.rules.flatMap((rule) => (!isGroup(rule) && rule.field === field ? rule.values : [])));
 
 /** As it may be sent: conditions with nothing chosen are left out. */

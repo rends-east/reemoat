@@ -1,14 +1,21 @@
 import "./fade.js";
 export { Badge } from "./Badge.js";
+export { Chevron } from "./Chevron.js";
+export { Figure } from "./Figure.js";
+export { Choices, type ChoiceItem } from "./Choices.js";
 export { Divider } from "./Divider.js";
+export { Grip, carried } from "./Grip.js";
 export { Dot } from "./Dot.js";
-export { Grow } from "./Grow.js";
+export { Grow, GrowArea, type GrowAreaProps, type GrowLook } from "./Grow.js";
+export { holdBar, watchBar } from "./bar.js";
 export { Icon } from "./Icon.js";
 export { Inline } from "./Inline.js";
+export { Reserve } from "./Reserve.js";
 export { GAP_PX, type Gap } from "./space.js";
 export { Stack } from "./Stack.js";
 export { Text, type TextRole, type TextTone } from "./Text.js";
-export { Panel, PanelAction, PanelBody, PanelDetail, PanelNote, PanelRename, PanelRow, PanelScroll, PanelSearch, PanelSection, PanelTabs } from "./Panel.js";
+export { useCarrying, useReorder, DRAG_AFTER_PX, HOLD_MS, carriedSlot, scrollStep, shiftOf, slotAt, type Pressable, type ReorderOptions } from "./reorder.js";
+export { Panel, PanelBody, PanelDetail, PanelItem, PanelNote, PanelRename, PanelRow, PanelScroll, PanelSearch, PanelSection, PanelTabs } from "./Panel.js";
 export { copyText, COPY_FAILED } from "./clipboard.js";
 export {
   addDays,
@@ -26,7 +33,7 @@ export {
   monthTitle,
   nextWeek,
   parseDay,
-  todayOf,
+  followZone, todayOf,
   weekEnd,
   weekEndFrom,
   weekStartFrom,
@@ -48,7 +55,7 @@ export {
   MinusGlyph,
   TickGlyph,
 } from "./glyphs.js";
-export { composing, isBareKey, isTypingInto, listNavKey, nextOptionIndex, type KeyLike, type ListNavKey } from "./keys.js";
+export { composing, keyLetter, isBareKey, isTypingInto, listNavKey, nextOptionIndex, type KeyLike, type ListNavKey } from "./keys.js";
 export {
   LAYER,
   currentLayers,
@@ -70,7 +77,7 @@ export { Empty } from "./Empty.js";
 export { List, ListRow } from "./List.js";
 export { Notice } from "./Notice.js";
 export { Page, PageHeader } from "./Page.js";
-export { Prop, Properties } from "./Properties.js";
+export { Prop, Properties, Valued } from "./Properties.js";
 export { Section } from "./Section.js";
 export { Skeleton } from "./Skeleton.js";
 export { Split } from "./Split.js";
@@ -111,11 +118,11 @@ export { UnreadCount } from "./UnreadCount.js";
 export { FilePick } from "./FilePick.js";
 export { LegacyPick, Pick, type PickProps } from "./Pick.js";
 export { useListKeys } from "./listKeys.js";
-export { GROUP_ROW, MENU_BOX, MENU_HEADING, MENU_MAX_PX, MENU_PANEL, menuPlacement, menuSpot, type DropdownItem } from "./menuBox.js";
+export { GROUP_ROW, MENU_BOX, MENU_HEADING, MENU_MAX_PX, menuSpot, type DropdownItem } from "./menuBox.js";
 export { TAP_GROW_Y, tapPad } from "./tapGrow.js";
 export { Trail } from "./Trail.js";
 export { Calendar } from "./Calendar.js";
-export { DayField } from "./DayField.js";
+export { ChipButton, DayField } from "./DayField.js";
 export { DayTime } from "./DayTime.js";
 export { QuietPick } from "./QuietPick.js";
 export { Link } from "./Link.js";
@@ -139,3 +146,13 @@ export { Swatches, type Swatch } from "./Swatches.js";
 export { TaskRow } from "./TaskRow.js";
 export { ProseTable, ProseTh, ProseTd } from "./ProseTable.js";
 export { ListLink } from "./ListLink.js";
+export { SideNote, SideRow, SideSection, SideSections, AddLine } from "./Side.js";
+export { Line, LineCaption, LineNote, Lines } from "./Lines.js";
+export { EventLine, FoldedPost, GroupLine, FootLine, Post, PostCard } from "./Posts.js";
+export { LivePill } from "./LivePill.js";
+export { Caption, Facts, Failure, Figures, Following, Narrowing, Part, RunLine, RunLines } from "./Runs.js";
+export { AboveTitle, FaceStack, JumpButton, NobodyMark, QuietMark, SubtaskLine } from "./TaskHead.js";
+export { ProseArea, ProseBox, ProseRead } from "./ProseBox.js";
+export { Cut } from "./Cut";
+export { REACH } from "./reach";
+export { AwayLink, CardFacts, MarkedLine, MenuInput, ValueButton, ValueLine, type CardFact } from "./Values.js";

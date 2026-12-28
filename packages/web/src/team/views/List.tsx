@@ -1,3 +1,4 @@
+import { keysOf, matches, pressOf } from "../shortcuts";
 import { Dot } from "@reemoat/ui";
 import { ChevronRight, Plus } from "lucide-react";
 import { memo, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
@@ -17,7 +18,7 @@ import { AgentAvatar, DueDate, LabelChip, PersonAvatar, PriorityMark, StatusMark
 import { labelsOf } from "../ties";
 import type { Task, TaskStatus } from "../types";
 import { nameOf, useLooks, useStable } from "./context";
-import { FIRST_DRAW, GroupMark, groupName, useSettled } from "./groups";
+import { FIRST_DRAW, GroupMark, groupName, newIn, useSettled } from "./groups";
 import { useMove } from "./move";
 import { openTask } from "./open";
 
@@ -36,13 +37,13 @@ const Row = memo(function Row({ task, selected, fresh, writes, calls }: { task: 
   const project = task.projectId === null ? undefined : looks.projects.get(task.projectId);
   const labels = labelsOf(task, looks.labels);
   const squad = task.squadId == null ? undefined : looks.squads.get(task.squadId);
-  const statusItems = useStatusItems(useAllowed(task.projectId));
+  const statusItems = useStatusItems(useAllowed(task.projectId), task.projectId);
   return (
     <div
       data-card={task.id}
       onPointerDown={calls === undefined ? undefined : (event) => calls.down(event, task)}
       onContextMenu={calls === undefined ? undefined : (event) => menuClick(event, (at) => calls.menu(task, { at }))}
-      className={`group/row relative flex min-h-11 items-center gap-2 border-b border-edge px-3 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
+      className={`group/row relative flex min-h-11 items-center gap-2 border-b border-edge px-bar-3 select-none [content-visibility:auto] [contain-intrinsic-size:auto_2.75rem] sm:min-h-9 ${
         selected === true ? "bg-brand-soft" : "bg-surface hover:bg-raised/60"
       }`}
     >
@@ -131,15 +132,15 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
       if (from !== undefined) drag.start(event, task.id, from);
     },
     key: (event, task) => {
-      if (writes && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") {
+      if (writes && pressOf(event.nativeEvent) === keysOf("selectAll")) {
         event.preventDefault();
         return selection.add(selection.order.current());
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const order = selection.order.current();
       const at = order.indexOf(task.id);
-      const next = event.key === "ArrowDown" || event.key === "j" ? order[at + 1] : event.key === "ArrowUp" || event.key === "k" ? order[at - 1] : null;
-      if (event.key === "x" && writes) selection.toggle(task.id);
+      const next = event.key === "ArrowDown" || matches("next", event.nativeEvent) ? order[at + 1] : event.key === "ArrowUp" || matches("prev", event.nativeEvent) ? order[at - 1] : null;
+      if (matches("select", event.nativeEvent) && writes) selection.toggle(task.id);
       else if (next !== null) {
         if (next !== undefined && writes && event.shiftKey) selection.extend(next, task.id);
         focus(next);
@@ -162,14 +163,14 @@ export function List({ groups, definition, selection, writes, preset }: LayoutPr
         return (
           <section key={key} data-column={key} aria-label={name} className={drag.carried?.over === key && drag.carried.from !== key ? "bg-brand-soft ring-2 ring-live ring-inset" : ""}>
             {group !== "none" && (
-              <h2 className="sticky top-0 z-20 flex h-9 items-center gap-2 border-b border-edge bg-raised px-2">
+              <h2 className="sticky top-0 z-20 flex h-9 items-center gap-2 border-b border-edge bg-raised px-bar-2">
                 <button type="button" aria-expanded={open} onClick={() => setShut(open ? [...shut, key] : shut.filter((one) => one !== key))} className="tap flex min-w-0 flex-1 items-center gap-2 text-left">
                   <Icon as={ChevronRight} size={13} className={`text-faint transition-transform ${open ? "rotate-90" : ""}`} />
                   <GroupMark group={group} id={key} looks={looks} />
                   <span className="truncate text-xs font-semibold">{name}</span>
                   <span className="text-xs text-muted tabular-nums">{section.tasks.length}</span>
                 </button>
-                {writes && <IconButton icon={Plus} label={`New task in ${name}`} size="sm" onClick={() => ui.newTask(group === "status" ? { ...preset, status: key as TaskStatus } : preset)} />}
+                {writes && <IconButton icon={Plus} label={`New task in ${name}`} size="sm" onClick={() => ui.newTask(newIn(group, key, looks, preset))} />}
               </h2>
             )}
             {open && section.tasks.slice(0, limit).map((task) => <Row key={task.id} task={task} selected={selected?.has(task.id)} fresh={state.marks.has(task.id)} writes={writes} calls={calls} />)}

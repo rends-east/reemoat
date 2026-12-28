@@ -14,10 +14,13 @@ const TWELVE: Record<string, string> = {
   "Chip.tsx": "a capsule that holds acts: 12 before its words, 4 after its last act",
   "Properties.tsx": "the role `row`: 12 from a card-row's frame to its words",
   "TaskRow.tsx": "the role `row`: 12 from a card-row's frame to its words",
+  "Posts.tsx": "the role `row`: 12 from a comment's card to its face and words",
+  "Lines.tsx": "12 over a caption inside its card, so that it belongs to the rows under it",
   "List.tsx": "the role `row`: 12 from a row's frame to its first and last words, however many lines",
   "Notice.tsx": "the role `row`: 12 from a notice's frame to its words",
   "Table.tsx": "the role `row`: 12 from a card-row's frame to its words, however many lines",
   "Input.tsx": "the sides of a text field",
+  "Grow.tsx": "the sides of a text field",
   "TextArea.tsx": "the sides of a text field",
   "NumberInput.tsx": "the sides of a text field",
   "SearchInput.tsx": "the sides of a text field",
@@ -58,7 +61,7 @@ const MARGIN: Record<string, string> = {
 /** What the kit's own files have not yet moved: a count may fall, never rise; B and C bring these to none. */
 const PENDING: Record<string, number> = {};
 
-const PREFIX = /(?<=^|[\s"'`:])(-?)(p[xytblrse]?|m[xytblrse]?|gap(?:-[xy])?|space-[xy])-(\d+(?:\.\d+)?|px|\[[^\]\s]+\])(?![\w.\-/%])/g;
+const PREFIX = /(?<=^|[\s"'`:])(-?)(p[xytblrse]?(?:-bar)?|m[xytblrse]?|gap(?:-[xy])?|space-[xy])-(\d+(?:\.\d+)?|px|\[[^\]\s]+\])(?![\w.\-/%])/g;
 
 function bare(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
@@ -137,6 +140,8 @@ export function offScale(file: string, text: string): Off[] {
     "Dialog.tsx div pb-4,sm:pb-6": "the foot's 16 at the bottom, 24 from sm: the dialog is its ground",
     "Segments.tsx div [@media(pointer:coarse)]:py-1": "the scroller's own room for its items' touch pads, never a distance between things",
     "Properties.tsx div py-3": "a row of the card: the card is its ground; 12 is the role row",
+    "Posts.tsx div py-3": "a row of the card: the card is its ground; 12 is the role row",
+    "Lines.tsx div py-2": "a row of the card: the card is its ground",
     "TaskRow.tsx div py-3": "a row of the card: the card is its ground; 12 is the role row",
     "Table.tsx li py-3": "a row of the table: the card is its ground; 12 is the role row",
     "List.tsx div py-3": "a row of the list: the list is its ground; 12 is the role row",

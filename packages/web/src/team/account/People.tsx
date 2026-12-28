@@ -22,7 +22,7 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
   const config = useLoad(() => api.config());
   const mail = adminMayInvite(config.data);
   const [query, setQuery] = useState("");
-  const [asking, setAsking] = useState<{ act: "limit" | "delete" | "disable" | "twoFactorOff"; user: AdminUserRow } | null>(null);
+  const [asking, setAsking] = useState<{ act: "limit" | "delete" | "disable" | "twoFactorOff" | "reset"; user: AdminUserRow } | null>(null);
   const [owned, setOwned] = useState<Owned[]>([]);
   const shown = findPeople(users.data ?? [], query);
 
@@ -39,9 +39,8 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
     );
   };
   const press = (act: PersonAct, user: AdminUserRow): void => {
-    if (act === "limit" || act === "delete" || act === "disable" || act === "twoFactorOff") return setAsking({ act, user });
+    if (act === "limit" || act === "delete" || act === "disable" || act === "twoFactorOff" || act === "reset") return setAsking({ act, user });
     if (act === "enable") return now(api.setDisabled(user.id, false).then(() => `${user.name} can sign in again.`));
-    if (act === "reset") return now(api.sendReset(user.email ?? "").then(() => `A reset link was asked for ${user.email}.`));
     now(api.invite(user.id).then((answer) => (answer.mailQueued ? `Invitation sent to ${answer.email}.` : "Invitation not queued: check the mail settings.")));
   };
 
@@ -67,7 +66,7 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
                     title={
                       <Inline gap="xs">
                         <Text weight={500} truncate>{user.name}</Text>
-                        {user.id === me.id && <Text role="caption" tone="faint">you</Text>}
+                        {user.id === me.id && <Badge>You</Badge>}
                         {badge !== null && <Badge tone="strong">{badge}</Badge>}
                       </Inline>
                     }
@@ -79,12 +78,10 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
                       />
                     }
                   >
-                    <span title="Machines, of the limit">
-                      <Text role="small" tone={over ? "fg" : "muted"} weight={over ? 500 : 400}>
-                        {user.machines ?? 0}
-                        {typeof user.machineLimit === "number" && ` of ${user.machineLimit}`}
-                      </Text>
-                    </span>
+                    <Text role="small" tone={over ? "fg" : "muted"} weight={over ? 500 : 400}>
+                      {typeof user.machineLimit === "number" ? `${user.machines ?? 0} of ${user.machineLimit}` : String(user.machines ?? 0)}
+                      <span className="max-sm:sr-only">{(typeof user.machineLimit === "number" ? user.machineLimit : user.machines) === 1 ? " machine" : " machines"}</span>
+                    </Text>
                   </ListRow>
                 );
               })}
@@ -107,6 +104,20 @@ export function People({ me, adding, onAdding }: { me: Me; adding: boolean; onAd
           }}
         >
           <Text tone="muted" as="p">Every sign-in of theirs ends and they cannot sign in until switched on again.</Text>
+        </Ask>
+      )}
+      {asking?.act === "reset" && (
+        <Ask
+          title={`Send ${asking.user.name} a reset link?`}
+          label="Send"
+          onClose={() => setAsking(null)}
+          run={async () => {
+            await api.sendReset(asking.user.email ?? "");
+            toast("ok", `A reset link was asked for ${asking.user.email}.`);
+            setAsking(null);
+          }}
+        >
+          <Text tone="muted" as="p">A letter goes to {asking.user.email}.</Text>
         </Ask>
       )}
       {asking?.act === "twoFactorOff" && (
@@ -158,7 +169,7 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
 
   if (made !== null) {
     // With an address the server mails an invitation and no password ever exists.
-    if (made.password !== undefined) return <Secret title={`Password for ${made.name}`} value={made.password} note="Shown once. They must change it at first sign-in." onClose={onClose} />;
+    if (made.password !== undefined) return <Secret title={`Password for ${made.name}, shown once`} value={made.password} onClose={onClose} />;
     return (
       <Ask title="Invited" label="Close" run={async () => onClose()} onClose={onClose}>
         <Text as="p">{made.mailQueued === false ? "The invitation was not queued: check the mail settings." : `Invitation sent to ${made.email}.`}</Text>
@@ -170,6 +181,7 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
       title="Add a person"
       label="Create"
       // Making an admin is proved: another admin may delete the one who made it.
+      still
       me={isAdmin ? me : null}
       ready={name.trim() !== ""}
       onClose={onClose}
@@ -179,11 +191,11 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
       }}
     >
       <Stack gap="xs">
-        <FormGroup {...(canInvite && { note: "Email is optional: with one, an invitation is sent instead of a password." })}>
+        <FormGroup>
           <TextRow label="Name" value={name} onChange={setName} placeholder="ada" autoFocus />
-          {canInvite && <TextRow label="Email" type="email" value={email} onChange={setEmail} placeholder="ada@example.com" />}
+          {canInvite && <TextRow label="Email" type="email" value={email} onChange={setEmail} placeholder="Optional" />}
         </FormGroup>
-        <FormGroup note="Manages this server, its mail and its people. Chosen now or never: identity cannot change it later.">
+        <FormGroup>
           <FormRow label="Admin"><Switch label="Admin" on={isAdmin} onChange={setIsAdmin} /></FormRow>
         </FormGroup>
       </Stack>
@@ -219,7 +231,8 @@ function Limit({ user, onDone, onClose }: { user: AdminUserRow; onDone: () => vo
         value={draft}
         onChange={setDraft}
         error={problem}
-        hint={`Owns ${user.machines ?? 0}. Empty uses the server's default ${fallback === undefined ? "" : `, ${fallback}`}.`}
+        placeholder={fallback === undefined ? "Default" : `Default, ${fallback}`}
+        hint={`Owns ${user.machines ?? 0}.`}
         autoFocus
       />
       {cost !== null && <p role="alert"><Text weight={500}>{cost}</Text></p>}

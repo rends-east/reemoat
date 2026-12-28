@@ -1,3 +1,5 @@
+import { isTypingInto } from "../../keys";
+import { chorded, hinted, matches } from "../shortcuts";
 import { PanelLeftClose } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Panel } from "@reemoat/ui";
@@ -35,7 +37,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "b" && keysFree(currentLayers())) {
+      if (matches("panel", event) && (chorded("panel") || !isTypingInto(event.target)) && keysFree(currentLayers())) {
         event.preventDefault();
         setFolded(collapsed ? "0" : "1");
       }
@@ -48,7 +50,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
   const panelWidth = Math.min(PANEL_MAX, Math.max(PANEL_MIN, Number(width) || 248));
 
   const panel = (
-    <Panel title={SECTION_NAME[route.section]} action={!phone && <IconButton icon={PanelLeftClose} label="Hide side panel" size="nav" onClick={toggle} />}>
+    <Panel title={SECTION_NAME[route.section]} action={!phone && <IconButton icon={PanelLeftClose} label="Hide side panel" title={hinted("Hide side panel", "panel")} size="nav" onClick={toggle} />}>
       <SidePanel route={route} />
     </Panel>
   );

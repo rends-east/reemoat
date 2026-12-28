@@ -11,3 +11,9 @@
   text-transform: none;
   letter-spacing: normal;
 }
+
+/* The card whose task the preview shows. */
+[data-previewed] {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}

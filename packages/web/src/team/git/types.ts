@@ -64,6 +64,8 @@ export interface Connection {
   lastDeliveryAt: number | null;
   lastPolledAt: number | null;
   problem: string | null;
+  /** How many listed repositories it covers. */
+  repositories?: number;
 }
 
 export interface Connections {
@@ -90,6 +92,8 @@ export interface GithubSettings {
   enabled: boolean;
   autoLink: boolean;
   sidebar: boolean;
+  /** Under whose name agents work in GitHub; missing means the App. */
+  agentsAs?: AgentsAs;
   /** Not told to a guest. */
   mergeStatus?: MergeStatus;
 }
@@ -131,13 +135,50 @@ export interface Installation {
   connectedBy: string | null;
   missingPermissions?: string[];
   permissionsUrl?: string;
+  /** GitHub's page of this installation, told to staff. */
+  settingsUrl?: string;
+  repositories?: number;
+  lastPolledAt?: number | null;
+  problem?: string | null;
+}
+
+export type AgentsAs = "app" | "machine";
+
+export interface GithubAgents {
+  as: AgentsAs;
+  bot: string;
+  ready: boolean;
+  /** What the App itself does not ask to write. */
+  appLacks: string[];
+  /** Told to an admin of the server, and only while something lacks. */
+  permissionsUrl?: string;
 }
 
 export interface Installations {
   installations: Installation[];
+  /** Said where the App is configured. */
+  agents?: GithubAgents;
   configured: boolean;
   browse: boolean;
   canManage: boolean;
+}
+
+export interface GithubApp {
+  name: string;
+  slug: string;
+  url: string;
+  owner: string | null;
+  madeBy: string | null;
+  madeAt: number | null;
+  from: "page" | "settings";
+  problem?: string;
+}
+
+export interface GithubAppAnswer {
+  app: GithubApp | null;
+  canMake: boolean;
+  appLacks?: string[];
+  permissionsUrl?: string;
 }
 
 export interface InstallationRepo {
@@ -154,7 +195,7 @@ export interface InstallationRepo {
 export interface InstallationRepos {
   repositories: InstallationRepo[];
   repositorySelection: "all" | "selected";
-  total: number;
+  total: number | null;
   nextPage: number | null;
 }
 
@@ -172,3 +213,21 @@ export interface InstallationChoice {
 }
 
 export type SetupAnswer = { connected: Installation } | { installUrl: string } | { authorizeUrl: string } | { choices: InstallationChoice[]; proof: string };
+
+export type RepoState = "followed" | "waiting" | "unseen" | "failing" | "none";
+
+/** One entry of the workspace's list and the account that sees it. */
+export interface ListedRepo {
+  url: string;
+  name: string;
+  host: string;
+  provider: string | null;
+  source: { kind: "installation" | "connection"; id: string; account: string } | null;
+  state: RepoState;
+}
+
+export interface AllowEntry {
+  entry: string;
+  from: "page" | "settings";
+  addedAt: number | null;
+}

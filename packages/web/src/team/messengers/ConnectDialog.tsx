@@ -1,97 +1,96 @@
-import { Segments } from "@reemoat/ui";
-import { useId, useState, type ReactNode } from "react";
+import { Button, Foot, Form, FormGroup, FormRow, GrowArea, Input, QuietPick, Segments, Stack, Text } from "@reemoat/ui";
+import { useState, type ReactNode } from "react";
 import { ApiError } from "../../http";
-import { Button, Dropdown, FIELD } from "../../ui/bits";
+import { Empty } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
-import { FIELD_LABEL } from "../../ui/kit/Field";
 import { toast } from "../../ui/Toast";
 import { useApp } from "../context";
-import { copy, Modal } from "../parts";
+import { copy } from "../parts";
 import { rightsOf } from "../roles";
+import { go, href } from "../route";
 import { KEY_STEPS, keyField, kindName, mayConnect, refusalWords, SCAN_STEPS, SLACK_MANIFEST } from "./model";
 import { ScanSignin } from "./ScanSignin";
 import type { KindOffer, Messengers } from "./types";
 
-export interface Preset {
-  agentId?: string;
-  kind?: string;
-}
-
-/** Connecting a bot, or replacing the keys of one: the agent and kind preset are then fixed. */
-export function ConnectDialog({ data, preset, onClose, onChanged }: { data: Messengers; preset: Preset; onClose: () => void; onChanged: () => void }): ReactNode {
+/** Connecting: the platform and the agent first, then the key or the code. Only agents without a bot of that kind. */
+export function ConnectPage({ data, kind, agentId: preset, onChanged }: { data: Messengers; kind: string | null; agentId: string | undefined; onChanged: () => void }): ReactNode {
   const { state } = useApp();
   const administers = rightsOf(state.workspace?.role).settings;
-  const owns = (agentId: string): boolean => state.agents.find((one) => one.id === agentId)?.owner?.id === state.me?.id;
-  const kindsFor = (agentId: string): KindOffer[] => data.kinds.filter((one) => mayConnect(one.kind, administers, owns(agentId)));
-  const agents = state.agents.filter((one) => !one.archived && kindsFor(one.id).length > 0);
-  const [agentId, setAgentId] = useState(preset.agentId ?? agents[0]?.id ?? "");
-  const [chosen, setChosen] = useState(preset.kind ?? "");
-  const kinds = kindsFor(agentId);
-  const offer = kinds.find((one) => one.kind === chosen) ?? kinds[0];
-  const held = data.bots.find((one) => one.agentId === agentId && one.kind === offer?.kind && one.status === "active");
-  const replacing = preset.kind !== undefined && held !== undefined;
-  const title = replacing ? `New keys for ${kindName(preset.kind!)}` : "Connect a bot";
+  const may = (agentId: string, of: string): boolean => mayConnect(of, administers, state.agents.find((one) => one.id === agentId)?.owner?.id === state.me?.id);
+  const has = (agentId: string, of: string): boolean => data.bots.some((one) => one.agentId === agentId && one.kind === of && one.status === "active");
+  const free = (of: string): typeof state.agents => state.agents.filter((one) => !one.archived && may(one.id, of) && !has(one.id, of));
+  const offered = data.kinds.filter((one) => free(one.kind).length > 0 && (preset === undefined || free(one.kind).some((agent) => agent.id === preset)));
+  const [chosenKind, setKind] = useState(kind);
+  const [chosenAgent, setAgent] = useState<string | null>(preset ?? null);
+  const offer = data.kinds.find((one) => one.kind === (chosenKind ?? (offered.length === 1 ? offered[0]!.kind : null)));
+  const agents = offer === undefined ? [] : free(offer.kind);
+  const agentId = chosenAgent !== null && agents.some((one) => one.id === chosenAgent) ? chosenAgent : agents.length === 1 ? agents[0]!.id : null;
+  // Said as it stood on arriving: the bot just made must not turn the page into a refusal.
+  const [none] = useState(() => {
+    const kinds = kind === null ? data.kinds : data.kinds.filter((one) => one.kind === kind);
+    if (kinds.some((one) => free(one.kind).length > 0)) return null;
+    return kinds.some((one) => state.agents.some((agent) => !agent.archived && may(agent.id, one.kind))) ? "Every agent has one" : "There is no agent you may connect a bot to.";
+  });
 
+  if (!data.configured) return <Empty>This server has no key to keep secrets under, so no bot can be connected.</Empty>;
+  if (none !== null) return <Empty>{none}</Empty>;
   return (
-    <Modal title={title} onClose={onClose}>
-      {agents.length === 0 ? (
-        <p className="text-sm text-muted">There is no agent you may connect a bot to. An owner or an admin of the workspace can.</p>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {preset.agentId === undefined && <Choose label="Agent" items={agents.map((one) => ({ value: one.id, label: one.name }))} value={agentId} onChange={setAgentId} />}
-          {preset.kind === undefined && offer !== undefined && <Choose label="Messenger" items={kinds.map((one) => ({ value: one.kind, label: kindName(one.kind) }))} value={offer.kind} onChange={setChosen} />}
-          {offer === undefined ? (
-            <p className="text-sm text-muted">You may not connect a messenger to this agent.</p>
-          ) : (
-            <Way key={`${agentId} ${offer.kind}`} agentId={agentId} offer={offer} replacing={held !== undefined} onClose={onClose} onChanged={onChanged} />
-          )}
-        </div>
-      )}
-    </Modal>
+    <Stack gap="s">
+      <FormGroup>
+        {kind === null && (
+          <FormRow label="Messenger">
+            <QuietPick label="Messenger" look="words" align="right" value={offer?.kind ?? null} items={offered.map((one) => ({ value: one.kind, label: kindName(one.kind) }))} onChange={setKind} trigger={<span>{offer === undefined ? "Choose" : kindName(offer.kind)}</span>} />
+          </FormRow>
+        )}
+        <FormRow label="Agent">
+          <QuietPick
+            label="Agent"
+            look="words"
+            align="right"
+            value={agentId}
+            disabled={offer === undefined}
+            items={agents.map((one) => ({ value: one.id, label: one.name }))}
+            onChange={setAgent}
+            trigger={<span>{agents.find((one) => one.id === agentId)?.name ?? "Choose"}</span>}
+          />
+        </FormRow>
+      </FormGroup>
+      {offer !== undefined && agentId !== null && <Way key={`${agentId} ${offer.kind}`} agentId={agentId} offer={offer} replace={false} onChanged={onChanged} />}
+    </Stack>
   );
 }
 
-function Choose({ label, items, value, onChange }: { label: string; items: { value: string; label: string }[]; value: string; onChange: (next: string) => void }): ReactNode {
-  const id = useId();
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <span id={id} className={FIELD_LABEL}>{label}</span>
-      <Dropdown title={label} labelledBy={id} items={items} value={value} onChange={onChange} trigger={<span className="truncate">{items.find((one) => one.value === value)?.label ?? "Choose…"}</span>} />
-    </div>
-  );
-}
-
-function Way({ agentId, offer, replacing, onClose, onChanged }: { agentId: string; offer: KindOffer; replacing: boolean; onClose: () => void; onChanged: () => void }): ReactNode {
-  const [scan, setScan] = useState(offer.connect !== "keys");
-  // As it stood when the form opened: the bot it connects must not turn the form into a refusal.
-  const [had] = useState(replacing);
+/** How a bot is reached, by keys or by a scanned code; `replace` puts the new keys over a living one. */
+export function Way({ agentId, offer, replace, onChanged }: { agentId: string; offer: KindOffer; replace: boolean; onChanged: () => void }): ReactNode {
+  const [scan, setScan] = useState(!replace && offer.connect !== "keys");
   const steps = (scan ? SCAN_STEPS : KEY_STEPS)[offer.kind] ?? [];
-  if (scan && had) return <p className="text-sm text-muted">This agent already has a {kindName(offer.kind)} bot. Disconnect it before scanning for another.</p>;
   return (
-    <>
-      {offer.connect === "both" && (
-        <div role="group" aria-label="How to connect" className="flex flex-wrap gap-2">
-          <Segments label="Connect by" items={[{ value: "scan", label: "Scan a code" }, { value: "paste", label: "Paste keys" }]} value={scan ? "scan" : "paste"} onChange={(next) => setScan(next === "scan")} />
-        </div>
+    <Stack gap="s">
+      {offer.connect === "both" && !replace && (
+        <Segments label="Connect by" items={[{ value: "scan", label: "Scan a code" }, { value: "paste", label: "Paste keys" }]} value={scan ? "scan" : "paste"} onChange={(next) => setScan(next === "scan")} />
       )}
-      <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
-        {steps.map((step) => (
-          <li key={step}>{step}</li>
+      <Stack gap="2xs">
+        {steps.map((step, at) => (
+          <Text key={step} role="small" tone="muted" as="p">{at + 1}. {step}</Text>
         ))}
-      </ol>
-      {!scan && offer.kind === "slack" && (
-        <div className="flex flex-col items-start gap-2">
-          <Button size="sm" tone="ghost" onClick={() => copy(SLACK_MANIFEST, "Manifest")}>Copy the app manifest</Button>
-          <pre tabIndex={0} aria-label="Slack app manifest" className="max-h-48 w-full overflow-auto rounded-md bg-raised p-3 text-xs">{SLACK_MANIFEST}</pre>
-        </div>
+      </Stack>
+      {!scan && offer.kind === "slack" && !replace && (
+        <Stack gap="xs">
+          <GrowArea {...VERBATIM_FIELD} readOnly aria-label="Slack app manifest" value={SLACK_MANIFEST} look="mono" most={8} />
+          <Button size="sm" kind="secondary" onClick={() => copy(SLACK_MANIFEST, "Manifest")}>Copy the app manifest</Button>
+        </Stack>
       )}
-      {!offer.filesOut && <p className="text-xs text-muted">{kindName(offer.kind)} gets no files back from the agent. They stay in reemoat.</p>}
-      {scan ? <ScanSignin agentId={agentId} kind={offer.kind} onDone={() => (onChanged(), onClose())} /> : <KeysForm agentId={agentId} offer={offer} replacing={replacing} onClose={onClose} onChanged={onChanged} />}
-    </>
+      {!offer.filesOut && <Text role="small" tone="muted" as="p">{kindName(offer.kind)} gets no files back from the agent.</Text>}
+      {scan ? (
+        <ScanSignin agentId={agentId} kind={offer.kind} onDone={() => (onChanged(), go(href.setting("messaging")))} />
+      ) : (
+        <KeysForm agentId={agentId} offer={offer} replace={replace} onChanged={onChanged} />
+      )}
+    </Stack>
   );
 }
 
-function KeysForm({ agentId, offer, replacing, onClose, onChanged }: { agentId: string; offer: KindOffer; replacing: boolean; onClose: () => void; onChanged: () => void }): ReactNode {
+function KeysForm({ agentId, offer, replace, onChanged }: { agentId: string; offer: KindOffer; replace: boolean; onChanged: () => void }): ReactNode {
   const { store, state } = useApp();
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -99,54 +98,44 @@ function KeysForm({ agentId, offer, replacing, onClose, onChanged }: { agentId: 
   const full = offer.keys.every((name) => (keys[name] ?? "").trim() !== "");
 
   const send = async (): Promise<void> => {
+    if (!full || busy) return;
     const sent = keys;
     // The page keeps no key once it has gone, whatever the answer.
     setKeys({});
     setBusy(true);
     setError(null);
     try {
-      const bot = await store.client.messengers.connect(state.workspace!.id, agentId, offer.kind, sent);
+      const bot = await store.client.messengers.connect(state.workspace!.id, agentId, offer.kind, sent, replace);
       toast("ok", `${kindName(offer.kind)} bot ${bot.name} connected`);
       onChanged();
-      onClose();
+      go(href.setting("messaging", bot.id));
     } catch (cause) {
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
       else setError(refusalWords(cause));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (full && !busy) void send();
-      }}
-    >
-      {offer.keys.map((name) => {
-        const field = keyField(name);
-        return (
-          <label key={name} className={FIELD_LABEL}>
-            {field.label}
-            <input
-              {...VERBATIM_FIELD}
-              type={field.hidden ? "password" : "text"}
-              autoComplete="off"
-              maxLength={4000}
-              value={keys[name] ?? ""}
-              onChange={(event) => setKeys({ ...keys, [name]: event.target.value })}
-              className={`mt-1 block w-full ${FIELD}`}
-            />
-          </label>
-        );
-      })}
-      <p className="text-xs text-faint">{replacing ? "The new keys replace the old ones. Saved keys are never shown again." : "Keys are saved sealed on the server and never shown again."}</p>
-      {error !== null && <p role="alert" className="text-xs text-danger">{error}</p>}
-      <div className="flex justify-end">
-        <Button size="sm" type="submit" tone={replacing ? "finish" : "primary"} disabled={!full || busy}>{busy ? "Checking the keys…" : replacing ? "Replace keys" : "Connect"}</Button>
-      </div>
-    </form>
+    <Form onSubmit={() => void send()}>
+      <Stack gap="s">
+        <FormGroup note="Never shown again.">
+          {offer.keys.map((name, at) => {
+            const field = keyField(name);
+            return (
+              <FormRow
+                key={name}
+                label={field.label}
+                {...(at === 0 && error !== null && { error })}
+                field={<Input bare verbatim autoFocus={at === 0} label={field.label} type={field.hidden ? "password" : "text"} autoComplete="off" maxLength={4000} value={keys[name] ?? ""} onChange={(value) => (setError(null), setKeys((held) => ({ ...held, [name]: value })))} />}
+              />
+            );
+          })}
+        </FormGroup>
+        <Foot>
+          <Button wide kind="finish" type="submit" busy={busy} disabled={!full}>{replace ? "Replace keys" : "Connect"}</Button>
+        </Foot>
+      </Stack>
+    </Form>
   );
 }

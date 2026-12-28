@@ -89,8 +89,8 @@ async function run(method: string, params: unknown, caller: Caller, serving: Ser
   if (params !== undefined && !object(params)) throw new RpcError(-32602, "params must be an object");
   const given = params ?? {};
   const tools = Tools.create(serving.inner, caller.workspaceId, caller.person.id, caller.bound === true);
-  const log = async (tool: string, write: boolean, outcome: "ok" | "error" | "denied", target: string | null): Promise<void> => {
-    await logCall(serving.pool, { userId: caller.person.id, workspaceId: tools.used, client: caller.client, tool, write, outcome, target }, serving.now());
+  const log = async (tool: string, write: boolean, outcome: "ok" | "error" | "denied", target: string | null, reason: string | null = null): Promise<void> => {
+    await logCall(serving.pool, { userId: caller.person.id, workspaceId: tools.used, client: caller.client, tool, write, outcome, target, reason }, serving.now());
   };
   if (method.startsWith("notifications/")) return {};
   if (method === "initialize") {
@@ -118,7 +118,7 @@ async function run(method: string, params: unknown, caller: Caller, serving: Ser
       return { contents: [{ uri, mimeType: "text/markdown", text: read.text }] };
     } catch (error) {
       if (!(error instanceof Refusal) && !(error instanceof ToolError)) throw error;
-      await log("resources/read", false, error instanceof Refusal && error.status === 403 ? "denied" : "error", null);
+      await log("resources/read", false, error instanceof Refusal && error.status === 403 ? "denied" : "error", null, error.message);
       throw new RpcError(-32002, "there is no such resource");
     }
   }
@@ -139,7 +139,7 @@ async function run(method: string, params: unknown, caller: Caller, serving: Ser
       await log(tool.name, tool.write, "error", null);
       throw error;
     }
-    await log(tool.name, tool.write, error instanceof Refusal && error.status === 403 ? "denied" : "error", null);
+    await log(tool.name, tool.write, error instanceof Refusal && error.status === 403 ? "denied" : "error", null, error.message);
     return toolResult({ error: { code: error.code, message: error.message, ...(error.detail === null ? {} : { detail: error.detail }) } }, true);
   }
 }

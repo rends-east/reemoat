@@ -23,7 +23,7 @@ process.stdout.write("\nthe team page: connected programs\n");
 {
   const { command, json } = snippets("https://team.example.com/mcp");
   check("how to connect carries the address", [command.endsWith(" https://team.example.com/mcp"), JSON.parse(json).mcpServers.reemoat.url], [true, "https://team.example.com/mcp"]);
-  check("a call in words", callWords({ tool: "create_task", write: true, outcome: "denied" }), "create_task · write · refused");
+  check("a call in words", callWords({ tool: "create_task", write: true, outcome: "denied" }), "Create a task · refused");
   const api = demoConnections({ me: "Rin", workspaces: async () => [{ id: "w", slug: "a", name: "A" }] });
   const mine = (await api.list(null)).connections;
   const theirs = (await api.list("w")).connections;
@@ -37,5 +37,5 @@ process.stdout.write("\nthe team page: connected programs\n");
   const screen = await api.screen(asked);
   check("the lesser rights are preset where only that was asked, and no carries the state", [screen.access, new URL(screen.denyTo).searchParams.get("state")], ["ro", "s"]);
   const access = stripComments(srcFile("team/account/AccountPage.tsx"));
-  check("the workspace's list is its owner's and admins'", /rights\.settings && \(\s*<WorkspaceConnections/.test(access), true);
+  check("the workspace's list is its owner's and admins'", /rights\.settings && whose === "workspace" \? <WorkspaceConnections/.test(access), true);
 }

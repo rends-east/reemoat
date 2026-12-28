@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, type ChangeEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import type { ChangeEvent, KeyboardEvent, ReactNode, Ref } from "react";
 import { useFieldName } from "./Field.js";
-import { FIELD_BARE, FIELD_BOX } from "./Input.js";
+import { GrowArea } from "./Grow.js";
 
 /** It grows with its words from two lines to 40% of the window and has no grip; `wide` is for a text that is a page's own business. */
 export function TextArea({
@@ -38,24 +38,15 @@ export function TextArea({
   ref?: Ref<HTMLTextAreaElement>;
 }): ReactNode {
   const named = useFieldName(label);
-  const own = useRef<HTMLTextAreaElement | null>(null);
-  useLayoutEffect(() => {
-    const box = own.current;
-    if (box === null) return;
-    box.style.height = "auto";
-    box.style.height = `${box.scrollHeight}px`;
-  }, [value]);
   const area = (
-    <textarea
-      ref={(node) => {
-        own.current = node;
-        if (typeof ref === "function") ref(node);
-        else if (ref !== undefined && ref !== null) ref.current = node;
-      }}
+    <GrowArea
+      ref={ref}
       {...named}
       aria-invalid={invalid === true ? true : named["aria-invalid"]}
       value={value}
-      rows={rows}
+      look={bare ? "bare" : "field"}
+      least={rows}
+      most="window"
       {...(verbatim && { spellCheck: false, autoCorrect: "off", autoCapitalize: "off" })}
       onBlur={onBlur}
       placeholder={placeholder}
@@ -64,7 +55,6 @@ export function TextArea({
       maxLength={maxLength}
       onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)}
       onKeyDown={onKeyDown}
-      className={`${bare ? FIELD_BARE : `${FIELD_BOX} px-3 py-2`} block max-h-[40dvh] w-full min-w-0 resize-none`}
     />
   );
   if (!bare || maxLength === undefined) return area;

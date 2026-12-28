@@ -24,6 +24,8 @@ export function place(input: {
   mode?: "below" | "beside";
   margin?: number;
   gap?: number;
+  /** Holds an open panel to the side it took. */
+  side?: Placed["side"] | undefined;
 }): Placed {
   const { size, view, align = "left", mode = "below", margin = MARGIN } = input;
   // A DOMRect has x and y too, so a point is told by having no left.
@@ -38,7 +40,7 @@ export function place(input: {
     const maxHeight = Math.max(view.height - 2 * margin, 0);
     const height = Math.min(size.height, maxHeight);
     const rightLeft = rect.right + gap;
-    const fitsRight = rightLeft + size.width <= view.width - margin;
+    const fitsRight = input.side === undefined ? rightLeft + size.width <= view.width - margin : input.side === "right";
     const side = fitsRight ? "right" : "left";
     const left = clamp(fitsRight ? rightLeft : rect.left - gap - size.width, size.width, view.width);
     return { left, top: clamp(rect.top - 7, height, view.height), maxHeight, side };
@@ -47,13 +49,14 @@ export function place(input: {
   const roomDown = view.height - rect.bottom - gap - margin;
   const roomUp = rect.top - gap - margin;
   const whole = view.height - 2 * margin;
-  if (size.height > roomDown && size.height > roomUp && size.height <= whole) {
+  const beside = input.side === undefined ? size.height > roomDown && size.height > roomUp && size.height <= whole : input.side === "right" || input.side === "left";
+  if (beside) {
     // Neither side holds it whole and the window does: beside the anchor, pushed up or down until it is whole.
     const rightLeft = rect.right + gap;
     const leftLeft = rect.left - gap - size.width;
     const fitsRight = rightLeft + size.width <= view.width - margin;
     const fitsLeft = leftLeft >= margin;
-    const right = align === "right" ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
+    const right = input.side !== undefined ? input.side === "right" : align === "right" ? !fitsLeft && fitsRight : fitsRight || !fitsLeft;
     return {
       left: clamp(right ? rightLeft : leftLeft, size.width, view.width),
       top: clamp(rect.top, size.height, view.height),
@@ -61,7 +64,7 @@ export function place(input: {
       side: right ? "right" : "left",
     };
   }
-  const down = size.height <= roomDown || roomDown >= roomUp;
+  const down = input.side === undefined ? size.height <= roomDown || roomDown >= roomUp : input.side === "down";
   const room = Math.max(down ? roomDown : roomUp, 0);
   const height = Math.min(size.height, room);
   const edge = align === "right" ? rect.right - size.width : rect.left;

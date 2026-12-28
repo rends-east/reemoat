@@ -11,7 +11,7 @@ import type { Reaction } from "../types";
 import { EMOJIS, isEmoji, whoWords } from "./words";
 
 /** A quiet row of chips with a menu to add one; who reacted is told on hover and by a long press. */
-export function Reactions({ reactions, onReact }: { reactions: readonly Reaction[]; onReact: (emoji: string, given: boolean) => void }): ReactNode {
+export function Reactions({ reactions, onReact, only }: { reactions: readonly Reaction[]; onReact: (emoji: string, given: boolean) => void; /** A comment keeps the chips under its text and the adding in its head. */ only?: "chips" | "add" }): ReactNode {
   const { state } = useApp();
   const names = useNames();
   const [told, setTold] = useState<string | null>(null);
@@ -27,7 +27,7 @@ export function Reactions({ reactions, onReact }: { reactions: readonly Reaction
   const shown = reactions.find((one) => one.emoji === told);
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {reactions.map((one) => (
+      {only !== "add" && reactions.map((one) => (
         <button
           key={one.emoji}
           type="button"
@@ -54,9 +54,9 @@ export function Reactions({ reactions, onReact }: { reactions: readonly Reaction
           {one.emoji} {one.by.length}
         </button>
       ))}
-      <Menu panelClassName="w-52" trigger={(open, show) => <IconButton icon={SmilePlus} label="Add a reaction" size="sm" expanded={open} onClick={show} />}>
+      {only !== "chips" && <Menu panelClassName="w-52" trigger={(open, show) => <IconButton icon={SmilePlus} label="Add a reaction" size="sm" expanded={open} onClick={show} />}>
         {(close) => <Picker onPick={(emoji) => (close(), toggle(emoji))} />}
-      </Menu>
+      </Menu>}
       {shown !== undefined && (
         <button type="button" role="status" onClick={() => setTold(null)} className="tap w-full text-left text-2xs text-muted">
           {shown.emoji} {who(shown)}
