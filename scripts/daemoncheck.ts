@@ -45,5 +45,6 @@ await import("./daemoncheck.team-launches.js");
 await import("./daemoncheck.team-plans.js");
 await import("./daemoncheck.other-agents.js");
 await import("./daemoncheck.self-update.js");
+await import("./daemoncheck.route-scopes.js");
 
 finish();
