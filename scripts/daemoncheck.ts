@@ -11,7 +11,7 @@ const PARTS = [
   "board-agent", "board-files", "plugin-manifest-and-store", "plugin-surfaces", "plugin-install-and-rollback",
   "plugin-scopes-and-hooks", "plugin-routes", "systems-and-harnesses", "contributions-and-launch",
   "agent-routes-and-capabilities", "agent-install", "local-only", "command-runs", "team-link", "team-tools",
-  "team-endings", "team-launches", "team-plans", "other-agents", "self-update",
+  "team-endings", "team-launches", "team-plans", "other-agents", "self-update", "route-scopes",
 ];
 
 const wanted = process.argv.slice(2);

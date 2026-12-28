@@ -37,6 +37,8 @@ pnpm client plugin enable <id> | disable <id> | view <id> [screen|settings]
 
 - **An unknown session id is a 404**, never a tenancy question; the helper is
   `sessionOf`, not `owned`, a name asserting nothing unenforced. Q5.27.
+- **A route has a row in `scripts/daemoncheck.route-scopes.ts`**, under the scope that opens
+  it; one without a row, or with another gate, fails there. Q5.113.
 - **A check-then-act guard that loses the race maps its constraint**:
   `POST /v1/admin/users` turns `users.name UNIQUE` into `409 user_exists` via
   `isUniqueViolation` (from `machines.ts`), after a `ROLLBACK` (an open `BEGIN` breaks

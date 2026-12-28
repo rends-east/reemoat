@@ -88,8 +88,8 @@ const copies = tmp("daemoncheck-endings-copies-");
 const warned: string[] = [];
 const registries: SessionRegistry[] = [];
 /** A daemon's runner, and a server that answers each message by `answer`. */
-function daemon(options: Partial<TeamRunnerOptions> = {}) {
-  const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("daemoncheck-endings-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, fakeRuntime(), null);
+function daemon(options: Partial<TeamRunnerOptions> = {}, runtime = fakeRuntime()) {
+  const registry = new SessionRegistry(new MemoryEventStore(), null, { worktreeRoot: tmp("daemoncheck-endings-wt-"), branchPrefix: "reemoat", defaultMode: "never" }, runtime, null);
   registries.push(registry);
   const runner = new TeamRunner({ registry, folders: Folders.open({ root: copies }), onWarning: (detail) => void warned.push(detail), ...options });
   const heard: TeamMachineMessage[] = [];
@@ -118,6 +118,19 @@ check(
   [await ended("r_auth", "fake:rejected:authentication_failed"), await ended("r_over", "fake:rejected:overloaded"), await ended("r_steps", "fake:steps"), await ended("r_crash", "fake:crash")],
   ["provider_auth", "provider_overloaded", "iteration_limit", "agent_exited"],
 );
+{
+  // The connection closes first and the exit is recorded later: made wide here, since a fast machine hides it.
+  const slow = fakeRuntime();
+  const alive = slow.alive.bind(slow);
+  slow.alive = async (handle) => (await pause(1_200), alive(handle));
+  const late = daemon({}, slow);
+  for (const run of ["r_late", "r_gone"]) late.runner.take(claimed(run, run === "r_late" ? "fake:crash" : "fake:vanish"));
+  await until(() => (late.pump(), late.finish("r_late") && late.finish("r_gone")));
+  check("an agent that died is told so, however long its exit takes to be known", ["r_late", "r_gone"].map((run) => late.finish(run)?.error?.code), ["agent_exited", "agent_exited"]);
+  late.runner.take(claimed("r_alive", "fake:rejected:nothing_known"));
+  await until(() => (late.pump(), late.finish("r_alive")));
+  check("while one that only failed its turn is still the agent's own error", late.finish("r_alive")?.error?.code, "agent_error");
+}
 live.runner.take(claimed("r_words", "say: usage limit reached, prompt is too long"));
 await until(() => (live.pump(), live.finish("r_words")));
 check("an answer that only speaks of a failure is none", [live.finish("r_words")?.outcome, live.finish("r_words")?.error], ["succeeded", null]);

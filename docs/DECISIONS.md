@@ -38956,28 +38956,29 @@ every read-only grant on the machine while all five refusals went on passing. Th
 "nothing moved" half is what makes the first a claim about a write that was *refused*
 rather than one that was malformed.
 
-**What is still unswept, stated here because it is larger than what was fixed.**
-`src/server.ts` serves 52 routes. `GET /health` is deliberately ungated —
-unauthenticated liveness — and of the remaining 51, **15** have a scope assertion
-anywhere in this repository, seven of them added by this work. No other driver covers
-any of them: `webcheck`'s 403 pins are about how the *client* draws one. The sharpest
-of the 36 left: `DELETE /sessions/:id/workspace`, the only `machine:admin` route
-outside the plugin family, where a silent downgrade to `write` would let any grant
-that can drive a session destroy somebody's worktree and the uncommitted work in it;
-`PUT /agent-auth/:agent`, which is the same paste as `PUT /systems/:system` for a
-different credential, and the seven `/agent-auth` routes beside it, one of which
-spawns a pty as you and another types into it; `POST
-/sessions/:id/permissions/:permissionId`, which is how an approval is granted, so a
-read-only grant reaching it approves a command on somebody else's behalf; and `GET
-/sessions/:id/stream`, which is a *second* code path for the same question because it
-takes its token from the query string rather than the header, and where a read gate
-failing open leaks a whole transcript. The shape that closes all 36 at once is this
-one widened — one table of `(method, path, scope)` for the whole app, driven with a
-reader, a writer and an admin, asserting a 403 for every token below a route's scope
-and a non-403 for every token at or above it. That would also catch a route added with
-no gate at all, which nothing catches today.
+**What was unswept when this was written.** 15 of the 51 routes behind the gate had a scope
+assertion anywhere in the repository. Among the rest: `DELETE /sessions/:id/workspace`, where a
+silent downgrade to `write` would let any grant that can drive a session destroy somebody's
+worktree; `PUT /agent-auth/:agent`, the same paste as `PUT /systems/:system`; `POST
+/sessions/:id/permissions/:permissionId`, which approves a command on somebody else's behalf;
+and `GET /sessions/:id/stream`, a second code path, since its token comes in the query string.
 
-**Status.** Current for this section; the whole-app sweep is **not built**.
+**The whole app is swept now**, by `scripts/daemoncheck.route-scopes.ts`: one row per route,
+under the one scope that opens it, compared both ways with what the app serves, so a route
+added without a row fails and so does a row whose route is gone. Each of the 102 gated routes
+is asked three times: with no token (`401`), with every scope but its own (`403
+insufficient_scope` naming the scope), and with its own alone (anything but that). Scopes are
+a set, not a ladder, so this is stronger than a reader, a writer and an admin: a gate moved in
+either direction fails. The ids are ones nobody holds and the app is given none of its
+optional parts, so the `403` in place of a `404` or `503` is also the evidence that the gate
+stands before anything a route does. Both sockets are asked by `?token=` too, and the
+transcript's once over a real one.
+
+Proved by mutation, 2026-12-28: each gate changed to another scope, then removed, a route added
+with none, and one put above the sign-in gate, 206 in all, every one caught. It found no route
+with a wrong gate. The sweep above stays: it alone drives writes that would have landed.
+
+**Status.** Current.
 
 #### Q5.114 — Several assertions in `webcheck` did not assert
 

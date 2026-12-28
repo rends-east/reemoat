@@ -794,13 +794,15 @@ export class TeamRunner {
         resolve(end);
       };
       /** The turn is gone and no turn_end said how. */
-      const gone = (): void => {
+      const gone = (stopReason?: string): void => {
         if (over) return;
         managed.log.flush();
         if (over) return;
         if (closing) return settle({ outcome: "succeeded", error: null });
-        const why = said ?? managed.exit?.detail ?? "the agent stopped before its turn ended";
-        const reason = failureReason({ text: why, error: data });
+        // A dying agent is stopping before its exit is known; look() asks again once it is.
+        if (managed.status === "stopping" && !managed.terminal) return;
+        const why = said ?? (stopReason === undefined ? undefined : `the agent's turn ended with ${stopReason}`) ?? managed.exit?.detail ?? "the agent stopped before its turn ended";
+        const reason = failureReason({ text: why, error: data, stopReason });
         settle(failure(reason === "agent_error" && managed.terminal ? "agent_exited" : reason, why));
       };
       const look = (snapshot: SessionSnapshot): void => {
@@ -810,7 +812,7 @@ export class TeamRunner {
         for (const asked of snapshot.pendingPermissions) managed.answerPermission(asked.permissionId, { decision: "allow" });
         // Nobody is there to answer a question, and an unanswered one holds the turn for ever.
         for (const asked of snapshot.pendingElicitations) managed.answerElicitation(asked.elicitationId, { cancel: true });
-        if (prompted && (managed.terminal || snapshot.turn === null)) setImmediate(gone);
+        if (prompted && (managed.terminal || snapshot.turn === null)) setImmediate(() => gone());
       };
       const later = (snapshot: SessionSnapshot): void => {
         setImmediate(() => {
@@ -850,7 +852,9 @@ export class TeamRunner {
             else if (event.stopReason === "cancelled") settle({ outcome: "cancelled", error: null });
             else {
               const why = said ?? `the agent's turn ended with ${event.stopReason}`;
-              settle(failure(failureReason({ text: why, error: data, stopReason: event.stopReason }), why));
+              const reason = failureReason({ text: why, error: data, stopReason: event.stopReason });
+              if (reason === "agent_error") setImmediate(() => gone(event.stopReason));
+              else settle(failure(reason, why));
             }
           } catch (error) {
             this.warn(`team run ${run.claimed.run}: ${describeError(error)}`);
