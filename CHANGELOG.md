@@ -46,6 +46,7 @@ it — so a citation here would be the one kind nothing checks.
 - A key made with an API key that ends may not end later than it.
 - Projects can be grouped in nested folders, which open and close in the list and give no access.
 - The daemon says in its log when parking idle agents, or giving up on a turn that hangs, fails: once until it works again. It said nothing.
+- A run whose agent's program died says so. It sometimes said only that the agent had failed.
 
 ## [0.16.0] - 2026-12-26
 
