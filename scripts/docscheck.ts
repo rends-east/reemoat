@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join as joined, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -413,6 +415,47 @@ for (const f of ruleFiles) {
 }
 process.stdout.write(`  note  ${ruleFiles.length} rules, ${globCount} globs, ${repoFiles.length} files to match against\n`);
 check("every paths: and also: glob matches a real file", deadGlobs, []);
+
+// Run the entry point as an agent would, with a real index and no dependency on this checkout's state.
+const fixture = mkdtempSync(join(tmpdir(), "rules for "));
+try {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  env["GIT_CONFIG_GLOBAL"] = join(fixture, "empty");
+  env["GIT_CONFIG_NOSYSTEM"] = "1";
+  const run = (bin: string, ...args: string[]): string => execFileSync(bin, args, { cwd: fixture, env, encoding: "utf8" });
+  const git = (...args: string[]): string => run("git", "-c", "user.name=Checks", "-c", "user.email=check@example.org", ...args);
+  const rules = (...args: string[]): string => run(process.execPath, "scripts/rules-for.ts", ...args);
+  const write = (file: string, body: string): void => writeFileSync(join(fixture, file), body);
+  for (const dir of ["scripts", ".claude/rules", "src/sub"]) mkdirSync(join(fixture, dir), { recursive: true });
+  copyFileSync(join(ROOT, "scripts/rules-for.ts"), join(fixture, "scripts/rules-for.ts"));
+  write("package.json", '{"type":"module"}');
+  write(".claude/rules/one.md", "---\r\npaths:\r\n  - src/one.ts\r\nalso:\r\n  - src/sub/**\r\n---\r\n| [id]+.ts | keep this row |\r\n| i.ts | omit this row |\r\n");
+  write(".claude/rules/two.md", "---\npaths:\n  - src/two*.ts\n---\nSecond rule.\n");
+  write("src/one.ts", "first");
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "start");
+  check("a clean checkout asks for paths", rules().startsWith("nothing is changed"), true);
+  check("a direct match prints the short rule whole", rules("src/one.ts").includes("one.md, whole"), true);
+  check("a folder finds both rules", rules("src").match(/\w+\.md,/g)?.sort(), ["one.md,", "two.md,"]);
+  check("a wildcard also covers a new file", rules("src/two words.ts").includes("two.md, whole"), true);
+  check("an unrelated path has no rule", rules("src/other.ts").trim(), "no rule covers these");
+  const digest = rules("src/sub/[id]+.ts");
+  check("also: gives lines and matches the literal filename", [digest.includes("7: | [id]+.ts"), digest.includes("omit this row")], [true, false]);
+  write("src/one.ts", "next");
+  write("src/two words.ts", "second");
+  check("the worktree and untracked files count", rules().match(/\w+\.md,/g)?.sort(), ["one.md,", "two.md,"]);
+  git("add", "src/one.ts");
+  check("the index counts too", rules().includes("one.md, whole"), true);
+  git("commit", "-qm", "change one");
+  check("a branch review includes committed and local changes", rules("--base", "HEAD^").match(/\w+\.md,/g)?.sort(), ["one.md,", "two.md,"]);
+  git("add", "src/two words.ts");
+  git("commit", "-qm", "change two");
+  check("a clean PR still has rules", rules("--base", "HEAD^").includes("two.md, whole"), true);
+  check("an unmatched parenthesis in a filename is literal", rules("src/sub/a(.ts").includes("one.md,"), true);
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}
 
 process.stdout.write("\nwhat is kept and not run\n");
 

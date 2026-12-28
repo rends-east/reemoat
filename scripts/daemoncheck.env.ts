@@ -1,8 +1,12 @@
 import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { tmp } from "./tmp.js";
 
 // Before any module of the daemon is loaded: the checks write into the home folder, which a sandbox forbids and another run shares.
-process.env["HOME"] = realpathSync(tmp("reemoat-home-"));
+const home = realpathSync(tmp("reemoat-home-"));
+process.env["HOME"] = home;
+if (process.platform === "win32") process.env["USERPROFILE"] = home;
+if (homedir() !== home) throw new Error("daemoncheck needs a private home directory");
 
 let failures = 0;
 

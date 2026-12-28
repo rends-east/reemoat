@@ -65,7 +65,9 @@ check("found in the folder and one below it, by no link out of it", (await readD
 const serve = join(repo, "serve.mjs");
 writeFileSync(serve, 'import { createServer } from "node:http"; import { writeFileSync } from "node:fs"; writeFileSync("pid", String(process.pid)); writeFileSync("env", JSON.stringify(process.env)); console.log("up with " + process.env.MY_TOKEN); createServer((q, s) => { s.writeHead(process.env.REEMOAT_ENVIRONMENT === "sick" ? 500 : 302, { location: "http://10.0.0.1/" }); s.end(); }).listen(Number(process.env.REEMOAT_PORT), "127.0.0.1");');
 const node = JSON.stringify(process.execPath).slice(1, -1);
-declare(repo, `[web]\nstart = '"${node}" serve.mjs & wait'\nstop = "echo STOPPED > stopped"\n[gone]\nstart = "echo first; echo second; echo SECRETWORD; exit 3"\nready = ""\nurl = ""\n[stubborn]\nstart = "trap '' TERM; echo $$ > stubborn; while true; do sleep 1; done"\nready = ""\nurl = ""\n[short]\nstart = "sleep 611"\nready = ""\nurl = ""\nttl = "1m"\n`);
+// A second daemoncheck can still be running its own sleepers when this one checks for leftovers.
+const seconds = String(600 + process.pid);
+declare(repo, `[web]\nstart = '"${node}" serve.mjs & wait'\nstop = "echo STOPPED > stopped"\n[gone]\nstart = "echo first; echo second; echo SECRETWORD; exit 3"\nready = ""\nurl = ""\n[stubborn]\nstart = "trap '' TERM; echo $$ > stubborn; while true; do sleep 1; done"\nready = ""\nurl = ""\n[short]\nstart = "sleep ${seconds}"\nready = ""\nurl = ""\nttl = "1m"\n`);
 
 const dir = tmp("daemoncheck-launch-home-");
 let clock = Date.now();
@@ -127,7 +129,7 @@ await launches.watch();
 check("its time over it is stopped", await until(() => launches.items().find((one) => one.name === "short")?.state === "stopped"), true);
 
 // A number that is another's by now.
-const stranger = spawn("sleep", ["611"], { detached: true, stdio: "ignore" });
+const stranger = spawn("sleep", [seconds], { detached: true, stdio: "ignore" });
 launches.close();
 const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
 const forged = { ...state.entries[0], key: "l_forged", state: "running", endedAt: null, pid: stranger.pid, began: "Thu Jan  1 00:00:00 1970", expiresAt: 1, source: "config" };
@@ -139,7 +141,7 @@ check("a process that only has the old number is let be", [launches.items().find
 process.kill(stranger.pid!);
 
 // Limits.
-declare(repo, Array.from({ length: 7 }, (_, i) => `[n${i}]\nstart = "sleep 611"\nready = ""\nurl = ""\n`).join(""));
+declare(repo, Array.from({ length: 7 }, (_, i) => `[n${i}]\nstart = "sleep ${seconds}"\nready = ""\nurl = ""\n`).join(""));
 await run("r_2", "t_2");
 const many = await Promise.all(Array.from({ length: 7 }, (_, i) => refusal(launches.start("r_2", `n${i}`))));
 check("five a task and no more, all at once", many.filter((one) => one === "taken").length, 5);
@@ -191,6 +193,7 @@ launches = open();
 await launches.watch();
 check("a week after its end nothing of it is left", [launches.items(), readdirSync(logs)], [[], []]);
 launches.close();
-check("and nothing it started runs on", execFileSync("sh", ["-c", `ps -axo command | grep -c "^sleep 611$" || true`], { encoding: "utf8" }).trim(), "0");
+const commands = execFileSync("ps", ["-axo", "command="], { encoding: "utf8" }).split("\n");
+check("and nothing it started runs on", commands.includes(`sleep ${seconds}`), false);
 rmSync(repo, { recursive: true, force: true });
 env = {};

@@ -372,6 +372,13 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   };
 
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 40));
+  const waitForCard = async (session: ManagedSession): Promise<void> => {
+    const deadline = Date.now() + 5_000;
+    while (session.snapshot().pendingElicitations.length === 0) {
+      if (Date.now() >= deadline) throw new Error("ask_question did not open a card");
+      await settle();
+    }
+  };
   const agentOf = (managed: ManagedSession): Agent => agents.get(managed.agentSessionId ?? "")!;
   const bearerOf = (managed: ManagedSession): string =>
     agentOf(managed).mcpServers[0]?.headers?.find((h: any) => h.name === "Authorization")?.value ?? "";
@@ -450,7 +457,7 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
 
   process.stdout.write("  a question answered while its call waits, as every other harness's is\n");
   const quick = first.ask(cur, { ...one, title: "Choose" });
-  await settle();
+  await waitForCard(cur);
   const pending = cur.snapshot().pendingElicitations;
   check("the session holds one question, tied to no tool call when none was seen", pending.map((one) => [one.toolCallId, one.message, one.fieldCount]), [[null, "Choose", 1]]);
   check("so it reads as waiting on its person", cur.status, "blocked");
@@ -469,11 +476,11 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   check("so no message is sent and none is logged", [agentOf(cur).prompts.length, promptsOf(cur).length], [quiet0, 0]);
   check("and the session is no longer waiting", cur.snapshot().pendingElicitations.length, 0);
   const skipping = first.ask(cur, one);
-  await settle();
+  await waitForCard(cur);
   cur.answerElicitation(cur.snapshot().pendingElicitations[0]!.elicitationId, { decline: true });
   const closing = (await skipping).content[0]?.text;
   const dismissing = first.ask(cur, one);
-  await settle();
+  await waitForCard(cur);
   cur.answerElicitation(cur.snapshot().pendingElicitations[0]!.elicitationId, { cancel: true });
   check(
     "a skip and a dismissal are results too, and wake nobody",
@@ -514,7 +521,7 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
       body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/call", params: { name: ASK_TOOL_NAME, arguments: one } }),
       signal: gaveUp.signal,
     }).catch(() => null);
-    await settle();
+    await waitForCard(cur);
     gaveUp.abort();
     await abandoned;
     await settle();
@@ -526,7 +533,7 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
 
   process.stdout.write("  the call in front of it\n");
   cur.prompt("CALL ask_question");
-  await settle();
+  await waitForCard(cur);
   check(
     "cursor's permission for ask_question is answered by the daemon, never drawn",
     [agentOf(cur).permissionAnswers.get(ASK_TOOL_NAME), cur.snapshot().pendingPermissions.length],
@@ -595,7 +602,7 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
     await settle();
   };
   await cod.prompt("APPROVE ask_question");
-  await settle();
+  await waitForCard(cod);
   check(
     "Ask for approval: its request, naming the call and nothing else, is answered allow-once by the daemon and never drawn",
     [agentOf(cod).permissionAnswers.get(ASK_TOOL_NAME), cod.snapshot().pendingPermissions.length, decided(cod, "exec-approve-reemoat-ask_question")],
@@ -614,7 +621,7 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
     ["Your user answered:\nPick one — Beta", codPrompts, null],
   );
   await cod.prompt("REVIEW ask_question");
-  await settle();
+  await waitForCard(cod);
   check(
     "Approve for me: nothing is asked, codex's own reviewer having decided, and the card still names the call",
     [cod.snapshot().pendingPermissions.length, decided(cod, "exec-review-reemoat-ask_question"), cod.snapshot().pendingElicitations.map((one) => one.toolCallId)],
@@ -623,7 +630,7 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   await pick(cod, "a");
   check("and its answer is the call's result", agentOf(cod).toolResults.get(ASK_TOOL_NAME), "Your user answered:\nPick one — Alpha");
   await cod.prompt("RACE ask_question");
-  await settle();
+  await waitForCard(cod);
   check(
     "Full access: the request reaches the server before the call is announced, and the card takes the call the request names",
     [cod.snapshot().pendingElicitations.map((one) => one.toolCallId), rows.get(cod.id)?.openQuestion?.toolCallId],
@@ -657,7 +664,7 @@ process.stdout.write("\nask_question: a question an agent asks through this daem
   cod.answerPermission(cod.snapshot().pendingPermissions[0]!.permissionId, { cancel: true });
   await settle();
   const namedOnCursor = first.rpc(cur, "tools/call", { _meta: { callId: "call-named" }, name: ASK_TOOL_NAME, arguments: one });
-  await settle();
+  await waitForCard(cur);
   check("the call a request names is believed on codex alone", cur.snapshot().pendingElicitations.map((one) => one.toolCallId), [null]);
   cur.answerElicitation(cur.snapshot().pendingElicitations[0]!.elicitationId, { cancel: true });
   await namedOnCursor;

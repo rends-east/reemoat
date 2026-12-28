@@ -14,9 +14,11 @@ compiler or check reports. Ask for the rules of your files once, before the firs
 
 ```bash
 node scripts/rules-for.ts packages/team/src/labels.ts src/team/link.ts   # the files you will change, or ask about
-node scripts/rules-for.ts                                                # what is changed and not committed, for a review
+node scripts/rules-for.ts                                                # staged, unstaged and untracked files
+node scripts/rules-for.ts --base origin/team                             # a PR into team, including local changes
 ```
 
+For a PR, use its actual base ref. If the branch is missing locally, name the changed files instead.
 Short rules come whole. Of a long one come its statements, each with its line: open the lines of those your work touches
 (`sed -n '32,42p'`), all of them in one command, and not the file. Name files rather than folders. Ask again when the work
 moves to another area, or after your context was compacted. Claude Code is given some rules when it opens a file with
@@ -125,8 +127,8 @@ it fail before the change where you can. All are `pnpm <name>`; `pnpm install` f
 | `docscheck` | docs, rules, cited decisions and symbols, route counts, comment length |
 | `pincheck`, `deploycheck` | versions written in more than one place; `deploy/` and the release scripts |
 
-**Name the parts you touched**: `grep -l <symbol> scripts/daemoncheck.*.ts packages/team/scripts/teamcheck.*.ts` finds
-them, and `pnpm -s daemoncheck team-link tasks | grep -v '^  ok'` leaves what failed and the verdict. All of `daemoncheck`
+**Name the parts you touched.** Find them with `rg -l <symbol> scripts packages/team/scripts -g 'daemoncheck.*.ts' -g 'teamcheck.*.ts'`.
+Run e.g. `pnpm -s daemoncheck team-link tasks`. Check the exit status before filtering the output. All of `daemoncheck`
 is for a change to what every part stands on (`session.ts`, `registry.ts`, `events.ts`, `server.ts`), once, at the end; CI
 runs all of everything. `pnpm check` is all of them in turn, and slow; `imagecheck` and `gitfloor` need the network and are
 not part of it.

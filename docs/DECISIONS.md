@@ -36791,32 +36791,37 @@ store's own chmod fails silently and the signing key lives there.
 ### Q4.137 — How are Codex and other programs given what Claude Code reads by itself?
 
 **Decision.** `AGENTS.md` is the one text for every coding agent, and `CLAUDE.md` holds a single line that imports it.
-The rules stay where they are, in `.claude/rules/`, and `scripts/rules-for.ts` prints what covers given files, or what
-is changed and not committed: a short rule whole, of a long one each statement with its line, so that a program opens
-the lines it needs and not the file. A rule's `also:` names files for that script alone; Claude Code loads a rule by
-`paths:`. `AGENTS.md` tells a program to run the script before its first edit and before it judges a diff.
-`daemoncheck` takes the parts to run, and gives itself a home folder of its own.
+The rules stay in `.claude/rules/`. Before an edit, `scripts/rules-for.ts` prints the rules for the named paths.
+For a review it looks at local changes, including untracked files. With `--base <ref>` it starts at the merge base
+so a clean checkout of a PR includes its committed changes. A short rule fits whole. A long one gets a digest with
+line numbers. Claude Code loads rules by `paths:`. The script also follows `also:` for less closely related files.
+`daemoncheck` takes the parts to run and verifies its temporary home before loading the daemon.
 
-**Why.** Codex reads `AGENTS.md` and knows neither `CLAUDE.md` nor `paths:`, so it was given nothing here and found
-`CLAUDE.md` only when it looked. Claude Code reads `CLAUDE.md` alone. Two texts would have drifted, and `docscheck` can
-hold one line to be an import.
+**Why.** In the runs below Codex picked up `AGENTS.md` on startup and only saw `CLAUDE.md` when it looked for it.
+Claude Code followed the import. Two copies would drift, so `docscheck` checks the import and runs the lookup in a
+temporary repository.
 
-**Measured, 2026-12-27.** Codex is given the files from the root down to its working folder once, at the start: one in a
-folder below is not loaded, and of a file of 46 KB what lay past about 32 KB was cut with no word of it. Hence the
+**Measured, 2026-12-27.** From the repository root Codex CLI 0.180.0 loaded the instructions there at startup.
+It skipped a file one folder below and cut a 46 KB file at about 32 KB without a warning. Hence the
 budget of 16,000 bytes in `docscheck`, which also leaves room for a person's own file.
 
-Eleven tasks of this repository, on the text before and after. Codex (`gpt-6.3-astra`) passed 42 runs of 57 before and
-21 of 22 after, and found 41 planted defects of 60 before and 28 of 30 after; Claude Code (`claude-opus-5-6`) passed 56
-of 57 and 11 of 11. Printing whole rules had cost Codex 20% more uncached input than the old text; the digest and the
-parts of `daemoncheck` took that back, to 2% less for Codex and 2% less money for Claude Code, neither told from zero.
-A twelfth task, a review written after the text was frozen, **told no difference**: both programs found 12 planted
-defects of 15 on either text, and missed the page's copy of an event. The line about `packages/web/src/wire.ts` was
-added for that, after which Codex named it in 3 runs of 3.
+On eleven tasks used to refine the instructions, Codex CLI 0.180.0 (`gpt-6.3-astra`, high) passed 42/57 runs before
+and 21/22 after. Claude Code 2.1.358 (`claude-opus-5-6`, high) passed 56/57 and 11/11. The tasks had unequal numbers
+of runs before. Neither these rates nor the small change in uncached input establish a saving on new tasks.
 
-**Known limitation.** On the three reviews among the eleven Codex names every defect or leaves out all those of access
-and secrets together, on every wording tried, and its answer does not say so. A sentence that asked for them by name
-made it worse (29 of 45 in place of 40) and was taken out. A review that has to cover security goes to Claude Code,
-which named every such defect.
+The Codex command logs show why the lookup and the table of related files are worth keeping. In all 22 later runs
+the lookup printed at least one rule identified for that task. In all 14 editing runs it did so before the first edit.
+The hidden functional checks passed both times (39/39 and 14/14). All seven earlier editing failures missed a required
+API document. The document changed in 8/15 applicable runs before and 6/6 after.
+
+Replaying the 34 recorded lookups with the revised script returned the same rule names every time. Of those, 26
+matched rules. Their output totalled 184,894 UTF-8 bytes, against 379,650 for reading each matching file in full
+on each call. This measures the script's output only. An agent can open more lines after reading the digest.
+
+**Limits.** In reviews Codex found 41/60 planted defects before and 28/30 after. Some misses concerned access and
+secrets. Claude Code found 60/60 and 15/15 on these same reviews. On a twelfth task written afterwards both programs
+found 12/15 on either text. After adding the reminder about `packages/web/src/wire.ts`, Codex found 15/15 on that
+task. That last result is specific to a known example. The branch lookup and Windows fixes came after these runs.
 
 **Rejected.** Rules copied into an `AGENTS.md` per folder: Codex does not load them from the root, and one rule covers
 files of several packages. A link in place of the import: a Windows checkout makes a text file of it. All the rules in

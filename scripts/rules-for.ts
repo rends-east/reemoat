@@ -19,29 +19,36 @@ function globToRe(glob: string): RegExp {
   return new RegExp(`^${re}(?:/.*)?$`);
 }
 
-const git = (...args: string[]): string[] => execFileSync("git", ["-C", ROOT, ...args, "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
-const changed = (): string[] => [...git("diff", "HEAD", "--name-only", "--no-renames"), ...git("ls-files", "--others", "--exclude-standard")];
-
-const named = process.argv.slice(2).map((path) => relative(ROOT, resolve(path)).replaceAll(sep, "/"));
-const asked = named.length > 0 ? named : changed();
+const git = (...args: string[]): string[] => execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8" }).split("\0").filter(Boolean);
+const args = process.argv.slice(2);
+const review = args.length === 0 || args[0] === "--base";
+if (args[0] === "--base" && (args.length !== 2 || !args[1] || args[1].startsWith("-"))) {
+  throw new Error("usage: node scripts/rules-for.ts [--base <ref> | paths...]");
+}
+const asked = review
+  ? [...git("diff", "-z", "--name-only", "--no-renames", ...(args[1] ? ["--merge-base", args[1]] : ["HEAD"]), "--"),
+     ...git("ls-files", "-z", "--others", "--exclude-standard")]
+  : args.map((path) => relative(ROOT, resolve(path)).replaceAll(sep, "/"));
 if (asked.length === 0) {
   process.stdout.write("nothing is changed; name files or folders: node scripts/rules-for.ts packages/team/src/labels.ts\n");
   process.exit(0);
 }
 
 /** Rules up to `short` are printed whole, while all of them fit in `room`: a review holds a diff against what they say, so it is given more. */
-const [short, space] = named.length > 0 ? [4_000, 8_000] : [6_000, 16_000];
+const [short, space] = review ? [6_000, 16_000] : [4_000, 8_000];
 let room = space;
 /** Past this a statement that names a file is cut to its first words, as every other one is. */
 const WHOLE_CHARS = 600;
-const names = [...new Set(asked.filter((path) => /\.\w+$/.test(path)).map((path) => path.split("/").pop() ?? path))].map((name) => new RegExp(`(?<![\\w.-])${name.replaceAll(".", "\\.")}(?![\\w])`));
+const files = new Set(asked.filter((path) => /\.\w+$/.test(path)).map((path) => path.split("/").pop() ?? path));
+const names = [...files].map((name) => new RegExp(`(?<![\\w.-])${name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`));
 
 function isFolder(path: string): boolean {
   const at = join(ROOT, path);
   return existsSync(at) && statSync(at).isDirectory();
 }
 
-const covers = (glob: string, path: string): boolean => globToRe(glob).test(path) || (isFolder(path) && (path === "" || glob.startsWith(`${path}/`)));
+const folders = new Set(review ? [] : asked.filter(isFolder));
+const covers = (glob: string, path: string): boolean => globToRe(glob).test(path) || (folders.has(path) && (path === "" || glob.startsWith(`${path}/`)));
 
 /** The statements of a rule with their lines: a bullet, a paragraph or a row of a table is one. */
 function statements(lines: string[]): { at: number; text: string }[] {
