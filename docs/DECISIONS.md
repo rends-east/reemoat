@@ -36793,8 +36793,9 @@ store's own chmod fails silently and the signing key lives there.
 **Decision.** `AGENTS.md` is the one text for every coding agent, and `CLAUDE.md` holds a single line that imports it.
 The rules stay in `.claude/rules/`. Before an edit, `scripts/rules-for.ts` prints the rules for the named paths.
 For a review it looks at local changes, including untracked files. With `--base <ref>` it starts at the merge base
-so a clean checkout of a PR includes its committed changes. A short rule fits whole. A long one gets a digest with
-line numbers. Claude Code loads rules by `paths:`. The script also follows `also:` for less closely related files.
+so a clean checkout of a PR includes its committed changes. The index gives the line range of each passage and
+names table rows. Short rules can fit whole, with more room for a review. Claude Code loads rules by `paths:`.
+The script also follows `also:` for less closely related files.
 `daemoncheck` takes the parts to run and verifies its temporary home before loading the daemon.
 
 **Why.** In the runs below Codex picked up `AGENTS.md` on startup and only saw `CLAUDE.md` when it looked for it.
@@ -36814,9 +36815,13 @@ the lookup printed at least one rule identified for that task. In all 14 editing
 The hidden functional checks passed both times (39/39 and 14/14). All seven earlier editing failures missed a required
 API document. The document changed in 8/15 applicable runs before and 6/6 after.
 
-Replaying the 34 recorded lookups with the revised script returned the same rule names every time. Of those, 26
-matched rules. Their output totalled 184,894 UTF-8 bytes, against 379,650 for reading each matching file in full
-on each call. This measures the script's output only. An agent can open more lines after reading the digest.
+**Measured, 2026-12-28.** We replayed 79 file selections from both programs, 67 distinct, on the same rules.
+The shorter index returned the same rule names every time. Output went from 523,130 to 385,245 UTF-8 bytes.
+This counts only the lookup. An agent can open more lines afterwards. A rule already in context can be reused,
+but recording what a previous invocation printed on disk would hide changes or assume the next caller had seen it.
+
+`docscheck` reads each file once per invocation. A citation can match part of an identifier, so it searches
+within distinct words as well as checking whole names. Only the decision record may cite names from `legacy/`.
 
 **Limits.** In reviews Codex found 41/60 planted defects before and 28/30 after. Some misses concerned access and
 secrets. Claude Code found 60/60 and 15/15 on these same reviews. On a twelfth task written afterwards both programs

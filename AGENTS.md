@@ -9,8 +9,7 @@ This file is for every coding agent. `CLAUDE.md` only imports it.
 
 ## Before you change or review a file
 
-What must hold in one area is in `.claude/rules/*.md`: how its parts depend on each other, and the mistakes that no
-compiler or check reports. Ask for the rules of your files once, before the first edit and before you judge a diff:
+Find the files first. Ask for their rules together, once before the first edit or before judging a diff.
 
 ```bash
 node scripts/rules-for.ts packages/team/src/labels.ts src/team/link.ts   # the files you will change, or ask about
@@ -18,19 +17,19 @@ node scripts/rules-for.ts                                                # stage
 node scripts/rules-for.ts --base origin/team                             # a PR into team, including local changes
 ```
 
-For a PR, use its actual base ref. If the branch is missing locally, name the changed files instead.
-Short rules come whole. Of a long one come its statements, each with its line: open the lines of those your work touches
-(`sed -n '32,42p'`), all of them in one command, and not the file. Name files rather than folders. Ask again when the work
-moves to another area, or after your context was compacted. Claude Code is given some rules when it opens a file with
-Read; the script names every one.
+Use the actual PR base. If it is missing locally, name the changed files. Prefer files to folders.
+`whole` is the rule. `lines` is an index into `.claude/rules/`. Read the passages your work touches, including
+relevant table rows. Reuse rules already in context, including those Claude Code loads on Read. Look up new
+paths when crossing into another area, and refresh the rules after compaction.
 
 **In a review** read the diff whole, then hold it against every statement printed and every invariant below, one by one,
 also for a new file that no rule names yet. Whatever the review did not cover, the last line of the answer names: silence
 is read as "looked, and found nothing".
 
-**Search before you read.** Several files run to thousands of lines (`src/{registry,server,session}.ts`, both `app.ts`,
-`docs/DECISIONS.md` to 49,000), and a line of the API documents to 1,800 characters: find the symbol with `rg -n`, cut what
-a search prints (`| cut -c1-200`), and read the lines around it rather than the file.
+**Search narrowly.** Start in the package that owns the symbol. Use `rg -l` for a common term, then
+`rg -n --heading -M 180 'exactName' paths…`. Read long hits by line number. Group nearby ranges in one read
+(`sed -n '32,42p;76,88p' file` or Read with offset and limit). Reuse unchanged lines. After an edit, check the
+diff and read any missing context. The registry, both `app.ts` files and the decision record are large.
 
 ## Layout
 
@@ -128,7 +127,7 @@ it fail before the change where you can. All are `pnpm <name>`; `pnpm install` f
 | `pincheck`, `deploycheck` | versions written in more than one place; `deploy/` and the release scripts |
 
 **Name the parts you touched.** Find them with `rg -l <symbol> scripts packages/team/scripts -g 'daemoncheck.*.ts' -g 'teamcheck.*.ts'`.
-Run e.g. `pnpm -s daemoncheck team-link tasks`. Check the exit status before filtering the output. All of `daemoncheck`
+Run e.g. `pnpm -s daemoncheck team-link tasks`. Keep the exit status and show long logs only on failure. All of `daemoncheck`
 is for a change to what every part stands on (`session.ts`, `registry.ts`, `events.ts`, `server.ts`), once, at the end; CI
 runs all of everything. `pnpm check` is all of them in turn, and slow; `imagecheck` and `gitfloor` need the network and are
 not part of it.
