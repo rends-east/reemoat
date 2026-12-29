@@ -18,6 +18,7 @@ import {
   type FileChange,
 } from "../src/changes.js";
 import type { BackgroundTask } from "../src/acp/asynctasks.js";
+import { TaskCodeOps } from "../src/board/code.js";
 import { containedIn } from "../src/paths.js";
 import {
   GIT_MIN_VERSION,
@@ -1538,6 +1539,39 @@ process.stdout.write("\nwhat a session changed\n");
       check("and its header names the path the caller asked for", patch.patch?.includes("a/inner.txt"), true);
       check("never the repository-relative one", patch.patch?.includes("nested/inner.txt"), false);
     }
+
+    // The user's own config is live, so every setting that changes what git prints is one the arguments must outrank.
+    git("config", "diff.relative", "true");
+    git("config", "diff.noprefix", "true");
+    const configured = await listChanges(sub, {
+      runner: hostGit,
+      base: "session",
+      includeIgnored: false,
+      limit: DEFAULT_MAX_CHANGED_FILES,
+    });
+    check("a user's diff.relative moves no row and drops no count", configured.supported && configured.files, listed.supported && listed.files);
+    if (inner) {
+      const patch = await diffFile(sub, inner, diffOpts);
+      check("a user's diff.noprefix leaves a patch `git apply` takes", patch.patch?.includes("--- a/inner.txt\n+++ b/inner.txt\n"), true);
+    }
+
+    git("commit", "--quiet", "-am", "for the judge");
+    const tip = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { stdio: "pipe" }).toString().trim();
+    const code = new TaskCodeOps(hostGit);
+    const plainDiff = await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES);
+    check("a judge is shown a diff at all", plainDiff?.includes("+CHANGED"), true);
+    const home = process.env["HOME"];
+    const configuredHome = tmp("reemoat-daemoncheck-home-");
+    writeFileSync(join(configuredHome, ".gitconfig"), "[diff]\n\texternal = no-such-diff-tool\n");
+    process.env["HOME"] = configuredHome;
+    try {
+      check("and the same one under a diff.external this daemon cannot start", await code.diffText(repo, head, tip, DEFAULT_MAX_DIFF_BYTES), plainDiff);
+    } finally {
+      if (home === undefined) delete process.env["HOME"];
+      else process.env["HOME"] = home;
+    }
+    git("config", "--unset", "diff.relative");
+    git("config", "diff.noprefix", "false");
   }
 }
 
