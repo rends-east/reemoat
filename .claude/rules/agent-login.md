@@ -6,13 +6,14 @@ paths:
   - packages/web/src/ui/agentCard.ts
   - packages/web/src/ui/settings/AgentsPanel.tsx
   - src/acp/agents.ts
-  - src/acp/client.ts
   - src/agentinstall.ts
   - src/agentscript.ts
   - src/agentupdate.ts
-  - src/transcript.ts
   - packages/web/src/ui/agentInstall.ts
   - deploy/agents.sh
+also:
+  - src/acp/client.ts
+  - src/transcript.ts
 ---
 
 ## What a request may name, and what a probe must have seen

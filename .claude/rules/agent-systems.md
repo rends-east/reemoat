@@ -44,7 +44,7 @@ answering `null` to `providers/list`. Q3.480.
 
 - **`source` is about names, never models.** The two routes into Moonshot overlap in
   models, not spellings — Kimi Code runs a K2 — so a sentence from `source` may say only
-  that a **name** is absent, which is what `pairFailure` answers. Q3.486.
+  that a **name** is absent. Q3.486.
 - **The two lists are two products** (`~/.kimi-code/config.toml`): Kimi Code talks to
   `api.kimi.com/coding/v1` (subscription, plan-scoped names); `SYSTEMS.moonshot` routes
   at `api.moonshot.ai/anthropic` (pay-as-you-go, public ids). Nothing asserts any pair
@@ -123,29 +123,12 @@ answering `null` to `providers/list`. Q3.480.
 
 ## The refusals in words
 
-`packages/web/src/agents.ts` words why a pairing cannot run; `webcheck` pins the strings. No page
-draws them today. **Every refusal is a sentence and uses no word from the wire.** Pairing
-sentences name harness and model, dropping the harness on a row titled with it; the no-key one
-names the system. Q3.474, Q3.483.
+`hostable` in `packages/web/src/agents.ts` mirrors the daemon's own and words why a harness cannot be pointed at a
+system; `webcheck` pins the strings. **Every refusal is a sentence and uses no word from the wire.** It answers for the
+system, never for one model. Q3.474, Q3.483.
 
 **Could not be asked is not refuses.** `routing: null` means either; `capabilities[id].error` is
 set only when the ask failed, and is read first. Q3.482.
-
-| `pairFailure` | Drawn as | On a row titled with the harness |
-|---|---|---|
-| `"host"` — cannot be *pointed at* the system | `<harness> cannot run <model>.` | `Cannot run <model>.` |
-| `"name"` — can, but the spelling is the other route's | `<harness> has no model called <model>.` | `No model called <model>.` |
-| neither, routed pairing with no key — weighed **last** | `No <system> key on this machine.` | unchanged |
-
-`harnessRowRefusal` and `choiceRefusal` order identically, settled failure first, with
-`hostable` checked first; rows in the same situation read identically. Q3.497. **"has no model *called*" is load-bearing**: without
-"called" it claims the harness lacks the model; naming the harness's spelling asserts
-the equivalence. One sentence covers both directions; `hostable`'s "Only <X> can run
-<Y> models." differs because its remedy does. Q3.486, Q3.488.
-
-`hostable` asks "can this harness be pointed at this system" and its sentence is the
-daemon's `502 system_not_routable`; `choiceRefusal` asks "can it run this model", calls
-`hostable` for the answer and drops its words. Never forward one as the other.
 
 ## Where the cost is
 

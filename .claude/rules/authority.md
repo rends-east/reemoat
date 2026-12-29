@@ -14,7 +14,7 @@ paths:
 signed in from, which machines exist, who owns them and who may reach them — not where
 the work is. `docs/AUTHORITY.md` is the document. **The directory keeps its name**: a
 rename would touch the Dockerfile and `.dockerignore`, `team.yml`,
-deploy scripts, `paths:` globs and imports for no behaviour (`CLAUDE.md`'s `remoslop`
+deploy scripts, `paths:` globs and imports for no behaviour (`AGENTS.md`'s `remoslop`
 warning). The boundary is **checked** instead.
 
 ## What may not arrive here

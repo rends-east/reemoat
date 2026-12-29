@@ -1,13 +1,14 @@
 ---
 paths:
   - src/peers/**
-  - src/session.ts
   - scripts/daemoncheck.peer-messages.ts
   - scripts/daemoncheck.sent-files.ts
   - packages/web/scripts/webcheck.peer-messages.ts
   - packages/web/scripts/webcheck.agent-links.ts
   - packages/web/scripts/webcheck.permissions.ts
   - packages/control-plane/src/permissions.ts
+also:
+  - src/session.ts
 ---
 
 # Messages between agents

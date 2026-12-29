@@ -2,14 +2,14 @@
 paths:
   - src/registry.ts
   - src/session.ts
-  - src/events.ts
   - src/store/*
   - scripts/daemon.ts
-  - src/agentupdate.ts
   - src/idlepark.ts
-  - scripts/daemoncheck.ts
-  - scripts/daemoncheck.*.ts
+also:
+  - src/events.ts
+  - src/agentupdate.ts
   - scripts/harness.ts
+  - scripts/daemoncheck.restart-and-resume.ts
 ---
 
 ## Every bound the daemon holds, and what moves each

@@ -70,7 +70,7 @@ no column, timestamp or version. The route states the requirement; it proves not
 `REEMOAT_CP_LEGAL_DOCUMENTS` is env-only with no compiled default, the third member of
 `cp-accounts.md`'s family: a deployment claims the documents rather than inherits them. Off,
 the default: no `/terms` page, no consent box, no requirement on the register route.
-`instance.ts` takes only literal `true` as a claim (`catalogue` and `appDownload` take any
+`instance.ts` takes only literal `true` as a claim (`catalogue` takes any
 absolute URL), since this one puts a named party's contract in front of somebody.
 
 The gate has **three** states for a document route: claimed, not claimed, not yet known.

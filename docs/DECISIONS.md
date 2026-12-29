@@ -11,7 +11,7 @@ machine, many agents, and no sandbox.
 
 ## What this document is
 
-A decision record, not a manual. `CLAUDE.md` states the rules as they stand and
+A decision record, not a manual. `AGENTS.md` states the rules as they stand and
 is what you need in order to *change* the code. This file answers the other
 question — **why is it like that** — and it exists because that answer was
 otherwise being carried in prose at the top of the codebase, where it cost more
@@ -59,17 +59,17 @@ bug in the file.
 | [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
 | [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 153 | `###` |
 | [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 524 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 75 | `###` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 76 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 118 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
 | [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1289** | |
+| | | **1290** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1289 rather than the 647
+dividers. So the count is over **both** depths, and it says 1290 rather than the 648
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -36785,6 +36785,53 @@ without the usage key a connect to a private address fails with "no route to hos
 child, which would take the stop signal through code that is not ours; the install path and the run path are one string because
 pnpm writes it into its shims; and the state directory is made in the image, 0700 and owned by the service's user, because the
 store's own chmod fails silently and the signing key lives there.
+
+**Status.** Current.
+
+### Q4.137 — How are Codex and other programs given what Claude Code reads by itself?
+
+**Decision.** `AGENTS.md` is the one text for every coding agent, and `CLAUDE.md` holds a single line that imports it.
+The rules stay in `.claude/rules/`. Before an edit, `scripts/rules-for.ts` prints the rules for the named paths.
+For a review it looks at local changes, including untracked files. With `--base <ref>` it starts at the merge base
+so a clean checkout of a PR includes its committed changes. The index gives the line range of each passage and
+names table rows. Short rules can fit whole, with more room for a review. Claude Code loads rules by `paths:`.
+The script also follows `also:` for less closely related files.
+`daemoncheck` takes the parts to run and verifies its temporary home before loading the daemon.
+
+**Why.** In the runs below Codex picked up `AGENTS.md` on startup and only saw `CLAUDE.md` when it looked for it.
+Claude Code followed the import. Two copies would drift, so `docscheck` checks the import and runs the lookup in a
+temporary repository.
+
+**Measured, 2026-12-27.** From the repository root Codex CLI 0.180.0 loaded the instructions there at startup.
+It skipped a file one folder below and cut a 46 KB file at about 32 KB without a warning. Hence the
+budget of 16,000 bytes in `docscheck`, which also leaves room for a person's own file.
+
+On eleven tasks used to refine the instructions, Codex CLI 0.180.0 (`gpt-6.3-astra`, high) passed 42/57 runs before
+and 21/22 after. Claude Code 2.1.358 (`claude-opus-5-6`, high) passed 56/57 and 11/11. The tasks had unequal numbers
+of runs before. Neither these rates nor the small change in uncached input establish a saving on new tasks.
+
+The Codex command logs show why the lookup and the table of related files are worth keeping. In all 22 later runs
+the lookup printed at least one rule identified for that task. In all 14 editing runs it did so before the first edit.
+The hidden functional checks passed both times (39/39 and 14/14). All seven earlier editing failures missed a required
+API document. The document changed in 8/15 applicable runs before and 6/6 after.
+
+**Measured, 2026-12-28.** We replayed 79 file selections from both programs, 67 distinct, on the same rules.
+The shorter index returned the same rule names every time. Output went from 523,130 to 385,245 UTF-8 bytes.
+This counts only the lookup. An agent can open more lines afterwards. A rule already in context can be reused,
+but recording what a previous invocation printed on disk would hide changes or assume the next caller had seen it.
+
+`docscheck` reads each file once per invocation. A citation can match part of an identifier, so it searches
+within distinct words as well as checking whole names. Only the decision record may cite names from `legacy/`.
+
+**Limits.** In reviews Codex found 41/60 planted defects before and 28/30 after. Some misses concerned access and
+secrets. Claude Code found 60/60 and 15/15 on these same reviews. On a twelfth task written afterwards both programs
+found 12/15 on either text. After adding the reminder about `packages/web/src/wire.ts`, Codex found 15/15 on that
+task. That last result is specific to a known example. The branch lookup and Windows fixes came after these runs.
+
+**Rejected.** Rules copied into an `AGENTS.md` per folder: Codex does not load them from the root, and one rule covers
+files of several packages. A link in place of the import: a Windows checkout makes a text file of it. All the rules in
+one file: 330 KB, ten times what Codex reads. A digest of every rule, short ones too: reviews found 10 planted defects
+of 15 with it.
 
 **Status.** Current.
 

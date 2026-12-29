@@ -1,12 +1,25 @@
 #!/usr/bin/env node
-import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join as joined, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Holds the documentation to what it claims: the CLAUDE.md budget, Q-citations, DECISIONS.md symbols against source, the index counts, rule globs, and comments of two lines at most. */
+/** Holds the documentation to what it claims: the AGENTS.md budget, Q-citations, DECISIONS.md symbols against source, the index counts, rule globs, and comments of two lines at most. */
 
 const root = new URL("../", import.meta.url);
-const ROOT = fileURLToPath(root);
+// A Windows checkout has backslashes and CRLF; everything below compares with "/" and "\n".
+const join = (...parts: string[]): string => joined(...parts).replaceAll(sep, "/");
+// Each pass checks the same snapshot. The cache lives only for this invocation.
+const texts = new Map<string, string>();
+function textOf(path: string): string {
+  const cached = texts.get(path);
+  if (cached !== undefined) return cached;
+  const text = readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+  texts.set(path, text);
+  return text;
+}
+const ROOT = join(fileURLToPath(root));
 let failures = 0;
 
 function check(name: string, got: unknown, want: unknown): void {
@@ -19,11 +32,11 @@ function check(name: string, got: unknown, want: unknown): void {
 }
 
 function read(rel: string): string {
-  return readFileSync(join(ROOT, rel), "utf8");
+  return textOf(join(ROOT, rel));
 }
 
-/** The only copy of the ceiling, matching the limit at which Claude Code itself warns. */
-const MAX_CLAUDE_MD_CHARS = 150_000;
+/** The only copy of the ceiling. Codex cuts what is past 32 KiB without a word. */
+const MAX_AGENTS_MD_BYTES = 16_000;
 
 /** Per-rule ceiling: every rule matching a file is loaded on each Read of it, so a rule at the wall wants cutting, not raising (Q4.130). */
 const MAX_RULE_CHARS: number | null = 15_000;
@@ -60,10 +73,21 @@ const allFiles = [
 const sourceFiles = allFiles.filter((p) => SOURCE_EXT.test(p) && !p.includes("/docs/") && p !== SELF);
 // The record cites what is kept and not run as well, so a symbol of it still resolves; no other check here reads `legacy/`.
 const kept = walk(join(ROOT, "legacy")).filter((p) => SOURCE_EXT.test(p));
-const corpus = [...sourceFiles, ...kept].map((p) => readFileSync(p, "utf8")).join("\n");
+function mentionsIn(files: string[]): (symbol: string) => boolean {
+  // A citation is at least five identifier characters. Keep each word once, including for substring matches.
+  const names = new Set<string>();
+  for (const file of files) {
+    for (const match of textOf(file).matchAll(/[\w$]{5,}/g)) names.add(match[0]);
+  }
+  const words = [...names].join(" ");
+  return (symbol) => names.has(symbol) || words.includes(symbol);
+}
+const inSource = mentionsIn(sourceFiles);
+const inLegacy = mentionsIn(kept);
 
 const decisions = read("docs/DECISIONS.md");
-const claudeMd = read("CLAUDE.md");
+// CLAUDE.md only imports it, for Claude Code; every other program reads it by itself.
+const agentsMd = read("AGENTS.md");
 const readme = read("README.md");
 
 const RULES_DIR = join(ROOT, ".claude/rules");
@@ -73,33 +97,19 @@ const ruleFiles = existsSync(RULES_DIR)
 
 process.stdout.write("\nthe budget, and the one place it is written down\n");
 
-const chars = claudeMd.length;
-const pct = Math.round((chars / MAX_CLAUDE_MD_CHARS) * 100);
-process.stdout.write(
-  `  note  CLAUDE.md is ${chars.toLocaleString("en-US")} chars, ${pct}% of ${MAX_CLAUDE_MD_CHARS.toLocaleString("en-US")}\n`,
-);
-check(`CLAUDE.md is within ${MAX_CLAUDE_MD_CHARS.toLocaleString("en-US")} chars`, chars <= MAX_CLAUDE_MD_CHARS, true);
+check("CLAUDE.md is the import of AGENTS.md", read("CLAUDE.md").trim(), "@AGENTS.md");
+const bytes = Buffer.byteLength(agentsMd);
+process.stdout.write(`  note  AGENTS.md is ${bytes.toLocaleString("en-US")} bytes of ${MAX_AGENTS_MD_BYTES.toLocaleString("en-US")}\n`);
+check("AGENTS.md is within its budget", bytes <= MAX_AGENTS_MD_BYTES, true);
 
-// Any digit form of the ceiling in CLAUDE.md is a second copy; searched by value so changing the constant keeps this honest.
-const forms = [
-  String(MAX_CLAUDE_MD_CHARS),
-  MAX_CLAUDE_MD_CHARS.toLocaleString("en-US"),
-  `${MAX_CLAUDE_MD_CHARS / 1000}k`,
-  `${(MAX_CLAUDE_MD_CHARS / 1000).toFixed(1)}k`,
-];
-const restated = forms.filter((f) => claudeMd.includes(f));
-check("CLAUDE.md does not restate the budget as a literal", restated, []);
-
-for (const f of ruleFiles) {
-  const n = readFileSync(join(RULES_DIR, f), "utf8").length;
-  if (MAX_RULE_CHARS === null) continue;
-  check(`.claude/rules/${f} is within ${MAX_RULE_CHARS} chars`, n <= MAX_RULE_CHARS, true);
-}
 if (ruleFiles.length > 0) {
-  const total = ruleFiles.reduce((a, f) => a + readFileSync(join(RULES_DIR, f), "utf8").length, 0);
   const sized = ruleFiles
-    .map((f) => [f, readFileSync(join(RULES_DIR, f), "utf8").length] as const)
+    .map((f) => [f, textOf(join(RULES_DIR, f)).length] as const)
     .sort((a, b) => b[1] - a[1]);
+  const total = sized.reduce((sum, [, n]) => sum + n, 0);
+  if (MAX_RULE_CHARS !== null) {
+    check(`all rules are within ${MAX_RULE_CHARS} chars`, sized.filter(([, n]) => n > MAX_RULE_CHARS), []);
+  }
   const worst = sized[0] ?? (["none", 0] as const);
   const headroom =
     MAX_RULE_CHARS === null
@@ -123,14 +133,14 @@ const KNOWN_DUPLICATE_NUMBERS: string[] = [];
 
 // ROOT_FILES is spread in, so a document added there is citation-checked with no second edit; CHANGELOG.md is deliberately out.
 const citers: Array<[string, string]> = [
-  ["CLAUDE.md", claudeMd],
+  ["AGENTS.md", agentsMd],
   // Under /docs/, so outside the corpus: listed so its citations are still checked.
   ["docs/RELEASING.md", read("docs/RELEASING.md")],
   ...ROOT_FILES.filter((f) => existsSync(join(ROOT, f))).map((f) => [f, read(f)] as [string, string]),
-  ...ruleFiles.map((f) => [`.claude/rules/${f}`, readFileSync(join(RULES_DIR, f), "utf8")] as [string, string]),
+  ...ruleFiles.map((f) => [`.claude/rules/${f}`, textOf(join(RULES_DIR, f))] as [string, string]),
   ...sourceFiles
     .filter((p) => /\.(ts|tsx)$/.test(p))
-    .map((p) => [relative(ROOT, p), readFileSync(p, "utf8")] as [string, string]),
+    .map((p) => [relative(ROOT, p).replaceAll(sep, "/"), textOf(p)] as [string, string]),
 ];
 
 const dangling: string[] = [];
@@ -251,12 +261,25 @@ for (const m of decisions.matchAll(/`([^`\n]+)`/g)) {
   if (looksLikeSymbol(t)) symbols.add(t);
 }
 
-const unresolved = [...symbols].filter((s) => !FOREIGN.has(s) && !corpus.includes(s)).sort();
+const unresolved = [...symbols].filter((s) => !FOREIGN.has(s) && !inSource(s) && !inLegacy(s)).sort();
 process.stdout.write(`  note  ${symbols.size} symbols cited, ${sourceFiles.length} source files searched\n`);
 check("no symbol cited in DECISIONS.md greps to nothing, beyond the known set", unresolved, [...CITED_BUT_UNRESOLVED, ...DELETED].sort());
 if (unresolved.length > 0) {
   process.stdout.write(`  debt  ${unresolved.length} cited symbols still resolve to nothing; see CITED_BUT_UNRESOLVED\n`);
 }
+
+/** Named by a rule and not this tree's: the adapters' and platforms' own, what was declined, and this script's. */
+const RULES_FOREIGN = new Set([
+  "shouldEmitToolCall", "yoloMode", "StringOrVec", "defaultAuthMethodId", "promptQueueing",
+  "ReferenceError", "requiresKey", "MAX_RULE_CHARS", "SOURCE_DIRS", "claudeCliPath", "startAcpServer",
+]);
+const staleInRules = ruleFiles.flatMap((f) =>
+  [...textOf(join(RULES_DIR, f)).matchAll(/`([^`\n]+)`/g)]
+    .map((m) => (m[1] ?? "").replace(/\(.*\)$/, "").split(".").pop() ?? "")
+    .filter((s) => looksLikeSymbol(s) && !FOREIGN.has(s) && !RULES_FOREIGN.has(s) && !inSource(s))
+    .map((s) => `${s} (${f})`),
+);
+check("no rule names what the running code no longer has", [...new Set(staleInRules)], []);
 
 process.stdout.write("\nthe index, against the headings it describes\n");
 
@@ -297,10 +320,6 @@ if (explained) {
   check("the explained total is the real one", Number(explained[1] ?? -1), headingList.length);
   check("the one-depth count it contrasts with is the real one", Number(explained[2] ?? -1), shallowHeadings);
 }
-
-const inClaudeMd = /`docs\/DECISIONS\.md`\*\*\s*—\s*(\d+)\s*entries/.exec(claudeMd);
-check("CLAUDE.md quotes an entry count", inClaudeMd !== null, true);
-if (inClaudeMd) check("CLAUDE.md's entry count is the real one", Number(inClaudeMd[1] ?? -1), headingList.length);
 
 const inReadme = /`docs\/DECISIONS\.md`[^\n]*?\b(\d+)\s+entries/.exec(readme);
 check("README.md quotes an entry count", inReadme !== null, true);
@@ -372,7 +391,7 @@ process.stdout.write("\nevery rule, and whether it can ever arrive\n");
 
 check("there are rule files at all", ruleFiles.length > 0, true);
 
-const repoFiles = allFiles.map((p) => relative(ROOT, p));
+const repoFiles = allFiles.map((p) => relative(ROOT, p).replaceAll(sep, "/"));
 /** The subset of glob syntax these rules use: `*` within a segment, `**` across. */
 function globToRe(g: string): RegExp {
   const re = g
@@ -387,7 +406,7 @@ function globToRe(g: string): RegExp {
 const deadGlobs: string[] = [];
 let globCount = 0;
 for (const f of ruleFiles) {
-  const text = readFileSync(join(RULES_DIR, f), "utf8");
+  const text = textOf(join(RULES_DIR, f));
   const fm = /^---\n([\s\S]*?)\n---/.exec(text);
   if (!fm) {
     failures += 1;
@@ -397,7 +416,8 @@ for (const f of ruleFiles) {
   const globs = [...(fm[1] ?? "").matchAll(/^\s*-\s+(.+?)\s*$/gm)]
     .map((m) => m[1])
     .filter((g): g is string => g !== undefined);
-  if (globs.length === 0) {
+  // `also:` names files for scripts/rules-for.ts alone; Claude Code loads a rule by `paths:`.
+  if (!/^paths:\n(?:\s*#.*\n)*\s+- /m.test(fm[1] ?? "")) {
     failures += 1;
     process.stdout.write(`  FAIL  .claude/rules/${f} declares no paths:, so it loads on every session\n`);
     continue;
@@ -409,7 +429,64 @@ for (const f of ruleFiles) {
   }
 }
 process.stdout.write(`  note  ${ruleFiles.length} rules, ${globCount} globs, ${repoFiles.length} files to match against\n`);
-check("every paths: glob matches a real file", deadGlobs, []);
+check("every paths: and also: glob matches a real file", deadGlobs, []);
+
+// Run the entry point as an agent would, with a real index and no dependency on this checkout's state.
+const fixture = mkdtempSync(join(tmpdir(), "rules for "));
+try {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  env["GIT_CONFIG_GLOBAL"] = join(fixture, "empty");
+  env["GIT_CONFIG_NOSYSTEM"] = "1";
+  const run = (bin: string, ...args: string[]): string => execFileSync(bin, args, { cwd: fixture, env, encoding: "utf8" });
+  const git = (...args: string[]): string => run("git", "-c", "user.name=Checks", "-c", "user.email=check@example.org", ...args);
+  const rules = (...args: string[]): string => run(process.execPath, "scripts/rules-for.ts", ...args);
+  const write = (file: string, body: string): void => writeFileSync(join(fixture, file), body);
+  for (const dir of ["scripts", ".claude/rules", "src/sub"]) mkdirSync(join(fixture, dir), { recursive: true });
+  copyFileSync(join(ROOT, "scripts/rules-for.ts"), join(fixture, "scripts/rules-for.ts"));
+  write("package.json", '{"type":"module"}');
+  write(".claude/rules/one.md", "---\r\npaths:\r\n  - src/one.ts\r\nalso:\r\n  - src/sub/**\r\n---\r\n| [id]+.ts | keep this row |\r\n| i.ts | omit this row |\r\n");
+  write(".claude/rules/two.md", "---\npaths:\n  - src/two*.ts\n---\nSecond rule.\n");
+  write("src/one.ts", "first");
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "start");
+  check("a clean checkout asks for paths", rules().startsWith("nothing is changed"), true);
+  check("a direct match prints the short rule whole", rules("src/one.ts").includes("one.md, whole"), true);
+  check("a folder finds both rules", rules("src").match(/\w+\.md,/g)?.sort(), ["one.md,", "two.md,"]);
+  check("a wildcard also covers a new file", rules("src/two words.ts").includes("two.md, whole"), true);
+  check("an unrelated path has no rule", rules("src/other.ts").trim(), "no rule covers these");
+  const digest = rules("src/sub/[id]+.ts");
+  check("also: gives lines and matches the literal filename", [digest.includes("7: | [id]+.ts"), digest.includes("omit this row")], [true, false]);
+  write("src/one.ts", "next");
+  write("src/two words.ts", "second");
+  check("the worktree and untracked files count", rules().match(/\w+\.md,/g)?.sort(), ["one.md,", "two.md,"]);
+  git("add", "src/one.ts");
+  check("the index counts too", rules().includes("one.md, whole"), true);
+  git("commit", "-qm", "change one");
+  check("a branch review includes committed and local changes", rules("--base", "HEAD^").match(/\w+\.md,/g)?.sort(), ["one.md,", "two.md,"]);
+  git("add", "src/two words.ts");
+  git("commit", "-qm", "change two");
+  check("a clean PR still has rules", rules("--base", "HEAD^").includes("two.md, whole"), true);
+  check("an unmatched parenthesis in a filename is literal", rules("src/sub/a(.ts").includes("one.md,"), true);
+  write(".claude/rules/long.md", [
+    "---", "paths:", "  - src/**", "---", "## Overview", "",
+    "**Keep the short text.**", "", "A small paragraph.", "",
+    "**Compare the values before saving.** The name", "is one.ts and the whole constraint matters.", "",
+    "| Field | Rule |", "|---|---|", "| Size | one.ts needs this |", "| Limit | unrelated detail |", "",
+    "A deliberately long statement", "does not need every word in its preview. ".repeat(125),
+  ].join("\r\n"));
+  const outline = rules("src/one.ts", "src/one.ts");
+  check("the outline uses real line ranges and keeps a named passage", outline.includes("11-12: **Compare the values before saving.** The name is one.ts and the whole constraint matters."), true);
+  check("a short statement keeps its last word", outline.includes("9: A small paragraph."), true);
+  check("the table names its other rows without dumping them", [outline.includes("16: | Size | one.ts needs this |"), outline.includes("17: Limit"), outline.includes("unrelated detail")], [true, true, false]);
+  check("one preview for overlapping paths, with the complete range", [outline.split("long.md,").length, outline.includes("19-20: A deliberately long statement"), outline.length < 600], [2, true, true]);
+  write("names.ts", "firstName $cashValue firstName\nXtailPart2 @lateWord/FOO_ID");
+  const mentions = mentionsIn([join(fixture, "names.ts")]);
+  const samples = ["firstName", "stNam", "$cashValue", "tailPart", "FOO_ID", "firstNAME", "WordFOO", "idXtail"];
+  check("indexed citations still match substrings within a word only", samples.filter(mentions), samples.slice(0, 5));
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}
 
 process.stdout.write("\nwhat is kept and not run\n");
 
@@ -418,7 +495,7 @@ const LEGACY_IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:[
 check("an import into legacy/ or a relay folder is seen", ['from "../legacy/a.js"', 'await import("../../legacy/b")', 'from "./relay/a.js"', 'from "./legacy.js"'].map((one) => LEGACY_IMPORT.test(one)), [true, true, true, false]);
 check(
   "nothing that runs imports from legacy/ or a relay folder",
-  allFiles.filter((p) => /\.(?:tsx?|mts|m?js|cjs)$/.test(p) && p !== SELF && LEGACY_IMPORT.test(readFileSync(p, "utf8"))).map((p) => relative(ROOT, p)),
+  allFiles.filter((p) => /\.(?:tsx?|mts|m?js|cjs)$/.test(p) && p !== SELF && LEGACY_IMPORT.test(textOf(p))).map((p) => relative(ROOT, p).replaceAll(sep, "/")),
   [],
 );
 
@@ -484,7 +561,7 @@ for (const p of commented) {
   const syntax = commentSyntax(p);
   if (syntax === null) continue;
   commentFiles += 1;
-  for (const at of longComments(readFileSync(p, "utf8"), syntax)) tooLong.push(`${relative(ROOT, p)}:${at}`);
+  for (const at of longComments(textOf(p), syntax)) tooLong.push(`${relative(ROOT, p).replaceAll(sep, "/")}:${at}`);
 }
 check("the sweep read the tree", commentFiles > 400, true);
 check("no comment runs past two lines (Q4.134)", tooLong, []);

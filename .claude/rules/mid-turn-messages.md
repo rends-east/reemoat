@@ -1,14 +1,15 @@
 ---
 paths:
-  - src/registry.ts
   - src/session.ts
-  - src/acp/client.ts
-  - src/server.ts
   - packages/web/src/ui/composing.ts
   - packages/web/src/attach.ts
-  - packages/web/src/wire.ts
   - packages/web/src/team/session/SessionPage.tsx
   - scripts/daemoncheck.mid-turn-messages.ts
+also:
+  - src/acp/client.ts
+  - src/server.ts
+  - packages/web/src/wire.ts
+  - src/registry.ts
 ---
 
 # A message sent while the agent is working

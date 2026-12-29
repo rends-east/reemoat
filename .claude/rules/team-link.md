@@ -1,6 +1,8 @@
 ---
 paths:
   - src/team/link.ts
+  - src/localonly.ts
+  - scripts/daemon.ts
   - src/peers/server.ts
   - packages/team/src/hub.ts
   - packages/team/src/live.ts

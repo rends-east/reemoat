@@ -11,16 +11,15 @@ paths:
 
 ## Invariants
 
-- **The `/v1` gate is positional: the public set is the routes above THE LINE.** One
-  `app.use("/v1/*", callerAuth(db))` after them fails closed: a new public route goes
-  above deliberately, a private one goes below by doing nothing. **Ten**, in order:
-  `/health`, `/v1/jwks`, `POST /v1/login`, `POST /v1/enroll`, `GET /v1/instance`,
-  `POST /v1/register`, `POST /v1/register/confirm`, `POST /v1/forgot`, `POST /v1/reset`,
-  `POST /v1/provision`. The **seven** taking a body carry `PUBLIC_BODY_LIMIT_BYTES` on
-  the route, since the `app.use("/v1/*")` raising the limit to 256 KiB is below them.
+- **The `/v1` gate is positional: the public set is the routes above THE LINE** in `app.ts`,
+  and no list of them is kept here. One `app.use("/v1/*", callerAuth(db))` after them fails
+  closed: a new public route goes above deliberately, a private one goes below by doing
+  nothing. Each that takes a body carries `PUBLIC_BODY_LIMIT_BYTES` on the route, since the
+  `app.use("/v1/*")` raising the limit to 256 KiB is below them.
   **Above is not unauthenticated**: `/v1/enroll` and `/v1/provision` carry an
   enrollment code or the provisioning key in the body (`callerAuth` resolves only a
-  person's credential), each with its own throttle namespace. Q1.400.
+  person's credential), each with its own throttle namespace; `/v1/machine` takes a machine's
+  key and `/v1/internal/*` the team server's. Q1.400.
 - **A password never goes through `hashCredential`**, which `.trim()`s. `password.ts`
   normalizes NFKC and never trims.
 - **Every login branch spends a verification**: an unknown name, no password row and a
