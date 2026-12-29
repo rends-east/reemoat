@@ -798,9 +798,9 @@ process.stdout.write("\nthere is no Agent links screen (Q3.676)\n");
 
   const root = new URL("../src/", import.meta.url);
   check("the screen's file is gone", existsSync(new URL("ui/settings/MachineLinksSection.tsx", root)), false);
-  const walk = (dir: URL): string[] =>
+  const walk = (dir: URL): URL[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory() ? walk(new URL(`${entry.name}/`, dir)) : /\.tsx?$/.test(entry.name) ? [new URL(entry.name, dir).pathname] : [],
+      entry.isDirectory() ? walk(new URL(`${entry.name}/`, dir)) : /\.tsx?$/.test(entry.name) ? [new URL(entry.name, dir)] : [],
     );
   const mentions = walk(root).filter((file) => /Agent links|MachineLinksSection|agentLinksPath|resyncLinks|revokeLink|machineLinks\(/.test(stripComments(read(file, "utf8"))));
   check("nothing in the client names it, draws it or calls for it", mentions, []);

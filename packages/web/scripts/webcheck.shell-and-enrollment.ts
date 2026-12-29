@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { check, report, storage } from "./webcheck.env.js";
 import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
 
@@ -258,12 +259,14 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   const RETIRED = ["accent", "accent-ink", "warn", "ok", "offer", "offer-ink"];
   const LIVE = ["add", "add-ink", "del", "del-ink", "caution"];
   const root = new URL("../src/", import.meta.url);
+  // The reports below compare slash-separated paths on every platform.
+  const sourcePath = (url: URL): string => fileURLToPath(url).replaceAll("\\", "/");
   const files: string[] = [];
   const walk = (dir: URL): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const child = new URL(entry.name + (entry.isDirectory() ? "/" : ""), dir);
       if (entry.isDirectory()) walk(child);
-      else if (/\.(tsx?|css)$/.test(entry.name)) files.push(child.pathname);
+      else if (/\.(tsx?|css)$/.test(entry.name)) files.push(sourcePath(child));
     }
   };
   walk(root);
@@ -339,7 +342,7 @@ process.stdout.write("\nnothing names a colour that no longer exists\n");
   const authored: string[] = [...files];
   const scriptsDir = new URL("./", import.meta.url);
   for (const entry of readdirSync(scriptsDir, { withFileTypes: true })) {
-    if (entry.isFile() && /\.tsx?$/.test(entry.name)) authored.push(new URL(entry.name, scriptsDir).pathname);
+    if (entry.isFile() && /\.tsx?$/.test(entry.name)) authored.push(sourcePath(new URL(entry.name, scriptsDir)));
   }
   report("both authored trees are in the second sweep", authored.length > files.length, `${authored.length} files`);
   check("the raw sweep can see the class spelling", rawUtility.test(`x ${utilityProbe} y`), true);
