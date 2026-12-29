@@ -48,13 +48,14 @@ export interface AgentBrief {
   online: boolean;
   busy: boolean;
   archived: boolean;
-  may: { start: boolean; edit: boolean; access: boolean; secrets: boolean };
+  may: { start: boolean; edit: boolean; access: boolean; secrets: boolean; words: boolean };
 }
 
 export interface AgentFull extends AgentBrief {
   harness: string;
-  /** Null: a folder for each task. */
+  /** Null to all but the machine's owner, and where each task has a folder of its own. */
   cwd: string | null;
+  ownFolder: boolean;
   mode: TeamAgentMode;
   instructions: string;
   starters: Starter[];
@@ -150,6 +151,7 @@ function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull,
     archived: row.archived,
     harness: row.harness,
     cwd: row.cwd,
+    ownFolder: row.cwd !== null,
     mode: row.mode,
     instructions: row.instructions,
     starters: row.starters,
@@ -173,13 +175,13 @@ function fullOf(context: AgentsContext, row: pg.QueryResultRow): Omit<AgentFull,
 export function agentFor(context: AgentsContext, row: pg.QueryResultRow, sight: Sight, token: boolean): AgentFull | AgentBrief {
   const owner = !token && row.owner_id === sight.userId;
   const admitted = admits(ownedBy(row), sight.userId);
-  const may = { start: !token && !row.archived && admitted, edit: !token && (owner || administers(sight)), access: owner, secrets: owner };
+  const may = { start: !token && !row.archived && admitted, edit: !token && (owner || administers(sight)), access: owner, secrets: owner, words: owner };
   const full = fullOf(context, row);
   if (!token && !owner && !administers(sight) && !admitted) {
     const { id, name, description, avatar, machineId, online, busy, archived } = full;
     return { id, name, description, avatar, machineId, online, busy, archived, may };
   }
-  return { ...full, args: owner ? (context.vault.args(row.workspace_id, row.id, row.args) ?? []) : full.args, may };
+  return { ...full, cwd: owner ? full.cwd : null, args: owner ? (context.vault.args(row.workspace_id, row.id, row.args) ?? []) : full.args, may };
 }
 
 /** The feed's row: no arguments in it, and cut again when it is sent. */
@@ -300,6 +302,10 @@ export async function changeAgent(context: AgentsContext, workspaceId: string, u
       if (!row.archived) await requireFreeName(unit.db, workspaceId, change.name, agentId);
       put("name", change.name);
     }
+    // What the agent is told runs on its owner's machine, so it is the owner's to write.
+    const words = (list: Starter[]): string => JSON.stringify(list.map((one) => [one.label, one.text]));
+    const reworded = (change.instructions !== undefined && change.instructions !== row.instructions) || (change.starters !== undefined && words(change.starters) !== words(row.starters));
+    if (reworded && !owner) throw forbidden();
     const harnessed = change.harness !== undefined && change.harness !== row.harness;
     if (change.model !== undefined || harnessed) put("model", change.model ?? null);
     if (change.effort !== undefined || harnessed) put("effort", change.effort ?? null);

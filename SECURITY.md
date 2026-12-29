@@ -40,9 +40,12 @@ Among members:
 ## What a machine does
 
 **A machine runs what the people allowed to start its agents ask, as its owner's user.** The agent has that user's files,
-credentials, SSH keys and network. **In a run started by the server, every permission request of the agent is allowed by
+credentials, SSH keys and network, the daemon's own machine key and the tokens of the runs beside it. **In a run started by the server, every permission request of the agent is allowed by
 itself**, and a question it asks its user is cancelled: nobody is there to answer. So letting somebody start an agent is
-letting them use your account on that computer. A worktree keeps conversations apart; it confines nothing.
+letting them use your account on that computer. That is asked of whoever writes what the agent is told, too: an autopilot,
+a wake-up or a squad is changed only by who may start its agents, and an agent's instructions only by its machine's owner.
+But what colleagues write in tasks, comments and documents, and the workspace's own context, reaches the agent as text,
+with no mark that would make it safe to obey. A worktree keeps conversations apart; it confines nothing.
 
 - A run may take the repositories of its project and of its workspace's list: the daemon clones them into its own folder,
   with the App's key or the machine's own git, and keeps them there until the task is over and nothing in them is unsaved
@@ -87,8 +90,8 @@ with nothing of anybody else's on it, make up to 50 agents that are that person'
 instructions that came from the package, by default startable by every member.
 
 A program outside, connected over `/mcp`, does what its person can do within the consent given (read, or read and write),
-and never members, keys, secrets or deletion. A personal API key is the whole account, apart from the acts that ask for
-the password.
+and never members, keys, secrets or deletion. A personal API key is the whole account unless it was made for less, apart
+from the acts that ask for proof.
 
 A turn of the agent builder is narrower still: its token opens one call, filling the draft of its own session, and the
 server checks every field against what the person sees. It is given no repositories, skills, tool servers or files, and
@@ -132,8 +135,10 @@ and their signature where one is set, before they act. Messengers are dialled ou
 
 ## Accounts
 
-Passwords, with a login throttle; optionally Google sign-in, an authenticator app and passkeys (off unless `REEMOAT_CP_PASSKEYS=on`). Changes that could take an
-account ask for proof again. Identity keeps, per sign-in, an address and a `User-Agent`. There is no access log of who
+Passwords, with a login throttle; optionally Google sign-in, an authenticator app and passkeys (off unless `REEMOAT_CP_PASSKEYS=on`).
+Changes that could take an account ask for proof again: the second step where one is on, else the password, else Google.
+Who is still signed in at Google can give the last of these with no further question of Google's. Somebody trying
+passwords or codes is slowed, never locked out by name, and the account's address is written to. Identity keeps, per sign-in, an address and a `User-Agent`. There is no access log of who
 opened which machine.
 Whoever can run commands on the server's host can turn an account's second step off (`deploy/team.sh two-factor-off`,
 `pnpm cp:two-factor-off`); it asks for no sign-in, as that host already holds the database.

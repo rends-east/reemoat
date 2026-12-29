@@ -6,7 +6,7 @@ import { chatSpoken, leadEnded, saidAfterChecks, settleChat } from "./checkins.j
 import { masked } from "./answer.js";
 import { transaction } from "./db.js";
 import { mayStart, type Placed } from "./dispatch.js";
-import { enter, type Feed, type Unit } from "./feed.js";
+import { enter, type Feed, type Unit, unsayChat } from "./feed.js";
 import { discard, fileOf, type TeamFile } from "./files.js";
 import { channelEnded, channelPrompt, channelShown, unlinkChat } from "./messengers/hooks.js";
 import type { Tell } from "./members.js";
@@ -123,6 +123,8 @@ export async function held(db: pg.PoolClient, sight: Sight, chatId: string): Pro
   return row;
 }
 
+const ownFolder = (run: Run, folder: string | null, owned: boolean): Run => (owned && run.waiting !== null ? { ...run, waiting: { ...run.waiting, folder } } : run);
+
 async function chatsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<object[]> {
   const chats: object[] = [];
   // A wake-up by a condition is counted and has no time to show.
@@ -154,7 +156,7 @@ async function chatsOf(db: pg.PoolClient, rows: pg.QueryResultRow[]): Promise<ob
       wakes: wake?.wakes ?? 0,
       last: last === undefined ? null : { by: last.author, kind: last.kind, excerpt: clean(last.text.slice(0, 200)) },
       unread: row.status === "archived" ? 0 : unread.rows[0].n,
-      run: head === undefined ? null : runOf(head),
+      run: head === undefined ? null : ownFolder(runOf(head), head.waiting_folder, owner?.owner_id === row.user_id),
       channel:
         row.bot_kind === null
           ? null
@@ -318,6 +320,7 @@ export async function deleteChat(feed: Feed, store: Store | null, workspaceId: s
     for (const table of ["run_events WHERE run_id IN (SELECT id FROM runs WHERE chat_id = $1)", "runs WHERE chat_id = $1", "drafts WHERE chat_id = $1", "messages WHERE chat_id = $1", "chats WHERE id = $1"]) {
       await unit.db.query(`DELETE FROM ${table}`, [chatId]);
     }
+    await unsayChat(unit.db, workspaceId, chatId);
     await unit.emitTo(workspaceId, "chat.deleted", { chatId }, [chat.user_id], {});
     await settleChat(unit, chatId);
   });

@@ -8,7 +8,7 @@ import { day, PageBody } from "../parts";
 import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { AppCallList } from "./AppCallList";
-import { connect } from "./connect";
+import { useSignIn } from "./useSignIn";
 import { isStaff, useAct, useAppsHeld } from "./hooks";
 import { APP_CLASSES, type Account, type AppCall } from "./types";
 import { CLASS_NAME, NO_CONTENTS, STATE_WORDS } from "./words";
@@ -43,6 +43,7 @@ function Body({ name, account, reload }: { name: string; account: Account; reloa
   const w = state.workspace?.id ?? "";
   const api = store.client.apps;
   const { busy, error, act } = useAct();
+  const { signIn, asks } = useSignIn(api, w);
   const [armed, setArmed] = useState(false);
   const touched = useTouched(armed, async (of, agentId) =>
     (account.agents ?? []).includes(agentId) || (await store.client.apps.links(of, agentId)).some((one) => one.enabled && one.serverId === account.serverId && one.scope === account.scope),
@@ -54,6 +55,7 @@ function Body({ name, account, reload }: { name: string; account: Account; reloa
 
   return (
     <>
+      {asks}
       <Stack gap="s">
         <Text tone={account.state === "expired" ? "danger" : "fg"} as="p">
           {STATE_WORDS[account.state]}
@@ -62,7 +64,7 @@ function Body({ name, account, reload }: { name: string; account: Account; reloa
         {error !== null && <Text role="small" tone="danger" as="p">{error}</Text>}
         {account.state !== "active" && (
           <List>
-            <FormRow kind="act" label="Sign in again" onPress={busy ? undefined : () => void act(() => connect(api, w, account.serverId, account.scope))} />
+            <FormRow kind="act" label="Sign in again" onPress={busy ? undefined : () => void act(() => signIn(account.serverId, account.scope))} />
           </List>
         )}
       </Stack>

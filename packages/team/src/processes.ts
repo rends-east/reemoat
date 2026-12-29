@@ -12,7 +12,7 @@ import { record } from "./history.js";
 import { LABEL_COLORS } from "./labels.js";
 import { announceProject, heldProject, progressed, seenHeldProject, shownProject, type Project } from "./projects.js";
 import { clean, newId, notFound, Refusal } from "./refusal.js";
-import { guest, need, requireSight, seesProject, sightOf, type Sight } from "./sight.js";
+import { guest, need, requireSight, seesProject, sightOf, taskCondition, type Sight } from "./sight.js";
 import { liveSquad } from "./squads.js";
 import { CATEGORIES, catalogue, createStatusIn, isFinal, liveStatuses, requireStatus, statusIcon, type Category, type Status } from "./statuses.js";
 import { stepBlock } from "./stepprompt.js";
@@ -345,21 +345,24 @@ export async function createProcess(feed: Feed, workspaceId: string, userId: str
   });
 }
 
-async function counts(db: pg.PoolClient, projectIds: string[]): Promise<{ status: string; count: number }[]> {
-  const { rows } = await db.query("SELECT status, count(*)::int AS count FROM tasks WHERE project_id = ANY($1) GROUP BY status ORDER BY status", [projectIds]);
+/** Every status the tasks are in, each counted over those `sight` sees. */
+async function counts(db: pg.PoolClient, sight: Sight, projectIds: string[]): Promise<{ status: string; count: number }[]> {
+  const params: unknown[] = [projectIds];
+  const seen = taskCondition(sight, params, "t.project_id");
+  const { rows } = await db.query(`SELECT t.status, count(*) FILTER (WHERE ${seen})::int AS count FROM tasks t WHERE t.project_id = ANY($1) GROUP BY t.status ORDER BY t.status`, params);
   return rows as { status: string; count: number }[];
 }
 
 /** What becomes of those projects' tasks when their process holds `keys`, in that order. */
-async function planned(db: pg.PoolClient, workspaceId: string, projectIds: string[], keys: string[], toDefault: boolean): Promise<TeamProcessPlan> {
-  const categories = new Map((await catalogue(db, workspaceId)).map((one) => [one.key, one.category]));
-  const all = await counts(db, projectIds);
+async function planned(db: pg.PoolClient, sight: Sight, projectIds: string[], keys: string[], toDefault: boolean): Promise<TeamProcessPlan> {
+  const categories = new Map((await catalogue(db, sight.workspaceId)).map((one) => [one.key, one.category]));
+  const all = await counts(db, sight, projectIds);
   const held = new Set(keys);
   const required = all
     .filter((one) => !held.has(one.status))
     .map((one) => ({ ...one, suggested: (toDefault ? undefined : keys.find((key) => categories.get(key) === categories.get(one.status))) ?? "todo" }));
   const sum = (list: { count: number }[]): number => list.reduce((total, one) => total + one.count, 0);
-  return { required, unchanged: all.filter((one) => held.has(one.status)), total: sum(all), affected: sum(required) };
+  return { required, unchanged: all.filter((one) => held.has(one.status) && one.count > 0), total: sum(all), affected: sum(required) };
 }
 
 /** Moves the tasks a change of process leaves outside it: no handoff, no run and no notice. */
@@ -426,7 +429,7 @@ export async function changeProcess(feed: Feed, workspaceId: string, userId: str
     const keys = steps.map((one) => one.status);
     const gone = new Set(before.steps.map((one) => one.status).filter((key) => !keys.includes(key)));
     const projectIds = used.map((one) => one.id);
-    const all = await planned(unit.db, workspaceId, projectIds, keys, isDefault);
+    const all = await planned(unit.db, sight, projectIds, keys, isDefault);
     // Only the steps that go ask for a mapping: what was outside the process already is left.
     const required = all.required.filter((one) => gone.has(one.status));
     const plan = { ...all, required, affected: required.reduce((total, one) => total + one.count, 0) };
@@ -526,7 +529,7 @@ export async function chosen(unit: Unit, sight: Sight, projectId: string, proces
   const process = await found(unit.db, workspaceId, processId ?? DEFAULT);
   const isDefault = process.id === DEFAULT;
   const keys = process.steps.map((one) => one.status);
-  const plan = await planned(unit.db, workspaceId, [projectId], keys, isDefault);
+  const plan = await planned(unit.db, sight, [projectId], keys, isDefault);
   if (dry) throw new Planned(plan);
   await unit.db.query("UPDATE projects SET process_id = $2 WHERE id = $1", [projectId, isDefault ? null : process.id]);
   await remap(unit, sight, [projectId], plan, mapping, keys);

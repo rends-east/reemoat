@@ -43,6 +43,11 @@ export function checkEmailAddress(raw: unknown): AddressCheck {
   if (at === 0) return { ok: false, message: "an email address needs something before the @" };
   if (at === address.length - 1) return { ok: false, message: "an email address needs a domain after the @" };
 
+  // Such a letter folds into a plain one, so two spellings would name one account.
+  if ([...address].some((character) => character.charCodeAt(0) > 0x7f && /^[a-z]/.test(character.toLowerCase()))) {
+    return { ok: false, message: "that email address is not one this server can use" };
+  }
+
   return { ok: true, address, folded: foldEmail(address) };
 }
 

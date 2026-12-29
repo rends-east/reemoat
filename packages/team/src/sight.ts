@@ -126,6 +126,8 @@ export function seenWorkspace<T extends { description: string; context: string }
 
 /** What a feed row keeps so that it can be judged when it is sent. */
 export interface Scope {
+  /** The folder a run waits for, and the one person it is told to. */
+  folder?: { to: string; path: string | null };
   /** The project of the task it speaks of. */
   project?: string | null;
   /** The projects that use a process, which is all a guest hears of. */
@@ -167,10 +169,10 @@ function seenAgent(sight: Sight, now: AgentReaders, data: any): unknown {
   const owner = now.ownerId === sight.userId;
   const administers = sight.role === "owner" || sight.role === "admin";
   const admitted = admits(now, sight.userId);
-  const may = { start: data.archived !== true && admitted, edit: owner || administers, access: owner, secrets: owner };
+  const may = { start: data.archived !== true && admitted, edit: owner || administers, access: owner, secrets: owner, words: owner };
   if (owner || administers || admitted) {
     const { args: _args, ...full } = data;
-    return { ...full, may };
+    return { ...full, cwd: owner ? full.cwd : null, ownFolder: full.ownFolder ?? full.cwd != null, may };
   }
   const { id, name, description = "", avatar = null, machineId, online, busy, archived } = data;
   return { id, name, description, avatar, machineId, online, busy, archived, may };
@@ -216,6 +218,7 @@ export function seenEvent(sight: Sight, projects: ReadonlySet<string>, kind: str
       return scope.from !== undefined && seesTask(scope.from) ? { kind: "task.gone", data: { id: data.id } } : HIDDEN;
     }
     case "run.changed":
+      if (data.waiting != null) data = { ...data, waiting: { ...data.waiting, folder: scope.folder?.to === sight.userId ? scope.folder.path : null } };
       return seesTask(scope.project ?? null) ? { kind, data: seenRun(sight, data) } : HIDDEN;
     case "run.events":
       return !outsider && seesTask(scope.project ?? null) ? { kind, data } : HIDDEN;

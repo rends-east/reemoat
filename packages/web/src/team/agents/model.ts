@@ -18,6 +18,7 @@ export function toldAgent(before: Agent | undefined, told: Partial<AgentDetail> 
 export const mayStart = (agent: Pick<Agent, "may">): boolean => agent.may?.start ?? true;
 
 export const mayOf = (agent: Pick<Agent, "may">): AgentMay => agent.may ?? { start: true, edit: false, access: false, secrets: false };
+export const mayWrite = (may: AgentMay): boolean => may.words ?? may.edit;
 
 export const isMine = (agent: Agent, me: string, machines: readonly { id: string; mine: boolean }[]): boolean =>
   agent.owner !== undefined ? agent.owner.id === me : machines.some((one) => one.mine && one.id === agent.machineId);

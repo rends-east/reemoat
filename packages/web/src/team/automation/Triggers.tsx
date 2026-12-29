@@ -1,7 +1,8 @@
 import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Segments, Stack, Text, TextArea } from "@reemoat/ui";
 import { Copy, Pencil, Power, RefreshCw, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { ApiError, errorText } from "../../http";
+import { ApiError } from "../../http";
+import { refusedWords } from "../ties";
 import { Button, DangerButton, FIELD, Icon, IconButton, TwoStep } from "../../ui/bits";
 import { VERBATIM_FIELD } from "../../ui/composing";
 import { RowActions } from "../../ui/kit/RowActions";
@@ -192,7 +193,7 @@ function TriggerForm({ autopilotId, kind: first, old, onClose }: { autopilotId: 
     } catch (cause) {
       setBusy(false);
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
-      else setError(errorText(cause));
+      else setError(refusedWords(cause));
     }
   };
 

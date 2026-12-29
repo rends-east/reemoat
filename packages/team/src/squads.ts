@@ -330,6 +330,14 @@ async function startable(db: pg.PoolClient, sight: Sight, agentId: unknown): Pro
   return agentId as string;
 }
 
+/** A change of what the squad's agents are told is for who may start the leader and every one of them. */
+async function needAll(db: pg.PoolClient, sight: Sight, squadId: string, leaderId: string): Promise<void> {
+  const { rows } = await db.query("SELECT a.id FROM squad_members m JOIN agents a ON a.id = m.member_id WHERE m.squad_id = $1 AND m.type = 'agent' AND NOT a.archived", [squadId]);
+  for (const agentId of new Set([leaderId, ...rows.map((one) => one.id as string)])) {
+    if ("reason" in (await mayStart(db, sight.workspaceId, agentId, sight.userId, null, false))) throw new Refusal(403, "invocation_not_allowed", "you may not start every agent of this squad");
+  }
+}
+
 async function join(db: pg.PoolClient, squadId: string, type: "agent" | "person", memberId: string, role: string): Promise<boolean> {
   const made = await db.query("INSERT INTO squad_members (squad_id, type, member_id, role) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", [squadId, type, memberId, role]);
   return made.rowCount !== 0;
@@ -365,6 +373,7 @@ export async function joinNew(unit: Unit, sight: Sight, squadId: string, agentId
   if (squad === undefined) throw badRequest("there is no such squad");
   if (!manages(sight, squad)) throw new Refusal(403, "forbidden", "you may not change this squad");
   await join(unit.db, squadId, "agent", agentId, "");
+  await needAll(unit.db, sight, squadId, squad.leader_id);
   await announce(unit, sight.workspaceId, squadId);
 }
 
@@ -421,6 +430,7 @@ export const changeSquad = (feed: Feed, workspaceId: string, actor: Actor, id: s
       await unit.db.query("UPDATE squad_members SET role = CASE WHEN member_id = $2 THEN 'leader' ELSE '' END WHERE squad_id = $1 AND type = 'agent' AND ((member_id = $2 AND role = '') OR (member_id = $3 AND role = 'leader'))", [id, leader, row.leader_id]);
       await handOver(unit, workspaceId, id, leader, false);
     }
+    if (instructions !== row.instructions || routing !== row.routing || leader !== row.leader_id) await needAll(unit.db, sight, id, leader);
     await announce(unit, workspaceId, id);
     return shown(unit.db, sight, id);
   });
@@ -440,8 +450,9 @@ function memberType(value: unknown): "agent" | "person" {
 }
 
 export const addMember = (feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
-  change(feed, workspaceId, actor, id, async (unit, sight) => {
+  change(feed, workspaceId, actor, id, async (unit, sight, row) => {
     await enlist(unit.db, sight, id, body);
+    if (body["type"] === "agent") await needAll(unit.db, sight, id, row.leader_id);
     await announce(unit, workspaceId, id);
     return shown(unit.db, sight, id);
   });
@@ -466,10 +477,12 @@ export const readSquadAvatar = (pool: pg.Pool, workspaceId: string, actor: Actor
   });
 
 export const changeMember = (feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
-  change(feed, workspaceId, actor, id, async (unit, sight) => {
+  change(feed, workspaceId, actor, id, async (unit, sight, row) => {
     const type = memberType(body["type"]);
     const role = sized(body["role"], "role", ROLE_MAX);
     if (!isId(body["id"])) throw notFound();
+    const before = await unit.db.query("SELECT role FROM squad_members WHERE squad_id = $1 AND type = $2 AND member_id = $3", [id, type, body["id"]]);
+    if (type === "agent" && before.rows[0] !== undefined && before.rows[0].role !== role) await needAll(unit.db, sight, id, row.leader_id);
     const made = await unit.db.query("UPDATE squad_members SET role = $4 WHERE squad_id = $1 AND type = $2 AND member_id = $3", [id, type, body["id"], role]);
     if (made.rowCount === 0) throw notFound();
     await announce(unit, workspaceId, id);

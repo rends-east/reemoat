@@ -25,6 +25,9 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+- An account's key, address, name, password, sign-ins and deletion ask for the second step where one is on, and for Google where there is no password. Confirming a new account from another browser asks for the password chosen at sign-up.
+- In a team, what an agent is told is written by who may start it: an autopilot, a wake-up and a squad change hands with their words, an agent's instructions are its machine's owner's, and a project's new lead agent begins a chat of its own.
+- In a team, removing somebody ends the join link and the invitations they sent, and an agent's folder and invitations are shown to fewer people.
 - In a team, comments and chats are written as they look, a link keeps the words you gave it, `@` offers tasks, documents and projects there too, agents name a document by a link to it, and Enter sends a comment (Shift+Enter is a new line).
 - In a team, an agent asks up to ten questions at once, with described and recommended options and an answer in one's own words; you answer in part, with a note, or dismiss them, and whom a question waits for hears of it in the inbox.
 - In a team, an inbox row is snoozed to a typed or offered time, shows a card under a resting pointer, has its acts on the right button and on the task it opened, and every act can be undone; Display sets how the inbox is drawn.

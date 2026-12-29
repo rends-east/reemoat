@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { actorSight, enterActor, type Actor } from "./actor.js";
+import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
 import type { Feed, Unit } from "./feed.js";
 import { notFound, Refusal } from "./refusal.js";
 import { need, sightOf, type Scope, type Sight } from "./sight.js";
@@ -36,6 +36,32 @@ export const sees = (view: DocView, row: pg.QueryResultRow): boolean => row.visi
 export async function personSees(db: pg.PoolClient, workspaceId: string, userId: string, doc: { visibility: string; owner_id: string | null }): Promise<boolean> {
   const sight = await sightOf(db, workspaceId, userId);
   return sight !== null && sight.role !== "guest" && (doc.visibility === "workspace" || doc.owner_id === userId);
+}
+
+const HELD = /attachment:\/\/([\w-]+)/g;
+
+const staff = (view: DocView): boolean => view.sight.role === "owner" || view.sight.role === "admin";
+
+/** Records the document files `text` shows, of those its writer may already read. */
+export async function holdFiles(db: pg.PoolClient, view: DocView, docId: string, text: string): Promise<void> {
+  const named = [...new Set([...text.matchAll(HELD)].map((found) => found[1] as string))];
+  if (named.length === 0) return;
+  const by = authorOf(view.actor);
+  const params: unknown[] = [docId, named, view.sight.workspaceId, by.type, by.id, view.userId, staff(view)];
+  await db.query(
+    "INSERT INTO doc_files (file_id, doc_id) SELECT f.id, $1 FROM files f WHERE f.id = ANY($2) AND f.workspace_id = $3 AND f.kept AND (" +
+      "(f.by_type = $4 AND f.by_id = $5) OR (f.by_type = 'person' AND f.by_id = $6) " +
+      `OR EXISTS (SELECT 1 FROM doc_files x JOIN docs d ON d.id = x.doc_id WHERE x.file_id = f.id AND ${visible(view, params, "d")}) ` +
+      "OR ($7::boolean AND NOT EXISTS (SELECT 1 FROM doc_files x WHERE x.file_id = f.id))) ON CONFLICT DO NOTHING",
+    params,
+  );
+}
+
+/** A document's file is read by who sees a document holding it; one no document holds, by staff. Its sender is not asked here. */
+export async function seesDocFile(db: pg.PoolClient, sight: Sight, actor: Actor, fileId: string): Promise<boolean> {
+  const { rows } = await db.query("SELECT d.visibility, d.owner_id FROM doc_files x JOIN docs d ON d.id = x.doc_id WHERE x.file_id = $1", [fileId]);
+  const view: DocView = { sight, actor, userId: actor.userId, own: actor.run === null || actor.run.ownerId === actor.userId };
+  return rows.length === 0 ? staff(view) : rows.some((row) => sees(view, row));
 }
 
 /** A feed row of a workspace item reaches every member but guests, of a private one its owner. */

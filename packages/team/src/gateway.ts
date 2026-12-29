@@ -2,7 +2,7 @@ import type pg from "pg";
 import { cutToolResult, scrubbed, TEAM_TOOL_ANSWER_BYTES } from "@reemoat/protocol";
 import type { Apps } from "./accounts.js";
 import type { Actor } from "./actor.js";
-import { classOf, type AppClass } from "./appclass.js";
+import { classOf, hinted, type AppClass } from "./appclass.js";
 import { RUN_PROJECT, usableAccount } from "./connects.js";
 import { linkState } from "./consent.js";
 import { transaction } from "./db.js";
@@ -17,6 +17,8 @@ import type { Vault } from "./secrets.js";
 const METHODS = new Set(["initialize", "ping", "notifications/initialized", "tools/list", "tools/call"]);
 const CALL_MS = 60_000;
 const SESSIONS_MAX = 5_000;
+const LIST_PAGES = 5;
+const TOOLS_KNOWN = 2_000;
 const AT_ONCE = 16;
 /** A shorter value would take ordinary words out of every answer. */
 const SECRET_MIN = 4;
@@ -89,6 +91,8 @@ const eventData = (event: string): string =>
 export class Gateway {
   private readonly sessions = new Map<string, { session: string | null; version: string | null }>();
   private readonly busy = new Map<string, number>();
+  /** What each tool of an account's app last said of itself. */
+  private readonly hints = new Map<string, Map<string, unknown>>();
   /** When each account's calls of the last minute were. */
   private readonly recent = new Map<string, number[]>();
 
@@ -127,7 +131,7 @@ export class Gateway {
     const app = row.kind === "app" ? await this.appOf(actor, row) : null;
     const params = message["params"];
     const tool = method === "tools/call" && isRecord(params) && typeof params["name"] === "string" ? params["name"] : null;
-    const kind: AppClass = classOf(tool ?? "", isRecord(params) ? params["arguments"] : undefined);
+    let kind: AppClass = classOf(tool ?? "", isRecord(params) ? params["arguments"] : undefined);
     const note = (outcome: "ok" | "error" | "blocked" | "rate_limited"): Promise<unknown> =>
       app === null || method !== "tools/call"
         ? Promise.resolve()
@@ -185,23 +189,50 @@ export class Gateway {
         }
         if (app.personal) await this.pool.query("UPDATE runs SET personal = true WHERE id = $1 AND NOT personal", [run.id]);
         reach = now.reach;
-        try {
-          reply = await this.forward(reach, sent, signal);
-        } catch (error) {
-          if (!(error instanceof Refused) || error.status !== 401) throw error;
-          now = await signed(now.access);
-          if (now === null) {
-            await note("error");
-            return told(app.missing);
-          }
-          reach = now.reach;
+        /** Undefined where the account can no longer be signed in with. */
+        const over = async (message: Rpc): Promise<Rpc | null | undefined> => {
           try {
-            reply = await this.forward(reach, sent, signal);
-          } catch (again) {
-            if (again instanceof Refused && again.status === 401) await this.apps.expire(app.accountId!);
-            throw again;
+            return await this.forward(reach, message, signal);
+          } catch (error) {
+            if (!(error instanceof Refused) || error.status !== 401) throw error;
+            now = await signed(now!.access);
+            if (now === null) return undefined;
+            reach = now.reach;
+            try {
+              return await this.forward(reach, message, signal);
+            } catch (again) {
+              if (again instanceof Refused && again.status === 401) await this.apps.expire(app.accountId!);
+              throw again;
+            }
+          }
+        };
+        const missing = async (): Promise<GatewayAnswer> => {
+          await note("error");
+          return told(app.missing);
+        };
+        const listed = `${serverId} ${app.accountId}`;
+        if (method === "tools/call" && tool !== null && kind === "read") {
+          // Asked only where the answer decides: the app's list is read once, then remembered.
+          if (!allows(app, "write") && this.hints.get(listed)?.has(tool) !== true) {
+            let cursor: unknown;
+            for (let page = 0; page < LIST_PAGES; page += 1) {
+              const read = await over({ jsonrpc: "2.0", id: `hints-${page}`, method: "tools/list", params: cursor === undefined ? {} : { cursor } });
+              if (read === undefined) return missing();
+              const result = read?.["result"];
+              this.learn(listed, result);
+              cursor = isRecord(result) ? result["nextCursor"] : undefined;
+              if (typeof cursor !== "string" || this.hints.get(listed)?.has(tool) === true) break;
+            }
+          }
+          kind = hinted(kind, this.hints.get(listed)?.get(tool));
+          if (!allows(app, kind)) {
+            await note("blocked");
+            return told(`blocked: this agent may not ${kind} through this account`);
           }
         }
+        const said = await over(sent);
+        if (said === undefined) return missing();
+        reply = said;
       }
       if (id === undefined) return { body: null };
       if (reply === null) {
@@ -217,7 +248,8 @@ export class Gateway {
       }
       let result = method === "tools/call" ? cutToolResult(shown["result"]) : shown["result"];
       if (app !== null && method === "tools/list" && isRecord(result) && Array.isArray(result["tools"])) {
-        result = { ...result, tools: result["tools"].filter((one) => isRecord(one) && typeof one["name"] === "string" && allows(app, classOf(one["name"]))) };
+        this.learn(`${serverId} ${app.accountId}`, result);
+        result = { ...result, tools: result["tools"].filter((one) => isRecord(one) && typeof one["name"] === "string" && allows(app, hinted(classOf(one["name"]), one["annotations"]))) };
       }
       const body = { jsonrpc: "2.0", id, result };
       const large = Buffer.byteLength(JSON.stringify(body)) > TEAM_TOOL_ANSWER_BYTES;
@@ -232,6 +264,14 @@ export class Gateway {
       if (left === 0) this.busy.delete(run.id);
       else this.busy.set(run.id, left);
     }
+  }
+
+  private learn(listed: string, result: unknown): void {
+    if (!isRecord(result) || !Array.isArray(result["tools"])) return;
+    const known = this.hints.get(listed) ?? new Map<string, unknown>();
+    for (const one of result["tools"]) if (isRecord(one) && typeof one["name"] === "string" && known.size < TOOLS_KNOWN) known.set(one["name"], one["annotations"]);
+    if (!this.hints.has(listed) && this.hints.size >= SESSIONS_MAX) this.hints.delete(this.hints.keys().next().value!);
+    this.hints.set(listed, known);
   }
 
   /** Who the run acts for must still be able to start the agent; then whose account the link names, if it may be used. */

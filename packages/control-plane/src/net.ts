@@ -1,6 +1,22 @@
+import { isIPv6 } from "node:net";
+
 // The caller's address keys the throttles, so x-forwarded-for is believed only as far as REEMOAT_CP_TRUSTED_PROXY_HOPS says.
 
 export const MAX_ADDRESS_CHARS = 64;
+
+/** What a counter counts for an address: an IPv6 one by its /64, any other as it is. What is recorded and shown stays whole. */
+export function countedAddress(address: string): string {
+  const bare = address.split("%", 1)[0] ?? "";
+  if (!isIPv6(bare)) return address;
+  // The URL parser writes one spelling: lower case, no dotted tail, one "::".
+  const [head = "", tail] = new URL(`http://[${bare}]`).hostname.slice(1, -1).split("::");
+  const left = head === "" ? [] : head.split(":");
+  const right = tail === undefined || tail === "" ? [] : tail.split(":");
+  const groups = [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right];
+  // An IPv4 address written as an IPv6 one is that one address.
+  if (groups.slice(0, 5).every((group) => group === "0") && groups[5] === "ffff") return groups.slice(6).join(":");
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}
 
 /** Zero ignores x-forwarded-for. Behind a TLS proxy that puts every caller in one throttle bucket, so install asks and main.ts warns. */
 export const DEFAULT_TRUSTED_PROXY_HOPS = 0;

@@ -126,6 +126,7 @@ function migrate(db: DatabaseSync): void {
   addColumn(db, apiKeys.has("expires_at"), "ALTER TABLE api_keys ADD COLUMN expires_at INTEGER");
   addColumn(db, apiKeys.has("scopes"), "ALTER TABLE api_keys ADD COLUMN scopes TEXT");
   addColumn(db, apiKeys.has("workspace_id"), "ALTER TABLE api_keys ADD COLUMN workspace_id TEXT");
+  addColumn(db, columnsOf("PRAGMA table_info(pending_registrations)").has("claim_hash"), "ALTER TABLE pending_registrations ADD COLUMN claim_hash TEXT");
   addColumn(db, userSessions.has("device_id"), "ALTER TABLE user_sessions ADD COLUMN device_id TEXT");
   addColumn(
     db,

@@ -29,7 +29,7 @@ export interface Declared {
   runId: string;
   online: boolean;
   canControl: boolean;
-  items: { repo: string; name: string; label: string; start: string }[];
+  items: { repo: string; name: string; label: string; start: string; stop?: string }[];
 }
 
 export interface LaunchCommand {
@@ -37,6 +37,8 @@ export interface LaunchCommand {
   action: LaunchAction;
   status: "pending" | "succeeded" | "failed" | "expired";
   error: string;
+  /** "launch_changed": the file's commands are not those last shown. */
+  code?: string;
   machineId: string;
   repo: string;
   name: string;

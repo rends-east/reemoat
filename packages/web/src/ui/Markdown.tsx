@@ -310,6 +310,9 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
       : null;
   const record = access === null || message === null ? null : access.latest(message.fromSeq, command);
 
+  // What can be run is drawn wrapped, so none of it stands off the screen.
+  const runs = (verdict !== null && verdict.kind !== "hidden") || elsewhere !== null;
+
   const run = (): void => {
     if (access === null || message === null || verdict?.kind !== "ready" || starting) return;
     setStarting(true);
@@ -352,7 +355,7 @@ function CodeBlock({ text, language }: { text: string; language: string | null }
             </button>
           </span>
         </div>
-        <pre className="overflow-x-auto bg-raised p-2.5 font-mono text-xs">
+        <pre className={`bg-raised p-2.5 font-mono text-xs ${runs ? "whitespace-pre-wrap wrap-anywhere" : "overflow-x-auto"}`}>
           {html === null || !text.startsWith(html.source) ? (
             <code>{text}</code>
           ) : (

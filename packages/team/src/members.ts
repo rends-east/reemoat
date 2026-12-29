@@ -165,8 +165,22 @@ async function requireAnotherOwner(db: pg.PoolClient, workspaceId: string, membe
   if (rows[0].n < 2) throw new Refusal(400, "last_owner", "a workspace keeps at least one owner");
 }
 
-async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member, tell: Tell): Promise<void> {
+const RANK: Record<Role, number> = { guest: 0, member: 1, admin: 2, owner: 3 };
+const invites = (role: Role): boolean => role === "owner" || role === "admin";
+
+/** The join link and waiting invitations that end with somebody's place; `left` is the role they keep, null where they are put out. */
+async function endInvites(db: pg.PoolClient, workspaceId: string, member: Member, left: Role | null, putOut: boolean): Promise<void> {
+  if (putOut) await db.query("DELETE FROM links WHERE workspace_id = $1", [workspaceId]);
+  else {
+    const higher = left === null ? [] : (Object.keys(RANK) as Role[]).filter((role) => RANK[role] > RANK[left]);
+    await db.query("DELETE FROM links WHERE workspace_id = $1 AND (created_by = $2 OR role = ANY($3))", [workspaceId, member.userId, higher]);
+  }
+  if (left === null || (invites(member.role) && !invites(left))) await db.query("DELETE FROM invitations WHERE workspace_id = $1 AND invited_by = $2 AND state = 'pending'", [workspaceId, member.userId]);
+}
+
+async function expel(feed: Feed, unit: Unit, workspaceId: string, member: Member, tell: Tell, putOut = false): Promise<void> {
   await requireAnotherOwner(unit.db, workspaceId, member);
+  await endInvites(unit.db, workspaceId, member, null, putOut);
   await depart(unit, workspaceId, member.userId, tell);
   await unassign(unit, workspaceId, member.userId);
   await dropPersonProperties(unit, workspaceId, member.userId);
@@ -197,7 +211,7 @@ export async function removeMember(feed: Feed, workspaceId: string, userId: stri
     need(sight, "owner", "admin");
     const member = await held(unit.db, workspaceId, gone);
     if (member.role === "owner") need(sight, "owner");
-    await expel(feed, unit, workspaceId, member, tell);
+    await expel(feed, unit, workspaceId, member, tell, gone !== userId);
   });
 }
 
@@ -211,6 +225,7 @@ export async function changeRole(feed: Feed, workspaceId: string, userId: string
     const wanted = role === "guest" ? await requireProjects(unit.db, sight, projects) : null;
     const changed = role !== member.role;
     if (changed) await unit.db.query("UPDATE members SET role = $3, pinned_at = CASE WHEN $3 <> 'guest' THEN pinned_at END WHERE workspace_id = $1 AND user_id = $2", [workspaceId, whom, role]);
+    if (changed && RANK[role] < RANK[member.role]) await endInvites(unit.db, workspaceId, member, role, false);
     if (changed && role === "guest") {
       await depart(unit, workspaceId, whom, tell);
       await dropPersonViews(unit, workspaceId, whom, false);

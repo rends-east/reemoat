@@ -5292,6 +5292,15 @@ what every new computer does, so it is not asked for; a machine's own lock refus
 **An admin's sign-in can point the server's mail at a host of its own** and read the reset it then asks
 for, so it is still worth the server. Whoever reads the mailbox still has the account (Q1.310).
 
+**Amended 2026-12-30: one proof, not always the password.** With a second step on, a password alone still
+made a key, changed the address and deleted the account, and an account that signs in with Google or a
+passkey proved nothing at all. `prove` now decides for every one of these acts: a factor where one is on,
+else the password, else Google, else (an account with none) the credential itself. Renaming joined the
+list, since the name is what one signs in with. What was checked before a wait is checked again after it, in
+the same synchronous stretch as the write: a password changed meanwhile refuses the sign-in or the key it
+would have made. A sign-up is confirmed by the browser or the password that asked for it, and one request's
+link never makes another's account.
+
 **Status.** Current. Reverses Q1.630. `relaycheck.password-proof.ts` drives every act as a session and as
 a key, without a password, with a wrong one and with the right one; `cpctl` prompts where a route asks.
 

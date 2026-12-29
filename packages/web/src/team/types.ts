@@ -47,7 +47,7 @@ export interface Run {
   movedTo?: string | null;
   logCleared?: { at: number; by: string } | null;
   /** While another run holds the folder; neither is told to a guest. */
-  waiting?: { folder: string; by: string | null } | null;
+  waiting?: { folder: string | null; by: string | null } | null;
   handover?: { branch: string | null; commits: number; leftovers: string | null; kept: string | null } | null;
   /** What stands in the run's own folder at its end; not told to a guest. */
   repositories?: TeamRunRepository[] | null;
@@ -135,6 +135,8 @@ export interface AgentMay {
   edit: boolean;
   access: boolean;
   secrets: boolean;
+  /** Instructions and starters are written by the machine's owner; absent from an older server. */
+  words?: boolean;
 }
 
 export type AgentAvatarValue = { emoji: string } | { image: string } | null;
@@ -154,6 +156,8 @@ export interface Agent {
   harness: string;
   /** Null: a folder of its own for each task. */
   cwd: string | null;
+  /** It works in a folder of its own, which only the machine's owner is told. */
+  ownFolder?: boolean;
   instructions: string;
   online: boolean;
   busy: boolean;

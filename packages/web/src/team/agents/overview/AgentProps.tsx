@@ -75,8 +75,9 @@ export function AgentProps({ agent, detail, week }: { agent: Agent; detail: Agen
           <PropRow name="Runtime">{runtime === "" ? "None" : runtime}</PropRow>
           {detail.model !== undefined && <PropRow name="Model"><Pick agent={detail} field="model" /></PropRow>}
           {detail.effort !== undefined && <PropRow name="Effort"><Pick agent={detail} field="effort" /></PropRow>}
+          {/* Another's folder is not told: nothing is said of it. */}
           {!detail.cwd ? (
-            <PropRow name="Folder">One for each task</PropRow>
+            detail.ownFolder !== true && mayOf(detail).secrets && <PropRow name="Folder">One for each task</PropRow>
           ) : (
             <>
               <PropRow name="Folder" title={detail.cwd}><span className="truncate">{shortFolder(detail.cwd)}</span></PropRow>

@@ -11,7 +11,7 @@ import { CAUSE_WORD, RUN_WORD } from "../../task/RunBlock";
 import type { Agent, AgentDetail } from "../../types";
 import { AgentAvatar } from "../Avatar";
 import { Restore } from "../Restore";
-import { mayOf, readyWords } from "../model";
+import { mayOf, mayWrite, readyWords } from "../model";
 import { AgentProps } from "./AgentProps";
 import { firstLines, nowOf, weekOf, type Section as SectionName } from "./model";
 import { useRuns } from "./useRuns";
@@ -152,7 +152,7 @@ export function Overview({ agent, detail, docked }: { agent: Agent; detail: Agen
                 </List>
               )}
             </Section>
-            <Section title="Instructions" action={<Go id={agent.id} to="instructions">{may.edit && !archived ? "Edit" : "View"}</Go>}>
+            <Section title="Instructions" action={<Go id={agent.id} to="instructions">{mayWrite(may) && !archived ? "Edit" : "View"}</Go>}>
               {text !== null && text.lines.length > 0 ? (
                 <List><ListRow title={<Text tone="muted" wrap><span className="whitespace-pre-line">{text.lines.join("\n")}{text.more ? "\n…" : ""}</span></Text>} /></List>
               ) : (

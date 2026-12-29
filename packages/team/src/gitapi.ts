@@ -126,6 +126,8 @@ export interface PullData {
   /** Null for a fork that is gone. */
   headRepo: string | null;
   author: string;
+  /** The host says the author is the repository's owner, member or collaborator. */
+  insider?: boolean;
   createdAt: number;
   updatedAt: number;
   mergedAt: number | null;
@@ -158,6 +160,7 @@ export function pullOf(value: unknown, repository: unknown): PullData | null {
     headSha: word(head["sha"], 64),
     headRepo: repoName(fields(head["repo"])["full_name"]),
     author: word(fields(one["user"])["login"]),
+    insider: ["OWNER", "MEMBER", "COLLABORATOR"].includes(word(one["author_association"])),
     createdAt: moment(one["created_at"]) ?? updatedAt,
     updatedAt,
     mergedAt,

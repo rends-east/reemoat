@@ -87,6 +87,12 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   const open = (await api(ann, "POST", "/projects", { name: "open" })).body.id as string;
   await api(ann, "PATCH", `/members/${cat.id}`, { role: "guest", projects: [open] });
   const closed = (await api(bob, "POST", "/projects", { name: "closed", access: "private" })).body.id as string;
+  const bobsMac = w.machine(bob, "other");
+  const bobsLink = await Tape.open(`${w.url}/team/v1/machine/link`, bobsMac.key);
+  bobsLink.send({ type: "hello", protocol: 1, version: "0", harnesses: [{ id: "claude", name: "Claude" }], holding: [] });
+  await bobsLink.wait((message) => message.type === "welcome");
+  bobsLink.close();
+  const bobs = (await api(bob, "POST", "/agents", { name: "Bobs", machineId: bobsMac.id, harness: "claude", cwd: "/tmp/x" })).body.id as string;
 
   const dial = async (automations = true): Promise<Tape> => {
     const tape = await Tape.open(`${w.url}/team/v1/machine/link`, mac.key);
@@ -145,7 +151,9 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   }
   check("another member reads it and changes nothing", [(await read(daily.id, dan)).autopilot?.may, code(await api(dan, "PATCH", `/autopilots/${daily.id}`, { title: "x" })), code(await press(dan, daily.id)), code(await api(dan, "DELETE", `/autopilots/${daily.id}`))], [{ change: false, collaborate: false }, [403, "autopilot_forbidden"], [403, "autopilot_trigger_forbidden"], [403, "autopilot_forbidden"]]);
   check("a helper is let in, not a guest, and lets nobody in", [(await api(bob, "POST", `/autopilots/${daily.id}/collaborators`, { userId: dan.id })).status, (await api(bob, "POST", `/autopilots/${daily.id}/collaborators`, { userId: dan.id })).status, (await api(bob, "POST", `/autopilots/${daily.id}/collaborators`, { userId: cat.id })).status, (await api(dan, "PATCH", `/autopilots/${daily.id}`, { title: "Swept" })).status, code(await api(dan, "POST", `/autopilots/${daily.id}/collaborators`, { userId: eve.id }))], [204, 204, 400, 200, [403, "autopilot_forbidden"]]);
-  const hidden = await make(bob, { title: "HIDDENPILOT", projectId: closed });
+  const refusedThere = await make(bob, { title: "x", projectId: closed });
+  check("none is made where its agent may not work", code(refusedThere), [403, "invocation_not_allowed"]);
+  const hidden = await make(bob, { title: "HIDDENPILOT", projectId: closed, assignee: { type: "agent", id: bobs } });
   check("one in a hidden project is not there", [hidden.id !== undefined, (await api(ann, "GET", `/autopilots/${hidden.id}`)).status, JSON.stringify((await api(ann, "GET", "/autopilots")).body).includes("HIDDEN")], [true, 404, false]);
   const wrong = [{ title: "" }, { mode: "sometimes" }, { prompt: "" }, { assignee: { type: "agent", id: "a_none" } }, { subscribers: ["u_none"] }, { mode: "create_task", taskTitle: "x {{name}}" }, { quiet: { start: "9:00", end: "10:00", timezone: "UTC" } }, { quiet: { start: "10:00", end: "10:00", timezone: "UTC" } }, { quiet: { start: "10:00", end: "11:00" } }];
   check("what makes no sense is refused", (await Promise.all(wrong.map((one) => make(ann, one)))).map((one) => one.status), Array(wrong.length).fill(400));
@@ -305,7 +313,9 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   const list = (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries`)).body;
   const rejected = list.deliveries.find((each: any) => each.status === "rejected");
   const accepted = list.deliveries.find((each: any) => each.id === took.body.deliveryId);
-  check("each knock is on record, what was refused without its words", [list.total, rejected?.code, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries/${rejected.id}`)).body.body ?? null, accepted.body ?? null, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries/${accepted.id}`)).body.body?.issue?.title], [10, "invalid_signature", null, null, "it <b>broke</b>"]);
+  check("each knock is on record, what was refused without its words", [list.total, rejected?.code, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries/${rejected.id}`)).body.body ?? null, accepted.body ?? null, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries/${accepted.id}`)).body.body?.issue?.title], [9, "invalid_signature", null, null, "it <b>broke</b>"]);
+  const same = (await knock(hook.path, opened, { ...issue, "x-github-delivery": "d9", "x-hub-signature-256": sign(text) })).body;
+  check("a signed body taken once is not taken again under another name", [same.deliveryId === took.body.deliveryId, same.fireId === took.body.fireId, (await api(bob, "GET", `/autopilots/${hooked.id}/deliveries`)).body.total], [true, true, 9]);
   const resend = await api(ann, "POST", `/autopilots/${hooked.id}/deliveries/${accepted.id}/replay`, {}, { "idempotency-key": "r1" });
   const twice = await api(ann, "POST", `/autopilots/${hooked.id}/deliveries/${accepted.id}/replay`, {}, { "idempotency-key": "r1" });
   check("one is sent again, once, and by who may", [resend.status, resend.body.replayOf, twice.body.id === resend.body.id, code(await api(bob, "POST", `/autopilots/${hooked.id}/deliveries/${accepted.id}/replay`, {})), (await api(ann, "POST", `/autopilots/${hooked.id}/deliveries/${rejected.id}/replay`, {})).status], [202, accepted.id, true, [403, "autopilot_forbidden"], 400]);
@@ -320,7 +330,8 @@ async function autopilots(w: World, clock: Hands): Promise<void> {
   const moved = (await api(ann, "POST", `/autopilots/${hooked.id}/triggers/${hook.id}/rotate-key`)).body;
   check("a new address, and the old is gone", [moved.path !== hook.path, await raw(hook.path, text), await raw(moved.path, text, { ...issue, "x-hub-signature-256": sign(text) })], [true, 404, 200]);
   await api(ann, "PATCH", `/autopilots/${hooked.id}`, { status: "paused" });
-  const late = (await knock(moved.path, opened, { ...issue, "x-hub-signature-256": sign(text) })).body;
+  const fresh = { ...opened, number: 2 };
+  const late = (await knock(moved.path, fresh, { ...issue, "x-hub-signature-256": sign(JSON.stringify(fresh)) })).body;
   check("paused, a knock is only noted", [late.status, late.code, late.fireId ?? null], ["ignored", "autopilot_paused", null]);
   await api(ann, "PUT", `/autopilots/${hooked.id}/triggers/${hook.id}/secret`, { secret: "" });
   await api(ann, "PATCH", `/autopilots/${hooked.id}`, { status: "active" });

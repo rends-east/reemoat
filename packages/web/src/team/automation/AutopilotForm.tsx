@@ -1,7 +1,8 @@
 import { Button, CopyButton, Foot, FootActs, FormGroup, FormRow, Notice, QuietPick, Segments, Stack, Text } from "@reemoat/ui";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { ApiError, errorText } from "../../http";
+import { ApiError } from "../../http";
+import { refusedWords } from "../ties";
 import { IconButton } from "../../ui/bits";
 import { toast } from "../../ui/Toast";
 import { readDraft, writeDraft } from "../board/draft";
@@ -112,8 +113,8 @@ export function AutopilotForm({ template = null, editing = null }: { template?: 
       setBusy(false);
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
       else {
-        setError(errorText(cause));
-        toast("error", errorText(cause));
+        setError(refusedWords(cause));
+        toast("error", refusedWords(cause));
       }
     }
   };

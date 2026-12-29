@@ -126,7 +126,7 @@ export async function live(w: World): Promise<void> {
     check("no agent is made on it", (await w.call(mover, "POST", `/workspaces/${room}/agents`, { name: "Late", machineId: rig.id, harness: "claude", cwd: "/tmp/x" })).status >= 400, true);
     check("the agent that lives there is still named", (await w.call(mover, "GET", `/workspaces/${room}/agents`)).body.agents.some((one: any) => one.id === agent), true);
     rigged.wire.mend();
-    check("linking again brings it back", (await until(async () => (await list()).length === 1, 15_000)) === true, true);
+    check("linking again by itself does not bring it back", (await until(async () => (await list()).length === 1, 4_000)) === true, false);
   } finally {
     await rigged.close();
   }

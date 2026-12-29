@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type pg from "pg";
 import {
   parseMachineMessage,
   TEAM_CLOSE_MALFORMED,
+  TEAM_CLOSE_REMOVED,
   TEAM_CLOSE_SUPERSEDED,
   TEAM_MAX_MESSAGE_BYTES,
   type TeamKeptCopy,
@@ -276,7 +278,8 @@ export class Hub {
       }
       // Marked last, so a removal that failed half way can be asked again.
       await settleRuns(feed, machineId, null, this.tell);
-      await pool.query("UPDATE machines SET removed_at = $2 WHERE id = $1", [machineId, Date.now()]);
+      // An empty hash is a key never seen: the next one to greet is taken for the removed one.
+      await pool.query("UPDATE machines SET removed_at = $2, key_hash = COALESCE(key_hash, '') WHERE id = $1", [machineId, Date.now()]);
       await pool.query("DELETE FROM machine_plans WHERE machine_id = $1", [machineId]);
       await pool.query("DELETE FROM project_places WHERE machine_id = $1", [machineId]);
       await cancelQueuedOn(feed, machineId, this.tell);
@@ -297,6 +300,11 @@ export class Hub {
     const { pool, feed } = this.options;
     const { machine, socket } = link;
     if (socket.readyState !== WebSocket.OPEN) return;
+    // A removed machine comes back only with another key, which takes its owner enrolling it again.
+    const keyHash = createHash("sha256").update(link.key).digest("base64");
+    const gone = (await pool.query("SELECT key_hash FROM machines WHERE id = $1 AND removed_at IS NOT NULL", [machine.id])).rows[0];
+    if (gone?.key_hash === "") await pool.query("UPDATE machines SET key_hash = $2 WHERE id = $1", [machine.id, keyHash]);
+    if (gone?.key_hash === "" || gone?.key_hash === keyHash) return socket.close(TEAM_CLOSE_REMOVED, "this machine was removed");
     const harnesses = hello.harnesses.map((one) => ({ id: clean(one.id), name: clean(one.name) }));
     await pool.query("DELETE FROM machine_plans WHERE machine_id = $1 AND EXISTS (SELECT 1 FROM machines WHERE id = $1 AND owner_id <> $2)", [machine.id, machine.ownerId]);
     // A computer that changed hands does not get the earlier owner's secrets.
@@ -317,7 +325,7 @@ export class Hub {
         await settleApprovals(unit, agent.workspace_id, agent.id, { type: "person", id: machine.ownerId }, true);
       });
     }
-    await pool.query("UPDATE machines SET says = $2, builder = $3 WHERE id = $1", [machine.id, hello.says === true, hello.builder === true]);
+    await pool.query("UPDATE machines SET says = $2, builder = $3, key_hash = $4 WHERE id = $1", [machine.id, hello.says === true, hello.builder === true, keyHash]);
     await unsaid(feed, machine.id);
     const older = this.links.get(machine.id);
     this.links.set(machine.id, link);

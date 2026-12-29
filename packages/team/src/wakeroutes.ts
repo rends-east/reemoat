@@ -58,7 +58,7 @@ export function wakeupRoutes<E extends import("hono").Env>(app: Hono<E>, { pool,
   });
   app.put(`${W}/wakeups/:k`, async (c) => c.json(await saveWakeup(feed, await member(c), actor(c), { replace: k(c) }, await body(c), tell)));
   app.patch(`${W}/wakeups/:k/instruction`, async (c) => {
-    await changeInstruction(feed, await member(c), actor(c), k(c), await body(c));
+    await changeInstruction(feed, await member(c), actor(c), k(c), await body(c), tell);
     return c.body(null, 204);
   });
   app.post(`${W}/wakeups/:k/disable`, async (c) => c.json(await disableWakeup(feed, await member(c), actor(c), k(c), tell)));

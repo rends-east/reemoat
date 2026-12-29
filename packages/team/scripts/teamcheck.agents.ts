@@ -53,9 +53,9 @@ async function page(w: World, db: pg.Client): Promise<void> {
 
   // Who reads what.
   const [his, hers, listed] = [(await read(bob)).body, (await read(ann)).body, (await read(cat)).body];
-  check("its owner sees all of it but the values", [made.status, his.args, his.envKeys, his.may, his.ready?.state, his.owner?.id], [201, ["--verbose", `--api-key=${ARG}`], 2, { start: true, edit: true, access: true, secrets: true }, "ok", bob.id]);
-  check("an admin sees its arguments with the secret covered, and may not start it", [hers.args?.[0], JSON.stringify(hers).includes("ARGSECRET"), hers.may, hers.instructions], ["--verbose", false, { start: false, edit: true, access: false, secrets: false }, "INSTRUCT"]);
-  check("one let in sees it and changes nothing", [listed.may, JSON.stringify(listed).includes("ARGSECRET")], [{ start: true, edit: false, access: false, secrets: false }, false]);
+  check("its owner sees all of it but the values", [made.status, his.args, his.envKeys, his.may, his.ready?.state, his.owner?.id], [201, ["--verbose", `--api-key=${ARG}`], 2, { start: true, edit: true, access: true, secrets: true, words: true }, "ok", bob.id]);
+  check("an admin sees its arguments with the secret covered, and may not start it", [hers.args?.[0], JSON.stringify(hers).includes("ARGSECRET"), hers.may, hers.instructions], ["--verbose", false, { start: false, edit: true, access: false, secrets: false, words: false }, "INSTRUCT"]);
+  check("one let in sees it and changes nothing", [listed.may, JSON.stringify(listed).includes("ARGSECRET")], [{ start: true, edit: false, access: false, secrets: false, words: false }, false]);
   check("nobody's answer has a value of its environment", [his, hers, listed].map((one) => JSON.stringify(one).includes("SECRETVALUE")), [false, false, false]);
   const eve = w.person("eve-ag");
   await w.call(eve, "POST", `/links/${(await api(ann, "POST", "/links", { role: "member" })).body.code}/join`, {});

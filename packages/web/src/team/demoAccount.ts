@@ -9,7 +9,7 @@ const DAY = 86_400_000;
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 const PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile Safari/604.1";
 
-/** Identity's answers behind `?demo=1`; the password it takes is any but "wrong". */
+/** Identity's answers behind `?demo=1`; the password it takes is any but "wrong", the code any six digits but zeros. */
 export function demoAccount(): AccountApi {
   const now = Date.now();
   const me: Me = { id: ME, name: ME, isAdmin: true, hasPassword: true, passwordChangedAt: now - 40 * DAY, email: `${ME.toLowerCase()}@example.com`, emailVerified: true, via: "session" };
@@ -59,20 +59,28 @@ export function demoAccount(): AccountApi {
     registration: { enabled: stored.get("registration.enabled") === "true", requiresEmail: missing().length === 0 },
   });
   let serial = 0;
-  let totp = false;
-  let recoveryLeft = 0;
+  // `?second=1`: the account already has its second step.
+  let totp = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("second") === "1";
+  let recoveryLeft = totp ? 10 : 0;
   let linked: { email: string | null } | null = null;
   let picture: number | null = null;
   let passkeys: Security["passkeys"]["list"] = [];
   const factor = (): boolean => totp || passkeys.length > 0;
-  const proven = (proof: Proof | undefined): void => prove(proof?.kind === "password" ? proof.password : undefined);
   const codes = (): string[] => {
     recoveryLeft = 10;
     return Array.from({ length: 10 }, (_, index) => `demo${index}-code${index}`);
   };
   const firstFactor = (): { recoveryCodes?: string[] } => (factor() ? {} : { recoveryCodes: codes() });
-  const prove = (current: string | undefined): void => {
-    if (current === "wrong") throw new ApiError(401, "invalid_password", "that is not your current password");
+  const prove = (proof: Proof | undefined): void => {
+    if (factor()) {
+      const methods = [...(totp ? ["totp"] : []), ...(passkeys.length > 0 ? ["passkey"] : []), "recovery"];
+      if (proof?.kind !== "totp" && proof?.kind !== "recovery" && proof?.kind !== "passkey") throw new ApiError(403, "proof_required", "confirm it is you first", { methods });
+      if (proof.kind === "totp" && (!/^\d{6}$/.test(proof.code) || proof.code === "000000")) throw new ApiError(403, "invalid_code", "that code was not accepted");
+      if (proof.kind === "recovery" && proof.code === "wrong") throw new ApiError(403, "invalid_code", "that code was not accepted");
+      return;
+    }
+    if (proof?.kind !== "password" || proof.password === "") throw new ApiError(400, "password_required", "this needs your current password");
+    if (proof.password === "wrong") throw new ApiError(401, "invalid_password", "that is not your current password");
   };
   const userOf = (id: string): AdminUserRow => {
     const found = users.find((one) => one.id === id);
@@ -88,19 +96,19 @@ export function demoAccount(): AccountApi {
     me: async () => ({ ...me }),
     config: async () => ({ registration: stored.get("registration.enabled") === "true" ? "open" : "off", email: missing().length === 0, source: null, catalogue: null, legal: false }),
     sessions: async () => sessions.map((one) => ({ ...one })),
-    revokeSession: async (id, current) => {
-      prove(current);
+    revokeSession: async (id, proof) => {
+      prove(proof);
       sessions = sessions.filter((one) => one.id !== id);
     },
-    revokeOtherSessions: async (current) => {
-      prove(current);
+    revokeOtherSessions: async (proof) => {
+      prove(proof);
       const ended = sessions.filter((one) => !one.current).length;
       sessions = sessions.filter((one) => one.current);
       return ended;
     },
     keys: async () => keys.map((one) => ({ ...one })),
-    mintKey: async (current, wanted) => {
-      prove(current);
+    mintKey: async (proof, wanted) => {
+      prove(proof);
       const prefix = `d3m0${String((serial += 1)).padStart(4, "0")}`;
       const expiresAt = wanted.days === 0 ? null : Date.now() + wanted.days * DAY;
       keys.push({ id: `k_new${serial}`, prefix, createdAt: Date.now(), revokedAt: null, lastUsedAt: null, name: wanted.name, scopes: wanted.scopes, workspaceId: wanted.workspaceId, expiresAt, expired: false });
@@ -110,19 +118,19 @@ export function demoAccount(): AccountApi {
       const key = keys.find((one) => one.id === id);
       if (key !== undefined) key.revokedAt = Date.now();
     },
-    changePassword: async (current) => {
-      prove(current);
+    changePassword: async (proof) => {
+      prove(proof);
       me.passwordChangedAt = Date.now();
       sessions = sessions.filter((one) => one.current);
     },
-    setEmail: async (email, current) => {
-      prove(current);
+    setEmail: async (email, proof) => {
+      prove(proof);
       Object.assign(me, { email, emailVerified: false });
     },
-    deleteAccount: async (current) => prove(current),
+    deleteAccount: async (proof) => prove(proof),
     users: async () => users.map((one) => ({ ...one })),
-    createUser: async (name, isAdmin, email, current) => {
-      if (isAdmin) prove(current);
+    createUser: async (name, isAdmin, email, proof) => {
+      if (isAdmin) prove(proof);
       if (users.some((one) => one.name === name)) throw new ApiError(409, "user_exists", "a user with that name already exists");
       const invited = (email ?? "") !== "";
       const id = `u_new${(serial += 1)}`;
@@ -165,7 +173,7 @@ export function demoAccount(): AccountApi {
     }),
     proofPasskey: async () => ({ kind: "passkey", ceremony: "demo", credential: { id: "demo", response: {} } }),
     totpBegin: async (proof) => {
-      proven(proof);
+      prove(proof);
       const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
       return { secret, uri: `otpauth://totp/Reemoat:${me.name}?secret=${secret}&issuer=Reemoat` };
     },
@@ -176,20 +184,20 @@ export function demoAccount(): AccountApi {
       return added;
     },
     totpRemove: async (proof) => {
-      proven(proof);
+      prove(proof);
       totp = false;
     },
     renewRecoveryCodes: async (proof) => {
-      proven(proof);
+      prove(proof);
       return { recoveryCodes: codes() };
     },
     disableSecondFactor: async (proof) => {
-      proven(proof);
+      prove(proof);
       totp = false;
       passkeys = [];
     },
     addPasskey: async (proof, name) => {
-      proven(proof);
+      prove(proof);
       const added = firstFactor();
       passkeys.push({ id: `pk_${(serial += 1)}`, name, createdAt: Date.now(), lastUsedAt: null });
       return added;
@@ -198,21 +206,22 @@ export function demoAccount(): AccountApi {
       passkeys = passkeys.map((one) => (one.id === id ? { ...one, name } : one));
     },
     removePasskey: async (id, proof) => {
-      proven(proof);
+      prove(proof);
       passkeys = passkeys.filter((one) => one.id !== id);
     },
     googleStart: async (purpose, proof) => {
       if (purpose === "link") {
-        proven(proof);
+        prove(proof);
         linked = { email: me.email ?? null };
       }
       return { url: "" };
     },
     googleUnlink: async (proof) => {
-      proven(proof);
+      prove(proof);
       linked = null;
     },
-    rename: async (name) => {
+    rename: async (name, proof) => {
+      prove(proof);
       if (users.some((one) => one.name === name && one.id !== ME)) throw new ApiError(409, "name_taken", "that name is taken");
       Object.assign(me, { name });
       userOf(ME).name = name;

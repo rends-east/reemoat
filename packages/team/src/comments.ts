@@ -197,6 +197,14 @@ async function carrying(db: pg.PoolClient, commentId: string): Promise<pg.QueryR
   return (await db.query(`SELECT * FROM runs WHERE $1 = ANY(plan) AND ${LIVE} ORDER BY ord`, [commentId])).rows;
 }
 
+/** What the feed still holds of a comment says no more than the comment now does. */
+async function rewriteFeed(db: pg.PoolClient, workspaceId: string, commentId: string, now: object, dropped: string[] = []): Promise<void> {
+  await db.query(
+    "UPDATE feed SET data = ((data::jsonb - $4::text[]) || $3::jsonb)::json WHERE workspace_id = $1 AND kind IN ('comment.created', 'comment.changed') AND data->>'id' = $2",
+    [workspaceId, commentId, JSON.stringify(now), dropped],
+  );
+}
+
 /** What a changed or deleted comment takes back: a begun run only if the editor may stop it and nobody but the comment's author had a part in it. */
 async function takenBack(db: pg.PoolClient, sight: Sight, comment: pg.QueryResultRow, runs: pg.QueryResultRow[]): Promise<pg.QueryResultRow[]> {
   const stamped = await stampStop(db, sight, runs.map(runOf));
@@ -243,6 +251,8 @@ export async function editComment(
       JSON.stringify(mentions),
       Date.now(),
     ]);
+    const now = await fullComment(unit.db, rows[0]);
+    await rewriteFeed(unit.db, workspaceId, commentId, { text: now.text, mentions: now.mentions, files: now.files });
     await announceComment(unit, rows[0], "comment.changed");
     const said = (kind: string, ref: string): void => happened(unit, { workspaceId, taskId: held.task_id, actor: { type: "person", id: userId }, runId: null, kind, ref });
     said("comment.edited", commentId);
@@ -276,6 +286,7 @@ export async function deleteComment(feed: Feed, store: Store | null, workspaceId
     const task = await heldTask(unit.db, sight, held.task_id);
     if (held.question !== null) await questionClosed(unit, task, commentId);
     await answerGone(unit, task, commentId);
+    await rewriteFeed(unit.db, workspaceId, commentId, { text: "", mentions: [], files: [], deleted: true }, ["question"]);
     if (await answered(unit.db, commentId)) {
       const { rows } = await unit.db.query("UPDATE comments SET deleted = true, text = '', mentions = '[]', resolved_at = NULL, resolved_by = NULL, pinned_at = NULL, pinned_by = NULL, question = NULL WHERE id = $1 RETURNING *", [commentId]);
       await unit.db.query("DELETE FROM reactions WHERE comment_id = $1", [commentId]);

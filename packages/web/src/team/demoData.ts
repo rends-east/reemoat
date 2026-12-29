@@ -15,7 +15,7 @@ export const MACHINES: Machine[] = [
   { id: "m_mira", name: "mira-laptop", online: true, mine: false, ownerName: "Mira", takesSettings: true, offlineSince: null, harnesses: [{ id: "claude", name: "Claude (claude-agent-acp)" }] },
 ];
 
-const mine = { may: { start: true, edit: true, access: true, secrets: true }, owner: { id: ME, name: ME }, access: { mode: "public_to" as const, targets: [{ type: "workspace" as const }] }, toolDetails: "everyone" as const };
+const mine = { may: { start: true, edit: true, access: true, secrets: true, words: true }, owner: { id: ME, name: ME }, access: { mode: "public_to" as const, targets: [{ type: "workspace" as const }] }, toolDetails: "everyone" as const };
 
 export const AGENTS: Agent[] = [
   {
@@ -32,8 +32,8 @@ export const AGENTS: Agent[] = [
     ...mine, access: { mode: "private" }, envKeys: 0, load: "queued", offlineSince: T0 - 9 * DAY, ready: { state: "wait", reason: "runtime_offline" },
   },
   {
-    id: "g_courier", name: "Courier", machineId: "m_mira", harness: "claude", cwd: "/home/mira/mail", instructions: "Draft the replies.", online: true, busy: false, mode: "in_place", maxRuns: 2,
-    description: "Mira's mail helper.", may: { start: false, edit: true, access: false, secrets: false }, owner: { id: "u_mira", name: "Mira" }, access: { mode: "private" }, toolDetails: "restricted",
+    id: "g_courier", name: "Courier", machineId: "m_mira", harness: "claude", cwd: null, ownFolder: true, instructions: "Draft the replies.", online: true, busy: false, mode: "in_place", maxRuns: 2,
+    description: "Mira's mail helper.", may: { start: false, edit: true, access: false, secrets: false, words: false }, owner: { id: "u_mira", name: "Mira" }, access: { mode: "private" }, toolDetails: "restricted",
     envKeys: 1, load: "idle", ready: { state: "ok", reason: null },
   },
 ];

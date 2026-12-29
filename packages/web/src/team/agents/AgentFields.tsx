@@ -7,7 +7,6 @@ import { SettingRow } from "../settings/kit";
 import type { FolderMode, Machine, Starter } from "../types";
 import type { ModelChoice } from "./api";
 import { FolderBrowser, FolderRows } from "./FolderField";
-import { shortPath } from "./new/steps";
 import type { AccessChoice, Fields } from "./model";
 
 type Change = (patch: Partial<Fields>) => void;
@@ -157,7 +156,7 @@ export function PeoplePick({ people, onChange, invalid = false }: { people: read
 }
 
 /** A folder for each task, or always one of the machine's own, which shows its path and how it is worked in. */
-function AgentFolder({ fields, secrets, onChange }: { fields: Fields; secrets: boolean; onChange: Change }): ReactNode {
+function AgentFolder({ fields, onChange }: { fields: Fields; onChange: Change }): ReactNode {
   const { state } = useApp();
   const machine = state.machines.find((one) => one.id === fields.machineId);
   const [asked, setAsked] = useState(false);
@@ -175,33 +174,22 @@ function AgentFolder({ fields, secrets, onChange }: { fields: Fields; secrets: b
   return (
     <>
       <FormRow label="Folder">
-        {secrets ? (
-          <QuietPick
-            label="Folder"
-            value={own ? "one" : "each"}
-            items={[{ value: "each" as const, label: "One for each task" }, { value: "one" as const, label: "Always this one…" }]}
-            onChange={pick}
-            trigger={<span>{own ? "Always this one" : "One for each task"}</span>}
-            align="right" look="words"
-          />
-        ) : (
-          <span className="min-w-0 truncate" title={fields.cwd}>
-            <Text tone="muted">{fields.cwd === "" ? "One for each task" : shortPath(fields.cwd)}</Text>
-          </span>
-        )}
+        <QuietPick
+          label="Folder"
+          value={own ? "one" : "each"}
+          items={[{ value: "each" as const, label: "One for each task" }, { value: "one" as const, label: "Always this one…" }]}
+          onChange={pick}
+          trigger={<span>{own ? "Always this one" : "One for each task"}</span>}
+          align="right" look="words"
+        />
       </FormRow>
-      {own && secrets && (
+      {own && (
         <>
           <FolderRows machineId={fields.machineId} value={fields.cwd} onChange={(cwd) => (setAsked(true), onChange({ cwd }))} may label="Path" />
           <FormRow label="Where it works">
             <QuietPick label="Where it works" value={fields.mode} items={FOLDER_MODES.map((one) => ({ value: one.value, label: one.name, description: one.about }))} onChange={(next) => onChange({ mode: next })} trigger={<span>{mode?.name}</span>} align="right" look="words" />
           </FormRow>
         </>
-      )}
-      {own && !secrets && (
-        <FormRow label="Where it works">
-          <Text tone="muted">{mode?.name}</Text>
-        </FormRow>
       )}
       {browsing && <FolderBrowser machineId={fields.machineId} machineName={machine?.name ?? "the machine"} start={fields.cwd} onUse={(cwd) => onChange({ cwd })} onClose={() => setBrowsing(false)} />}
     </>
@@ -228,7 +216,7 @@ export function StarterRows({ starters, may, empty, note, error, onChange }: { s
 }
 
 /** The settings page's cards: each field a row, a pick as its value, a switch where it is a yes or no. */
-export function AgentRows({ fields, may, secrets, onChange }: { fields: Fields; may: boolean; secrets: boolean; onChange: Change }): ReactNode {
+export function AgentRows({ fields, may, words, secrets, onChange }: { fields: Fields; may: boolean; words: boolean; secrets: boolean; onChange: Change }): ReactNode {
   const { state } = useApp();
   const mine = state.machines.filter((one) => one.mine);
   const machine: Machine | undefined = state.machines.find((one) => one.id === fields.machineId);
@@ -241,7 +229,7 @@ export function AgentRows({ fields, may, secrets, onChange }: { fields: Fields; 
         <FormRow label="Name" field={<Input bare verbatim label="Name" disabled={!may} maxLength={80} value={fields.name} onChange={(name) => onChange({ name })} />} />
         <FormRow label="Description" field={<TextArea bare verbatim rows={1} label="Description" disabled={!may} maxLength={255} value={fields.description} onChange={(description) => onChange({ description })} />} />
       </FormGroup>
-      <FormGroup note={secrets ? undefined : "Machine, runtime, folder and mode belong to its owner."}>
+      <FormGroup note={secrets ? undefined : "Machine and runtime belong to its owner."}>
         <FormRow label="Machine">
           {secrets ? (
             <QuietPick
@@ -266,7 +254,7 @@ export function AgentRows({ fields, may, secrets, onChange }: { fields: Fields; 
             <span className="text-muted">{runtime}</span>
           )}
         </FormRow>
-        <AgentFolder fields={fields} secrets={secrets} onChange={onChange} />
+        {secrets && <AgentFolder fields={fields} onChange={onChange} />}
       </FormGroup>
       <FormGroup>
         <ModelRows fields={fields} may={may} onChange={onChange} />
@@ -281,7 +269,7 @@ export function AgentRows({ fields, may, secrets, onChange }: { fields: Fields; 
           <Switch label="Hide tool details" on={fields.toolDetails === "restricted"} disabled={!may} onChange={(on) => onChange({ toolDetails: on ? "restricted" : "everyone" })} />
         </FormRow>
       </FormGroup>
-      <StarterRows starters={starters} may={may} onChange={(next) => onChange({ starters: next })} empty="None." note="Offered in an empty chat. What its tools were given and answered is shown only to its owner and admins when tool details are hidden." />
+      <StarterRows starters={starters} may={words} onChange={(next) => onChange({ starters: next })} empty="None." note="Offered in an empty chat. What its tools were given and answered is shown only to its owner and admins when tool details are hidden." />
     </>
   );
 }

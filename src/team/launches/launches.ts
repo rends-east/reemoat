@@ -42,7 +42,14 @@ const LOG_LINES = 500;
 const DECLARING_MAX = 100;
 const SECRET_NAME = /TOKEN|KEY|SECRET|PASSW|CREDENTIAL|AUTH/i;
 
-export class LaunchError extends Error {}
+export class LaunchError extends Error {
+  constructor(
+    message: string,
+    readonly code?: "launch_changed",
+  ) {
+    super(message);
+  }
+}
 
 /** A task's run on this machine, as the finder and the tools need it. */
 export interface LaunchRun {
@@ -79,6 +86,8 @@ interface Entry {
   label: string;
   url: string;
   ready: string;
+  /** The command it was started with; absent on one written down before it was kept. */
+  start?: string;
   stop: string;
   state: TeamLaunchState;
   detail: string;
@@ -225,7 +234,7 @@ export class Launches {
     if (record === undefined) return;
     const found = await readDeclared(record.root);
     const mask = this.mask(this.alive.get(runId)?.mask ?? null);
-    const items = found.entries.slice(0, TEAM_LAUNCHES_MAX).map((one) => ({ repo: one.repo, name: one.name, label: cut(mask(one.label), TEAM_LAUNCH_LABEL_MAX_CHARS), start: storable(mask(one.start)) }));
+    const items = found.entries.slice(0, TEAM_LAUNCHES_MAX).map((one) => ({ repo: one.repo, name: one.name, label: cut(mask(one.label), TEAM_LAUNCH_LABEL_MAX_CHARS), start: storable(mask(one.start)), ...(one.stop === "" ? {} : { stop: storable(mask(one.stop)) }) }));
     const others = [...this.runs.values()].filter((one) => one.task === record.task && one !== record);
     // A task that never declared anything has nothing to take back.
     if (items.length === 0 && record.declared.length === 0 && !others.some((one) => one.declared.length > 0)) return;
@@ -364,23 +373,29 @@ export class Launches {
     };
     try {
       if (command.action === "start") {
-        const entry = await this.fromPage(command.runId, command.repo, command.name, command.start);
+        const entry = await this.fromPage(command.runId, command.repo, command.name, command.start, command.stop);
         return answer({ ok: true, error: "", key: entry.key });
       }
       const entry = this.entries.get(command.key ?? "");
       if (entry === undefined || entry.source !== "config") throw new LaunchError("this machine has no such launch");
       if (command.action === "logs") return answer({ ok: true, error: "", output: await this.log(entry), key: entry.key });
       if (command.action === "stop" && !live(entry)) throw new LaunchError("it is already stopped");
-      if (live(entry)) await this.halt(entry, "stopped");
-      if (command.action === "stop") return answer({ ok: true, error: "", key: entry.key });
-      // Read again: what is in the folder now is what runs.
+      if (command.action === "stop") {
+        await this.halt(entry, "stopped");
+        return answer({ ok: true, error: "", key: entry.key });
+      }
+      // Asked before anything is stopped: a restart runs only what the last start showed.
       const record = this.folderFor(await this.standing(entry.task, entry.runId));
-      const next = await this.launch(record, await this.pick(record.root, entry.name, entry.repo));
+      const declared = await this.pick(record.root, entry.name, entry.repo);
+      if ((entry.start !== undefined && declared.start !== entry.start) || declared.stop !== entry.stop) await this.changedSince(record);
+      if (live(entry)) await this.halt(entry, "stopped");
+      const next = await this.launch(record, declared);
       answer({ ok: true, error: "", key: next.key });
     } catch (error) {
       if (!(error instanceof LaunchError)) this.warn(`launch command: ${String(error)}`);
       const why = error instanceof LaunchError ? this.mask(null)(error.message) : "the machine could not do that";
-      answer({ ok: false, error: cut(why, TEAM_LAUNCH_ERROR_MAX_CHARS) });
+      const code = error instanceof LaunchError && error.code !== undefined ? { code: error.code } : {};
+      answer({ ok: false, error: cut(why, TEAM_LAUNCH_ERROR_MAX_CHARS), ...code });
     }
   }
 
@@ -396,10 +411,17 @@ export class Launches {
     return undefined;
   }
 
-  private async fromPage(runId: string, repo: string, name: string, shown: string | undefined): Promise<Entry> {
+  /** The list is said again, so that what would run now can be read before it is started. */
+  private async changedSince(record: RunRecord): Promise<never> {
+    await this.readRun(record.runId);
+    throw new LaunchError("the command in the folder is not the one that was shown; look at it again", "launch_changed");
+  }
+
+  private async fromPage(runId: string, repo: string, name: string, shown: string | undefined, shownStop: string | undefined): Promise<Entry> {
     const record = this.folderFor(await this.standing(this.record(runId).task, runId));
     const declared = await this.pick(record.root, name, repo);
-    if (shown !== undefined && storable(this.mask(null)(declared.start)) !== shown) throw new LaunchError("the command in the folder is not the one that was shown; look at it again");
+    const differs = (text: string, said: string | undefined): boolean => said !== undefined && storable(this.mask(null)(text)) !== said;
+    if (differs(declared.start, shown) || differs(declared.stop, shownStop)) await this.changedSince(record);
     return this.launch(record, declared);
   }
 
@@ -439,6 +461,7 @@ export class Launches {
       label: declared.label,
       url: withPort(declared.url, port),
       ready: withPort(declared.ready, port),
+      start: declared.start,
       stop: declared.stop,
       state: declared.ready === "" ? "running" : "starting",
       detail: "",

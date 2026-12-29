@@ -1,7 +1,8 @@
 import { Button, DropZone, Foot, FootActs, Form, FormGroup, FormRow, IconButton, Inline, Input, QuietPick, Segments, Stack, Text, TextArea, useFileChooser } from "@reemoat/ui";
 import { ArrowLeft, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { ApiError, errorText } from "../../http";
+import { ApiError } from "../../http";
+import { refusedWords } from "../ties";
 import { AgentAvatar } from "../agents/Avatar";
 import { mayStart } from "../agents/model";
 import { useApp } from "../context";
@@ -88,7 +89,7 @@ export function ImportSquad(): ReactNode {
     } catch (cause) {
       setBusy(false);
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
-      else setError(errorText(cause));
+      else setError(refusedWords(cause));
     }
   };
   const leave = (): void => {

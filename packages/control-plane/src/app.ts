@@ -83,7 +83,7 @@ import {
   VERIFY_TTL_MS,
   verifiedOwnerOf,
 } from "./emails.js";
-import { checkEmailAddress, MAX_EMAIL_CHARS } from "./mail/address.js";
+import { checkEmailAddress, foldEmail, MAX_EMAIL_CHARS } from "./mail/address.js";
 import { mailAccepts, mailHealth, NOTICE_INTERVAL_MS, sentRecently, type MailSender } from "./mail/outbox.js";
 import {
   emailChanged,
@@ -105,7 +105,9 @@ import {
   mintRegistration,
   nameTaken,
   nameTakenByAnother,
-  pendingForEmail,
+  endRegistrations,
+  otherSpellingWaiting,
+  readRegistration,
   REGISTRATION_TTL_MS,
 } from "./registration.js";
 import {
@@ -141,7 +143,7 @@ import {
   resolveMachineRef,
   type OwnedMachine,
 } from "./machines.js";
-import { DEFAULT_TRUSTED_PROXY_HOPS, callerAddressOf } from "./net.js";
+import { DEFAULT_TRUSTED_PROXY_HOPS, callerAddressOf, countedAddress } from "./net.js";
 import {
   accountMessaging,
   isolatedMachineIds,
@@ -215,6 +217,8 @@ import {
   ACCOUNT_WRITE_THROTTLE,
   WRITE_THROTTLE,
   writeKey,
+  SECOND_DAY_THROTTLE,
+  WRONG_PASSWORD_NOTICE,
 } from "./throttle.js";
 
 // Where the source is: change SOURCE_URL if you run a modified copy. identitycheck pins VERSION to package.json.
@@ -371,6 +375,7 @@ interface SecondStep {
   tries: number;
   /** The password hash the first step was passed with: a change in between ends the attempt. */
   stamp: string | null;
+  by: "password" | "google";
 }
 
 interface Ceremony {
@@ -605,6 +610,43 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const googleCodes = Pending.create<{ userId: string; cookie: string; browser: string }>(GOOGLE_CODE_MS, clock);
   const googleProofs = Pending.create<{ userId: string; sessionId: string }>(CEREMONY_MS, clock);
   const secondThrottle = new LoginThrottle();
+  const secondDaily = new LoginThrottle(SECOND_DAY_THROTTLE);
+  const wrongPasswords = new LoginThrottle(WRONG_PASSWORD_NOTICE);
+
+  // Zero while a code may be tried. `short` is one attempt's counter, `daily` the account's own.
+  const codeWait = (short: string, daily: string): number => Math.max(secondThrottle.check(short).retryAfterSeconds, secondDaily.check(daily).retryAfterSeconds);
+  const spendCode = (short: string, daily: string): void => {
+    secondThrottle.fail(short);
+    secondDaily.fail(daily);
+  };
+  const rightCode = (short: string, daily: string): void => {
+    secondThrottle.succeed(short);
+    secondDaily.forgive(daily);
+  };
+  const proofDaily = (userId: string): string => secondKey(`proof:${userId}`);
+  // At a sign-in and at a new password: the codes start over.
+  const clearCodes = (userId: string): void => {
+    secondThrottle.succeed(secondKey(userId));
+    secondDaily.succeed(secondKey(userId));
+    secondDaily.succeed(proofDaily(userId));
+  };
+
+  // A letter about somebody else trying to get in, one of each kind a day.
+  const toldAt = new Map<string, number>();
+  const tellOnce = (userId: string, kind: "second" | "password", what: string): void => {
+    const key = `${kind}|${userId}`;
+    const at = (options.now ?? Date.now)();
+    if (at - (toldAt.get(key) ?? 0) < DAY_MS) return;
+    toldAt.set(key, at);
+    tellFactor(userId, what);
+  };
+
+  const wrongPassword = (userId: string): void => {
+    const key = writeKey(userId, "wrong_password");
+    wrongPasswords.fail(key);
+    // Deferred, so a name with an account answers in the time of one without.
+    if (!wrongPasswords.check(key).allowed) defer(() => tellOnce(userId, "password", "Many wrong passwords were tried on your account"));
+  };
 
   const passwordHashOf = (userId: string): string | null => {
     const row = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(userId);
@@ -613,7 +655,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
   // For the routes an anonymous caller can fill memory with.
   const spendCeremony = (c: Context): Response | null => {
-    const key = writeKey(callerAddress(c), "ceremony");
+    const key = writeKey(countedAddress(callerAddress(c)), "ceremony");
     const decision = writeThrottle.check(key);
     if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
     writeThrottle.fail(key);
@@ -636,6 +678,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       }
     }
     const session = mintSession(db, userId, { ip: callerAddress(c), userAgent: c.req.header("user-agent") ?? null }, deviceId);
+    clearCodes(userId);
     return c.json({
       token: session.token,
       sessionId: session.id,
@@ -653,10 +696,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   ];
 
   // A session, or the second step where the account has one. Never a session past a second factor that is on.
-  const finishSignIn = (c: Context, userId: string, device: unknown): Response => {
+  const finishSignIn = (c: Context, userId: string, device: unknown, by: "password" | "google"): Response => {
     if (!secondFactorOn(db, userId)) return sessionFor(c, userId, device);
     const challenge = randomToken();
-    const expiresAt = secondSteps.put(challenge, { userId, device, tries: 0, stamp: passwordHashOf(userId) });
+    const expiresAt = secondSteps.put(challenge, { userId, device, tries: 0, stamp: passwordHashOf(userId), by });
     return jsonError(c, 403, "two_factor_required", "a second factor is needed to finish signing in", { challenge, methods: factorMethods(userId), expiresAt });
   };
 
@@ -739,18 +782,23 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       return jsonError(c, 403, "two_factor_challenge_expired", "that sign-in attempt has ended — sign in again");
     }
     const account = secondKey(step.userId);
-    const decision = secondThrottle.check(account);
-    if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds, "too many wrong codes — wait and try again");
+    const passkey = body["method"] === "passkey";
+    // A passkey is not guessed, so wrong codes never hold it back.
+    const wait = passkey ? 0 : codeWait(account, account);
+    if (wait > 0) return tooManyAttempts(c, wait, "too many wrong codes — wait and try again");
     step.tries += 1;
-    secondThrottle.fail(account);
+    if (!passkey) spendCode(account, account);
     if (!factorHolds(step.userId, body["method"], body, "second", challenge)) {
       addressThrottle.fail(spray);
-      const passkey = body["method"] === "passkey";
+      if (!passkey && codeWait(account, account) > 0) {
+        const first = step.by === "password" ? "password" : "Google account";
+        tellOnce(step.userId, "second", `Somebody signed in with your ${first} but not your second step`);
+      }
       return jsonError(c, 403, passkey ? "passkey_failed" : "invalid_code", passkey ? "that passkey was not accepted" : "that code was not accepted", {
         triesLeft: SECOND_STEP_TRIES - step.tries,
       });
     }
-    secondThrottle.succeed(account);
+    if (!passkey) rightCode(account, account);
     secondSteps.drop(challenge);
     return sessionFor(c, step.userId, step.device);
   });
@@ -829,6 +877,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const owner = verifiedOwnerOf(db, checked.folded);
     if (owner !== null) {
       linkGoogle(db, owner, identity.sub, checked.address, clock());
+      tellFactor(owner, "A Google account was linked");
       return { userId: owner };
     }
     // An address somebody only claimed is not proof it is theirs, and nothing is made beside it.
@@ -888,7 +937,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (held.purpose === "link") {
       const other = googleOwner(db, identity.sub);
       if (other !== null && other !== userId) return fail("google_taken");
+      const already = googleLinkOf(db, userId)?.sub === identity.sub;
       linkGoogle(db, userId, identity.sub, identity.email, clock());
+      if (!already) tellFactor(userId, "A Google account was linked");
       return backTo(c, "google_linked", "1", held.to);
     }
     if (googleLinkOf(db, userId)?.sub !== identity.sub) return fail("google_other_account");
@@ -904,7 +955,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (held === null || !sameBrowser(c, held)) return jsonError(c, 403, "token_unusable", "that sign-in has ended — start again");
     googleCodes.drop(code);
     setCookie(c, held.cookie, "", { path: "/v1/google", httpOnly: true, secure: true, sameSite: "Lax", maxAge: 0 });
-    return finishSignIn(c, held.userId, body?.["device"]);
+    return finishSignIn(c, held.userId, body?.["device"], "google");
   });
 
   app.use("/v1/instance", async (c, next) => {
@@ -975,6 +1026,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
       const verified = await verifyPassword(password, String(stored["hash"]), "public");
       if (!verified.ok) {
+        wrongPassword(String(user["id"]));
         // No `fail` here — the attempt was recorded before the await.
         return jsonError(c, 401, "invalid_login", "those sign-in details do not match");
       }
@@ -984,35 +1036,37 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       // forgive, never succeed: this key is shared by everyone at the address and also counts register and forgot.
       addressThrottle.forgive(sprayKey);
 
-      // Only after the password verified, so the account's state leaks only to its owner.
-      if (user["disabled_at"] !== null) {
-        return jsonError(c, 403, "user_disabled", "this account has been disabled");
-      }
-
+      let checked = String(stored["hash"]);
       // Best effort: a rehash failure must never fail a sign-in that already succeeded.
       if (verified.needsRehash) {
         try {
           // The public lane: a best-effort rehash above THE LINE must not take an authenticated slot.
           const rehashed = await hashPassword(password, "public");
-          db.prepare("UPDATE user_passwords SET hash = ?, updated_at = ? WHERE user_id = ?").run(
-            rehashed,
-            Date.now(),
-            String(user["id"]),
-          );
+          const written = db.prepare("UPDATE user_passwords SET hash = ?, updated_at = ? WHERE user_id = ? AND hash = ?").run(rehashed, Date.now(), String(user["id"]), checked);
+          if (Number(written.changes) === 1) checked = rehashed;
         } catch {
           // The sign-in stands. The row is re-tried on the next one.
         }
       }
 
+      // Asked again after the last wait, and nothing below waits: a password changed meanwhile signs nobody in.
+      const userId = String(user["id"]);
+      const now = db.prepare("SELECT disabled_at FROM users WHERE id = ?").get(userId);
+      if (now === undefined || passwordHashOf(userId) !== checked) return jsonError(c, 401, "invalid_login", "those sign-in details do not match");
+
+      // Only after the password verified, so the account's state leaks only to its owner.
+      if (now["disabled_at"] !== null) {
+        return jsonError(c, 403, "user_disabled", "this account has been disabled");
+      }
+
       // Before any device or session exists for the attempt.
-      if (secondFactorOn(db, String(user["id"]))) return finishSignIn(c, String(user["id"]), body["device"]);
+      if (secondFactorOn(db, userId)) return finishSignIn(c, userId, body["device"], "password");
 
       // Resolved only after the KDF. An id not adopted registers a fresh device, and the cap is swallowed so sign-in never fails on it.
       const offered = readDeviceInput(body["device"]);
       let deviceId: string | null = null;
       if (offered !== null) {
         try {
-          const userId = String(user["id"]);
           const offeredId = readDeviceId((body["device"] as Record<string, unknown>)["id"]);
           deviceId = adoptDevice(db, userId, adoptableAtSignIn(db, userId, offeredId, offered.publicKey ?? null), offered);
         } catch (error) {
@@ -1022,7 +1076,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
       const session = mintSession(
         db,
-        String(user["id"]),
+        userId,
         {
           ip: address,
           userAgent: c.req.header("user-agent") ?? null,
@@ -1262,20 +1316,17 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
     const folded = email?.folded ?? "";
     const existingOwner = verifiedOwnerOf(db, folded);
-    const pending = pendingForEmail(db, folded, now);
+    // Refused like a fold-equal existing user.
+    if (otherSpellingWaiting(db, trimmed, folded, now)) return jsonError(c, 409, "name_taken", "somebody already has that name");
 
-    // Address spoken for: same status and body as a fresh one, plus at most one notice a day to its owner.
-    // Exact, never folded: a fold-equal pending name on this address must not resend a stranger's stored link.
-    const mine = pending !== null && pending.name === trimmed;
-    // A fold-equal but different name holding this address is refused like a fold-equal existing user.
-    if (pending !== null && !mine && foldName(pending.name) === foldName(trimmed)) {
-      return jsonError(c, 409, "name_taken", "somebody already has that name");
-    }
-
-    if (existingOwner !== null || pending !== null) {
-      if (existingOwner !== null && !noticeAlreadySent(folded, now) && mayMail(folded)) {
+    // A row for every request, letter or none, so each outcome holds the name and answers with a claim.
+    const minted = mintRegistration(db, { name: trimmed, email: email?.address ?? "", passwordHash: hash }, REGISTRATION_TTL_MS, now);
+    if (existingOwner !== null) {
+      // Address spoken for: same status and body as a fresh one, plus at most one notice a day to its owner.
+      const kept = emailOf(db, existingOwner)?.email;
+      if (kept !== undefined && !noticeAlreadySent(folded, now) && mayMail(folded)) {
         send(
-          email?.address ?? "",
+          kept,
           "register_notice",
           registrationNotice({
             instance: instanceName(),
@@ -1284,53 +1335,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
           }),
           now + REGISTRATION_TTL_MS,
         );
-      } else if (pending !== null && mine && mayMail(folded)) {
-        // Mails only what pending stored, nothing from this request: taking the caller's password here would be an account takeover.
-        const again = mintRegistration(
-          db,
-          { name: pending.name, email: pending.email, passwordHash: pending.passwordHash },
-          REGISTRATION_TTL_MS,
-          now,
-        );
-        send(
-          pending.email,
-          "register",
-          registrationConfirm({
-            name: pending.name,
-            url: `${publicOrigin()}/confirm#t=${again.token}`,
-            lifetime: lifetimeText(REGISTRATION_TTL_MS),
-          }),
-          again.expiresAt,
-        );
-      } else if (existingOwner === null && !mine && mayMail(folded)) {
-        // Somebody else's sign-up holds this address: mint the caller's own link beside it, never pending's values, and let the mailbox choose.
-        const own = mintRegistration(
-          db,
-          { name: trimmed, email: email?.address ?? "", passwordHash: hash },
-          REGISTRATION_TTL_MS,
-          now,
-        );
-        send(
-          email?.address ?? "",
-          "register",
-          registrationConfirm({
-            name: trimmed,
-            url: `${publicOrigin()}/confirm#t=${own.token}`,
-            lifetime: lifetimeText(REGISTRATION_TTL_MS),
-          }),
-          own.expiresAt,
-        );
       }
-      return c.json({ pending: true, expiresAt: now + REGISTRATION_TTL_MS });
-    }
-
-    const minted = mintRegistration(
-      db,
-      { name: trimmed, email: email?.address ?? "", passwordHash: hash },
-      REGISTRATION_TTL_MS,
-      now,
-    );
-    if (mayMail(folded)) {
+    } else if (mayMail(folded)) {
       // A full outbox is swallowed: a 503 here would tell a free address from a taken one.
       send(
         email?.address ?? "",
@@ -1343,7 +1349,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         minted.expiresAt,
       );
     }
-    return c.json({ pending: true, expiresAt: minted.expiresAt });
+    return c.json({ pending: true, expiresAt: minted.expiresAt, claim: minted.claim });
   });
 
   // Creates the account and nothing else: no credential in the answer, and no await between BEGIN and COMMIT.
@@ -1368,11 +1374,33 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         return jsonError(c, 403, "registration_disabled", "sign-ups are closed on this instance");
       }
 
+      const unusable = (): Response => jsonError(c, 409, "token_unusable", "this link is unknown, already used, or expired");
+      const waiting = readRegistration(db, token);
+      if (waiting === null) return unusable();
+
+      // The link proves the address; the claim or the password proves whose sign-up it is.
+      const claim = body?.["claim"];
+      if (waiting.claimHash === null || typeof claim !== "string" || !credentialMatches(claim, waiting.claimHash)) {
+        const password = body?.["password"];
+        const mismatch = (): Response => jsonError(c, 403, "wrong_password", "that is not the password this sign-up was made with");
+        if (typeof password !== "string" || password.length === 0 || password.length > MAX_PASSWORD_FIELD_CHARS) {
+          if (typeof claim === "string" && claim.length > 0) return mismatch();
+          // Nothing was guessed.
+          throttle.forgive(key);
+          return jsonError(c, 403, "password_required", "enter the password you chose when you signed up");
+        }
+        try {
+          if (!(await verifyPassword(password, waiting.passwordHash, "public")).ok) return mismatch();
+        } catch (error) {
+          if (error instanceof PasswordBusyError) return passwordBusy(c);
+          throw error;
+        }
+        if (!registrationMode(db).enabled) return jsonError(c, 403, "registration_disabled", "sign-ups are closed on this instance");
+      }
+
       const now = Date.now();
       const claimed = claimRegistration(db, token, address, now);
-      if (claimed === null) {
-        return jsonError(c, 409, "token_unusable", "this link is unknown, already used, or expired");
-      }
+      if (claimed === null) return unusable();
       throttle.succeed(key);
 
       const userId = newId("u");
@@ -1391,6 +1419,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         db.prepare(
           "INSERT INTO user_emails (user_id, email, email_folded, verified_at, updated_at) VALUES (?, ?, ?, ?, ?)",
         ).run(userId, claimed.email, claimed.emailFolded, now, now);
+        endRegistrations(db, claimed.emailFolded, now);
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -1442,9 +1471,12 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         if (userId === null || !mayMailReset(checked.folded)) return;
         const user = db.prepare("SELECT name, disabled_at FROM users WHERE id = ?").get(userId);
         if (user === undefined || user["disabled_at"] !== null) return;
+        // To the address as it is kept, never as this request typed it.
+        const kept = emailOf(db, userId);
+        if (kept === null) return;
         const minted = mintEmailToken(db, userId, "reset", checked.folded, RESET_TTL_MS, now);
         const queued = send(
-          checked.address,
+          kept.email,
           "reset",
           passwordReset({
             name: String(user["name"]),
@@ -1525,6 +1557,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     }
 
     let revoked = 0;
+    const link = googleLinkOf(db, held.userId);
+    const unlinked = link !== null && (link.email === null || foldEmail(link.email) !== held.emailFolded);
     db.exec("BEGIN");
     try {
       // The claim sits inside the transaction so a rollback leaves the link unspent.
@@ -1540,6 +1574,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       if (current.verifiedAt === null && !markVerified(db, held.userId, held.emailFolded, now)) {
         throw new TokenNotClaimed();
       }
+      // A Google sign-in by another address is a way in the mailbox's owner may not hold.
+      if (unlinked) db.prepare("DELETE FROM google_links WHERE user_id = ?").run(held.userId);
       // An invitation is a reset on an account with no password, so this also clears its obligation.
       db.prepare("DELETE FROM password_obligations WHERE user_id = ?").run(held.userId);
       db.exec("COMMIT");
@@ -1560,6 +1596,9 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         "n"
       ] ?? 0,
     );
+
+    clearCodes(held.userId);
+    if (unlinked) tellFactor(held.userId, "Your password was reset and the Google account with another address was unlinked");
 
     // A reset proves the mailbox, not the second factor.
     if (secondFactorOn(db, held.userId)) {
@@ -1829,27 +1868,63 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return null;
   };
 
-  const passwordByReset = (c: Context): Response =>
-    jsonError(c, 409, "password_by_reset", "set a password first: use “Forgot password” on the sign-in page");
+  const keyStands = (keyId: string): boolean =>
+    db
+      .prepare("SELECT 1 FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > ?) AND u.disabled_at IS NULL")
+      .get(keyId, (options.now ?? Date.now)()) !== undefined;
 
-  // For the acts that lock an owner out or outlast their sign-in (Q1.667): the credential alone is what a thief would hold.
-  // Null when proved, and for an account with no password row, whose API key is all the proof there is.
-  const provePassword = async (c: Context<AppEnv>, current: unknown): Promise<Response | null> => {
-    const userId = c.get("caller").userId;
-    const stored = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(userId);
-    // An account Google made has no password to give, and its session alone is what a thief would hold.
-    if (stored === undefined) return googleLinkOf(db, userId) === null ? null : passwordByReset(c);
-    try {
-      return await verifyCurrentPassword(c, current, String(stored["hash"]));
-    } catch (error) {
-      if (error instanceof PasswordBusyError) return passwordBusy(c);
-      throw error;
+  // Asked after every wait, in the stretch that writes: the password is the one that was checked and the credential still stands.
+  const stillStands = (c: Context<AppEnv>, hash: string | null): Response | null => {
+    const caller = c.get("caller");
+    const live = caller.sessionId !== null ? liveSession(caller.userId, caller.sessionId) : keyStands(caller.apiKeyId ?? "");
+    if (live && passwordHashOf(caller.userId) === hash) return null;
+    return caller.sessionId !== null
+      ? jsonError(c, 401, "session_revoked", "this session has been signed out")
+      : jsonError(c, 401, "api_key_revoked", "this API key has been revoked");
+  };
+
+  // The one proof for acts on the account (Q1.667): the second factor where one is on, else the password, else Google, else the credential.
+  // `missing` is what a request with no password is told: the account acts and the sign-in methods have their own words.
+  const prove = async (c: Context<AppEnv>, body: Record<string, unknown> | null, missing: "password_required" | "proof_required" = "password_required"): Promise<Response | null> => {
+    const caller = c.get("caller");
+    const userId = caller.userId;
+    const sent = body?.["proof"];
+    const plain = body?.["currentPassword"];
+    const proof = (typeof sent === "object" && sent !== null ? sent : plain === undefined || plain === null ? {} : { kind: "password", password: plain }) as Record<string, unknown>;
+    const wanted = (methods: string[]): Response => jsonError(c, 403, "proof_required", "confirm it is you first; update the app if it does not ask", { methods });
+    const stored = passwordHashOf(userId);
+    if (secondFactorOn(db, userId)) {
+      const method = proof["kind"];
+      if (method !== "totp" && method !== "recovery" && method !== "passkey") return wanted(factorMethods(userId));
+      const passkey = method === "passkey";
+      const short = secondKey(credentialOf(caller));
+      const daily = proofDaily(userId);
+      const wait = passkey ? 0 : codeWait(short, daily);
+      if (wait > 0) return tooManyAttempts(c, wait, "too many wrong codes — wait and try again");
+      if (!passkey) spendCode(short, daily);
+      if (!factorHolds(userId, method, proof, "proof", caller.sessionId ?? "")) {
+        return jsonError(c, 403, passkey ? "passkey_failed" : "invalid_code", passkey ? "that passkey was not accepted" : "that code was not accepted");
+      }
+      if (!passkey) rightCode(short, daily);
+    } else if (stored !== null) {
+      if (proof["kind"] !== "password" && missing === "proof_required") return wanted(["password"]);
+      try {
+        const refused = await verifyCurrentPassword(c, proof["kind"] === "password" ? proof["password"] : undefined, stored);
+        if (refused !== null) return refused;
+      } catch (error) {
+        if (error instanceof PasswordBusyError) return passwordBusy(c);
+        throw error;
+      }
+    } else if (googleLinkOf(db, userId) !== null) {
+      const held = proof["kind"] === "google" && typeof proof["code"] === "string" ? googleProofs.take(proof["code"]) : null;
+      if (held === null || held.userId !== userId || held.sessionId !== caller.sessionId) return wanted(["google"]);
     }
+    return stillStands(c, stored);
   };
 
   // Between here and THE SECOND LINE: the routes an account owing a password change can still reach.
 
-  // currentPassword is required whenever a password row exists, even under a session, so a stolen token cannot take the account.
+  // Proved like every act on the account, under a session too, so a stolen token cannot take it.
   app.post("/v1/me/password", async (c) => {
     // Spends a write slot: a correct password never arms passwordChangeKey, and two scrypts per request could starve the public lane (Q1.413, Q1.407).
     const writeGuard = spendWrite(c, "password");
@@ -1871,18 +1946,14 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const problem = checkPasswordPolicy(next, caller.name);
     if (problem !== null) return jsonError(c, 400, "weak_password", problem);
 
-    const stored = db.prepare("SELECT hash FROM user_passwords WHERE user_id = ?").get(caller.userId);
-
-    if (stored === undefined && googleLinkOf(db, caller.userId) !== null) return passwordByReset(c);
+    const before = passwordHashOf(caller.userId);
+    const unproved = await prove(c, body);
+    if (unproved !== null) return unproved;
 
     try {
-      if (stored !== undefined) {
-        // Whichever credential presents: a key is no way round the password on the route that replaces it.
-        const refused = await verifyCurrentPassword(c, current, String(stored["hash"]));
-        if (refused !== null) return refused;
-      }
-
       const hash = await hashPassword(next, "authenticated");
+      const gone = stillStands(c, before);
+      if (gone !== null) return gone;
       const now = Date.now();
 
       // One transaction with no await: dropping the obligation must commit with the new hash.
@@ -1908,6 +1979,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         db.exec("ROLLBACK");
         throw error;
       }
+      clearCodes(caller.userId);
       return c.json({ changed: true, sessionsRevoked: revoked });
     } catch (error) {
       if (error instanceof PasswordBusyError) return passwordBusy(c);
@@ -1932,7 +2004,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const caller = c.get("caller");
     // Your own sign-in is yours to end; any other is ended with the password (Q1.667).
     if (listSessions(db, caller.userId).some((row) => row.id !== caller.sessionId)) {
-      const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
+      const refused = await prove(c, await readJsonObject(c));
       if (refused !== null) return refused;
     }
     const keep = c.req.query("keepCurrent") === "1" ? caller.sessionId : null;
@@ -1993,40 +2065,6 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
   const bySession = (c: Context<AppEnv>): Response | null =>
     c.get("caller").via === "session" ? spendWrite(c, "access") : jsonError(c, 403, "session_required", "sign in to change how you sign in; an API key cannot");
 
-  // With the factor on, only the factor proves; without it the password, or for an account with none a fresh Google sign-in.
-  const prove = async (c: Context<AppEnv>, raw: unknown): Promise<Response | null> => {
-    const caller = c.get("caller");
-    const userId = caller.userId;
-    const proof = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
-    const wanted = (methods: string[]): Response => jsonError(c, 403, "proof_required", "confirm it is you first", { methods });
-    if (secondFactorOn(db, userId)) {
-      const method = proof["kind"];
-      if (method !== "totp" && method !== "recovery" && method !== "passkey") return wanted(factorMethods(userId));
-      const key = secondKey(credentialOf(caller));
-      const decision = secondThrottle.check(key);
-      if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
-      secondThrottle.fail(key);
-      if (!factorHolds(userId, method, proof, "proof", caller.sessionId ?? "")) {
-        return jsonError(c, 403, method === "passkey" ? "passkey_failed" : "invalid_code", method === "passkey" ? "that passkey was not accepted" : "that code was not accepted");
-      }
-      secondThrottle.succeed(key);
-      return null;
-    }
-    const stored = passwordHashOf(userId);
-    if (stored !== null) {
-      if (proof["kind"] !== "password") return wanted(["password"]);
-      try {
-        return await verifyCurrentPassword(c, proof["password"], stored);
-      } catch (error) {
-        if (error instanceof PasswordBusyError) return passwordBusy(c);
-        throw error;
-      }
-    }
-    if (googleLinkOf(db, userId) === null) return wanted([]);
-    const held = proof["kind"] === "google" && typeof proof["code"] === "string" ? googleProofs.take(proof["code"]) : null;
-    return held !== null && held.userId === userId && held.sessionId === caller.sessionId ? null : wanted(["google"]);
-  };
-
   // A Google link and a password are ways in that survive; a passkey is one only while there is another.
   const lastWay = (c: Context): Response => jsonError(c, 409, "last_way_in", "that is the only way left to sign in to this account");
 
@@ -2062,7 +2100,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const body = await readJsonObject(c);
     if (sealKey === null) return jsonError(c, 409, "two_factor_unavailable", "this server has no REEMOAT_CP_SECRET_KEY, so it cannot hold a secret for codes");
     if (totpOf(db, caller.userId) !== null) return jsonError(c, 409, "two_factor_already_enabled", "an authenticator app is already set up");
-    const unproved = await prove(c, body?.["proof"]);
+    const unproved = await prove(c, body, "proof_required");
     if (unproved !== null) return unproved;
     const secret = newTotpSecret();
     const expiresAt = totpSetups.put(`${caller.userId}|${caller.sessionId}`, secret);
@@ -2081,6 +2119,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const decision = secondThrottle.check(attempt);
     if (!decision.allowed) return tooManyAttempts(c, decision.retryAfterSeconds);
     secondThrottle.fail(attempt);
+    const gone = stillStands(c, passwordHashOf(caller.userId));
+    if (gone !== null) return gone;
     const step = totpMatch(secret, typeof body?.["code"] === "string" ? body["code"].slice(0, 64) : "", clock(), 0);
     if (step === null) return jsonError(c, 403, "invalid_code", "that code was not accepted");
     secondThrottle.succeed(attempt);
@@ -2097,7 +2137,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const userId = c.get("caller").userId;
     const body = await readJsonObject(c);
     if (totpOf(db, userId) === null) return jsonError(c, 409, "two_factor_not_enabled", "no authenticator app is set up");
-    const unproved = await prove(c, body?.["proof"]);
+    const unproved = await prove(c, body, "proof_required");
     if (unproved !== null) return unproved;
     db.prepare("DELETE FROM user_totp WHERE user_id = ?").run(userId);
     const off = !secondFactorOn(db, userId);
@@ -2112,7 +2152,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const userId = c.get("caller").userId;
     const body = await readJsonObject(c);
     if (!secondFactorOn(db, userId)) return jsonError(c, 409, "two_factor_not_enabled", "there is no second factor to recover from");
-    const unproved = await prove(c, body?.["proof"]);
+    const unproved = await prove(c, body, "proof_required");
     if (unproved !== null) return unproved;
     const recoveryCodes = mintRecoveryCodes(db, userId);
     tellFactor(userId, "New recovery codes were made; the old ones no longer work");
@@ -2127,7 +2167,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (!secondFactorOn(db, userId)) return jsonError(c, 409, "two_factor_not_enabled", "the second factor is already off");
     // Turning it off takes the passkeys with it.
     if (passkeysOf(db, userId).length > 0 && passwordHashOf(userId) === null && googleLinkOf(db, userId) === null) return lastWay(c);
-    const unproved = await prove(c, body?.["proof"]);
+    const unproved = await prove(c, body, "proof_required");
     if (unproved !== null) return unproved;
     removeSecondFactor(db, userId);
     tellFactor(userId, "Two-step sign-in was turned off");
@@ -2143,7 +2183,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (relying === null) return jsonError(c, 409, "passkeys_unavailable", "this server cannot use passkeys");
     const full = (): boolean => passkeysOf(db, caller.userId).length >= MAX_PASSKEYS;
     if (full()) return jsonError(c, 409, "passkey_limit", `an account holds at most ${MAX_PASSKEYS} passkeys`);
-    const unproved = await prove(c, body?.["proof"]);
+    const unproved = await prove(c, body, "proof_required");
     if (unproved !== null) return unproved;
     const ceremony = randomToken();
     const challenge = randomToken();
@@ -2175,6 +2215,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const body = await readJsonObject(c);
     const name = passkeyName(body?.["name"]);
     if (name === null) return jsonError(c, 400, "bad_request", "a name of at most 64 characters is required");
+    const gone = stillStands(c, passwordHashOf(caller.userId));
+    if (gone !== null) return gone;
     const held = typeof body?.["ceremony"] === "string" ? ceremonies.take(body["ceremony"]) : null;
     const relying = party();
     const credential = readCredential(body?.["credential"]);
@@ -2214,7 +2256,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const held = passkeysOf(db, userId);
     if (!held.some((one) => one.id === id)) return jsonError(c, 404, "passkey_not_found", "no such passkey");
     if (held.length === 1 && passwordHashOf(userId) === null && googleLinkOf(db, userId) === null) return lastWay(c);
-    const unproved = await prove(c, body?.["proof"]);
+    const unproved = await prove(c, body, "proof_required");
     if (unproved !== null) return unproved;
     db.prepare("DELETE FROM user_passkeys WHERE id = ? AND user_id = ?").run(id, userId);
     const off = !secondFactorOn(db, userId);
@@ -2233,7 +2275,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const purpose = body?.["purpose"] === "proof" ? "proof" : "link";
     if (purpose === "proof" && googleLinkOf(db, caller.userId) === null) return jsonError(c, 409, "google_not_linked", "no Google account is linked");
     if (purpose === "link") {
-      const unproved = await prove(c, body?.["proof"]);
+      const unproved = await prove(c, body, "proof_required");
       if (unproved !== null) return unproved;
     }
     return c.json({ url: beginGoogle(c, origin, purpose, pageHash(body?.["to"]), caller.userId, caller.sessionId) });
@@ -2246,9 +2288,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const body = await readJsonObject(c);
     if (googleLinkOf(db, userId) === null) return jsonError(c, 409, "google_not_linked", "no Google account is linked");
     if (passwordHashOf(userId) === null && (passkeysOf(db, userId).length === 0 || party() === null)) return lastWay(c);
-    const unproved = await prove(c, body?.["proof"]);
+    const unproved = await prove(c, body, "proof_required");
     if (unproved !== null) return unproved;
     db.prepare("DELETE FROM google_links WHERE user_id = ?").run(userId);
+    tellFactor(userId, "A Google account was unlinked");
     return c.json({ unlinked: true });
   });
 
@@ -2257,10 +2300,14 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const writeGuard = spendWrite(c, "name");
     if (writeGuard !== null) return writeGuard;
     const caller = c.get("caller");
-    const raw = (await readJsonObject(c))?.["name"];
+    const body = await readJsonObject(c);
+    const raw = body?.["name"];
     const name = typeof raw === "string" ? raw.trim() : "";
     if (!USER_NAME.test(name)) return jsonError(c, 400, "bad_request", USER_NAME_HELP);
     if (name === caller.name) return c.json({ id: caller.userId, name });
+    // The name is what signs in, and a freed one is anybody's.
+    const unproved = await prove(c, body);
+    if (unproved !== null) return unproved;
     const now = clock();
     db.prepare("DELETE FROM user_name_changes WHERE user_id = ? AND at <= ?").run(caller.userId, now - DAY_MS);
     const changes = db.prepare("SELECT at FROM user_name_changes WHERE user_id = ? ORDER BY at").all(caller.userId);
@@ -2367,7 +2414,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const id = c.req.param("id");
     const own = id === caller.deviceId && !signedInBeside(db, caller.userId, id, caller.sessionId);
     if (!own && liveDeviceFor(db, caller.userId, id) !== null) {
-      const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
+      const refused = await prove(c, await readJsonObject(c));
       if (refused !== null) return refused;
     }
     const revoked = revokeDevice(db, caller.userId, id);
@@ -2385,7 +2432,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     const row = db.prepare("SELECT id FROM user_sessions WHERE id = ? AND user_id = ?").get(id, caller.userId);
     if (!row) return jsonError(c, 404, "session_not_found", "no such session");
     if (id !== caller.sessionId) {
-      const refused = await provePassword(c, (await readJsonObject(c))?.["currentPassword"]);
+      const refused = await prove(c, await readJsonObject(c));
       if (refused !== null) return refused;
     }
     revokeSession(db, id);
@@ -2408,14 +2455,14 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({ revoked: true });
   });
 
-  // With the password, whichever credential asks: a key outlives the sign-in it was made from (Q1.667). Capped at MAX_KEYS_PER_USER.
+  // Proved, whichever credential asks: a key outlives the sign-in it was made from (Q1.667). Capped at MAX_KEYS_PER_USER.
   app.post("/v1/me/keys", async (c) => {
     const writeGuard = spendWrite(c, "key");
     if (writeGuard !== null) return writeGuard;
 
     const caller = c.get("caller");
     const body = await readJsonObject(c);
-    const refused = await provePassword(c, body?.["currentPassword"]);
+    const refused = await prove(c, body);
     if (refused !== null) return refused;
     const wanted = newKeyFields(body);
     if (typeof wanted === "string") return jsonError(c, 400, "bad_request", wanted);
@@ -2455,7 +2502,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     return c.json({ apiKey: key.key }, 201);
   });
 
-  // With the password, whichever credential asks: the address is what a password is reset through (Q1.667, Q1.403).
+  // Proved, whichever credential asks: the address is what a password is reset through (Q1.667, Q1.403).
   // An address somebody else verified is stored as an unverified claim, not refused: the verification answers 409.
   app.put("/v1/me/email", async (c) => {
     // Spends a write slot: every call enqueues two mails into the shared outbox, and mayMail follows the recipient (Q1.413, Q7.79).
@@ -2472,7 +2519,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
     if (!checked.ok) return jsonError(c, 400, "bad_request", checked.message);
 
     // Before any write or mail.
-    const refused = await provePassword(c, body?.["currentPassword"]);
+    const refused = await prove(c, body);
     if (refused !== null) return refused;
 
     const existing = emailOf(db, caller.userId);
@@ -2566,8 +2613,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       .prepare("SELECT 1 AS hit FROM users WHERE is_admin = 1 AND disabled_at IS NULL AND id != ? LIMIT 1")
       .get(userId) === undefined;
 
-  // Your own account, irreversibly. currentPassword is required whenever a password row exists, even under a session, so a
-  // stolen token cannot end the account; with no row the key is the proof, as it is for a first password (Q1.660).
+  // Your own account, irreversibly, proved like every act on it, so a stolen token cannot end it (Q1.660).
   app.post("/v1/me/delete", async (c) => {
     const writeGuard = spendWrite(c, "account_delete");
     if (writeGuard !== null) return writeGuard;
@@ -2581,7 +2627,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
       jsonError(c, 409, "last_admin", "you are this server's only admin; add another before deleting this account");
     if (soleAdmin(caller.userId)) return lastAdmin();
 
-    const refused = await provePassword(c, body["currentPassword"]);
+    const refused = await prove(c, body);
     if (refused !== null) return refused;
     // Two admins leaving at once both passed the first check.
     if (soleAdmin(caller.userId)) return lastAdmin();
@@ -2951,7 +2997,7 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
     // A share outlives the sign-in it was made from and a password change after it (Q1.667).
     if (ownedMachine(c) === null) return jsonError(c, 404, "machine_not_found", "no such machine");
-    const refused = await provePassword(c, body["currentPassword"]);
+    const refused = await prove(c, body);
     if (refused !== null) return refused;
 
     // Read again after the last await, so the ownership check and the insert run in one synchronous turn.
@@ -3375,9 +3421,10 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
 
     // Another admin may delete the one who made it, so a stolen admin sign-in may not make one (Q1.667).
     if (isAdmin) {
-      const refused = await provePassword(c, body["currentPassword"]);
+      const refused = await prove(c, body);
       if (refused !== null) return refused;
     }
+    const asking = passwordHashOf(c.get("caller").userId);
 
     const password = invite === null ? generatePassword() : null;
     let hash: string | null = null;
@@ -3391,6 +3438,8 @@ export function createControlPlaneApp(options: ControlPlaneOptions): Hono<AppEnv
         if (error instanceof PasswordBusyError) return passwordBusy(c);
         throw error;
       }
+      const gone = stillStands(c, asking);
+      if (gone !== null) return gone;
     }
 
     const userId = newId("u");

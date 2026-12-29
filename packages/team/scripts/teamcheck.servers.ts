@@ -137,7 +137,7 @@ async function given(w: World, up: Awaited<ReturnType<typeof upstream>>, db: pg.
   check("a member sees that it is there, not what it runs", (await api(eve, "GET", "/servers")).body.servers.map((one: any) => [one.name, one.command, one.envKeys]), [["shop", undefined, undefined]]);
   const refused = [
     { ...tool, name: "Shop" }, { ...tool, name: "reemoat" }, { ...tool, name: "../x" }, { ...tool, name: "a", command: undefined }, { ...tool, name: "a", url: "https://a.b" }, { ...tool, name: "a", kind: "app" },
-    ...["NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "BASH_ENV", "REEMOAT_TOKEN"].map((key) => ({ ...tool, name: "a", env: { [key]: ENVWORD } })),
+    ...["NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "BASH_ENV", "COREPACK_NPM_REGISTRY", "pnpm_config_registry", "GOPROXY", "RUSTC_WRAPPER", "CARGO_HOME", "DOCKER_HOST", "REEMOAT_TOKEN"].map((key) => ({ ...tool, name: "a", env: { [key]: ENVWORD } })),
   ];
   const no = await Promise.all(refused.map((one) => keep(api(cat, "POST", "/servers", one))));
   check("bad ones are refused, and not in their own words", [no.map((one) => one.status), JSON.stringify(no.map((one) => one.body)).includes(ENVWORD)], [[409, ...Array(refused.length - 1).fill(400)], false]);

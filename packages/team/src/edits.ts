@@ -573,6 +573,22 @@ function needDeletes(sight: Sight, actor: Actor, task: pg.QueryResultRow): void 
   if (sight.role === "guest" || task.created_by !== actor.userId) need(sight, "owner", "admin");
 }
 
+/** What the feed still holds of a task going away says none of its title, description or comments, in the shape it had. */
+async function unsayTask(db: pg.PoolClient, workspaceId: string, taskId: string): Promise<void> {
+  await db.query(
+    "UPDATE feed SET data = (CASE " +
+      "WHEN kind IN ('task.created', 'task.changed') THEN data::jsonb || '{\"title\":\"\",\"description\":\"\"}' || " +
+      "CASE WHEN jsonb_typeof(data::jsonb->'run') = 'object' THEN jsonb_build_object('run', (data::jsonb->'run') || '{\"text\":null}') ELSE '{}' END " +
+      "WHEN kind = 'run.changed' THEN data::jsonb || '{\"text\":null}' " +
+      "WHEN kind = 'history.added' THEN jsonb_set(data::jsonb, '{entry,data}', '{\"from\":\"\",\"to\":\"\"}') " +
+      "ELSE (data::jsonb - 'question') || '{\"text\":\"\",\"mentions\":[],\"files\":[],\"deleted\":true}' END)::json " +
+      "WHERE workspace_id = $1 AND ((kind IN ('task.created', 'task.changed') AND data->>'id' = $2) " +
+      "OR (kind IN ('comment.created', 'comment.changed', 'run.changed') AND data->>'taskId' = $2) " +
+      "OR (kind = 'history.added' AND data->>'taskId' = $2 AND data->'entry'->>'kind' = 'title'))",
+    [workspaceId, taskId],
+  );
+}
+
 /** Everything of the task goes with it; its live runs are cancelled, and its number is not used again. */
 async function erase(unit: Unit, store: Store | null, sight: Sight, actor: Actor, taskId: string, tell: Tell): Promise<void> {
   const workspaceId = sight.workspaceId;
@@ -610,6 +626,7 @@ async function erase(unit: Unit, store: Store | null, sight: Sight, actor: Actor
   ]) {
     await unit.db.query(`DELETE FROM ${table}`, [taskId]);
   }
+  await unsayTask(unit.db, workspaceId, taskId);
   await unit.emit(workspaceId, "task.deleted", { id: taskId }, { project: task.project_id });
   progressed(unit, workspaceId, task.project_id);
   const mover = { userId: actor.userId, byRun: null };

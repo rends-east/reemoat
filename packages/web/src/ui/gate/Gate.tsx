@@ -1,6 +1,8 @@
+import { Field, Input, Stack } from "@reemoat/ui";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { linkError, passwordProblem, passwordProblemText, registerError, signInReady } from "../../account";
 import * as cp from "../../cp";
+import { ApiError } from "../../http";
 import {
   gateNeedsSession,
   gateNeedsToken,
@@ -540,16 +542,26 @@ function Confirm({ token }: { token: string }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<string | null>(null);
+  // Another browser than the sign-up's holds no claim, and confirms with the password.
+  const [claim] = useState(() => cp.keptClaim());
+  const [asks, setAsks] = useState(claim === null);
+  const [password, setPassword] = useState("");
+  const [wrong, setWrong] = useState<string | null>(null);
 
   // A button rather than an effect, so a link scanner cannot spend the token.
   const finish = (): void => {
-    if (busy) return;
+    if (busy || (asks && password === "")) return;
     setBusy(true);
     setError(null);
+    setWrong(null);
     void cp
-      .confirmRegistration(token)
+      .confirmRegistration(token, asks ? { password } : claim === null ? {} : { claim })
       .then((answer) => setConfirmed(answer.user.name))
-      .catch((cause: unknown) => setError(linkError(cause)))
+      .catch((cause: unknown) => {
+        if (!ApiError.isApiError(cause) || (cause.code !== "password_required" && cause.code !== "wrong_password")) return setError(linkError(cause));
+        if (asks) setWrong("That is not the password chosen at sign-up.");
+        else setAsks(true);
+      })
       .finally(() => setBusy(false));
   };
 
@@ -569,10 +581,25 @@ function Confirm({ token }: { token: string }): ReactNode {
       lead="This finishes your sign-up. You then sign in with the password you chose."
       footer={<ToHome />}
     >
-      {error !== null && <p className="mt-3 text-sm text-danger">{error}</p>}
-      <Button tone="primary" className="mt-4 w-full" disabled={busy} onClick={finish}>
-        {busy ? "Confirming…" : "Confirm account"}
-      </Button>
+      <form
+        className="mt-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          finish();
+        }}
+      >
+        <Stack gap="s">
+          {asks && (
+            <Field label="The password you chose" error={wrong}>
+              <Input label="The password you chose" type="password" autoComplete="current-password" value={password} onChange={setPassword} autoFocus />
+            </Field>
+          )}
+          {error !== null && <p className="text-sm text-danger">{error}</p>}
+          <Button type="submit" tone="primary" className="w-full" disabled={busy || (asks && password === "")}>
+            {busy ? "Confirming…" : "Confirm account"}
+          </Button>
+        </Stack>
+      </form>
     </GateCard>
   );
 }

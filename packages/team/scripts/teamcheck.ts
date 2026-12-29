@@ -13,6 +13,7 @@ import { checkins } from "./teamcheck.checkins.js";
 import { comments } from "./teamcheck.comments.js";
 import { dingtalk } from "./teamcheck.dingtalk.js";
 import { docs } from "./teamcheck.docs.js";
+import { doors } from "./teamcheck.doors.js";
 import { edges } from "./teamcheck.edges.js";
 import { feed } from "./teamcheck.feed.js";
 import { files } from "./teamcheck.files.js";
@@ -54,12 +55,13 @@ import { ties } from "./teamcheck.ties.js";
 import { views } from "./teamcheck.views.js";
 import { wakes } from "./teamcheck.wakes.js";
 import { wecom } from "./teamcheck.wecom.js";
+import { words } from "./teamcheck.words.js";
 import { work } from "./teamcheck.work.js";
 import { failed, world, type World } from "./teamcheck.world.js";
 
 /** The team server and the daemon's half of it from outside: HTTP, WebSocket and a stand-in agent CLI, against a real PostgreSQL. */
 
-const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings };
+const PARTS: Record<string, (w: World) => Promise<void>> = { access, shelves, keys, queue, edges, feed, work, live, people, folders, comments, questions, retries, files, ties, inbox, projects, projectway, ownsteps, places, builder, chats, front, docs, views, auto, wakes, agents, squads, squadmove, skills, git, servers, usage, gitservers, gitclock, gitagent, messengers, slack, lark, statuses, dingtalk, wecom, processes, checkins, apps, peers, outside, leaving, launches, asks, chatmore, plans, about, settings, words, doors };
 
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((name) => PARTS[name] === undefined);

@@ -165,19 +165,48 @@ export type RegisterAnswer =
   | { kind: "session"; session: SessionToken }
   | { kind: "sent"; expiresAt: number };
 
+const CLAIM_STORAGE = "reemoat.signup";
+const CLAIM_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** What this browser keeps of its own sign-up, to confirm it with; null once used or old. */
+export function keptClaim(): string | null {
+  try {
+    const held = JSON.parse(window.localStorage.getItem(CLAIM_STORAGE) ?? "null") as { claim?: unknown; at?: unknown } | null;
+    if (held !== null && typeof held.claim === "string" && typeof held.at === "number" && Date.now() - held.at < CLAIM_KEPT_MS) return held.claim;
+    window.localStorage.removeItem(CLAIM_STORAGE);
+  } catch {
+    // Storage that cannot be read holds no claim: the password confirms instead.
+  }
+  return null;
+}
+
+function keepClaim(claim: string | null): void {
+  try {
+    if (claim === null) window.localStorage.removeItem(CLAIM_STORAGE);
+    else window.localStorage.setItem(CLAIM_STORAGE, JSON.stringify({ claim, at: Date.now() }));
+  } catch {
+    // Nothing kept: the password confirms instead.
+  }
+}
+
 export async function register(input: {
   name: string;
   password: string;
   email?: string;
   acceptedTerms?: boolean;
 }): Promise<RegisterAnswer> {
-  const body = await publicPost<SessionToken & { pending: boolean; expiresAt: number }>("/v1/register", input);
-  if (body.pending) return { kind: "sent", expiresAt: body.expiresAt };
+  const body = await publicPost<SessionToken & { pending: boolean; expiresAt: number; claim?: string }>("/v1/register", input);
+  if (body.pending) {
+    if (typeof body.claim === "string") keepClaim(body.claim);
+    return { kind: "sent", expiresAt: body.expiresAt };
+  }
   return { kind: "session", session: body };
 }
 
-export function confirmRegistration(token: string): Promise<{ user: { name: string } }> {
-  return publicPost<{ user: { name: string } }>("/v1/register/confirm", { token });
+export async function confirmRegistration(token: string, proof: { claim?: string; password?: string }): Promise<{ user: { name: string } }> {
+  const answer = await publicPost<{ user: { name: string } }>("/v1/register/confirm", { token, ...proof });
+  keepClaim(null);
+  return answer;
 }
 
 /** Returns nothing, so no screen can reveal whether an address has an account. */
@@ -277,21 +306,21 @@ export async function proofPasskey(): Promise<Proof> {
   return { kind: "passkey", ceremony: begun.ceremony, credential: await getPasskey(begun.options) };
 }
 
-export const totpBegin = (proof: Proof): Promise<{ secret: string; uri: string }> => send("POST", "/v1/me/two-factor/totp", { proof });
+export const totpBegin = (proof: Proof | undefined): Promise<{ secret: string; uri: string }> => send("POST", "/v1/me/two-factor/totp", { proof });
 export const totpConfirm = (code: string): Promise<{ recoveryCodes?: string[] }> => send("POST", "/v1/me/two-factor/totp/confirm", { code });
-export const totpRemove = (proof: Proof): Promise<unknown> => send("DELETE", "/v1/me/two-factor/totp", { proof });
-export const renewRecoveryCodes = (proof: Proof): Promise<{ recoveryCodes: string[] }> => send("POST", "/v1/me/two-factor/recovery-codes", { proof });
-export const disableSecondFactor = (proof: Proof): Promise<unknown> => send("POST", "/v1/me/two-factor/disable", { proof });
-export const passkeyBegin = (proof: Proof): Promise<Ceremony<CreationOptions>> => send("POST", "/v1/me/passkeys/begin", { proof });
+export const totpRemove = (proof: Proof | undefined): Promise<unknown> => send("DELETE", "/v1/me/two-factor/totp", { proof });
+export const renewRecoveryCodes = (proof: Proof | undefined): Promise<{ recoveryCodes: string[] }> => send("POST", "/v1/me/two-factor/recovery-codes", { proof });
+export const disableSecondFactor = (proof: Proof | undefined): Promise<unknown> => send("POST", "/v1/me/two-factor/disable", { proof });
+export const passkeyBegin = (proof: Proof | undefined): Promise<Ceremony<CreationOptions>> => send("POST", "/v1/me/passkeys/begin", { proof });
 export const passkeyFinish = (ceremony: string, name: string, credential: PasskeyAnswer): Promise<{ recoveryCodes?: string[] }> =>
   send("POST", "/v1/me/passkeys", { ceremony, name, credential });
 export const renamePasskey = (id: string, name: string): Promise<unknown> => send("PATCH", `/v1/me/passkeys/${encodeURIComponent(id)}`, { name });
-export const removePasskey = (id: string, proof: Proof): Promise<unknown> => send("DELETE", `/v1/me/passkeys/${encodeURIComponent(id)}`, { proof });
+export const removePasskey = (id: string, proof: Proof | undefined): Promise<unknown> => send("DELETE", `/v1/me/passkeys/${encodeURIComponent(id)}`, { proof });
 /** Answers Google's address to go to; the cookie that binds the trip to this browser comes with it. */
 export const googleStart = (purpose: "link" | "proof", proof: Proof | undefined, to: string): Promise<{ url: string }> =>
   send("POST", "/v1/me/google/start", { purpose, proof, to });
-export const googleUnlink = (proof: Proof): Promise<unknown> => send("DELETE", "/v1/me/google", { proof });
-export const renameMe = (name: string): Promise<{ name: string }> => send("PATCH", "/v1/me", { name });
+export const googleUnlink = (proof: Proof | undefined): Promise<unknown> => send("DELETE", "/v1/me/google", { proof });
+export const renameMe = (name: string, proof?: Proof): Promise<{ name: string }> => send("PATCH", "/v1/me", { name, proof });
 export const removePicture = (): Promise<unknown> => send("DELETE", "/v1/me/picture");
 export const pictureVersions = (ids: readonly string[]): Promise<Record<string, number>> =>
   cpFetch<{ pictures: Record<string, number> }>(`/v1/pictures?ids=${ids.map(encodeURIComponent).join(",")}`).then((answer) => answer.pictures);
@@ -340,19 +369,20 @@ export async function logout(): Promise<void> {
   }
 }
 
-export async function changePassword(current: string | undefined, next: string): Promise<number> {
+/** Every act on the account carries `proof`: what shows it is its owner asking (Q1.667). */
+export async function changePassword(proof: Proof | undefined, next: string): Promise<number> {
   const body = await cpFetch<{ sessionsRevoked: number }>("/v1/me/password", {
     method: "POST",
-    body: JSON.stringify({ currentPassword: current, newPassword: next }),
+    body: JSON.stringify({ proof, newPassword: next }),
   });
   return body.sessionsRevoked;
 }
 
 /** Every sign-in goes with the account, so the credential is dropped here rather than left for a 401 to find. */
-export async function deleteAccount(current: string | undefined): Promise<void> {
+export async function deleteAccount(proof: Proof | undefined): Promise<void> {
   await cpFetch<{ deleted: boolean }>("/v1/me/delete", {
     method: "POST",
-    body: JSON.stringify({ currentPassword: current }),
+    body: JSON.stringify({ proof }),
   });
   clearSession();
 }
@@ -367,17 +397,17 @@ export async function sessions(): Promise<SessionRecord[]> {
 }
 
 /** Somebody else's sign-in, never this one: that is `logout`, which asks for nothing. */
-export function revokeSession(id: string, current: string | undefined): Promise<{ revoked: boolean }> {
+export function revokeSession(id: string, proof: Proof | undefined): Promise<{ revoked: boolean }> {
   return cpFetch<{ revoked: boolean }>(`/v1/me/sessions/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    body: JSON.stringify({ currentPassword: current }),
+    body: JSON.stringify({ proof }),
   });
 }
 
-export async function revokeOtherSessions(current: string | undefined): Promise<number> {
+export async function revokeOtherSessions(proof: Proof | undefined): Promise<number> {
   const body = await cpFetch<{ revokedCount: number }>("/v1/me/sessions?keepCurrent=1", {
     method: "DELETE",
-    body: JSON.stringify({ currentPassword: current }),
+    body: JSON.stringify({ proof }),
   });
   return body.revokedCount;
 }
@@ -416,19 +446,18 @@ export function revokeMyKey(keyId: string): Promise<{ revoked: boolean }> {
   return cpFetch<{ revoked: boolean }>(`/v1/me/keys/${encodeURIComponent(keyId)}`, { method: "DELETE" });
 }
 
-/** `current` is undefined only for an account that has no password to give (Q1.667). */
-export function mintMyKey(current: string | undefined, wanted: NewKey): Promise<{ apiKey: string }> {
+export function mintMyKey(proof: Proof | undefined, wanted: NewKey): Promise<{ apiKey: string }> {
   return cpFetch<{ apiKey: string }>("/v1/me/keys", {
     method: "POST",
-    body: JSON.stringify({ ...wanted, currentPassword: current }),
+    body: JSON.stringify({ ...wanted, proof }),
   });
 }
 
 /** A confirmation goes out; nothing is verified until it is used. */
-export function setMyEmail(email: string, current: string | undefined): Promise<{ email: string; verified: boolean }> {
+export function setMyEmail(email: string, proof: Proof | undefined): Promise<{ email: string; verified: boolean }> {
   return cpFetch<{ email: string; verified: boolean }>("/v1/me/email", {
     method: "PUT",
-    body: JSON.stringify({ email, currentPassword: current }),
+    body: JSON.stringify({ email, proof }),
   });
 }
 
@@ -563,11 +592,11 @@ export async function adminUsers(): Promise<AdminUserRow[]> {
   return body.users;
 }
 
-export function adminCreateUser(name: string, isAdmin: boolean, email?: string, current?: string): Promise<CreatedUser> {
+export function adminCreateUser(name: string, isAdmin: boolean, email?: string, proof?: Proof): Promise<CreatedUser> {
   const address = email?.trim();
   return cpFetch<CreatedUser>("/v1/admin/users", {
     method: "POST",
-    body: JSON.stringify({ name, isAdmin, email: address === "" ? undefined : address, currentPassword: current }),
+    body: JSON.stringify({ name, isAdmin, email: address === "" ? undefined : address, proof }),
   });
 }
 

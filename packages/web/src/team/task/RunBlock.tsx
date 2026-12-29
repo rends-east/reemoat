@@ -131,7 +131,7 @@ export function RunBlock({ run, answered = false, stoppedBy = null }: { run: Run
           )}
           {run.status === "waiting_folder" && run.waiting != null && (
             <LineNote role="status" tone="fg">
-              Waiting for <strong>{run.waiting.folder}</strong>
+              Waiting for <strong>{run.waiting.folder ?? "its folder"}</strong>
               {run.waiting.by === null ? "" : `, held by ${run.waiting.by}`}
             </LineNote>
           )}

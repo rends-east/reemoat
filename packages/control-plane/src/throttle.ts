@@ -1,4 +1,4 @@
-import { MAX_ADDRESS_CHARS } from "./net.js";
+import { MAX_ADDRESS_CHARS, countedAddress } from "./net.js";
 
 // In memory by design: persisting would put an fsync per guess on the database. Keys are built only by the builders below.
 
@@ -56,6 +56,14 @@ export const WRITE_THROTTLE: ThrottleOptions = {
 
 /** All of one account's credentials together. Above what one may spend, so a single stolen sign-in never reaches it. */
 export const ACCOUNT_WRITE_THROTTLE: ThrottleOptions = { ...WRITE_THROTTLE, threshold: 240 };
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Wrong codes of a second step: the 25th in a day holds the codes for a day. */
+export const SECOND_DAY_THROTTLE: ThrottleOptions = { threshold: 24, windowMs: DAY, baseBlockMs: DAY, maxBlockMs: DAY, maxEntries: 10_000 };
+
+/** Holds nothing back: its 20th wrong password in a day is what a letter is sent on. */
+export const WRONG_PASSWORD_NOTICE: ThrottleOptions = { ...SECOND_DAY_THROTTLE, threshold: 19 };
 
 const PRUNE_EVERY = 256;
 
@@ -212,14 +220,16 @@ function field(value: string, max: number): string {
   return normalize(value).slice(0, max).replaceAll(SEPARATOR, "_");
 }
 
+const where = (address: string): string => field(countedAddress(address), MAX_ADDRESS_CHARS);
+
 /** What was submitted (name or email) and from where; one account named two ways spends two counters. */
 export function loginKey(identifier: string, address: string): string {
-  return [LOGIN_NS, field(identifier, MAX_EMAIL_KEY_CHARS), field(address, MAX_ADDRESS_CHARS)].join(SEPARATOR);
+  return [LOGIN_NS, field(identifier, MAX_EMAIL_KEY_CHARS), where(address)].join(SEPARATOR);
 }
 
 /** Use with ADDRESS_THROTTLE and forgive(), never succeed(). */
 export function addressKey(address: string): string {
-  return [ADDRESS_NS, field(address, MAX_ADDRESS_CHARS)].join(SEPARATOR);
+  return [ADDRESS_NS, where(address)].join(SEPARATOR);
 }
 
 /** The session's or API key's own id, never the account's: a thief guessing would lock the owner out of ending them (Q1.667). */
@@ -229,7 +239,7 @@ export function passwordChangeKey(credentialId: string): string {
 
 /** Never succeed(): the recorded fail() is what bounds how many accounts one host may create. */
 export function registerKey(name: string, address: string): string {
-  return [REGISTER_NS, field(name, MAX_NAME_KEY_CHARS), field(address, MAX_ADDRESS_CHARS)].join(SEPARATOR);
+  return [REGISTER_NS, field(name, MAX_NAME_KEY_CHARS), where(address)].join(SEPARATOR);
 }
 
 /** Keyed on the recipient; POST /v1/forgot uses resetMailKey instead. */
@@ -243,11 +253,11 @@ export function resetMailKey(emailFolded: string): string {
 }
 
 export function confirmKey(address: string): string {
-  return [CONFIRM_NS, field(address, MAX_ADDRESS_CHARS)].join(SEPARATOR);
+  return [CONFIRM_NS, where(address)].join(SEPARATOR);
 }
 
 export function resetKey(address: string): string {
-  return [RESET_NS, field(address, MAX_ADDRESS_CHARS)].join(SEPARATOR);
+  return [RESET_NS, where(address)].join(SEPARATOR);
 }
 
 export function mailTestKey(userId: string): string {
@@ -255,11 +265,11 @@ export function mailTestKey(userId: string): string {
 }
 
 export function enrollKey(address: string): string {
-  return [ENROLL_NS, field(address, MAX_ADDRESS_CHARS)].join(SEPARATOR);
+  return [ENROLL_NS, where(address)].join(SEPARATOR);
 }
 
 export function provisionKey(address: string): string {
-  return [PROVISION_NS, field(address, MAX_ADDRESS_CHARS)].join(SEPARATOR);
+  return [PROVISION_NS, where(address)].join(SEPARATOR);
 }
 
 /** `what` must be a fixed literal at the call site, never derived from the request. */

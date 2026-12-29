@@ -107,6 +107,11 @@ process.stdout.write("\nwhich block offers ▷, and why one is refused\n");
     reasons.map(([text]) => commandRefusal(text)),
     reasons.map(([, reason]) => reason),
   );
+  check(
+    "what stands far to the right of the rest of its line is not run",
+    [commandRefusal(`ls${" ".repeat(65)}; echo more`), commandRefusal(`ls${"\t".repeat(65)}x`), commandRefusal(`ls${" ".repeat(64)}x`), commandRefusal(`${" ".repeat(200)}ls`), commandRefusal(`ls${" ".repeat(200)}\npwd`)],
+    ["gap", "gap", null, null, null],
+  );
   check("a newline and a tab are a command's own", commandRefusal("cd x &&\n\tmake"), null);
   check("exactly the limit is not too long", commandRefusal("x".repeat(MAX_RUN_COMMAND_BYTES)), null);
   check(
@@ -120,7 +125,7 @@ process.stdout.write("\nwhich block offers ▷, and why one is refused\n");
   check(
     "every refusal has a sentence, and no two say the same",
     new Set(Object.values(REFUSAL_SENTENCES)).size,
-    (["empty", "too_long", "control", "bidi", "invisible"] satisfies CommandRefusal[]).length,
+    (["empty", "too_long", "control", "bidi", "invisible", "gap"] satisfies CommandRefusal[]).length,
   );
 }
 

@@ -553,7 +553,7 @@ export function createRealClient(): TeamClient {
     me: () => me(),
     signedIn: () => currentCredential() !== null,
     changePassword: async (current, next) => {
-      await changePassword(current, next);
+      await changePassword({ kind: "password", password: current }, next);
     },
     watchPassword: (owed) => onPasswordOwed(owed),
     login: async (name, password) => {

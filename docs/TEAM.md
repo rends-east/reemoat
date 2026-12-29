@@ -19,7 +19,8 @@ A workspace holds everything: members, projects, agents, tasks, chats, documents
 can be in several. The person who creates a workspace is its owner.
 
 People join by an invitation sent to their email address (which must be verified to accept it), or by a join link. A join
-link can be limited in hours and in uses.
+link can be limited in hours and in uses. Removing somebody, or lowering the role of who made it, ends the workspace's join
+link and the invitations they had sent. Invitations are listed to owners and admins.
 
 | Role | In short |
 | --- | --- |
@@ -82,7 +83,8 @@ An agent is a name, placed on one machine by that machine's owner, with:
 
 - a harness (the agent program on that machine) and, where it allows, a model and effort;
 - optionally a folder, worked in place or in a git worktree per conversation (see "Where a run works");
-- instructions, skills and tool servers;
+- instructions and starters, which only the machine's owner writes;
+- skills and tool servers;
 - environment variables and extra arguments, which only the machine's owner reads or sets;
 - who may start it: only its owner, or a list of members (or the whole workspace);
 - how many runs it may have at once (6 unless changed), and who sees the details of its tool calls.
@@ -158,6 +160,9 @@ A comment can start agents. In order:
 Agents that keep calling each other are stopped by the **chain limit** (10 by default, 1 to 100, a workspace setting).
 When a person acts on the task the count starts over.
 
+A comment is put into a turn that is running only by who started that turn or may stop it. Anybody else's starts a run of
+its own, which waits.
+
 Agents can also be started by a task's assignment or status, by wake-ups on a task (a time, a schedule, or something
 happening), and by the events above. When delegated work fails, the delegating agent or squad leader is told, at most
 three times before the task asks for a person.
@@ -183,7 +188,8 @@ stopped. A chat is deleted only out of the archive. Only you read your chats.
 ## Squads, projects and folders
 
 A **squad** is a group of agents and people with a leader agent. Mentioning or assigning a squad reaches the leader, who
-passes work on. A squad can be set to let members hand work to each other directly, within limits.
+passes work on. A squad can be set to let members hand work to each other directly, within limits. What a squad tells its
+agents, and who its agents are, is changed by who may start all of them.
 
 A squad can be taken out as a package (its instructions, its agents' and their skills, people only as places), and a
 package, a public GitHub folder or a squad of another workspace can be brought in: that makes a task for an agent you
@@ -196,7 +202,8 @@ a project is in one at most, and every member but a guest makes and fills them. 
 
 A **project** groups tasks. It is open to the workspace or private to a list of people. It can have a lead, a process,
 resources (repositories), folders on machines (one a machine, added by that machine's owner), an emoji for its icon and a scheduled **check-in**, in which the lead agent looks at the project and answers or stays
-quiet. A check-in only advises: it cannot create tasks or change what starts agents.
+quiet. A check-in only advises: it cannot create tasks or change what starts agents. The chat a project's lead agent has
+with a person ends when the project gets another lead: that person keeps it to read, and the new lead begins an empty one.
 
 An agent working on a project's task is told the project's name and description (its first 8,000 characters), as far as
 its machine's owner sees the project; a guest's machine is told the name alone.
@@ -222,7 +229,13 @@ have a secret key.
 
 An autopilot starts an agent or squad on a schedule, on a webhook, or by hand. It either creates a task or only runs.
 One is made together with its first trigger, and several are paused, resumed or deleted at once.
-Webhooks have an address with a key, filters, and an optional signature secret; deliveries are listed and can be replayed.
+A run says what somebody who may start its agent wrote. So whoever changes an autopilot's prompt, agent or project, or
+when a trigger fires, must be allowed to start that agent, and from then on its triggers start it in their name. The same
+holds for a wake-up's instruction. Pausing, switching off and deleting ask nothing of the kind.
+Webhooks have an address with a key, filters, and an optional signature secret; deliveries are listed and can be replayed, except those that were ignored, which
+keep no body. The address is shown to who may change the autopilot and start its agent. A signature has no time in it, so
+a signed delivery somebody recorded is accepted again after 30 days, or at once under a new delivery id where the sender
+is not GitHub.
 Setting a signature secret needs the server to have a secret key. If the key changes, signed webhooks are refused until
 their secrets are set again.
 An autopilot whose occasions nearly all fail is paused and its creator is told.

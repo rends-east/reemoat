@@ -4,6 +4,7 @@ import {
   parseServerMessage,
   TEAM_CLAIM_MAX,
   TEAM_CLOSE_MALFORMED,
+  TEAM_CLOSE_REMOVED,
   TEAM_CLOSE_SUPERSEDED,
   TEAM_KEPT_MAX,
   TEAM_LINK_PATH,
@@ -58,6 +59,8 @@ export class TeamLink {
   private socket: WebSocket | null = null;
   private welcomed = false;
   private closed = false;
+  /** The server ended this daemon's linking for good. */
+  private barred = false;
   private attempts = 0;
   private retry: NodeJS.Timeout | null = null;
   private claiming: { id: string; at: number } | null = null;
@@ -116,7 +119,7 @@ export class TeamLink {
       for (const end of [...this.streams]) end();
       this.options.plans?.down();
       this.socket?.terminate();
-    } else if (this.socket === null && this.retry === null) {
+    } else if (!this.barred && this.socket === null && this.retry === null) {
       this.attempts = 0;
       this.dial();
     }
@@ -188,7 +191,7 @@ export class TeamLink {
 
   private dial(): void {
     this.retry = null;
-    if (this.closed || this.keptLocal()) return;
+    if (this.closed || this.barred || this.keptLocal()) return;
     let socket: WebSocket;
     try {
       socket = this.open(TEAM_LINK_PATH, TEAM_MAX_MESSAGE_BYTES);
@@ -238,7 +241,9 @@ export class TeamLink {
       this.options.runner.unsent();
       if (this.closed) return;
       // Dialling again would take the link from the other, and it back, each time losing the runs of one.
+      this.barred = code === TEAM_CLOSE_SUPERSEDED || code === TEAM_CLOSE_REMOVED;
       if (code === TEAM_CLOSE_SUPERSEDED) return this.tell("warning", "another daemon linked with this machine's key; this one stays off until it is started again");
+      if (code === TEAM_CLOSE_REMOVED) return this.tell("warning", "this machine was removed on the team server; it stays off until it is started or enrolled again");
       this.tell("disconnected", why || `closed with ${code}`);
       this.again();
     });

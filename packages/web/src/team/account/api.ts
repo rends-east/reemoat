@@ -16,16 +16,16 @@ export interface AccountApi {
   me(): Promise<Me>;
   config(): Promise<InstanceConfig>;
   sessions(): Promise<SessionRecord[]>;
-  revokeSession(id: string, current: string | undefined): Promise<unknown>;
-  revokeOtherSessions(current: string | undefined): Promise<number>;
+  revokeSession(id: string, proof: Proof | undefined): Promise<unknown>;
+  revokeOtherSessions(proof: Proof | undefined): Promise<number>;
   keys(): Promise<ApiKeyRecord[]>;
-  mintKey(current: string | undefined, wanted: NewKey): Promise<{ apiKey: string }>;
+  mintKey(proof: Proof | undefined, wanted: NewKey): Promise<{ apiKey: string }>;
   revokeKey(id: string): Promise<unknown>;
-  changePassword(current: string | undefined, next: string): Promise<unknown>;
-  setEmail(email: string, current: string | undefined): Promise<unknown>;
-  deleteAccount(current: string | undefined): Promise<void>;
+  changePassword(proof: Proof | undefined, next: string): Promise<unknown>;
+  setEmail(email: string, proof: Proof | undefined): Promise<unknown>;
+  deleteAccount(proof: Proof | undefined): Promise<void>;
   users(): Promise<AdminUserRow[]>;
-  createUser(name: string, isAdmin: boolean, email: string | undefined, current: string | undefined): Promise<CreatedUser>;
+  createUser(name: string, isAdmin: boolean, email: string | undefined, proof: Proof | undefined): Promise<CreatedUser>;
   invite(userId: string): Promise<InviteAnswer>;
   sendReset(email: string): Promise<void>;
   setDisabled(userId: string, disabled: boolean): Promise<DisabledAnswer>;
@@ -38,18 +38,18 @@ export interface AccountApi {
   mailOutcome(id: string): Promise<{ sent: boolean; error: string | null } | null>;
   security(): Promise<Security>;
   proofPasskey(): Promise<Proof>;
-  totpBegin(proof: Proof): Promise<{ secret: string; uri: string }>;
+  totpBegin(proof: Proof | undefined): Promise<{ secret: string; uri: string }>;
   totpConfirm(code: string): Promise<Added>;
-  totpRemove(proof: Proof): Promise<unknown>;
-  renewRecoveryCodes(proof: Proof): Promise<{ recoveryCodes: string[] }>;
-  disableSecondFactor(proof: Proof): Promise<unknown>;
-  addPasskey(proof: Proof, name: string): Promise<Added>;
+  totpRemove(proof: Proof | undefined): Promise<unknown>;
+  renewRecoveryCodes(proof: Proof | undefined): Promise<{ recoveryCodes: string[] }>;
+  disableSecondFactor(proof: Proof | undefined): Promise<unknown>;
+  addPasskey(proof: Proof | undefined, name: string): Promise<Added>;
   renamePasskey(id: string, name: string): Promise<unknown>;
-  removePasskey(id: string, proof: Proof): Promise<unknown>;
+  removePasskey(id: string, proof: Proof | undefined): Promise<unknown>;
   /** Answers where to send the browser; empty where there is nowhere to go. */
   googleStart(purpose: "link" | "proof", proof: Proof | undefined, to: string): Promise<{ url: string }>;
-  googleUnlink(proof: Proof): Promise<unknown>;
-  rename(name: string): Promise<unknown>;
+  googleUnlink(proof: Proof | undefined): Promise<unknown>;
+  rename(name: string, proof?: Proof): Promise<unknown>;
   putPicture(picture: Blob): Promise<unknown>;
   removePicture(): Promise<unknown>;
   adminDisableSecondFactor(userId: string): Promise<unknown>;
@@ -63,8 +63,8 @@ const real: AccountApi = {
   revokeOtherSessions: cp.revokeOtherSessions,
   keys: cp.myKeys,
   // A key held to a workspace is made through the team server, which checks the membership.
-  mintKey: (current, wanted) =>
-    wanted.workspaceId === null ? cp.mintMyKey(current, wanted) : call<{ apiKey: string }>("POST", `/workspaces/${encodeURIComponent(wanted.workspaceId)}/keys`, { ...wanted, currentPassword: current }),
+  mintKey: (proof, wanted) =>
+    wanted.workspaceId === null ? cp.mintMyKey(proof, wanted) : call<{ apiKey: string }>("POST", `/workspaces/${encodeURIComponent(wanted.workspaceId)}/keys`, { ...wanted, proof }),
   revokeKey: cp.revokeMyKey,
   changePassword: cp.changePassword,
   setEmail: cp.setMyEmail,

@@ -159,11 +159,13 @@ async function reconcile(unit: Unit, pull: pg.QueryResultRow, ambiguous = false)
   const banned = new Set((await unit.db.query("SELECT task_id FROM pull_bans WHERE pull_id = $1", [pull.id])).rows.map((row) => row.task_id as string));
   const held = new Map((await unit.db.query("SELECT task_id, manual, run FROM pull_links WHERE pull_id = $1", [pull.id])).rows.map((row) => [row.task_id as string, row]));
   const moved: string[] = [];
+  // A stranger's text links nothing by itself; what is linked stays, and any can be linked by hand.
+  const trusted = pull.head_repo === pull.repo_key || pull.insider === true;
   for (const taskId of new Set([...byText, ...byRun])) {
     const link = held.get(taskId);
     if (link !== undefined) {
       if (byRun.has(taskId) && !link.run) await unit.db.query("UPDATE pull_links SET run = true WHERE task_id = $1 AND pull_id = $2", [taskId, pull.id]);
-    } else if (!banned.has(taskId)) {
+    } else if (!banned.has(taskId) && (trusted || byRun.has(taskId))) {
       await unit.db.query("INSERT INTO pull_links (workspace_id, task_id, pull_id, run, at) VALUES ($1, $2, $3, $4, $5)", [workspaceId, taskId, pull.id, byRun.has(taskId), unit.now()]);
       moved.push(taskId);
     }
@@ -186,7 +188,7 @@ export async function queueCheck(db: pg.PoolClient, pullId: string, now: number)
   );
 }
 
-const SHOWN = ["title", "body", "state", "url", "branch", "head_sha", "head_repo", "author", "created_at", "merged_at", "closed_at", "additions", "deletions", "changed_files"];
+const SHOWN = ["title", "body", "state", "url", "branch", "head_sha", "head_repo", "author", "created_at", "merged_at", "closed_at", "additions", "deletions", "changed_files", "insider"];
 
 /**
  * One pull request as a source says it is, under the workspace's lock. What is older than what is held is skipped whole,
@@ -225,6 +227,7 @@ export async function applyPull(
     data.additions ?? sized?.additions ?? 0,
     data.deletions ?? sized?.deletions ?? 0,
     data.changedFiles ?? sized?.changed_files ?? 0,
+    data.insider === true,
   ];
   const id = (old?.id as string | undefined) ?? newId("pr");
   const set = SHOWN.map((name, i) => `${name} = $${i + 10}`).join(", ");

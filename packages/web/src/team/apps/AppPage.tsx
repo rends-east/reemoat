@@ -9,9 +9,9 @@ import { go, href } from "../route";
 import { PageHeader } from "../shell/PageHeader";
 import { Trail } from "../shell/Trail";
 import { AppForm } from "./AppForm";
-import { connect } from "./connect";
 import { isStaff, useAct, useAppsHeld } from "./hooks";
 import type { Account, AccountScope } from "./types";
+import { useSignIn } from "./useSignIn";
 import { accountsOf, REMOVAL, STATE_WORDS } from "./words";
 
 const all = (): void => go(href.apps);
@@ -35,6 +35,7 @@ export function AppPage({ id }: { id: string }): ReactNode {
   const staff = isStaff(state.workspace?.role);
   const { held, failed, load } = useAppsHeld();
   const { busy, error, act } = useAct();
+  const { signIn, asks } = useSignIn(store.client.apps, w);
   const [armed, setArmed] = useState(false);
   const [saved, setSaved] = useState(false);
   const app = held?.apps.find((one) => one.id === id);
@@ -59,7 +60,7 @@ export function AppPage({ id }: { id: string }): ReactNode {
     >
       {may && account?.state !== "active" && (
         <span className="relative z-10 shrink-0">
-          <Button size="sm" tone="plain" disabled={busy} onClick={() => void act(() => connect(store.client.apps, w, id, scope))}>
+          <Button size="sm" tone="plain" disabled={busy} onClick={() => void act(() => signIn(id, scope))}>
             {account === undefined ? "Connect" : "Sign in again"}
           </Button>
         </span>
@@ -79,6 +80,7 @@ export function AppPage({ id }: { id: string }): ReactNode {
         back={back}
       />
       <PageBody>
+        {asks}
         {held === null ? (
           failed === null ? <Skeleton rows={4} /> : <Empty failed action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>{failed}</Empty>
         ) : app === undefined ? (

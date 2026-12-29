@@ -68,7 +68,8 @@ export interface Run {
   error: TeamRunError | null;
   sessionId: string | null;
   lastEvent: number;
-  waiting: { folder: string; by: string | null } | null;
+  /** The folder is filled in for the machine's owner alone, by `stampStop`. */
+  waiting: { folder: string | null; by: string | null } | null;
   handover: TeamHandover | null;
   /** What stood in the run's folder at its end. */
   repositories: TeamRunRepository[] | null;
@@ -123,7 +124,7 @@ export function runOf(row: pg.QueryResultRow): Run {
     error: row.error_code === null ? null : { code: row.error_code, message: row.error_message },
     sessionId: row.session_id,
     lastEvent: row.last_event,
-    waiting: row.status === "waiting_folder" ? { folder: row.waiting_folder, by: row.waiting_by } : null,
+    waiting: row.status === "waiting_folder" ? { folder: null, by: row.waiting_by } : null,
     handover: row.handover,
     repositories: row.repositories,
     triggerCommentId: row.trigger_id,
@@ -233,7 +234,12 @@ export async function queueRun(
 export async function announceRun(unit: Unit, workspaceId: string, run: Run): Promise<void> {
   // Of a document the row is a hint: an old row of the feed outlives who could see the document then.
   const said = run.docId === null ? run : { ...run, text: null, sessionId: null, handover: null, repositories: null, usage: null };
-  await unit.emit(workspaceId, "run.changed", said, await readers(unit.db, run.taskId, run.chatId, run.docId, run.startedBy, run.fireId));
+  const scope = await readers(unit.db, run.taskId, run.chatId, run.docId, run.startedBy, run.fireId);
+  if (run.waiting !== null) {
+    const held = (await unit.db.query("SELECT r.waiting_folder, h.owner_id FROM runs r JOIN machines h ON h.id = r.machine_id WHERE r.id = $1", [run.id])).rows[0];
+    if (held !== undefined) scope.folder = { to: held.owner_id, path: held.waiting_folder };
+  }
+  await unit.emit(workspaceId, "run.changed", said, scope);
   if (run.taskId !== null) {
     const moved = await unit.db.query("UPDATE runs SET woke_status = $2 WHERE id = $1 AND woke_status IS DISTINCT FROM $2", [run.id, run.status]);
     if (moved.rowCount !== 0) {
@@ -293,9 +299,10 @@ function mayStop(sight: Sight, run: Run, held: pg.QueryResultRow | undefined): b
 }
 
 export async function stampStop<T extends Run>(db: pg.PoolClient, sight: Sight, runs: T[]): Promise<T[]> {
-  const { rows } = await db.query("SELECT r.id, r.stoppers, h.owner_id FROM runs r JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = a.machine_id WHERE r.id = ANY($1)", [runs.map((run) => run.id)]);
+  const { rows } = await db.query("SELECT r.id, r.stoppers, r.waiting_folder, h.owner_id FROM runs r JOIN agents a ON a.id = r.agent_id JOIN machines h ON h.id = a.machine_id WHERE r.id = ANY($1)", [runs.map((run) => run.id)]);
   const held = new Map(rows.map((row) => [row.id as string, row]));
-  return runs.map((run) => ({ ...run, canStop: !FINAL.has(run.status) && mayStop(sight, run, held.get(run.id)) }));
+  const folder = (run: Run): Run["waiting"] => (run.waiting !== null && held.get(run.id)?.owner_id === sight.userId ? { ...run.waiting, folder: held.get(run.id)?.waiting_folder ?? null } : run.waiting);
+  return runs.map((run) => ({ ...run, waiting: folder(run), canStop: !FINAL.has(run.status) && mayStop(sight, run, held.get(run.id)) }));
 }
 
 const stampOne = async (db: pg.PoolClient, sight: Sight, run: Run): Promise<Run> => (await stampStop(db, sight, [run]))[0]!;
@@ -428,6 +435,12 @@ async function barred(unit: Unit, row: pg.QueryResultRow, live: Set<string>): Pr
   }
   const sees = (sight: Sight): boolean => (row.project_id === null ? sight.role !== "guest" : seesProject(sight, { id: row.project_id, access: row.access }));
   if (row.task_id === null && row.fire_id !== null) {
+    // Words that are another's since this was started, or meant for another agent, are not said.
+    const moved = await unit.db.query(
+      "SELECT 1 FROM firings f JOIN autopilots a ON a.id = f.autopilot_id LEFT JOIN triggers t ON t.id = f.trigger_id WHERE f.id = $1 AND ((a.squad_id IS NULL AND a.agent_id <> $2) OR (NOT f.by_person AND t.created_by <> f.initiator))",
+      [row.fire_id, row.agent_id],
+    );
+    if (moved.rowCount !== 0) return { code: "access_revoked", message: "the autopilot has been rewritten since this was started" };
     return sights.every(sees) ? null : { code: "access_revoked", message: "somebody behind this run no longer sees the autopilot's project" };
   }
   if (!sights.every(sees)) return { code: "project_access_revoked", message: "somebody behind this run no longer sees its project" };

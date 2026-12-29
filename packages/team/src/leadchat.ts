@@ -1,12 +1,11 @@
 import type pg from "pg";
-import { changed, chatShown, headRun, own, read, stopRun, toDraft } from "./chats.js";
+import { changed, chatShown, headRun, own, read, stopRun } from "./chats.js";
 import { endChatWakeups } from "./chatwakeups.js";
 import { newChat } from "./checkins.js";
 import { mayStart } from "./dispatch.js";
 import { type Feed, type Unit, lockWorkspaces } from "./feed.js";
 import type { Tell } from "./members.js";
 import { badRequest, newId, notFound, Refusal } from "./refusal.js";
-import { announceRun, runOf } from "./runs.js";
 import { need, seesProject, sightOf, type Sight } from "./sight.js";
 
 /** A project's lead chat: one person's talk with the agent that leads it; `checkins` holds which chat it is. */
@@ -66,7 +65,10 @@ export const readLeadChat = (pool: pg.Pool, workspaceId: string, userId: string,
   read(pool, workspaceId, userId, async (db, sight) => {
     const project = await entered(db, sight, projectId);
     const chat = await chatOf(db, await recordOf(db, projectId));
-    return { agentId: leadOf(project), ownerId: chat?.user_id ?? null, chat: chat?.user_id === userId ? await chatShown(db, chat.id) : null };
+    const lead = leadOf(project);
+    // An earlier lead's chat is not this lead's.
+    const shown = chat?.user_id === userId && (lead === null || chat?.agent_id === lead);
+    return { agentId: lead, ownerId: chat?.user_id ?? null, chat: shown ? await chatShown(db, chat!.id) : null };
   });
 
 export async function openLeadChat(feed: Feed, workspaceId: string, userId: string, projectId: string): Promise<object> {
@@ -82,12 +84,13 @@ export async function openLeadChat(feed: Feed, workspaceId: string, userId: stri
     const record = await recordOf(unit.db, projectId);
     const chat = await chatOf(unit.db, record);
     if (chat !== undefined && chat.user_id !== userId) throw forbidden();
-    let chatId = chat?.id as string | undefined;
+    let chatId = chat?.agent_id === lead ? (chat?.id as string) : undefined;
     if (chatId === undefined) {
       chatId = await newChat(unit, workspaceId, userId, lead, project.name);
       await unit.db.query("INSERT INTO checkins (project_id, workspace_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [projectId, workspaceId]);
       // Another's settings are not carried over to whoever takes the chat.
       if (record?.user_id != null && record.user_id !== userId) await unit.db.query("UPDATE checkins SET enabled = false, pause_reason = NULL, next_at = NULL, instructions = '', summary = NULL WHERE project_id = $1", [projectId]);
+      else if (chat !== undefined) await forgetCheckin(unit, projectId);
       await unit.db.query("UPDATE checkins SET chat_id = $2, user_id = $3, agent_id = $4 WHERE project_id = $1", [projectId, chatId, userId, lead]);
     } else {
       await unit.db.query("UPDATE chats SET status = 'active' WHERE id = $1", [chatId]);
@@ -119,7 +122,12 @@ export async function endLead(unit: Unit, projectId: string, tell: Tell, finish 
   await changed(unit, chat);
 }
 
-/** After a project's write: its lead chat goes to the new lead, or is put away with the old one. */
+/** The check-in's settings stay, switched off, and nothing of the old talk goes on. */
+async function forgetCheckin(unit: Unit, projectId: string): Promise<void> {
+  await unit.db.query("UPDATE checkins SET enabled = false, pause_reason = NULL, next_at = NULL, summary = NULL, ok_mark = NULL, last_message = NULL, last_outcome = NULL, last_note = NULL WHERE project_id = $1", [projectId]);
+}
+
+/** After a project's write: the old lead's chat is put away; a new lead begins an empty one when its person opens it. */
 export async function followLead(feed: Feed, workspaceId: string, projectId: string, tell: Tell): Promise<void> {
   await feed.write(async (unit) => {
     await lockWorkspaces(unit.db, [workspaceId]);
@@ -130,28 +138,14 @@ export async function followLead(feed: Feed, workspaceId: string, projectId: str
     const lead = leadOf(project);
     if (lead === record!.agent_id) return;
     if (lead === null) return endLead(unit, projectId, tell, true);
-    await unit.db.query("UPDATE chats SET agent_id = $2, status = 'active' WHERE id = $1", [chat.id, lead]);
-    await unit.db.query("UPDATE checkins SET agent_id = $2 WHERE project_id = $1", [projectId, lead]);
-    if (chat.agent_id === lead) return changed(unit, chat);
-    await notice(unit, chat, "The project has a new lead.");
-    const may = await mayStart(unit.db, workspaceId, lead, chat.user_id, projectId);
-    const agent = "agent" in may ? may.agent : null;
-    const head = await headRun(unit.db, chat.id);
-    // What runs is finished by the old lead; what waits goes to the new one.
-    const { rows } = await unit.db.query("SELECT r.*, m.kind AS message_kind FROM runs r JOIN messages m ON m.id = r.message_id WHERE r.chat_id = $1 AND r.status = 'queued' ORDER BY r.ord", [chat.id]);
-    for (const run of rows) {
-      if (agent !== null && run.message_kind !== "project_checkin" && run.message_kind !== "project_intro") {
-        await unit.db.query("UPDATE runs SET agent_id = $2, machine_id = $3, squad_id = NULL, squad_role = NULL WHERE id = $1", [run.id, agent.id, agent.machineId]);
-        unit.after(() => tell.notify(agent.machineId));
-        continue;
-      }
-      const ended = await unit.db.query("UPDATE runs SET status = 'cancelled', finished_at = $2 WHERE id = $1 RETURNING *", [run.id, Date.now()]);
-      if (run.message_kind === "message" && run.id !== head?.id) await toDraft(unit, chat, (await unit.db.query("SELECT * FROM messages WHERE id = $1", [run.message_id])).rows[0]);
-      await announceRun(unit, workspaceId, runOf(ended.rows[0]));
+    if (lead === chat.agent_id) {
+      await unit.db.query("UPDATE chats SET status = 'active' WHERE id = $1", [chat.id]);
+      await unit.db.query("UPDATE checkins SET agent_id = $2 WHERE project_id = $1", [projectId, lead]);
+      return changed(unit, chat);
     }
-    if (agent === null) await unit.db.query("UPDATE chat_wakeups SET state = 'failed', reason = 'no_access', ended_at = $2, next_at = NULL WHERE chat_id = $1 AND state = 'active'", [chat.id, unit.now()]);
-    else await unit.db.query("UPDATE chat_wakeups SET agent_id = $2 WHERE chat_id = $1 AND state = 'active'", [chat.id, lead]);
-    await changed(unit, chat);
+    if (chat.status === "archived" && record!.agent_id === null) return forgetCheckin(unit, projectId);
+    await endLead(unit, projectId, tell, true);
+    await forgetCheckin(unit, projectId);
   });
 }
 

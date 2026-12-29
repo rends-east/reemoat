@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { authorOf, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
-import { AUTHOR, docView, findFolder, forbidden, heldDoc, heldFolder, mayOf, mayTake, scopeOf, visible, writing, type DocView, type Visibility } from "./docsight.js";
+import { AUTHOR, docView, findFolder, forbidden, heldDoc, heldFolder, mayOf, mayTake, scopeOf, visible, writing, holdFiles, type DocView, type Visibility } from "./docsight.js";
 import { cancelDocRuns, eraseDocs } from "./docruns.js";
 import type { Feed, Unit } from "./feed.js";
 import type { Tell } from "./members.js";
@@ -187,6 +187,7 @@ export async function writeContent(unit: Unit, view: DocView, row: pg.QueryResul
     [row.id, next.title, next.content, number, by.type, by.id, now],
   );
   const saved = { ...(rows[0] as pg.QueryResultRow), author_owner: row.author_owner };
+  await holdFiles(unit.db, view, row.id, next.content);
   await docChanged(unit, view.sight.workspaceId, saved);
   return saved;
 }

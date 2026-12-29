@@ -180,6 +180,12 @@ export function changePasswordError(error: unknown): string {
     // The server's own sentence tells an older app to update; this one asks, so it only wants it typed.
     case "password_required":
       return "This needs your current password.";
+    case "proof_required":
+      return "Confirm it is you first.";
+    case "invalid_code":
+      return "That code was not accepted.";
+    case "passkey_failed":
+      return "That passkey was not accepted.";
     case "too_many_attempts":
       return tooManyAttemptsText(error);
     default:

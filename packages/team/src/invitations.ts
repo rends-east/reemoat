@@ -6,7 +6,7 @@ import { announceMember, requireProjects } from "./members.js";
 import { foldEmail } from "./people.js";
 import { addPeople, announceProject, heldProject } from "./projects.js";
 import { newId, notFound, Refusal } from "./refusal.js";
-import { guest, need, requireSight, seenProjects, sightOf, visibleProjects, type Role } from "./sight.js";
+import { need, requireSight, seenProjects, sightOf, visibleProjects, type Role } from "./sight.js";
 
 const LIFE_MS = 7 * 24 * 60 * 60_000;
 
@@ -72,7 +72,7 @@ export async function invite(feed: Feed, workspaceId: string, userId: string, em
 export async function listInvitations(pool: pg.Pool, workspaceId: string, userId: string): Promise<Invitation[]> {
   return transaction(pool, async (db) => {
     const sight = await requireSight(db, workspaceId, userId);
-    if (guest(sight)) return [];
+    if (sight.role !== "owner" && sight.role !== "admin") return [];
     const visible = await visibleProjects(db, sight);
     const { rows } = await db.query(
       "SELECT i.*, (i.state = 'expired' OR i.expires_at <= $2) AS ran_out FROM invitations i WHERE i.workspace_id = $1 AND i.state IN ('pending', 'expired') " +

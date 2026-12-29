@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { changePasswordError } from "../../account.js";
 import { errorText } from "../../http.js";
-import type { Me } from "../../wire.js";
 import { type DangerIcon } from "../../ui/bits";
 import { Button, CopyButton, Dialog, DialogBody, DialogFoot, DialogHead, Empty, Form, FormGroup, FormRow, Input, Skeleton, Stack, Text } from "@reemoat/ui";
 import { useApp } from "../context.js";
@@ -89,13 +88,12 @@ export function TextField({ hint, ...row }: TextProps): ReactNode {
 }
 
 /**
- * A question in a sheet: fields, the account's password where the act takes it, and one button.
+ * A question in a sheet: fields and one button.
  * With `danger` Enter does nothing and only the button acts.
  */
 export function Ask({
   title,
   label,
-  me,
   username,
   ready = true,
   danger,
@@ -107,32 +105,27 @@ export function Ask({
 }: {
   title: string;
   label: string;
-  /** Given where identity asks for the current password. */
-  me?: Me | null;
-  /** The name a password manager files the password under, where the password is asked by a field of the caller's. */
+  /** The name a password manager files the password under, where one is asked. */
   username?: string;
   ready?: boolean;
   danger?: DangerIcon;
   /** The dialog keeps its top edge while what it holds grows. */
   still?: boolean;
   words?: (cause: unknown) => string;
-  run: (password: string | undefined) => Promise<unknown>;
+  run: () => Promise<unknown>;
   onClose: () => void;
   children?: ReactNode;
 }): ReactNode {
   const refusal = useRefusal();
-  const [current, setCurrent] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const proves = me !== undefined && me !== null && me.hasPassword !== false;
-  const who = username ?? (proves ? me?.name : undefined);
-  const can = !busy && ready && (!proves || current !== "");
+  const can = !busy && ready;
 
   const act = (): void => {
     if (!can) return;
     setBusy(true);
     setError(null);
-    void run(proves ? current : undefined).catch((cause: unknown) => {
+    void run().catch((cause: unknown) => {
       setError(refusal(cause, words));
       setBusy(false);
     });
@@ -141,11 +134,10 @@ export function Ask({
   return (
     <Dialog title={title} width="md" still={still} onClose={onClose}>
       <DialogHead />
-      <Form onSubmit={() => danger === undefined && act()} busy={busy} {...(who !== undefined && { username: who })}>
+      <Form onSubmit={() => danger === undefined && act()} busy={busy} {...(username !== undefined && { username })}>
         <DialogBody>
           <Stack gap="s">
             {children}
-            {proves && <TextField label="Your password" type="password" autoComplete="current-password" value={current} onChange={setCurrent} />}
             {error !== null && <p role="alert"><Text tone="danger">{error}</Text></p>}
           </Stack>
         </DialogBody>

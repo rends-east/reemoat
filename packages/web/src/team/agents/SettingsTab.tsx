@@ -5,7 +5,7 @@ import { useApp } from "../context";
 import type { AgentDetail } from "../types";
 import { AgentRows } from "./AgentFields";
 import { AvatarFace, AvatarPicker } from "./AvatarPicker";
-import { AGENT_REFUSALS, changedOf, fieldsOf, fieldsProblem, mayOf, patchOf, type Fields } from "./model";
+import { AGENT_REFUSALS, changedOf, fieldsOf, fieldsProblem, mayOf, mayWrite, patchOf, type Fields } from "./model";
 
 export interface Edits {
   edits: Partial<Fields>;
@@ -75,7 +75,7 @@ export function SettingsTab(props: Props): ReactNode {
         <FormGroup>
           <FormRow label="Picture"><Picture agent={props.agent} fields={fields} may={may.edit} onChange={change} /></FormRow>
         </FormGroup>
-        <AgentRows fields={fields} may={may.edit} secrets={may.secrets} onChange={change} />
+        <AgentRows fields={fields} may={may.edit} words={mayWrite(may)} secrets={may.secrets} onChange={change} />
         {bar}
       </Stack>
     </Form>
@@ -83,13 +83,17 @@ export function SettingsTab(props: Props): ReactNode {
 }
 
 export function InstructionsTab(props: Props): ReactNode {
-  const may = mayOf(props.agent);
+  const words = mayWrite(mayOf(props.agent));
   const { fields, change, save, bar } = useForm(props);
   return (
     <Form save={save}>
       <Stack gap="s">
         <FormGroup note="Given to the agent with every run.">
-          <FormRow whole label="Instructions" field={<TextArea bare verbatim label="Instructions" disabled={!may.edit} maxLength={16_000} rows={14} value={fields.instructions} onChange={(instructions) => change({ instructions })} />} />
+          {words ? (
+            <FormRow whole label="Instructions" field={<TextArea bare verbatim label="Instructions" maxLength={16_000} rows={14} value={fields.instructions} onChange={(instructions) => change({ instructions })} />} />
+          ) : (
+            <FormRow label={fields.instructions === "" ? <Text tone="muted">None written.</Text> : <Text wrap><span className="whitespace-pre-wrap">{fields.instructions}</span></Text>} />
+          )}
         </FormGroup>
         {bar}
       </Stack>

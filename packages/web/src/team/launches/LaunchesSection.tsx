@@ -1,6 +1,6 @@
 import { Button, Button as KitButton, Confirm, Dialog, DialogBody, DialogFoot, DialogHead, Dot, IconButton, MoreMenu, SideNote, SideRow, Stack, Text, type MenuItem } from "@reemoat/ui";
 import { Play, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText } from "../../http";
 import { copyText } from "../../ui/clipboard";
 import { toast } from "../../ui/Toast";
@@ -53,9 +53,35 @@ export function LaunchesSection({ taskId, read, api = real }: { taskId: string; 
   const w = state.workspace?.id ?? "";
   const [starting, setStarting] = useState<Startable | null>(null);
   const [log, setLog] = useState<{ launch: Launch; command: LaunchCommand } | null>(null);
-  const said = (sent: Promise<LaunchCommand>): void => {
-    sent.then(() => launchChanged(taskId), (cause) => toast("error", errorText(cause)));
+  // What this page asked for: one refused because the file changed opens the window with the new commands.
+  const sent = useRef(new Set<string>());
+  const said = (asked: Promise<LaunchCommand>): void => {
+    asked.then(
+      (command) => {
+        sent.current.add(command.id);
+        launchChanged(taskId);
+        if (command.code === "launch_changed") shown(command);
+      },
+      (cause) => toast("error", errorText(cause)),
+    );
   };
+  const shown = (command: LaunchCommand): void => {
+    sent.current.delete(command.id);
+    api.read(w, taskId).then(
+      (next) => {
+        const at = next.declared.find((one) => one.machineId === command.machineId && one.items.some((item) => item.repo === command.repo && item.name === command.name));
+        const item = at?.items.find((each) => each.repo === command.repo && each.name === command.name);
+        if (at !== undefined && item !== undefined && at.canControl && at.online) setStarting({ ...item, machineId: at.machineId, machineName: at.machineName, runId: at.runId, online: at.online, canControl: at.canControl });
+      },
+      (cause) => toast("error", errorText(cause)),
+    );
+  };
+  useEffect(() => {
+    const refused = read.failed.find((one) => one.code === "launch_changed" && sent.current.has(one.id));
+    if (refused !== undefined) shown(refused);
+    // `shown` is new on every render; only what was read decides.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read]);
   const askLog = (launch: Launch): void => {
     api.ask(w, taskId, launch.id, "logs").then(
       (command) => setLog({ launch, command }),
@@ -127,7 +153,8 @@ export function LaunchesSection({ taskId, read, api = real }: { taskId: string; 
               This command from the repository runs on {starting.machineName}
               {ownerWords(state.machines.find((one) => one.id === starting.machineId))}, with the rights of its owner and no sandbox.
             </Text>
-            <pre className="max-h-60 overflow-auto rounded-tile bg-fill px-bar-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{starting.start}</pre>
+            <Command label="Start">{starting.start}</Command>
+            {starting.stop !== undefined && <Command label="Stop">{starting.stop}</Command>}
           </Stack>
         </Confirm>
       )}
@@ -135,6 +162,14 @@ export function LaunchesSection({ taskId, read, api = real }: { taskId: string; 
     </Fold>
   );
 }
+
+/** One of the file's commands as it will run, under its name. */
+const Command = ({ label, children }: { label: string; children: string }): ReactNode => (
+  <>
+    <Text role="caption" tone="muted" as="p">{label}</Text>
+    <pre className="max-h-60 overflow-auto rounded-tile bg-fill px-bar-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{children}</pre>
+  </>
+);
 
 const ownerWords = (machine: { mine: boolean; ownerName?: string } | undefined): string =>
   machine === undefined ? "" : machine.mine ? ", your machine" : machine.ownerName === undefined ? "" : `, ${machine.ownerName}'s machine`;

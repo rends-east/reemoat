@@ -19,6 +19,9 @@ interface Pull {
   updated: number;
   mergeable?: boolean | null;
   mergeState?: string;
+  /** Whose copy it comes from, and what the host says of its author. */
+  from?: string;
+  author?: string;
 }
 
 /** A GitHub that knows one repository, one token, and only what is asked of it here. */
@@ -74,7 +77,8 @@ class Hub {
       draft: pull.draft,
       html_url: `https://github.com/acme/shop/pull/${pull.number}`,
       user: { login: "dev" },
-      head: { ref: pull.branch, sha: pull.sha, repo: { full_name: "acme/shop", fork: false } },
+      head: { ref: pull.branch, sha: pull.sha, repo: { full_name: pull.from ?? "acme/shop", fork: pull.from !== undefined } },
+      author_association: pull.author ?? "NONE",
       base: { ref: "main", repo: { full_name: "acme/shop" } },
       created_at: new Date(1_700_000_000_000).toISOString(),
       updated_at: at,
@@ -192,6 +196,12 @@ async function ties(w: World, hub: Hub, db: pg.Client, go: (ms: number) => void,
   const three = await task();
   await tell(put(3, { body: `see ${one.code}, and fixes ${three.code}` }), "opened");
   check("in the text only after a word that closes", [(await linked(one.id)).length, (await linked(three.id)).map(([n]) => n)], [1, [3]]);
+
+  const own = await task();
+  await tell(put(31, { title: own.code, from: "passer/shop" }), "opened");
+  check("a stranger's words tie nothing by themselves", await linked(own.id), []);
+  await tell(put(32, { title: own.code, from: "mate/shop", author: "COLLABORATOR" }), "opened");
+  check("those of somebody the repository knows do", (await linked(own.id)).map(([n]) => n), [32]);
 
   // Late, twice, out of order.
   await tell(put(3, { state: "closed", merged: true, updated: base + 100_000 }), "closed");

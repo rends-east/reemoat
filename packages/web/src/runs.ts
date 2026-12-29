@@ -11,6 +11,7 @@ export const REFUSAL_SENTENCES: Record<CommandRefusal, string> = {
   control: "This command holds a control character the block cannot show, so it is not run.",
   bidi: "This command holds a character that reorders text, so what runs could differ from what you read.",
   invisible: "This command holds an invisible character, so what runs could differ from what you read.",
+  gap: "This command has a very long run of blank space in a line, so it is not run.",
 };
 
 export type Runnable =

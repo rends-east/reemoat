@@ -3,7 +3,7 @@ import { Button as KitButton, Dialog, DialogBody, DialogFoot, DialogHead, Form, 
 import { useState, type ReactNode } from "react";
 import { ageText, changePasswordError, deleteAccountError, orderKeys, passwordProblem, passwordProblemText, PASSWORD_MIN, thisBrowsersKey } from "../../account.js";
 import { clearSession, currentCredential } from "../../cp.js";
-import type { ApiKeyRecord } from "../../cp.js";
+import type { ApiKeyRecord, Proof, Security } from "../../cp.js";
 import { mailUsable, type InstanceConfig } from "../../instance.js";
 import { shortDuration, Badge, Button, DangerButton } from "../../ui/bits";
 import { RowActions } from "../../ui/kit/RowActions";
@@ -21,7 +21,8 @@ import { WorkspaceConnections } from "../connections/WorkspaceConnections.js";
 import { rightsOf } from "../roles.js";
 import { ConfirmAct, SaveMark, Segments, SettingRow, SettingsBody, SettingsCard, SettingsGroup, type SaveState } from "../settings/kit.js";
 import { AboutYou } from "./AboutYou.js";
-import { Ask, Pending, TextField, TextRow, useAccountApi, useLoad, useRefusal } from "./bits.js";
+import { Pending, TextField, TextRow, useAccountApi, useLoad, useRefusal, type Loaded } from "./bits.js";
+import { proofMode, Prove, useProof } from "./Prove.js";
 import { Profile, type NameField } from "./Profile.js";
 import { Commits } from "./Commits.js";
 import { KEY_ENDS, KEY_OPENS, keyOpens, keyScopes } from "./words.js";
@@ -42,30 +43,33 @@ export function ProfilePage(): ReactNode {
 }
 
 /** An empty name gives the old one back; a refused one stays typed with the reason under it. */
-function useName(me: Me, reload: () => void): NameField & { state: SaveState } {
+function useName(me: Me, security: Security | null, reload: () => void): NameField & { state: SaveState; asked: ReactNode } {
   const api = useAccountApi();
   const { store } = useApp();
   const refusal = useRefusal();
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<SaveState>("idle");
+  const [asking, setAsking] = useState<string | null>(null);
+  const taken = (next: string): void => {
+    store.renamed(next);
+    reload();
+    setDraft((now) => (now?.trim() === next ? null : now));
+    setError(null);
+    setState("saved");
+  };
   const send = (): void => {
-    if (draft === null || state === "saving") return;
+    if (draft === null || state === "saving" || asking !== null) return;
     const next = draft.trim();
     if (next === "" || next === me.name) {
       setDraft(null);
       setError(null);
       return;
     }
+    if (security === null || proofMode(security) !== "none") return setAsking(next);
     setState("saving");
     api.rename(next).then(
-      () => {
-        store.renamed(next);
-        reload();
-        setDraft((now) => (now?.trim() === next ? null : now));
-        setError(null);
-        setState("saved");
-      },
+      () => taken(next),
       (cause: unknown) => {
         const words = refusal(cause);
         setState("idle");
@@ -73,7 +77,21 @@ function useName(me: Me, reload: () => void): NameField & { state: SaveState } {
       },
     );
   };
-  return { value: draft ?? me.name, error, state, change: (next) => (setDraft(next), setError(null)), send };
+  const asked = asking !== null && (
+    <Prove
+      title={`Rename to ${asking}?`}
+      label="Rename"
+      security={security}
+      username={me.name}
+      onClose={() => (setAsking(null), setDraft(null))}
+      run={async (proof) => {
+        await api.rename(asking, proof);
+        setAsking(null);
+        taken(asking);
+      }}
+    />
+  );
+  return { value: draft ?? me.name, error, state, change: (next) => (setDraft(next), setError(null)), send, asked };
 }
 
 function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode {
@@ -81,23 +99,24 @@ function ProfileBody({ me, reload }: { me: Me; reload: () => void }): ReactNode 
   const config = useLoad(() => api.config());
   const security = useLoad(() => api.security());
   // On leaving the field only: the server takes three names a day.
-  const name = useName(me, reload);
   useGoogleReturn();
   const held = security.data;
+  const name = useName(me, held, reload);
   return (
     <SettingsBody title="Profile" actions={<SaveMark state={name.state} />}>
-      <Profile me={me} picture={held?.picture ?? null} name={name} reload={security.reload} email={<Email me={me} config={config.data} reload={reload} />} />
+      <Profile me={me} picture={held?.picture ?? null} name={name} reload={security.reload} email={<Email me={me} security={held} config={config.data} reload={reload} />} />
+      {name.asked}
       <AboutYou />
       <Commits />
       <SettingsGroup title="Sign-in">
         <SettingsCard>
-          {held !== null && !held.hasPassword && held.google.linked !== null ? <PasswordByLetter me={me} config={config.data} /> : <Password me={me} reload={reload} />}
+          {held !== null && !held.hasPassword && held.google.linked !== null && !held.google.available ? <PasswordByLetter me={me} config={config.data} /> : <Password me={me} security={held} reload={reload} />}
           {held !== null && <GoogleRow security={held} me={me} reload={security.reload} />}
         </SettingsCard>
       </SettingsGroup>
       {held === null ? <Pending of={security} /> : <SecuritySections security={held} me={me} reload={security.reload} />}
-      <Sessions me={me} />
-      <Delete me={me} />
+      <Sessions me={me} security={security} />
+      <Delete me={me} security={held} />
     </SettingsBody>
   );
 }
@@ -136,7 +155,7 @@ export function AccessPage({ tab }: { tab: string | null }): ReactNode {
   );
 }
 
-function Email({ me, config, reload }: { me: Me; config: InstanceConfig | null; reload: () => void }): ReactNode {
+function Email({ me, security, config, reload }: { me: Me; security: Security | null; config: InstanceConfig | null; reload: () => void }): ReactNode {
   const api = useAccountApi();
   const [asking, setAsking] = useState(false);
   const [address, setAddress] = useState("");
@@ -158,27 +177,28 @@ function Email({ me, config, reload }: { me: Me; config: InstanceConfig | null; 
         </FormRow>
       </FormGroup>
       {asking && (
-        <Ask
+        <Prove
           title={held === null ? "Add an address" : "Email address"}
           label="Send a link"
-          me={me}
+          security={security}
+          username={me.name}
           ready={address.trim() !== ""}
           onClose={() => setAsking(false)}
-          run={async (current) => {
-            await api.setEmail(address.trim(), current);
+          run={async (proof) => {
+            await api.setEmail(address.trim(), proof);
             toast("ok", "Check that address for a link.");
             setAsking(false);
             reload();
           }}
         >
           <TextField label="Address" type="email" autoComplete="email" value={address} onChange={setAddress} autoFocus />
-        </Ask>
+        </Prove>
       )}
     </>
   );
 }
 
-function Password({ me, reload }: { me: Me; reload: () => void }): ReactNode {
+function Password({ me, security, reload }: { me: Me; security: Security | null; reload: () => void }): ReactNode {
   const api = useAccountApi();
   const [asking, setAsking] = useState(false);
   const [next, setNext] = useState("");
@@ -201,15 +221,15 @@ function Password({ me, reload }: { me: Me; reload: () => void }): ReactNode {
         </Button>
       </SettingRow>
       {asking && (
-        <Ask
+        <Prove
           title={first ? "Set a password" : "Change password"}
           label={first ? "Set password" : "Change password"}
-          me={me}
+          security={security}
           username={me.name}
           ready={next !== "" && again !== "" && problem === null}
           onClose={() => setAsking(false)}
-          run={async (current) => {
-            await api.changePassword(current, next);
+          run={async (proof) => {
+            await api.changePassword(proof, next);
             toast("ok", "Password changed.");
             setAsking(false);
             reload();
@@ -218,13 +238,13 @@ function Password({ me, reload }: { me: Me; reload: () => void }): ReactNode {
           <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={setNext} hint={problem === null ? `At least ${PASSWORD_MIN} characters.` : passwordProblemText(problem)} autoFocus />
           <TextField label="New password again" type="password" autoComplete="new-password" value={again} onChange={setAgain} />
           {!first && <Text role="small" tone="muted" as="p">Changing it signs out other devices.</Text>}
-        </Ask>
+        </Prove>
       )}
     </>
   );
 }
 
-function Sessions({ me }: { me: Me }): ReactNode {
+function Sessions({ me, security }: { me: Me; security: Loaded<Security> }): ReactNode {
   const api = useAccountApi();
   const rows = useLoad(() => api.sessions());
   /** A session's id, or "others". */
@@ -244,18 +264,19 @@ function Sessions({ me }: { me: Me }): ReactNode {
         </SettingsCard>
       )}
       {ending !== null && (
-        <Ask
+        <Prove
           title={one === undefined ? "Sign out all others?" : `Sign out ${sessionName(one)}?`}
           label="Sign out"
           danger={LogOut}
-          me={me}
+          security={security.data}
+          username={me.name}
           onClose={() => setEnding(null)}
-          run={async (current) => {
+          run={async (proof) => {
             if (ending === "others") {
-              const count = await api.revokeOtherSessions(current);
+              const count = await api.revokeOtherSessions(proof);
               toast("ok", count === 1 ? "1 other sign-in ended." : `${count} other sign-ins ended.`);
             } else {
-              await api.revokeSession(ending, current);
+              await api.revokeSession(ending, proof);
               toast("ok", "Signed out.");
             }
             setEnding(null);
@@ -263,7 +284,7 @@ function Sessions({ me }: { me: Me }): ReactNode {
           }}
         >
           <Text tone="muted" as="p">It has to sign in again with the password.</Text>
-        </Ask>
+        </Prove>
       )}
     </SettingsGroup>
   );
@@ -390,24 +411,24 @@ function NewKey({ me }: { me: Me }): ReactNode {
   const [ends, setEnds] = useState<keyof typeof KEY_ENDS>("90");
   const [opens, setOpens] = useState<keyof typeof KEY_OPENS>("full");
   const [workspace, setWorkspace] = useState("");
-  const [current, setCurrent] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [minted, setMinted] = useState<{ key: string; everything: boolean; address: string | null } | null>(null);
   const workspaces: Record<string, string> = { "": "All", ...Object.fromEntries(state.workspaces.map((one) => [one.id, one.name])) };
-  const proves = me.hasPassword !== false;
   const full = (keys.data?.filter((key) => key.revokedAt === null && !key.expired).length ?? 0) >= MAX_KEYS;
-  const can = !busy && !full && name.trim() !== "" && (!proves || current !== "");
+  const ready = !busy && !full && name.trim() !== "";
+  const proof = useProof({ ready, act: (made) => make(made), refused: error });
+  const can = ready && proof.given;
   if (minted !== null) return <Made value={minted.key} everything={minted.everything} address={minted.address} />;
 
-  const make = async (): Promise<void> => {
-    if (!can) return;
+  async function make(given?: Proof): Promise<void> {
+    if (given === undefined && !can) return;
     setBusy(true);
     setError(null);
     try {
       const everything = opens === "full";
       const wanted = { name: name.trim(), days: Number(ends), scopes: keyScopes(opens), workspaceId: workspace === "" ? null : workspace };
-      const { apiKey } = await api.mintKey(proves ? current : undefined, wanted);
+      const { apiKey } = await api.mintKey(given ?? proof.make(), wanted);
       // Read after the key: a failure here must not lose what is shown once.
       const address = everything ? null : await store.client.connections.list(null).then((held) => held.address, () => null);
       setMinted({ key: apiKey, everything, address });
@@ -415,23 +436,24 @@ function NewKey({ me }: { me: Me }): ReactNode {
       setError(refusal(cause, changePasswordError));
       setBusy(false);
     }
-  };
+  }
   const row = <T extends string>(label: string, names: Record<string, string>, value: T, set: (next: T) => void): ReactNode => (
     <FormRow label={label}>
       <QuietPick label={label} value={value} items={choices(names) as { value: T; label: string }[]} onChange={set} look="words" align="right" trigger={<span>{names[value]}</span>} />
     </FormRow>
   );
   return (
-    <Form onSubmit={() => void make()} busy={busy} {...(proves && { username: me.name })}>
+    <Form onSubmit={() => void make()} busy={busy} {...(proof.password && { username: me.name })}>
       <Stack gap="s">
         <FormGroup>
           <TextRow label="Name" value={name} onChange={(next) => setName(next.slice(0, 64))} autoFocus />
           {row("Ends after", KEY_ENDS, ends, setEnds)}
           {row("What it opens", KEY_OPENS, opens, setOpens)}
           {row("Workspace", workspaces, workspace, setWorkspace)}
-          {proves && <TextRow label="Your password" type="password" autoComplete="current-password" value={current} onChange={setCurrent} {...(error !== null && { error })} />}
+          {proof.row}
         </FormGroup>
-        {!proves && error !== null && <p role="alert"><Text tone="danger">{error}</Text></p>}
+        {proof.more}
+        {proof.row === null && error !== null && <p role="alert"><Text tone="danger">{error}</Text></p>}
         <KitButton wide kind="finish" type="submit" busy={busy} disabled={!can}>Create key</KitButton>
         {full && <Text role="small" tone="muted" as="p">{LIMIT_WORDS}</Text>}
       </Stack>
@@ -452,7 +474,7 @@ function Made({ value, everything, address }: { value: string; everything: boole
   );
 }
 
-function Delete({ me }: { me: Me }): ReactNode {
+function Delete({ me, security }: { me: Me; security: Security | null }): ReactNode {
   const api = useAccountApi();
   const { store } = useApp();
   const [asking, setAsking] = useState(false);
@@ -485,15 +507,16 @@ function Delete({ me }: { me: Me }): ReactNode {
         </Dialog>
       )}
       {asking && owned?.length === 0 && (
-        <Ask
+        <Prove
           title={`Delete ${me.name}?`}
           label="Delete account"
           danger={Trash2}
-          me={me}
+          security={security}
+          username={me.name}
           words={deleteAccountError}
           onClose={() => setAsking(false)}
-          run={async (current) => {
-            await api.deleteAccount(current).catch((cause: unknown) => {
+          run={async (proof) => {
+            await api.deleteAccount(proof).catch((cause: unknown) => {
               const now = ownedOf(cause);
               if (now !== null) setOwned(now);
               throw cause;
@@ -507,7 +530,7 @@ function Delete({ me }: { me: Me }): ReactNode {
             This deletes the account {me.name}, its sign-ins and API keys, and takes its machines off this server. You can no longer open any of its workspaces.
             Conversations and files stay on those machines. It cannot be undone.
           </Text>
-        </Ask>
+        </Prove>
       )}
     </SettingsGroup>
   );

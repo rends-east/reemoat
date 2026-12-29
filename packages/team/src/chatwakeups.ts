@@ -9,7 +9,7 @@ import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun, type Run } from "./runs.js";
-import type { Sight } from "./sight.js";
+import { sightOf, taskCondition, type Sight } from "./sight.js";
 import { isFinal } from "./statuses.js";
 import { heldTask } from "./tasks.js";
 
@@ -136,6 +136,18 @@ function matches(task: Row, is: string): boolean {
   if (is === "done") return task.category === "done";
   if (is === "ready") return task.status === "in_review" || task.category === "done";
   return task.status === is;
+}
+
+/** Whether the person still sees every task the condition names; one that is gone is told as gone. */
+async function stillSees(db: pg.PoolClient, row: Row): Promise<boolean> {
+  const c = (row.condition ?? {}) as Condition;
+  const named = c.tasks ?? [c.task ?? c.reply].filter((one): one is string => one !== undefined);
+  if (named.length === 0) return true;
+  const sight = await sightOf(db, row.workspace_id, row.created_by);
+  if (sight === null) return false;
+  const params: unknown[] = [named];
+  const seen = taskCondition(sight, params, "t.project_id");
+  return (await db.query(`SELECT 1 FROM tasks t WHERE t.id = ANY($1) AND NOT COALESCE(${seen}, false) LIMIT 1`, params)).rowCount === 0;
 }
 
 /** What is so now, or null; a task or run that is gone counts, so the agent hears of it. */
@@ -426,6 +438,7 @@ export async function runChatWakeup(feed: Feed, id: string, workspaceId: string,
       return;
     }
     if (row.kind === "condition") {
+      if (!(await stillSees(unit.db, row))) return end(unit, row, "failed", "no_access");
       const seen = await seenNow(unit.db, row);
       if (seen !== null) {
         if (await deliver(unit, row, "condition", seen, tell)) await end(unit, row, "fired", null);

@@ -71,9 +71,9 @@ again), 4410 rows after `after` are no longer kept (the feed keeps 7 days; read 
 - `GET W/members` [run] reader. `{members}`, each with `joinedAt`.
 - `PATCH W/members/:u` staff. `{role, projects?}`; only an owner touches the owner role.
 - `PUT W/members/:u/projects` staff. `{projects}`, a guest's list.
-- `DELETE W/members/:u` staff. Only an owner removes an owner; 204.
+- `DELETE W/members/:u` staff. Only an owner removes an owner; 204. The join link ends with a removal, and the invitations the removed person made; a lowered role ends the link they made or one of a higher role, and with the right to invite their invitations; leaving ends only one's own.
 - `POST W/invitations` staff. `{email, role?, projects?}`; 201. 429 `invitation_rate_limited` past 10 by one person in 10 minutes, 50 in a workspace or 6 to one address in a day.
-- `GET W/invitations` staff. `{invitations}`, pending and ran out; a ran-out one carries `expired: true`.
+- `GET W/invitations` staff. `{invitations}`, pending and ran out; a ran-out one carries `expired: true`. Empty to everybody else.
 - `DELETE W/invitations/:i` staff. Withdraws, a ran-out one too; 204.
 - `GET /team/v1/invitations` person. Those addressed to your verified email.
 - `GET /team/v1/invitations/:i` person. One of them.
@@ -164,7 +164,7 @@ living properties. A view names one as `prop:<id>`.
 - `POST W/tasks/:t/comments` [run] reader. `{text, parentId?, kind?, suppressAgentIds?, fileIds?}`; a guest cannot call agents.
 - `POST W/tasks/:t/comments/preview` member. `{text, parentId?, commentId?}`; who it would start.
 - `PATCH W/comments/:c` its author. `{text, expectedRevision?, suppressAgentIds?, fileIds?}`. New words withdraw a waiting run that carries the comment and ask again; a run that has begun is under **Runs**.
-- `DELETE W/comments/:c` its author or staff. 204. A waiting run that carries it is withdrawn and asked again for the rest.
+- `DELETE W/comments/:c` its author or staff. 204. A waiting run that carries it is withdrawn and asked again for the rest. Its words leave the feed too.
 - `POST W/comments/:c/pin` [run] member. Pins.
 - `DELETE W/comments/:c/pin` [run] member. Unpins.
 - `POST W/comments/:c/resolve` member. Resolves the thread.
@@ -181,7 +181,7 @@ living properties. A view names one as `prop:<id>`.
 - `POST W/runs/:r/cancel`. Stops it. A task's, a document's or an autopilot's run: the agent's owner, whoever started it or added to it (a comment or a step folded into a waiting run), owners and admins; anybody else who sees it 403 `run_stop_forbidden`. A chat's run is stopped by whoever has the chat. A run in an answer says `canStop`; the feed does not. `stopPrevious` on a move is refused the same way, and the move with it. A retried or handed-over run is a new one and starts with its own starter.
 - A changed or deleted comment takes back a run that has begun (claimed or running) only when whoever changed it may stop that run and no other person's comment is in it; else the run goes on. A deletion then starts nothing, and an edit asks again as for a run that is over.
 - Two exceptions to who may stop: taking a task from its agent, or handing its waiting run to another, withdraws a run that has not begun, for anybody who may change the task. Neither touches a run that has begun.
-- `POST W/runs/:r/reassign` member. `{agentId}`; a waiting run handed over, 201 the new one. The old one is cancelled with error `reassigned` and `movedTo`. 409 `run_not_queued`, `target_already_pending`.
+- `POST W/runs/:r/reassign` member. `{agentId}`; a waiting run handed over, 201 the new one. The old one is cancelled with error `reassigned` and `movedTo`. 409 `run_not_queued`, `target_already_pending`. It takes the right to stop the waiting run too: else 403 `run_stop_forbidden`.
 - `DELETE W/runs/:r/events` who reads the run whole, or staff. Clears its log; the run has `logCleared: {at, by}`. 409 `run_not_finished`.
 - `POST W/quick-tasks` member. `{text, agentId, projectId?, fileIds?}`; 202 `{run}`. The agent files the task; inbox kind `quick_task_done` or `quick_task_failed`.
 - `POST W/tasks/:t/retry` member. `{fresh?}`; 202. Refused as a run's is.
@@ -198,7 +198,7 @@ the result on the task with `team_comment` before it sets the status; the words 
 
 ## Files
 
-- `POST W/files` [run] reader. Raw body, `?name&doc=1&answer=1`; 201. `doc` is for members, `answer` for a chat's run.
+- `POST W/files` [run] reader. Raw body, `?name&doc=1&answer=1`; 201. `doc` is for members, `answer` for a chat's run. A document's file is read by its sender and by who sees a document holding it; one no document holds, by its sender and staff.
 - `POST W/tasks/:t/files` member. `{fileIds}`, attaches.
 - `GET W/tasks/:t/files` [run] reader. `{files}`.
 - `GET W/files/:f` [run] reader. Its description.
@@ -210,7 +210,7 @@ the result on the task with `team_comment` before it sets the status; the words 
 
 - `GET W/machines` reader. Yours and the ones agents live on; a guest gets none. A linked one carries `version`, and your own `update: {state, reason, wanted}` where its daemon says how it updates itself.
 - `PATCH /team/v1/machines/:m` the machine's owner. `{name}`.
-- `DELETE /team/v1/machines/:m` the machine's owner. 204.
+- `DELETE /team/v1/machines/:m` the machine's owner. 204. The machine is not let back under the same key: its owner enrols it again.
 - `POST /team/v1/machines/:m/tickets` the machine's owner. `{machineToken, path}`, for a WebSocket to the machine.
 - `POST W/agents` member who owns the machine. `{name, machineId, harness, cwd?, mode?, instructions?, description?, model?, effort?, args?, env?, access?, toolDetails?, maxRuns?, ...}`; 201.
   `squadId` joins the made agent to a squad you may change, in the same write.
@@ -221,7 +221,7 @@ the result on the task with `team_comment` before it sets the status; the words 
 - `GET W/agents` [run] reader. `?archived=1`; what you see depends on your right to the agent.
 - `POST W/agents/env/batch` owner of the agents' machines. `{agentIds, set?, unset?, dry?}`.
 - `GET W/agents/:a` [run] reader. One agent.
-- `PATCH W/agents/:a` its owner or staff, some fields its owner only. `cwd: null` takes the folder away. `env` is not set here.
+- `PATCH W/agents/:a` its owner or staff, some fields its owner only. `cwd: null` takes the folder away. `env` is not set here. `instructions` and `starters` are changed by the machine's owner alone (`may.words`): else 403 `forbidden`. `cwd` is null to everybody else, and `ownFolder` says whether there is one; a run's `waiting.folder` likewise.
 - `POST W/agents/:a/archive` its owner or staff.
 - `POST W/agents/:a/restore` its owner or staff. `{machineId?}`.
 - `POST W/agents/:a/cancel-runs` its owner or staff.
@@ -257,7 +257,7 @@ routes for messages, stop, files and retry; changing or deleting that chat is 40
 - `POST W/squads` [run] member. `{name, leaderId, description?, instructions?, routing?, emoji?, members?: [{type, id, role?}]}`, at most 50
   members, the leader not among them; one write, refused whole; 201.
 - `GET W/squads/:s` [run] member. One squad.
-- `PATCH W/squads/:s` [run] its creator or staff. The fields of the create but `members`.
+- `PATCH W/squads/:s` [run] its creator or staff. The fields of the create but `members`. A change of instructions, routing or leader, and adding or re-describing an agent, take the right to start the leader and every agent in it: else 403 `invocation_not_allowed`.
 - `PUT|DELETE W/squads/:s/avatar` its creator or staff; `GET` member. A picture, as an agent's.
 - `DELETE W/squads/:s` [run] its creator or staff. Archives.
 - `GET W/squads/:s/status` [run] member. What its members are doing.
@@ -274,7 +274,7 @@ routes for messages, stop, files and retry; changing or deleting that chat is 40
 - `POST W/squads/import` member. The ZIP (multipart `file`, `agentId`, `note`; or as the body, with those two in the
   query), or JSON `{url, agentId, note?}` for a public github.com folder, or `{squadId, workspaceId, agentId, note?,
   members?, skills?}` to copy from another workspace. Makes a task in `todo` for that agent with the package attached;
-  201 `{taskId, number}`.
+  201 `{taskId, number}`. A key held to one workspace copies out of no other: 403 `key_workspace`.
 
 ## Processes and wake-ups
 
@@ -291,7 +291,7 @@ routes for messages, stop, files and retry; changing or deleting that chat is 40
 - `POST W/tasks/:t/wakeups` [run] member. `{agentId, instruction, and one of inSeconds|at|everySeconds|cron|events|condition ...}`; 201.
 - `GET W/wakeups` member. `?state&kind&source&agentId&q&limit&offset`; `state` may be a comma list. Each row has `runs7`, `ends: {at, left}` (both null: with its task) and `task: {number, title}`.
 - `PUT W/wakeups/:k` [run] its creator or staff. Replaces it.
-- `PATCH W/wakeups/:k/instruction` [run] its creator or staff. 204.
+- `PATCH W/wakeups/:k/instruction` [run] its creator or staff. 204. Another than its maker must be able to start the agent (403 `wakeup_agent_not_invocable`), and the wake-up becomes theirs. A wake-up whose maker no longer sees the task it watches ends with `no_access`.
 - `POST W/wakeups/:k/disable` [run] its creator or staff.
 - `POST W/wakeups/:k/restore` its creator or staff.
 - `POST W/wakeups/:k/enable` its creator or staff.
@@ -314,7 +314,7 @@ routes for messages, stop, files and retry; changing or deleting that chat is 40
 - `POST W/autopilots/:a/collaborators` its creator or staff. `{userId}`; 204.
 - `DELETE W/autopilots/:a/collaborators/:u` its creator or staff. 204.
 - `POST W/autopilots/:a/triggers` [run] changer. `{kind: schedule|webhook, ...}`; 201.
-- `PATCH W/autopilots/:a/triggers/:g` [run] changer.
+- `PATCH W/autopilots/:a/triggers/:g` [run] changer. A change of `cron`, `timezone`, `filters`, a new address or secret, and switching it on take the right to start the agent (403 `invocation_not_allowed`), and the trigger becomes the changer's. So does a change of the autopilot's title, prompt, task title, mode, project or assignee, for all its triggers; a webhook's `path` is told only to who may change it and start the agent.
 - `DELETE W/autopilots/:a/triggers/:g` [run] changer. 204.
 - `POST W/autopilots/:a/triggers/:g/rotate-key` changer. A new webhook address.
 - `PUT W/autopilots/:a/triggers/:g/secret` changer. `{secret}` for signatures, empty to clear; setting one needs a secret key, else 409 `secrets_not_configured`.
@@ -323,7 +323,7 @@ routes for messages, stop, files and retry; changing or deleting that chat is 40
 - `GET W/autopilots/:a/firings/:f` [run] member. One.
 - `GET W/autopilots/:a/deliveries` [run] member. `?limit&offset`.
 - `GET W/autopilots/:a/deliveries/:d` [run] member. One.
-- `POST W/autopilots/:a/deliveries/:d/replay` [run] changer. 202.
+- `POST W/autopilots/:a/deliveries/:d/replay` [run] changer. 202. It runs for who replays, who must be able to start the agent. An ignored delivery keeps no body: 409 `delivery_body_not_kept`. What is ignored counts towards the trigger's 60 a minute; what is rejected does not, and at most 60 a minute of it are written down; with `source: github` and a secret, a body taken within 30 days is answered as the first time and fires nothing.
 - `POST /team/v1/hooks/:key` anyone with the address. A JSON object or array up to 256 KiB; `x-hub-signature-256` where a secret is set; rate limited.
 
 ## Chats
@@ -354,7 +354,7 @@ A chat is read and written by its own person only.
   A condition is `{task|tasks, is}`, `{task, children: "done", stage?}`, `{run}` or `{reply: taskId, from?}`.
 - `PATCH W/chats/:c/wakeups/:k` [run], `POST .../:k/cancel` [run], `POST .../:k/restore|fire|retry` member. 409 `wakeup_over`, `not_restorable`.
 - `POST W/chats/:c/wakeups/silent` [run]. `{note, finish?}`; 204.
-- `GET|POST W/projects/:p/chat` member. The lead chat: `{agentId, ownerId, chat}`, or opened; 403 `chat_forbidden`. Taking the lead off archives the chat and drops what waits in it; a turn already begun ends by itself and keeps its answer.
+- `GET|POST W/projects/:p/chat` member. The lead chat: `{agentId, ownerId, chat}`, or opened; 403 `chat_forbidden`. Taking the lead off archives the chat and drops what waits in it; a turn already begun ends by itself and keeps its answer. A new lead begins an empty chat when its person opens it; the earlier one is archived and the check-in is switched off.
 - `POST W/projects/:p/chat/compact` member. `{compacted, summary}`; 409 `chat_busy`, `chat_unavailable`.
 - `GET|POST W/quick-actions`, `PATCH|DELETE W/quick-actions/:q` member. `{title, description?, text, target?: {type: agent|squad, id}, visibility?: public|private, status?, position?}`; shared ones by owner or admin; 409 `too_many_actions`.
 - `POST W/chats/:c/quick-actions/:q/run`, `POST W/tasks/:t/quick-actions/:q/run` member. Sends the text, or comments it with its target; 201. In a chat an action whose target is not the chat's agent is 409 `other_target`.

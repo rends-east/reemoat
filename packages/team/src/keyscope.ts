@@ -23,4 +23,12 @@ export async function requireKeyMay(pool: pg.Pool, method: string, path: string,
   throw outsideWorkspace();
 }
 
+/** A body that names a workspace to take from is held to the same one. */
+export async function requireKeyNames(pool: pg.Pool, key: KeyLimit | undefined, named: unknown): Promise<void> {
+  const bound = key?.workspaceId;
+  if (bound == null || typeof named !== "string" || named === bound) return;
+  if ((await pool.query("SELECT 1 FROM workspaces WHERE id = $1 AND slug = $2", [bound, named])).rowCount !== 0) return;
+  throw outsideWorkspace();
+}
+
 export const within = <T extends { id: string }>(key: KeyLimit | undefined, listed: T[]): T[] => (key?.workspaceId == null ? listed : listed.filter((one) => one.id === key.workspaceId));

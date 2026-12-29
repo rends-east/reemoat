@@ -46,7 +46,7 @@ interface Forge {
   userHandle?: string;
 }
 
-class Authenticator {
+export class Authenticator {
   counter = 0;
   readonly id = randomBytes(16).toString("base64url");
   private readonly pair;
@@ -108,7 +108,7 @@ class Authenticator {
 }
 
 /** Google's two endpoints, signing with a key of its own. */
-async function standInGoogle(): Promise<{
+export async function standInGoogle(): Promise<{
   url: string;
   close: () => void;
   grant: (claims: Record<string, unknown>, challenge: string, signer?: KeyObject) => string;
@@ -143,7 +143,7 @@ async function standInGoogle(): Promise<{
   };
 }
 
-interface Answer {
+export interface Answer {
   status: number;
   code: string;
   body: Record<string, unknown>;
@@ -506,9 +506,9 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
   const newMe = (await ask("GET", "/v1/me", newToken, undefined, {}, g)).body;
   check("otherwise one is made, confirmed and without a password", [newMe["name"], newMe["emailVerified"], newMe["hasPassword"]], ["new", true, false]);
   check(
-    "which is set through the reset letter, never by the session alone",
+    "which is set with Google's proof, never by the session alone",
     [said(await ask("POST", "/v1/me/password", newToken, { newPassword: PASSWORD }, {}, g)), said(await ask("POST", "/v1/me/keys", newToken, {}, {}, g))],
-    [[409, "password_by_reset"], [409, "password_by_reset"]],
+    [[403, "proof_required"], [403, "proof_required"]],
   );
   check("the last way in cannot be removed", said(await ask("DELETE", "/v1/me/google", newToken, {}, {}, g)), [409, "last_way_in"]);
 
@@ -562,10 +562,10 @@ export async function secondFactor(ctx: SecondFactorContext): Promise<void> {
 
   // ---- the name and the picture
   const namer = account("namer");
-  const rename = (name: string): Promise<Answer> => ask("PATCH", "/v1/me", namer.token, { name }, {}, g);
+  const rename = (name: string): Promise<Answer> => ask("PATCH", "/v1/me", namer.token, { name, proof: proofOf }, {}, g);
   check("a taken name, a case of one, and a bad one are refused", [said(await rename("ada")), said(await rename("ADA")), said(await rename("no spaces"))], [[409, "name_taken"], [409, "name_taken"], [400, "bad_request"]]);
   check("three changes a day", [said(await rename("one")), said(await rename("two")), said(await rename("three")), said(await rename("four"))], [[200, "ok"], [200, "ok"], [200, "ok"], [429, "too_many_attempts"]]);
-  check("the sign-in goes on and the old name is free", [(await ask("GET", "/v1/me", namer.token, undefined, {}, g)).body["name"], said(await ask("PATCH", "/v1/me", mia.token, { name: "namer" }, {}, g))], ["three", [200, "ok"]]);
+  check("the sign-in goes on and the old name is free", [(await ask("GET", "/v1/me", namer.token, undefined, {}, g)).body["name"], said(await ask("PATCH", "/v1/me", account("heir").token, { name: "namer", proof: proofOf }, {}, g))], ["three", [200, "ok"]]);
   offset += 25 * 60 * 60_000;
   check("and a day later, again", said(await rename("four")), [200, "ok"]);
 

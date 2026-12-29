@@ -102,7 +102,16 @@ check("nor are they in what is written down", readFileSync(join(dir, "state.json
 
 check("nothing else can be asked for by a name", [await refusal(launches.start("r_1", "rm -rf")), await refusal(launches.start("r_other", "web"))].map((why) => why === "taken"), [false, false]);
 const changed = await result({ id: "c2", action: "start", runId: "r_1", repo: "", name: "short", start: "echo what was shown" });
+const page = (more: object): Promise<any> => result({ action: "start", runId: "r_1", repo: "", name: "short", ...more });
+const quietly = await page({ id: "c21", start: "sleep 611", stop: "echo another way to stop" });
+check("nor one that stops otherwise than was shown, and it is said which", [changed.code, quietly.ok, quietly.code], ["launch_changed", false, "launch_changed"]);
 check("a command that is not the one shown does not run", [changed.ok, launches.items().some((one) => one.name === "short")], [false, false]);
+
+const written = readFileSync(join(repo, ".reemoat", "launches.toml"), "utf8");
+writeFileSync(join(repo, ".reemoat", "launches.toml"), written.replace("echo STOPPED > stopped", "echo OTHERWISE > otherwise"));
+const again = await result({ id: "c22", action: "restart", runId: "r_1", repo: "", name: "web", key });
+check("a restart runs only what the last start showed, and leaves it running", [again.ok, again.code, launches.items().find((one) => one.key === key)?.state, existsSync(join(repo, "otherwise"))], [false, "launch_changed", "running", false]);
+writeFileSync(join(repo, ".reemoat", "launches.toml"), written);
 
 const ended = await launches.start("r_1", "gone");
 const over = await until(() => launches.items().find((one) => one.name === "gone" && one.state === "exited"));

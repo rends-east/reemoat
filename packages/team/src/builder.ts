@@ -5,7 +5,7 @@ import { changes } from "./agentroutes.js";
 import type { Online } from "./agents.js";
 import { changed } from "./chats.js";
 import { transaction } from "./db.js";
-import { enter, lockWorkspaces, type Feed, type Unit } from "./feed.js";
+import { enter, type Feed, lockWorkspaces, type Unit, unsayChat } from "./feed.js";
 import { discard } from "./files.js";
 import { freed } from "./limits.js";
 import type { Tell } from "./members.js";
@@ -90,6 +90,7 @@ export async function discardSession(unit: Unit, store: Store | null, tell: Tell
     await unit.db.query(`DELETE FROM ${table}`, [chatId]);
   }
   await unit.db.query("DELETE FROM agents WHERE id = $1 AND builder", [agentId]);
+  await unsayChat(unit.db, workspaceId, chatId);
   await unit.emitTo(workspaceId, "chat.deleted", { chatId }, [session.user_id], {});
 }
 

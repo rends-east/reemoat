@@ -32,13 +32,13 @@ paths:
   takes either, bounded at `MAX_EMAIL_CHARS`.
 - **A sign-in alone may not take the account over** (Q1.667, reversing Q1.630). Changing the
   password or the address, minting a key, retiring another device, ending another sign-in,
-  sharing a machine, making an admin and deleting the account all prove the **current password**, whichever credential presents:
-  `provePassword`, never a read of `caller.via`. What is the caller's own stays free
+  sharing a machine, making an admin, renaming and deleting the account all go through `prove`, whichever credential
+  presents: a **second factor** where one is on, else the password, else Google, and never a read of `caller.via`. What is the caller's own stays free
   (`logout`, this device while nobody else is on it). **A sign-in stays on the device it has**
   (`adoptable`), or "this device" is whichever it names. A new act that lets a thief stay, or puts the owner out, joins them.
   A row that is not there answers its 404 **before** the password, and the proof comes before
   any write or mail. The exception — **no password row**, where the key is the proof — is
-  written at each route, never carried by `verifyCurrentPassword` (Q7.81). Missing is
+  `prove`'s own last arm, an account with no factor, password or Google link (Q7.81). Missing is
   `400 password_required`, whose sentence is for an app too old to ask. **There is no admin
   password reset.** Q1.403.
 - **A guessing counter is keyed on a composed key, never a name alone.** The builders —

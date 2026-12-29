@@ -8,7 +8,7 @@ import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
 import { announceRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
-import { guest, need, taskCondition, type Sight } from "./sight.js";
+import { guest, need, sightOf, taskCondition, type Sight } from "./sight.js";
 import { childDoneInstructionOf } from "./starts.js";
 import { heldTask } from "./tasks.js";
 import { isFinal, liveStatuses } from "./statuses.js";
@@ -175,6 +175,16 @@ async function count(unit: Unit, ruleId: string): Promise<void> {
 
 const LIVE = "status IN ('queued', 'claimed', 'waiting_folder', 'running') AND NOT cancelling";
 
+/** Whether the rule's maker still sees the other task it watches; one that is gone is not this question. */
+async function watches(db: pg.PoolClient, rule: pg.QueryResultRow): Promise<boolean> {
+  const other = rule.condition?.task as string | undefined;
+  if (other === undefined || (await db.query("SELECT 1 FROM tasks WHERE id = $1", [other])).rowCount === 0) return true;
+  const sight = await sightOf(db, rule.workspace_id, rule.created_by);
+  if (sight === null) return false;
+  const params: unknown[] = [other];
+  return (await db.query(`SELECT 1 FROM tasks t WHERE t.id = $1 AND ${taskCondition(sight, params, "t.project_id")}`, params)).rowCount !== 0;
+}
+
 const times = (list: string[], one: string): number => list.filter((each) => each === one).length;
 
 /** Turns what waits for a rule into a run, or puts it into one that has not started. */
@@ -187,7 +197,7 @@ async function deliver(unit: Unit, ruleId: string, tell: Tell, pressed: string |
   if (!rule.enabled && !special) return;
   const task = await taskRow(unit.db, rule.task_id);
   if (isFinal(task.category)) return disable(unit, rule, "task_closed", null, tell);
-  const agent = await allowed(unit, rule, task.project_id);
+  const agent = (await watches(unit.db, rule)) ? await allowed(unit, rule, task.project_id) : null;
   if (agent === null) return disable(unit, rule, "no_access", null, tell);
   const live = (
     await unit.db.query(
@@ -339,6 +349,7 @@ export async function runWakeup(feed: Feed, ruleId: string, workspaceId: string,
     let rule = await ruleRow(unit.db, ruleId);
     if (rule === undefined) return;
     const now = unit.now();
+    if (rule.disabled_at === null && !(await watches(unit.db, rule))) return disable(unit, rule, "no_access", null, tell);
     if (rule.enabled && TIMED.has(rule.kind) && rule.next_at !== null && Number(rule.next_at) <= now) {
       let next: number | null = null;
       if (rule.kind === "every") {
@@ -433,7 +444,12 @@ export async function wakeBarred(unit: Unit, run: pg.QueryResultRow): Promise<{ 
   let barred: { code: string; message: string } | null = run.wakeup_id !== null && !rows.some((row) => row.id === run.wakeup_id) ? { code: "wakeup_deleted", message: "its wake-up is gone" } : null;
   for (const rule of rows) {
     const off = rule.disabled_at !== null;
-    const agent = off ? null : await allowed(unit, rule, run.project_id);
+    // Rewritten by another since this was queued: not said in the name it was queued under.
+    if (rule.id === run.wakeup_id && rule.created_by !== run.started_by && Number(rule.edited_at) > Number(run.queued_at)) {
+      barred = { code: "access_revoked", message: "its wake-up has been rewritten by another" };
+      continue;
+    }
+    const agent = off ? null : (await watches(unit.db, rule)) ? await allowed(unit, rule, run.project_id) : null;
     if (agent !== null) continue;
     if (rule.id === run.wakeup_id) barred = off ? { code: "wakeup_disabled", message: "its wake-up was disabled" } : { code: "access_revoked", message: "the wake-up's creator may no longer start this agent" };
     else {
@@ -779,10 +795,18 @@ async function on<T>(feed: Feed, workspaceId: string, actor: Actor, id: string, 
 const reread = async (unit: Unit, sight: Sight, id: string): Promise<Record<string, unknown>> => wakeupOf((await ruleRow(unit.db, id)) as pg.QueryResultRow, sight);
 const conflict = (): Refusal => new Refusal(409, "revision_conflict", "the wake-up has changed since it was read");
 
-export async function changeInstruction(feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>): Promise<void> {
-  await on(feed, workspaceId, actor, id, async (unit, _sight, rule) => {
+export async function changeInstruction(feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>, tell: Tell): Promise<void> {
+  await on(feed, workspaceId, actor, id, async (unit, sight, rule) => {
     const instruction = instructionOf(body["instruction"]);
     if (body["revision"] !== rule.revision || body["previous"] !== rule.instruction) throw conflict();
+    // Another's words run as theirs: they must be able to start the agent, and the rule becomes theirs.
+    const taken = instruction !== rule.instruction && rule.created_by !== sight.userId;
+    if (taken) {
+      await mayRule(unit, sight, rule.agent_id, (await taskRow(unit.db, rule.task_id)).project_id);
+      if (rule.condition?.task !== undefined) await heldTask(unit.db, sight, rule.condition.task);
+      await cancelWaiting(unit, rule, tell);
+      await unit.db.query("UPDATE wakeups SET created_by = $2, by_run = $3 WHERE id = $1", [id, actor.userId, actor.run?.id ?? null]);
+    }
     await unit.db.query("UPDATE wakeups SET instruction = $2, edited_at = $3, revision = revision + 1 WHERE id = $1", [id, instruction, unit.now()]);
     await changed(unit, rule);
   });

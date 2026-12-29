@@ -47,7 +47,7 @@ import { requireStore } from "./files.js";
 import { timeline } from "./history.js";
 import type { Hub } from "./hub.js";
 import type { Identity, Person } from "./identity.js";
-import { requireKeyMay, within } from "./keyscope.js";
+import { requireKeyMay, requireKeyNames, within } from "./keyscope.js";
 import { acceptInvitation, declineInvitation, invite, listInvitations, ownInvitation, ownInvitations, withdrawInvitation } from "./invitations.js";
 import { createLink, joinByLink, listLinks, revokeLinks, showLink } from "./links.js";
 import { owns, type LiveTicket } from "./live.js";
@@ -430,6 +430,13 @@ export function createTeamApp(options: AppOptions): Hono<Env> {
   };
   // A file's bytes are counted as they are written instead.
   app.use("/team/v1/*", (c, next) => (c.req.method === "POST" && UPLOAD_PATH.test(c.req.path) ? next() : (skillLimit(c) ?? (isDocWrite(c.req.method, c.req.path) ? larger : limited))(c, next)));
+  app.use("/team/v1/*", async (c, next) => {
+    const key = c.get("person")?.key;
+    // A package sent as bytes or a form names no workspace.
+    const packed = /^(multipart\/form-data|application\/(x-)?zip|application\/octet-stream)/.test(c.req.header("content-type") ?? "");
+    if (key?.workspaceId != null && !packed && squadBodyBytes(c.req.method, c.req.path) !== null) await requireKeyNames(pool, key, (await body(c))["workspaceId"]);
+    return next();
+  });
   // An agent's token opens only what its list names.
   app.use("/team/v1/*", async (c, next) => {
     const run = c.get("actor").run;

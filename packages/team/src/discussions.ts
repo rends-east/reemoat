@@ -4,7 +4,7 @@ import { bare, masked } from "./answer.js";
 import { transaction } from "./db.js";
 import { chainAfter, mayStart, overChain, type Placed } from "./dispatch.js";
 import { cancelThread } from "./docruns.js";
-import { docView, forbidden, heldDoc, personSees, scopeOf, writing } from "./docsight.js";
+import { docView, forbidden, heldDoc, holdFiles, personSees, scopeOf, writing } from "./docsight.js";
 import type { Feed, Unit } from "./feed.js";
 import type { Tell } from "./members.js";
 import { mentionsOf } from "./mentions.js";
@@ -223,6 +223,7 @@ export async function postDocComment(feed: Feed, workspaceId: string, actor: Act
       suffix: anchored ? suffix : null,
       runId: actor.run?.id ?? null,
     });
+    await holdFiles(unit.db, view, docId, text);
     await call(unit, doc, row, parent, tell);
     return { comment: commentOf(row) };
   });

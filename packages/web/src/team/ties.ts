@@ -1,4 +1,5 @@
 /** What tasks are to each other and where they stand; no React, so the checks can run it. */
+import { ApiError, errorText } from "../http";
 import { categoryOf, finished, type Category } from "./statuses";
 import type { Label, Task, TaskStatus } from "./types";
 import { zoneOf } from "./prefs.js";
@@ -23,7 +24,15 @@ export const REFUSALS: Record<string, string> = {
   run_not_finished: "That run has not finished, so its log stays.",
   already_answered: "That question was already answered.",
   too_many_reactions: "This already has 20 kinds of reaction.",
+  invocation_not_allowed: "You may not start that agent.",
+  wakeup_agent_not_invocable: "You may not start that agent on this task.",
+  run_stop_forbidden: "That run is not yours to stop.",
+  key_workspace: "This API key is held to another workspace.",
+  delivery_body_not_kept: "Its content was not kept, so it cannot be sent again.",
 };
+
+/** A refused send in words; anything unknown keeps the server's own. */
+export const refusedWords = (cause: unknown): string => (ApiError.isApiError(cause) ? REFUSALS[cause.code] : undefined) ?? errorText(cause);
 
 /** What a change does to the duplicate mark, drawn before the server says. */
 export function marking<T extends { duplicateOf?: string; status?: TaskStatus }>(change: T, closes = change.status === "cancelled"): T & { duplicateOf?: string | null; status?: TaskStatus } {

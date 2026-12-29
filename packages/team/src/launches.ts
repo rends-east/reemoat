@@ -81,7 +81,7 @@ export async function toldDeclared(feed: Feed, machineId: string, runId: string,
     const run = (await ownRuns(unit.db, machineId, [clean(runId)])).get(runId);
     if (run === undefined) return;
     await lockWorkspaces(unit.db, [run.workspace]);
-    const kept = JSON.stringify(items.map((one) => ({ repo: clean(one.repo), name: one.name, label: covered(one.label), start: clean(one.start) })));
+    const kept = JSON.stringify(items.map((one) => ({ repo: clean(one.repo), name: one.name, label: covered(one.label), start: clean(one.start), ...(one.stop === undefined ? {} : { stop: clean(one.stop) }) })));
     // An older run of the task says nothing over a newer one.
     const written = await unit.db.query(
       "INSERT INTO launch_declared (task_id, machine_id, workspace_id, run_id, items, reported_at) VALUES ($1, $2, $3, $4, $5, $6) " +
@@ -104,7 +104,7 @@ export async function commandDone(feed: Feed, machineId: string, result: Extract
     if (found === undefined) return;
     await lockWorkspaces(unit.db, [found.workspace_id]);
     const output = found.action === "logs" && result.ok ? covered(result.output ?? "") : null;
-    const done = await unit.db.query("UPDATE launch_commands SET completed_at = $2, ok = $3, error = $4, output = $5 WHERE id = $1 AND completed_at IS NULL AND taken_at IS NOT NULL", [found.id, unit.now(), result.ok, covered(result.error), output]);
+    const done = await unit.db.query("UPDATE launch_commands SET completed_at = $2, ok = $3, error = $4, output = $5, code = $6 WHERE id = $1 AND completed_at IS NULL AND taken_at IS NOT NULL", [found.id, unit.now(), result.ok, covered(result.error), output, result.ok ? null : (result.code ?? null)]);
     if (done.rowCount === 0 || found.action === "logs") return;
     if (result.ok) await record(unit, found.workspace_id, found.task_id, { type: found.actor_type, id: found.actor_id }, "launch", { action: found.action, name: found.name }, true);
     await announce(unit, found.workspace_id, found.task_id);
@@ -124,6 +124,7 @@ const commandOf = (row: pg.QueryResultRow, now: number) => ({
   action: row.action as LaunchAction,
   status: statusOf(row, now),
   error: row.error as string,
+  ...(row.code === null ? {} : { code: row.code as string }),
   taskId: row.task_id as string,
   launchId: row.launch_id as string | null,
   machineId: row.machine_id as string,
@@ -234,6 +235,7 @@ interface Asked {
   name: string;
   key?: string;
   start?: string;
+  stop?: string;
 }
 
 /** One waiting command a launch; written under the workspace's lock, and said to the machine after it is kept. */
@@ -252,7 +254,7 @@ async function queue(unit: Unit, sight: Sight, actor: Actor, taskId: string, wan
     )
   ).rows[0];
   unit.after(() =>
-    links.command(wanted.machineId, { type: "launch_command", id: row.id, action: wanted.action, runId: wanted.runId, repo: wanted.repo, name: wanted.name, ...(wanted.key === undefined ? {} : { key: wanted.key }), ...(wanted.start === undefined ? {} : { start: wanted.start }) }),
+    links.command(wanted.machineId, { type: "launch_command", id: row.id, action: wanted.action, runId: wanted.runId, repo: wanted.repo, name: wanted.name, ...(wanted.key === undefined ? {} : { key: wanted.key }), ...(wanted.start === undefined ? {} : { start: wanted.start }), ...(wanted.stop === undefined ? {} : { stop: wanted.stop }) }),
   );
   if (wanted.action !== "logs") await announce(unit, sight.workspaceId, taskId);
   return commandOf(row, now);
@@ -268,7 +270,7 @@ export async function startLaunch(feed: Feed, workspaceId: string, actor: Actor,
     const item = (declared?.items as TeamDeclaredLaunch[] | undefined)?.find((one) => one.repo === wanted.repo && one.name === wanted.name);
     if (item === undefined) throw notFound();
     if (actor.run !== null || !(await mayControl(unit.db, sight, task.project_id, wanted.runId, declared.machine_id))) throw forbidden();
-    return queue(unit, sight, actor, taskId, { action: "start", machineId: declared.machine_id, launchId: null, runId: wanted.runId, repo: item.repo, name: item.name, start: item.start }, links);
+    return queue(unit, sight, actor, taskId, { action: "start", machineId: declared.machine_id, launchId: null, runId: wanted.runId, repo: item.repo, name: item.name, start: item.start, stop: item.stop ?? "" }, links);
   });
 }
 

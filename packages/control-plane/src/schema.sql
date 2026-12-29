@@ -202,7 +202,9 @@ CREATE TABLE IF NOT EXISTS pending_registrations (
   expires_at    INTEGER NOT NULL,
   used_at       INTEGER,
   -- The confirming address, or a burn reason: 'superseded', 'name_taken', 'email_taken'.
-  used_from     TEXT
+  used_from     TEXT,
+  -- The hash of what the asking browser was handed: it makes the account with no password typed.
+  claim_hash    TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_pending_registrations_name ON pending_registrations (name_folded, used_at);

@@ -37,7 +37,7 @@ export function demoAgents(deps: {
   const images = new Map<string, Blob>();
   agents.push({
     id: "g_old", name: "Nightly", machineId: "m_attic", harness: "codex", cwd: "/srv/nightly", instructions: "", online: false, busy: false, archived: true,
-    may: { start: false, edit: true, access: true, secrets: true }, owner: { id: deps.me, name: deps.me }, access: { mode: "private" }, ready: { state: "no", reason: "target_unavailable" },
+    may: { start: false, edit: true, access: true, secrets: true, words: true }, owner: { id: deps.me, name: deps.me }, access: { mode: "private" }, ready: { state: "no", reason: "target_unavailable" },
   });
   for (const agent of agents) agent.args ??= ARGS[agent.id] ?? [];
 
@@ -68,6 +68,8 @@ export function demoAgents(deps: {
     patch: async (_w, id, patch) => {
       const agent = find(id);
       if (typeof patch.name === "string") free(patch.name, id);
+      const rewrites = (patch.instructions !== undefined && patch.instructions !== agent.instructions) || (patch.starters !== undefined && JSON.stringify(patch.starters) !== JSON.stringify(agent.starters ?? []));
+      if (rewrites && agent.may?.words !== true) throw new ApiError(403, "forbidden", "only the machine's owner changes this agent's words");
       taken(agent, patch as Sent);
       return said(agent);
     },
@@ -144,7 +146,7 @@ export function demoAgents(deps: {
       const { avatarEmoji, ...rest } = input;
       const agent: AgentDetail = {
         ...rest, cwd: input.cwd ?? null, id: deps.id("g"), instructions: input.instructions ?? "", online: true, busy: false, args: input.args ?? [], envKeys: 0, load: "idle", ready: { state: "ok", reason: null },
-        may: { start: true, edit: true, access: true, secrets: true }, owner: { id: deps.me, name: deps.me }, avatar: avatarEmoji ? { emoji: avatarEmoji } : null,
+        may: { start: true, edit: true, access: true, secrets: true, words: true }, owner: { id: deps.me, name: deps.me }, avatar: avatarEmoji ? { emoji: avatarEmoji } : null,
       };
       agents.push(agent);
       deps.publish({ kind: "agent.created", data: filledAgent(agent) });

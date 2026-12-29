@@ -353,6 +353,19 @@ async function currentPasswordBody(beside: object = {}): Promise<string> {
   return JSON.stringify({ ...beside, currentPassword });
 }
 
+/** With a second step on, the server answers that it wants a code instead: asked then, and the act sent again. */
+async function proved<T>(path: string, method: string, body: string): Promise<T> {
+  try {
+    return await api<T>(path, { method, body });
+  } catch (error) {
+    const methods = error instanceof ApiError ? (error.body as { error?: { detail?: { methods?: unknown } } } | null)?.error?.detail?.methods : null;
+    if (errorCode(error) !== "proof_required" || !Array.isArray(methods) || !(methods.includes("totp") || methods.includes("recovery"))) throw error;
+    const code = (await readSecret("Code from your authenticator app or a recovery code")).trim();
+    const proof = { kind: /^\d{3} ?\d{3}$/.test(code) && methods.includes("totp") ? "totp" : "recovery", code };
+    return api<T>(path, { method, body: JSON.stringify({ ...(JSON.parse(body) as object), proof }) });
+  }
+}
+
 /** Both values are single-quoted: controlPlaneUrl derives from the caller's Host header, and unquoted the pasted line would execute it. */
 function enrollmentLines(controlPlaneUrl: string, code: string): string {
   const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
@@ -578,7 +591,7 @@ async function main(): Promise<void> {
     case "sessions": {
       if (values.all === true) {
         // The route answers revokedCount, unlike its single-session siblings; api casts, so the compiler cannot catch a mismatch.
-        const body = await api<{ revokedCount: number }>("/v1/me/sessions", { method: "DELETE", body: await currentPasswordBody() });
+        const body = await proved<{ revokedCount: number }>("/v1/me/sessions", "DELETE", await currentPasswordBody());
         show(body, () => out(`signed out of ${body.revokedCount} session(s)`));
         return;
       }
@@ -606,10 +619,8 @@ async function main(): Promise<void> {
       const newPassword = await readSecret("new password");
       const again = await readSecret("new password (again)");
       if (newPassword !== again) fail("those do not match");
-      const body = await api<{ sessionsRevoked: number }>("/v1/me/password", {
-        method: "POST",
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
+      // With a second step on, the server asks for a code instead and ignores the password.
+      const body = await proved<{ sessionsRevoked: number }>("/v1/me/password", "POST", JSON.stringify({ currentPassword, newPassword }));
       show(body, () => {
         out("password changed");
         if (body.sessionsRevoked > 0) out(`${body.sessionsRevoked} other session(s) were signed out`);
@@ -617,7 +628,7 @@ async function main(): Promise<void> {
       return;
     }
     case "key": {
-      const body = await api<{ apiKey: string }>("/v1/me/keys", { method: "POST", body: await currentPasswordBody({ name: values.name ?? "cpctl" }) });
+      const body = await proved<{ apiKey: string }>("/v1/me/keys", "POST", await currentPasswordBody({ name: values.name ?? "cpctl" }));
       show(body, () => {
         out(`API key: ${body.apiKey}`);
         out("Shown once — only its hash is stored. It never expires; retire it with: cpctl keys");
@@ -666,10 +677,7 @@ async function main(): Promise<void> {
     case "devices": {
       const retire = values.revoke;
       if (typeof retire === "string") {
-        const body = await api<{ revoked: boolean; sessionsRevoked: number }>(`/v1/me/devices/${retire}`, {
-          method: "DELETE",
-          body: await currentPasswordBody(),
-        });
+        const body = await proved<{ revoked: boolean; sessionsRevoked: number }>(`/v1/me/devices/${retire}`, "DELETE", await currentPasswordBody());
         show(body, () => {
           out(`retired ${retire}`);
           out(`${body.sessionsRevoked} sign-in(s) on it were ended. Other devices are untouched.`);
@@ -719,10 +727,7 @@ async function main(): Promise<void> {
         });
         return;
       }
-      const body = await api<{ email: string; verified: boolean }>("/v1/me/email", {
-        method: "PUT",
-        body: JSON.stringify({ email: address, ...JSON.parse(await currentPasswordBody()) }),
-      });
+      const body = await proved<{ email: string; verified: boolean }>("/v1/me/email", "PUT", await currentPasswordBody({ email: address }));
       show(body, () => {
         out(`${body.email} — a confirmation link is on its way.`);
         out("Until it is opened, this address cannot reset your password.");
@@ -814,10 +819,7 @@ async function main(): Promise<void> {
         .split(",")
         .map((entry) => entry.trim())
         .filter((entry) => entry.length > 0);
-      const body = await api<unknown>(`/v1/machines/${machineId}/grants`, {
-        method: "PUT",
-        body: await currentPasswordBody({ userId, scopes }),
-      });
+      const body = await proved<unknown>(`/v1/machines/${machineId}/grants`, "PUT", await currentPasswordBody({ userId, scopes }));
       show(body, () => out(`shared ${machineId} with ${userId}  ${scopes.join(",")}`));
       return;
     }
@@ -935,16 +937,13 @@ async function admin(args: string[]): Promise<void> {
       const name = rest[0];
       if (!name) fail("usage: cpctl admin adduser <name> [--admin] [--email <address>]");
       const wanted = { name, isAdmin: values.admin === true, ...(typeof values.email === "string" ? { email: values.email } : {}) };
-      const body = await api<{
+      const body = await proved<{
         id: string;
         invited: boolean;
         email?: string;
         password?: string;
         mailQueued?: boolean;
-      }>("/v1/admin/users", {
-        method: "POST",
-        body: wanted.isAdmin ? await currentPasswordBody(wanted) : JSON.stringify(wanted),
-      });
+      }>("/v1/admin/users", "POST", wanted.isAdmin ? await currentPasswordBody(wanted) : JSON.stringify(wanted));
       show(body, () => {
         out(`created ${name}  ${body.id}`);
         if (body.invited) {

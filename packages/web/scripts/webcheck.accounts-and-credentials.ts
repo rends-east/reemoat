@@ -656,11 +656,11 @@ process.stdout.write("\ndeleting your own account\n");
     return at === -1 ? "" : cp.slice(at, cp.indexOf("\n}\n", at));
   };
   check(
-    "every call the server asks the password for carries it (Q1.667)",
-    ["mintMyKey", "setMyEmail", "revokeSession", "revokeOtherSessions"].filter((name) => !/body: JSON\.stringify\(\{[^}]*currentPassword: current \}\)/.test(bodyOf(name))),
+    "every call the server asks a proof for carries it (Q1.667)",
+    ["mintMyKey", "setMyEmail", "revokeSession", "revokeOtherSessions", "changePassword", "deleteAccount"].filter((name) => !/body: JSON\.stringify\(\{[^}]*\bproof\b[^}]*\}\)/.test(bodyOf(name))),
     [],
   );
-  check("and signing out of this one asks for nothing", /currentPassword/.test(bodyOf("logout")), false);
+  check("and signing out of this one asks for nothing", /proof/.test(bodyOf("logout")), false);
   const callAt = cp.indexOf("export async function deleteAccount(");
   const call = cp.slice(callAt, cp.indexOf("\n}\n", callAt));
   check(

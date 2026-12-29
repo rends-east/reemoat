@@ -3,6 +3,7 @@ import { happened } from "./wakeevents.js";
 import type pg from "pg";
 import { actorSight, authorOf, enterActor, type Actor } from "./actor.js";
 import { transaction } from "./db.js";
+import { seesDocFile } from "./docsight.js";
 import type { Feed, Unit } from "./feed.js";
 import { lookAt } from "./filetype.js";
 import { requireRoom } from "./limits.js";
@@ -147,9 +148,9 @@ export async function heldFile(db: pg.PoolClient, sight: Sight, actor: Actor, fi
   if (row === undefined) throw notFound();
   if (actor.run?.group === true && row.chat_id !== actor.run.chatId) throw new Refusal(403, "run_forbidden", "an agent may not do this");
   if (row.kept) {
-    // A document's file: every member's by its id, a guest only their own.
+    // A document's file: its sender's, and otherwise by the documents that hold it; never another's to a guest.
     const who = authorOf(actor);
-    if (guest(sight) && (row.by_type !== who.type || row.by_id !== who.id)) throw notFound();
+    if ((row.by_type !== who.type || row.by_id !== who.id) && (guest(sight) || !(await seesDocFile(db, sight, actor, fileId)))) throw notFound();
   } else if (row.chat_id !== null) {
     // Its chat's person, and the agent of one of that chat's runs.
     const chat = await db.query("SELECT 1 FROM chats WHERE id = $1 AND user_id = $2", [row.chat_id, sight.userId]);

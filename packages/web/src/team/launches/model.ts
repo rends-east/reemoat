@@ -35,7 +35,9 @@ const DOING = { start: "Starting", stop: "Stopping", restart: "Restarting", logs
 const DONE = { start: "start", stop: "stop", restart: "restart", logs: "read the log of" } as const;
 
 export const commandWords = (command: LaunchCommand): string =>
-  command.status === "pending"
+  command.code === "launch_changed"
+    ? `${command.name} changed since it was last started.`
+    : command.status === "pending"
     ? `${DOING[command.action]} ${command.name}…`
     : command.status === "expired"
       ? `The machine did not answer when asked to ${DONE[command.action]} ${command.name}.`

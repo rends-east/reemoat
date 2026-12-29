@@ -4,10 +4,10 @@ import { Button, Skeleton } from "../../ui/bits";
 import { useApp } from "../context";
 import { Modal } from "../parts";
 import { href } from "../route";
-import { connect } from "./connect";
 import { isStaff, useAct, useAppsHeld } from "./hooks";
 import { accountsOf, requestAct } from "./words";
 import type { RequestDetails } from "./words";
+import { useSignIn } from "./useSignIn";
 
 /** An agent's wish for an app, answered from the inbox. */
 export function RequestDialog({ asked, agentId, onClose }: { asked: RequestDetails | null; agentId: string; onClose: () => void }): ReactNode {
@@ -18,6 +18,7 @@ export function RequestDialog({ asked, agentId, onClose }: { asked: RequestDetai
   const { busy, error, act } = useAct();
   const [no, setNo] = useState(false);
   const [reason, setReason] = useState("");
+  const { signIn, asks } = useSignIn(store.client.apps, w);
   useEffect(() => {
     if (asked === null) onClose();
   }, [asked === null]);
@@ -67,7 +68,7 @@ export function RequestDialog({ asked, agentId, onClose }: { asked: RequestDetai
                 <Button size="sm" tone="primary" disabled={busy} onClick={() => done(() => store.client.apps.allow(w, mine!.id, agentId, true))}>Let it use my account</Button>
               )}
               {way === "connect" && (
-                <Button size="sm" tone="primary" disabled={busy} onClick={() => void act(() => connect(store.client.apps, w, asked.serverId, asked.scope, asked.scope === "personal" ? asked.requestId : undefined))}>
+                <Button size="sm" tone="primary" disabled={busy} onClick={() => void act(() => signIn(asked.serverId, asked.scope, asked.scope === "personal" ? asked.requestId : undefined))}>
                   {asked.scope === "team" ? "Connect for the team" : "Connect my account"}
                 </Button>
               )}
@@ -77,6 +78,7 @@ export function RequestDialog({ asked, agentId, onClose }: { asked: RequestDetai
           )}
         </>
       )}
+      {asks}
     </Modal>
   );
 }

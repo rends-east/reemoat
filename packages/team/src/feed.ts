@@ -87,6 +87,11 @@ export async function sweepFeed(pool: pg.Pool, now: number): Promise<void> {
 }
 
 /** A transaction that writes feed rows. Lock its workspaces before anything else in it, or two writers deadlock. */
+/** A chat's answers are the one place its words are in the feed; a deleted chat takes them out of it. */
+export async function unsayChat(db: pg.PoolClient, workspaceId: string, chatId: string): Promise<void> {
+  await db.query("UPDATE feed SET data = (data::jsonb || '{\"text\":null}')::json WHERE workspace_id = $1 AND kind = 'run.changed' AND data->>'chatId' = $2", [workspaceId, chatId]);
+}
+
 export interface Unit {
   db: pg.PoolClient;
   emit(workspaceId: string, kind: FeedKind, data: unknown, scope?: Scope): Promise<void>;

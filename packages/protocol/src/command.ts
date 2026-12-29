@@ -3,9 +3,14 @@
 /** The longest command a run takes, in UTF-8 bytes. */
 export const MAX_RUN_COMMAND_BYTES = 16 * 1024;
 
-export type CommandRefusal = "empty" | "too_long" | "control" | "bidi" | "invisible";
+/** The longest run of spaces and tabs inside a line, its indent aside. */
+export const MAX_RUN_COMMAND_GAP = 64;
+
+export type CommandRefusal = "empty" | "too_long" | "control" | "bidi" | "invisible" | "gap";
 
 const BIDI = new Set([0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]);
+
+const GAP = new RegExp(`[ \\t]{${MAX_RUN_COMMAND_GAP + 1},}[^ \\t\\r]`);
 
 const INVISIBLE = new Set([0x00ad, 0x115f, 0x1160, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x3164, 0xfeff, 0xffa0]);
 
@@ -19,6 +24,7 @@ export function commandRefusal(command: string): CommandRefusal | null {
     if (kind === "control") return "control";
     found ??= kind;
   }
+  if (found === null && command.split("\n").some((line) => GAP.test(line.replace(/^[ \t]+/, "")))) return "gap";
   return found;
 }
 

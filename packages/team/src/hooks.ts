@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 import type { Actor } from "./actor.js";
-import { deliveryOf, heldAutopilot, needChange, write } from "./autopilots.js";
+import { deliveryOf, heldAutopilot, needChange, needStart, write } from "./autopilots.js";
 import { lockWorkspaces, type Feed, type Unit } from "./feed.js";
 import { fire, type Env } from "./firings.js";
 import { badRequest, clean, cleanJson, newId, notFound, Refusal } from "./refusal.js";
@@ -11,6 +11,7 @@ import type { Vault } from "./secrets.js";
 
 export const HOOK_BYTES = 256 * 1024;
 const MINUTE_MS = 60_000;
+const SEEN_MS = 30 * 24 * 60 * MINUTE_MS;
 const PER_ADDRESS = 600;
 const BAD_PER_ADDRESS = 30;
 const PER_TRIGGER = 60;
@@ -191,7 +192,7 @@ const signed = (secret: string, raw: Buffer, said: string): boolean => {
 
 /** How long until the trigger may accept again, in seconds; 0 for now. */
 async function full(db: pg.PoolClient, triggerId: string, now: number): Promise<number> {
-  const { rows } = await db.query("SELECT at FROM deliveries WHERE trigger_id = $1 AND status = 'dispatched' AND at > $2 ORDER BY at DESC LIMIT $3", [triggerId, now - MINUTE_MS, PER_TRIGGER]);
+  const { rows } = await db.query("SELECT at FROM deliveries WHERE trigger_id = $1 AND status <> 'rejected' AND at > $2 ORDER BY at DESC LIMIT $3", [triggerId, now - MINUTE_MS, PER_TRIGGER]);
   return rows.length < PER_TRIGGER ? 0 : Math.max(1, Math.ceil((Number(rows[rows.length - 1].at) + MINUTE_MS - now) / 1_000));
 }
 
@@ -200,6 +201,8 @@ interface Delivery {
   headers: Record<string, string>;
   key: string | null;
   replayOf: string | null;
+  /** Who replays it; else the trigger's maker is who it runs for. */
+  by?: string;
 }
 
 /** The delivery, its firing and what that starts, in this one write. */
@@ -215,7 +218,7 @@ async function deliver(unit: Unit, trigger: pg.QueryResultRow, autopilot: pg.Que
     const made = await fire(
       unit,
       autopilot,
-      { source: "webhook", triggerId: trigger.id, initiator: trigger.created_by, byPerson: false, plannedAt: null, zone: "UTC", payload: { event, data: cleanJson(sent.body) }, key: null, chain: 1 },
+      { source: "webhook", triggerId: trigger.id, initiator: sent.by ?? trigger.created_by, byPerson: sent.by !== undefined, plannedAt: null, zone: "UTC", payload: { event, data: cleanJson(sent.body) }, key: null, chain: 1 },
       env,
     );
     fireId = made?.id ?? null;
@@ -234,7 +237,8 @@ async function deliver(unit: Unit, trigger: pg.QueryResultRow, autopilot: pg.Que
       fireId,
       sent.replayOf,
       JSON.stringify(sent.headers),
-      JSON.stringify(cleanJson(sent.body)),
+      // What fired nothing keeps no body.
+      code === null ? JSON.stringify(cleanJson(sent.body)) : null,
       sent.key,
     ],
   );
@@ -292,6 +296,9 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
     if (trigger.secret !== null && (signature === null || secret === null || !signed(secret, raw, signature))) {
       limits.wrong(address);
       const code = signature === null ? "missing_signature" : "invalid_signature";
+      // Past a minute's worth, a refusal is answered alike and not written down.
+      const noted = await unit.db.query("SELECT count(*)::int AS n FROM deliveries WHERE trigger_id = $1 AND status = 'rejected' AND at > $2", [trigger.id, unit.now() - MINUTE_MS]);
+      if (noted.rows[0].n >= PER_TRIGGER) return refusal(401, code, "the signature does not fit");
       await unit.db.query("INSERT INTO deliveries (id, workspace_id, autopilot_id, trigger_id, status, code, event, at, headers, key) VALUES ($1, $2, $3, $4, 'rejected', $5, $6, $7, $8, $9)", [
         newId("dlv"),
         autopilot.workspace_id,
@@ -310,6 +317,16 @@ export async function hook(feed: Feed, pool: pg.Pool, limits: Limits, key: strin
       const first = (await unit.db.query("SELECT id, fire_id FROM deliveries WHERE trigger_id = $1 AND key = $2 AND status IN ('dispatched', 'ignored')", [trigger.id, deliveryKey])).rows[0];
       if (first !== undefined) return { status: 200, body: { status: "duplicate", deliveryId: first.id, fireId: first.fire_id } };
     }
+    // The signature covers the body alone, so a body taken before is not taken again under another id.
+    if (trigger.source === "github" && trigger.secret !== null) {
+      const first = (
+        await unit.db.query(
+          "SELECT d.id, d.fire_id, f.status FROM deliveries d LEFT JOIN firings f ON f.id = d.fire_id WHERE d.trigger_id = $1 AND d.status = 'dispatched' AND d.at > $2 AND d.body::jsonb = $3::jsonb ORDER BY d.at LIMIT 1",
+          [trigger.id, unit.now() - SEEN_MS, JSON.stringify(cleanJson(body))],
+        )
+      ).rows[0];
+      if (first !== undefined) return { status: 200, body: { status: first.status === "skipped" ? "skipped" : "accepted", deliveryId: first.id, fireId: first.fire_id } };
+    }
     const row = await deliver(unit, trigger, autopilot, { body, headers, key: deliveryKey, replayOf: null }, env);
     if (row.status === "ignored") return { status: 200, body: { status: "ignored", code: row.code, deliveryId: row.id, fireId: null } };
     const firing = (await unit.db.query("SELECT status FROM firings WHERE id = $1", [row.fire_id])).rows[0];
@@ -324,11 +341,12 @@ export const replay = (feed: Feed, workspaceId: string, actor: Actor, id: string
     const source = (await unit.db.query("SELECT * FROM deliveries WHERE id = $1 AND autopilot_id = $2", [deliveryId, id])).rows[0];
     if (source === undefined) throw notFound();
     if (source.status === "rejected") throw badRequest("a rejected delivery kept no body");
+    if (source.body === null) throw new Refusal(409, "delivery_body_not_kept", "its body is not kept");
+    await needStart(unit.db, sight, autopilot.agent_id, autopilot.project_id);
     const trigger = (await unit.db.query("SELECT * FROM triggers WHERE id = $1 FOR UPDATE", [source.trigger_id])).rows[0];
     if (trigger === undefined) throw notFound();
     if (!trigger.enabled) throw badRequest("that trigger is off");
     if (autopilot.status !== "active") throw badRequest("this autopilot is not active");
-    if (source.body === null) throw badRequest("its body is no longer kept");
     if (key !== null && (key.length === 0 || key.length > KEY_MAX)) throw badRequest(`an idempotency key is 1 to ${KEY_MAX} characters`);
     const replayKey = key === null ? null : `replay:${clean(key)}`;
     if (replayKey !== null) {
@@ -336,6 +354,6 @@ export const replay = (feed: Feed, workspaceId: string, actor: Actor, id: string
       if (first !== undefined) return deliveryOf(first, false);
     }
     if ((await full(unit.db, trigger.id, unit.now())) > 0) throw new Refusal(429 as never, "rate_limited", "this trigger has accepted too many in a minute");
-    const row = await deliver(unit, trigger, autopilot, { body: source.body, headers: source.headers, key: replayKey, replayOf: source.id }, env);
+    const row = await deliver(unit, trigger, autopilot, { body: source.body, headers: source.headers, key: replayKey, replayOf: source.id, by: sight.userId }, env);
     return deliveryOf(row, false);
   });

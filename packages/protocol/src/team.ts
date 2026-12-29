@@ -8,6 +8,8 @@ export const TEAM_STREAM_PATH = "/team/v1/machine/stream/";
 export const TEAM_MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 export const TEAM_CLOSE_MALFORMED = 4400;
 export const TEAM_CLOSE_SUPERSEDED = 4409;
+/** The machine was removed here; its daemon stops dialling. */
+export const TEAM_CLOSE_REMOVED = 4410;
 
 /** The request headers a server adds to what it carries from one machine of an owner to another. */
 export const TEAM_PEER_HEADER = "x-reemoat-peer";
@@ -213,12 +215,14 @@ export interface TeamLaunch {
   excerpt: string;
 }
 
-/** What a repository's `.reemoat/launches.toml` declares; `start` is shown before anybody presses. */
+/** What a repository's `.reemoat/launches.toml` declares; `start` and `stop` are shown before anybody presses. */
 export interface TeamDeclaredLaunch {
   repo: string;
   name: string;
   label: string;
   start: string;
+  /** Absent where there is none, and from a machine that does not say it. */
+  stop?: string;
 }
 
 export type TeamMachineMessage =
@@ -237,7 +241,7 @@ export type TeamMachineMessage =
   | { type: "said"; id: string; run: string; outcome: "delivered" | "refused" | "unsupported" }
   | { type: "launch_taken"; id: string }
   /** `output` is the log asked for; `key` the launch a start made. */
-  | { type: "launch_result"; id: string; ok: boolean; error: string; output?: string; key?: string }
+  | { type: "launch_result"; id: string; ok: boolean; error: string; output?: string; key?: string; code?: "launch_changed" }
   /** The answer to `kept_ask`. */
   | { type: "kept"; id: string; copies: TeamKeptCopy[]; refused?: TeamKeptRefusal }
   | { type: "run_waiting"; id: string; run: string; attempt: number; folder: string; by: string | null }
@@ -367,7 +371,7 @@ export type TeamServerMessage =
   /** The owner asks for the kept folders, or with `remove` for one of them to go; a daemon that does not know it says nothing. */
   | { type: "kept_ask"; id: string; remove?: string }
   /** Sent only to a machine whose hello said `launches`. A `start` names the run, repository, name and the command shown; the rest name a launch by `key`. */
-  | { type: "launch_command"; id: string; action: TeamLaunchAction; runId: string; repo: string; name: string; key?: string; start?: string };
+  | { type: "launch_command"; id: string; action: TeamLaunchAction; runId: string; repo: string; name: string; key?: string; start?: string; stop?: string };
 
 /** An unknown type is to be ignored; a malformed message closes the link with TEAM_CLOSE_MALFORMED. */
 export type TeamParsed<T> = { ok: true; message: T } | { ok: false; reason: "unknown" | "malformed" };
@@ -602,7 +606,8 @@ function declaredLaunch(value: unknown): TeamDeclaredLaunch {
   const one = object(value);
   const name = string(one["name"], TEAM_LAUNCH_NAME_MAX_CHARS, 1);
   if (!TEAM_LAUNCH_NAME.test(name)) throw new Malformed();
-  return { repo: string(one["repo"], TEAM_LAUNCH_REPO_MAX_CHARS), name, label: string(one["label"], TEAM_LAUNCH_LABEL_MAX_CHARS), start: string(one["start"], TEAM_LAUNCH_START_MAX_CHARS, 1) };
+  const stop = one["stop"] === undefined ? {} : { stop: string(one["stop"], TEAM_LAUNCH_START_MAX_CHARS, 1) };
+  return { repo: string(one["repo"], TEAM_LAUNCH_REPO_MAX_CHARS), name, label: string(one["label"], TEAM_LAUNCH_LABEL_MAX_CHARS), start: string(one["start"], TEAM_LAUNCH_START_MAX_CHARS, 1), ...stop };
 }
 
 function keptAnswer(m: Fields): TeamMachineMessage {
@@ -683,6 +688,7 @@ function fromMachine(type: string, m: Fields): TeamMachineMessage | null {
         error: string(m["error"], TEAM_LAUNCH_ERROR_MAX_CHARS),
         ...(m["output"] === undefined ? {} : { output: string(m["output"], TEAM_LAUNCH_LOG_MAX_CHARS) }),
         ...(m["key"] === undefined ? {} : { key: string(m["key"], TEAM_LAUNCH_KEY_MAX_CHARS, 1) }),
+        ...(m["code"] === "launch_changed" ? { code: "launch_changed" as const } : {}),
       };
     case "claim":
       return { type, id: id(m["id"]), max: integer(m["max"], 1, TEAM_CLAIM_MAX) };
@@ -820,6 +826,7 @@ function fromServer(type: string, m: Fields): TeamServerMessage | null {
         name: string(m["name"], TEAM_LAUNCH_NAME_MAX_CHARS, 1),
         ...(m["key"] === undefined ? {} : { key: string(m["key"], TEAM_LAUNCH_KEY_MAX_CHARS, 1) }),
         ...(m["start"] === undefined ? {} : { start: string(m["start"], TEAM_LAUNCH_START_MAX_CHARS) }),
+        ...(m["stop"] === undefined ? {} : { stop: string(m["stop"], TEAM_LAUNCH_START_MAX_CHARS) }),
       };
     }
     case "places":

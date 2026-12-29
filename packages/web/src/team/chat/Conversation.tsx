@@ -449,7 +449,7 @@ function Live({ run, agent }: { run: Run; agent: Agent | undefined }): ReactNode
           <Text role="small" tone="muted" weight={500}>
             {RUN_WORD[run.status]}
             {run.status === "queued" && agent?.online === false && ", waiting for its machine"}
-            {run.status === "waiting_folder" && run.waiting != null && `: ${run.waiting.folder}`}
+            {run.status === "waiting_folder" && run.waiting != null && `: ${run.waiting.folder ?? "its folder"}`}
           </Text>
         )}
       </div>

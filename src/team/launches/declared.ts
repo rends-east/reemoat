@@ -135,6 +135,7 @@ export function declaredIn(text: string, repo: string, dir: string): Found {
     const life = ttl(fields.get("ttl") ?? "24h");
     // Refused rather than cut: what a person is shown must be all that would run.
     if (start === "" || start.length > TEAM_LAUNCH_START_MAX_CHARS) refuse(`needs \`start\`, at most ${TEAM_LAUNCH_START_MAX_CHARS} characters`);
+    else if ((fields.get("stop")?.trim().length ?? 0) > TEAM_LAUNCH_START_MAX_CHARS) refuse(`\`stop\` is at most ${TEAM_LAUNCH_START_MAX_CHARS} characters`);
     else if (url !== "" && (url.length > TEAM_LAUNCH_URL_MAX_CHARS || address(url, false) === null)) refuse("`url` must be an http or https address");
     else if (ready !== "" && address(ready, true) === null) refuse("only an address of this computer is asked whether it is ready");
     else if (life === null) refuse("`ttl` must be from 1m to 168h");

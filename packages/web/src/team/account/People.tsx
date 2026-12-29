@@ -1,6 +1,6 @@
 import { Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { AdminUserRow } from "../../cp.js";
+import type { AdminUserRow, Proof } from "../../cp.js";
 import { adminMayInvite } from "../../instance.js";
 import { machineLimitChangeNotice, machineLimitProblem } from "../../quota.js";
 import { Badge, FormGroup, FormRow, Inline, Switch, List, ListRow, RowActions, SearchInput, Stack, Text, type MenuItem } from "@reemoat/ui";
@@ -8,6 +8,7 @@ import { toast } from "../../ui/Toast";
 import type { CreatedUser, Me } from "../../wire.js";
 import { PersonAvatar } from "../parts.js";
 import { Ask, Pending, Secret, TextField, TextRow, useAccountApi, useLoad, useRefusal } from "./bits.js";
+import { useProof } from "./Prove.js";
 import { findPeople, personActs, personBadge, type PersonAct } from "./words.js";
 import { ownedOf, SoleOwner, type Owned } from "./SoleOwner";
 
@@ -166,6 +167,12 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
   const [email, setEmail] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [made, setMade] = useState<CreatedUser | null>(null);
+  const create = async (proof?: Proof): Promise<void> => {
+    setMade(await api.createUser(name.trim(), isAdmin, canInvite ? email : undefined, proof));
+    onDone();
+  };
+  // Making an admin is proved: another admin may delete the one who made it.
+  const proof = useProof({ ready: name.trim() !== "", act: create });
 
   if (made !== null) {
     // With an address the server mails an invitation and no password ever exists.
@@ -180,15 +187,11 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
     <Ask
       title="Add a person"
       label="Create"
-      // Making an admin is proved: another admin may delete the one who made it.
       still
-      me={isAdmin ? me : null}
-      ready={name.trim() !== ""}
+      {...(isAdmin && proof.password && { username: me.name })}
+      ready={name.trim() !== "" && (!isAdmin || proof.given)}
       onClose={onClose}
-      run={async (current) => {
-        setMade(await api.createUser(name.trim(), isAdmin, canInvite ? email : undefined, current));
-        onDone();
-      }}
+      run={() => create(isAdmin ? proof.make() : undefined)}
     >
       <Stack gap="xs">
         <FormGroup>
@@ -198,6 +201,8 @@ function Add({ me, canInvite, onDone, onClose }: { me: Me; canInvite: boolean; o
         <FormGroup>
           <FormRow label="Admin"><Switch label="Admin" on={isAdmin} onChange={setIsAdmin} /></FormRow>
         </FormGroup>
+        {isAdmin && proof.row !== null && <FormGroup>{proof.row}</FormGroup>}
+        {isAdmin && proof.more}
       </Stack>
     </Ask>
   );

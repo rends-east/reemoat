@@ -9,6 +9,7 @@ import { failedToFire, fire, firingOf, type Env } from "./firings.js";
 import { filtersOf } from "./hooks.js";
 import { hint } from "./notify.js";
 import { badRequest, clean, newId, notFound, Refusal } from "./refusal.js";
+import { announceRun, runOf } from "./runs.js";
 import { guest, need, seesProject, sightOf, taskCondition, visibleProjects, type Sight } from "./sight.js";
 import { longerThan } from "./text.js";
 import type { Vault } from "./secrets.js";
@@ -103,6 +104,17 @@ function autopilotOf(sight: Sight, row: pg.QueryResultRow, collaborators: { user
     revision: row.revision,
     may: { change: manages || collaborators.some((one) => one.userId === sight.userId), collaborate: manages },
   };
+}
+
+/** Who may not start the agent may not have it do anything, whatever else they may change. */
+export async function needStart(db: pg.PoolClient, sight: Sight, agentId: string, projectId: string | null): Promise<void> {
+  if ("reason" in (await mayStart(db, sight.workspaceId, agentId, sight.userId, projectId))) throw new Refusal(403, "invocation_not_allowed", "you may not start that agent here");
+}
+
+/** A webhook's address starts the agent, so it is told only to who may do that themselves. */
+async function seesAddress(db: pg.PoolClient, sight: Sight, actor: Actor, row: pg.QueryResultRow): Promise<boolean> {
+  if (actor.run !== null || !(await mayChange(db, sight, row))) return false;
+  return "agent" in (await mayStart(db, sight.workspaceId, row.agent_id, sight.userId, row.project_id));
 }
 
 function triggerOf(row: pg.QueryResultRow, mayChange: boolean, now: number): Record<string, unknown> {
@@ -204,7 +216,7 @@ async function shown(db: pg.PoolClient, sight: Sight, id: string): Promise<Recor
 export const readAutopilot = (pool: pg.Pool, workspaceId: string, actor: Actor, id: string, now: number): Promise<{ autopilot: Record<string, unknown>; triggers: Record<string, unknown>[] }> =>
   read(pool, workspaceId, actor, async (db, sight) => {
     const row = await heldAutopilot(db, sight, id);
-    const may = actor.run === null && (await mayChange(db, sight, row));
+    const may = await seesAddress(db, sight, actor, row);
     const { rows } = await db.query("SELECT * FROM triggers WHERE autopilot_id = $1 ORDER BY ord", [id]);
     return { autopilot: await shown(db, sight, id), triggers: rows.map((one) => triggerOf(one, may, now)) };
   });
@@ -318,6 +330,20 @@ async function fieldsOf(db: pg.PoolClient, sight: Sight, body: Record<string, un
   return out;
 }
 
+/** Whether what a firing would say, or who would hear it, is another than before. */
+const rewritten = (before: Fields, after: Fields): boolean =>
+  (["title", "prompt", "taskTitle", "mode", "projectId", "agentId", "squadId"] as const).some((key) => before[key] !== after[key]);
+
+/** The triggers become the writer's, and what still waits to say the old words for another is called off. */
+async function takeOver(unit: Unit, sight: Sight, row: pg.QueryResultRow): Promise<void> {
+  await unit.db.query("UPDATE triggers SET created_by = $2 WHERE autopilot_id = $1", [row.id, sight.userId]);
+  const { rows } = await unit.db.query(
+    "UPDATE runs r SET status = 'cancelled', finished_at = $4 FROM firings f WHERE f.id = r.fire_id AND f.autopilot_id = $1 AND r.task_id IS NULL AND r.status = 'queued' AND (r.started_by <> $2 OR r.agent_id <> $3) RETURNING r.*",
+    [row.id, sight.userId, row.agent_id, unit.now()],
+  );
+  for (const run of rows) await announceRun(unit, row.workspace_id, runOf(run));
+}
+
 async function capacity(db: pg.PoolClient, workspaceId: string): Promise<void> {
   const { rows } = await db.query("SELECT count(*)::int AS n FROM autopilots WHERE workspace_id = $1 AND status <> 'archived'", [workspaceId]);
   if (rows[0].n >= AUTOPILOTS_MAX) throw new Refusal(409, "too_many_autopilots", `a workspace has at most ${AUTOPILOTS_MAX} autopilots`);
@@ -328,6 +354,7 @@ const values = (f: Fields): unknown[] => [f.title, f.prompt, f.projectId, f.agen
 export const createAutopilot = (feed: Feed, workspaceId: string, actor: Actor, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
   write(feed, workspaceId, actor, async (unit, sight) => {
     const fields = await fieldsOf(unit.db, sight, body, null);
+    await needStart(unit.db, sight, fields.agentId, fields.projectId);
     await capacity(unit.db, workspaceId);
     const id = newId("ap");
     await unit.db.query(
@@ -342,7 +369,7 @@ export const createAutopilot = (feed: Feed, workspaceId: string, actor: Actor, b
       return shown(unit.db, sight, id);
     }
     if (!isObject(trigger)) throw badRequest("trigger must be an object");
-    const made = await makeTrigger(unit, actor, autopilot, trigger);
+    const made = await makeTrigger(unit, sight, actor, autopilot, trigger);
     return { ...(await shown(unit.db, sight, id)), trigger: made };
   });
 
@@ -357,6 +384,8 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
       throw new Refusal(409, "autopilot_update_conflict", "the autopilot has changed since it was read");
     }
     const fields = await fieldsOf(unit.db, sight, body, fieldsOfRow(before));
+    const changed = rewritten(fieldsOfRow(before), fields);
+    if (changed) await needStart(unit.db, sight, fields.agentId, fields.projectId);
     await unit.db.query("DELETE FROM autopilot_collaborators c WHERE c.autopilot_id = $1 AND NOT EXISTS (SELECT 1 FROM members m WHERE m.workspace_id = $2 AND m.user_id = c.user_id AND m.role <> 'guest')", [id, workspaceId]);
     let status = before.status as string;
     let reason = before.pause_reason as string | null;
@@ -376,6 +405,7 @@ export const changeAutopilot = (feed: Feed, workspaceId: string, actor: Actor, i
       "UPDATE autopilots SET title = $1, prompt = $2, project_id = $3, agent_id = $4, mode = $5, quiet = $6, task_title = $7, subscribers = $8, squad_id = $9, status = $10, pause_reason = $11, revision = revision + 1 WHERE id = $12 RETURNING *",
       [...values(fields), status, reason, id],
     );
+    if (changed) await takeOver(unit, sight, rows[0]);
     await announceAutopilot(unit, rows[0]);
     if (before.project_id !== rows[0].project_id) await announceAutopilot(unit, before);
     unit.due();
@@ -481,11 +511,11 @@ async function onTrigger<T>(
   });
 }
 
-async function answered(unit: Unit, actor: Actor, autopilot: pg.QueryResultRow, triggerId: string): Promise<Record<string, unknown>> {
+async function answered(unit: Unit, sight: Sight, actor: Actor, autopilot: pg.QueryResultRow, triggerId: string): Promise<Record<string, unknown>> {
   await announceAutopilot(unit, autopilot);
   const row = (await unit.db.query("SELECT * FROM triggers WHERE id = $1", [triggerId])).rows[0];
   unit.due();
-  return triggerOf(row, actor.run === null, unit.now());
+  return triggerOf(row, await seesAddress(unit.db, sight, actor, autopilot), unit.now());
 }
 
 const WEBHOOK_ONLY = ["source", "filters"];
@@ -497,11 +527,12 @@ function fitting(body: Record<string, unknown>, kind: string): void {
   if (one !== undefined) throw badRequest(`a ${kind} trigger has no ${one}`);
 }
 
-async function makeTrigger(unit: Unit, actor: Actor, autopilot: pg.QueryResultRow, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function makeTrigger(unit: Unit, sight: Sight, actor: Actor, autopilot: pg.QueryResultRow, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { id, workspace_id: workspaceId } = autopilot;
   const kind = body["kind"];
   if (kind !== "schedule" && kind !== "webhook") throw badRequest("kind must be schedule or webhook");
   fitting(body, kind);
+  await needStart(unit.db, sight, autopilot.agent_id, autopilot.project_id);
   const held = await unit.db.query("SELECT count(*)::int AS n FROM triggers WHERE autopilot_id = $1", [id]);
   if (held.rows[0].n >= TRIGGERS_MAX) throw new Refusal(409, "too_many_triggers", `an autopilot has at most ${TRIGGERS_MAX} triggers`);
   const label = body["label"] === undefined ? "" : labelOf(body["label"]);
@@ -525,18 +556,18 @@ async function makeTrigger(unit: Unit, actor: Actor, autopilot: pg.QueryResultRo
       "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     [triggerId, workspaceId, id, kind, label, enabled, actor.userId, unit.now(), cron, zone, next, source, filters === null ? null : JSON.stringify(filters), kind === "webhook" ? newKey() : null],
   );
-  return answered(unit, actor, autopilot, triggerId);
+  return answered(unit, sight, actor, autopilot, triggerId);
 }
 
 export const createTrigger = (feed: Feed, workspaceId: string, actor: Actor, id: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
   write(feed, workspaceId, actor, async (unit, sight) => {
     const autopilot = await heldAutopilot(unit.db, sight, id, true);
     await needChange(unit.db, sight, autopilot);
-    return makeTrigger(unit, actor, autopilot, body);
+    return makeTrigger(unit, sight, actor, autopilot, body);
   });
 
 export const changeTrigger = (feed: Feed, workspaceId: string, actor: Actor, id: string, triggerId: string, body: Record<string, unknown>): Promise<Record<string, unknown>> =>
-  onTrigger(feed, workspaceId, actor, id, triggerId, async (unit, _sight, autopilot, trigger) => {
+  onTrigger(feed, workspaceId, actor, id, triggerId, async (unit, sight, autopilot, trigger) => {
     if (body["kind"] !== undefined && body["kind"] !== trigger.kind) throw badRequest("a trigger's kind is not changed");
     if (body["source"] !== undefined && body["source"] !== trigger.source) throw badRequest("a trigger's source is not changed");
     fitting(trigger.kind === "webhook" ? { ...body, source: undefined } : body, trigger.kind);
@@ -544,15 +575,23 @@ export const changeTrigger = (feed: Feed, workspaceId: string, actor: Actor, id:
     const enabled = body["enabled"] === undefined ? trigger.enabled : flagOf(body["enabled"]);
     const filters = body["filters"] === undefined ? trigger.filters : filtersOf(body["filters"]);
     await unit.db.query("UPDATE triggers SET label = $2, enabled = $3, filters = $4 WHERE id = $1", [triggerId, label, enabled, filters === null ? null : JSON.stringify(filters)]);
+    const refiltered = body["filters"] !== undefined && JSON.stringify(filters) !== JSON.stringify(filtersOf(trigger.filters));
     const zone = body["timezone"] === undefined || body["timezone"] === null ? trigger.timezone : zoneOf(body["timezone"]);
     const wanted = body["cron"] === undefined || body["cron"] === null ? trigger.cron : body["cron"];
-    if (trigger.kind === "schedule" && (wanted !== trigger.cron || zone !== trigger.timezone)) {
+    const retimed = trigger.kind === "schedule" && (wanted !== trigger.cron || zone !== trigger.timezone);
+    if (retimed || refiltered || (enabled && !trigger.enabled)) await claimTrigger(unit, sight, autopilot, triggerId);
+    if (retimed) {
       // A changed schedule looks only forward.
       const line = scheduled(wanted, zone, unit.now());
       await unit.db.query("UPDATE triggers SET cron = $2, timezone = $3, next_run_at = $4, held_until = NULL, retry_at = NULL, retry_planned = NULL, tries = 0 WHERE id = $1", [triggerId, line.cron, zone, line.next]);
     }
-    return answered(unit, actor, autopilot, triggerId);
+    return answered(unit, sight, actor, autopilot, triggerId);
   });
+
+async function claimTrigger(unit: Unit, sight: Sight, autopilot: pg.QueryResultRow, triggerId: string): Promise<void> {
+  await needStart(unit.db, sight, autopilot.agent_id, autopilot.project_id);
+  await unit.db.query("UPDATE triggers SET created_by = $2 WHERE id = $1", [triggerId, sight.userId]);
+}
 
 export const deleteTrigger = (feed: Feed, workspaceId: string, actor: Actor, id: string, triggerId: string): Promise<void> =>
   onTrigger(feed, workspaceId, actor, id, triggerId, async (unit, _sight, autopilot) => {
@@ -561,20 +600,22 @@ export const deleteTrigger = (feed: Feed, workspaceId: string, actor: Actor, id:
   });
 
 export const rotateKey = (feed: Feed, workspaceId: string, actor: Actor, id: string, triggerId: string): Promise<Record<string, unknown>> =>
-  onTrigger(feed, workspaceId, actor, id, triggerId, async (unit, _sight, autopilot, trigger) => {
+  onTrigger(feed, workspaceId, actor, id, triggerId, async (unit, sight, autopilot, trigger) => {
     if (trigger.kind !== "webhook") throw badRequest("only a webhook has an address");
+    await claimTrigger(unit, sight, autopilot, triggerId);
     await unit.db.query("UPDATE triggers SET key = $2 WHERE id = $1", [triggerId, newKey()]);
-    return answered(unit, actor, autopilot, triggerId);
+    return answered(unit, sight, actor, autopilot, triggerId);
   });
 
 export const setSecret = (feed: Feed, vault: Vault, workspaceId: string, actor: Actor, id: string, triggerId: string, secret: unknown): Promise<Record<string, unknown>> =>
-  onTrigger(feed, workspaceId, actor, id, triggerId, async (unit, _sight, autopilot, trigger) => {
+  onTrigger(feed, workspaceId, actor, id, triggerId, async (unit, sight, autopilot, trigger) => {
     if (trigger.kind !== "webhook") throw badRequest("only a webhook has a secret");
     if (typeof secret !== "string" || (secret !== "" && (secret.length < 16 || secret.length > 256)) || secret !== clean(secret)) throw badRequest("secret is 16 to 256 characters, or empty");
     if (secret !== "" && !vault.keyed) throw new Refusal(409, "secrets_not_configured", "this server has no key to keep secrets under");
+    if (secret !== "" || trigger.secret !== null) await claimTrigger(unit, sight, autopilot, triggerId);
     const sealed = secret === "" ? null : vault.seal(workspaceId, triggerId, "trigger_secret", secret);
     await unit.db.query("UPDATE triggers SET secret = $2, secret_last4 = $3 WHERE id = $1", [triggerId, sealed, secret === "" ? null : secret.slice(-4)]);
-    return answered(unit, actor, autopilot, triggerId);
+    return answered(unit, sight, actor, autopilot, triggerId);
   });
 
 export const runByHand = (feed: Feed, workspaceId: string, actor: Actor, id: string, key: string | null, env: Env): Promise<Record<string, unknown>> =>

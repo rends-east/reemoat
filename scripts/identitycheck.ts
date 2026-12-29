@@ -12,6 +12,7 @@ import { describeError } from "../src/http.js";
 import { passwordProof } from "./identitycheck.password-proof.js";
 import { visibility } from "./identitycheck.visibility.js";
 import { signingKeysAndRoot } from "./identitycheck.keys.js";
+import { guard } from "./identitycheck.guard.js";
 import { secondFactor } from "./identitycheck.second-factor.js";
 import { keyScope } from "./identitycheck.keyscope.js";
 import { machineKeyFor, setMachineKey } from "../packages/control-plane/src/machinekeys.js";
@@ -5296,6 +5297,7 @@ await visibility({ db, issuer: ISSUER, check });
 await passwordProof({ db, issuer: ISSUER, check });
 await signingKeysAndRoot({ issuer: ISSUER, check, report });
 await secondFactor({ issuer: ISSUER, check });
+await guard({ issuer: ISSUER, check });
 await keyScope({ issuer: ISSUER, check });
 
 process.stdout.write("\nthe SMTP client, against a fake server\n");
@@ -6542,7 +6544,7 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     check("the link carries its token in a fragment", token.slice(0, 3), "pr_");
     check("and a token can never look like a filename", /\./.test(token), false);
 
-    const done = await gpost("/v1/register/confirm", { token });
+    const done = await gpost("/v1/register/confirm", { token, password: "correct horse battery" });
     const doneBody = await done.text();
     check(
       "confirming creates the account",
@@ -6564,7 +6566,7 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     );
     check(
       "and the link cannot be spent twice",
-      await codeOf(await gpost("/v1/register/confirm", { token })),
+      await codeOf(await gpost("/v1/register/confirm", { token, password: "correct horse battery" })),
       [409, "token_unusable"],
     );
   }
@@ -6587,11 +6589,6 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     const secondToken = tokenOf("register");
     check("and it mints a new link", firstToken !== secondToken && secondToken.length > 0, true);
     check(
-      "the link it replaces stops working",
-      await codeOf(await gpost("/v1/register/confirm", { token: firstToken })),
-      [409, "token_unusable"],
-    );
-    check(
       "a different address still cannot take a name somebody is holding",
       await codeOf(
         await gpost("/v1/register", {
@@ -6602,7 +6599,12 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
       ),
       [409, "name_taken"],
     );
-    check("and the newest link finishes the sign-up", (await gpost("/v1/register/confirm", { token: secondToken })).status, 201);
+    check("and the newest link finishes the sign-up", (await gpost("/v1/register/confirm", { token: secondToken, password: "correct horse battery" })).status, 201);
+    check(
+      "which ends the other",
+      await codeOf(await gpost("/v1/register/confirm", { token: firstToken, password: "correct horse battery" })),
+      [409, "token_unusable"],
+    );
   }
 
   {
@@ -6628,13 +6630,13 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     );
     check(
       "the first link is still live, so the second did not supersede it",
-      (await gpost("/v1/register/confirm", { token: pavelsLink })).status,
+      (await gpost("/v1/register/confirm", { token: pavelsLink, password: "correct horse battery" })).status,
       201,
     );
     check(
-      "and the mailbox having chosen, the loser's link fails on the address",
-      await codeOf(await gpost("/v1/register/confirm", { token: rupertsLink })),
-      [409, "email_taken"],
+      "and the mailbox having chosen, the other request is over",
+      await codeOf(await gpost("/v1/register/confirm", { token: rupertsLink, password: "correct horse battery" })),
+      [409, "token_unusable"],
     );
   }
 
@@ -6685,7 +6687,7 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
       0,
     );
     check("and the real owner is warned instead", mailed.slice(before).map((m) => m.kind), ["register_notice"]);
-    check("at their address, never the asker's", mailed.at(-1)?.to, "carol@example.com");
+    check("at their address as it is kept, never as the asker typed it", mailed.at(-1)?.to, "Carol@Example.com");
     check("and the notice never names the account", /carol/.test(mailed.at(-1)?.text ?? ""), false);
   }
 
@@ -7228,11 +7230,11 @@ process.stdout.write("\nregistration, recovery, and the mail that carries them\n
     writeSetting(gdb, "registration.enabled", "false", null);
     check(
       "confirming is refused while sign-ups are closed, and named",
-      await codeOf(await gpost("/v1/register/confirm", { token })),
+      await codeOf(await gpost("/v1/register/confirm", { token, password: "correct horse battery" })),
       [403, "registration_disabled"],
     );
     writeSetting(gdb, "registration.enabled", "true", null);
-    check("and the same link finishes the sign-up once they are open again", (await gpost("/v1/register/confirm", { token })).status, 201);
+    check("and the same link finishes the sign-up once they are open again", (await gpost("/v1/register/confirm", { token, password: "correct horse battery" })).status, 201);
   }
 
   {

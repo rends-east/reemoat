@@ -1,6 +1,7 @@
 import { Button as KitButton, DayTime, Dialog, DialogBody, DialogFoot, DialogHead, Form as KitForm, FormGroup, FormRow, Input, QuietPick, Stack, Switch, Text, TextArea } from "@reemoat/ui";
 import { useState, type ReactNode } from "react";
-import { ApiError, errorText } from "../../http";
+import { ApiError } from "../../http";
+import { refusedWords } from "../ties";
 import { agentItems, AssigneeLabel } from "../board/Assign";
 import { useApp } from "../context";
 import { ago, useStatuses } from "../parts";
@@ -43,7 +44,7 @@ export function WakeForm({ task, old, onClose, readOnly = false }: { task: Task;
     } catch (cause) {
       setBusy(false);
       if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
-      else setError(errorText(cause));
+      else setError(refusedWords(cause));
     }
   };
 

@@ -51,13 +51,15 @@ process.stdout.write("\nthe team page: sessions and people in words\n");
   check("a typed password is sent", mailPatch({ host: "", port: "", security: "starttls", username: "", from: "", publicUrl: "" }, "p").set["smtp.password"], "p");
 }
 
+const RIGHT = { kind: "password", password: "right" } as const;
+
 process.stdout.write("\nthe team page: the demo's identity\n");
 {
   const api = demoAccount();
-  const refused = await api.revokeOtherSessions("wrong").then(() => null, (cause: unknown) => endsSession(cause));
+  const refused = await api.revokeOtherSessions({ kind: "password", password: "wrong" }).then(() => null, (cause: unknown) => endsSession(cause));
   check("a wrong password ends nothing and signs nobody out", [refused, (await api.sessions()).length], [false, 3]);
-  check("all others go and this one stays", [await api.revokeOtherSessions("right"), (await api.sessions()).map((one) => one.current)], [2, [true]]);
-  const made = await api.mintKey("right", { name: "ci", days: 90, scopes: ["mcp:read"], workspaceId: null });
+  check("all others go and this one stays", [await api.revokeOtherSessions(RIGHT), (await api.sessions()).map((one) => one.current)], [2, [true]]);
+  const made = await api.mintKey(RIGHT, { name: "ci", days: 90, scopes: ["mcp:read"], workspaceId: null });
   check("a new key's secret is answered once and only its prefix is listed", [made.apiKey.startsWith("rk_"), JSON.stringify(await api.keys()).includes(made.apiKey)], [true, false]);
   check("the mail password is never read back", (await api.settings()).settings.find((one) => one.key === "smtp.password")?.value, null);
 }
@@ -66,11 +68,12 @@ process.stdout.write("\nthe team page: ways in, on the demo's identity\n");
 {
   const api = demoAccount();
   check("somebody with a second step can have it turned off", personActs((await api.users()).find((one) => one.name === "Kai")!, "u_me", false), ["limit", "twoFactorOff", "disable", "delete"]);
-  const proof = { kind: "password", password: "right" } as const;
-  await api.totpBegin(proof);
+  await api.totpBegin(RIGHT);
   const wrong = await api.totpConfirm("12").then(() => null, (cause: unknown) => endsSession(cause));
   check("a wrong code signs nobody out and turns nothing on", [wrong, (await api.security()).twoFactor.on], [false, false]);
   const first = await api.totpConfirm("123456");
+  check("from then on the password proves nothing", await api.mintKey(RIGHT, { name: "ci", days: 90, scopes: ["full"], workspaceId: null }).then(() => "made", (cause: { code?: string }) => cause.code), "proof_required");
+  const proof = { kind: "totp", code: "123456" } as const;
   const second = await api.addPasskey(proof, "Laptop");
   check("recovery codes come with the first factor alone", [first.recoveryCodes?.length, second.recoveryCodes], [10, undefined]);
   await api.disableSecondFactor(proof);
@@ -121,7 +124,7 @@ process.stdout.write("\nthe team page: a key's end, scope and workspace\n");
   check("each scope is sent as identity takes it", (["full", "read", "write"] as const).map((one) => keyScopes(one)), [["full"], ["mcp:read"], ["mcp:write"]]);
   check("and read back in words", [["full"], ["mcp:read"], ["mcp:read", "mcp:write"]].map(keyOpens), ["Everything", "Tools: read", "Tools: read and write"]);
   const api = demoAccount();
-  await api.mintKey("right", { name: "ci", days: 30, scopes: ["mcp:read"], workspaceId: "ws_1" });
+  await api.mintKey(RIGHT, { name: "ci", days: 30, scopes: ["mcp:read"], workspaceId: "ws_1" });
   const made = (await api.keys()).find((one) => one.name === "ci");
   check("a listed key carries what it was made with", [made?.scopes, made?.workspaceId, made?.expired, typeof made?.expiresAt], [["mcp:read"], "ws_1", false, "number"]);
 

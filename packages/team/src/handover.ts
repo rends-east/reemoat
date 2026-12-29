@@ -3,7 +3,7 @@ import { enter, type Feed } from "./feed.js";
 import { record } from "./history.js";
 import type { Tell } from "./members.js";
 import { notFound, Refusal } from "./refusal.js";
-import { announceRun, heldRun, queueRun, runOf, stampStop, type Run } from "./runs.js";
+import { announceRun, heldRun, needStop, queueRun, runOf, stampStop, type Run } from "./runs.js";
 import { need, seenRun } from "./sight.js";
 import { announceTask } from "./thread.js";
 
@@ -15,6 +15,7 @@ export async function reassignRun(feed: Feed, workspaceId: string, userId: strin
     const row = await heldRun(unit.db, sight, runId);
     if (row.task_id === null) throw new Refusal(400, "bad_request", "only a task's run is handed over");
     if (row.status !== "queued") throw new Refusal(409, "run_not_queued", "that run is no longer waiting");
+    await needStop(unit.db, sight, [row]);
     if (row.agent_id === agentId) throw new Refusal(400, "bad_request", "that run is this agent's already");
     const agent = (await unit.db.query("SELECT name, archived FROM agents WHERE id = $1 AND workspace_id = $2 AND NOT builder", [agentId, workspaceId])).rows[0];
     if (agent === undefined) throw notFound();
