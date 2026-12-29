@@ -1038,3 +1038,53 @@ process.stdout.write("\nyour own answer takes a line break, and Enter still move
   check("and a one-line value's ends still go", elicitationAnswer(form, { mail: "  a@b.c  " } as never).content["mail"], "a@b.c");
   check("whitespace and newlines alone are still no answer", Object.keys(elicitationAnswer(form, { q_custom: " \n\n " } as never).content), []);
 }
+
+process.stdout.write("\na question whose choices did not load\n");
+{
+  // Seen 2026-12-26: one lost read left the card an error and a dead Submit until the conversation was left and opened again (Q3.778).
+  const { readForm } = await import("../src/ask.js");
+  const { ApiError } = await import("../src/http.js");
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+  const run = (answers: (() => Promise<string>)[], pace?: (failures: number) => number) => {
+    const said: string[] = [];
+    let asks = 0;
+    const stop = readForm(
+      () => (answers[asks++] ?? answers[answers.length - 1]!)(),
+      { answered: (form) => said.push(form), refused: (error) => said.push(ApiError.isApiError(error) ? error.code : "?"), failing: () => said.push("failing") },
+      pace ?? (() => 0),
+    );
+    return { said, asks: () => asks, stop };
+  };
+  const lost = (): Promise<string> => Promise.reject(new TypeError("the channel closed"));
+  const away = (): Promise<string> => Promise.reject(new ApiError(503, "no_tunnel", "no daemon"));
+  const gone = (): Promise<string> => Promise.reject(new ApiError(404, "elicitation_not_found", "no such question waiting on this session"));
+  const form = (): Promise<string> => Promise.resolve("form");
+
+  const back = run([lost, away, lost, form]);
+  await settle();
+  check("it is asked again until the machine answers, and then no more", [back.said, back.asks()], [["failing", "failing", "failing", "form"], 4]);
+
+  const refused = run([gone]);
+  await settle();
+  check("a refusal is said and not asked again", [refused.said, refused.asks()], [["elicitation_not_found"], 1]);
+
+  const left = run([lost], () => 5);
+  left.stop();
+  await settle();
+  check("a card that is gone asks nothing more and is told nothing", [left.said, left.asks()], [[], 1]);
+
+  const slow = run([lost, form], (failures) => failures * 5);
+  await Promise.resolve();
+  await Promise.resolve();
+  slow.stop();
+  await settle();
+  check("nor does a pending ask outlive it", [slow.said, slow.asks()], [["failing"], 1]);
+
+  const card = stripComments(readFileSync(new URL("../src/ui/ElicitationCard.tsx", import.meta.url), "utf8"));
+  check("the card reads its form through it and nowhere else", [(card.match(/readForm\(/g) ?? []).length, (card.match(/\.elicitationForm\(/g) ?? []).length], [1, 1]);
+  check(
+    "a loss shorter than the quiet window is drawn as loading, and a longer one says what is happening",
+    [/usePast\(unreadSince, RECONNECT_QUIET_MS\)/.test(card), /\{unread && <p [^>]*>Couldn’t load the questions\. Trying again…<\/p>\}/.test(card)],
+    [true, true],
+  );
+}

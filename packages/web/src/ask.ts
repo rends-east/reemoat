@@ -5,6 +5,8 @@
 
 import type { SessionKey } from "./ids";
 import type { DraftValue, ElicitationDraft } from "./elicitation";
+import { isTransportFailure, meansLater } from "./http";
+import { retryDelay } from "./reach";
 
 const drafts = new Map<string, Record<string, DraftValue>>();
 const listeners = new Set<() => void>();
@@ -125,4 +127,45 @@ export function subscribeAsks(listener: () => void): () => void {
 
 export function asksVersion(): number {
   return version;
+}
+
+/** The pace of the poll: the agent waits on this card, and without its questions it can only be skipped. */
+const FORM_RETRY_MS = 4_000;
+
+export interface FormReader<T> {
+  answered: (form: T) => void;
+  /** The machine answered with a refusal, which asking again would not change. */
+  refused: (error: unknown) => void;
+  /** Nothing answered this time, and it is asked again; called at every failure. */
+  failing: () => void;
+}
+
+/** Asks for a card's questions until something answers, and returns the way to stop. Never one ask alone: it left the card dead (Q3.778). */
+export function readForm<T>(
+  ask: () => Promise<T>,
+  on: FormReader<T>,
+  pace: (failures: number) => number = (failures) => retryDelay(failures, FORM_RETRY_MS),
+): () => void {
+  let stopped = false;
+  let failures = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const attempt = (): void => {
+    ask().then(
+      (form) => {
+        if (!stopped) on.answered(form);
+      },
+      (error: unknown) => {
+        if (stopped) return;
+        if (!isTransportFailure(error) && !meansLater(error)) return on.refused(error);
+        failures += 1;
+        timer = setTimeout(attempt, pace(failures));
+        on.failing();
+      },
+    );
+  };
+  attempt();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }

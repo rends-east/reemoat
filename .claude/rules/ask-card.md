@@ -79,6 +79,10 @@ never advances. The box is borderless inside a bordered one (`fitToContent` writ
 lines and a multi-line answer's first-line indentation (`sentText`, amending Q3.646); a
 single line is trimmed. Q3.652.
 
+**A form that did not load is asked for again** (`readForm`, 1, 2, then every 4 s) until the
+machine answers: loading for the quiet window, then one line saying so. Only a refusal is
+final. Q3.778.
+
 **Submit needs something to submit, `Next` owes an answer, Skip says nothing.**
 claude-agent-acp marks no `AskUserQuestion` field `required`. `canSubmit` is no problems
 and a non-empty body; `stepAnswered` is per step over the whole step. Neither invents

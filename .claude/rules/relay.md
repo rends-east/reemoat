@@ -49,7 +49,7 @@ loopback.** Nothing a server names is dialled, nothing is discovered, and
 
 **Cost, stated under the machine's *Direct connection* switch (Q3.686):** loopback skips
 the relay's live-row reads, so a revoked grant, disabled owner or switched-off machine
-works for the token's remaining life (300s + 60s). Only the uid owning `~/.reemoat` can
+works for the token's last 360s. Only the uid owning `~/.reemoat` can
 take it. **A Unix socket would not remove the TCP port** (`tunnel.ts`, `pnpm client`,
 `deploy/lib.sh` use `127.0.0.1:<port>`) and would move the daemon leg into Rust, which
 `native-shell.md` refuses. Q7.137.
@@ -84,9 +84,7 @@ a replacement clears a dead relay's rows at boot. Q4.35.
 
 ## When a connection is down
 
-What the client draws, and the facts it draws from, are `reach.md`'s: one pill, a body
-that names what was not reached, and three facts where `cpError` stood alone (Q3.659,
-Q3.707).
+What the client draws, and the facts it draws from, are `reach.md`'s. Q3.659, Q3.707.
 
 **One request's dead link ends no other request** (Q3.712). `forgetRoute` drops the memo
 and what redials at no cost (`MachineChannel.dropRedialable`: the idle connections). A
@@ -158,7 +156,8 @@ cursor. The poll's re-probe leaves a live one alone.
   `presence.down` below the guard; `closeAll` deletes explicitly. Q5.22, Q1.101.
 - **An open channel is asked about again** (`stillLive`, `CHANNEL_RECHECK_MS`, 10 s): live
   rows, never the expiry; an unreadable row ends nothing. A retired machine's tunnel ends
-  on the ping. Q1.665.
+  on the ping. Q1.665. **And pinged** (`CHANNEL_PING_INTERVAL_MS`, 60 s, 2 misses): a
+  dead phone's idle one never ends itself. Q5.124.
 - **CORS is `*`: no cookies**, so never `Access-Control-Allow-Credentials`. Preflights
   come before `authorize`, outside `requestsProxied`. Q5.25.
 

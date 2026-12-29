@@ -1,7 +1,7 @@
 import type { AuthFailure } from "./account";
 import { authFailure, WrongAccount } from "./account";
 import type { Asking, MadeVouch, SentVouch } from "./approvals";
-import { ApiError, readJson, withTimeout } from "./http";
+import { ApiError, changedNothing, isRead, readJson, withTimeout } from "./http";
 import { parseInstanceConfig } from "./instance";
 import type { CpInit } from "./native";
 import {
@@ -190,7 +190,9 @@ async function cpFetch<T>(path: string, init: CpInit = {}): Promise<T> {
   if (headers === null) throw new ApiError(401, "missing_api_key", "not signed in");
   if (init.body !== undefined) headers["content-type"] = "application/json";
 
-  const response = await cpSend(path, { ...init, headers, signal: withTimeout(CP_TIMEOUT_MS) });
+  const response = await cpSend(path, { ...init, headers, signal: withTimeout(CP_TIMEOUT_MS) }).catch((error: unknown) => {
+    throw isRead(init.method) ? changedNothing(error) : error;
+  });
   try {
     return await readJson<T>(response);
   } catch (error) {

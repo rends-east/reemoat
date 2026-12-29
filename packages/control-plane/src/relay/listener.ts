@@ -22,6 +22,7 @@ export interface RelayListenerOptions {
   onEvent?: (event: string, detail: string) => void;
   channelTimeoutMs?: number;
   channelRecheckMs?: number;
+  channelPingMs?: number;
   /** A seam so a driver need not wait twenty seconds for the tunnel's ping. */
   tunnelPingMs?: number;
   siblings?: SiblingRelays | null;
@@ -46,6 +47,7 @@ export function createRelayListener(options: RelayListenerOptions): RelayListene
     onEvent,
     channelTimeoutMs: options.channelTimeoutMs,
     channelRecheckMs: options.channelRecheckMs,
+    channelPingMs: options.channelPingMs,
     siblings: options.siblings ?? null,
   });
   const endpoint = createTunnelEndpoint({

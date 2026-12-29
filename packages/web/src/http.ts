@@ -26,8 +26,23 @@ export class ApiError extends Error {
 // No retry advice: a transport failure says nothing about whether the daemon acted.
 const TRANSPORT_TEXT = "the connection failed, and whether the request arrived is not known";
 
+// Said where nothing can have been changed, so whether it arrived is no question of anybody's.
+const NOTHING_CHANGED_TEXT = "the connection failed";
+
+const harmless = new WeakSet<Error>();
+
+/** Marks the failure of a read, or of a request that never left, for errorText alone: callers still match on the same error (Q3.778). */
+export function changedNothing(error: unknown): unknown {
+  if (error instanceof Error) harmless.add(error);
+  return error;
+}
+
+export function isRead(method: string | undefined): boolean {
+  return (method ?? "GET").toUpperCase() === "GET";
+}
+
 export function errorText(cause: unknown): string {
-  if (cause instanceof Error && isTransportFailure(cause)) return TRANSPORT_TEXT;
+  if (cause instanceof Error && isTransportFailure(cause)) return harmless.has(cause) ? NOTHING_CHANGED_TEXT : TRANSPORT_TEXT;
   return ApiError.isApiError(cause) ? cause.message : String(cause);
 }
 

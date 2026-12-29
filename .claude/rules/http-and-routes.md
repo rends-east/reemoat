@@ -58,7 +58,8 @@ pnpm client plugin enable <id> | disable <id> | view <id> [screen|settings]
   `webcheck` pins the client, `daemoncheck` the daemon.
 - **A route retry replays only idempotent requests**: `isReplayable` allows `GET` and
   `DELETE`, since a transport failure says nothing about whether the daemon acted.
-  Q5.18.
+  Q5.18. `errorText` says so of a write alone: a lost read, and a request whose token could
+  not be minted, are marked `changedNothing` where they fail. Q3.778.
 - **`POST /agent-auth/:agent/recheck` refuses nothing** where `login`/`logout` answer
   `503` for a harness lacking the verb. It drops the remembered refused start and answers
   the fresh row (`DELETE /systems/:system`'s shape, agreeing with `GET /agents`). **Its

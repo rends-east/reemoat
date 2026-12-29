@@ -26,6 +26,7 @@ import {
   dropAsk,
   excludedFor,
   isCollapsed,
+  readForm,
   setCollapsed,
   setDraftField,
   setExcluded,
@@ -36,13 +37,16 @@ import {
 import { answerAlreadyLanded, errorText } from "../http";
 import { keyOf, type SessionRef } from "../ids";
 import { answerKey } from "../keys";
+import { RECONNECT_QUIET_MS } from "../reach";
 import { store } from "../store";
+import { monotonicNow } from "../wake";
 import { toast } from "./Toast";
 import type { ElicitationField, PendingElicitationSnapshot } from "../wire";
 import { AskAction, AskCard, askRowTone, ChoiceMark, type AskOption } from "./AskCard";
 import { fitToContent } from "./autosize";
 import { Icon, Skeleton } from "./bits";
 import { VERBATIM_FIELD } from "./composing";
+import { usePast } from "./past";
 import { ChevronLeft } from "lucide-react";
 
 // Both halves: outline-none alone loses to index.css's unlayered ring, and no-focus-ring alone brings back WebKit's (Q3.645).
@@ -71,6 +75,9 @@ export function ElicitationCard({
   const [fields, setFields] = useState<ElicitationField[] | null>(null);
   const [busy, setBusy] = useState<"accept" | "decline" | "cancel" | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // When the ask that first went unanswered was made; null while none has.
+  const [unreadSince, setUnreadSince] = useState<number | null>(null);
+  const unread = usePast(unreadSince, RECONNECT_QUIET_MS);
   // The typed field that holds the caret, so the card can let the rows recede once there are words in it (Q3.695).
   const [typingIn, setTypingIn] = useState<string | null>(null);
 
@@ -79,7 +86,6 @@ export function ElicitationCard({
   const draft = draftFor(sessionKey, pending.elicitationId);
 
   useEffect(() => {
-    let cancelled = false;
     const daemon = store.daemonFor(sessionRef.machineId);
     if (daemon === undefined) {
       setLoadError("that machine is gone");
@@ -87,18 +93,19 @@ export function ElicitationCard({
     }
     setFields(null);
     setLoadError(null);
-    void daemon
-      .elicitationForm(sessionRef.sessionId, pending.elicitationId)
-      .then((result) => {
-        if (!cancelled) setFields(result.fields);
-      })
-      .catch((cause: unknown) => {
-        if (cancelled) return;
+    setUnreadSince(null);
+    const asked = monotonicNow();
+    return readForm(() => daemon.elicitationForm(sessionRef.sessionId, pending.elicitationId), {
+      answered: (result) => {
+        setUnreadSince(null);
+        setFields(result.fields);
+      },
+      refused: (cause) => {
+        setUnreadSince(null);
         setLoadError(errorText(cause));
-      });
-    return () => {
-      cancelled = true;
-    };
+      },
+      failing: () => setUnreadSince(asked),
+    });
   }, [sessionRef.machineId, sessionRef.sessionId, pending.elicitationId]);
 
   const form: ElicitationForm = useMemo(
@@ -265,7 +272,10 @@ export function ElicitationCard({
         loadError !== null ? (
           <p className="text-xs text-danger">{loadError}</p>
         ) : fields === null ? (
-          <Skeleton rows={Math.max(1, Math.min(pending.fieldCount, 3))} />
+          <>
+            <Skeleton rows={Math.max(1, Math.min(pending.fieldCount, 3))} />
+            {unread && <p className="mt-2 text-xs text-muted">Couldn’t load the questions. Trying again…</p>}
+          </>
         ) : null
       }
       extra={
