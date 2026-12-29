@@ -25,6 +25,8 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-29
+
 ### Added
 
 - **A new device waits until you let it in from one you already use.** Sign in on a new phone and it shows a code; your other devices show the phone, the same code, *Not me* and *Let in*. One press opens all your machines to it, including those that are switched off at the moment. Until then it sees their names and can open none, so a stolen password alone no longer reaches them. Devices that have already opened a machine stay in, and nothing is asked about the ones you have now. A machine too old to have kept a list of them locks at its second start, with whoever opened it in between. The same is asked about an API key used from a new place, and before a newly added machine's agents may message the ones on your others.
