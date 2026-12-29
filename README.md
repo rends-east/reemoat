@@ -201,6 +201,12 @@ has the prerequisites and what is not built.
 | `CHANGELOG.md` | What changed in each release, and what a 0.x minor is allowed to break |
 | `SECURITY.md` | What is known and accepted, what is in scope, and how to report privately |
 
+## Contributing
+
+Development happens on the [`team`](https://github.com/rends-east/reemoat/tree/team)
+branch; `main` holds the released version. Please branch from `team` and open pull
+requests against it.
+
 ## License
 
 AGPL-3.0-only. Third-party licenses, and the one dependency that is **not** open
